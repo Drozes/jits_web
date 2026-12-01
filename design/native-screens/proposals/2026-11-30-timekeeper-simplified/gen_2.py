@@ -323,13 +323,13 @@ def rec_row():
 
 
 def tk_card(state, ok=False):
-    """TK-F1 timekeeper row on the athlete face-off, with the real blocker as its state."""
-    c = INK if ok else AMBER
-    mark = ic("check", 12, INK, 3) if ok else dot()
-    return (f'<div style="min-height: 48px; flex-shrink: 0; box-sizing: border-box; padding: 8px 2px; display: flex; flex-direction: row; align-items: center; gap: 12px; border-top: 1px solid {HLF}; border-bottom: 1px solid {HLF}">'
-            f'<span aria-hidden="true" style="width: 28px; height: 28px; box-sizing: border-box; border-radius: 2px; border: 1px solid {HLS}; background: {BRIGHT}; display: flex; align-items: center; justify-content: center; flex-shrink: 0">{mono("JC", 10, INK, 700, 1.12, False)}</span>'
-            f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">{mono("TIMEKEEPER", 10, INK3, 500, 2.52)}{heading(TK, 14, INK, False, 0)}</div>'
-            f'{row(mark + mono(state, 10, c, 700, 1.68), 7)}</div>')
+    """Owner, Dec 1: the timekeeper is the third seat of the matchup, a slim strip fused under the VS plate with the
+    same state line as the athletes (ready_line): CAMERA READY in ink with a check, or the amber pending state.
+    No separate bordered row, no second READY TO START that repeats the status line."""
+    return (f'<div role="group" aria-label="Timekeeper {TK}" style="height: 40px; flex-shrink: 0; box-sizing: border-box; margin-top: -10px; padding: 0 12px; display: flex; flex-direction: row; align-items: center; gap: 10px; background: {PLATE}; border-top: 1px solid {HLF}">'
+            f'<span aria-hidden="true" style="width: 24px; height: 24px; box-sizing: border-box; border-radius: 2px; border: 1px solid {HLS}; background: {BRIGHT}; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-family: {MONO}; font-weight: 700; font-size: 10px; color: {INK}">JC</span>'
+            f'<span style="flex: 1; min-width: 0; display: flex; flex-direction: row; align-items: baseline; gap: 6px">{mono("TIMED BY", 10, INK3, 500, 1.68)}{mono(TK, 12, INK, 700, 1.12)}</span>'
+            f'{ready_line(state, ok)}</div>')
 
 
 def status_line(t, color=INK):
@@ -339,8 +339,8 @@ def status_line(t, color=INK):
 def athlete_faceoff(me="A", my_ready=False, opp_ready=False, status=None, status_color=INK, foot="", flag=True, mid="", opp_extra="", tk_state=("CAMERA READY", True)):
     L, O = (A, B) if me == "A" else (B, A)
     st = status_line(status, status_color) if status else ""
-    return screen(topbar("FACE-OFF") + face_plate(me, my_ready, opp_ready) + opp_block(O, flag, opp_extra)
-                  + f'<div style="flex: 1; min-height: 16px"></div>' + mid + tk_card(*tk_state)
+    return screen(topbar("FACE-OFF") + face_plate(me, my_ready, opp_ready) + tk_card(*tk_state) + opp_block(O, flag, opp_extra)
+                  + f'<div style="flex: 1; min-height: 16px"></div>' + mid
                   + rec_row() + st + foot, 12, pad="55px 16px 30px 16px")
 
 

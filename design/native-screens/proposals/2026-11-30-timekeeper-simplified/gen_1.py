@@ -644,11 +644,13 @@ def rec_row():
 
 
 def tk_row(state, ok=False):
-    c = INK if ok else AMBER
-    mark = ic("check", 12, INK, 3) if ok else dot()
-    return (f'<div style="min-height: 48px; box-sizing: border-box; padding: 8px 2px; display: flex; flex-direction: row; align-items: center; gap: 12px; border-top: 1px solid {HLF}; border-bottom: 1px solid {HLF}; flex-shrink: 0">'
-            f'{avatar(TK)}<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">{mono("TIMEKEEPER", 10, INK3, 500, 2.52)}{heading(TK, 14, INK)}</div>'
-            f'{row(mark + mono(state, 10, c, 700, 1.68), 7)}</div>')
+    """Owner, Dec 1: the timekeeper is the third seat of the matchup, a slim strip fused under the VS plate with the
+    same state line as the athletes (ready_line): CAMERA READY in ink with a check, or the amber pending state.
+    No separate bordered row, no second READY TO START that repeats the status line."""
+    return (f'<div role="group" aria-label="Timekeeper {TK}" style="height: 40px; flex-shrink: 0; box-sizing: border-box; margin-top: -10px; padding: 0 12px; display: flex; flex-direction: row; align-items: center; gap: 10px; background: {PLATE}; border-top: 1px solid {HLF}">'
+            f'<span aria-hidden="true" style="width: 24px; height: 24px; box-sizing: border-box; border-radius: 2px; border: 1px solid {HLS}; background: {BRIGHT}; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-family: {MONO}; font-weight: 700; font-size: 10px; color: {INK}">JC</span>'
+            f'<span style="flex: 1; min-width: 0; display: flex; flex-direction: row; align-items: baseline; gap: 6px">{mono("TIMED BY", 10, INK3, 500, 1.68)}{mono(TK, 12, INK, 700, 1.12)}</span>'
+            f'{ready_line(state, ok)}</div>')
 
 
 def status_line(t, color=INK):
@@ -656,9 +658,9 @@ def status_line(t, color=INK):
 
 
 def face(pl, tk_state, tk_ok, status, bottom, my_w_ok=True):
-    return phone(top_bar("FACE-OFF") + face_plate(my_w_ok, pl[0][1] == "ok", pl[1][1] == "ok") + opp_weight()
+    return phone(top_bar("FACE-OFF") + face_plate(my_w_ok, pl[0][1] == "ok", pl[1][1] == "ok") + tk_row(tk_state, tk_ok) + opp_weight()
                  + f'<div style="flex: 1; min-height: 24px"></div>'
-                 + tk_row(tk_state, tk_ok) + rec_row() + status_line(status) + bottom,
+                 + rec_row() + status_line(status) + bottom,
                  pad="55px 16px 30px 16px", gap=12)
 
 
@@ -680,7 +682,7 @@ def b03():
     f1b = frame(f'<div style="flex: 1; display: flex; flex-direction: column; justify-content: flex-end; background: rgba(0,0,0,0.6)">{edit_sheet}</div>')
     f2 = face((("YOU · " + RD, "ok"), (f"{B.upper()} · {NR}", "wait")), "CAMERA READY", True,
               f"WAITING FOR {B.upper()}", f'<div style="height: 72px; display: flex; align-items: center; justify-content: center">{body("You" + APOS + "re ready. Nothing else to do.", 13, INK3)}</div>')
-    f3 = face((("YOU · " + RD, "ok"), (f"{B.upper()} · {RD}", "ok")), "READY TO START", True,
+    f3 = face((("YOU · " + RD, "ok"), (f"{B.upper()} · {RD}", "ok")), "CAMERA READY", True,
               f"{TK.upper()} STARTS THE MATCH", f'<div style="height: 72px; display: flex; align-items: center; justify-content: center">{body("The countdown starts on every phone.", 13, INK3)}</div>')
     frames = [
         fr("1 · ATHLETE (M. REYES)", "One tap: Ready at 172.5 lbs", f1,
