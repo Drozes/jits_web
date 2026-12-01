@@ -386,7 +386,7 @@ def b01():
     seated = (f'<section role="status" style="box-sizing: border-box; padding: 18px 14px; display: flex; flex-direction: column; gap: 12px; background: {PLATE}; border: 1px solid {HLS}; border-top: 2px solid {INK}; border-radius: 3px">'
               f'{row(avatar(TK, 44, 13) + col(mono("TIMEKEEPER", 10, INK3, 500, 2.52) + heading(f"{TK} is timing", 20, INK, tag="h2"), 2), 12)}'
               f'{para(f"{TK} is setting up the camera. The face-off opens now.", 13, INK2)}</section>')
-    f3 = phone(top_bar("FIND A TIMEKEEPER") + toast(f"{TK} is timing", f"{BENCH}" + APOS + "s ask was withdrawn.") + seated + weight_card("done")
+    f3 = phone(top_bar("FIND A TIMEKEEPER") + toast(f"{BENCH}" + APOS + "s ask was withdrawn.") + seated + weight_card("done")
                + f'<div style="flex: 1"></div>'
                + row(mono("OPENING THE FACE-OFF", 10, INK2, 700, 2.52) + ic("arrow_r", 14, INK2), 8, "center", "center")
                + f'<a href="{href("P-TKS-03-Athlete-Faceoff")}" style="align-self: center">{mono("CONTINUES ON BOARD P-TKS-03", 10, NEG, 700, 1.68)}</a>',
@@ -435,8 +435,8 @@ def b01():
            "M. Reyes asked J. Cruz, S. Patel. · YOUR WEIGHT 171.4 LBS",
            []),
         fr("3 · ATHLETE", "Seated: J. Cruz is timing", f3,
-           ["J. Cruz accepted first and allowed the camera on his phone (board P-TKS-02, frame 3). Both athletes move to the face-off on their own; nobody taps here.",
-            "Same seated state whether the timekeeper accepted an ask or joined by code from the bench (board P-TKS-02, frame 5): the athletes see the same card and toast with that person's name.",
+           ["J. Cruz accepted first and allowed the camera on their phone (board P-TKS-02, frame 3). Both athletes move to the face-off on their own; nobody taps here.",
+            "Same seated state whether the timekeeper accepted an ask or joined by code from the bench (board P-TKS-02, frame 5): the athletes see the same card with that person's name (the toast only appears when other asks were withdrawn).",
             "S. Patel's sheet closes with: J. Cruz is timing this one."],
            "J. Cruz is timing · S. Patel's ask was withdrawn. · OPENING THE FACE-OFF",
            []),
