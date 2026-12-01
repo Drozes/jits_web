@@ -150,3 +150,50 @@ Neither BUILD-PLAN.md nor KICKOFF-PROMPT.md contains an em dash (U+2014) or a ho
 | 35 | Known pre-existing failure "pgTAP 148 test 7, jr_be-1ct" | UNVERIFIABLE | Not run; jr_be CLAUDE.md documents 148 #24 on a fresh database instead (SHOULD-FIX 9) |
 
 Also checked without a line number: `faceoff-top.tsx` is 489 lines (CONFIRMED); `tools/match-loop/sim/capture-screens.ts`, `lib/arena/dev-go-live-hooks.ts`, `tools/match-loop/LOOP.md` and the flags `--preflight-only`, `--tk-flag-on`, `--no-pending` exist (CONFIRMED); `npm run db:types` is hard-wired to `../jr_be` and `../jits_web` (CONFIRMED); board `copy:` lines exist on boards 01 to 08, with boards 04 to 08 using "BRIEF ...; NEW ..." markers that the parser must strip (CONFIRMED). No citation was found WRONG; the only imprecision is item 24's first line number, which points inside the function rather than at its start.
+
+## Re-check (2026-12-01, plan revision 2, commit ad423b8b)
+
+Verdict: **READY AFTER TWO SMALL FIXES.** All seven MUST-FIX items are closed and every SHOULD-FIX item was applied. Re-reading the whole plan turned up two places where the new 24 hour default contradicts text that was not updated. Each would turn a gate red with no rule for what to do, so both still count as must-fix. Each is a one-line edit, and no further review round is needed once they are made. Neither file contains an em dash (U+2014) or a horizontal bar (U+2015). The kickoff and the plan agree on paths, defaults, gates and stop conditions, apart from the minor points listed below.
+
+### MUST-FIX items: status
+
+| Item | Status | Where it is closed |
+|---|---|---|
+| MF-1 backend stacks | Closed | P4b, P12 (disk and memory), section 4 "Stacks", G1 (fresh throwaway stack, shared stack backed up and migrated once), kickoff Mandate line 15 |
+| MF-2 push and `db:types` override | Closed | Section 5 "CLAUDE.md overrides", kickoff line 16 |
+| MF-3 drift hook | Closed | P13, section 5 worktree setup, Phase 6 tagging from the main checkout, kickoff line 17 |
+| MF-4 v2 gate for the timekeeper | Closed | Finding 11, B-25, M4, section 4.4, TS-18 |
+| MF-5 result windows | Closed by the default | Finding 2, B-21, B-21b, M8, section 4.10. The 30 minute override path (dispatch block, no change to `auto_confirm_locked_results`, `dispute_closes_at` on the timekeeper surfaces) is described correctly |
+| MF-6 ownership | Closed | Foundation stub for the edit sheet, Home screen owned by A (the path `app/(app)/(tabs)/(home)/index.tsx` exists), Phase 3 copy owner, harness copy ids as H's first task, guard exception kept until B, `social-payload.ts` owned by BE-A in M9, slice N for the upload files, X-07 and the slice D row for `play-once.ts` |
+| MF-7 harness independence | Closed | Section 7.5 "Independence of the harness", six negative controls, the verifier reruns two, 3 reviewers in Phase 3, kickoff gate items 5 and 8 |
+
+### Remaining MUST-FIX
+
+**R-1. TS-15 still tests a restart that the default no longer builds (sections 7.5 TS-15 and 7.9 item 5).** TS-15 reads "Edit inside the window restarts the dispute window". With the default 24 hour window, section 4.10 and B-20 say no restart is built. TS-15 would fail or test nothing, and gate item 5 needs "TS-00 to TS-18 green". Fix: change TS-15 to "Edit inside the 30 minute window is accepted, `completed_at` does not move, both athletes are told; edit after 30 minutes is refused; with the 30 minute override, the athletes' dispute window restarts from the edit".
+
+**R-2. The copy change of PM-TKS-1 has no path through the copy and visual gates (sections 3.2, 7.6, 7.7, 7.9 item 6).** Three parts of the plan pull against each other:
+- Section 3.2 still says "all copy literal from the frame".
+- Check 2 of section 7.6 fails on any board string that is missing from the deck. The default removes "Either of you can dispute for 30 min." and "OPEN TO DISPUTE UNTIL 7:42 PM", and with a 24 hour window that time also needs a day ("tomorrow").
+- Section 7.7 says any "different" verdict is fixed or waived by the owner, line by line.
+
+As written, gate item 6 goes red, or the team silently ignore-lists the board strings. Fix: give `COPY-DECK.json` a `deviations` list in which each entry names a PM-TKS-n ruling, the board string and the replacement. Check 2 accepts a board string only when it is listed there, check 1 tests the replacement, and the visual review treats a listed deviation as expected. Add "except the deviations recorded in `COPY-DECK.json`" to the 3.2 header and to section 1 "board copy used literally", as the kickoff already says.
+
+### SHOULD-FIX (minor, none blocks)
+
+1. Section 9 Phase 0 still says "Preconditions P1 to P12". P4b and P13 were added, so it should say P1 to P13 including P4b.
+2. The stop rule in section 8 says "reset" without qualification, while the kickoff says "shared-stack reset" and P4b allows resets of throwaway stacks. Use the kickoff's wording.
+3. TS-14 "dispute ... outside the window" and the 24 hour silent confirm cannot be reached in a harness run. `match_result_lock_seconds()` is a constant `SELECT 86400` with no test-only override, unlike `_tk_window`. Say that the harness backdates `matches.completed_at` as the service role (or leaves this to pgTAP 076 to 078 and 121), so nobody adds a new override function to a flag-OFF path.
+4. Peak concurrency in Phase 3 is 8 (5 implementers plus 3 reviewers), but the Phase 3 copy owner is a ninth agent. Either run the copy owner only between merges while a reviewer is idle, or say that the cap counts it.
+5. Rows X-06, X-07 and X-08 in the section 3.3 table have four cells under a three-column header, so the Source text spills into the Proof column. Add a Source column or drop the cell.
+6. The merge-order bullet in section 8 omits slice N, which the slice table says merges only after G4. Add it after E.
+7. Foundation ships the edit sheet's stub and slice B fills its body. Put the frozen props in a separate types file so that the sheet file itself has one owner.
+8. Slice D's resume card is mounted through `components/dashboard/home-resume-cards.tsx`, not directly in the Home screen file. Slice A's banners may belong there too, and that file is unowned. Give it to slice A along with the Home screen file.
+
+### Section 4.10 under the 24 hour default
+
+Section 4.10 is otherwise consistent:
+- The edit guard anchors on `completed_at`, pgTAP proves that it never moves, and so an edit inside the first 30 minutes leaves at least 23.5 hours to dispute. Dropping D-10's restart is therefore safe and is stated in B-20.
+- `dispute_match_result`, `auto_confirm_locked_results`, `match_result_lock_seconds()` and `get_match_details.dispute_locks_at` all stay untouched, so flag-OFF risk at that point falls to zero, and B-21b holds trivially.
+- The confirm-by-both closure in the edit guard is indeed harmless, because athletes no longer confirm by hand in timekeeper mode.
+
+The only fallout is R-1 and R-2 above, plus SHOULD-FIX 3.

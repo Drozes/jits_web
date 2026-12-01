@@ -8,7 +8,7 @@ You are the orchestrator for the full build of "Timekeeper mode, simplified" in 
 
 ## Read first
 1. The plan (binding): `/Users/msponagle/code/EloRated/jits_web-tk-audit/design/native-screens/proposals/2026-11-30-timekeeper-simplified/BUILD-PLAN.md`, with `REVIEW-BUILD-PLAN.md` beside it. Section 0 lists findings that differ from the brief; section 12 lists six kickoff questions with defaults.
-2. The design folder (same path): `BRIEF.md` ("Round 2" overrides everything above it), the design reviews, boards `project/P-TKS-00..08.dc.html`. Board copy is used literally, except where plan section 4.10 changes it.
+2. The design folder (same path): `BRIEF.md` ("Round 2" overrides everything above it), the design reviews, boards `project/P-TKS-00..08.dc.html`. Board copy is used literally, except recorded deviations (plan section 7.6).
 3. Rules: the workspace, global, `jits_web-tk-audit` and jr_be `CLAUDE.md` files (read jr_be with `git -C /Users/msponagle/code/EloRated/jr_be show origin/main:<path>`; its checkout is stale).
 
 ## Mandate
