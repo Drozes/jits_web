@@ -30,7 +30,7 @@ Challenger taps ROLL; challenged taps Accept. TK-AR1 copy corrected to say one o
 - Search reaches the server: any ELO RATED member by name (not only the loaded list).
 - Ask up to 3 people at once. The first to accept is seated; the other asks are withdrawn automatically with a quiet note to them ("J. Cruz is timing this one"). Replaces one-at-a-time asks.
 - No one on the app? "Show match code" fallback: a 4-digit code and QR that a bench person enters from Home ("Timekeep a match"). (Deferred Q4 brought back: OWNER DECISION.)
-- Each athlete's own weigh-in happens HERE, in parallel, while waiting: a card at the top "Your weight 172.5 LBS · Confirm" (edit link). Weigh-in no longer waits for the timekeeper (fixes P2-1).
+- Each athlete sees their weight HERE while waiting: an information card "YOUR WEIGHT 172.5 LBS" with "Not my weight? Edit" (owner, Dec 1: no separate confirm button; the face-off's "Ready at {w} lbs" is the one confirm). Correcting weight no longer waits for the timekeeper (fixes P2-1).
 - Deadline: one calm chip "10:00 TO FIND A TIMEKEEPER"; on expiry offer "Keep looking (+5:00)" once instead of cancelling straight away (OWNER DECISION).
 
 ### 3. The asked person (timekeeper request)
@@ -40,7 +40,7 @@ Challenger taps ROLL; challenged taps Accept. TK-AR1 copy corrected to say one o
 - The request can be reopened from Home (banner "M. Reyes asked you to timekeep · Open") until it lapses. Decline asks "Decline?" only if tapped within 2 s of the sheet opening (anti mis-tap), otherwise one tap.
 
 ### 4. Face-off, athletes (W2, W3)
-- If the athlete confirmed weight while finding a timekeeper, the face-off is one big button: "I'm ready". Otherwise "Ready at 172.5 lbs" (confirms own weight + ready in one tap), with "Not my weight? Edit" text link (re-weighs this match).
+- One big button, always: "Ready at 172.5 lbs" (confirms own weight + ready in one tap; owner, Dec 1), with "Not my weight? Edit" text link (re-weighs this match).
 - The opponent's stated weight is information only: "D. OKAFOR · 171.4 LBS".
 - Optional flag: a small text link "Opponent's weight looks off?" placed at the top by the opponent's weight, at least 24 px from any button. Never a full-width button.
 - Status line names the real blocker: "J. CRUZ IS SETTING UP THE CAMERA", "WAITING FOR D. OKAFOR", "J. CRUZ STARTS THE MATCH".
@@ -73,7 +73,7 @@ Challenger taps ROLL; challenged taps Accept. TK-AR1 copy corrected to say one o
 
 | Role | Today (shipped, weight sub-flag ON) | Proposed |
 |---|---|---|
-| Challenger (asks) | 6: Roll, Ask, Confirm lbs, Weight looks right I'm ready, Confirm result, Back | 4: Roll, Ask, I'm ready (weight confirmed in the picker counts in the same card tap: "Ready at 172.5 lbs"), Back |
+| Challenger (asks) | 6: Roll, Ask, Confirm lbs, Weight looks right I'm ready, Confirm result, Back | 4: Roll, Ask, Ready at 172.5 lbs, Back |
 | Challenged | 5: Accept, Confirm lbs, Weight looks right I'm ready, Confirm result, Back | 3: Accept, Ready at 171.4 lbs, Back |
 | Timekeeper | 9: Accept, Confirm A, Confirm B, Start, Hold, winner, finish, Record, Done | 7: Accept, Start, Hold, winner, finish chip, Record, Done |
 | Total | 20 (first match 24) | 14 (first match 16: Accept and film merges consent; camera + mic OS prompts remain) |

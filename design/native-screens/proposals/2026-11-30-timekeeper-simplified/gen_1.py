@@ -252,18 +252,14 @@ def search_field(ph="Search anyone on ELO RATED"):
 
 
 def weight_card(state="open", w=A_W):
-    """The athlete's own weigh-in, in the finder (fixes P2-1: no longer waits for the timekeeper).
-    Edit changes THIS match's weight (reweigh_for_match), not the profile."""
+    """The athlete's own stated weight in the finder: information only (owner, 2026-12-01). It is confirmed by the one
+    Ready at {w} lbs tap at the face-off; there is no separate own-weight confirm anywhere. Edit changes THIS match's
+    weight (reweigh_for_match), not the profile. `state` is kept for call compatibility."""
     lbl = mono("YOUR WEIGHT", 10, INK3, 500, 2.52)
     val = bebas(f"{w} LBS", 30)
-    if state == "open":
-        right = btn_small("Confirm", f"Confirm your weight, {w} pounds")
-        bd = f"1px dashed {AMBER}"
-    else:
-        right = row(ic("check", 14, INK, 3) + mono("CONFIRMED", 10, INK, 700, 1.68), 6)
-        bd = f"1px solid {HL}"
-    return (f'<section aria-label="Your weight" style="box-sizing: border-box; padding: 10px 12px 2px; background: {PLATE}; border: {bd}; border-radius: 3px; display: flex; flex-direction: column; gap: 0; flex-shrink: 0">'
-            f'{row(col(lbl + val, 2) + right, 12, "center", "space-between")}'
+    hint = mono("YOU CONFIRM IT WITH READY", 10, INK3, 500, 1.12)
+    return (f'<section aria-label="Your weight" style="box-sizing: border-box; padding: 10px 12px 2px; background: {PLATE}; border: 1px solid {HL}; border-radius: 3px; display: flex; flex-direction: column; gap: 0; flex-shrink: 0">'
+            f'{row(col(lbl + val, 2) + hint, 12, "flex-end", "space-between")}'
             f'{link("Not my weight? Edit", 12, INK2, "Edit your weight for this match")}</section>')
 
 
@@ -290,10 +286,75 @@ def ask_status_row(name, state, tone=AMBER):
 def asks_card(title, people, foot=None):
     rows_ = "".join(ask_status_row(*p) for p in people)
     f = foot or ""
-    return (f'<section role="status" style="box-sizing: border-box; padding: 14px 4px 4px; display: flex; flex-direction: column; gap: 10px; background: {PLATE}; border: 1px dashed {AMBER}; border-radius: 3px; flex-shrink: 0">'
+    return (f'<section role="status" style="box-sizing: border-box; padding: 14px 4px 4px; display: flex; flex-direction: column; gap: 10px; background: {PLATE}; border: 1px solid {HL}; border-top: 2px solid {AMBER}; border-radius: 3px; flex-shrink: 0">'
             f'<div style="padding: 0 10px">{row(dot() + heading(title, 15, INK), 9, "flex-start")}</div>'
             f'<div style="padding: 0 10px">{para("First to accept times the match. The other asks are withdrawn for you.", 12, INK2)}</div>'
             f'<div>{rows_}</div>{f}</section>')
+
+
+# ---- VS fight card (owner comment on P-TKS-02 frame 1, 2026-12-01: "a bit more flashy"). Shared by gen_1.py and gen_2.py,
+# kept identical in both. Two mirrored Plate corner plates cut on a diagonal; a Signal Red slanted rule runs through the cut
+# with a large Bebas VS on a Void block over it. The "you" side gets a 3 px red accent edge on its outer side. Names DM Sans
+# caps, stated weight in mono beneath, initials avatars; no ratings (A11). No shadows, no gradients, sharp corners (clip-path
+# only cuts the inner edge). The VS is aria-hidden decoration, never a button: the one red primary per phone stays the CTA.
+# Motion (Moment): the VS slams in once when the matchup first appears (scale 1.4 to 1, 180 ms, light haptic); still under
+# Reduce Motion. Not drawn (static boards).
+def vs_card(left, right, you=None, h=76, stack=False):
+    """left/right: {"name", "init", "sub" (HTML or "")}. you: "left", "right" or None. h: 76 (default) or 56 (compact).
+    sub carries the stated weight and the athlete's state line (ready_line): readiness lives inside the plate, never in a
+    separate bordered box (Oct 23 owner decision, jits-o47s.45). stack=True puts the avatar above the name (narrow sheets)."""
+    cut = 16 if h >= 70 else 12
+    vs = 48 if h >= 70 else 40
+    av = 44 if stack else (36 if h >= 70 else 28)
+
+    def ava(p):
+        return (f'<span aria-hidden="true" style="width: {av}px; height: {av}px; box-sizing: border-box; flex-shrink: 0; display: flex; align-items: center; justify-content: center; '
+                f'background: {BRIGHT}; border: 1px solid {HLS}; border-radius: 2px; font-family: {MONO}; font-weight: 700; font-size: {11 if av > 30 else 10}px; letter-spacing: 1.12px; color: {INK}">{q(p["init"])}</span>')
+
+    def txt(p, right_al):
+        al = "flex-end" if right_al else "flex-start"
+        nm = (f'<span style="font-family: {DM}; font-weight: 700; font-size: {15 if h >= 70 else 14}px; line-height: 18px; letter-spacing: 0.8px; text-transform: uppercase; '
+              f'color: {INK}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%">{q(p["name"])}</span>')
+        fl = "0 0 auto; max-width: 100%" if stack else "1 1 0"
+        return f'<span style="flex: {fl}; min-width: 0; display: flex; flex-direction: column; align-items: {al}; gap: 4px">{nm}{p.get("sub", "")}</span>'
+
+    def side(p, is_right):
+        edge = ""
+        if you == ("right" if is_right else "left"):
+            edge = f'<span aria-hidden="true" style="position: absolute; top: 0; bottom: 0; {"right" if is_right else "left"}: 0; width: 3px; background: {RED}"></span>'
+        clip = (f"polygon({cut}px 0, 100% 0, 100% 100%, 0 100%)" if is_right else f"polygon(0 0, 100% 0, calc(100% - {cut}px) 100%, 0 100%)")
+        pad = f"0 12px 0 {cut + 14}px" if is_right else f"0 {cut + 14}px 0 12px"
+        inner = (txt(p, True) + ava(p)) if is_right else (ava(p) + txt(p, False))
+        fd = "row"
+        if stack:
+            inner, fd = ava(p) + txt(p, is_right), "column"
+            pad = f"0 12px 0 {cut + 6}px" if is_right else f"0 {cut + 6}px 0 12px"
+        ai = ("flex-end" if is_right else "flex-start") if stack else "center"
+        jc = "center"
+        return (f'<div style="position: relative; flex: 1 1 0; min-width: 0; height: 100%; box-sizing: border-box; padding: {pad}; display: flex; flex-direction: {fd}; align-items: {ai}; justify-content: {jc}; gap: {8 if stack else 10}px; '
+                f'background: {PLATE}; clip-path: {clip}">{edge}{inner}</div>')
+    import math
+    ang = round(math.degrees(math.atan(cut / h)), 2)
+    label = f'{left["name"]} versus {right["name"]}'
+    return (f'<div role="group" aria-label="{q(label)}" style="position: relative; height: {h}px; flex-shrink: 0; display: flex; flex-direction: row; gap: 6px; background: {VOID}">'
+            f'{side(left, False)}{side(right, True)}'
+            f'<span aria-hidden="true" style="position: absolute; top: 0; bottom: 0; left: calc(50% - 2px); width: 4px; background: {RED}; transform: skewX(-{ang}deg)"></span>'
+            f'<span aria-hidden="true" style="position: absolute; top: 50%; left: 50%; width: {vs + 8}px; height: {vs - 4}px; margin: -{(vs - 4) // 2}px 0 0 -{(vs + 8) // 2}px; '
+            f'display: flex; align-items: center; justify-content: center; background: {VOID}; transform: skewX(-{ang}deg)">'
+            f'<span style="font-family: {BEBAS}; font-size: {vs}px; line-height: {vs}px; letter-spacing: 1px; color: {RED}; transform: skewX({ang}deg); padding-top: 3px">VS</span></span></div>')
+
+
+def ready_line(label, done):
+    """An athlete's state as a plain mono line (no border, no fill, never tappable-looking): done = ink with a check,
+    pending = attention amber with a dot. Never Gain Green, never red."""
+    if done:
+        mark = f'<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="{INK}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display: block; flex-shrink: 0"><path d="M20 6 9 17l-5-5"></path></svg>'
+        c = INK
+    else:
+        mark = f'<span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 3px; background: {AMBER}; flex-shrink: 0"></span>'
+        c = AMBER
+    return (f'<span role="status" style="display: inline-flex; flex-direction: row; align-items: center; gap: 5px">{mark}'
+            f'<span style="font-family: {MONO}; font-weight: 700; font-size: 10px; line-height: 13px; letter-spacing: 1.12px; text-transform: uppercase; color: {c}; white-space: nowrap">{q(label)}</span></span>')
 
 
 # =========================================================== row-board layout
@@ -420,18 +481,18 @@ def b01():
 
     frames = [
         fr("1 · ATHLETE (M. REYES)", "Who's timing?", f1,
-           ["One screen for both athletes. Own weight first, confirmed here while waiting: weigh-in no longer waits for the timekeeper (fixes P2-1). Not my weight? Edit opens Your weight for this match (it re-weighs this match, not the profile).",
+           ["One screen for both athletes. Own stated weight first, information only: it is confirmed by the single Ready at 172.5 lbs tap at the face-off, so there is no separate weight confirm and nothing waits for the timekeeper (fixes P2-1). Not my weight? Edit opens Your weight for this match (it re-weighs this match, not the profile).",
             "Sections in order: RECENT TIMEKEEPERS (timed for either athlete before), HERE NOW (live nearby, distance band shown), FRIENDS. The list updates on its own and supports pull to refresh. Search reaches the server: any member by name.",
-            "Top recent timekeeper is pre-ticked; tick more to ask up to 3. The happy path is one tap, like today: Ask J. Cruz. With more ticked the button counts them (Ask 2 people). The one red primary on the surface is the ask; Confirm is secondary."],
-           "Who's timing? · YOUR WEIGHT 172.5 LBS · Confirm · Not my weight? Edit · 10:00 TO FIND A TIMEKEEPER · Search anyone on ELO RATED · RECENT TIMEKEEPERS · TIMED 2 OF YOUR MATCHES · HERE NOW · ON THE MAT · FRIENDS · PICK UP TO 3 · 1 PICKED · Ask J. Cruz (Ask {n} people with more ticked); TK-P3 kept",
+            "Top recent timekeeper is pre-ticked; tick more to ask up to 3. The happy path is one tap, like today: Ask J. Cruz. With more ticked the button counts them (Ask 2 people). The one red primary on the surface is the ask."],
+           "Who's timing? · YOUR WEIGHT 172.5 LBS · YOU CONFIRM IT WITH READY · Not my weight? Edit · 10:00 TO FIND A TIMEKEEPER · Search anyone on ELO RATED · RECENT TIMEKEEPERS · TIMED 2 OF YOUR MATCHES · HERE NOW · ON THE MAT · FRIENDS · PICK UP TO 3 · 1 PICKED · Ask J. Cruz (Ask {n} people with more ticked); TK-P3 kept",
            [dtag("D-1"), dtag("D-3")]),
         fr("2 · ATHLETE (M. REYES)", "Asks in flight", f2,
            ["M. Reyes ticked S. Patel as well, so both asks are live at once (D-1). Each row shows its own state and answer clock (2:00 each, unchanged). The first accept seats the timekeeper; the others are withdrawn and get a quiet note: J. Cruz is timing this one.",
-            "Weight is already confirmed, so nothing else is owed before the face-off."],
+            "Nothing else is owed before the face-off: the own weight is confirmed there, with Ready."],
            "Asked J. Cruz, S. Patel. · First to accept times the match. · WAITING · Ask someone else",
            [dtag("D-1")]),
         fr("2b · OTHER ATHLETE (D. OKAFOR)", "The other athlete sees the same asks", f2b,
-           ["Same screen, same live list of asks, named for who sent them. D. Okafor confirms his own weight here in parallel. Either athlete can ask; the cap of 3 is per match, not per athlete."],
+           ["Same screen, same live list of asks, named for who sent them. D. Okafor sees his own stated weight and can fix it here in parallel. Either athlete can ask; the cap of 3 is per match, not per athlete."],
            "M. Reyes asked J. Cruz, S. Patel. · YOUR WEIGHT 171.4 LBS",
            []),
         fr("3 · ATHLETE", "Seated: J. Cruz is timing", f3,
@@ -455,18 +516,14 @@ def b01():
            [dtag("D-4")]),
     ]
     return row_board(KICK, "Find a timekeeper (athletes)",
-                     "Replaces the one-at-a-time picker. Both athletes weigh in and look for a timekeeper at the same time, on one screen. Asks go to up to 3 people at once; the first to accept times the match. If nobody is on the app, a bench person joins by code.",
+                     "Replaces the one-at-a-time picker. Both athletes look for a timekeeper at the same time, on one screen, with their own weight already on it. Asks go to up to 3 people at once; the first to accept times the match. If nobody is on the app, a bench person joins by code.",
                      frames)
 
 
 # =========================================================== P-TKS-02 the asked person
 def matchup():
-    def side(n, right=False):
-        al = "flex-end" if right else "flex-start"
-        return (f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: {al}; gap: 8px">'
-                f'{avatar(n, 56, 16)}{heading(n, 15, INK, True, 0.56, "white-space: nowrap")}</div>')
-    return (f'<div style="display: flex; flex-direction: row; align-items: center; padding: 14px 12px; background: {VOID}; border: 1px solid {HL}; border-radius: 3px">{side(A)}'
-            f'<span style="width: 44px; text-align: center; font-family: {BEBAS}; font-size: 24px; line-height: 28px; color: {NEG}">VS</span>{side(B, True)}</div>')
+    """The asked person's matchup: the shared VS fight card, no you-side, no weights (W1)."""
+    return vs_card({"name": A, "init": "MR"}, {"name": B, "init": "DO"}, None, 112, stack=True)
 
 
 COMMIT = "Film in portrait, run the clock, record the result. About 8 minutes. Keep the app open until the upload finishes."
@@ -567,27 +624,11 @@ def b02():
 
 
 # =========================================================== P-TKS-03 athlete face-off
-def plate_ok(t, state, right=False):
-    jc = "flex-end" if right else "flex-start"
-    if state == "ok":
-        return (f'<div style="flex: 1; min-width: 0; height: 44px; box-sizing: border-box; padding: 0 10px; display: flex; align-items: center; justify-content: {jc}; gap: 6px; border: 1px solid {HLS}; border-radius: 3px">'
-                f'{ic("check", 13, INK, 3)}{mono(t, 10, INK, 700, 0.8, True, "overflow: hidden; text-overflow: ellipsis")}</div>')
-    return (f'<div style="flex: 1; min-width: 0; height: 44px; box-sizing: border-box; padding: 0 10px; display: flex; align-items: center; justify-content: {jc}; gap: 6px; border: 1px dashed {AMBER}; border-radius: 3px">'
-            f'{dot()}{mono(t, 10, AMBER, 700, 0.8, True, "overflow: hidden; text-overflow: ellipsis")}</div>')
-
-
-def plates(l, r):
-    return f'<div style="display: flex; flex-direction: row; gap: 8px; flex-shrink: 0">{plate_ok(*l)}<div style="flex: 1.35 1 0; min-width: 0; display: flex">{plate_ok(*r, right=True)}</div></div>'
-
-
-def face_plate(my_w_ok=True):
-    """Matchup plate: names and own weight; no rating (A11)."""
-    mine = (row(ic("check", 12, INK, 3) + mono(f"{A_W} LBS", 11, INK2, 500, 0, False), 6) if my_w_ok
-            else row(dot(AMBER, 6) + mono(f"{A_W} LBS", 11, AMBER, 700, 0, False), 6))
-    return (f'<div style="box-sizing: border-box; display: flex; flex-direction: row; align-items: center; padding: 12px; background: {PLATE}; border: 1px solid {HLS}; border-radius: 3px; flex-shrink: 0">'
-            f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px">{row(f"<span style=\"width: 4px; height: 4px; background: {RED}\"></span>" + heading(A, 16, INK, True, 0.56, "white-space: nowrap"), 7)}{mine}</div>'
-            f'<span style="width: 44px; text-align: center; font-family: {BEBAS}; font-size: 22px; line-height: 26px; color: {NEG}">VS</span>'
-            f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 6px">{heading(B, 16, INK, True, 0.56, "white-space: nowrap")}{mono("OPPONENT", 10, INK3, 500, 1.68)}</div></div>')
+def face_plate(my_w_ok=True, my_ready=False, opp_ready=False):
+    """Matchup plate: the shared VS fight card, you on the left with your own weight; no rating (A11)."""
+    mine = mono(f"{A_W} LBS", 11, INK2, 500, 0, False)  # confirmed by the Ready at {w} lbs tap; the state line says READY
+    st = lambda r: ready_line("READY" if r else "NOT READY", r)
+    return vs_card({"name": A, "init": "MR", "sub": mine + st(my_ready)}, {"name": B, "init": "DO", "sub": mono("OPPONENT", 10, INK3, 500, 1.68) + st(opp_ready)}, "left", 84)
 
 
 def opp_weight():
@@ -605,7 +646,7 @@ def rec_row():
 def tk_row(state, ok=False):
     c = INK if ok else AMBER
     mark = ic("check", 12, INK, 3) if ok else dot()
-    return (f'<div style="min-height: 48px; box-sizing: border-box; padding: 8px 12px; display: flex; flex-direction: row; align-items: center; gap: 12px; background: {PANEL}; border: 1px solid {HL}; border-radius: 3px; flex-shrink: 0">'
+    return (f'<div style="min-height: 48px; box-sizing: border-box; padding: 8px 2px; display: flex; flex-direction: row; align-items: center; gap: 12px; border-top: 1px solid {HLF}; border-bottom: 1px solid {HLF}; flex-shrink: 0">'
             f'{avatar(TK)}<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">{mono("TIMEKEEPER", 10, INK3, 500, 2.52)}{heading(TK, 14, INK)}</div>'
             f'{row(mark + mono(state, 10, c, 700, 1.68), 7)}</div>')
 
@@ -615,21 +656,18 @@ def status_line(t, color=INK):
 
 
 def face(pl, tk_state, tk_ok, status, bottom, my_w_ok=True):
-    return phone(top_bar("FACE-OFF") + face_plate(my_w_ok) + opp_weight()
+    return phone(top_bar("FACE-OFF") + face_plate(my_w_ok, pl[0][1] == "ok", pl[1][1] == "ok") + opp_weight()
                  + f'<div style="flex: 1; min-height: 24px"></div>'
-                 + tk_row(tk_state, tk_ok) + plates(*pl) + rec_row() + status_line(status) + bottom,
+                 + tk_row(tk_state, tk_ok) + rec_row() + status_line(status) + bottom,
                  pad="55px 16px 30px 16px", gap=12)
 
 
-@board("P-TKS-03-Athlete-Faceoff.dc.html", "Proposed (Nov 30): Athlete face-off, own weight only, one I'm ready, optional flag link")
+@board("P-TKS-03-Athlete-Faceoff.dc.html", "Proposed (Nov 30): Athlete face-off, own weight only, one Ready at {w} lbs tap, optional flag link")
 def b03():
     NR, RD = "NOT READY", "READY"
     f1 = face((("YOU · " + NR, "wait"), (f"{B.upper()} · {NR}", "wait")), "SETTING UP CAMERA", False,
-              f"{TK.upper()} IS SETTING UP THE CAMERA", btn_red("I" + APOS + "m ready", 72))
-    f2 = face((("YOU · " + NR, "wait"), (f"{B.upper()} · {NR}", "wait")), "SETTING UP CAMERA", False,
               f"{TK.upper()} IS SETTING UP THE CAMERA",
-              col(btn_red(f"Ready at {A_W} lbs", 72) + f'<div style="display: flex; justify-content: center">{link("Not my weight? Edit", 13, INK2, "Edit your weight for this match", "align-self: center")}</div>', 0),
-              my_w_ok=False)
+              col(btn_red(f"Ready at {A_W} lbs", 72) + f'<div style="display: flex; justify-content: center">{link("Not my weight? Edit", 13, INK2, "Edit your weight for this match", "align-self: center")}</div>', 0))
     # 2b: edit weight sheet
     field = (f'<label style="display: flex; flex-direction: column; gap: 8px">{mono("YOUR WEIGHT FOR THIS MATCH", 10, INK3, 500, 2.52)}'
              f'<span style="display: flex; flex-direction: row; align-items: center; gap: 10px">'
@@ -639,33 +677,30 @@ def b03():
                   f'{heading("Your weight for this match", 20, INK, tag="h2")}'
                   f'{para(f"{B} sees the new weight. It counts for this match only; your profile weight doesn" + APOS + "t change.", 13, INK2)}'
                   f'{field}{btn_red("Save and ready", 64)}{btn_ghost("Cancel", 44)}</div>')
-    f2b = frame(f'<div style="flex: 1; display: flex; flex-direction: column; justify-content: flex-end; background: rgba(0,0,0,0.6)">{edit_sheet}</div>')
-    f3 = face((("YOU · " + RD, "ok"), (f"{B.upper()} · {NR}", "wait")), "CAMERA READY", True,
+    f1b = frame(f'<div style="flex: 1; display: flex; flex-direction: column; justify-content: flex-end; background: rgba(0,0,0,0.6)">{edit_sheet}</div>')
+    f2 = face((("YOU · " + RD, "ok"), (f"{B.upper()} · {NR}", "wait")), "CAMERA READY", True,
               f"WAITING FOR {B.upper()}", f'<div style="height: 72px; display: flex; align-items: center; justify-content: center">{body("You" + APOS + "re ready. Nothing else to do.", 13, INK3)}</div>')
-    f4 = face((("YOU · " + RD, "ok"), (f"{B.upper()} · {RD}", "ok")), "READY TO START", True,
+    f3 = face((("YOU · " + RD, "ok"), (f"{B.upper()} · {RD}", "ok")), "READY TO START", True,
               f"{TK.upper()} STARTS THE MATCH", f'<div style="height: 72px; display: flex; align-items: center; justify-content: center">{body("The countdown starts on every phone.", 13, INK3)}</div>')
     frames = [
-        fr("1 · ATHLETE (M. REYES)", "Weight confirmed while finding: one I'm ready", f1,
-           ["W2: I confirm only my own weight, already done in the finder. The opponent's stated weight is information only. Nobody confirms anybody else's weight.",
+        fr("1 · ATHLETE (M. REYES)", "One tap: Ready at 172.5 lbs", f1,
+           ["W2: the one ready button always names my own weight: one tap confirms it and marks me ready (markMatchReady with no opponent check). Not my weight? Edit sits under it with its own 44 px target. The opponent's stated weight is information only; nobody confirms anybody else's weight.",
             "W3: the flag is a small text link by the opponent's weight at the top, far from the buttons (more than 24 px; here over 300 px). Never a full-width button.",
-            "The status line names the real blocker. Record from my phone is a collapsed row (D8 keeps it optional); tapping it opens the shipped switch and preview."],
-           "THEIR STATED WEIGHT · D. OKAFOR · 171.4 LBS · Opponent's weight looks off? · J. CRUZ IS SETTING UP THE CAMERA · I'm ready · Record from my phone",
+            "Each athlete's state is a mono line inside the VS plate (NOT READY in amber, READY in ink with a check), not a separate box. The status line names the real blocker. Record from my phone is a collapsed row (D8 keeps it optional)."],
+           "THEIR STATED WEIGHT · D. OKAFOR · 171.4 LBS · Opponent's weight looks off? · NOT READY · J. CRUZ IS SETTING UP THE CAMERA · Ready at 172.5 lbs · Not my weight? Edit · Record from my phone",
            []),
-        fr("2 · ATHLETE", "Weight not confirmed yet: Ready at 172.5 lbs", f2,
-           ["One tap confirms my own weight and marks me ready (markMatchReady with no opponent check). Not my weight? Edit sits under the button with its own 44 px target."],
-           "Ready at 172.5 lbs · Not my weight? Edit · 172.5 LBS (amber dot: not confirmed yet)", []),
-        fr("2b · ATHLETE", "Not my weight? Edit: this match's weight", f2b,
-           ["Changes the rated weight for this match (reweigh_for_match), not the profile weight editor. Saving clears only my own ready and marks me ready at the new weight; the opponent and timekeeper see the change. Same sheet from the finder's weight card (without ready)."],
+        fr("1b · ATHLETE", "Not my weight? Edit: this match's weight", f1b,
+           ["Changes the rated weight for this match (reweigh_for_match), not the profile weight editor. Saving clears only my own ready and marks me ready at the new weight; the opponent and timekeeper see the change. Same sheet from the finder's weight card (there it saves the weight without marking ready)."],
            "Your weight for this match · YOUR WEIGHT FOR THIS MATCH · Save and ready · Cancel", []),
-        fr("3 · ATHLETE", "After ready: waiting for D. Okafor", f3,
+        fr("2 · ATHLETE", "After ready: waiting for D. Okafor", f2,
            ["The flag link stays until the timekeeper taps Start: if D. Okafor re-weighs, I can still question it (board P-TKS-04). No second tap is owed."],
-           "YOU · READY · WAITING FOR D. OKAFOR", []),
-        fr("4 · ATHLETE", "Both ready: J. CRUZ STARTS THE MATCH", f4,
+           "READY (yours) · NOT READY (D. Okafor), both inside the VS plate · WAITING FOR D. OKAFOR", []),
+        fr("3 · ATHLETE", "Both ready: J. CRUZ STARTS THE MATCH", f3,
            ["No auto-start: the timekeeper's Start (board P-TKS-05) runs the shared countdown. The flag link is still there until Start; after Start, flags are closed."],
            "J. CRUZ STARTS THE MATCH", []),
     ]
     return row_board(KICK, "Athlete face-off (each athlete's phone)",
-                     "Each athlete confirms only their own weight (W2). The opponent's stated weight is shown for information, with an optional text link to question it (W3). Then one tap: I'm ready.",
+                     "Each athlete confirms only their own weight (W2), with the one tap that also marks them ready: Ready at 172.5 lbs. The opponent's stated weight is shown for information, with an optional text link to question it (W3).",
                      frames)
 
 
@@ -704,7 +739,7 @@ def tap_table():
         return f'<span style="font-family: {BEBAS}; font-size: 40px; line-height: 40px; color: {color}">{n}</span>'
     rows_ = [
         ("Challenger (asks)", 6, [("Roll",), ("Ask",), ("Confirm lbs", "gone"), ("Weight looks right, I'm ready", "gone"), ("Confirm result", "gone"), ("Back",)],
-         4, [("Roll",), ("Ask",), ("I'm ready",), ("Back",)], "Own weight confirm folds into the ready card tap. No confirm-result tap."),
+         4, [("Roll",), ("Ask",), ("Ready at 172.5 lbs",), ("Back",)], "Confirms own weight and ready in one tap. No confirm-result tap."),
         ("Challenged", 5, [("Accept",), ("Confirm lbs", "gone"), ("Weight looks right, I'm ready", "gone"), ("Confirm result", "gone"), ("Back",)],
          3, [("Accept",), ("Ready at 171.4 lbs",), ("Back",)], "Confirms own weight and ready in one tap."),
         ("Timekeeper", 9, [("Accept",), ("Confirm A", "gone"), ("Confirm B", "gone"), ("Start",), ("Hold",), ("Winner",), ("Finish",), ("Record",), ("Done",)],
@@ -764,9 +799,9 @@ def flows():
     ])
     prop = lane("Proposed", "2 HANDOFFS", [
         flow_box("Challenge, accept", "Roll, Accept. TK-AR1 becomes: Accept, then one of you asks a timekeeper."), arrow(),
-        flow_box("Who's timing? and own weight", "In parallel: ask up to 3 at once, live list, server search, code fallback; each confirms own weight", INK), handoff(1),
+        flow_box("Who's timing? and own weight", "Ask up to 3 at once, live list, server search, code fallback; own weight shown, editable, no confirm here", INK), handoff(1),
         flow_box("Seated", "Accept and film, camera and mic allowed at once"), arrow(),
-        flow_box("I'm ready", "One tap; opponent weight is information, flag optional"), handoff(2),
+        flow_box("Ready at {w} lbs", "One tap confirms own weight and ready; opponent weight is information, flag optional"), handoff(2),
         flow_box("Start", "Timekeeper sees READY / NOT READY only", INK),
     ])
     arena = row(mono("ARENA COPY", 10, INK3, 700, 2.52, True, "width: 150px; flex-shrink: 0")
@@ -797,7 +832,7 @@ def b00():
     head = (f'<div style="display: flex; flex-direction: column; gap: 12px">'
             f'{row(status + mono("PAGE: PROPOSED (NOV 30 TIMEKEEPER, SIMPLIFIED) · NOTHING HERE IS BUILT", 10, INK3), 12)}'
             f'{heading("Timekeeper, simplified: map", 44, INK, tag="h1")}'
-            f'<p style="margin: 0; max-width: 1100px">{body("The shipped timekeeper flow costs 20 interactions across three people for a repeat match. This proposal gets it to 14 by finding the timekeeper and weighing in at the same time, asking up to 3 people at once, taking weight off the timekeeper, and dropping taps nobody needs.", 16, INK2)}</p></div>')
+            f'<p style="margin: 0; max-width: 1100px">{body("The shipped timekeeper flow costs 20 interactions across three people for a repeat match. This proposal gets it to 14 by finding the timekeeper while both athletes wait together, asking up to 3 people at once, one Ready at {w} lbs tap per athlete, taking weight off the timekeeper, and dropping taps nobody needs.", 16, INK2)}</p></div>')
 
     why = map_card("WHY: AUDIT FINDINGS (SHIPPED, 40047BDA)", bullets([
         "A repeat match costs 20 interactions (challenger 6, challenged 5, timekeeper 9 incl. a hold); a first match 24. The two-athlete flow costs 15.",
@@ -832,14 +867,14 @@ def b00():
         para("The weight decision is not a flag flip: today the server hard-requires both athletes' opponent checks in timekeeper mode, and Weight looks right, I'm ready silently writes a confirmed opponent check.", 13, INK)
         + bullets([
             "Backend: _tk_start_blockers drops the athlete weight_check_pending rule (keeps weight_flagged); mark_match_ready allows a plain ready; _tk_reweigh_for_match treats a voluntary own-weight correction as the rated weight and clears only that athlete's ready; timekeeper_weight_check set false per match.",
-            "Mobile: TK-F4 becomes I'm ready / Ready at {w} lbs (markMatchReady with false); the flag link stays until Start; Not my weight? Edit calls reweigh_for_match, not the profile editor.",
+            "Mobile: TK-F4 becomes Ready at {w} lbs, always (markMatchReady with false); the flag link stays until Start; Not my weight? Edit calls reweigh_for_match, not the profile editor.",
             "Tests: harness flows and pgTAP for start blockers, ready and reweigh are rewritten.",
         ], 13, INK2, 8)
         + row("".join(
             f'<div style="flex: 1 1 0; box-sizing: border-box; padding: 12px; border: 1px solid {HL}; border-radius: 3px; display: flex; flex-direction: column; gap: 4px">'
             f'<span style="font-family: {BEBAS}; font-size: 34px; line-height: 36px; color: {INK}">{q(n)}</span>{body(t, 12, INK2)}</div>' for n, t in [
                 ("20 to 18", "Weight change alone (timekeeper 9 to 7)"),
-                ("16", "Plus own-weight confirm merged into ready"),
+                ("16", "Plus own-weight confirm merged into the one Ready at {w} lbs tap"),
                 ("14", "Plus parallel timekeeper finding and no athlete confirm-result tap"),
             ]), 12, "stretch"), 14))
     unchanged = map_card("NOT CHANGED", bullets([

@@ -145,29 +145,83 @@ def topbar(label, leave=True, right=""):
             f'<div style="flex: 1; min-width: 88px; display: flex; align-items: center; justify-content: flex-end">{right}</div></div>')
 
 
+# ---- VS fight card (owner comment on P-TKS-02 frame 1, 2026-12-01: "a bit more flashy"). Shared by gen_1.py and gen_2.py,
+# kept identical in both. Two mirrored Plate corner plates cut on a diagonal; a Signal Red slanted rule runs through the cut
+# with a large Bebas VS on a Void block over it. The "you" side gets a 3 px red accent edge on its outer side. Names DM Sans
+# caps, stated weight in mono beneath, initials avatars; no ratings (A11). No shadows, no gradients, sharp corners (clip-path
+# only cuts the inner edge). The VS is aria-hidden decoration, never a button: the one red primary per phone stays the CTA.
+# Motion (Moment): the VS slams in once when the matchup first appears (scale 1.4 to 1, 180 ms, light haptic); still under
+# Reduce Motion. Not drawn (static boards).
+def vs_card(left, right, you=None, h=76, stack=False):
+    """left/right: {"name", "init", "sub" (HTML or "")}. you: "left", "right" or None. h: 76 (default) or 56 (compact).
+    sub carries the stated weight and the athlete's state line (ready_line): readiness lives inside the plate, never in a
+    separate bordered box (Oct 23 owner decision, jits-o47s.45). stack=True puts the avatar above the name (narrow sheets)."""
+    cut = 16 if h >= 70 else 12
+    vs = 48 if h >= 70 else 40
+    av = 44 if stack else (36 if h >= 70 else 28)
+
+    def ava(p):
+        return (f'<span aria-hidden="true" style="width: {av}px; height: {av}px; box-sizing: border-box; flex-shrink: 0; display: flex; align-items: center; justify-content: center; '
+                f'background: {BRIGHT}; border: 1px solid {HLS}; border-radius: 2px; font-family: {MONO}; font-weight: 700; font-size: {11 if av > 30 else 10}px; letter-spacing: 1.12px; color: {INK}">{q(p["init"])}</span>')
+
+    def txt(p, right_al):
+        al = "flex-end" if right_al else "flex-start"
+        nm = (f'<span style="font-family: {DM}; font-weight: 700; font-size: {15 if h >= 70 else 14}px; line-height: 18px; letter-spacing: 0.8px; text-transform: uppercase; '
+              f'color: {INK}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%">{q(p["name"])}</span>')
+        fl = "0 0 auto; max-width: 100%" if stack else "1 1 0"
+        return f'<span style="flex: {fl}; min-width: 0; display: flex; flex-direction: column; align-items: {al}; gap: 4px">{nm}{p.get("sub", "")}</span>'
+
+    def side(p, is_right):
+        edge = ""
+        if you == ("right" if is_right else "left"):
+            edge = f'<span aria-hidden="true" style="position: absolute; top: 0; bottom: 0; {"right" if is_right else "left"}: 0; width: 3px; background: {RED}"></span>'
+        clip = (f"polygon({cut}px 0, 100% 0, 100% 100%, 0 100%)" if is_right else f"polygon(0 0, 100% 0, calc(100% - {cut}px) 100%, 0 100%)")
+        pad = f"0 12px 0 {cut + 14}px" if is_right else f"0 {cut + 14}px 0 12px"
+        inner = (txt(p, True) + ava(p)) if is_right else (ava(p) + txt(p, False))
+        fd = "row"
+        if stack:
+            inner, fd = ava(p) + txt(p, is_right), "column"
+            pad = f"0 12px 0 {cut + 6}px" if is_right else f"0 {cut + 6}px 0 12px"
+        ai = ("flex-end" if is_right else "flex-start") if stack else "center"
+        jc = "center"
+        return (f'<div style="position: relative; flex: 1 1 0; min-width: 0; height: 100%; box-sizing: border-box; padding: {pad}; display: flex; flex-direction: {fd}; align-items: {ai}; justify-content: {jc}; gap: {8 if stack else 10}px; '
+                f'background: {PLATE}; clip-path: {clip}">{edge}{inner}</div>')
+    import math
+    ang = round(math.degrees(math.atan(cut / h)), 2)
+    label = f'{left["name"]} versus {right["name"]}'
+    return (f'<div role="group" aria-label="{q(label)}" style="position: relative; height: {h}px; flex-shrink: 0; display: flex; flex-direction: row; gap: 6px; background: {VOID}">'
+            f'{side(left, False)}{side(right, True)}'
+            f'<span aria-hidden="true" style="position: absolute; top: 0; bottom: 0; left: calc(50% - 2px); width: 4px; background: {RED}; transform: skewX(-{ang}deg)"></span>'
+            f'<span aria-hidden="true" style="position: absolute; top: 50%; left: 50%; width: {vs + 8}px; height: {vs - 4}px; margin: -{(vs - 4) // 2}px 0 0 -{(vs + 8) // 2}px; '
+            f'display: flex; align-items: center; justify-content: center; background: {VOID}; transform: skewX(-{ang}deg)">'
+            f'<span style="font-family: {BEBAS}; font-size: {vs}px; line-height: {vs}px; letter-spacing: 1px; color: {RED}; transform: skewX({ang}deg); padding-top: 3px">VS</span></span></div>')
+
+
+def ready_line(label, done):
+    """An athlete's state as a plain mono line (no border, no fill, never tappable-looking): done = ink with a check,
+    pending = attention amber with a dot. Never Gain Green, never red."""
+    if done:
+        mark = f'<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="{INK}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display: block; flex-shrink: 0"><path d="M20 6 9 17l-5-5"></path></svg>'
+        c = INK
+    else:
+        mark = f'<span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 3px; background: {AMBER}; flex-shrink: 0"></span>'
+        c = AMBER
+    return (f'<span role="status" style="display: inline-flex; flex-direction: row; align-items: center; gap: 5px">{mark}'
+            f'<span style="font-family: {MONO}; font-weight: 700; font-size: 10px; line-height: 13px; letter-spacing: 1.12px; text-transform: uppercase; color: {c}; white-space: nowrap">{q(label)}</span></span>')
+
+
 def fight_chip(you=True, h=64, me="A", sub="weight"):
-    """FaceoffChip. `me` goes left; you=True adds the red 4 px you-mark. sub: weight (LBS only, no rating: A11) or none (W1)."""
+    """The shared VS fight card (vs_card). `me` goes left; you=True adds the red accent edge on the left plate.
+    sub: weight (LBS only, no rating: A11) or none (W1, compact 56 px). h is kept for call compatibility."""
     L, R = (A, B) if me == "A" else (B, A)
-    d = f'<span style="width: 4px; height: 4px; background: {RED}; flex-shrink: 0"></span>' if you else ""
-    pl = "11px" if you else "0"
-    nm = lambda t: f'<span style="font-family: {DM}; font-weight: 700; font-size: 16px; line-height: 21px; letter-spacing: 0.56px; text-transform: uppercase; color: {INK}; white-space: nowrap">{q(t)}</span>'
-    meta = lambda p: "" if sub == "none" else f'<span style="font-family: {MONO}; font-weight: 400; font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; color: {INK3}">{p["w"]} LBS</span>'
-    hh = h if sub != "none" else 48
-    return (f'<div style="height: {hh}px; flex-shrink: 0; box-sizing: border-box; display: flex; flex-direction: row; background: {PLATE}; border: 1px solid {HLS}; border-radius: 3px">'
-            f'<div style="flex: 1; min-width: 0; padding-left: 12px; display: flex; flex-direction: column; justify-content: center; gap: 5px">'
-            f'{row(d + nm(L["short"]), 7)}<span style="padding-left: {pl}">{meta(L)}</span></div>'
-            f'<div style="width: 44px; display: flex; align-items: center; justify-content: center"><span style="font-family: {BEBAS}; font-size: 22px; line-height: 26px; color: {NEG}">VS</span></div>'
-            f'<div style="flex: 1; min-width: 0; padding-right: 12px; display: flex; flex-direction: column; justify-content: center; align-items: flex-end; gap: 5px">'
-            f'{nm(R["short"])}{meta(R)}</div></div>')
+    meta = lambda p: "" if sub == "none" else mono(f"{p['w']} LBS", 11, INK3, 400, 0, False)
+    return vs_card({"name": L["short"], "init": L["init"], "sub": meta(L)}, {"name": R["short"], "init": R["init"], "sub": meta(R)},
+                   "left" if you else None, 76 if sub != "none" else 56)
 
 
 def mini(label, done):
-    """A 24 px status tag (same language as StatusPlate). Done is ink, never Gain Green."""
-    if done:
-        return (f'<span style="display: inline-flex; align-items: center; gap: 5px; height: 24px; box-sizing: border-box; padding: 0 7px; border: 1px solid {HLS}; border-radius: 2px">'
-                f'{mono("✓", 10, INK, 700, 0)}{mono(label, 10, INK, 700, 1.68)}</span>')
-    return (f'<span style="display: inline-flex; align-items: center; gap: 6px; height: 24px; box-sizing: border-box; padding: 0 7px; border: 1px dashed {AMBER}; border-radius: 2px">'
-            f'{dot(AMBER, 6)}{mono(label, 10, AMBER, 700, 1.68)}</span>')
+    """A state line (owner, 2026-12-01: no bordered status boxes that read as buttons). Done is ink, never Gain Green."""
+    return ready_line(label, done)
 
 
 def btn(label, kind="primary", h=56, disabled=False, icon=None, flex=False, extra=""):
@@ -241,15 +295,12 @@ def portrait_cam(wide=True, lines=(), w=120, switch=None):
 
 
 # ---- athlete face-off: mirrors gen_1.py's P-TKS-03 look (face(), face_plate(), opp_weight(), rec_row(), tk_row()) ----
-def face_plate(me="A"):
-    """Matchup plate: names and own weight; no rating (A11)."""
+def face_plate(me="A", my_ready=False, opp_ready=False):
+    """Matchup plate: the shared VS fight card, you on the left with your own weight; no rating (A11)."""
     L, O = (A, B) if me == "A" else (B, A)
-    mine = row(ic("check", 12, INK, 3) + mono(f"{L['w']} LBS", 11, INK2, 500, 0, False), 6)
-    youmark = f'<span style="width: 4px; height: 4px; background: {RED}"></span>'
-    return (f'<div style="box-sizing: border-box; display: flex; flex-direction: row; align-items: center; padding: 12px; background: {PLATE}; border: 1px solid {HLS}; border-radius: 3px; flex-shrink: 0">'
-            f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px">{row(youmark + heading(L["short"], 16, INK, True, 0.56, "white-space: nowrap"), 7)}{mine}</div>'
-            f'<span style="width: 44px; text-align: center; font-family: {BEBAS}; font-size: 22px; line-height: 26px; color: {NEG}">VS</span>'
-            f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 6px">{heading(O["short"], 16, INK, True, 0.56, "white-space: nowrap")}{mono("OPPONENT", 10, INK3, 500, 1.68)}</div></div>')
+    mine = mono(f"{L['w']} LBS", 11, INK2, 500, 0, False)  # confirmed by the Ready at {w} lbs tap; the state line says READY
+    st = lambda r: ready_line("READY" if r else "NOT READY", r)
+    return vs_card({"name": L["short"], "init": L["init"], "sub": mine + st(my_ready)}, {"name": O["short"], "init": O["init"], "sub": mono("OPPONENT", 10, INK3, 500, 1.68) + st(opp_ready)}, "left", 84)
 
 
 def flag_link():
@@ -275,23 +326,10 @@ def tk_card(state, ok=False):
     """TK-F1 timekeeper row on the athlete face-off, with the real blocker as its state."""
     c = INK if ok else AMBER
     mark = ic("check", 12, INK, 3) if ok else dot()
-    return (f'<div style="min-height: 48px; flex-shrink: 0; box-sizing: border-box; padding: 8px 12px; display: flex; flex-direction: row; align-items: center; gap: 12px; background: {PANEL}; border: 1px solid {HL}; border-radius: 3px">'
+    return (f'<div style="min-height: 48px; flex-shrink: 0; box-sizing: border-box; padding: 8px 2px; display: flex; flex-direction: row; align-items: center; gap: 12px; border-top: 1px solid {HLF}; border-bottom: 1px solid {HLF}">'
             f'<span aria-hidden="true" style="width: 28px; height: 28px; box-sizing: border-box; border-radius: 2px; border: 1px solid {HLS}; background: {BRIGHT}; display: flex; align-items: center; justify-content: center; flex-shrink: 0">{mono("JC", 10, INK, 700, 1.12, False)}</span>'
             f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">{mono("TIMEKEEPER", 10, INK3, 500, 2.52)}{heading(TK, 14, INK, False, 0)}</div>'
             f'{row(mark + mono(state, 10, c, 700, 1.68), 7)}</div>')
-
-
-def plate2(t, done, right=False):
-    jc = "flex-end" if right else "flex-start"
-    if done:
-        return (f'<div style="flex: 1; min-width: 0; height: 44px; box-sizing: border-box; padding: 0 10px; display: flex; align-items: center; justify-content: {jc}; gap: 6px; border: 1px solid {HLS}; border-radius: 3px">'
-                f'{ic("check", 13, INK, 3)}{mono(t, 10, INK, 700, 0.8, True, "overflow: hidden; text-overflow: ellipsis")}</div>')
-    return (f'<div style="flex: 1; min-width: 0; height: 44px; box-sizing: border-box; padding: 0 10px; display: flex; align-items: center; justify-content: {jc}; gap: 6px; border: 1px dashed {AMBER}; border-radius: 3px">'
-            f'{dot()}{mono(t, 10, AMBER, 700, 0.8, True, "overflow: hidden; text-overflow: ellipsis")}</div>')
-
-
-def plates(l, r):
-    return f'<div style="display: flex; flex-direction: row; gap: 8px; flex-shrink: 0">{plate2(*l)}<div style="flex: 1.35 1 0; min-width: 0; display: flex">{plate2(*r, right=True)}</div></div>'
 
 
 def status_line(t, color=INK):
@@ -301,9 +339,8 @@ def status_line(t, color=INK):
 def athlete_faceoff(me="A", my_ready=False, opp_ready=False, status=None, status_color=INK, foot="", flag=True, mid="", opp_extra="", tk_state=("CAMERA READY", True)):
     L, O = (A, B) if me == "A" else (B, A)
     st = status_line(status, status_color) if status else ""
-    return screen(topbar("FACE-OFF") + face_plate(me) + opp_block(O, flag, opp_extra)
+    return screen(topbar("FACE-OFF") + face_plate(me, my_ready, opp_ready) + opp_block(O, flag, opp_extra)
                   + f'<div style="flex: 1; min-height: 16px"></div>' + mid + tk_card(*tk_state)
-                  + plates(("YOU · READY" if my_ready else "YOU · NOT READY", my_ready), (O["short"] + (" · READY" if opp_ready else " · NOT READY"), opp_ready))
                   + rec_row() + st + foot, 12, pad="55px 16px 30px 16px")
 
 
@@ -318,9 +355,10 @@ def weight_field(value):
 
 # ---- the timekeeper face-off (W1: no weight UI) ----
 def tk_athlete_row(p, ready):
-    return (f'<div style="height: 56px; flex-shrink: 0; box-sizing: border-box; padding: 0 12px; display: flex; flex-direction: row; align-items: center; gap: 12px; background: {PLATE}; '
-            f'border: 1px {"solid " + HL if ready else "dashed " + AMBER}; border-radius: 3px">{tile(p["init"], 36, 13)}'
-            f'<div style="flex: 1; min-width: 0">{heading(p["short"], 16, INK, True)}</div>{mini("READY" if ready else "NOT READY", ready)}</div>')
+    """An athlete row: plain list row (hairline divider, no box), state as a mono line under the name."""
+    return (f'<div style="height: 56px; flex-shrink: 0; box-sizing: border-box; padding: 0 2px; display: flex; flex-direction: row; align-items: center; gap: 12px; '
+            f'border-bottom: 1px solid {HLF}">{tile(p["init"], 36, 13)}'
+            f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px">{heading(p["short"], 16, INK, True)}{ready_line("READY" if ready else "NOT READY", ready)}</div></div>')
 
 
 def tk_faceoff(a_ready, b_ready, reason=None, reason_color=INK2, chip_t=None, top_extra="", start_enabled=False, below_start=""):
@@ -592,12 +630,12 @@ def tks04():
              notes=["Same face-off as P-TKS-03 frame 3: M. Reyes is already ready and waiting. The flag stays available from the face-off until the timekeeper presses Start, including after ready (coordinator update 2026-11-30). Tapping it does not clear M. Reyes's ready.",
                     "W3: a small text link by the opponent's stated weight at the top, at least 24 px from any button, never a full-width button. The opponent's weight is information only (W2): no confirm tap.",
                     "Flags only before the start: after Start the link is gone everywhere."],
-             copy="P-TKS-03 Opponent's weight looks off?, THEIR STATED WEIGHT, WAITING FOR D. OKAFOR, You're ready. Nothing else to do., Record from my phone; shipped FACE-OFF, YOU · READY, {OPP} · NOT READY, TIMEKEEPER"),
+             copy="P-TKS-03 Opponent's weight looks off?, THEIR STATED WEIGHT, WAITING FOR D. OKAFOR, You're ready. Nothing else to do., Record from my phone; shipped FACE-OFF, READY and NOT READY as state lines inside the VS plate, TIMEKEEPER"),
         dict(step="04 · 2", who=ATH_A, chips=[NEW, owner("D-6")], title="Question D. Okafor's weight?",
              inner=f2,
              notes=["Ask them to re-weigh is the one red primary. Never mind is the large secondary, so a mis-tap lands on the harmless choice. Cancel match (no contest) is destructive text in the negative token, below a rule and never the default.",
                     "Cancel here ends the match at once as a no contest (frame 6), with cancel reason weight_dispute recorded against M. Reyes (the athlete who cancelled). OWNER DECISION D-6: neutral, or does it ever count against the flagger?",
-                    "After Ask, M. Reyes's line under the plates reads WAITING FOR D. OKAFOR TO RE-WEIGH and the link is gone (one flag at a time)."],
+                    "After Ask, M. Reyes's status line reads WAITING FOR D. OKAFOR TO RE-WEIGH and the link is gone (one flag at a time)."],
              copy="BRIEF Question D. Okafor's weight?, Ask them to re-weigh, Cancel match (no contest), Never mind; NEW {OPP} stated {w} lbs. Ask once for a re-weigh, then you decide. Nobody else rules on it.; NEW WAITING FOR {OPP} TO RE-WEIGH"),
         dict(step="04 · 3", who=ATH_B, chips=[NEW], title="Flagged: re-weigh once",
              inner=f3,
