@@ -30,7 +30,9 @@ ROW_GAP = 340  # room for the row title note (y - 280) above each row
 ROWS = [
     ("Nov 30 timekeeper, simplified: map", ["P-TKS-00"]),
     ("Find a timekeeper, the asked person, athlete face-off", ["P-TKS-01", "P-TKS-02", "P-TKS-03"]),
-    ("Weight flag, timekeeper face-off, live, result", ["P-TKS-04", "P-TKS-05", "P-TKS-06", "P-TKS-07"]),
+    ("Weight flag, timekeeper face-off", ["P-TKS-04", "P-TKS-05"]),
+    ("Live, result", ["P-TKS-06", "P-TKS-07"]),
+    ("Reel arrival and Instagram share", ["P-TKS-08"]),
 ]
 SOURCES = ["boards_1.json", "boards_2.json"]
 

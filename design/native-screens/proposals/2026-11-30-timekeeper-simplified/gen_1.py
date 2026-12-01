@@ -42,13 +42,12 @@ FONTS = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=B
 # ---- sample data ----
 A, B, TK, BENCH = "M. Reyes", "D. Okafor", "J. Cruz", "S. Patel"
 A_W, B_W = "172.5", "171.4"
-CODE = "4827"
 
 
 def href(bid):
     """Link to a board on this page. P-TKS-04 to 07 belong to gen_2.py: if its file is already in project/,
     the real id is used (matched by the P-TKS-NN prefix), else the guessed id. Rerun after gen_2.py."""
-    pre = bid[:9]
+    pre = bid[:8]
     hits = sorted(f for f in os.listdir(OUT) if f.startswith(pre + "-") and f.endswith(".dc.html")) if os.path.isdir(OUT) else []
     return hits[0] if len(hits) == 1 else f"{bid}.dc.html"
 
@@ -64,6 +63,8 @@ I = {
     "check": '<path d="M20 6 9 17l-5-5"></path>',
     "video": '<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"></path><rect x="2" y="6" width="14" height="12" rx="2"></rect>',
     "mic": '<path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" x2="12" y1="19" y2="22"></line>',
+    "bell": '<path d="M10.268 21a2 2 0 0 0 3.464 0"></path><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"></path>',
+    "mic_off": '<line x1="2" x2="22" y1="2" y2="22"></line><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"></path><path d="M5 10v2a7 7 0 0 0 12 5"></path><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"></path><path d="M9 9v3a3 3 0 0 0 5.12 2.12"></path><line x1="12" x2="12" y1="19" y2="22"></line>',
     "qr": '<rect width="5" height="5" x="3" y="3" rx="1"></rect><rect width="5" height="5" x="16" y="3" rx="1"></rect><rect width="5" height="5" x="3" y="16" rx="1"></rect><path d="M21 16h-3a2 2 0 0 0-2 2v3"></path><path d="M21 21v.01"></path><path d="M12 7v3a2 2 0 0 1-2 2H7"></path><path d="M3 12h.01"></path><path d="M12 3h.01"></path><path d="M12 16v.01"></path><path d="M16 12h1"></path><path d="M21 12v.01"></path><path d="M12 21v-1"></path>',
     "stopwatch": '<line x1="10" x2="14" y1="2" y2="2"></line><line x1="12" x2="15" y1="14" y2="11"></line><circle cx="12" cy="14" r="8"></circle>',
     "refresh": '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path><path d="M21 3v5h-5"></path><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path><path d="M8 16H3v5"></path>',
@@ -129,7 +130,8 @@ TAG = corner_tag("PROPOSED · TIMEKEEPER, SIMPLIFIED", "amber")
 
 
 def dtag(d):
-    return corner_tag(f"OWNER DECISION {d}", "red")
+    """Round 2: every decision on these boards is taken (owner Dec 1, or on recommendation). Ink, not red."""
+    return corner_tag(f"DECIDED · {d}", "ink")
 
 
 def link(t, size=13, color=INK, aria=None, extra=""):
@@ -156,7 +158,7 @@ def toast(title, desc=None, tone=INK):
 
 
 def notice(t, tone=AMBER):
-    return (f'<div role="alert" style="min-height: 44px; box-sizing: border-box; padding: 10px 12px; display: flex; flex-direction: row; align-items: center; gap: 8px; border: 1px dashed {tone}; border-radius: 3px">'
+    return (f'<div role="alert" style="min-height: 44px; box-sizing: border-box; padding: 10px 12px; display: flex; flex-direction: row; align-items: center; gap: 8px; border: 1px solid {tone}; border-radius: 3px">'
             f'{dot(tone)}{body(t, 13, tone, extra="flex: 1")}</div>')
 
 
@@ -182,7 +184,7 @@ def btn_ghost(t, h=48, color=INK2):
 
 def btn_small(t, aria=None):
     a = f' aria-label="{q(aria)}"' if aria else ""
-    return (f'<button type="button"{a} style="margin: 0; background: none; cursor: pointer; font: inherit; color: inherit; height: 36px; box-sizing: border-box; display: flex; align-items: center; '
+    return (f'<button type="button"{a} style="margin: 0; background: none; cursor: pointer; font: inherit; color: inherit; height: 44px; box-sizing: border-box; display: flex; align-items: center; '
             f'border-radius: 2px; border: 1px solid {HLS}; padding: 0 14px; flex-shrink: 0">'
             f'<span style="font-family: {DM}; font-weight: 700; font-size: 12px; line-height: 15px; text-transform: uppercase; letter-spacing: 1.12px; color: {INK}">{q(t)}</span></button>')
 
@@ -211,11 +213,14 @@ def live_pill():
     return row(dot(GREEN, 7) + mono("LIVE", 10, GREEN, 700, 2.52), 6)
 
 
-def calm_chip(t):
-    """One calm deadline chip: hairline, ink, mono. Turns signal red only in the last 2:00 (unchanged rule)."""
+def calm_chip(t, urgent=False):
+    """The find deadline chip, as shipped (crew/deadline-chip.tsx): attention amber ALWAYS, never Signal Red. At 2:00 or
+    less it only turns bold with the full amber rule (still, no animation)."""
+    bc = AMBER if urgent else AMBER_RULE
+    fw = 700 if urgent else 400
     return (f'<span role="timer" style="display: inline-flex; align-items: center; gap: 6px; height: 28px; box-sizing: border-box; padding: 0 9px; align-self: flex-start; '
-            f'border: 1px solid {HLS}; border-radius: 2px; flex-shrink: 0">{ic("timer", 13, INK2)}'
-            f'<span style="font-family: {MONO}; font-weight: 700; font-size: 11px; line-height: 14px; letter-spacing: 1.12px; font-variant-numeric: tabular-nums; color: {INK}; white-space: nowrap">{q(t)}</span></span>')
+            f'border: 1px solid {bc}; border-radius: 2px; flex-shrink: 0">{ic("timer", 13, AMBER)}'
+            f'<span style="font-family: {MONO}; font-weight: {fw}; font-size: 11px; line-height: 14px; letter-spacing: 1.12px; font-variant-numeric: tabular-nums; color: {AMBER}; white-space: nowrap">{q(t)}</span></span>')
 
 
 def section(t, right=""):
@@ -223,38 +228,55 @@ def section(t, right=""):
                8, "center", "space-between", "margin-top: 2px; flex-shrink: 0")
 
 
-def checkbox(on, name):
+def checkbox(on, name, n=None):
+    """Multi-select box with a 44 px target. A ticked box shows its place in the queue (1, 2, 3) when n is given."""
     if on:
-        return (f'<button type="button" role="checkbox" aria-checked="true" aria-label="Ask {q(name)}" style="margin: 0; width: 44px; height: 44px; padding: 0; border: none; background: none; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0">'
-                f'<span style="width: 24px; height: 24px; border-radius: 2px; background: {INK}; display: flex; align-items: center; justify-content: center">{ic("check", 16, VOID, 3)}</span></button>')
-    return (f'<button type="button" role="checkbox" aria-checked="false" aria-label="Ask {q(name)}" style="margin: 0; width: 44px; height: 44px; padding: 0; border: none; background: none; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0">'
+        mark = mono(str(n), 12, VOID, 700, 0, False) if n else ic("check", 16, VOID, 3)
+        return (f'<button type="button" role="checkbox" aria-checked="true" aria-label="Queue {q(name)}" style="margin: 0; width: 44px; height: 44px; padding: 0; border: none; background: none; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0">'
+                f'<span style="width: 24px; height: 24px; border-radius: 2px; background: {INK}; display: flex; align-items: center; justify-content: center">{mark}</span></button>')
+    return (f'<button type="button" role="checkbox" aria-checked="false" aria-label="Queue {q(name)}" style="margin: 0; width: 44px; height: 44px; padding: 0; border: none; background: none; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0">'
             f'<span style="width: 24px; height: 24px; box-sizing: border-box; border-radius: 2px; border: 1.5px solid {HLS}"></span></button>')
 
 
-def cand(name, sub, sub_color=INK3, live=False, sel=None, right=None, dim=False):
-    """A candidate row (crew/candidate-row.tsx look) with a multi-select box instead of a one-off Ask.
-    No rating on the row: nothing about ratings is shown before a match (A11)."""
+def small_tag(t, tone="ink"):
+    """A 2 px relation or presence tag on a row (mono caps, 10 px). amber = attention (NOT NEARBY, UPDATED)."""
+    c, b = {"amber": (AMBER, AMBER_RULE), "ink": (INK2, HL)}[tone]
+    return (f'<span style="display: inline-flex; align-items: center; height: 18px; box-sizing: border-box; padding: 0 5px; border-radius: 2px; border: 1px solid {b}; '
+            f'font-family: {MONO}; font-weight: 700; font-size: 10px; line-height: 13px; letter-spacing: 1.12px; text-transform: uppercase; color: {c}; white-space: nowrap">{q(t)}</span>')
+
+
+def subline(t, color=INK3):
+    return mono(t, 10, color, 500, 1.12, True, "white-space: normal")
+
+
+def cand(name, subs=(), sel=None, n=None, right=None, dim=False, tags=()):
+    """A candidate row (crew/candidate-row.tsx look) with a queue box. subs: presence and relation lines
+    (str or (str, color)), from THIS athlete's side (D-13). No rating on the row (A11, D-11)."""
     r = right if right is not None else ""
     if sel is not None:
-        r += checkbox(sel, name)
+        r += checkbox(sel, name, n)
     op = " opacity: 0.45;" if dim else ""
     bd = f"border: 1px solid {HLS}; background: {BRIGHT};" if sel else f"border: 1px solid {PANEL}; background: {PANEL};"
+    lines = "".join(subline(*(s if isinstance(s, tuple) else (s,))) for s in subs)
+    tg = row("".join(tags), 6, "center", "flex-start", "flex-wrap: wrap") if tags else ""
     return (f'<div style="min-height: 52px; box-sizing: border-box; display: flex; flex-direction: row; align-items: center; gap: 10px; border-radius: 3px; {bd} padding: 4px 4px 4px 10px; flex-shrink: 0;{op}">'
             f'{avatar(name)}'
-            f'<span style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px">{heading(name, 14, INK, extra="white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}'
-            f'{mono(sub, 10, sub_color, 500, 1.12)}</span>{r}</div>')
+            f'<span style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 4px 0">{heading(name, 14, INK, extra="white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}'
+            f'{lines}{tg}</span>{r}</div>')
 
 
-def search_field(ph="Search anyone on ELO RATED"):
+def search_field(ph="Search by name (3+ letters)", value=None):
+    v = f' value="{q(value)}"' if value else ""
+    edge = INK2 if value else HLS
     return (f'<label style="height: 44px; box-sizing: border-box; padding: 0 12px; display: flex; flex-direction: row; align-items: center; gap: 8px; background: {PLATE}; '
-            f'border: 1px solid {HLS}; border-radius: 3px; flex-shrink: 0">{ic("search", 16, INK3)}'
-            f'<input type="search" placeholder="{q(ph)}" aria-label="{q(ph)}" style="flex: 1; min-width: 0; margin: 0; padding: 0; border: none; outline: none; background: none; font-family: {INTER}; font-size: 14px; color: {INK}"></label>')
+            f'border: 1px solid {edge}; border-radius: 3px; flex-shrink: 0">{ic("search", 16, INK3)}'
+            f'<input type="search" placeholder="{q(ph)}" aria-label="{q(ph)}"{v} style="flex: 1; min-width: 0; margin: 0; padding: 0; border: none; outline: none; background: none; font-family: {INTER}; font-size: 14px; color: {INK}"></label>')
 
 
-def weight_card(state="open", w=A_W):
+def weight_card(w=A_W):
     """The athlete's own stated weight in the finder: information only (owner, 2026-12-01). It is confirmed by the one
-    Ready at {w} lbs tap at the face-off; there is no separate own-weight confirm anywhere. Edit changes THIS match's
-    weight (reweigh_for_match), not the profile. `state` is kept for call compatibility."""
+    Ready at {w} lbs tap at the face-off. Edit changes THIS match's weight (reweigh_for_match), not the profile; a change
+    over 5.0 lbs asks a second tap (weight trace, owner Dec 1)."""
     lbl = mono("YOUR WEIGHT", 10, INK3, 500, 2.52)
     val = bebas(f"{w} LBS", 30)
     hint = mono("YOU CONFIRM IT WITH READY", 10, INK3, 500, 1.12)
@@ -271,25 +293,43 @@ def scroll(inner, gap=8):
     return f'<div style="flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: {gap}px">{inner}</div>'
 
 
-def finder_head(chip="10:00 TO FIND A TIMEKEEPER"):
-    return (col(heading("Who" + APOS + "s timing?", 22, INK, tag="h1")
-                + para("They start the match, run the clock and record the result. They can" + APOS + "t be either of you.", 13, INK2), 4)
-            + calm_chip(chip))
+def finder_head(chip="10:00 TO FIND A TIMEKEEPER", lead="Pick up to 3. We ask them one at a time.", urgent=False, sub=None):
+    s = para(sub, 12, INK3) if sub else ""
+    return (col(heading("Who" + APOS + "s timing?", 22, INK, tag="h1") + para(lead, 13, INK2) + s, 4)
+            + calm_chip(chip, urgent))
 
 
-def ask_status_row(name, state, tone=AMBER):
-    mark = dot(tone) if tone != INK else ic("check", 13, INK, 3)
-    return (f'<div style="height: 40px; box-sizing: border-box; display: flex; flex-direction: row; align-items: center; gap: 10px; padding: 0 10px; border-top: 1px solid {HLF}">'
-            f'{avatar(name, 24, 10)}<span style="flex: 1; min-width: 0">{heading(name, 13, INK)}</span>{row(mark + mono(state, 10, tone, 700, 1.68), 7)}</div>')
+# Queue row states (owner Dec 1, D-1 as a queue; REVIEW-3 #5): QUEUED, SENT, SEEN, TIMING, SAID NO, NO ANSWER, STANDBY.
+QSTATE = {
+    "QUEUED": "off", "SENT": "wait", "SEEN": "wait", "STANDBY": "wait",
+    "TIMING": "done", "SAID NO": "out", "NO ANSWER": "out",
+}
 
 
-def asks_card(title, people, foot=None):
-    rows_ = "".join(ask_status_row(*p) for p in people)
-    f = foot or ""
-    return (f'<section role="status" style="box-sizing: border-box; padding: 14px 4px 4px; display: flex; flex-direction: column; gap: 10px; background: {PLATE}; border: 1px solid {HL}; border-top: 2px solid {AMBER}; border-radius: 3px; flex-shrink: 0">'
-            f'<div style="padding: 0 10px">{row(dot() + heading(title, 15, INK), 9, "flex-start")}</div>'
-            f'<div style="padding: 0 10px">{para("First to accept times the match. The other asks are withdrawn for you.", 12, INK2)}</div>'
-            f'<div>{rows_}</div>{f}</section>')
+def qrow(pos, name, rel, state, t=None, tags=()):
+    kind = QSTATE[state]
+    if kind == "wait":
+        mark, c = dot(AMBER, 6), AMBER
+    elif kind == "done":
+        mark, c = ic("check", 12, INK, 3), INK
+    elif kind == "out":
+        mark, c = ic("x", 12, INK3, 2.5), INK3
+    else:
+        mark, c = "", INK3
+    nc = INK3 if kind == "out" else INK
+    timer = mono(t, 10, INK2, 700, 0.5, False) if t else ""
+    tg = row("".join(tags), 6, "center", "flex-start", "flex-wrap: wrap") if tags else ""
+    return (f'<div style="min-height: 52px; box-sizing: border-box; display: flex; flex-direction: row; align-items: center; gap: 10px; padding: 6px 10px; border-top: 1px solid {HLF}">'
+            f'{mono(str(pos), 10, INK3, 700, 0, False, "width: 10px; flex-shrink: 0")}{avatar(name, 24, 10)}'
+            f'<span style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 3px">{heading(name, 13, nc, extra="white-space: nowrap; overflow: hidden; text-overflow: ellipsis")}{subline(rel)}{tg}</span>'
+            f'<span style="flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 2px">{row(mark + mono(state, 10, c, 700, 1.12), 5)}{timer}</span></div>')
+
+
+def queue_card(title, rows_, foot="", lead=None):
+    ld = f'<div style="padding: 0 10px">{para(lead, 12, INK2)}</div>' if lead else ""
+    return (f'<section role="status" aria-label="Timekeeper queue" style="box-sizing: border-box; padding: 12px 0 0; display: flex; flex-direction: column; gap: 8px; background: {PLATE}; border: 1px solid {HL}; border-top: 2px solid {AMBER}; border-radius: 3px; flex-shrink: 0">'
+            f'<div style="padding: 0 10px">{row(dot() + heading(title, 14, INK), 9, "center")}</div>{ld}'
+            f'<div>{"".join(rows_)}</div>{foot}</section>')
 
 
 # ---- VS fight card (owner comment on P-TKS-02 frame 1, 2026-12-01: "a bit more flashy"). Shared by gen_1.py and gen_2.py,
@@ -385,7 +425,7 @@ def frame_cell(f):
     copy = mono("copy: " + f["copy"], 10, INK3, 400, 0.4, False, "white-space: normal; overflow-wrap: anywhere") if f["copy"] else ""
     return (f'<div style="width: {PHONE_W + 2}px; display: flex; flex-direction: column; gap: 14px; flex-shrink: 0">{phone_box(f["inner"])}'
             f'<div style="display: flex; flex-direction: column; gap: 8px; padding: 0 2px">'
-            f'<div style="display: flex; flex-direction: row; gap: 8px; align-items: center; flex-wrap: wrap">{mono(f["step"], 11, INK, 700, 2.52)}{"".join(f["chips"])}</div>'
+            f'<div style="display: flex; flex-direction: row; gap: 8px; align-items: center; flex-wrap: wrap">{mono(f["step"], 11, INK, 700, 2.52, True, "white-space: normal")}{"".join(f["chips"])}</div>'
             f'{heading(f["title"], 15, INK)}{notes}'
             f'<div style="padding-top: 6px; border-top: 1px solid {HLF}">{copy}</div></div></div>')
 
@@ -413,110 +453,178 @@ KICK = "BRIEF.md · sample: M. Reyes 172.5 LBS, D. Okafor 171.4 LBS, J. Cruz tim
 
 
 # =========================================================== P-TKS-01 find a timekeeper
-def finder_list(selected=(TK, BENCH), dim=False):
-    sel = lambda n: (n in selected) if selected is not None else None
-    live_now = mono("UPDATES LIVE", 10, INK3, 500, 1.68)
-    return (section("RECENT TIMEKEEPERS")
-            + cand(TK, "TIMED 2 OF YOUR MATCHES", sel=sel(TK), dim=dim)
-            + section("HERE NOW", live_now)
-            + cand(BENCH, "ON THE MAT", INK2, sel=sel(BENCH), right=live_pill(), dim=dim)
-            + cand("K. Mori", "SAME GYM", INK3, sel=sel("K. Mori"), right=live_pill(), dim=dim)
-            + section("FRIENDS")
-            + cand("P. Shah", "FRIEND · ONLINE", sel=sel("P. Shah"), dim=dim))
+def dim_frame(inner, where="flex-end", pad="0"):
+    return frame(f'<div style="flex: 1; box-sizing: border-box; display: flex; flex-direction: column; justify-content: {where}; background: rgba(0,0,0,0.6); padding: {pad}">{inner}</div>')
 
 
-@board("P-TKS-01-Find-Timekeeper.dc.html", "Proposed (Nov 30): Find a timekeeper, one screen for both athletes (weigh-in, ask up to 3, match code, +5:00)")
+def board_link(bid, label):
+    """A link to another board, drawn UNDER a phone (N-3: never inside the phone mock-up)."""
+    return f'<a href="{href(bid)}" style="display: inline-flex; align-items: center; min-height: 32px">{mono(label, 10, NEG, 700, 1.68)}</a>'
+
+
+REL_A = "TIMED 4 OF YOUR MATCHES · 0 OF D. OKAFOR" + APOS + "S"
+REL_B = "TIMED 4 OF M. REYES" + APOS + "S MATCHES · 0 OF YOURS"
+
+
+@board("P-TKS-01-Find-Timekeeper.dc.html", "Proposed (Nov 30): Find a timekeeper, round 2: a queue of up to 3 asked one at a time (pre-pick, relation tags, standby, seat fallback, +5:00)")
 def b01():
-    f1 = phone(top_bar("FIND A TIMEKEEPER") + finder_head() + weight_card("open") + search_field()
-               + scroll(finder_list((TK,))) +
-               bottom_bar(mono("PICK UP TO 3 · 1 PICKED", 10, INK3, 500, 1.68, True, "align-self: center") + btn_red(f"Ask {TK}", 56)),
-               pad="55px 16px 30px 16px", gap=12)
+    # 1 · pre-pick while the challenge is pending (D-15)
+    sent_vs = vs_card({"name": A, "init": "MR"}, {"name": B, "init": "DO"}, "left", 56)
+    f1 = phone(top_bar("CHALLENGE", "Arena", "Back to the Arena")
+               + col(row(mono("CHALLENGE SENT", 10, INK3, 700, 2.52) + mono("9:12 LEFT", 11, INK2, 700, 0.5, False), 8, "center", "space-between")
+                     + heading(f"Waiting for {B}", 22, INK, tag="h1"), 6)
+               + sent_vs
+               + f'<div style="height: 1px; background: {HLF}; flex-shrink: 0"></div>'
+               + col(heading("Pick your timekeeper now.", 17, INK, tag="h2") + para(f"We ask them the moment {B} accepts.", 13, INK2), 2)
+               + search_field()
+               + scroll(section("RECENT TIMEKEEPERS")
+                        + cand(TK, ["ON THE MAT", "TIMED 4 OF YOUR MATCHES"], sel=True, n=1, right=live_pill())
+                        + cand("R. Lima", ["OFFLINE", "TIMED 1 OF YOUR MATCHES"], sel=False)
+                        + section("HERE NOW", mono("UPDATES LIVE", 10, INK3, 500, 1.68))
+                        + cand(BENCH, [("ON THE MAT", INK2)], sel=False, right=live_pill()))
+               + bottom_bar(mono(f"QUEUED: {TK.upper()} · ASKED WHEN {B.upper()} ACCEPTS", 10, INK3, 500, 1.12, True, "align-self: center")
+                            + btn_sec("Cancel challenge", 48, color=INK2)),
+               pad="55px 16px 30px 16px", gap=10)
 
-    asked = asks_card(f"Asked {TK}, {BENCH}.", [(TK, "WAITING · 1:42"), (BENCH, "WAITING · 1:42")],
-                      f'<div style="padding: 4px 6px 6px">{btn_sec("Ask someone else", 44)}</div>')
-    f2 = phone(top_bar("FIND A TIMEKEEPER") + finder_head("8:47 TO FIND A TIMEKEEPER") + weight_card("done") + asked
-               + scroll(section("WHILE YOU WAIT") + para("Warm up. You can keep this screen open or lock your phone: we" + APOS + "ll buzz you when someone accepts.", 13, INK2)),
-               pad="55px 16px 30px 16px", gap=12)
+    # 2 · the finder, both athletes (queue)
+    f2 = phone(top_bar("FIND A TIMEKEEPER") + finder_head("9:58 TO FIND A TIMEKEEPER", sub=f"You challenged, you pick. {B} can ask too.")
+               + weight_card() + search_field()
+               + scroll(section("RECENT TIMEKEEPERS")
+                        + cand(TK, ["ON THE MAT", REL_A], sel=True, n=1, right=live_pill())
+                        + section("HERE NOW", mono("UPDATES LIVE", 10, INK3, 500, 1.68))
+                        + cand(BENCH, [("ON THE MAT", INK2)], sel=True, n=2, right=live_pill())
+                        + section("FRIENDS")
+                        + cand("P. Shah", ["YOUR FRIEND"], sel=False, tags=[small_tag("NOT NEARBY", "amber")]))
+               + bottom_bar(mono(f"2 OF YOUR 2 PICKS · {B.upper()} CAN ADD 1", 10, INK3, 500, 1.12, True, "align-self: center") + btn_red(f"Ask {TK} + 1", 56)),
+               pad="55px 16px 30px 16px", gap=10)
 
-    asked_b = asks_card(f"{A} asked {TK}, {BENCH}.", [(TK, "WAITING · 1:42"), (BENCH, "WAITING · 1:42")],
-                        f'<div style="padding: 4px 6px 6px">{btn_sec("Ask someone else", 44)}</div>')
-    f2b = phone(top_bar("FIND A TIMEKEEPER") + finder_head("8:47 TO FIND A TIMEKEEPER") + weight_card("open", B_W) + asked_b
-                + scroll(para("Either of you can ask. Asking more people adds to the same list (3 at most).", 12, INK3)),
-                pad="55px 16px 30px 16px", gap=12)
+    # 2b · own weight edit over 5.0 lbs asks a second tap (weight trace)
+    field = (f'<label style="display: flex; flex-direction: column; gap: 8px">{mono("YOUR WEIGHT FOR THIS MATCH", 10, INK3, 500, 2.52)}'
+             f'<span style="display: flex; flex-direction: row; align-items: center; gap: 10px">'
+             f'<input type="text" inputmode="decimal" value="127.5" aria-label="Your weight for this match, in pounds" style="width: 140px; height: 64px; box-sizing: border-box; padding: 0 12px; margin: 0; font-family: {MONO}; font-weight: 700; font-size: 26px; color: {INK}; background: {VOID}; border: 1px solid {INK2}; border-radius: 3px; outline: none">'
+             f'{mono("LBS", 12, INK2, 500, 2.52)}</span></label>')
+    confirm = (f'<div role="alert" style="box-sizing: border-box; padding: 12px; display: flex; flex-direction: column; gap: 6px; border: 1px solid {AMBER_RULE}; border-left: 3px solid {AMBER}; border-radius: 3px">'
+               f'{mono("BIG CHANGE", 10, AMBER, 700, 1.68)}{body(f"{A_W} to 127.5 lbs: that" + APOS + "s 45.0 lbs less. Save?", 15, INK, 500)}</div>')
+    edit_sheet = (f'<div role="dialog" aria-modal="true" aria-label="Your weight for this match" style="box-sizing: border-box; background: {PLATE}; border: 1px solid {HLS}; border-radius: 8px 8px 0 0; padding: 22px 16px 30px; display: flex; flex-direction: column; gap: 16px">'
+                  f'{heading("Your weight for this match", 20, INK, tag="h2")}'
+                  f'{para(f"{B} sees the new weight. It counts for this match only; your profile weight doesn" + APOS + "t change.", 13, INK2)}'
+                  f'{field}{confirm}{btn_red("Save 127.5 lbs", 56)}{btn_sec("Fix it", 48)}</div>')
+    f2b = dim_frame(edit_sheet)
 
-    seated = (f'<section role="status" style="box-sizing: border-box; padding: 18px 14px; display: flex; flex-direction: column; gap: 12px; background: {PLATE}; border: 1px solid {HLS}; border-top: 2px solid {INK}; border-radius: 3px">'
-              f'{row(avatar(TK, 44, 13) + col(mono("TIMEKEEPER", 10, INK3, 500, 2.52) + heading(f"{TK} is timing", 20, INK, tag="h2"), 2), 12)}'
-              f'{para(f"{TK} is setting up the camera. The face-off opens now.", 13, INK2)}</section>')
-    f3 = phone(top_bar("FIND A TIMEKEEPER") + toast(f"{BENCH}" + APOS + "s ask was withdrawn.") + seated + weight_card("done")
+    # 3 · queue in flight, M. Reyes
+    q3 = queue_card("Asking one at a time", [
+        qrow(1, TK, "TIMED 4 OF YOUR MATCHES", "SEEN", "0:38"),
+        qrow(2, BENCH, "ON THE MAT", "QUEUED"),
+        qrow(3, "K. Mori", f"{B.upper()}" + APOS + "S PICK · SAME GYM", "QUEUED"),
+    ], lead="1:00 each. If they say no or don" + APOS + "t answer, we ask the next one.")
+    f3 = phone(top_bar("FIND A TIMEKEEPER") + finder_head("8:47 TO FIND A TIMEKEEPER") + weight_card() + q3
+               + scroll(section("WHILE YOU WAIT") + para("Warm up. Lock your phone if you like: we" + APOS + "ll buzz you when someone says yes.", 13, INK2)),
+               pad="55px 16px 30px 16px", gap=10)
+
+    # 3b · D. Okafor, other path: a no and a lapse, two slots free
+    q3b = queue_card("Asking one at a time", [
+        qrow(1, TK, REL_B, "SAID NO"),
+        qrow(2, BENCH, "ON THE MAT", "NO ANSWER"),
+        qrow(3, "K. Mori", "YOUR PICK · SAME GYM", "SENT", "0:52"),
+    ], lead=f"{TK} said no. {BENCH} didn" + APOS + "t answer. 2 places free.")
+    f3b = phone(top_bar("FIND A TIMEKEEPER")
+                + finder_head("6:12 TO FIND A TIMEKEEPER", lead=f"{A} is picking a timekeeper. You can ask someone too.")
+                + weight_card(B_W) + q3b
+                + scroll(section("HERE NOW", mono("UPDATES LIVE", 10, INK3, 500, 1.68))
+                         + cand("R. Lima", ["ON THE MAT", f"{A.upper()}" + APOS + "S FRIEND"], sel=True, right=live_pill()))
+                + bottom_bar(btn_red("Add R. Lima", 56)),
+                pad="55px 16px 30px 16px", gap=10)
+
+    # 4 · seated, with standby and the one no-blame swap (D-13)
+    seated = (f'<section role="status" style="box-sizing: border-box; padding: 16px 14px 4px; display: flex; flex-direction: column; gap: 10px; background: {PLATE}; border: 1px solid {HLS}; border-top: 2px solid {INK}; border-radius: 3px; flex-shrink: 0">'
+              f'{row(avatar(TK, 44, 13) + col(mono("TIMEKEEPER", 10, INK3, 500, 2.52) + heading(f"{TK} is timing", 20, INK, tag="h2") + subline(REL_A), 3, "flex: 1; min-width: 0"), 12)}'
+              f'{para("Every match is filmed. Either of you can dispute for 30 min.", 13, INK2)}'
+              f'{link("Ask someone else instead", 13, INK, "Ask someone else instead of " + TK)}</section>')
+    q4 = queue_card("Next up", [qrow(2, BENCH, "ON THE MAT", "STANDBY"), qrow(3, "K. Mori", f"{B.upper()}" + APOS + "S PICK · SAME GYM", "QUEUED")],
+                    lead=f"{BENCH} is on standby until {TK} is ready.")
+    f4 = phone(top_bar("FIND A TIMEKEEPER") + seated + q4 + weight_card()
                + f'<div style="flex: 1"></div>'
-               + row(mono("OPENING THE FACE-OFF", 10, INK2, 700, 2.52) + ic("arrow_r", 14, INK2), 8, "center", "center")
-               + f'<a href="{href("P-TKS-03-Athlete-Faceoff")}" style="align-self: center">{mono("CONTINUES ON BOARD P-TKS-03", 10, NEG, 700, 1.68)}</a>',
-               pad="55px 16px 34px 16px", gap=14)
+               + row(mono("OPENING THE FACE-OFF", 10, INK2, 700, 2.52) + ic("arrow_r", 14, INK2), 8, "center", "center"),
+               pad="55px 16px 34px 16px", gap=12)
 
-    empty = (section("RECENT TIMEKEEPERS") + f'<p style="margin: 0; padding: 10px 0; border-top: 1px dashed {HL}; border-bottom: 1px dashed {HL}">{body("Nobody has timed for you yet.", 13, INK2)}</p>'
-             + section("HERE NOW", mono("UPDATES LIVE", 10, INK3, 500, 1.68)) + f'<p style="margin: 0; padding: 10px 0; border-top: 1px dashed {HL}; border-bottom: 1px dashed {HL}">{body("Nobody nearby is live right now.", 13, INK2)}</p>'
-             + section("FRIENDS") + f'<p style="margin: 0; padding: 10px 0; border-top: 1px dashed {HL}; border-bottom: 1px dashed {HL}">{body("No friends online.", 13, INK2)}</p>')
-    f4 = phone(top_bar("FIND A TIMEKEEPER") + finder_head("6:30 TO FIND A TIMEKEEPER") + weight_card("done") + search_field()
-               + scroll(empty)
-               + bottom_bar(heading("Nobody on the app here?", 15, INK) + para("Someone on the bench can time it from their own phone with a code.", 13, INK2)
-                            + btn_red("Show match code", 56)),
+    # 5 · seat failure: next name asked automatically, both athletes keep READY
+    vs5 = vs_card({"name": A, "init": "MR", "sub": ready_line("READY", True)}, {"name": B, "init": "DO", "sub": ready_line("READY", True)}, "left", 56)
+    q5 = queue_card("Asking one at a time", [qrow(2, BENCH, "ON THE MAT", "SENT", "0:57"), qrow(3, "K. Mori", f"{B.upper()}" + APOS + "S PICK · SAME GYM", "QUEUED")])
+    f5 = phone(top_bar("FIND A TIMEKEEPER")
+               + toast(f"{TK} can" + APOS + f"t film. We asked {BENCH}.", "You both stay ready. Nothing to tap.", AMBER)
+               + vs5 + q5 + weight_card()
+               + f'<div style="flex: 1"></div>',
                pad="55px 16px 30px 16px", gap=12)
 
-    digits = "".join(f'<span style="width: 60px; height: 76px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; background: {PLATE}; border: 1px solid {HLS}; border-radius: 3px">{bebas(d, 52)}</span>' for d in CODE)
-    qr = (f'<div role="img" aria-label="QR code for match code {CODE}" style="width: 168px; height: 168px; box-sizing: border-box; align-self: center; background: {INK}; border-radius: 3px; display: flex; align-items: center; justify-content: center">'
-          f'<div style="width: 140px; height: 140px; display: flex; align-items: center; justify-content: center; border: 2px dashed {VOID}">{mono("QR PLACEHOLDER", 10, VOID, 700, 1.12)}</div></div>')
-    code_sheet = (f'<div role="dialog" aria-modal="true" aria-label="Match code" style="box-sizing: border-box; background: {PLATE}; border: 1px solid {HLS}; border-radius: 8px 8px 0 0; padding: 22px 16px 30px; display: flex; flex-direction: column; gap: 18px">'
-                  f'{row(mono("MATCH CODE", 10, INK3, 700, 2.52) + mono("VALID 6:12", 11, INK2, 700, 1.12), 8, "center", "space-between")}'
-                  f'{row(digits, 10, "center", "center")}{qr}'
-                  f'{para("Someone on the bench opens ELO RATED, taps Timekeep a match and enters this code.", 14, INK, "text-align: center")}'
-                  f'{btn_sec("Done", 48)}</div>')
-    f4b = frame(f'<div style="flex: 1; display: flex; flex-direction: column; justify-content: flex-end; background: rgba(0,0,0,0.6); padding-top: 120px">{code_sheet}</div>')
+    # 6 · nobody here: search, pull to refresh, then Keep looking or leave
+    ptr = row(ic("refresh", 14, INK3) + mono("PULL TO REFRESH", 10, INK3, 500, 1.68), 6, "center", "center", "height: 28px; flex-shrink: 0")
+    empty = lambda t: f'<p style="margin: 0; padding: 10px 0; border-top: 1px solid {HLF}; border-bottom: 1px solid {HLF}">{body(t, 13, INK2)}</p>'
+    f6 = phone(top_bar("FIND A TIMEKEEPER") + ptr + finder_head("1:48 TO FIND A TIMEKEEPER", urgent=True)
+               + search_field(value="Sil")
+               + scroll(section("SEARCH RESULTS")
+                        + cand("A. Silva", ["MEMBER"], sel=False, tags=[small_tag("NOT NEARBY", "amber")])
+                        + section("RECENT TIMEKEEPERS") + empty("Nobody who timed for you is here.")
+                        + section("HERE NOW", mono("UPDATES LIVE", 10, INK3, 500, 1.68)) + empty("Nobody nearby is live right now."))
+               + bottom_bar(para("Nobody here? When the clock runs out you can keep looking for 5 more minutes.", 13, INK2) + btn_sec("Leave match", 48, color=INK2)),
+               pad="55px 16px 30px 16px", gap=10)
 
+    # 7 · 0:00: keep looking once
     end_sheet = (f'<div role="dialog" aria-modal="true" aria-label="No timekeeper yet" style="box-sizing: border-box; background: {PLATE}; border: 1px solid {HLS}; border-radius: 8px; padding: 24px 16px; display: flex; flex-direction: column; gap: 16px">'
-                 f'{calm_chip("0:00 TO FIND A TIMEKEEPER")}'
+                 f'{calm_chip("0:00 TO FIND A TIMEKEEPER", True)}'
                  f'{heading("No timekeeper yet", 20, INK, tag="h2")}'
                  f'{para("Keep looking for 5 more minutes, or cancel. A cancelled match won" + APOS + "t count for either of you.", 14, INK2)}'
                  f'{col(btn_red("Keep looking (+5:00)", 56) + btn_sec("Cancel match", 48, color=INK2), 10)}</div>')
-    f5 = frame(f'<div style="flex: 1; box-sizing: border-box; background: rgba(0,0,0,0.6); padding: 0 16px; display: flex; flex-direction: column; justify-content: center">{end_sheet}</div>')
+    f7 = dim_frame(end_sheet, "center", "0 16px")
 
     frames = [
-        fr("1 · ATHLETE (M. REYES)", "Who's timing?", f1,
-           ["One screen for both athletes. Own stated weight first, information only: it is confirmed by the single Ready at 172.5 lbs tap at the face-off, so there is no separate weight confirm and nothing waits for the timekeeper (fixes P2-1). Not my weight? Edit opens Your weight for this match (it re-weighs this match, not the profile).",
-            "Sections in order: RECENT TIMEKEEPERS (timed for either athlete before), HERE NOW (live nearby, distance band shown), FRIENDS. The list updates on its own and supports pull to refresh. Search reaches the server: any member by name.",
-            "Top recent timekeeper is pre-ticked; tick more to ask up to 3. The happy path is one tap, like today: Ask J. Cruz. With more ticked the button counts them (Ask 2 people). The one red primary on the surface is the ask."],
-           "Who's timing? · YOUR WEIGHT 172.5 LBS · YOU CONFIRM IT WITH READY · Not my weight? Edit · 10:00 TO FIND A TIMEKEEPER · Search anyone on ELO RATED · RECENT TIMEKEEPERS · TIMED 2 OF YOUR MATCHES · HERE NOW · ON THE MAT · FRIENDS · PICK UP TO 3 · 1 PICKED · Ask J. Cruz (Ask {n} people with more ticked); TK-P3 kept",
-           [dtag("D-1"), dtag("D-3")]),
-        fr("2 · ATHLETE (M. REYES)", "Asks in flight", f2,
-           ["M. Reyes ticked S. Patel as well, so both asks are live at once (D-1). Each row shows its own state and answer clock (2:00 each, unchanged). The first accept seats the timekeeper; the others are withdrawn and get a quiet note: J. Cruz is timing this one.",
-            "Nothing else is owed before the face-off: the own weight is confirmed there, with Ready."],
-           "Asked J. Cruz, S. Patel. · First to accept times the match. · WAITING · Ask someone else",
+        fr("1 · CHALLENGER (M. REYES), CHALLENGE PENDING", "Pre-pick while D. Okafor decides", f1,
+           ["D-15: the Arena sent state shows RECENT and HERE NOW. Ticks build the queue now; the first ask fires the moment D. Okafor accepts. A recent timekeeper is pre-ticked only if they are here now (REVIEW-3 #12): J. Cruz is on the mat, R. Lima is offline, so only J. Cruz is ticked.",
+            "No red primary here: ticking is the action and Cancel challenge is secondary. TK-AR2 becomes this line."],
+           "CHALLENGE SENT · Waiting for D. Okafor · Pick your timekeeper now. · We ask them the moment D. Okafor accepts. · QUEUED: J. CRUZ · ASKED WHEN D. OKAFOR ACCEPTS · Cancel challenge",
+           [dtag("D-15")]),
+        fr("2 · CHALLENGER (M. REYES)", "Who's timing? Pick up to 3", f2,
+           ["One screen for both athletes. The queue box shows the order (1, 2). Each athlete adds to one shared queue of 3; at most 2 come from one athlete, so M. Reyes's 2 picks leave 1 for D. Okafor (fixes one athlete picking the timekeeper).",
+            "Relation tags on every row, from this athlete's side (D-13). Search reaches the server: 3 or more letters, rate limited, anyone who blocked either athlete is left out. A result with no nearby location tag is tagged NOT NEARBY on both phones (M-13).",
+            "The deadline chip is amber always, never Signal Red (shipped DeadlineChip). Own weight is information only; Ready at 172.5 lbs on the face-off confirms it."],
+           "Who's timing? · Pick up to 3. We ask them one at a time. · You challenged, you pick. D. Okafor can ask too. · 9:58 TO FIND A TIMEKEEPER · Search by name (3+ letters) · TIMED 4 OF YOUR MATCHES · 0 OF D. OKAFOR'S · YOUR FRIEND · NOT NEARBY · 2 OF YOUR 2 PICKS · D. OKAFOR CAN ADD 1 · Ask J. Cruz + 1",
+           [dtag("D-1"), dtag("D-13")]),
+        fr("2b · ATHLETE", "Not my weight? Edit, over 5.0 lbs", f2b,
+           ["Weight trace (owner, Dec 1): a change of more than 5.0 lbs asks a second tap with both numbers, so a typo (127.5 for 172.5) cannot slip through. Under 5.0 lbs, Save is one tap. The match weight minus the profile weight is stored per match for admin review.",
+            "The edit changes this match's rated weight (reweigh_for_match), not the profile."],
+           "Your weight for this match · BIG CHANGE · 172.5 to 127.5 lbs: that's 45.0 lbs less. Save? · Save 127.5 lbs · Fix it",
+           [dtag("TRACE")]),
+        fr("3 · CHALLENGER (M. REYES)", "The queue, one ask at a time", f3,
+           ["The server keeps one open ask per match (shipped request_already_open and _tk_busy_as unchanged), so other matches at the gym are never starved and there are no accept races or withdrawal notices.",
+            "Each ask has 1:00 (was 2:00). SEEN means the sheet was opened (opened_at on the ask). On a no or a lapse the next name is asked automatically, with no tap. Push is live on prod, so the buzz copy stays."],
+           "Asking one at a time · 1:00 each. If they say no or don't answer, we ask the next one. · SEEN 0:38 · QUEUED · D. OKAFOR'S PICK · WHILE YOU WAIT · Warm up. Lock your phone if you like: we'll buzz you when someone says yes.",
            [dtag("D-1")]),
-        fr("2b · OTHER ATHLETE (D. OKAFOR)", "The other athlete sees the same asks", f2b,
-           ["Same screen, same live list of asks, named for who sent them. D. Okafor sees his own stated weight and can fix it here in parallel. Either athlete can ask; the cap of 3 is per match, not per athlete."],
-           "M. Reyes asked J. Cruz, S. Patel. · YOUR WEIGHT 171.4 LBS",
+        fr("3b · OTHER ATHLETE (D. OKAFOR), ANOTHER PATH", "A no and a lapse free 2 places", f3b,
+           ["Same queue, tags from D. Okafor's side. J. Cruz said no and S. Patel didn't answer, so 2 places are free: either athlete can add someone (still at most 2 picks from one athlete). The added name goes to the end of the queue.",
+            "All row states on this board: QUEUED, SENT, SEEN, TIMING, SAID NO, NO ANSWER, STANDBY."],
+           "M. Reyes is picking a timekeeper. You can ask someone too. · TIMED 4 OF M. REYES'S MATCHES · 0 OF YOURS · SAID NO · NO ANSWER · SENT 0:52 · J. Cruz said no. S. Patel didn't answer. 2 places free. · M. REYES'S FRIEND · Add R. Lima",
+           [dtag("D-1")]),
+        fr("4 · EITHER ATHLETE", "Seated: J. Cruz is timing", f4,
+           ["J. Cruz accepted. The seated card keeps the relation tag. Either athlete may tap Ask someone else instead once per match, before Start, without giving a reason: J. Cruz is told the athletes asked someone else, and the next name is asked (D-13). No approval step.",
+            "S. Patel, next in the queue, is on standby until J. Cruz's seat shows READY or 60 s pass (board P-TKS-02, frame 2b). Both athletes move to the face-off on their own; nobody taps here."],
+           "TIMEKEEPER · J. Cruz is timing · TIMED 4 OF YOUR MATCHES · 0 OF D. OKAFOR'S · Every match is filmed. Either of you can dispute for 30 min. · Ask someone else instead · Next up · S. Patel is on standby until J. Cruz is ready. · STANDBY · OPENING THE FACE-OFF",
+           [dtag("D-13"), board_link("P-TKS-03-Athlete-Faceoff", "CONTINUES ON P-TKS-03")]),
+        fr("5 · BOTH ATHLETES, BACK IN THE FINDER", "The seat fails: the next name is asked", f5,
+           ["J. Cruz denied the camera, failed the consent check, or was away for 30 s before Start. The athletes are not sent back to an empty picker: the next queued name (S. Patel, on standby) is asked at once, with no tap, and both athletes keep their READY. They return to the face-off when S. Patel accepts.",
+            "Replaces shipped TK-D1 (\"{name} left. Pick a new timekeeper.\") when the queue still has a name; with an empty queue TK-D1 stays."],
+           "J. Cruz can't film. We asked S. Patel. · You both stay ready. Nothing to tap. · READY · SENT 0:57 · QUEUED",
            []),
-        fr("3 · ATHLETE", "Seated: J. Cruz is timing", f3,
-           ["J. Cruz accepted first and allowed the camera on their phone (board P-TKS-02, frame 3). Both athletes move to the face-off on their own; nobody taps here.",
-            "Same seated state whether the timekeeper accepted an ask or joined by code from the bench (board P-TKS-02, frame 5): the athletes see the same card with that person's name (the toast only appears when other asks were withdrawn).",
-            "S. Patel's sheet closes with: J. Cruz is timing this one."],
-           "J. Cruz is timing · S. Patel's ask was withdrawn. · OPENING THE FACE-OFF",
-           []),
-        fr("4 · ATHLETE", "Nobody to ask: Show match code", f4,
-           ["All three sections empty. The search still works. The fallback is a code a bench person enters from Home (board P-TKS-02, frame 5)."],
-           "Nobody has timed for you yet. · Nobody nearby is live right now. · No friends online. · Nobody on the app here? · Show match code",
-           [dtag("D-2")]),
-        fr("4b · ATHLETE", "Match code and QR", f4b,
-           ["A 4-digit code and QR, valid while the find deadline runs. Entering it sends the same request as an ask: the bench person accepts on their own phone (consent, camera) and is seated. Busy, deadline and one-timekeeper rules apply as for an ask."],
-           "MATCH CODE · 4827 · Someone on the bench opens ELO RATED, taps Timekeep a match and enters this code. · Done",
-           [dtag("D-2")]),
-        fr("5 · ATHLETE", "10:00 reached: keep looking once", f5,
-           ["Shown to both athletes at 0:00 instead of cancelling straight away. Keep looking adds 5:00 once per match; either athlete can take it. At the second expiry the match cancels as today (no contest, no rating).",
-            "The chip turns signal red in the last 2:00 of either window (shipped rule)."],
-           "No timekeeper yet · Keep looking (+5:00) · Cancel match",
+        fr("6 · ATHLETE", "Nobody here: search, refresh, keep looking", f6,
+           ["No code and no QR in timekeeper mode (owner, D-2 dropped; PM8 stands). What is left: the server search (3+ letters), pull to refresh (the list also updates live), Keep looking (+5:00) at 0:00, or leave.",
+            "At 2:00 or less the chip turns bold with the full amber rule, still amber (shipped rule)."],
+           "PULL TO REFRESH · 1:48 TO FIND A TIMEKEEPER · SEARCH RESULTS · NOT NEARBY · Nobody who timed for you is here. · Nobody nearby is live right now. · Nobody here? When the clock runs out you can keep looking for 5 more minutes. · Leave match",
+           [dtag("D-2 DROPPED")]),
+        fr("7 · BOTH ATHLETES", "0:00: keep looking once", f7,
+           ["Shown to both athletes at 0:00 instead of cancelling straight away. Keep looking adds 5:00 once per match; either athlete can take it. At the second expiry the match cancels as today (no contest, no rating)."],
+           "0:00 TO FIND A TIMEKEEPER · No timekeeper yet · Keep looking for 5 more minutes, or cancel. A cancelled match won't count for either of you. · Keep looking (+5:00) · Cancel match",
            [dtag("D-4")]),
     ]
     return row_board(KICK, "Find a timekeeper (athletes)",
-                     "Replaces the one-at-a-time picker. Both athletes look for a timekeeper at the same time, on one screen, with their own weight already on it. Asks go to up to 3 people at once; the first to accept times the match. If nobody is on the app, a bench person joins by code.",
+                     "Round 2 (Dec 1). Both athletes build one queue of up to 3 names, starting while the challenge is still pending. We ask them one at a time, 1:00 each, and move to the next name on our own. Every row says how the person relates to each athlete. If the seated timekeeper can't film, the next name is asked and nobody loses their READY. No match code: search, refresh and one +5:00.",
                      frames)
 
 
@@ -526,183 +634,291 @@ def matchup():
     return vs_card({"name": A, "init": "MR"}, {"name": B, "init": "DO"}, None, 112, stack=True)
 
 
-COMMIT = "Film in portrait, run the clock, record the result. About 8 minutes. Keep the app open until the upload finishes."
+COMMIT = "Film in portrait, run the clock, record the result. About 15 minutes, including the upload. Keep the app open until the upload finishes."
 # Shipped AI_CONSENT_COPY.timekeeperBody (apps/mobile/lib/moderation/moderation-copy.ts), verbatim: it already names no
 # vendors, and it keeps the third-party AI disclosure that App Review 5.1.2(i) needs.
 CONSENT = ("As timekeeper, you film this match. The video is uploaded to verify the result, protect against fraud and keep the "
            "rankings fair, and to make highlights and promotional content. We may use third-party AI services to analyse it.")
 
 
-def ask_sheet(first=True, timer="1:52"):
-    consent = ""
-    if first:
+def ask_sheet(consent_due=True, timer="0:52"):
+    """consent_due: this account's timekeeper consent version is not current (M-11), not "first time"."""
+    consent, must = "", ""
+    if consent_due:
         consent = (f'<div style="display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid {HL}; border-radius: 3px">'
                    f'{row(ic("video", 15, INK2) + mono("BEFORE YOU FILM", 10, INK2, 700, 2.52), 8)}'
                    f'{para(CONSENT, 12, INK2)}'
-                   f'<a href="#" style="align-self: flex-start; min-height: 32px; display: inline-flex; align-items: center; color: {INK}">{body("Read the Privacy Policy", 12, INK, extra="text-decoration: underline")}</a></div>')
-    primary = "Accept and film" if first else "Accept"
+                   f'<a href="#" style="align-self: flex-start; min-height: 44px; display: inline-flex; align-items: center; color: {INK}">{body("Read the Privacy Policy", 12, INK, extra="text-decoration: underline")}</a></div>')
+        must = para("To timekeep, you need to allow this. Decline if you" + APOS + "d rather not.", 12, INK3, "text-align: center")
+    primary = "Accept and film" if consent_due else "Accept"
     btns = (f'<div style="display: flex; gap: 12px">{btn_sec("Decline", 56, aria="Decline timekeeping", extra="flex: 1 1 0")}'
-            f'{btn_red(primary, 56, href("P-TKS-02-Timekeeper-Ask"), extra="flex: 2 1 0")}</div>')
+            f'{btn_red(primary, 56, extra="flex: 2 1 0")}</div>')
     m, s = timer.split(":")
-    return (f'<div role="dialog" aria-modal="true" aria-label="Timekeep this match?" style="box-sizing: border-box; background: {PLATE}; border: 1px solid {HLS}; border-radius: 8px; padding: 22px 16px; display: flex; flex-direction: column; gap: 16px">'
+    return (f'<div role="dialog" aria-modal="true" aria-label="Timekeep this match?" style="box-sizing: border-box; background: {PLATE}; border: 1px solid {HLS}; border-radius: 8px; padding: 22px 16px; display: flex; flex-direction: column; gap: 14px">'
             f'{row(mono(f"{A.upper()} ASKED YOU", 10, INK2, 700, 2.52) + f"<span role=\"timer\" aria-label=\"{int(m)} minute {int(s)} seconds to answer\">{mono("ANSWER IN " + timer, 13, INK, 700, 0.5, False)}</span>", 10, "center", "space-between")}'
             f'{heading("Timekeep this match?", 22, INK, tag="h1")}'
             f'{matchup()}'
-            f'{row(corner_tag("6 MIN MATCH", "ink") + mono("ABOUT 8 MIN IN ALL", 10, INK3, 500, 1.68), 10)}'
+            f'{row(corner_tag("6 MIN MATCH", "ink"), 10)}'
             f'{para(COMMIT, 14, INK)}'
-            f'{para("Your rating isn" + APOS + "t affected.", 13, INK2)}'
-            f'{consent}{btns}</div>')
+            f'{consent}{btns}{must}</div>')
 
 
-@board("P-TKS-02-Timekeeper-Ask.dc.html", "Proposed (Nov 30): The asked person (who asks, what it commits, Accept and film, camera at accept, reopen from Home, join by code)")
+def tab_header(rating="1,482"):
+    """Shipped tab root header (jits-1ez5): wordmark, hairline rule, the athlete's own rating (opens Your numbers),
+    then the status chip and the bell. The rating is the viewer's own, on Home, outside any match."""
+    chip = (f'<span style="height: 28px; box-sizing: border-box; padding: 0 8px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid {HLS}; border-radius: 2px">'
+            f'{dot(GREEN, 7)}{mono("LIVE", 10, GREEN, 700, 1.68)}</span>')
+    bell = f'<a href="#" aria-label="Notifications" style="width: 44px; height: 44px; display: flex; align-items: center; justify-content: center">{ic("bell", 20, INK)}</a>'
+    left = row(f'<span style="font-family: {BEBAS}; font-size: 26px; line-height: 30px; letter-spacing: 1px; color: {INK}">ELO RATED</span>'
+               + f'<span aria-hidden="true" style="width: 1px; height: 20px; background: {HLS}"></span>'
+               + f'<a href="#" aria-label="Your rating {rating.replace(",", "")}" style="height: 44px; display: flex; align-items: center">{mono(rating, 16, INK, 700, 0, False)}</a>', 10)
+    return row(left + row(chip + bell, 8), 12, "center", "space-between", "height: 56px; flex-shrink: 0")
+
+
+def home_stub():
+    """The rest of Home, unchanged: plain solid shipped-card stand-ins, no label inside the phone (N-3)."""
+    card = lambda h: f'<div aria-hidden="true" style="height: {h}px; flex-shrink: 0; background: {PANEL}; border: 1px solid {HLF}; border-radius: 4px"></div>'
+    return card(180) + card(120) + card(120)
+
+
+def home(banner):
+    return phone(tab_header() + banner + home_stub(), pad="47px 16px 34px 16px", gap=14)
+
+
+def banner(kicker, text, right, tone=AMBER, icon="stopwatch"):
+    return (f'<section aria-label="Timekeeper request" style="box-sizing: border-box; padding: 8px 4px 8px 12px; display: flex; flex-direction: row; align-items: center; gap: 10px; background: {PLATE}; border: 1px solid {HLS}; border-top: 2px solid {tone}; border-radius: 3px; flex-shrink: 0">'
+            f'{ic(icon, 18, tone)}<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">{mono(kicker, 10, INK3, 700, 1.68, True, "white-space: normal")}{body(text, 13, INK, 500)}</span>'
+            f'{right}</section>')
+
+
+@board("P-TKS-02-Timekeeper-Ask.dc.html", "Proposed (Nov 30): The asked person, round 2 (consent by version, about 15 minutes, standby, mic denied, reopen from Home, challenge without rating)")
 def b02():
-    dim = "background: rgba(0,0,0,0.6)"
-    f1 = frame(f'<div style="flex: 1; box-sizing: border-box; {dim}; padding: 0 12px; display: flex; flex-direction: column; justify-content: center">{ask_sheet(True)}</div>')
-    f2 = frame(f'<div style="flex: 1; box-sizing: border-box; {dim}; padding: 0 12px; display: flex; flex-direction: column; justify-content: center">{ask_sheet(False)}</div>')
+    f1 = dim_frame(ask_sheet(True), "center", "0 12px")
+    f2 = dim_frame(ask_sheet(False, "0:41"), "center", "0 12px")
 
-    perm = (f'<div style="flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 22px">'
-            f'{row(f"<span style=\"width: 64px; height: 64px; box-sizing: border-box; border: 1px solid {HLS}; border-radius: 3px; display: flex; align-items: center; justify-content: center\">{ic("video", 30, INK)}</span>" + f"<span style=\"width: 64px; height: 64px; box-sizing: border-box; border: 1px solid {HLS}; border-radius: 3px; display: flex; align-items: center; justify-content: center\">{ic("mic", 30, INK)}</span>", 12)}'
-            f'{mono("YOU" + APOS + "RE TIMING " + A.upper() + " VS " + B.upper(), 10, INK2, 700, 2.52)}'
-            f'{heading("Allow the camera and microphone so the match can start on time.", 24, INK, tag="h1")}'
-            f'{para("You film the match in portrait, with sound. Your phone asks twice now: camera, then microphone.", 14, INK2)}'
-            f'</div>')
-    f2b = phone(toast(f"{TK} is timing this one.", tone=HLS)
-                + f'<div style="flex: 1; display: flex; align-items: center; justify-content: center; border: 1px dashed {HL}; border-radius: 3px">{mono("PREVIOUS SCREEN", 10, PH, 500, 2)}</div>', pad="60px 16px 34px 16px")
-    f3 = phone(top_bar("TIMEKEEPER", "Leave", "Stop timekeeping") + perm + f'<div role="status" style="height: 64px; display: flex; align-items: center; justify-content: center; border: 1px solid {HL}; border-radius: 3px">{mono("YOUR PHONE IS ASKING", 10, INK2, 700, 2.52)}</div>', pad="55px 16px 34px 16px", gap=16)
+    f2b = home(banner("STANDBY", f"{TK} is timing. You" + APOS + f"re next if {TK} can" + APOS + "t.",
+                      btn_small("Not now", "Leave the standby")))
+    f2c = phone(tab_header() + toast("All set.", "The athletes went with someone else this time. Thanks for being up for it.", HLS) + home_stub(),
+                pad="47px 16px 34px 16px", gap=14)
 
-    banner = (f'<section aria-label="Timekeeper request" style="box-sizing: border-box; padding: 4px 4px 4px 12px; display: flex; flex-direction: row; align-items: center; gap: 10px; background: {PLATE}; border: 1px solid {HLS}; border-top: 2px solid {AMBER}; border-radius: 3px">'
-              f'{ic("stopwatch", 18, AMBER)}<span style="flex: 1; min-width: 0">{body(f"{A} asked you to timekeep", 13, INK, 500)}</span>'
-              f'{mono("1:20", 12, INK, 700, 0.5, False)}{btn_small("Open", "Open the timekeeper request")}</section>')
-    tk_entry = (f'<a href="#" style="min-height: 56px; box-sizing: border-box; padding: 0 12px; display: flex; flex-direction: row; align-items: center; gap: 12px; background: {PANEL}; border: 1px solid {HL}; border-radius: 3px; color: {INK}">'
-                f'{ic("qr", 18, INK2)}<span style="flex: 1; display: flex; flex-direction: column; gap: 2px">{heading("Timekeep a match", 14, INK)}{body("Enter a match code from an athlete" + APOS + "s phone", 12, INK3)}</span>{ic("chev_r", 16, INK3)}</a>')
-    home = (row(f'<span style="font-family: {BEBAS}; font-size: 26px; line-height: 30px; letter-spacing: 1px; color: {INK}">ELO RATED</span>', 8, "center", "space-between", "height: 44px; flex-shrink: 0")
-            + banner
-            + f'<div style="flex: 1; display: flex; align-items: center; justify-content: center; border: 1px dashed {HL}; border-radius: 3px">{mono("HOME (UNCHANGED)", 10, PH, 500, 2)}</div>'
-            + tk_entry)
-    f4 = phone(home, pad="55px 16px 34px 16px", gap=14)
+    def perm(icons, kicker, title, text, foot):
+        tiles = "".join(f'<span style="width: 64px; height: 64px; box-sizing: border-box; border: 1px solid {c}; border-radius: 3px; display: flex; align-items: center; justify-content: center">{ic(n, 30, col_)}</span>' for n, c, col_ in icons)
+        return phone(top_bar("TIMEKEEPER", "Leave", "Stop timekeeping")
+                     + f'<div style="flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 22px">{row(tiles, 12)}'
+                       f'{mono(kicker, 10, INK2, 700, 2.52)}{heading(title, 24, INK, tag="h1")}{para(text, 14, INK2)}</div>' + foot,
+                     pad="55px 16px 34px 16px", gap=16)
 
-    boxes = "".join(f'<span style="width: 64px; height: 80px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; background: {PLATE}; border: 1px solid {INK2}; border-radius: 3px">{bebas(d, 52)}</span>' for i, d in enumerate(CODE))
-    code_screen = (f'{heading("Timekeep a match", 24, INK, tag="h1")}'
-                   f'{para("Enter the 4-digit code on an athlete" + APOS + "s phone, or scan their QR.", 14, INK2)}'
-                   f'<label style="display: flex; flex-direction: column; gap: 10px">{mono("MATCH CODE", 10, INK3, 500, 2.52)}'
-                   f'<input type="text" inputmode="numeric" maxlength="4" value="4827" aria-label="Match code" style="position: absolute; width: 1px; height: 1px; opacity: 0; margin: 0; padding: 0; border: none">'
-                   f'{row(boxes, 12, "center", "flex-start")}</label>'
-                   f'{btn_sec("Scan QR code", 48)}'
-                   f'<div style="flex: 1"></div>'
-                   f'{btn_red("Continue", 64)}')
-    f5 = phone(top_bar("TIMEKEEP A MATCH", "Home", "Back to Home") + code_screen, pad="55px 16px 34px 16px", gap=16)
+    status_box = lambda t: f'<div role="status" style="height: 64px; display: flex; align-items: center; justify-content: center">{mono(t, 10, INK2, 700, 2.52)}</div>'
+    who = "YOU" + APOS + "RE TIMING " + A.upper() + " VS " + B.upper()
+    f3 = perm([("video", HLS, INK), ("mic", HLS, INK)], who, "Allow the camera and microphone so the match can start on time.",
+              "You film the match in portrait, with sound. Your phone asks twice now: camera, then microphone.", status_box("YOUR PHONE IS ASKING"))
+    f3b = perm([("video", HLS, INK), ("mic_off", AMBER_RULE, AMBER)], who, "Camera on. Microphone off.",
+               "You" + APOS + "ll film without sound. Fine to start.",
+               col(link("Turn on sound in Settings", 13, INK2, "Open Settings to allow the microphone", "align-self: center") + status_box("OPENING THE FACE-OFF"), 8))
+
+    f4 = home(banner("TIMEKEEPER REQUEST · 0:40", f"{A} asked you to timekeep", btn_small("Open", "Open the timekeeper request")))
+
+    # 5 · incoming challenge without a rating (REVIEW-3 #23, D-11)
+    ch = (f'<div role="dialog" aria-modal="true" aria-label="Incoming challenge" style="box-sizing: border-box; background: {PLATE}; border: 1px solid {HLS}; border-radius: 8px; padding: 24px 16px; display: flex; flex-direction: column; gap: 18px">'
+          f'{row(mono("INCOMING CHALLENGE", 10, INK3, 700, 2.52) + mono("9:41", 13, INK, 700, 0.5, False), 10, "center", "space-between")}'
+          f'{row(avatar(A, 88, 22) + col(bebas(A.upper(), 44) + mono(f"{A_W} LBS", 12, INK2, 500, 1.12), 8, "flex: 1; min-width: 0"), 16)}'
+          f'{para("Accept and we ask " + A + APOS + "s timekeeper pick straight away. You can add one too.", 14, INK)}'
+          f'{para("Leave any time before the start; nothing counts.", 13, INK2)}'
+          f'<div style="display: flex; gap: 12px">{btn_sec("Decline", 56, extra="flex: 1 1 0")}{btn_red("Accept", 56, extra="flex: 2 1 0")}</div>'
+          f'{btn_ghost("Later", 44)}</div>')
+    f5 = dim_frame(ch, "center", "0 12px")
 
     frames = [
-        fr("1 · ASKED PERSON (J. CRUZ), FIRST TIME", "Who asks, what it commits, Accept and film", f1,
-           ["Names who is asking, shows the matchup, the match length and the commitment. The consent text is on the sheet and the button names it, so one tap records consent and accepts (merges the separate Before you film sheet; App Review 5.1.2(i) still met).",
-            "The consent text is the shipped timekeeper consent, verbatim (it names no vendors; the Privacy Policy lists them) and keeps its consent version. Only the button changes: Allow and film becomes Accept and film. Legal review of the merged sheet.",
-            "Decline is one tap. Only if tapped within 2 s of the sheet opening does it ask Decline? first (anti mis-tap)."],
-           "M. REYES ASKED YOU · ANSWER IN 1:52 · Timekeep this match? · 6 MIN MATCH · Film in portrait, run the clock, record the result. About 8 minutes. Keep the app open until the upload finishes. · Accept and film · Decline",
+        fr("1 · ASKED PERSON (J. CRUZ), CONSENT NOT CURRENT", "Who asks, what it commits, Accept and film", f1,
+           ["Shown whenever this account's timekeeper consent version is not current (first time, or the text changed since): consent text on the sheet and the button names it, so one tap records consent and accepts (App Review 5.1.2(i)). The face-off consent gate stays as a fallback.",
+            "Refusing consent means you cannot timekeep, said plainly under the buttons. Consent at sign-up is not drawn (needs legal).",
+            "1:00 to answer (the queue's ask). One honest duration, said once: About 15 minutes, including the upload. No rating line."],
+           "M. REYES ASKED YOU · ANSWER IN 0:52 · Timekeep this match? · 6 MIN MATCH · " + COMMIT + " · BEFORE YOU FILM · Accept and film · Decline · To timekeep, you need to allow this. Decline if you'd rather not.",
            [dtag("D-5")]),
-        fr("2 · ASKED PERSON, REPEAT", "Already consented: Accept", f2,
-           ["Same sheet without the consent block. Accept seats J. Cruz if nobody accepted first; otherwise the sheet closes with J. Cruz is timing this one (or the other name)."],
-           "Accept · Decline · Your rating isn't affected.", []),
-        fr("2b · ASKED PERSON (S. PATEL)", "Someone else accepted first", f2b,
-           ["S. Patel was asked too, but J. Cruz accepted first. S. Patel's sheet closes on its own and a quiet toast says who is timing; nothing to tap. The Home banner goes too."],
-           "J. Cruz is timing this one.", []),
+        fr("2 · ASKED PERSON, CONSENT CURRENT", "Plain Accept", f2,
+           ["Same sheet without the consent block or the must-allow line: plain Accept. Decline is one tap; only within 2 s of the sheet opening does it ask Decline? first (anti mis-tap). A no or a lapse moves the queue to the next name."],
+           "ANSWER IN 0:41 · Accept · Decline", []),
+        fr("2b · NEXT IN THE QUEUE (S. PATEL)", "Standby: you're next if J. Cruz can't", f2b,
+           ["The next queued person is told they are on standby until J. Cruz's seat shows READY or 60 s pass. If the seat fails, they get the normal request sheet (frame 1 or 2) with no extra step. When J. Cruz is READY, the standby ends with a quiet toast and nothing to tap.",
+            "Not now takes S. Patel out of the queue, and the next queued name (if any) becomes standby at once (designer assumption, for the owner). Home below the banner is unchanged."],
+           "STANDBY · J. Cruz is timing. You're next if J. Cruz can't. · Not now · (released) All set. J. Cruz is timing this one. Thanks for being up for it.", []),
+        fr("2c · SEATED TIMEKEEPER (J. CRUZ), AFTER A SWAP", "Released by Ask someone else instead", f2c,
+           ["An athlete used the one no-blame swap (D-13) before Start. J. Cruz is released with a toast that names nobody and gives no reason, and returns to Home. This is the one release notice the queue keeps: it happens at most once per match, after he was seated and may be setting up, so he must be told. Wording for the owner to confirm.",
+            "Home below the toast is unchanged."],
+           "All set. · The athletes went with someone else this time. Thanks for being up for it.", [dtag("D-13")]),
         fr("3 · TIMEKEEPER", "Right after Accept: camera and microphone", f3,
-           ["Asked now, before the face-off, so the no-contest clock never runs during OS prompts. The iOS camera prompt opens over this explainer by itself, then the microphone prompt: no in-app button, so the first match costs only the 2 OS taps the tap budget counts (an Allow button here would be a third, like today's Grant Access).",
-            "Denied: the shipped Open Settings path, shown here rather than on the face-off. Already granted: this screen is skipped."],
-           "Allow the camera and microphone so the match can start on time. · You film the match in portrait, with sound. Your phone asks twice now: camera, then microphone. · YOUR PHONE IS ASKING", []),
+           ["Asked now, before the face-off, so the no-contest clock never runs during OS prompts. The iOS prompts open over this explainer by themselves: no in-app button, only the 2 OS taps. Already granted: skipped."],
+           "YOU'RE TIMING M. REYES VS D. OKAFOR · Allow the camera and microphone so the match can start on time. · You film the match in portrait, with sound. Your phone asks twice now: camera, then microphone. · YOUR PHONE IS ASKING", []),
+        fr("3b · TIMEKEEPER, MICROPHONE DENIED", "Films without sound", f3b,
+           ["Camera allowed, microphone denied: shipped capture still records, without audio. The face-off opens on its own; the seat counts as READY. The reel will have no sound and no beeps for audio sync. Camera denied: the shipped Open Settings path; after 20 s the athletes read J. CRUZ CAN'T FILM YET, and when the seat fails the next name is asked (board P-TKS-01, frame 5)."],
+           "Camera on. Microphone off. · You'll film without sound. Fine to start. · Turn on sound in Settings · OPENING THE FACE-OFF", []),
         fr("4 · ASKED PERSON", "Reopen from Home until it lapses", f4,
-           ["Dismissed the sheet or missed the push? A banner on Home reopens it while the 2:00 request is open. It goes when the request lapses, is withdrawn or someone else is seated.",
-            "Timekeep a match is the code entry for a bench person (frame 5)."],
-           "M. Reyes asked you to timekeep · Open · 1:20 · Timekeep a match", []),
-        fr("5 · BENCH PERSON (S. PATEL)", "Timekeep a match by code", f5,
-           ["From Home. The 4-digit code or QR from an athlete's phone (board P-TKS-01, frame 4b). Continue opens the same request sheet (frame 1 or 2), then the camera step. A wrong or expired code says so under the boxes."],
-           "Timekeep a match · Enter the 4-digit code on an athlete's phone, or scan their QR. · MATCH CODE · Scan QR code · Continue",
-           [dtag("D-2")]),
+           ["Dismissed the sheet or missed the push? A banner under the shipped tab header reopens it while the 1:00 ask is open. It goes when the ask lapses or is answered. No Timekeep a match code entry (D-2 dropped). Home below the banner is unchanged."],
+           "TIMEKEEPER REQUEST · 0:40 · M. Reyes asked you to timekeep · Open", []),
+        fr("5 · CHALLENGED ATHLETE (D. OKAFOR)", "Incoming challenge, no rating", f5,
+           ["The shipped prompt without ELO {n} in the challenger meta (D-11 extended to the prompt): name and stated weight only. Adds that leaving before the start costs nothing.",
+            "M. Reyes pre-picked a timekeeper while the challenge was pending (D-15), so the helper line says the ask fires on accept. With nothing pre-picked it falls back to the corrected TK-AR1: Accept, then one of you asks a timekeeper."],
+           "INCOMING CHALLENGE · M. REYES · 172.5 LBS · Accept and we ask M. Reyes's timekeeper pick straight away. You can add one too. · (no pre-pick) Accept, then one of you asks a timekeeper. · Leave any time before the start; nothing counts. · Decline · Accept · Later",
+           [dtag("D-11")]),
     ]
     return row_board(KICK, f"The asked person ({TK}'s phone)",
-                     "The sheet says who is asking and what timing involves. A first-time timekeeper gives consent and accepts in one tap. Camera and microphone are allowed straight after accepting, before the face-off. A missed request can be reopened from Home, and a bench person can join by code.",
+                     "Round 2 (Dec 1). The sheet says who is asking and what timing involves, in one honest duration. Consent shows whenever the consent version is not current. Camera and microphone are allowed straight after accepting. The next person in the queue waits on standby. A missed ask can be reopened from Home. The challenged athlete's prompt shows no rating.",
                      frames)
 
 
 # =========================================================== P-TKS-03 athlete face-off
-def face_plate(my_w_ok=True, my_ready=False, opp_ready=False):
+def face_plate(my_ready=False, opp_ready=False):
     """Matchup plate: the shared VS fight card, you on the left with your own weight; no rating (A11)."""
-    mine = mono(f"{A_W} LBS", 11, INK2, 500, 0, False)  # confirmed by the Ready at {w} lbs tap; the state line says READY
+    mine = mono(f"{A_W} LBS", 11, INK2, 500, 0, False)
     st = lambda r: ready_line("READY" if r else "NOT READY", r)
     return vs_card({"name": A, "init": "MR", "sub": mine + st(my_ready)}, {"name": B, "init": "DO", "sub": mono("OPPONENT", 10, INK3, 500, 1.68) + st(opp_ready)}, "left", 84)
 
 
-def opp_weight():
-    """Opponent's stated weight, information only, with the optional flag link (W3). Never a button."""
-    return (f'<section aria-label="Opponent weight" style="display: flex; flex-direction: column; gap: 0; padding: 10px 12px 0; border: 1px solid {HL}; border-radius: 3px; flex-shrink: 0">'
-            f'{row(mono("THEIR STATED WEIGHT", 10, INK3, 500, 1.68) + mono(f"{B.upper()} · {B_W} LBS", 12, INK, 700, 1.12, True), 8, "center", "space-between")}'
-            f'<div style="display: flex; justify-content: flex-end">{link("Opponent" + APOS + "s weight looks off?", 12, INK2, "Question the opponent" + APOS + "s weight")}</div></section>')
+SEAT = {"NOT READY": False, "READY": True, "AWAY": False}
+
+
+def seat(state="READY"):
+    """The timekeeper seat (mirrors gen_2.py): the footer slot of the matchup plate. Same words as the athletes
+    (ready_line): READY (ink check), NOT READY (amber dot), AWAY (amber dot, one missed 15 s heartbeat or the 30 s
+    background grace). Source: the presence heartbeat's camera_ready boolean. The name truncates first; the state never
+    truncates. Never shows the weight hold."""
+    nm = mono(TK, 12, INK, 700, 1.12, True, "overflow: hidden; text-overflow: ellipsis; min-width: 0")
+    return (f'<div role="group" aria-label="Timed by {TK}, {state.lower()}" style="height: 40px; flex-shrink: 0; box-sizing: border-box; padding: 0 12px; display: flex; flex-direction: row; align-items: center; gap: 10px; background: {PLATE}; border-top: 1px solid {HLF}">'
+            f'<span aria-hidden="true" style="width: 24px; height: 24px; box-sizing: border-box; border-radius: 2px; border: 1px solid {HLS}; background: {BRIGHT}; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-family: {MONO}; font-weight: 700; font-size: 10px; color: {INK}">JC</span>'
+            f'<span style="flex: 1; min-width: 0; display: flex; flex-direction: row; align-items: baseline; gap: 6px; overflow: hidden">{mono("TIMED BY", 10, INK3, 500, 1.68)}{nm}</span>'
+            f'<span style="flex-shrink: 0">{ready_line(state, SEAT[state])}</span></div>')
+
+
+def plate_group(my_ready=False, opp_ready=False, seat_state="READY"):
+    """One component (mirrors gen_2.py matchup()): the VS plate with the timekeeper seat as its footer slot."""
+    return f'<div style="display: flex; flex-direction: column; flex-shrink: 0">{face_plate(my_ready, opp_ready)}{seat(seat_state)}</div>'
+
+
+def flag_link():
+    """W3: the optional flag, a small text link by the opponent's weight, never a full-width button (44 px tap height)."""
+    return (f'<a href="#" aria-label="Question the opponent{APOS}s weight" style="min-height: 44px; display: inline-flex; align-items: center; color: {INK2}">'
+            f'{body("Opponent" + APOS + "s weight looks off?", 12, INK2, 500, "text-decoration: underline; text-underline-offset: 3px")}</a>')
+
+
+def gap_strip(apart="1.1", division="SAME DIVISION", note=None):
+    """A28 (B-2), mirrors gen_2.py: the shipped gap strip (faceoff-body.tsx: {n} LBS APART · {division}) and TK-WG1,
+    without points. TK-WG1 only when the division gap is above 0 (shipped rule)."""
+    if note is None:
+        note = division != "SAME DIVISION"
+    n = body("Weight gap: the heavier athlete is favoured.", 12, INK2) if note else ""
+    return (f'<div style="display: flex; flex-direction: column; gap: 4px; padding: 8px 0 10px; border-top: 1px solid {HLF}">'
+            f'{mono(apart + " LBS APART · " + division, 10, INK2, 700, 1.68)}{n}</div>')
+
+
+def amber_tag(t):
+    return (f'<span style="display: inline-flex; align-items: center; height: 22px; box-sizing: border-box; padding: 0 8px; border: 1px solid {AMBER_RULE}; border-radius: 2px; '
+            f'font-family: {MONO}; font-weight: 700; font-size: 10px; line-height: 13px; letter-spacing: 1.68px; text-transform: uppercase; color: {AMBER}; white-space: nowrap">{q(t)}</span>')
+
+
+def opp_weight(w=B_W, tag="", line="", apart="1.1", division="SAME DIVISION"):
+    """The opponent's stated weight, information only (W2), with the optional flag link (W3), then the A28 gap strip
+    (mirrors gen_2.py opp_block). tag: an amber tag beside the flag (UPDATED, 8.0 LBS UNDER PROFILE); line: one prose line."""
+    wt = mono(f"{B.upper()} · {w} LBS", 12, INK, 700, 1.12)
+    tg = f'<div style="display: flex; padding-top: 6px">{amber_tag(tag)}</div>' if tag else ""
+    mid = f'{tg}<div style="display: flex; align-items: center; justify-content: flex-end">{flag_link()}</div>'
+    ln = f'<p style="margin: 0; padding-bottom: 4px">{body(line, 13, INK, 500)}</p>' if line else ""
+    return (f'<section aria-label="Opponent weight" style="display: flex; flex-direction: column; padding: 10px 12px 0; border: 1px solid {HL}; border-radius: 3px; flex-shrink: 0">'
+            f'{row(mono("THEIR STATED WEIGHT", 10, INK3, 500, 1.68) + wt, 8, "center", "space-between")}{ln}{mid}{gap_strip(apart, division)}</section>')
 
 
 def rec_row():
-    return (f'<a href="#" aria-label="Record from my phone, off. Open to change" style="height: 44px; box-sizing: border-box; padding: 0 12px; display: flex; flex-direction: row; align-items: center; gap: 10px; border: 1px solid {HLF}; border-radius: 3px; color: {INK}; flex-shrink: 0">'
-            f'{ic("video", 15, INK3)}<span style="flex: 1">{body("Record from my phone", 13, INK2)}</span>{mono("OFF", 10, INK3, 700, 1.68)}{ic("chev_d", 14, INK3)}</a>')
-
-
-def tk_row(state, ok=False):
-    """Owner, Dec 1: the timekeeper is the third seat of the matchup, a slim strip fused under the VS plate with the
-    same state line as the athletes (ready_line): CAMERA READY in ink with a check, or the amber pending state.
-    No separate bordered row, no second READY TO START that repeats the status line."""
-    return (f'<div role="group" aria-label="Timekeeper {TK}" style="height: 40px; flex-shrink: 0; box-sizing: border-box; margin-top: -10px; padding: 0 12px; display: flex; flex-direction: row; align-items: center; gap: 10px; background: {PLATE}; border-top: 1px solid {HLF}">'
-            f'<span aria-hidden="true" style="width: 24px; height: 24px; box-sizing: border-box; border-radius: 2px; border: 1px solid {HLS}; background: {BRIGHT}; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-family: {MONO}; font-weight: 700; font-size: 10px; color: {INK}">JC</span>'
-            f'<span style="flex: 1; min-width: 0; display: flex; flex-direction: row; align-items: baseline; gap: 6px">{mono("TIMED BY", 10, INK3, 500, 1.68)}{mono(TK, 12, INK, 700, 1.12)}</span>'
-            f'{ready_line(state, ok)}</div>')
+    return (f'<a href="#" aria-label="Record from my phone, off. Adds your angle to the reel. Open to change" style="min-height: 52px; box-sizing: border-box; padding: 0 12px; display: flex; flex-direction: row; align-items: center; gap: 10px; border: 1px solid {HLF}; border-radius: 3px; color: {INK}; flex-shrink: 0">'
+            f'{ic("video", 15, INK3)}<span style="flex: 1; display: flex; flex-direction: column; gap: 1px">{body("Record from my phone", 13, INK2)}{body("Adds your angle to the reel", 11, INK3)}</span>{mono("OFF", 10, INK3, 700, 1.68)}{ic("chev_d", 14, INK3)}</a>')
 
 
 def status_line(t, color=INK):
-    return f'<div role="status" style="display: flex; justify-content: center; flex-shrink: 0">{mono(t, 12, color, 700, 1.68)}</div>'
+    return f'<div role="status" style="display: flex; justify-content: center; flex-shrink: 0">{mono(t, 12, color, 700, 1.68, True, "white-space: normal; text-align: center")}</div>'
 
 
-def face(pl, tk_state, tk_ok, status, bottom, my_w_ok=True):
-    return phone(top_bar("FACE-OFF") + face_plate(my_w_ok, pl[0][1] == "ok", pl[1][1] == "ok") + tk_row(tk_state, tk_ok) + opp_weight()
+def ready_bottom():
+    return col(btn_red(f"Ready at {A_W} lbs", 72) + f'<div style="display: flex; justify-content: center">{link("Not my weight? Edit", 13, INK2, "Edit your weight for this match", "align-self: center")}</div>', 0)
+
+
+def quiet_bottom(t, extra=""):
+    return f'<div style="min-height: 72px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0">{body(t, 13, INK3)}{extra}</div>'
+
+
+def face(my_ready, opp_ready, seat, status, bottom, opp=None, status_color=INK):
+    return phone(top_bar("FACE-OFF") + plate_group(my_ready, opp_ready, seat) + (opp or opp_weight())
                  + f'<div style="flex: 1; min-height: 24px"></div>'
-                 + rec_row() + status_line(status) + bottom,
+                 + rec_row() + status_line(status, status_color) + bottom,
                  pad="55px 16px 30px 16px", gap=12)
 
 
-@board("P-TKS-03-Athlete-Faceoff.dc.html", "Proposed (Nov 30): Athlete face-off, own weight only, one Ready at {w} lbs tap, optional flag link")
+@board("P-TKS-03-Athlete-Faceoff.dc.html", "Proposed (Nov 30): Athlete face-off, round 2 (Ready at {w} lbs, weight gap restored, timekeeper seat in the plate, D-12 update, away, can't film, race)")
 def b03():
-    NR, RD = "NOT READY", "READY"
-    f1 = face((("YOU · " + NR, "wait"), (f"{B.upper()} · {NR}", "wait")), "SETTING UP CAMERA", False,
-              f"{TK.upper()} IS SETTING UP THE CAMERA",
-              col(btn_red(f"Ready at {A_W} lbs", 72) + f'<div style="display: flex; justify-content: center">{link("Not my weight? Edit", 13, INK2, "Edit your weight for this match", "align-self: center")}</div>', 0))
-    # 2b: edit weight sheet
-    field = (f'<label style="display: flex; flex-direction: column; gap: 8px">{mono("YOUR WEIGHT FOR THIS MATCH", 10, INK3, 500, 2.52)}'
-             f'<span style="display: flex; flex-direction: row; align-items: center; gap: 10px">'
-             f'<input type="text" inputmode="decimal" value="173.0" aria-label="Your weight for this match, in pounds" style="width: 140px; height: 64px; box-sizing: border-box; padding: 0 12px; margin: 0; font-family: {MONO}; font-weight: 700; font-size: 26px; color: {INK}; background: {VOID}; border: 1px solid {INK2}; border-radius: 3px; outline: none">'
-             f'{mono("LBS", 12, INK2, 500, 2.52)}</span></label>')
-    edit_sheet = (f'<div role="dialog" aria-modal="true" aria-label="Your weight for this match" style="box-sizing: border-box; background: {PLATE}; border: 1px solid {HLS}; border-radius: 8px 8px 0 0; padding: 22px 16px 30px; display: flex; flex-direction: column; gap: 16px">'
-                  f'{heading("Your weight for this match", 20, INK, tag="h2")}'
-                  f'{para(f"{B} sees the new weight. It counts for this match only; your profile weight doesn" + APOS + "t change.", 13, INK2)}'
-                  f'{field}{btn_red("Save and ready", 64)}{btn_ghost("Cancel", 44)}</div>')
-    f1b = frame(f'<div style="flex: 1; display: flex; flex-direction: column; justify-content: flex-end; background: rgba(0,0,0,0.6)">{edit_sheet}</div>')
-    f2 = face((("YOU · " + RD, "ok"), (f"{B.upper()} · {NR}", "wait")), "CAMERA READY", True,
-              f"WAITING FOR {B.upper()}", f'<div style="height: 72px; display: flex; align-items: center; justify-content: center">{body("You" + APOS + "re ready. Nothing else to do.", 13, INK3)}</div>')
-    f3 = face((("YOU · " + RD, "ok"), (f"{B.upper()} · {RD}", "ok")), "CAMERA READY", True,
-              f"{TK.upper()} STARTS THE MATCH", f'<div style="height: 72px; display: flex; align-items: center; justify-content: center">{body("The countdown starts on every phone.", 13, INK3)}</div>')
+    swap = link("Ask someone else instead", 13, INK, "Ask someone else instead of " + TK, "align-self: center")
+    f1 = face(False, False, "NOT READY", f"READY WHEN YOU ARE · {TK.upper()} IS GETTING THE CAMERA UP", ready_bottom())
+
+
+    f2 = face(True, False, "READY", f"WAITING FOR {B.upper()}", quiet_bottom("You" + APOS + "re ready. Nothing else to do."),
+              opp=opp_weight(tag="8.0 LBS UNDER PROFILE"))
+    f3 = face(True, True, "READY", f"{TK.upper()} STARTS THE MATCH · LISTEN FOR THE BEEPS", quiet_bottom("The countdown starts on every phone."))
+    f4 = face(False, True, "READY", f"{B.upper()} UPDATED THEIR WEIGHT · READY WHEN YOU ARE", ready_bottom(),
+              opp=opp_weight("175.0", "UPDATED", f"{B} changed their weight to 175.0 lbs.", "2.5"))
+    f5 = face(True, True, "AWAY", f"WAITING FOR {TK.upper()} · 0:24 TO COME BACK", quiet_bottom("You stay ready.", swap), status_color=AMBER)
+    f5b = face(True, True, "NOT READY", f"{TK.upper()} CAN" + APOS + "T FILM YET · ASK SOMEONE ELSE", quiet_bottom("You stay ready.", swap), status_color=AMBER)
+
+    # 6 · MI-7 race: Start won over Save and ready; the losing phone says so. The athlete live layout of P-TKS-06 frame 7
+    # (gen_2.py band() without REC or sound, runs_clock()), with the amber race strip under the band.
+    OM_SLAB, OM_DIM, OM_TEXT2, OM_STRONG = "rgba(13,15,20,0.92)", "rgba(232,237,242,0.62)", "rgba(232,237,242,0.72)", "rgba(255,255,255,0.40)"
+    nm = lambda t: mono(t, 10, "#FFFFFF", 700, 1.68)
+    band = (f'<div role="status" style="position: absolute; left: 0; right: 0; top: 0; box-sizing: border-box; padding: 50px 16px 8px; background: {OM_SLAB}">'
+            f'<div style="height: 52px; display: flex; flex-direction: row; align-items: center; gap: 10px"><div style="flex: 1; min-width: 0; display: flex; flex-direction: row; align-items: baseline; justify-content: center; gap: 8px">'
+            f'<span role="timer" style="font-family: {MONO}; font-weight: 700; font-size: 40px; line-height: 44px; letter-spacing: -1px; font-variant-numeric: tabular-nums; color: #FFFFFF">00:03</span>{mono("OF 06:00", 10, OM_DIM, 500, 1.68)}</div></div>'
+            f'<div style="height: 22px; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px">{nm(A.upper())}'
+            f'{row(dot(GREEN, 7) + mono("LIVE", 10, GREEN, 700, 2.52), 6)}{nm(B.upper())}</div></div>')
+    strip = (f'<div role="alert" style="position: absolute; left: 0; right: 0; top: 132px; box-sizing: border-box; padding: 8px 16px; background: {AMBER}; display: flex; flex-direction: column; gap: 2px">'
+             f'{mono("THE MATCH STARTED. YOUR CHANGE DIDN" + APOS + "T SAVE.", 11, VOID, 700, 1.68, True, "white-space: normal")}'
+             f'{body(f"You" + APOS + f"re in at {A_W} lbs, the weight {B} saw.", 12, VOID, 500)}</div>')
+    cam = (f'<div style="position: absolute; inset: 0; background: {BRIGHT}; display: flex; align-items: center; justify-content: center">'
+           f'{mono("Camera", 10, "rgba(232,237,242,0.35)", 500, 2)}</div>')
+    runs = (f'<div style="position: absolute; left: 0; right: 0; bottom: 0; box-sizing: border-box; padding: 12px 16px 34px; background: {OM_SLAB}">'
+            f'<div role="status" style="height: 64px; box-sizing: border-box; display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 10px; border-radius: 3px; border: 1px solid {OM_STRONG}">'
+            f'{ic("timer", 18, OM_TEXT2)}{mono(TK.upper() + " RUNS THE CLOCK", 11, OM_TEXT2, 700, 2.52)}</div></div>')
+    f6 = frame(cam + band + strip + runs)
+
     frames = [
         fr("1 · ATHLETE (M. REYES)", "One tap: Ready at 172.5 lbs", f1,
-           ["W2: the one ready button always names my own weight: one tap confirms it and marks me ready (markMatchReady with no opponent check). Not my weight? Edit sits under it with its own 44 px target. The opponent's stated weight is information only; nobody confirms anybody else's weight.",
-            "W3: the flag is a small text link by the opponent's weight at the top, far from the buttons (more than 24 px; here over 300 px). Never a full-width button.",
-            "Each athlete's state is a mono line inside the VS plate (NOT READY in amber, READY in ink with a check), not a separate box. The status line names the real blocker. Record from my phone is a collapsed row (D8 keeps it optional)."],
-           "THEIR STATED WEIGHT · D. OKAFOR · 171.4 LBS · Opponent's weight looks off? · NOT READY · J. CRUZ IS SETTING UP THE CAMERA · Ready at 172.5 lbs · Not my weight? Edit · Record from my phone",
+           ["W2: the one ready button names my own weight; one tap confirms it and marks me ready. The opponent's stated weight is information only, with the A28 gap strip restored under it (shipped faceoff-body.tsx). The shipped TK-WG1 note shows only when the division gap is above zero; both sample athletes are in the same division, so no frame shows it (the variant is on the map, P-TKS-00).",
+            "The timekeeper is the plate's footer slot, with the athletes' words: NOT READY, READY, AWAY. The camera detail lives only in the status line (REVIEW-3 #17 wording). The flag link sits at the top, far from the buttons.",
+            "Not my weight? Edit opens the same sheet as the finder (board P-TKS-01, frame 2b) with Save and ready: it changes this match's rated weight, clears my ready and the opponent's (D-12), then marks me ready at the new weight.",
+            "The gap strip sits inside the opponent's card here; shipped faceoff-body.tsx draws it as its own strip with hairlines. The division-gap variant with the note is on the map (P-TKS-00). Record from my phone gains its helper line and defaults to the last choice (REVIEW-3 #18)."],
+           "THEIR STATED WEIGHT · D. OKAFOR · 171.4 LBS · 1.1 LBS APART · SAME DIVISION · Opponent's weight looks off? · TIMED BY J. CRUZ · NOT READY · READY WHEN YOU ARE · J. CRUZ IS GETTING THE CAMERA UP · Ready at 172.5 lbs · Not my weight? Edit · Record from my phone · Adds your angle to the reel",
+           [dtag("SEAT")]),
+        fr("2 · ATHLETE", "Ready, waiting for D. Okafor", f2,
+           ["Weight trace (owner, Dec 1): D. Okafor's match weight is more than 5.0 lbs under his profile weight (179.4), so his card carries a neutral amber tag. It shows weight, not points, so A11 holds.",
+            "The seat says READY: J. Cruz's heartbeat is fresh with camera_ready. The flag link stays until Start."],
+           "8.0 LBS UNDER PROFILE · READY (yours) · NOT READY (D. Okafor) · TIMED BY J. CRUZ · READY · WAITING FOR D. OKAFOR · You're ready. Nothing else to do.",
+           [dtag("TRACE")]),
+        fr("3 · ATHLETE", "Everyone ready: J. Cruz starts", f3,
+           ["No auto-start: the timekeeper's Start runs the shared countdown, with the 3-2-1 beeps (D-7). After Start, flags and weight edits are closed."],
+           "J. CRUZ STARTS THE MATCH · LISTEN FOR THE BEEPS · The countdown starts on every phone.", []),
+        fr("4 · ATHLETE (M. REYES)", "D. Okafor changed his weight", f4,
+           ["D-12: an opponent's weight edit after I'm ready clears MY ready. The card shows the new weight with an amber UPDATED tag and one line, and the gap strip updates live (2.5 LBS APART; 175.0 is still the same division, so no TK-WG1 note). The timekeeper sees D. OKAFOR UPDATED WEIGHT and Start waits for me."],
+           "UPDATED · D. Okafor changed their weight to 175.0 lbs. · 2.5 LBS APART · SAME DIVISION · NOT READY · D. OKAFOR UPDATED THEIR WEIGHT · READY WHEN YOU ARE · Ready at 172.5 lbs",
+           [dtag("D-12")]),
+        fr("5 · ATHLETE", "Timekeeper away", f5,
+           ["One missed heartbeat: the seat shows AWAY in amber and the status line counts down. Rule: before Start, 30 s away is a seat failure and the next queued name is asked, with both athletes staying READY (board P-TKS-01, frame 5). After Start, 30 s away is a no contest (D-17). The before-Start half is a designer assumption for the owner.",
+            "Ask someone else instead is the one no-blame swap (D-13), either athlete, once per match."],
+           "TIMED BY J. CRUZ · AWAY · WAITING FOR J. CRUZ · 0:24 TO COME BACK · You stay ready. · Ask someone else instead",
+           [dtag("D-17"), corner_tag("DESIGNER ASSUMPTION · BEFORE START", "amber")]),
+        fr("5b · ATHLETE", "J. Cruz can't film yet", f5b,
+           ["J. Cruz is present (fresh heartbeat) but camera permission, timekeeper consent or the preview has been missing for more than 20 s: the seat stays NOT READY and the status line says so in amber. Both athletes keep READY and can swap. If the seat fails, the next queued name is asked."],
+           "TIMED BY J. CRUZ · NOT READY · J. CRUZ CAN'T FILM YET · ASK SOMEONE ELSE · You stay ready. · Ask someone else instead",
+           [dtag("SEAT")]),
+        fr("6 · ATHLETE, RACE AT START", "Start won: the change didn't save", f6,
+           ["MI-7: Start, a flag tap and Save and ready are ordered by the server under the match row lock. Here J. Cruz's Start landed first, so M. Reyes's weight edit was refused and the athlete's live screen (P-TKS-06, frame 7) opens with one amber strip under the band. A lost flag tap gets the same line. A lost Leave follows the A7 path."],
+           "THE MATCH STARTED. YOUR CHANGE DIDN'T SAVE. · You're in at 172.5 lbs, the weight D. Okafor saw. · 00:03 · OF 06:00 · LIVE · J. CRUZ RUNS THE CLOCK",
            []),
-        fr("1b · ATHLETE", "Not my weight? Edit: this match's weight", f1b,
-           ["Changes the rated weight for this match (reweigh_for_match), not the profile weight editor. Saving clears only my own ready and marks me ready at the new weight; the opponent and timekeeper see the change. Same sheet from the finder's weight card (there it saves the weight without marking ready)."],
-           "Your weight for this match · YOUR WEIGHT FOR THIS MATCH · Save and ready · Cancel", []),
-        fr("2 · ATHLETE", "After ready: waiting for D. Okafor", f2,
-           ["The flag link stays until the timekeeper taps Start: if D. Okafor re-weighs, I can still question it (board P-TKS-04). No second tap is owed."],
-           "READY (yours) · NOT READY (D. Okafor), both inside the VS plate · WAITING FOR D. OKAFOR", []),
-        fr("3 · ATHLETE", "Both ready: J. CRUZ STARTS THE MATCH", f3,
-           ["No auto-start: the timekeeper's Start (board P-TKS-05) runs the shared countdown. The flag link is still there until Start; after Start, flags are closed."],
-           "J. CRUZ STARTS THE MATCH", []),
     ]
     return row_board(KICK, "Athlete face-off (each athlete's phone)",
-                     "Each athlete confirms only their own weight (W2), with the one tap that also marks them ready: Ready at 172.5 lbs. The opponent's stated weight is shown for information, with an optional text link to question it (W3).",
+                     "Round 2 (Dec 1). Each athlete confirms only their own weight (W2), with the one tap that also marks them ready. The opponent's weight is information, with the A28 gap strip and an optional flag link (W3). The timekeeper sits in the plate's footer with the same READY words. An opponent's weight change clears my ready.",
                      frames)
 
 
@@ -718,9 +934,9 @@ def step_chip(t, kind="keep"):
     """keep: an interaction that stays; gone: removed; merged: folded into another; os: OS prompt."""
     styles = {
         "keep": (INK, f"1px solid {HLS}", PANEL, ""),
-        "gone": (INK3, f"1px dashed {HL}", "transparent", "text-decoration: line-through; "),
-        "merged": (AMBER, f"1px dashed {AMBER_RULE}", "transparent", ""),
-        "os": (INK2, f"1px dotted {HLS}", "transparent", ""),
+        "gone": (INK3, f"1px solid {HLF}", "transparent", "text-decoration: line-through; "),
+        "merged": (AMBER, f"1px solid {AMBER_RULE}", "transparent", ""),
+        "os": (INK2, f"1px solid {HLF}", "transparent", "font-style: italic; "),
     }
     c, b, bg, deco = styles[kind]
     return (f'<span style="display: inline-flex; align-items: center; height: 26px; box-sizing: border-box; padding: 0 8px; border: {b}; border-radius: 2px; background: {bg}; '
@@ -731,42 +947,81 @@ def chips(items):
     return f'<div style="display: flex; flex-direction: row; flex-wrap: wrap; gap: 6px">{"".join(step_chip(*i) if isinstance(i, tuple) else step_chip(i) for i in items)}</div>'
 
 
+def th(t, extra=""):
+    return f'<th scope="col" style="text-align: left; padding: 10px 12px; border-bottom: 1px solid {HLS}; {extra}">{mono(t, 10, INK3, 700, 2.52)}</th>'
+
+
+def td(x, extra=""):
+    return f'<td style="padding: 12px; border-bottom: 1px solid {HLF}; vertical-align: top; {extra}">{x}</td>'
+
+
+def num(n, color=INK, size=40):
+    return f'<span style="font-family: {BEBAS}; font-size: {size}px; line-height: {size}px; color: {color}; white-space: nowrap">{q(str(n))}</span>'
+
+
 def tap_table():
-    th = lambda t, extra="": f'<th scope="col" style="text-align: left; padding: 10px 12px; border-bottom: 1px solid {HLS}; {extra}">{mono(t, 10, INK3, 700, 2.52)}</th>'
-
-    def td(x, extra=""):
-        return f'<td style="padding: 12px; border-bottom: 1px solid {HLF}; vertical-align: top; {extra}">{x}</td>'
-
-    def num(n, color=INK):
-        return f'<span style="font-family: {BEBAS}; font-size: 40px; line-height: 40px; color: {color}">{n}</span>'
     rows_ = [
         ("Challenger (asks)", 6, [("Roll",), ("Ask",), ("Confirm lbs", "gone"), ("Weight looks right, I'm ready", "gone"), ("Confirm result", "gone"), ("Back",)],
-         4, [("Roll",), ("Ask",), ("Ready at 172.5 lbs",), ("Back",)], "Confirms own weight and ready in one tap. No confirm-result tap."),
+         4, [("Roll",), ("Ask J. Cruz + 1",), ("Ready at 172.5 lbs",), ("Back",)], "Own weight merged into Ready; no confirm-result tap (D-8). The ask can be ticked while the challenge is pending (D-15): same tap, earlier."),
         ("Challenged", 5, [("Accept",), ("Confirm lbs", "gone"), ("Weight looks right, I'm ready", "gone"), ("Confirm result", "gone"), ("Back",)],
-         3, [("Accept",), ("Ready at 171.4 lbs",), ("Back",)], "Confirms own weight and ready in one tap."),
+         3, [("Accept",), ("Ready at 171.4 lbs",), ("Back",)], "Own weight merged into Ready; no confirm-result tap (D-8)."),
         ("Timekeeper", 9, [("Accept",), ("Confirm A", "gone"), ("Confirm B", "gone"), ("Start",), ("Hold",), ("Winner",), ("Finish",), ("Record",), ("Done",)],
-         7, [("Accept",), ("Start",), ("Hold",), ("Winner",), ("Finish chip",), ("Record",), ("Done",)], "W1: no weight UI on the timekeeper's phone."),
+         7, [("Accept",), ("Start",), ("Hold",), ("Winner",), ("Finish chip",), ("Record M. Reyes win by RNC",), ("Done",)], "W1: no weight UI on the timekeeper's phone."),
     ]
     body_rows = ""
     for role, t, tchips, p, pchips, why in rows_:
         tc = [(c[0], c[1] if len(c) > 1 else "keep") for c in tchips]
         pc = [(c[0], "keep") for c in pchips]
-        body_rows += ("<tr>" + td(heading(role, 15, INK), "width: 170px")
+        body_rows += ("<tr>" + td(heading(role, 15, INK), "width: 160px")
                       + td(row(num(t, INK2) + chips(tc), 14, "flex-start"))
                       + td(row(num(p) + chips(pc), 14, "flex-start"))
-                      + td(body(why, 12, INK2), "width: 220px") + "</tr>")
+                      + td(body(why, 12, INK2), "width: 260px") + "</tr>")
     first = (td(heading("First match extras", 15, INK))
              + td(row(num("+4", INK2) + chips([("Before you film: Allow", "keep"), ("Grant Access", "keep"), ("Camera (OS)", "os"), ("Microphone (OS)", "os")]), 14, "flex-start"))
              + td(row(num("+2") + chips([("Accept and film", "merged"), ("Camera (OS)", "os"), ("Microphone (OS)", "os")]), 14, "flex-start"))
-             + td(body("Consent merges into Accept and film. Camera asked right after Accept, not on the face-off.", 12, INK2)))
+             + td(body("Counts the timekeeper's first time only. Accept and film also returns whenever the consent version changes.", 12, INK2)))
     total = (td(heading("Total, three people", 15, INK), f"border-top: 1px solid {HLS}")
              + td(row(num(20, INK2) + mono("FIRST MATCH 24", 11, INK2, 700, 1.68), 14), f"border-top: 1px solid {HLS}")
              + td(row(num(14, INK) + mono("FIRST MATCH 16", 11, INK, 700, 1.68), 14), f"border-top: 1px solid {HLS}")
-             + td(body("Two-athlete flow (flag OFF) today: 15. Not changed by this page.", 12, INK2), f"border-top: 1px solid {HLS}"))
-    legend = row(chips([("kept", "keep"), ("removed", "gone"), ("merged", "merged"), ("OS prompt", "os")]) + mono("REPEAT MATCH · INTERACTIONS = TAPS + HOLDS", 10, INK3, 500, 1.68), 16, "center", "space-between")
+             + td(body("Two-athlete flow (flag OFF) today: 15. Not changed by this page (D-9).", 12, INK2), f"border-top: 1px solid {HLS}"))
+    legend = row(chips([("kept", "keep"), ("removed", "gone"), ("merged", "merged"), ("OS prompt", "os")]) + mono("REPEAT MATCH, HAPPY PATH · INTERACTIONS = TAPS + HOLDS", 10, INK3, 500, 1.68), 16, "center", "space-between")
     return (legend + f'<table style="width: 100%; border-collapse: collapse; font-family: {INTER}">'
             f'<thead><tr>{th("ROLE")}{th("TODAY (SHIPPED, WEIGHT SUB-FLAG ON)")}{th("PROPOSED")}{th("WHY")}</tr></thead>'
             f'<tbody>{body_rows}<tr>{first}</tr><tr>{total}</tr></tbody></table>')
+
+
+def ladder():
+    """MI-12: honest attribution of the 6 saved taps."""
+    steps = [("20", "TODAY", "Repeat match, three people.", INK2),
+             ("18", "MINUS 2 · W1", "The timekeeper no longer confirms either athlete's weight.", INK),
+             ("16", "MINUS 2 · OWN WEIGHT IN READY", "Each athlete's own-weight confirm merges into Ready at {w} lbs.", INK),
+             ("14", "MINUS 2 · D-8", "No required confirm-result tap for either athlete.", INK)]
+    cells = ""
+    for i, (n, k, t, c) in enumerate(steps):
+        if i:
+            cells += f'<div style="width: 32px; flex-shrink: 0; display: flex; align-items: center; justify-content: center">{ic("arrow_r", 18, INK3)}</div>'
+        cells += (f'<div style="flex: 1 1 0; min-width: 0; box-sizing: border-box; padding: 12px; background: {PANEL}; border: 1px solid {HL}; border-radius: 3px; display: flex; flex-direction: column; gap: 6px">'
+                  f'{num(n, c, 44)}{mono(k, 10, INK3, 700, 1.68, True, "white-space: normal")}{body(t, 12, INK2)}</div>')
+    return (row(cells, 0, "stretch")
+            + para("Finding the timekeeper while both athletes wait, the queue and pre-pick save time and handoffs, not taps. The 3 to 2 handoffs come from the timekeeper being found while the athletes are already weighed in.", 13, INK2))
+
+
+OFF_PATH = [
+    ("Weight flag (W3, D-6)", "+3 to +5", "Two phones: Opponent's weight looks off?, Ask them to re-weigh; the flagged athlete Submit new weight or My weight is right; the flagger Weight's fine or Still not right (only after the one re-weigh)."),
+    ("Own weight edit", "+1 / +2", "At the face-off: Edit, then Save and ready, which replaces Ready (+1). From the finder: Edit, Save (+2). One more tap when the change is over 5.0 lbs."),
+    ("Opponent changed weight (D-12)", "+1", "My ready is cleared; one Ready at {w} lbs again."),
+    ("No recent timekeeper here", "+1 or more", "Nothing is pre-ticked unless they are here now: one tick, or a search (3+ letters) and a tick."),
+    ("Keep looking (+5:00)", "+1", "Either athlete, once per match, at 0:00."),
+    ("Ask someone else instead (D-13)", "+1 or +2", "Either athlete, once per match, before Start; plus a tick if the queue is empty."),
+    ("Record from my phone", "+1", "The row; the first time also a consent sheet and the OS camera and microphone prompts."),
+    ("Seat fails, mic denied, timekeeper away before Start", "0", "The next name is asked automatically; READY survives; filming without sound needs no tap."),
+]
+
+
+def off_table():
+    rows_ = "".join("<tr>" + td(heading(a, 14, INK), "width: 280px") + td(num(b, INK, 28), "width: 130px") + td(body(c, 13, INK2)) + "</tr>" for a, b, c in OFF_PATH)
+    return (f'<table style="width: 100%; border-collapse: collapse; font-family: {INTER}">'
+            f'<thead><tr>{th("OFF THE HAPPY PATH")}{th("EXTRA")}{th("WHAT IT COSTS")}</tr></thead><tbody>{rows_}</tbody></table>')
 
 
 def flow_box(t, sub="", tone=INK, w=None):
@@ -793,48 +1048,90 @@ def lane(label, sub, items):
 def flows():
     today = lane("Today", "3 SERIAL HANDOFFS", [
         flow_box("Challenge, accept", "Roll, Accept"), arrow(),
-        flow_box("Pick a timekeeper", "One ask at a time, 2:00 each; list loaded once, search local only", AMBER), handoff(1),
+        flow_box("Pick a timekeeper", "One ask at a time, 2:00 each, picked by hand; list loaded once, search local only", AMBER), handoff(1),
         flow_box("Timekeeper accepts", "Consent sheet, Grant Access"), arrow(),
         flow_box("Weigh-in, then checks", "Each confirms own lbs and the opponent's; timekeeper confirms both", AMBER), handoff(2),
         flow_box("Ready", "Weight looks right, I'm ready"), handoff(3),
         flow_box("Start", "Camera prompts can land here, under the no-contest clock", AMBER),
     ])
     prop = lane("Proposed", "2 HANDOFFS", [
-        flow_box("Challenge, accept", "Roll, Accept. TK-AR1 becomes: Accept, then one of you asks a timekeeper."), arrow(),
-        flow_box("Who's timing? and own weight", "Ask up to 3 at once, live list, server search, code fallback; own weight shown, editable, no confirm here", INK), handoff(1),
-        flow_box("Seated", "Accept and film, camera and mic allowed at once"), arrow(),
-        flow_box("Ready at {w} lbs", "One tap confirms own weight and ready; opponent weight is information, flag optional"), handoff(2),
-        flow_box("Start", "Timekeeper sees READY / NOT READY only", INK),
+        flow_box("Challenge, accept", "Pre-pick while pending (D-15); the first ask fires on accept. The challenged athlete can add one."), arrow(),
+        flow_box("Who's timing? and own weight", "Queue of up to 3 (2 per athlete), asked one at a time, 1:00 each, auto-advance; live list, server search; own weight shown", INK), handoff(1),
+        flow_box("Seated", "Accept (and film when consent is due); camera and mic at once; next name on standby"), arrow(),
+        flow_box("Ready at {w} lbs", "One tap; gap strip; seat READY / NOT READY / AWAY; flag optional"), handoff(2),
+        flow_box("Start", "Timekeeper sees READY / NOT READY only, no weights", INK),
     ])
     arena = row(mono("ARENA COPY", 10, INK3, 700, 2.52, True, "width: 150px; flex-shrink: 0")
-                + col(row(corner_tag("TK-AR1", "ink") + body("Accept, then one of you asks a timekeeper.", 13, INK), 10)
-                      + row(corner_tag("TK-AR2", "ink") + body("You" + APOS + "ll pick a timekeeper the moment they accept.", 13, INK) + mono("NEW COPY", 10, AMBER, 700, 1.68), 10), 8), 0, "flex-start")
+                + col(row(corner_tag("TK-AR1", "ink") + body("Accept and we ask M. Reyes" + APOS + "s timekeeper pick straight away. You can add one too.", 13, INK) + mono("WITH A PRE-PICK", 10, AMBER, 700, 1.68), 10)
+                      + row(corner_tag("TK-AR1", "ink") + body("Accept, then one of you asks a timekeeper.", 13, INK) + mono("NO PRE-PICK", 10, INK3, 700, 1.68), 10)
+                      + row(corner_tag("TK-AR2", "ink") + body("Pick your timekeeper now. We ask them the moment D. Okafor accepts.", 13, INK) + mono("NEW COPY", 10, AMBER, 700, 1.68), 10), 8), 0, "flex-start")
     return col(today + f'<div style="height: 1px; background: {HLF}"></div>' + prop + f'<div style="height: 1px; background: {HLF}"></div>' + arena, 18)
 
 
 DECISIONS = [
-    ("D-1", "Ask up to 3 at once, first accept wins", "Yes. Cap at 3 per match. The others are withdrawn automatically with J. Cruz is timing this one."),
-    ("D-2", "Bring back the match code and QR (Q4)", "Yes. 4 digits, valid only while the find deadline runs, same accept and consent as an ask."),
-    ("D-3", "Server-wide name search", "Yes, any member by name (2+ letters), rate-limited, blocked users excluded."),
-    ("D-4", "One +5:00 keep looking", "Yes, once per match, either athlete. The second expiry cancels as today."),
-    ("D-5", "Merge consent into Accept and film", "Yes. Consent text visible on the sheet, the button names it (5.1.2(i)). Legal review of the wording."),
-    ("D-6", "Weight flag ends after one re-weigh", "Yes: one round, flagger may cancel as no contest. Neutral for alpha (not counted); record weight_dispute per athlete and review repeat flaggers."),
-    ("D-7", "Audible cues from the timekeeper's phone", "Yes, on by default with a speaker toggle: 3-2-1, 10 s double beep, time-up buzzer. Also helps audio sync."),
-    ("D-8", "No required athlete confirm tap", "Yes. Silent confirm unless disputed within the window; the rating is already applied at record."),
-    ("D-9", "Two-athlete flow (flag OFF) to own-weight-only?", "Not now. Dropping the recheck there reopens the re-weigh after both confirmed, then start hole. Decide separately."),
-    ("D-10", "A timekeeper edit after a silent confirm", "The edit restarts the 30-min dispute window and notifies both athletes (recommended)."),
-    ("D-11", "Ratings during a match", "Shipped shows current ratings in the picker rows and the live bar; these boards drop them (recommended: drop, extends A11)."),
+    ("D-1", "OWNER", "A queue, not parallel asks", "Pick up to 3. We ask them one at a time. 1:00 per ask, the next name asked automatically on a no or a lapse. At most 2 of the 3 from one athlete. One open ask per match on the server (request_already_open, _tk_busy_as unchanged). The next name waits on standby until the seat shows READY or 60 s pass."),
+    ("D-2", "OWNER", "Match code and QR: DROPPED", "No code join in timekeeper mode; PM8 stands. Nobody here: search, pull to refresh, Keep looking (+5:00), or leave."),
+    ("SEAT", "OWNER", "Timekeeper readiness on the athletes' phones", "Yes, as the plate's footer slot: NOT READY, READY, AWAY, from the 15 s presence heartbeat plus one camera_ready boolean. Camera detail only in the status line; the weight hold never in the seat."),
+    ("TRACE", "OWNER", "Weight trace", "8.0 LBS UNDER PROFILE tag for the opponent when the match weight is more than 5.0 lbs under the profile; a second tap on an own edit over 5.0 lbs; the delta stored per match for admin review."),
+    ("D-3", "REC", "Server-wide name search", "3 or more letters, rate limited, anyone who blocked either athlete left out; a result with no nearby tag is NOT NEARBY on both phones."),
+    ("D-4", "REC", "One +5:00 keep looking", "Once per match, either athlete, at 0:00. The second expiry cancels as today."),
+    ("D-5", "REC", "Consent in Accept and film", "Shown whenever the account's timekeeper consent version is not current, else plain Accept. To timekeep, you need to allow this. The face-off consent gate stays as a fallback."),
+    ("D-6", "REC", "Weight flag, refined", "No cancel from the first flag sheet; one re-weigh; My weight is right: 171.4 lbs; one flag per athlete; the flagger has 2:00 to decide, then the match continues; a hold open at the face-off timeout is weight_dispute."),
+    ("D-7", "REC", "Audible cues", "3-2-1, 10 s double beep, time-up buzzer from the timekeeper's phone, with a speaker toggle. Native audio session unverified."),
+    ("D-8", "REC", "No required athlete confirm tap", "Silent confirm unless disputed. The Record button names the outcome; the loser's verdict has Dispute result directly under the result."),
+    ("D-9", "OPEN", "Two-athlete flow (flag OFF)", "Not drawn, not changed. Dropping the recheck there reopens the re-weigh after both confirmed hole; decide separately."),
+    ("D-10", "REC", "Edit after a silent confirm", "The timekeeper's 30-min edit window is anchored to the first record and never restarts; only the athletes' dispute window restarts, and both are told."),
+    ("D-11", "REC", "No ratings before or during a match", "Dropped from the picker rows, the live bar and the incoming challenge prompt. The verdict keeps the rating."),
+    ("D-12", "REC", "Opponent edits weight after I'm ready", "Clears my ready; amber UPDATED tag and one line; the timekeeper sees D. OKAFOR UPDATED WEIGHT; Start waits."),
+    ("D-13", "REC", "Fair timekeeper choice", "Relation tags on every queue row and the seated card, from each athlete's side; one no-blame Ask someone else instead before Start; Every match is filmed. Either of you can dispute for 30 min."),
+    ("D-14", "REC", "Credit for the timekeeper", "Filmed by @jcruz on the reel endcard and the share caption (opt-out in settings); a first-look push for winner reels only."),
+    ("D-15", "REC", "Pre-pick while the challenge is pending", "The first ask fires on accept. The 2-per-athlete cap and the one swap keep it fair."),
+    ("D-16", "REC", "Beeps in the reel audio", "Kept: authentic, no backend work."),
+    ("D-17", "ASSUME", "Before Start: 30 s away, we ask the next name", "The seat shows AWAY with a countdown; after 30 s it is a seat failure, the next queued name is asked and both athletes stay READY. Designer assumption: shipped TK-NC1 makes it a no contest."),
+    ("D-17", "REC", "After Start: 30 s away, no contest", "A 30 s background grace before timekeeper left = no contest (A7); the seat shows AWAY on both athletes' phones meanwhile."),
+]
+
+BUILD = [
+    ("BACKEND", "jr_be migrations, no app release", [
+        "_tk_start_blockers drops weight_check_pending (keeps weight_flagged); plain ready in mark_match_ready.",
+        "Own-weight edit via reweigh_for_match clears own ready and the opponent's ready (D-12); profile delta stored per match.",
+        "Ask queue: ordered names, 1:00 lapse, auto-advance, standby, 2-per-athlete cap, one swap; opened_at on asks.",
+        "camera_ready on the presence heartbeat; 30 s grace (D-17).",
+        "Pause backdating: tap time in server-clock terms, 3 s bound, refused after time up.",
+        "Server search RPC: 3+ letters, rate limit, blocks.",
+        "Flag rules: one per athlete, 2:00 decision, weight_dispute at timeout; D-10 window anchoring.",
+    ]),
+    ("MOBILE (OTA)", "JS only, rides an EAS Update", [
+        "All screens on P-TKS-01 to P-TKS-08 except the native lines below.",
+        "Verdict payoff (odometer, ratingGain haptic) re-keyed to the first view of the recorded result.",
+        "Record button naming the outcome.",
+    ]),
+    ("NATIVE (TESTFLIGHT)", "needs a new binary", [
+        "Background upload (no binary supports it today; the done screen defaults to KEEP ELO RATED OPEN).",
+        "Audible cues while recording: UNVERIFIED, an iOS audio session that mixes with recording and plays on silent may need native config.",
+    ]),
+]
+
+INDEX = [
+    ("P-TKS-01-Find-Timekeeper", "P-TKS-01", "Find a timekeeper", "Queue of 3, pre-pick, relation tags, standby, seat fallback, +5:00"),
+    ("P-TKS-02-Timekeeper-Ask", "P-TKS-02", "The asked person", "Consent by version, 15 minutes, standby, mic denied, Home, challenge prompt"),
+    ("P-TKS-03-Athlete-Faceoff", "P-TKS-03", "Athlete face-off", "Ready at {w} lbs, gap strip, seat, D-12, away, race"),
+    ("P-TKS-04-Weight-Flag", "P-TKS-04", "Weight flag", "One re-weigh, then continue or cancel"),
+    ("P-TKS-05-Timekeeper-Faceoff", "P-TKS-05", "Timekeeper face-off", "No weight UI, Start names the athlete"),
+    ("P-TKS-06-Live", "P-TKS-06", "Live", "Slim top band, big Pause, cues, pause sync"),
+    ("P-TKS-07-Result", "P-TKS-07", "Result", "Record names the outcome, verdicts, done screen"),
+    ("P-TKS-08-Reel-Share", "P-TKS-08", "Reel and share", "Reel arrival and Instagram share"),
 ]
 
 
-@board("P-TKS-00-Map.dc.html", "Proposed (Nov 30): Timekeeper, simplified: map (why, owner decisions, taps 20 to 14, handoffs 3 to 2, decisions D-1 to D-11, build)")
+@board("P-TKS-00-Map.dc.html", "Proposed (Nov 30): Timekeeper, simplified: map, round 2 (Dec 1 owner decisions, queue, readiness seat, weight trace, honest tap ladder, off-path costs, build by OTA and TestFlight)")
 def b00():
     w = 1440
-    status = corner_tag("PROPOSED · FOR OWNER REVIEW · NOV 30", "amber")
+    status = corner_tag("PROPOSED · ROUND 2 · FOR OWNER REVIEW · DEC 1", "amber")
     head = (f'<div style="display: flex; flex-direction: column; gap: 12px">'
             f'{row(status + mono("PAGE: PROPOSED (NOV 30 TIMEKEEPER, SIMPLIFIED) · NOTHING HERE IS BUILT", 10, INK3), 12)}'
             f'{heading("Timekeeper, simplified: map", 44, INK, tag="h1")}'
-            f'<p style="margin: 0; max-width: 1100px">{body("The shipped timekeeper flow costs 20 interactions across three people for a repeat match. This proposal gets it to 14 by finding the timekeeper while both athletes wait together, asking up to 3 people at once, one Ready at {w} lbs tap per athlete, taking weight off the timekeeper, and dropping taps nobody needs.", 16, INK2)}</p></div>')
+            f'<p style="margin: 0; max-width: 1150px">{body("Round 2 folds in the owner" + APOS + "s Dec 1 answers, the three-actor review and the adversarial review. A repeat match drops from 20 interactions to 14: the timekeeper stops confirming weights, each athlete confirms their own weight with Ready, and nobody owes a confirm-result tap. The timekeeper is found from a queue of up to 3, asked one at a time, while both athletes wait together. No match code.", 16, INK2)}</p></div>')
 
     why = map_card("WHY: AUDIT FINDINGS (SHIPPED, 40047BDA)", bullets([
         "A repeat match costs 20 interactions (challenger 6, challenged 5, timekeeper 9 incl. a hold); a first match 24. The two-athlete flow costs 15.",
@@ -843,53 +1140,59 @@ def b00():
         "A failed timer throws progress away, and each phone hides why it is waiting.",
         "The phone is a poor gym tool: silent cues, pause waits for the server, a nested scrolling finish list, upload babysitting.",
     ], 13, INK2, 9))
-    owner = map_card("OWNER DECISIONS ALREADY MADE (NOV 30, OVERRIDE D5, A19, R12)", col(
+    binding = map_card("BINDING OWNER DECISIONS (NOV 30, OVERRIDE D5, A19, R12)", col(
         "".join(row(corner_tag(k, "ink") + body(v, 13, INK), 12, "flex-start") for k, v in [
-            ("W1", "The timekeeper does NOT confirm weights. No weight UI on the timekeeper's phone."),
+            ("W1", "The timekeeper does NOT confirm weights. No weight UI on the timekeeper's phone, not even in the live bar."),
             ("W2", "Each athlete confirms ONLY their own weight. Nobody is required to confirm the opponent's weight."),
             ("W3", "An athlete can still optionally flag if the opponent looks heavier. The flag is an option, not a step."),
         ]), 12), tone=AMBER)
-    top = row(why + owner, 20, "stretch")
+    top = row(why + binding, 20, "stretch")
 
-    taps = map_card("TAP BUDGET PER ROLE: 20 TO 14 (FIRST MATCH 24 TO 16)", tap_table()
-                    + para("Counts assume the top recent timekeeper is pre-ticked and athletes use the single Ready at {w} lbs tap.", 13, INK2))
-    flow_card = map_card("FLOW: TODAY VS PROPOSED (HANDOFFS PER ATHLETE BEFORE THE CLOCK: 3 TO 2)", flows())
-
-    links = row("".join(f'<a href="{href(b)}" style="display: inline-flex; align-items: center; min-height: 32px">{mono(t, 10, NEG, 700, 1.68)}</a>' for b, t in [
-        ("P-TKS-01-Find-Timekeeper", "P-TKS-01 FIND"), ("P-TKS-02-Timekeeper-Ask", "P-TKS-02 ASKED PERSON"), ("P-TKS-03-Athlete-Faceoff", "P-TKS-03 ATHLETE FACE-OFF"),
-        ("P-TKS-04-Weight-Flag", "P-TKS-04 WEIGHT FLAG"), ("P-TKS-05-Timekeeper-Faceoff", "P-TKS-05 TIMEKEEPER FACE-OFF"), ("P-TKS-06-Live", "P-TKS-06 LIVE"), ("P-TKS-07-Result", "P-TKS-07 RESULT")]), 18, "center", "flex-start", "flex-wrap: wrap")
-
+    def src_tag(s):
+        return corner_tag({"OWNER": "OWNER, DEC 1", "REC": "REC, ADOPTED", "OPEN": "STILL OPEN", "ASSUME": "DESIGNER ASSUMPTION"}[s], "amber" if s in ("OPEN", "ASSUME") else "ink")
     dec_cells = "".join(
         f'<div style="box-sizing: border-box; padding: 14px; background: {PANEL}; border: 1px solid {HL}; border-radius: 3px; display: flex; flex-direction: column; gap: 8px">'
-        f'{row(corner_tag(k, "red") + heading(t, 14, INK), 10, "flex-start")}'
-        f'{row(mono("RECOMMEND", 10, INK3, 700, 1.68) + body(r, 12, INK2), 10, "flex-start")}</div>' for k, t, r in DECISIONS)
-    decisions = map_card("DECISIONS FOR THE OWNER", f'<div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px">{dec_cells}</div>', tone=RED)
+        f'{row(corner_tag(k, "ink") + src_tag(s), 8, "center")}{heading(t, 14, INK)}{body(r, 12, INK2)}</div>' for k, s, t, r in DECISIONS)
+    decisions = map_card("OWNER DECISIONS, ROUND 2 (DEC 1): OWNER ANSWERED 5, THE REST TAKEN ON RECOMMENDATION",
+                         f'<div style="display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 12px">{dec_cells}</div>', tone=INK)
 
-    build = map_card("WHAT IT TAKES TO BUILD (FROM THE CODE AUDIT)", col(
-        para("The weight decision is not a flag flip: today the server hard-requires both athletes' opponent checks in timekeeper mode, and Weight looks right, I'm ready silently writes a confirmed opponent check.", 13, INK)
-        + bullets([
-            "Backend: _tk_start_blockers drops the athlete weight_check_pending rule (keeps weight_flagged); mark_match_ready allows a plain ready; _tk_reweigh_for_match treats a voluntary own-weight correction as the rated weight and clears only that athlete's ready; timekeeper_weight_check set false per match.",
-            "Mobile: TK-F4 becomes Ready at {w} lbs, always (markMatchReady with false); the flag link stays until Start; Not my weight? Edit calls reweigh_for_match, not the profile editor.",
-            "Tests: harness flows and pgTAP for start blockers, ready and reweigh are rewritten.",
-        ], 13, INK2, 8)
-        + row("".join(
-            f'<div style="flex: 1 1 0; box-sizing: border-box; padding: 12px; border: 1px solid {HL}; border-radius: 3px; display: flex; flex-direction: column; gap: 4px">'
-            f'<span style="font-family: {BEBAS}; font-size: 34px; line-height: 36px; color: {INK}">{q(n)}</span>{body(t, 12, INK2)}</div>' for n, t in [
-                ("20 to 18", "Weight change alone (timekeeper 9 to 7)"),
-                ("16", "Plus own-weight confirm merged into the one Ready at {w} lbs tap"),
-                ("14", "Plus parallel timekeeper finding and no athlete confirm-result tap"),
-            ]), 12, "stretch"), 14))
+    taps = map_card("TAP LADDER: 20 TO 14, ATTRIBUTED HONESTLY (FIRST MATCH 24 TO 16)", ladder() + tap_table())
+    off = map_card("OFF THE HAPPY PATH (NOT IN THE 14)", off_table())
+    gap_demo = lambda w, apart, div, line: (
+        f'<div style="box-sizing: border-box; padding: 10px 12px 0; background: {VOID}; border: 1px solid {HL}; border-radius: 3px; display: flex; flex-direction: column">'
+        f'{row(mono("THEIR STATED WEIGHT", 10, INK3, 500, 1.68) + mono(f"{B.upper()} · {w} LBS", 12, INK, 700, 1.12), 8, "center", "space-between")}'
+        f'<div style="height: 12px"></div>{gap_strip(apart, div)}</div>{para(line, 12, INK3)}')
+    gaps = map_card("WEIGHT GAP STRIP (A28, B-2)", col(
+        para("Shipped faceoff-body.tsx: the strip always shows; the note shows only when the division gap is above 0. The boards draw it inside the opponent's card (shipped draws it as its own strip).", 13, INK2)
+        + gap_demo(B_W, "1.1", "SAME DIVISION", "The sample on every board: same division, no note.")
+        + gap_demo("186.1", "13.6", "1 DIVISION APART", "Variant, one division apart: the shipped note appears (TK-WG1)."), 12), w=420)
+    off = row(off + gaps, 20, "stretch")
+    flow_card = map_card("FLOW: TODAY VS PROPOSED (HANDOFFS PER ATHLETE BEFORE THE CLOCK: 3 TO 2)", flows())
+
+    build_rows = "".join(
+        "<tr>" + td(col(heading(k, 15, INK) + mono(s, 10, INK3, 500, 1.12, True, "white-space: normal"), 4), "width: 220px") + td(bullets(items, 13, INK2, 6)) + "</tr>"
+        for k, s, items in BUILD)
+    build = map_card("WHAT IT TAKES TO BUILD: BACKEND, MOBILE (OTA), NATIVE (TESTFLIGHT)",
+                     para("The weight decision is not a flag flip: today the server hard-requires both athletes' opponent checks in timekeeper mode, and Weight looks right, I'm ready silently writes a confirmed opponent check.", 13, INK)
+                     + f'<table style="width: 100%; border-collapse: collapse; font-family: {INTER}"><tbody>{build_rows}</tbody></table>')
     unchanged = map_card("NOT CHANGED", bullets([
-        "The two-athlete flow (flag OFF): not drawn, not changed (see D-9).",
+        "The two-athlete flow (flag OFF): not drawn, not changed (D-9).",
         "Portrait recording for every phone (A21).",
-        "No Elo stakes or hints before or during a match; the confirm and face-off show no rating (A11, A25).",
-        "Result edit only in the first 30 minutes (A24). Timekeeper leaving mid-match is a no contest.",
-    ], 13, INK2, 8), w=460)
+        "No Elo stakes or hints before or during a match; the confirm and face-off show no rating (A11, A25). The verdict keeps it.",
+        "Result edit only in the first 30 minutes after the first record (A24, D-10).",
+        "After Start, a timekeeper away for 30 s is a no contest (A7, D-17). Before Start, 30 s away asks the next queued name instead (designer assumption, see D-17).",
+        "Pause stays server-authoritative (B-3).",
+        "No match code in timekeeper mode (PM8).",
+    ], 13, INK2, 8), w=420)
     bottom = row(build + unchanged, 20, "stretch")
 
+    idx = "".join(
+        f'<a href="{href(b)}" style="box-sizing: border-box; padding: 12px; background: {PANEL}; border: 1px solid {HL}; border-radius: 3px; display: flex; flex-direction: column; gap: 6px; min-height: 44px">'
+        f'{mono(k, 10, NEG, 700, 1.68)}{heading(t, 14, INK)}{body(d, 12, INK2)}</a>' for b, k, t, d in INDEX)
+    index = map_card("BOARDS ON THIS PAGE", f'<div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px">{idx}</div>')
+
     inner = (f'<div style="padding: 56px; display: flex; flex-direction: column; gap: 24px">'
-             f'{head}{top}{taps}{flow_card}{decisions}{bottom}'
-             f'{row(mono("BOARDS ON THIS PAGE", 10, INK3, 700, 2.52) + links, 16)}</div>')
+             f'{head}{top}{decisions}{taps}{off}{flow_card}{bottom}{index}</div>')
     return w, inner
 
 

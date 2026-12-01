@@ -2,29 +2,36 @@
   {
     "id": "P-TKS-04-Weight-Flag",
     "file": "P-TKS-04-Weight-Flag.dc.html",
-    "title": "Proposed (Nov 30): Weight flag, one re-weigh, then the flagger continues or cancels (no contest)",
-    "w": 2648,
-    "h": 1667
+    "title": "Proposed (Nov 30, round 2 Dec 1): Weight flag, one flag per athlete, one re-weigh, the flagger has 2:00 to continue or cancel (no contest)",
+    "w": 3080,
+    "h": 1745
   },
   {
     "id": "P-TKS-05-Timekeeper-Faceoff",
     "file": "P-TKS-05-Timekeeper-Faceoff.dc.html",
-    "title": "Proposed (Nov 30): Timekeeper face-off, no weight UI, Start names the athlete, no-contest chip in the last 3:00",
-    "w": 1784,
-    "h": 1473
+    "title": "Proposed (Nov 30, round 2 Dec 1): Timekeeper face-off, no weights, status names the blocker, 30 s grace, camera and consent fallbacks",
+    "w": 3080,
+    "h": 1501
   },
   {
     "id": "P-TKS-06-Live",
     "file": "P-TKS-06-Live.dc.html",
-    "title": "Proposed (Nov 30): Live, audible cues from the timekeeper, instant pause, athletes unchanged",
-    "w": 1784,
-    "h": 1511
+    "title": "Proposed (Nov 30, round 2 Dec 1): Live, top band and thumb bar, audible cues, server-checked pause (syncing, not synced, refused), TIME moment",
+    "w": 3080,
+    "h": 1599
   },
   {
     "id": "P-TKS-07-Result",
     "file": "P-TKS-07-Result.dc.html",
-    "title": "Proposed (Nov 30): Result, one-screen record, Other finish search, no athlete confirm tap, timekeeper done",
-    "w": 1784,
-    "h": 1591
+    "title": "Proposed (Nov 30, round 2 Dec 1): Result, Record names the outcome, time up preselects Draw, winner and loser verdicts, timekeeper done and edit",
+    "w": 4376,
+    "h": 1511
+  },
+  {
+    "id": "P-TKS-08-Reel-Share",
+    "file": "P-TKS-08-Reel-Share.dc.html",
+    "title": "Proposed (Nov 30, round 2 Dec 1): Reel arrival and Instagram share, timekeeper credit and first look (winner reels only)",
+    "w": 3512,
+    "h": 1705
   }
 ]
