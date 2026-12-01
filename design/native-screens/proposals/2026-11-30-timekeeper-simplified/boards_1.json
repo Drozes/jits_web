@@ -1,0 +1,30 @@
+[
+  {
+    "id": "P-TKS-00-Map",
+    "file": "P-TKS-00-Map.dc.html",
+    "title": "Proposed (Nov 30): Timekeeper, simplified: map (why, owner decisions, taps 20 to 14, handoffs 3 to 2, decisions D-1 to D-11, build)",
+    "w": 1440,
+    "h": 2617
+  },
+  {
+    "id": "P-TKS-01-Find-Timekeeper",
+    "file": "P-TKS-01-Find-Timekeeper.dc.html",
+    "title": "Proposed (Nov 30): Find a timekeeper, one screen for both athletes (weigh-in, ask up to 3, match code, +5:00)",
+    "w": 3080,
+    "h": 1570
+  },
+  {
+    "id": "P-TKS-02-Timekeeper-Ask",
+    "file": "P-TKS-02-Timekeeper-Ask.dc.html",
+    "title": "Proposed (Nov 30): The asked person (who asks, what it commits, Accept and film, camera at accept, reopen from Home, join by code)",
+    "w": 2648,
+    "h": 1502
+  },
+  {
+    "id": "P-TKS-03-Athlete-Faceoff",
+    "file": "P-TKS-03-Athlete-Faceoff.dc.html",
+    "title": "Proposed (Nov 30): Athlete face-off, own weight only, one I'm ready, optional flag link",
+    "w": 2216,
+    "h": 1432
+  }
+]

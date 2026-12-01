@@ -1,0 +1,30 @@
+[
+  {
+    "id": "P-TKS-04-Weight-Flag",
+    "file": "P-TKS-04-Weight-Flag.dc.html",
+    "title": "Proposed (Nov 30): Weight flag, one re-weigh, then the flagger continues or cancels (no contest)",
+    "w": 2648,
+    "h": 1667
+  },
+  {
+    "id": "P-TKS-05-Timekeeper-Faceoff",
+    "file": "P-TKS-05-Timekeeper-Faceoff.dc.html",
+    "title": "Proposed (Nov 30): Timekeeper face-off, no weight UI, Start names the athlete, no-contest chip in the last 3:00",
+    "w": 1784,
+    "h": 1473
+  },
+  {
+    "id": "P-TKS-06-Live",
+    "file": "P-TKS-06-Live.dc.html",
+    "title": "Proposed (Nov 30): Live, audible cues from the timekeeper, instant pause, athletes unchanged",
+    "w": 1784,
+    "h": 1511
+  },
+  {
+    "id": "P-TKS-07-Result",
+    "file": "P-TKS-07-Result.dc.html",
+    "title": "Proposed (Nov 30): Result, one-screen record, Other finish search, no athlete confirm tap, timekeeper done",
+    "w": 1784,
+    "h": 1591
+  }
+]
