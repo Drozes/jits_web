@@ -8,7 +8,7 @@ You are the orchestrator for the full build of "Timekeeper mode, simplified" in 
 
 ## Read first
 1. The plan (binding): `/Users/msponagle/code/EloRated/jits_web-tk-audit/design/native-screens/proposals/2026-11-30-timekeeper-simplified/BUILD-PLAN.md`, with `REVIEW-BUILD-PLAN.md` beside it. Section 0 lists findings that differ from the brief; section 12 lists six kickoff questions with defaults.
-2. The design folder (same path): `BRIEF.md` ("Round 2" overrides everything above it, and "Round 3" overrides Round 2 on D-9), the design reviews, boards `project/P-TKS-00..08.dc.html`. Board copy is used literally, except recorded deviations (plan section 7.6).
+2. The design folder (same path): `BRIEF.md` (each "Round" section overrides everything above it: Round 2, Round 3 on D-9, Round 3b on filming, the dispute link and the film plate), the design reviews, boards `project/P-TKS-00..08.dc.html`. Board copy is used literally, except recorded deviations (plan section 7.6).
 3. Rules: the workspace, global, `jits_web-tk-audit` and jr_be `CLAUDE.md` files (read jr_be with `git -C /Users/msponagle/code/EloRated/jr_be show origin/main:<path>`; its checkout is stale).
 
 ## Mandate
@@ -16,13 +16,13 @@ You are the orchestrator for the full build of "Timekeeper mode, simplified" in 
 - This mandate overrides the jits_web `CLAUDE.md` Session Completion section (no pull, no push, no `bd dolt push`) and its `npm run db:types` instruction (use the redirect in plan section 5).
 - Export `CANVAS_DRIFT_DRY_RUN=1` in every build worktree before any commit, so the post-commit hook cannot write beads. Never `HUSKY=0`.
 - Replace the timekeeper flow in place: no new feature flag, no parallel flows. The fallback is the existing `timekeeper_role` flag. Retire `timekeeper_weight_check`.
-- D-9 is in scope (owner, Dec 2): own weight only in every match, with the optional flag. The two-athlete face-off gets the same weight rules as timekeeper mode (plan finding 12, sections 4.12 and 5.3, migration M3b, TS-19 to TS-22). Nothing else in the two-athlete flow may change, and a match with an old-bundle phone must behave exactly as shipped. `timekeeper_role` off does not undo D-9; its rollback is a branch revert published as an OTA (plan section 11).
+- D-9 is in scope (owner, Dec 2): own weight only in every match, with the optional flag. The two-athlete face-off gets the same weight rules as timekeeper mode (plan finding 12, sections 4.12 and 5.3, migration M3b, TS-19 to TS-22). It rides its own client capability token, `own_weight_v1`, sent next to `timekeeper_v2`; a token is not a feature flag. Nothing else in the two-athlete flow may change, and a match with a phone that does not send the token must behave exactly as shipped. `timekeeper_role` off does not undo D-9. Its rollback is an OTA that stops sending `own_weight_v1`; timekeeper mode is unaffected, and pending own-weight matches drain by Leave within minutes (plan section 11, step 3).
 - OTA-ready work never waits on native work.
 - Never work in the main `jits_web` or `jr_be` checkouts. Build in `jits_web-tks-build` (from `origin/development` 40047bda plus the head of `design/tk-simplified` at kickoff, recorded in Phase 0) and `jr_be-tks-build` (from `origin/main` bd9b99e), both under `/Users/msponagle/code/EloRated/`. Cut slice worktrees by hand from the Foundation commit; every agent verifies its base before editing.
 - The agent that writes code never approves it. Commits run the husky hook in the foreground; never `--no-verify`. No em dashes anywhere. Only you write beads, in one batch from the main checkouts after I answer plan question 15, never synced or pushed.
 
 ## Before building
-Run the preconditions in plan section 2 and report them. Then show me the six kickoff defaults of plan section 12 in one message and ask for overrides: 24 hour dispute window with changed copy; 30 s away rule for a backgrounded app only; P-TKS-08 frames 6 and 7 held; jr_be remote fixed before any backend work; audible cues yes, expo-av stays if the spike passes; this team table approved. Without an override, the defaults stand. Meanwhile do Phase 0 work that changes no product code.
+Run the preconditions in plan section 2 and report them. Then show me the six kickoff defaults of plan section 12 in one message and ask for overrides: 24 hour dispute window with changed copy; 30 s away rule for a backgrounded app only; P-TKS-08 frames 6 and 7 held; jr_be remote fixed before any backend work; audible cues yes, expo-av stays if the spike passes; this team table approved. In the same message put the D-9 items to me, with the planned answers: plan assumption 10 (the server stores ready in two-athlete matches, refuses a start after an own-weight edit and refuses a ready aimed at the old weight; rules chosen per match by `own_weight_v1`, so an un-updated phone keeps the check plate); question 16 (an unanswered weight flag in a two-athlete match holds it until answered or someone leaves); question 18 (a two-athlete `weight_dispute` cancel is neutral); question 19 (the "Film from your phone too" card turned OFF lasts one match, an assumption from the board); question 20 (camera and mic prompts at the card's first ON, earlier than shipped: yes); question 21 (the tap marks by the verdict rating stay as shipped); and, for information, that D-9 rolls back by OTA on its own. Do not start M3b before I answer these. Without an override, the defaults stand. Meanwhile do Phase 0 work that changes no product code.
 
 ## Team and models (I am explicitly asking for these models and effort levels)
 
@@ -30,7 +30,7 @@ Run the preconditions in plan section 2 and report them. Then show me the six ki
 |---|---|---|
 | Orchestrator (you) | Fable 5.2 | xhigh |
 | PM; pgTAP mutation prober | Opus 5.5 | high |
-| Backend skeleton and BE-A (ready, flag, pause, windows, sweeps) | Fable 5.2 | xhigh |
+| Backend skeleton and BE-A (ready, flag, two-athlete own-weight rules M3b, pause, windows, sweeps) | Fable 5.2 | xhigh |
 | BE-B (queue, presence, search) | Fable 5.2 | high |
 | Backend reviewer | Fable 5.2 | xhigh |
 | Mobile Foundation; harness owner (every harness merge reviewed by a slice reviewer) | Opus 5.5 | xhigh |
@@ -43,7 +43,7 @@ Run the preconditions in plan section 2 and report them. Then show me the six ki
 Agent tool `model` values: `fable`, `opus`, `sonnet`, `haiku`. At most 8 agents at once. Parallel implementers each get their own worktree; file ownership is in plan sections 4.1 and 5.
 
 ## Phases (detail in plan section 9)
-0 Setup (G0), 1 Backend M1 to M10 (G1), 2 Mobile Foundation and harness baseline (G2), 3 Slices A, B, C, D and harness in parallel with serialized merges (G3), 4 Reel credit and native spikes (G4), 5 Full gate (G5), 6 Independent verification and release packet (G6). Wait for my go at G0, G1, G4 and G6; at the others record go or no-go and continue. At G1 show me plan assumption 10 (the D-12 start blocker on the server in both modes, rules chosen per match by bundle) with its test evidence.
+0 Setup (G0), 1 Backend M1 to M10 including M3b (G1), 2 Mobile Foundation and harness baseline (G2), 3 Slices A, B, C, D and harness in parallel with serialized merges (G3), 4 Reel credit and native spikes (G4), 5 Full gate (G5), 6 Independent verification and release packet (G6). Wait for my go at G0, G1, G4 and G6; at the others record go or no-go and continue. At G1 show me the test evidence for plan assumption 10 as a confirmation of what I answered at kickoff.
 
 ## Sync
 Handoff files live in `/Users/msponagle/code/EloRated/tks-handoff/` (never a temp folder), as listed in plan section 8. Reviews run at most 3 rounds; then the slice is HELD with a reason and the rest continues. Only you merge.
@@ -62,7 +62,7 @@ The session ends only when all of this holds on the integration branches, on an 
 4. Turning the flag off mid-match, at four points, lets the match finish cleanly; the next match is two-athlete.
 5. The timekeeper flow passes for each of the three roles and on three simulators; a missing three-simulator run or a flaky scenario is a FAIL unless I waive it. Scenario negative controls go red as required.
 6. Copy deck checks pass; the screenshot comparison has no unexplained difference.
-7. Every acceptance row links to a passing test; no open blocker or major finding.
+7. Every acceptance row links to a passing test; no open blocker or major finding; the evidence folder of plan section 7.9 item 9 is complete.
 8. The independent verifier reran the gate and two negative controls itself and wrote `VERIFIER-REPORT.md` with PASS on every item.
 
 Then give me the release packet (plan section 11). Release nothing.
