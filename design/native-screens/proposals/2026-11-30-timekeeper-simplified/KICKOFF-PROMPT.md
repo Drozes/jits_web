@@ -8,14 +8,15 @@ You are the orchestrator for the full build of "Timekeeper mode, simplified" in 
 
 ## Read first
 1. The plan (binding): `/Users/msponagle/code/EloRated/jits_web-tk-audit/design/native-screens/proposals/2026-11-30-timekeeper-simplified/BUILD-PLAN.md`, with `REVIEW-BUILD-PLAN.md` beside it. Section 0 lists findings that differ from the brief; section 12 lists six kickoff questions with defaults.
-2. The design folder (same path): `BRIEF.md` ("Round 2" overrides everything above it), the design reviews, boards `project/P-TKS-00..08.dc.html`. Board copy is used literally, except recorded deviations (plan section 7.6).
+2. The design folder (same path): `BRIEF.md` ("Round 2" overrides everything above it, and "Round 3" overrides Round 2 on D-9), the design reviews, boards `project/P-TKS-00..08.dc.html`. Board copy is used literally, except recorded deviations (plan section 7.6).
 3. Rules: the workspace, global, `jits_web-tk-audit` and jr_be `CLAUDE.md` files (read jr_be with `git -C /Users/msponagle/code/EloRated/jr_be show origin/main:<path>`; its checkout is stale).
 
 ## Mandate
 - Local only. No push, PR, OTA, TestFlight, prod migration, prod flag change, function or worker deploy, canvas publish or Slack message without my explicit yes in this chat. Never `supabase db reset` the shared local stack; each backend agent uses its own throwaway stack, which may be reset. Back up the shared stack before the one integration apply at G1.
 - This mandate overrides the jits_web `CLAUDE.md` Session Completion section (no pull, no push, no `bd dolt push`) and its `npm run db:types` instruction (use the redirect in plan section 5).
 - Export `CANVAS_DRIFT_DRY_RUN=1` in every build worktree before any commit, so the post-commit hook cannot write beads. Never `HUSKY=0`.
-- Replace the timekeeper flow in place: no new feature flag, no parallel flows. The fallback is the existing `timekeeper_role` flag. Retire `timekeeper_weight_check`. The two-athlete flow must not change.
+- Replace the timekeeper flow in place: no new feature flag, no parallel flows. The fallback is the existing `timekeeper_role` flag. Retire `timekeeper_weight_check`.
+- D-9 is in scope (owner, Dec 2): own weight only in every match, with the optional flag. The two-athlete face-off gets the same weight rules as timekeeper mode (plan finding 12, sections 4.12 and 5.3, migration M3b, TS-19 to TS-22). Nothing else in the two-athlete flow may change, and a match with an old-bundle phone must behave exactly as shipped. `timekeeper_role` off does not undo D-9; its rollback is a branch revert published as an OTA (plan section 11).
 - OTA-ready work never waits on native work.
 - Never work in the main `jits_web` or `jr_be` checkouts. Build in `jits_web-tks-build` (from `origin/development` 40047bda plus the head of `design/tk-simplified` at kickoff, recorded in Phase 0) and `jr_be-tks-build` (from `origin/main` bd9b99e), both under `/Users/msponagle/code/EloRated/`. Cut slice worktrees by hand from the Foundation commit; every agent verifies its base before editing.
 - The agent that writes code never approves it. Commits run the husky hook in the foreground; never `--no-verify`. No em dashes anywhere. Only you write beads, in one batch from the main checkouts after I answer plan question 15, never synced or pushed.
@@ -42,7 +43,7 @@ Run the preconditions in plan section 2 and report them. Then show me the six ki
 Agent tool `model` values: `fable`, `opus`, `sonnet`, `haiku`. At most 8 agents at once. Parallel implementers each get their own worktree; file ownership is in plan sections 4.1 and 5.
 
 ## Phases (detail in plan section 9)
-0 Setup (G0), 1 Backend M1 to M10 (G1), 2 Mobile Foundation and harness baseline (G2), 3 Slices A, B, C, D and harness in parallel with serialized merges (G3), 4 Reel credit and native spikes (G4), 5 Full gate (G5), 6 Independent verification and release packet (G6). Wait for my go at G0, G1, G4 and G6; at the others record go or no-go and continue.
+0 Setup (G0), 1 Backend M1 to M10 (G1), 2 Mobile Foundation and harness baseline (G2), 3 Slices A, B, C, D and harness in parallel with serialized merges (G3), 4 Reel credit and native spikes (G4), 5 Full gate (G5), 6 Independent verification and release packet (G6). Wait for my go at G0, G1, G4 and G6; at the others record go or no-go and continue. At G1 show me plan assumption 10 (the D-12 start blocker on the server in both modes, rules chosen per match by bundle) with its test evidence.
 
 ## Sync
 Handoff files live in `/Users/msponagle/code/EloRated/tks-handoff/` (never a temp folder), as listed in plan section 8. Reviews run at most 3 rounds; then the slice is HELD with a reason and the rest continues. Only you merge.
@@ -51,13 +52,13 @@ Handoff files live in `/Users/msponagle/code/EloRated/tks-handoff/` (never a tem
 After every checkpoint and every HELD slice, one short message, answer first: phase and go or no-go; a table of work package, owner, status, gate result and bead id; gates run with counts against the baseline; new decisions (PM-TKS-n); numbered questions for me.
 
 ## Stop and ask me when
-A precondition fails; a flag-OFF guard goes red and the fix would touch a flag-OFF function body or the golden snapshot; an assumption changes more than one function or one screen; a slice is HELD twice; anything needs a push, deploy, publish, shared-stack reset or new native dependency; the usage limit is close; agents disagree on the contract.
+A precondition fails; a guard for the legacy two-athlete rules goes red and the fix would touch a pinned function body or the golden snapshot; a two-athlete change is needed outside the D-9 list in plan section 1; an assumption changes more than one function or one screen; a slice is HELD twice; anything needs a push, deploy, publish, shared-stack reset or new native dependency; the usage limit is close; agents disagree on the contract.
 
 ## The pre-human gate (plan section 7.9)
 The session ends only when all of this holds on the integration branches, on an exclusive local stack:
 1. Typecheck, all test suites, the match-loop self-tests and `expo export` are green, at or above baseline counts.
 2. pgTAP is green apart from named pre-existing failures; the body-diff fixture checks clean with a reviewed diff.
-3. Flag OFF is unchanged: identical golden snapshot; core, extended and core-with-flag-on tiers pass with no reruns; flag-OFF pgTAP files pass unmodified.
+3. Legacy two-athlete rules are unchanged: identical golden snapshot; core, extended and core-with-flag-on tiers pass unmodified against a legacy opponent with no reruns; flag-OFF pgTAP files pass unmodified. The D-9 two-athlete flow passes TS-19 to TS-22, and the forced check plate is proven gone there and present in the legacy case.
 4. Turning the flag off mid-match, at four points, lets the match finish cleanly; the next match is two-athlete.
 5. The timekeeper flow passes for each of the three roles and on three simulators; a missing three-simulator run or a flaky scenario is a FAIL unless I waive it. Scenario negative controls go red as required.
 6. Copy deck checks pass; the screenshot comparison has no unexplained difference.

@@ -136,3 +136,40 @@ Each line is BACKEND, MOBILE (OTA) or NATIVE (TestFlight):
 - BACKEND: drop `weight_check_pending` from `_tk_start_blockers`; plain ready in `mark_match_ready`; own-weight edit via `reweigh_for_match` clears only own ready and the opponent's ready (D-12); profile delta stored; ask queue (ordered names, 1:00 lapse, auto-advance, standby, 2-per-athlete cap, one swap); `camera_ready` on the presence heartbeat; 30 s grace; pause backdating (3 s bound, refuse after time up); server search RPC (3+ chars, rate limit, blocks); `opened_at` on asks; flag rules (one per athlete, 2:00 decision, `weight_dispute` at timeout); D-10 window anchoring.
 - MOBILE (OTA): all screens on P-TKS-01 to P-TKS-08 except below; verdict payoff re-key; Record button naming the outcome.
 - NATIVE (TestFlight): background upload; audible cues while recording (UNVERIFIED: iOS audio session that mixes with recording and plays on silent).
+
+## Round 3: D-9 decided (Dec 2, 2026)
+
+This section OVERRIDES anything above that it contradicts. It answers D-9 from the list of owner decisions and nothing else; Rounds 1 and 2 stand as written for timekeeper mode.
+
+### Owner answer (Dec 2), verbatim
+- OWNER. D-9: "I'm ok with opponent not having to verify their opponents weight in any match. Only their own, with the ability to flag their opponent."
+
+### What it means
+- W2 and W3 now apply to EVERY match, including the two-athlete flow that runs when there is no timekeeper. Each athlete confirms only their own weight. Nobody is required to confirm the opponent's weight. Flagging the opponent stays an option, never a step.
+- This withdraws two statements above: "two-athlete flow is not changed by this page" (binding decisions) and "D-9 ... (Not drawn; this page changes TK mode only.)". The two-athlete face-off's weight step and ready step change; everything else in the two-athlete flow stays as shipped (who starts the match, the recording toggle, live, result, the confirm step, dispute rules).
+
+### Facts checked in code (Dec 2)
+- The server already leaves the opponent check optional: `opponent_weight_check_required` is seeded off, and the two-athlete `start_match` only asks for two confirmed checks when it is on (jr_be `20260930195443_opponent_weight_checks.sql:138-162`, `20261021100300_timekeeper_faceoff.sql:1000-1012`).
+- The mobile client forces the check: the opponent's plate becomes "YOUR CHECK" with Confirm and "Doesn't look right" as soon as my own weight is in, and the face-off does not move on until my check is confirmed (`apps/mobile/components/match-flow/faceoff/faceoff-body.tsx:68`, `:86-87`, `:99-100`; `apps/mobile/lib/match-flow/use-faceoff.ts:283-295`).
+- In a two-athlete match nobody presses Start and ready is not stored on the server: each phone broadcasts ready and starts the match itself when it sees both (`use-dual-auto-start.ts:174`, `use-faceoff.ts:155-156` and `:304-313`). The hole "re-weigh after both confirmed, then start" is closed today only through the check row the forced plate writes (`20261021100300_timekeeper_faceoff.sql:1113-1120` and `:1135-1139`).
+
+### How the hole stays closed (reuse, no new design)
+- D-12 applies to two-athlete matches as written: an opponent weight edit after I'm ready clears MY ready. My plate shows the opponent's new weight with the amber "UPDATED" tag and the line "D. Okafor changed their weight to 175.0 lbs." The match cannot start until I tap "Ready at {w} lbs" again.
+- Because a two-athlete match has no timekeeper Start, D-12 becomes a server rule in both modes: ready is stored on the server, an own-weight edit deletes both readies, and the server refuses to start a match that is missing a ready or has an open weight flag. This is an assumption drawn from the owner's sentence, not something he said; the orchestrator shows it to him at G1 (BUILD-PLAN section 12, assumption 10).
+- The weight flag is the P-TKS-04 flow unchanged: the flag link by the opponent's weight, "Ask them to re-weigh", one re-weigh, D-6 refined (no cancel on the first sheet, "My weight is right: {w} lbs", one flag per athlete per match, 2:00 for the flagger's decision, cancel only after the answer, recorded as `weight_dispute`).
+- The weight trace is unchanged: the amber "{n} LBS UNDER PROFILE" tag on the opponent's stated weight when the match weight is more than 5.0 lbs under the profile weight, the second tap for an own-weight edit of more than 5.0 lbs, and the delta stored per match.
+- Differences forced by having no timekeeper: no timekeeper seat, status line or camera line; the "Record from my phone" row and the "No one is recording this match" alert stay as shipped; the match still starts on its own when both athletes are ready; there is no face-off timeout, so an unanswered flag holds the match until it is answered or someone leaves (open question for the owner).
+
+### Phones that have not updated
+- A phone on an old bundle cannot follow the new rules. The rules are therefore chosen per match: when both phones run the new version the match uses the own-weight rules above; when either phone is on an old bundle the match behaves exactly as it does today, check plate included. The old screen goes away as phones update, and is removed from the app with the next binary.
+
+### Boards
+- No board is drawn for the two-athlete face-off in this round. It is P-TKS-03 and P-TKS-04 without the timekeeper elements, using the shipped two-athlete status strings. The build's Phase 0 lists the copy as a design task and names a board "P-TKS-09 Two-athlete face-off" as owed to the next design pass only if a string turns out to have no source. The "Current app" board for the face-off is redrawn by `/canvas-sync` after release, as for any shipped change.
+
+### Tap budget, two-athlete match
+- Today 15 interactions. Each athlete loses "Confirm {w} lbs" and the opponent check "Confirm" and keeps one "Ready at {w} lbs" tap, so the expected count is 11 (to be recounted by the PM and counted by the harness).
+
+### Build notes (added to the Round 2 table)
+- BACKEND: a per-match rule snapshot from the two phones' capability; own-weight dispatch in the two-athlete bodies of `start_match`, `reweigh_for_match` and `check_opponent_weight`; `mark_match_ready` for two-athlete own-weight matches; the two-athlete cancel for `weight_dispute`; the flag decision deadline on the tick. The shipped two-athlete bodies stay byte for byte for matches with an old-bundle phone.
+- MOBILE (OTA): the two-athlete own-weight face-off built from the P-TKS-03 and P-TKS-04 components; the shipped check plate kept only for matches with an old-bundle phone.
+- ROLLBACK: turning `timekeeper_role` off no longer brings back the old two-athlete weight screen. The rollback is a branch revert published as an OTA (or the OTA rollback), after which phones stop asking for the new rules.
