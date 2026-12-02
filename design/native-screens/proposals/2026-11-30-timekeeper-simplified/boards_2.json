@@ -3,29 +3,29 @@
     "id": "P-TKS-04-Weight-Flag",
     "file": "P-TKS-04-Weight-Flag.dc.html",
     "title": "Proposed (Nov 30, round 2 Dec 1): Weight flag, one flag per athlete, one re-weigh, the flagger has 2:00 to continue or cancel (no contest)",
-    "w": 3080,
-    "h": 1793
+    "w": 3512,
+    "h": 1857
   },
   {
     "id": "P-TKS-05-Timekeeper-Faceoff",
     "file": "P-TKS-05-Timekeeper-Faceoff.dc.html",
     "title": "Proposed (Nov 30, round 2 Dec 1): Timekeeper face-off, no weights, status names the blocker, 30 s grace, camera and consent fallbacks",
     "w": 3080,
-    "h": 1501
+    "h": 1772
   },
   {
     "id": "P-TKS-06-Live",
     "file": "P-TKS-06-Live.dc.html",
     "title": "Proposed (Nov 30, round 2 Dec 1): Live, top band and thumb bar, audible cues, server-checked pause (syncing, not synced, refused), TIME moment",
-    "w": 3080,
-    "h": 1599
+    "w": 3512,
+    "h": 1727
   },
   {
     "id": "P-TKS-07-Result",
     "file": "P-TKS-07-Result.dc.html",
     "title": "Proposed (Nov 30, round 2 Dec 1): Result, Record names the outcome, time up preselects Draw, winner and loser verdicts, timekeeper done and edit",
-    "w": 4376,
-    "h": 1959
+    "w": 4808,
+    "h": 1999
   },
   {
     "id": "P-TKS-08-Reel-Share",
