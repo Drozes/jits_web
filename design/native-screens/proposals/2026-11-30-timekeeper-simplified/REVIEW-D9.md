@@ -186,3 +186,94 @@ As written, the owner would reasonably believe D-9 can be undone on its own. It 
 3. Question for the owner: is an independent D-9 rollback wanted (MUST-FIX 3, question 17)? The answer decides between a reworded step and a second capability token or a server switch.
 4. Question for the planner: do invites created before the release matter enough to prefer new columns over the reset in MUST-FIX 2? The reset is assumed here.
 5. Not done: pgTAP 117 and 160 were read, not run, so SHOULD-FIX 6 is a prediction from the source.
+
+## Re-check (d421ca5e)
+
+Re-checked 2026-12-02 by the same independent reviewer against commit d421ca5e (BUILD-PLAN Revision 4, KICKOFF-PROMPT, BRIEF Round 3 edits and Round 3b). Line numbers below are BUILD-PLAN lines at that commit unless another file is named.
+
+### Verdict
+
+**READY.** All three MUST-FIX items and all seven SHOULD-FIX items are closed in the plan text. The separate `own_weight_v1` token is a better answer to MUST-FIX 3 than the minimal rewording I proposed, and it introduces no new deadlock and no stale-stamp hole that can strand a phone. There is no new MUST-FIX. Six new SHOULD-FIX items follow; each is a one or two sentence edit, and the first two are worth applying before the kickoff prompt is pasted.
+
+### 1. Were the findings closed?
+
+| Finding | Closed | Where |
+|---|---|---|
+| MUST-FIX 1 (ready does not carry the weight seen) | Yes | Section 4.2 line 220 (three-argument `mark_match_ready`, `weight_changed`, comparison under the match row lock); B-02 line 96; B-34 line 129; section 4.12 "Start" and "Ready" lines 282 to 283; fourth pgTAP negative control line 288; TS-16 line 398 ("ready against an opponent's own-weight edit", both modes); TS-20 line 403 (the stale tap); assumption 10 line 546; BRIEF Round 3. The shipped parameter name `p_confirm_opponent_weight` (`BE 20261021100300:296-298`) is kept, so an old two-argument named call still resolves |
+| MUST-FIX 2 (stale capability stamps) | Yes | M2 row line 203 (reset of claimable invites and pending challenges, each with a WHERE); B-31 line 126 (the two pre-M2 cases in the pgTAP 114 matrix); TS-22 line 405 (invite stamped before the reset); risk row line 506 |
+| MUST-FIX 3 (D-9 rollback takes timekeeper mode with it) | Yes, by a separate token | Revision 4 note line 11; M1 row line 202 (`*_ow_capable` columns, default false); M2 row line 203 (their own stamp triggers); section 4.12 "Snapshot" line 279; section 5.1 line 309 (one header constant, three tokens pinned by a test); section 11 step 3 line 529; question 17 line 577; KICKOFF line 19 |
+| SHOULD-FIX 1 (cron backstop) | Yes | Section 4.5 line 243 and B-35 line 130: client tick only, no cron claim for two-athlete matches |
+| SHOULD-FIX 2 (`athletes_not_ready` unknown to auto-start) | Yes | Section 5.3 "Refusals" line 336; section 4.12 line 282; Jest state table line 340 |
+| SHOULD-FIX 3 (two sources for the rule set) | Yes | X-09 line 160, section 5.1 line 309 and section 4.7 line 254: one additive `own_weight_only` key on the match read, read synchronously by `deriveMatchRoles()`, no new request on the legacy path. The serving function is marked UNVERIFIED for Phase 0; the type cited (`JW packages/shared/src/api/queries.ts:543`) is the match details shape, so it is almost certainly `get_match_details` |
+| SHOULD-FIX 4 (start waits on a 4 s poll) | Yes | Section 5.3 "Freshness" line 337 (2 s budget, broadcast as a hint, 2 s poll); M1 publishes `match_weight_flags` line 202; TS-19 measures it line 402 |
+| SHOULD-FIX 5 (owner checkpoints late) | Yes | Section 12 "D-9 kickoff items" lines 557 to 564; Phase 0 and G1 rows lines 477 to 478; KICKOFF lines 25 and 46 |
+| SHOULD-FIX 6 (pgTAP 117 and 160) | Yes | Section 4.11 line 273 ("header token only"). Both files run with `timekeeper_role` on and never call `mark_match_ready`, so the token edit is enough |
+| SHOULD-FIX 7 (stranded old bundle) | Yes | B-35 line 130 and section 4.12 "Stranded phone" line 287 |
+| NITs 1 to 7 | Yes | X-08 now precedes X-09; the "flag OFF" term is defined at line 13; KICKOFF team table names M3b; KICKOFF gate item 7 carries the evidence folder; the two citations are corrected at line 34; "M1 to M10 (including M3b)" at lines 194 and 468; rollback step 2 names the group by release day |
+
+### 2. The `own_weight_v1` token design
+
+**No stale value in the new columns.** `challenges.challenger_ow_capable`, `challenges.opponent_ow_capable` and `invites.inviter_ow_capable` are created in M1 with default false and are written only by the new M2 triggers from `own_weight_v1`, a token no shipped bundle sends. The M2 reset therefore does not need to cover them. This is correct as written (lines 202, 203, 279).
+
+**The header parses.** `_request_client_caps()` splits the header on commas, trims and lowercases (`BE 20261021100100:150-168`), so `timekeeper_v1,timekeeper_v2,own_weight_v1` yields three tokens.
+
+**Every pairing was walked through and none deadlocks.**
+- Both phones send both tokens: a timekeeper match with the flag on, an own-weight two-athlete match with it off.
+- One phone sends `timekeeper_v2` without `own_weight_v1` (the rollback bundle): a timekeeper match with the flag on, which that bundle can run because no code was reverted; a legacy two-athlete match with it off, which both bundles render.
+- One phone sends only `timekeeper_v1` or nothing: always a legacy two-athlete match.
+- The weight-seen argument is required in every own-weight match, timekeeper mode included. Only bundles with the new code reach those matches, and the rollback bundle still has the code, so nobody is locked out by the requirement.
+
+**One statement in the rollback step is wrong in a harmless direction.** See SHOULD-FIX R2.
+
+### 3. Round 3b additions
+
+Consistent with BRIEF "Round 3b" on every point checked:
+- The filming card: position, ON default when camera permission and current consent both exist, OFF with the first-time line otherwise, locked at Ready, camera denied returns to OFF, microphone denied films silently, the app's one switch, never red or green (P-TKS-03 row line 140; BRIEF Round 3b item 1). Also applied to the two-athlete own-weight face-off with the opponent's choice line and the solid amber alert (lines 145 and 335), and the legacy face-off keeps the shipped row (line 335).
+- The scope statement in section 1 was amended so it no longer says the recording toggle is unchanged (line 52).
+- Tap counts: 0 on the happy path, +2 first time, in both TS-01 (line 385) and TS-19 (line 402), matching the BRIEF. The fallback when the simulated-camera spike fails is stated honestly (card OFF, count unchanged, default-ON proven by Jest and the human script only).
+- The dispute line and the Film status plate on the athlete verdicts (P-TKS-07 row line 144) match Round 3b items 2 and 3, including the override of M-9. No other line still says "full-width Dispute result".
+- Questions 19 and 20 restate BRIEF rules as owner questions with the drawn answer as the default. Question 21 (tap marks) has no source in the BRIEF; it is a plan-only question, correctly parked as "keep as shipped", and the citations are right (`c:verdict/rating-moment.tsx:27`, `c:steps/confirm-step.tsx:289`).
+- The fifth rename site the planner added, `lib/highlight/reel-lane.ts:58`, is real.
+
+Two ownership gaps are listed as SHOULD-FIX R3 and R4.
+
+### 4. KICKOFF against BUILD-PLAN
+
+They agree. Gates G0 to G6 and the four owner waits match. The kickoff asks the six defaults plus assumption 10 and questions 16 and 18 to 21, gives question 17 for information, and holds M3b until the answers, exactly as section 12 lines 557 to 564 and the Phase 0 row say. The team table names M3b for BE-A. The gate list has 8 items against the plan's 9 only because item 7 now folds in the evidence folder.
+
+### 5. Numbering
+
+- Assumptions run 1 to 11 with 4b. Questions run 1 to 21 with no gap; 13 and 17 are marked resolved.
+- No B, X or TS id is defined twice. X-08 precedes X-09.
+- Negative controls: four pgTAP controls in section 4.12 (line 288), one Jest control (line 340), at least seven harness rules in section 7.5 (line 378, list unchanged at seven), and two rerun by the verifier in both files.
+
+### 6. Em dashes
+
+A grep for the em dash and the horizontal bar characters returns nothing in `BRIEF.md`, `BUILD-PLAN.md`, `KICKOFF-PROMPT.md` and this file.
+
+### New SHOULD-FIX items
+
+**R1. Say which number "the opponent weight on screen" is, and what happens when there is none.** (Lines 220 and 334.) The face-off labels round to one decimal (`c:faceoff/faceoff-body.tsx:64`), while the rated weight is stored with two (`reweigh_for_match` rounds to 2, `BE 20261021100300:1099-1101`). If an implementer sends the rounded label value, a stored 171.38 never equals 171.4, every ready is refused `weight_changed`, and section 5.3 makes that refusal silent, so both athletes are stuck with no message. The shipped check sends the raw value (`l:use-weight-check-actions.ts:63`). Fix: state in section 4.2 and 5.3 that the client sends the unformatted weight from the state read, add a pgTAP and a Jest case with a two-decimal weight, and name the refusal for an opponent with no weight on record (the non-null rule would otherwise refuse with an unspecified code).
+
+**R2. Correct the drain note in rollback step 3, and cover stamps made before the rollback.** (Line 529.) The step says a rolled-back phone "no longer writes a ready row" and so cannot start a pending own-weight match. That is not what the plan builds: the rollback bundle drops one header token and reverts no code, and X-09 decides the rules from the match's `own_weight_only` key, so that phone still renders and completes an own-weight match. The conclusion (little or no drain) is fine; the reason is wrong. The step also says "from then on every new two-athlete match snapshots the legacy check rules". Invites and pending challenges stamped `*_ow_capable = true` before the rollback still produce own-weight matches when both sides were stamped, until they expire. Nothing strands, but if the rollback was triggered by a fault in the own-weight rules, those matches still run them. Fix: reword the drain note, and add to the step an optional data fix for the owner to run by hand (set the three `*_ow_capable` columns false on claimable invites and pending challenges).
+
+**R3. `lib/video/video-status-copy.ts` has two claimed owners.** (Lines 319 and 321.) Slice B is given that file for `nobodyRecordedHelper`. It is also the file that holds `PHASE_COPY` (line 54 of the file), and the slice D row says a change to the plate or `PHASE_COPY` is "a request to slice E, which owns the film status files". Slice E's row (line 322) lists only `lib/video/upload-copy.ts` and `lib/video/use-film-status.ts`; nobody is given `components/video-status/**` or `lib/video/film-status.ts`. This breaks the "no file has two owners" rule at line 326. Fix: name one owner for `video-status-copy.ts` (slice B for this build, since it is the only slice editing it) and add `components/video-status/**` and `lib/video/film-status.ts` to a row, or say they are frozen.
+
+**R4. The old phrase lives in more files than the rename list.** (Line 319.) "Record from my phone" appears in 16 non-test files under `apps/mobile`, including `l:timekeeper-copy.ts` (Foundation's), `c:faceoff/faceoff-timekeeper.tsx` (slice C's), `lib/video/upload-errors.ts` and `lib/moderation/ai-consent.ts`. Some hits are comments. Fix: make it a Phase 0 recon task to classify each hit as copy or comment and route the copy ones to their owners, so the phrase does not survive on a screen slice B does not own.
+
+**R5. Say how the new card treats the per-device choice.** (Line 335.) The shipped choice is stored per device under one key (`l:recording-optin.ts:15`) and the legacy face-off keeps using it. The plan does not say whether the own-weight card reads or writes that key. If it writes, an OFF in an own-weight match changes the default of the next legacy match, and the reverse. Fix: one sentence that the card neither reads nor writes the stored choice (with question 19's default), plus a Jest case.
+
+**R6. Tell the owner that default-ON filming meets the upload cap.** Uploads are capped at 10 per athlete per rolling 24 hours (jits_web `CLAUDE.md`, production facts). With the card ON by default in every own-weight match and on athlete phones in timekeeper matches, an active athlete reaches the cap sooner than today. This is a product question, not a plan defect. Fix: add it to question 20 or as a new question, with the planned answer (keep the cap, or raise it).
+
+### NIT
+
+1. KICKOFF gate item 3 and the G1 row (line 478) still say "flag-OFF pgTAP", where the term defined at line 13 asks for "legacy".
+2. Pin the 117 and 160 token edit as `timekeeper_v2` alone. Adding `own_weight_v1` is harmless there (both files run with the flag on) but is not needed.
+3. The B-31 matrix should include one assertion that a client-supplied `*_ow_capable = true` is discarded, as the shipped stamp does for the timekeeper columns.
+4. The two-athlete face-off row (line 145) is missing a full stop between "renders unchanged" and "The filming card".
+
+### Assumptions and open questions from this re-check
+
+1. Assumption: the rollback bundle is the release bundle with one token removed and no code reverted, as line 529 says. R2 depends on that.
+2. Assumption: a rated weight can carry two decimals in production data. The server allows it; I did not query data.
+3. Not done: no test was run; all findings are from reading the plan and the cited source.
