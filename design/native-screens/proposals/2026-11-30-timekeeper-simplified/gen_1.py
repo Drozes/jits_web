@@ -826,29 +826,39 @@ def opp_weight(w=B_W, tag="", line="", apart="1.1", division="SAME DIVISION"):
             f'{row(mono("THEIR STATED WEIGHT", 10, INK3, 500, 1.68) + wt, 8, "center", "space-between")}{ln}{mid}{gap_strip(apart, division)}</section>')
 
 
-def film_switch(on):
+def film_switch(on, locked=False):
     """The one app switch (apps/mobile/components/ui/switch.tsx switchColors): ink track when on, ink-3 track when off,
-    Void thumb. Never Signal Red, never Gain Green."""
+    Void thumb. Never Signal Red, never Gain Green. locked: the platform's disabled look (dimmed), as shipped
+    faceoff-body.tsx disabled={f.myReady} renders on iOS and Android."""
     track, side = (INK, "right") if on else (INK3, "left")
-    return (f'<span aria-hidden="true" style="width: 51px; height: 31px; flex-shrink: 0; box-sizing: border-box; border-radius: 16px; background: {track}; position: relative">'
+    op = " opacity: 0.4;" if locked else ""
+    return (f'<span role="switch" aria-checked="{"true" if on else "false"}"{" aria-disabled=" + chr(34) + "true" + chr(34) if locked else ""} aria-label="Film from your phone too" style="width: 51px; height: 31px; flex-shrink: 0; box-sizing: border-box; border-radius: 16px; background: {track}; position: relative;{op}">'
             f'<span style="position: absolute; {side}: 2px; top: 2px; width: 27px; height: 27px; border-radius: 14px; background: {VOID}"></span></span>')
 
 
-def film_card(state="on", locked=False):
+def film_card(state="on", locked=False, opp="D. OKAFOR", opp_on=True):
     """Owner comment on P-TKS-03 (Dec 2): "we WANT users to film when possible". Replaces the collapsed
     Record from my phone row with a full-width card in the plate area, above Ready, with a real switch.
-    Default rule: ON when this phone already has camera permission and current recording consent (0 taps).
-    state "ask": consent or camera permission missing, so the switch shows off and one line says what turning it on
-    asks for (consent sheet, then the OS camera and microphone prompts, once). state "off": turned off for this match.
-    locked: after Ready the switch is disabled (shipped faceoff-body.tsx disabled={f.myReady}). Kept identical in
-    gen_1.py and gen_2.py. Plate surface, strong hairline, no red, no green, no dashes, no shadow."""
+    Default rule: ON when this phone already has camera permission, current recording consent and room for the
+    recording (0 taps). state "ask": consent or camera permission missing, so the switch shows off and one line says
+    what turning it on asks for (Before you film sheet, Allow and film, then the OS camera and microphone prompts,
+    once). state "space": free space under the shipped estimate (lib/video/recording-space.ts: match seconds x 1 MB/s
+    x 1.2, 432 MB for a 6:00 match), so it defaults OFF and carries the shipped amber alert inside the card (solid
+    rule, never dashed); the athlete can still turn it on. state "off": turned off for this match. locked: after
+    Ready the switch is dimmed and cannot change (shipped). The opponent's choice line (shipped faceoff-body.tsx
+    191-205) stays inside the card. Kept identical in gen_1.py and gen_2.py. No red, no green, no shadow."""
     on = state == "on"
-    sub = ("Your phone films from where it sits. Prop it up facing the mat." if on else "Two angles make a better reel.")
+    sub = ("Your phone films from where it sits. Prop it up facing the mat." if on else "Two angles make a better highlight.")
     extra = body("Turn it on and we ask for the camera and mic once.", 12, INK2) if state == "ask" else ""
-    dis = ' aria-disabled="true"' if locked else ""
-    return (f'<div role="switch" aria-checked="{"true" if on else "false"}"{dis} aria-label="Film from your phone too" style="min-height: 76px; box-sizing: border-box; padding: 12px 14px; display: flex; flex-direction: row; align-items: center; gap: 12px; background: {PLATE}; border: 1px solid {HLS}; border-radius: 4px; flex-shrink: 0">'
-            f'{ic("video", 20, INK)}<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px">{heading("Film from your phone too", 15, INK, ls=0)}{body(sub, 13, INK2)}{extra}</span>'
-            f'{film_switch(on)}</div>')
+    oline = mono(f"{opp} RECORDING" if opp_on else f"{opp} NOT RECORDING", 10, INK if opp_on else INK3, 700, 1.68)
+    alert = ""
+    if state == "space":
+        alert = (f'<div role="alert" style="box-sizing: border-box; padding: 8px 12px; border: 1px solid {AMBER}; border-radius: 3px">'
+                 f'{body("Not enough space on this phone to record. Free up 0.3 GB.", 13, AMBER)}</div>')
+    return (f'<section aria-label="Film from your phone too" style="min-height: 76px; box-sizing: border-box; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; background: {PLATE}; border: 1px solid {HLS}; border-radius: 4px; flex-shrink: 0">'
+            f'<div style="display: flex; flex-direction: row; align-items: center; gap: 12px">'
+            f'{ic("video", 20, INK)}<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px">{heading("Film from your phone too", 15, INK, ls=0)}{body(sub, 13, INK2)}{extra}{oline}</span>'
+            f'{film_switch(on, locked)}</div>{alert}</section>')
 
 
 def status_line(t, color=INK):
@@ -876,6 +886,7 @@ def b03():
     swap = link("Ask someone else instead", 13, INK, "Ask someone else instead of " + TK, "align-self: center")
     f1 = face(False, False, "NOT READY", f"READY WHEN YOU ARE · {TK.upper()} IS GETTING THE CAMERA UP", ready_bottom())
     f1b = face(False, False, "NOT READY", f"READY WHEN YOU ARE · {TK.upper()} IS GETTING THE CAMERA UP", ready_bottom(), film="ask")
+    f1c = face(False, False, "NOT READY", f"READY WHEN YOU ARE · {TK.upper()} IS GETTING THE CAMERA UP", ready_bottom(), film="space")
 
 
     f2 = face(True, False, "READY", f"WAITING FOR {B.upper()}", quiet_bottom("You" + APOS + "re ready. Nothing else to do."),
@@ -911,17 +922,24 @@ def b03():
             "The timekeeper is the plate's footer slot, with the athletes' words: NOT READY, READY, AWAY. The camera detail lives only in the status line (REVIEW-3 #17 wording). The flag link sits at the top, far from the buttons.",
             "Not my weight? Edit opens the same sheet as the finder (board P-TKS-01, frame 2b) with Save and ready: it changes this match's rated weight, clears my ready and the opponent's (D-12), then marks me ready at the new weight.",
             "The gap strip sits inside the opponent's card here; shipped faceoff-body.tsx draws it as its own strip with hairlines. The division-gap variant with the note is on the map (P-TKS-00).",
-            "Film from your phone too (owner, Dec 2: we want athletes to film when possible): a full-width card under the opponent's weight, above Ready, with the app's one neutral switch. ON by default when this phone already has camera permission and current recording consent, so the happy path costs 0 taps. Turning it off counts for this match only; the next match starts ON again. The switch locks at Ready (shipped). Frame 1b is the first-time state."],
-           "THEIR STATED WEIGHT · D. OKAFOR · 171.4 LBS · 1.1 LBS APART · SAME DIVISION · Opponent's weight looks off? · TIMED BY J. CRUZ · NOT READY · READY WHEN YOU ARE · J. CRUZ IS GETTING THE CAMERA UP · Ready at 172.5 lbs · Not my weight? Edit · Film from your phone too · Your phone films from where it sits. Prop it up facing the mat.",
+            "Film from your phone too (owner, Dec 2: we want athletes to film when possible): a full-width card under the opponent's weight, above Ready, with the app's one neutral switch. ON by default when this phone already has camera permission and current recording consent, so the happy path costs 0 taps. Turning it off counts for this match only; the next match starts ON again. The switch locks at Ready (shipped) and is drawn dimmed from then on. Frame 1b is the first-time state, frame 1c a phone without room for the recording.",
+            "The opponent's shipped choice line (D. OKAFOR RECORDING, NOT RECORDING or CHOOSING, faceoff-body.tsx 191-205) stays inside the card in timekeeper mode too. Only the No one is recording alert stays two-athlete only, since the timekeeper always films."],
+           "THEIR STATED WEIGHT · D. OKAFOR · 171.4 LBS · 1.1 LBS APART · SAME DIVISION · Opponent's weight looks off? · TIMED BY J. CRUZ · NOT READY · READY WHEN YOU ARE · J. CRUZ IS GETTING THE CAMERA UP · Ready at 172.5 lbs · Not my weight? Edit · Film from your phone too · Your phone films from where it sits. Prop it up facing the mat. · D. OKAFOR RECORDING",
            [dtag("SEAT")]),
         fr("1b · ATHLETE, FIRST TIME", "Filming not set up yet", f1b,
-           ["No recording consent or no camera permission on this phone yet, so the switch shows off and one line says what turning it on asks for. One tap on the switch opens the shipped Before you film consent sheet (Allow), then the OS camera and microphone prompts straight away (today they wait for the ready step's camera card). Not now leaves it off and the match still counts.",
+           ["No recording consent or no camera permission on this phone yet, so the switch shows off and one line says what turning it on asks for. One tap on the switch opens the shipped Before you film consent sheet (Allow and film), then the OS camera and microphone prompts straight away (today they wait for the ready step's camera card). Not now leaves it off and the match still counts.",
             "Ready never waits on this card: an athlete who ignores it is filmed by the timekeeper only. A denied OS prompt sets the card back to off with this same line, and Settings is offered only from the camera card, as shipped.",
             "Mic denied: films without sound, no tap (as for the timekeeper, P-TKS-02 frame 3b)."],
-           "Film from your phone too · Two angles make a better reel. · Turn it on and we ask for the camera and mic once. · Ready at 172.5 lbs",
+           "Film from your phone too · Two angles make a better highlight. · D. OKAFOR RECORDING · Turn it on and we ask for the camera and mic once. · Ready at 172.5 lbs",
            [corner_tag("FIRST TIME", "ink")]),
+        fr("1c · ATHLETE, LOW SPACE", "Not enough room to film", f1c,
+           ["Shipped threshold (lib/video/recording-space.ts): the recording needs match seconds x 1 MB/s x 1.2, so 432 MB for a 6:00 match. With less free space the card defaults OFF and carries the shipped amber alert inside it, with a solid amber rule (never dashed). The athlete can still turn it on: the check is advice, never a gate (shipped). The space check now runs when the face-off opens, not only after the switch is turned on.",
+            "Ready is unchanged. The match is filmed by the timekeeper either way."],
+           "Film from your phone too · Two angles make a better highlight. · D. OKAFOR RECORDING · Not enough space on this phone to record. Free up 0.3 GB.",
+           [corner_tag("LOW SPACE", "amber")]),
         fr("2 · ATHLETE", "Ready, waiting for D. Okafor", f2,
-           ["Weight trace (owner, Dec 1): D. Okafor's match weight is more than 5.0 lbs under his profile weight (179.4), so his card carries a neutral amber tag. It shows weight, not points, so A11 holds.",
+           ["Film card: after Ready the switch is dimmed and cannot change (shipped faceoff-body.tsx disabled={f.myReady}): the recording intent is written for the match at Ready (recording-intent.ts), so the choice is settled before Start.",
+            "Weight trace (owner, Dec 1): D. Okafor's match weight is more than 5.0 lbs under his profile weight (179.4), so his card carries a neutral amber tag. It shows weight, not points, so A11 holds.",
             "The seat says READY: J. Cruz's heartbeat is fresh with camera_ready. The flag link stays until Start."],
            "8.0 LBS UNDER PROFILE · READY (yours) · NOT READY (D. Okafor) · TIMED BY J. CRUZ · READY · WAITING FOR D. OKAFOR · You're ready. Nothing else to do.",
            [dtag("TRACE")]),
@@ -1042,7 +1060,7 @@ OFF_PATH = [
     ("No recent timekeeper here", "+1 or more", "Nothing is pre-ticked unless they are here now: one tick, or a search (3+ letters) and a tick."),
     ("Keep looking (+5:00)", "+1", "Either athlete, once per match, at 0:00."),
     ("Ask someone else instead (D-13)", "+1 or +2", "Either athlete, once per match, before Start; plus a tick if the queue is empty."),
-    ("Film from your phone too", "0 / +2", "ON by default when the phone has camera permission and recording consent: 0 taps. First time: the switch and Allow on the consent sheet (+2), then the OS camera and microphone prompts. Off for one match: +1."),
+    ("Film from your phone too", "0 / +1 / +2", "ON by default when the phone has camera permission, recording consent and room to record: 0 taps. Off for one match, or on despite low space: +1. First time: the switch and Allow and film on the consent sheet (+2), then the OS camera and microphone prompts."),
     ("Seat fails, mic denied, timekeeper away before Start", "0", "The next name is asked automatically; READY survives; filming without sound needs no tap."),
 ]
 

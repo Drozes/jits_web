@@ -369,29 +369,39 @@ def amber_tag(t):
     return chip(t, AMBER, AMBER_RULE)
 
 
-def film_switch(on):
+def film_switch(on, locked=False):
     """The one app switch (apps/mobile/components/ui/switch.tsx switchColors): ink track when on, ink-3 track when off,
-    Void thumb. Never Signal Red, never Gain Green."""
+    Void thumb. Never Signal Red, never Gain Green. locked: the platform's disabled look (dimmed), as shipped
+    faceoff-body.tsx disabled={f.myReady} renders on iOS and Android."""
     track, side = (INK, "right") if on else (INK3, "left")
-    return (f'<span aria-hidden="true" style="width: 51px; height: 31px; flex-shrink: 0; box-sizing: border-box; border-radius: 16px; background: {track}; position: relative">'
+    op = " opacity: 0.4;" if locked else ""
+    return (f'<span role="switch" aria-checked="{"true" if on else "false"}"{" aria-disabled=" + chr(34) + "true" + chr(34) if locked else ""} aria-label="Film from your phone too" style="width: 51px; height: 31px; flex-shrink: 0; box-sizing: border-box; border-radius: 16px; background: {track}; position: relative;{op}">'
             f'<span style="position: absolute; {side}: 2px; top: 2px; width: 27px; height: 27px; border-radius: 14px; background: {VOID}"></span></span>')
 
 
-def film_card(state="on", locked=False):
+def film_card(state="on", locked=False, opp="D. OKAFOR", opp_on=True):
     """Owner comment on P-TKS-03 (Dec 2): "we WANT users to film when possible". Replaces the collapsed
     Record from my phone row with a full-width card in the plate area, above Ready, with a real switch.
-    Default rule: ON when this phone already has camera permission and current recording consent (0 taps).
-    state "ask": consent or camera permission missing, so the switch shows off and one line says what turning it on
-    asks for (consent sheet, then the OS camera and microphone prompts, once). state "off": turned off for this match.
-    locked: after Ready the switch is disabled (shipped faceoff-body.tsx disabled={f.myReady}). Kept identical in
-    gen_1.py and gen_2.py. Plate surface, strong hairline, no red, no green, no dashes, no shadow."""
+    Default rule: ON when this phone already has camera permission, current recording consent and room for the
+    recording (0 taps). state "ask": consent or camera permission missing, so the switch shows off and one line says
+    what turning it on asks for (Before you film sheet, Allow and film, then the OS camera and microphone prompts,
+    once). state "space": free space under the shipped estimate (lib/video/recording-space.ts: match seconds x 1 MB/s
+    x 1.2, 432 MB for a 6:00 match), so it defaults OFF and carries the shipped amber alert inside the card (solid
+    rule, never dashed); the athlete can still turn it on. state "off": turned off for this match. locked: after
+    Ready the switch is dimmed and cannot change (shipped). The opponent's choice line (shipped faceoff-body.tsx
+    191-205) stays inside the card. Kept identical in gen_1.py and gen_2.py. No red, no green, no shadow."""
     on = state == "on"
-    sub = ("Your phone films from where it sits. Prop it up facing the mat." if on else "Two angles make a better reel.")
+    sub = ("Your phone films from where it sits. Prop it up facing the mat." if on else "Two angles make a better highlight.")
     extra = body("Turn it on and we ask for the camera and mic once.", 12, INK2) if state == "ask" else ""
-    dis = ' aria-disabled="true"' if locked else ""
-    return (f'<div role="switch" aria-checked="{"true" if on else "false"}"{dis} aria-label="Film from your phone too" style="min-height: 76px; box-sizing: border-box; padding: 12px 14px; display: flex; flex-direction: row; align-items: center; gap: 12px; background: {PLATE}; border: 1px solid {HLS}; border-radius: 4px; flex-shrink: 0">'
-            f'{ic("video", 20, INK)}<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px">{heading("Film from your phone too", 15, INK, ls=0)}{body(sub, 13, INK2)}{extra}</span>'
-            f'{film_switch(on)}</div>')
+    oline = mono(f"{opp} RECORDING" if opp_on else f"{opp} NOT RECORDING", 10, INK if opp_on else INK3, 700, 1.68)
+    alert = ""
+    if state == "space":
+        alert = (f'<div role="alert" style="box-sizing: border-box; padding: 8px 12px; border: 1px solid {AMBER}; border-radius: 3px">'
+                 f'{body("Not enough space on this phone to record. Free up 0.3 GB.", 13, AMBER)}</div>')
+    return (f'<section aria-label="Film from your phone too" style="min-height: 76px; box-sizing: border-box; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; background: {PLATE}; border: 1px solid {HLS}; border-radius: 4px; flex-shrink: 0">'
+            f'<div style="display: flex; flex-direction: row; align-items: center; gap: 12px">'
+            f'{ic("video", 20, INK)}<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px">{heading("Film from your phone too", 15, INK, ls=0)}{body(sub, 13, INK2)}{extra}{oline}</span>'
+            f'{film_switch(on, locked)}</div>{alert}</section>')
 
 
 def status_line(t, color=INK):
@@ -403,7 +413,7 @@ def athlete_faceoff(me="A", my_ready=False, opp_ready=False, status=None, status
     L, O = (A, B) if me == "A" else (B, A)
     st = status_line(status, status_color) if status else ""
     return screen(topbar("FACE-OFF") + matchup(me, my_ready, opp_ready, seat_state, my_w) + opp_block(O, flag, opp_extra, opp_w, opp_tag, apart, opp_line)
-                  + (film_card(film, my_ready) if rec else "")
+                  + (film_card(film, my_ready, O["short"].upper()) if rec else "")
                   + f'<div style="flex: 1; min-height: 8px"></div>' + mid + st + foot, 12, pad="55px 16px 30px 16px")
 
 
@@ -717,7 +727,7 @@ def tks04():
              copy="BRIEF Question D. Okafor's weight?, Ask them to re-weigh, Never mind; NEW {OPP} stated {w} lbs. They re-weigh once, then you decide. Nobody else rules on it., You get one flag this match."),
         dict(step="04 · 3", who=ATH_B, chips=[NEW], title="Flagged: the amber re-weigh panel",
              inner=f3,
-             notes=["MI-6: D. Okafor's opponent card is unchanged (M. Reyes · 172.5 LBS, the gap strip and their own flag link). M. REYES QUESTIONED YOUR WEIGHT lives only in the amber panel. The hold appears once, in the status line; the timekeeper seat keeps READY (it is not the timekeeper's hold).",
+             notes=["The film card hides during the weight hold (frames 3 and 5); the filming choice is kept and the card returns when the hold ends.", "MI-6: D. Okafor's opponent card is unchanged (M. Reyes · 172.5 LBS, the gap strip and their own flag link). M. REYES QUESTIONED YOUR WEIGHT lives only in the amber panel. The hold appears once, in the status line; the timekeeper seat keeps READY (it is not the timekeeper's hold).",
                     "Submit new weight (the one primary) changes this match's rated weight (reweigh_for_match) and marks D. Okafor ready at it. My weight is right: 171.4 lbs keeps the stated weight; both answers go to M. Reyes's decision card. The flag cleared D. Okafor's ready, so both buttons re-confirm.",
                     "Solid panel with an amber edge, no dashed border (owner, Dec 1). The field is the only input on screen.",
                     "Designer choice, not in the brief: Submit (or My weight is right) also marks D. Okafor ready, so once M. Reyes continues the timekeeper can start with no further tap."],
@@ -935,35 +945,51 @@ def counts_line(full=False):
             f'{mono("COUNTS NOW · OPEN TO DISPUTE UNTIL 7:42 PM", 10, INK3, 400, 1.2, True, "white-space: normal; text-align: center")}{expl}{d}</div>')
 
 
-def film_plate(angle="J. Cruz" + APOS + "s angle", role="TIMEKEEPER", pct=42):
-    """Owner comment on P-TKS-07 (Dec 2): "I like the larger upload component". The athlete verdict draws the shipped
-    Film status plate, verdict variant (apps/mobile/components/video-status/film-status-plate.tsx, header
-    film-status-header.tsx, row film-row-info.tsx, copy lib/video/video-status-copy.ts; jits-n2im.25): title FILM,
-    phase tag UPLOADING in the progress tone (ink-2, never amber, red or green), the phase line and helper
-    (PHASE_COPY.collectingOneLine / collectingOneHelper), then one row per angle with its role chip, state tag, 2 px
-    track and percent. No keep-open line for athletes: that helper only shows for this phone's own upload."""
-    head = row(mono("FILM", 10, INK, 700, 2.52, True, "flex: 1") + chip("UPLOADING", INK2, HLS), 10)
-    lines = (f'<div style="display: flex; flex-direction: column; gap: 4px">{body("Your film is on its way.", 15, INK, 500)}'
-             f'{body("Your highlight starts as soon as it" + APOS + "s in.", 13, INK2)}</div>')
-    info = (f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px">'
-            f'{row(heading(angle, 13, INK, True, 0.56) + chip(role, INK2, HLS), 7)}'
-            f'{mono("UPLOADING", 10, INK2, 700, 1.68)}'
+KEEP_OPEN = "Keep ELO RATED open until your film uploads."  # lib/video/upload-copy.ts keepOpenCopy(false); M-10: no binary has background upload
+
+
+def film_row(label, pct, role=None, helper=None, first=False):
+    """One Film status row (components/video-status/film-row-info.tsx and film-status-row.tsx): upload glyph, the
+    angle label in caps with its role chip, the state tag (UPLOADING, progress tone ink-2), the helper, a 2 px track,
+    and the percent on the right."""
+    tagc = row(heading(label, 13, INK, True, 0.56) + (chip(role, INK2, HLS) if role else ""), 7)
+    hl = body(helper, 12, INK2) if helper else ""
+    info = (f'<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px">{tagc}'
+            f'{mono("UPLOADING", 10, INK2, 700, 1.68)}{hl}'
             f'<div style="padding-top: 3px"><div style="height: 2px; background: {HLS}"><div style="height: 2px; width: {pct}%; background: {INK2}"></div></div></div></div>')
-    rw = (f'<div role="progressbar" aria-valuenow="{pct}" aria-label="{angle}, uploading" style="display: flex; flex-direction: row; align-items: flex-start; gap: 10px; padding: 12px 0; border-top: 1px solid {HL}; margin-top: 4px">'
-          f'<span style="width: 16px; padding-top: 1px; flex-shrink: 0">{ic("upload", 16, INK2)}</span>{info}'
-          f'<span style="align-self: center; font-family: {MONO}; font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; color: {INK2}">{pct}%</span></div>')
-    return (f'<section aria-label="Film" style="flex-shrink: 0; box-sizing: border-box; padding: 14px 14px 2px; display: flex; flex-direction: column; gap: 8px; background: {PLATE}; border: 1px solid {HL}; border-radius: 4px">'
-            f'{head}{lines}{rw}</section>')
+    bt = f"border-top: 1px solid {HL}; margin-top: 2px; " if first else f"border-top: 1px solid {HLF}; "
+    return (f'<div role="progressbar" aria-valuenow="{pct}" aria-label="{q(label)}, uploading" style="display: flex; flex-direction: row; align-items: flex-start; gap: 10px; padding: 9px 0; {bt}">'
+            f'<span style="width: 16px; padding-top: 1px; flex-shrink: 0">{ic("upload", 16, INK2)}</span>{info}'
+            f'<span style="align-self: center; font-family: {MONO}; font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; color: {INK2}">{pct}%</span></div>')
 
 
-def verdict(kicker, head, how, me, rating, dispute_full=False):
+def film_plate(opp="D. Okafor"):
+    """Owner comment on P-TKS-07 (Dec 2): "I like the larger upload component", drawn in the Round 3b default: both
+    athletes film, so three angles are expected. The shipped Film status plate, verdict variant
+    (components/video-status/film-status-plate.tsx, film-status-header.tsx, film-row-info.tsx; jits-n2im.25):
+    title FILM (PLATE_TITLE.verdict), tag UPLOADING in the progress tone (ink-2, never amber, red or green), the line
+    PHASE_COPY.collectingManyLine(3) and, with the fusion gate live (multi_angle_highlights_enabled, on in prod since
+    Oct 14), collectingManyHelper; without it collectingOneHelper. Rows in the shipped order (lib/video/film-status.ts
+    buildRows): your angle first with the keep-open helper (localRow, upload-copy.ts keepOpenCopy(false)), the
+    opponent's angle, then the timekeeper's angle with the TIMEKEEPER chip."""
+    head = row(mono("FILM", 10, INK, 700, 2.52, True, "flex: 1") + chip("UPLOADING", INK2, HLS), 10)
+    lines = (f'<div style="display: flex; flex-direction: column; gap: 3px">{body("Film is coming in from 3 phones.", 15, INK, 500)}'
+             f'{body("Your highlight uses every angle that arrives.", 13, INK2)}</div>')
+    rows_ = (film_row("Your angle", 42, helper=KEEP_OPEN, first=True)
+             + film_row(opp + APOS + "s angle", 57)
+             + film_row("J. Cruz" + APOS + "s angle", 64, "TIMEKEEPER"))
+    return (f'<section aria-label="Film" style="flex-shrink: 0; box-sizing: border-box; padding: 12px 14px 0; display: flex; flex-direction: column; gap: 6px; background: {PLATE}; border: 1px solid {HL}; border-radius: 4px">'
+            f'{head}{lines}<div style="display: flex; flex-direction: column">{rows_}</div></section>')
+
+
+def verdict(kicker, head, how, me, rating, dispute_full=False, opp="D. Okafor"):
     """Order (owner, Dec 2): verdict, VS, rating, the Film status plate, then low on the screen the quiet dispute line,
     then Back to Arena, the one red primary."""
-    return screen(f'<div style="display: flex; flex-direction: column; gap: 8px">{mono(kicker, 10, INK2, 500, 2.0, True, "white-space: normal")}'
+    return screen(f'<div style="display: flex; flex-direction: column; gap: 6px">{mono(kicker, 10, INK2, 500, 2.0, True, "white-space: normal")}'
                   f'<span style="font-family: {BEBAS}; font-size: 72px; line-height: 66px; color: {INK}">{head}</span>'
                   f'{body(how, 16, INK2)}</div>'
-                  + fight_chip(True, me=me, sub="none") + rating + film_plate()
-                  + spacer() + counts_line(dispute_full) + btn("Back to Arena", "primary", 56), 14)
+                  + fight_chip(True, me=me, sub="none") + rating + film_plate(opp)
+                  + spacer() + counts_line(dispute_full) + btn("Back to Arena", "primary", 56),10)
 
 
 @board("P-TKS-07-Result.dc.html", "Proposed (Nov 30, round 2 Dec 1): Result, Record names the outcome, time up preselects Draw, winner and loser verdicts, timekeeper done and edit")
@@ -984,8 +1010,8 @@ def tks07():
           f'{row(heading("Other finish", 18, INK, False, 0, "flex: 1", "h2") + text_btn("Cancel", INK2), 8)}{search}'
           f'<div data-scroll="finishes" style="flex: 1; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column">{items}</div></div>')
     win = verdict("RESULT RECORDED BY J. CRUZ", "YOU WON", "by Rear Naked Choke · 04:12", "A", rating_card(1512, 1526, "+14"))
-    loss = verdict("RESULT RECORDED BY J. CRUZ", "YOU LOST", "by Rear Naked Choke · 04:12", "B", rating_card(1490, 1478, "-12", False), True)
-    defended = verdict("CHALLENGED BY M. REYES · DEFENDED", "YOU WON", "by Armbar · 03:05", "B", rating_card(1490, 1505, "+15"))
+    loss = verdict("RESULT RECORDED BY J. CRUZ", "YOU LOST", "by Rear Naked Choke · 04:12", "B", rating_card(1490, 1478, "-12", False), True, "M. Reyes")
+    defended = verdict("CHALLENGED BY M. REYES · DEFENDED", "YOU WON", "by Armbar · 03:05", "B", rating_card(1490, 1505, "+15"), opp="M. Reyes")
     keep = (f'<div role="progressbar" aria-valuenow="64" style="flex-shrink: 0; box-sizing: border-box; padding: 14px; display: flex; flex-direction: column; gap: 10px; background: {PLATE}; border: 1px solid {HLS}; border-radius: 4px">'
             f'{row(ic("upload", 16, INK) + mono("KEEP ELO RATED OPEN · 64%", 13, INK, 700, 1.4, True, "flex: 1"), 8)}'
             f'<div style="height: 4px; background: {HLS}"><div style="height: 4px; width: 64%; background: {INK}"></div></div>'
@@ -1025,11 +1051,11 @@ def tks07():
              inner=win,
              notes=["D-8: no confirm tap. The rating card stays (A25, PM9). Back to Arena is the one primary. Owner (Dec 2, \"Move this lower and make it less bold\"): the dispute line moved to the bottom, just above Back to Arena, and got quieter: COUNTS NOW · OPEN TO DISPUTE UNTIL 7:42 PM in INK3 at normal weight, with Dispute result as a plain underlined INK2 text link (44 px hit area) under it.",
                     "REVIEW-3 #3: the odometer and the ratingGain haptic play on the athlete's FIRST VIEW of the recorded result (persisted per match), not only within 5 min of recording, so a winner who opens it an hour later still gets the payoff. Never a haptic on a loss.",
-                    "Owner (Dec 2, \"I like the larger upload component\"): the thin upload line is replaced by the shipped Film status plate, verdict variant (components/video-status/film-status-plate.tsx, jits-n2im.25), the same component the shipped verdict already renders: FILM with the UPLOADING tag in the neutral progress tone, Your film is on its way. and its helper, then the J. CRUZ'S ANGLE row with the TIMEKEEPER chip, a 2 px track and 42%. No keep-open line: it is not this phone's upload. Tier 3 #16 holds: if M. Reyes had filmed too, a YOUR ANGLE row is listed first."],
-             copy="BRIEF COUNTS NOW · OPEN TO DISPUTE UNTIL 7:42 PM; shipped FILM, UPLOADING, Your film is on its way., Your highlight starts as soon as it's in., J. CRUZ'S ANGLE, TIMEKEEPER, {n}%; shipped RESULT RECORDED BY J. CRUZ (TK-R5), YOU WON, by {finish} · {mm:ss}, RATING, {before} → {after}, ▲ +{delta}"),
+                    "Owner (Dec 2, \"I like the larger upload component\"): the thin upload line is replaced by the shipped Film status plate, verdict variant (components/video-status/film-status-plate.tsx, jits-n2im.25), which the shipped verdict already renders, drawn in the Round 3b default where both athletes film: FILM with the UPLOADING tag in the neutral progress tone; Film is coming in from 3 phones. (collectingManyLine); the helper Your highlight uses every angle that arrives. shows with the fusion gate live (multi_angle_highlights_enabled, on in prod since Oct 14), otherwise Your highlight starts as soon as it's in. Rows in the shipped order (lib/video/film-status.ts buildRows): YOUR ANGLE first with Keep ELO RATED open until your film uploads. (upload-copy.ts keepOpenCopy, no binary has background upload yet), the opponent's angle, then J. CRUZ'S ANGLE with the TIMEKEEPER chip.", "Filming turned off (not drawn): the plate lists only the angles that are coming, so the YOUR ANGLE row and its keep-open line go away; with only J. Cruz filming it reads Your film is on its way. and Your highlight starts as soon as it's in."],
+             copy="BRIEF COUNTS NOW · OPEN TO DISPUTE UNTIL 7:42 PM; shipped FILM, UPLOADING, Film is coming in from 3 phones., Your highlight uses every angle that arrives., YOUR ANGLE, Keep ELO RATED open until your film uploads., D. OKAFOR'S ANGLE, J. CRUZ'S ANGLE, TIMEKEEPER, {n}%; shipped RESULT RECORDED BY J. CRUZ (TK-R5), YOU WON, by {finish} · {mm:ss}, RATING, {before} → {after}, ▲ +{delta}"),
         dict(step="07 · 5", who=f"ATHLETE ({B['short']}, LOSER)", chips=[NEW, owner("D-8")], title="Loser: a quiet dispute link at the bottom",
              inner=loss,
-             notes=["Owner (Dec 2, \"Move this lower and make it less bold\"; replaces M-9's full-width secondary under the result): Dispute result is a plain underlined INK2 text link at normal weight with a 44 px hit area, at the bottom of the screen just above Back to Arena, with the counts line and one INK3 sentence above it. No button look, no plate. The Film status plate sits above, as on the winner (frame 4). Back to Arena stays the one red primary. Disputing stays one tap.",
+             notes=["Owner (Dec 2, \"Move this lower and make it less bold\"; replaces M-9's full-width secondary under the result): Dispute result is a plain underlined INK2 text link at normal weight with a 44 px hit area, at the bottom of the screen just above Back to Arena, with the counts line and one INK3 sentence above it. No button look, no plate. The Film status plate sits above, as on the winner (frame 4), with M. REYES'S ANGLE as the opponent row. Back to Arena stays the one red primary. Disputing stays one tap.",
                     "The rating card shows the loss delta in the negative token (text, never a fill). No haptic. A draw reads DRAW in the attention token with the same layout."],
              copy="BRIEF Dispute result, COUNTS NOW · OPEN TO DISPUTE UNTIL 7:42 PM; NEW Wrong result? Dispute it and an admin reviews the film. Nothing else to do if it's right.; shipped YOU LOST, ▼ {delta}"),
         dict(step="07 · 6", who=f"ATHLETE ({B['short']}, CHALLENGED, WON)", chips=[NEW], title="Challenged and won: DEFENDED",
@@ -1056,7 +1082,7 @@ def tks07():
              copy="BRIEF Fix the result. M. Reyes and D. Okafor are told.; NEW EDITS CLOSE 7:42 PM · 30 MIN FROM YOUR FIRST RECORD; shipped Edit result (TK-ED1), Save changes (TK-ED3)"),
     ]
     return row_board(PAGE_TAG, KICK + " · Round 2 M-9, M-10, D-8, D-10, REVIEW-3 #3, #13, #15", "Result: a self-checking record, honest verdicts, an honest done screen",
-                     "The Record button names the outcome, time up preselects Draw, the winner keeps the rating payoff on first view, the loser gets a quiet Dispute result link at the bottom, and the timekeeper is asked to keep the app open until the film is in.",
+                     "The Record button names the outcome, time up preselects Draw, the winner keeps the rating payoff on first view, every athlete verdict has a quiet Dispute result link at the bottom, and the timekeeper is asked to keep the app open until the film is in.",
                      frames)
 
 
