@@ -52,6 +52,8 @@ function makeNative() {
     getUploads: jest.fn().mockResolvedValue([]),
     cancelUpload: jest.fn().mockResolvedValue(true),
     consumeFinishedUploads: jest.fn().mockResolvedValue([]),
+    peekFinishedUploads: jest.fn().mockResolvedValue([]),
+    acknowledgeFinishedUploads: jest.fn().mockResolvedValue(0),
     addListener: jest.fn((name: string, listener: (event: unknown) => void) => {
       listeners.set(name, listener);
       return { remove };
@@ -86,6 +88,8 @@ describe("when the native module is absent", () => {
     await expect(mod.getNativeBackgroundUploads()).resolves.toEqual([]);
     await expect(mod.consumeFinishedNativeBackgroundUploads()).resolves.toEqual([]);
     await expect(mod.cancelNativeBackgroundUpload("job-1")).resolves.toBe(false);
+    await expect(mod.peekFinishedNativeBackgroundUploads()).resolves.toEqual([]);
+    await expect(mod.acknowledgeFinishedNativeBackgroundUploads(["job-1"])).resolves.toBe(0);
     const onProgress = jest.fn();
     const onComplete = jest.fn();
     expect(() => mod.addNativeBackgroundUploadProgressListener(onProgress).remove()).not.toThrow();
@@ -104,6 +108,10 @@ describe("on Android", () => {
     expect(mod.isNativeBackgroundUploadAvailable()).toBe(false);
     await expect(mod.getNativeBackgroundUploads()).resolves.toEqual([]);
     expect(native.getUploads).not.toHaveBeenCalled();
+    await expect(mod.peekFinishedNativeBackgroundUploads()).resolves.toEqual([]);
+    await expect(mod.acknowledgeFinishedNativeBackgroundUploads(["job-1"])).resolves.toBe(0);
+    expect(native.peekFinishedUploads).not.toHaveBeenCalled();
+    expect(native.acknowledgeFinishedUploads).not.toHaveBeenCalled();
   });
 });
 
@@ -121,6 +129,9 @@ describe("when the native module is present", () => {
     expect(native.startUpload).toHaveBeenCalledWith("job-1", "file:///clip.mp4", "https://example.com/u", {
       httpMethod: "PUT",
       headers: {},
+      allowsCellularAccess: true,
+      allowsExpensiveNetworkAccess: true,
+      allowsConstrainedNetworkAccess: true,
     });
   });
 
@@ -134,7 +145,77 @@ describe("when the native module is present", () => {
     expect(native.startUpload).toHaveBeenCalledWith("job-1", "file:///clip.mp4", "https://example.com/u", {
       httpMethod: "POST",
       headers: { apikey: "anon", "content-type": "video/mp4" },
+      allowsCellularAccess: true,
+      allowsExpensiveNetworkAccess: true,
+      allowsConstrainedNetworkAccess: true,
     });
+  });
+
+  it("passes per-upload network limits through and defaults the unset ones to allowed", async () => {
+    const native = makeNative();
+    const mod = load(native);
+    await mod.startNativeBackgroundUpload("job-1", "file:///clip.mp4", "https://example.com/u", {
+      allowsCellularAccess: false,
+      allowsConstrainedNetworkAccess: false,
+    });
+    expect(native.startUpload).toHaveBeenCalledWith("job-1", "file:///clip.mp4", "https://example.com/u", {
+      httpMethod: "PUT",
+      headers: {},
+      allowsCellularAccess: false,
+      allowsExpensiveNetworkAccess: true,
+      allowsConstrainedNetworkAccess: false,
+    });
+  });
+
+  it("peeks at stored completions without consuming them", async () => {
+    const native = makeNative();
+    native.peekFinishedUploads.mockResolvedValue([
+      {
+        id: "job-1",
+        error: "cancelled",
+        errorCode: -999,
+        errorDomain: "NSURLErrorDomain",
+        cancelled: true,
+        cancelReason: 0,
+        finishedAt: 5,
+      },
+      { nope: true },
+    ]);
+    const mod = load(native);
+    const peeked = await mod.peekFinishedNativeBackgroundUploads();
+    expect(peeked).toEqual([
+      {
+        id: "job-1",
+        httpStatus: null,
+        error: "cancelled",
+        errorCode: -999,
+        errorDomain: "NSURLErrorDomain",
+        cancelled: true,
+        cancelReason: mod.NATIVE_BACKGROUND_UPLOAD_CANCEL_REASON.USER_FORCE_QUIT,
+        responseBody: null,
+        finishedAt: 5,
+      },
+    ]);
+    expect(native.consumeFinishedUploads).not.toHaveBeenCalled();
+    native.peekFinishedUploads.mockResolvedValue(null);
+    await expect(mod.peekFinishedNativeBackgroundUploads()).resolves.toEqual([]);
+  });
+
+  it("acknowledges ids and reports how many were removed", async () => {
+    const native = makeNative();
+    native.acknowledgeFinishedUploads.mockResolvedValue(2);
+    const mod = load(native);
+    await expect(mod.acknowledgeFinishedNativeBackgroundUploads(["job-1", "job-2"])).resolves.toBe(2);
+    expect(native.acknowledgeFinishedUploads).toHaveBeenCalledWith(["job-1", "job-2"]);
+    native.acknowledgeFinishedUploads.mockResolvedValue(undefined);
+    await expect(mod.acknowledgeFinishedNativeBackgroundUploads(["job-3"])).resolves.toBe(0);
+  });
+
+  it("does not call native to acknowledge nothing", async () => {
+    const native = makeNative();
+    const mod = load(native);
+    await expect(mod.acknowledgeFinishedNativeBackgroundUploads([])).resolves.toBe(0);
+    expect(native.acknowledgeFinishedUploads).not.toHaveBeenCalled();
   });
 
   it("lets a native rejection through with its code", async () => {
@@ -178,10 +259,19 @@ describe("when the native module is present", () => {
         id: "job-2",
         error: "The network connection was lost.",
         errorCode: -1005,
+        errorDomain: "NSURLErrorDomain",
         cancelled: false,
         finishedAt: 1_700_000_000_500,
       },
-      { id: "job-3", error: "cancelled", errorCode: -999, cancelled: true, finishedAt: 1 },
+      {
+        id: "job-3",
+        error: "cancelled",
+        errorCode: -999,
+        errorDomain: "NSURLErrorDomain",
+        cancelled: true,
+        cancelReason: 0,
+        finishedAt: 1,
+      },
       { id: "job-4", httpStatus: 400, responseBody: '{"message":"jwt expired"}', finishedAt: 2 },
     ]);
     const mod = load(native);
@@ -191,7 +281,9 @@ describe("when the native module is present", () => {
         httpStatus: 200,
         error: null,
         errorCode: null,
+        errorDomain: null,
         cancelled: false,
+        cancelReason: null,
         responseBody: null,
         finishedAt: 1_700_000_000_000,
       },
@@ -200,7 +292,9 @@ describe("when the native module is present", () => {
         httpStatus: null,
         error: "The network connection was lost.",
         errorCode: -1005,
+        errorDomain: "NSURLErrorDomain",
         cancelled: false,
+        cancelReason: null,
         responseBody: null,
         finishedAt: 1_700_000_000_500,
       },
@@ -209,7 +303,9 @@ describe("when the native module is present", () => {
         httpStatus: null,
         error: "cancelled",
         errorCode: -999,
+        errorDomain: "NSURLErrorDomain",
         cancelled: true,
+        cancelReason: 0,
         responseBody: null,
         finishedAt: 1,
       },
@@ -218,7 +314,9 @@ describe("when the native module is present", () => {
         httpStatus: 400,
         error: null,
         errorCode: null,
+        errorDomain: null,
         cancelled: false,
+        cancelReason: null,
         responseBody: '{"message":"jwt expired"}',
         finishedAt: 2,
       },
@@ -257,7 +355,9 @@ describe("when the native module is present", () => {
       httpStatus: 200,
       error: null,
       errorCode: null,
+      errorDomain: null,
       cancelled: false,
+      cancelReason: null,
       responseBody: null,
       finishedAt: 7,
     });

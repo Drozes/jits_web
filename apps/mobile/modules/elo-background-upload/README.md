@@ -4,7 +4,7 @@ A local Expo module (Swift, iOS only) that uploads one file with a background `U
 
 ## Status
 
-**Dormant, and NOT verified on a physical device.** The native code is in the binary so that the JavaScript on top of it can ship later by OTA, but nothing calls it: `isBackgroundUploadSupported()` (`apps/mobile/lib/video/upload-capabilities.ts`) still returns `false`, and the only file that imports the wrapper is its own test. Bead `jits-n2im.9` wires it into the upload manager after a device test. Until then, the Swift has only been compiled for the simulator; suspension, relaunch, wake-up and kill behaviour have not been observed on real hardware.
+**Dormant, and NOT verified on a physical device.** The native code is in the binary so that the JavaScript on top of it can ship later by OTA, but nothing calls it: `isBackgroundUploadSupported()` (`apps/mobile/lib/video/upload-capabilities.ts`) still returns `false`, and the only file that imports the wrapper is its own test. Bead `jits-n2im.9` wires it into the upload manager after a device test. Until then, the code has only been compiled (Debug for the simulator, Release for a device, arm64) and launched in the simulator with no JS calling it; suspension, relaunch, wake-up and kill behaviour have not been observed on real hardware.
 
 ## Why it exists
 
@@ -16,6 +16,7 @@ This module uses ONE session with a fixed identifier. iOS hands the same session
 
 - Identifier: `<bundle id>.bgupload`, which is `com.elorated.mobile.bgupload` in production. It is exposed to JS as the `sessionIdentifier` constant.
 - `sessionSendsLaunchEvents = true`, `isDiscretionary = false`, cellular, expensive and constrained networks allowed, no URL cache, no cookies.
+- Resource timeout: the iOS default, `timeoutIntervalForResource` of 7 days. This is a session-level setting; a background session has no per-task resource timeout, so the module offers no per-upload timeout option instead of pretending to. A task that cannot reach the network waits up to 7 days before it fails. A Supabase signed upload URL must START within 2 hours, so a task that starts later fails with a 400 or 403, which the JS has to treat as "sign again and retry". Changing the session timeout needs a new build.
 - Created lazily. Nothing runs at a normal app launch. The session is built by the first JS call into the module, or when iOS wakes or relaunches the app for this session's events.
 - No `Info.plist` key, entitlement, `UIBackgroundModes` entry or `app.json` change is needed: a background `URLSession` requires none.
 - Deployment target iOS 15.1, the same as the app.
@@ -26,12 +27,14 @@ This module uses ONE session with a fixed identifier. iOS hands the same session
 | Member | What it does |
 |---|---|
 | `sessionIdentifier` | Constant: the fixed session identifier. |
-| `startUpload(id, fileUri, url, options)` | Creates and resumes `uploadTask(with:fromFile:)`. `options` is `{ httpMethod?: "PUT" \| "POST" \| "PATCH", headers?: Record<string, string> }`, method default `PUT`. The `id` is stored in the task's `taskDescription`. Resolves once the task exists. |
+| `startUpload(id, fileUri, url, options)` | Creates and resumes `uploadTask(with:fromFile:)`. `options` is `{ httpMethod?: "PUT" \| "POST" \| "PATCH", headers?: Record<string, string>, allowsCellularAccess?: boolean, allowsExpensiveNetworkAccess?: boolean, allowsConstrainedNetworkAccess?: boolean }`. The method defaults to `PUT` and the three network flags default to `true` (no restriction); `false` restricts that one upload, because a request can narrow what the permissive session allows. The `id` is stored in the task's `taskDescription`. Resolves once the task exists. |
 | `getUploads()` | Re-attach: `[{ id, bytesSent, bytesTotal, state }]` for every task the session holds (`session.getAllTasks`), including tasks started by an earlier process. `state` is `running`, `suspended`, `canceling` or `completed`. |
 | `cancelUpload(id)` | Cancels the in-flight task with that id. Resolves `true` when one was found. A cancelled task still produces a completion (`cancelled: true`). |
-| `consumeFinishedUploads()` | Returns and clears the stored completion records. |
+| `consumeFinishedUploads()` | Returns and clears the stored completion records. Destructive: a crash between this call and JS handling the result loses the records. Kept for simple callers. |
+| `peekFinishedUploads()` | Returns the stored completion records WITHOUT clearing them. |
+| `acknowledgeFinishedUploads(ids)` | Removes only the stored records with those ids. Resolves the number removed. Use it after `peekFinishedUploads()` once each record has been handled durably. |
 | Event `onUploadProgress` | `{ id, bytesSent, bytesTotal }`, at most one per task every 0.5 s, plus the final one. Only while JS is listening. |
-| Event `onUploadComplete` | `{ id, httpStatus, error, errorCode, cancelled, responseBody, finishedAt }`. Only while JS is listening. |
+| Event `onUploadComplete` | `{ id, httpStatus, error, errorCode, errorDomain, cancelled, cancelReason, responseBody, finishedAt }`. Only while JS is listening. |
 
 `startUpload` rejects with one of these codes:
 
@@ -41,24 +44,39 @@ This module uses ONE session with a fixed identifier. iOS hands the same session
 | `ERR_BG_UPLOAD_INVALID_URL` | Not a valid `https` URL. |
 | `ERR_BG_UPLOAD_INVALID_METHOD` | Not PUT, POST or PATCH. |
 | `ERR_BG_UPLOAD_INVALID_FILE_URI` | Not a `file://` URI or an absolute path. |
-| `ERR_BG_UPLOAD_FILE_NOT_FOUND` | Nothing at that path, or it is a directory. |
-| `ERR_BG_UPLOAD_FILE_NOT_READABLE` | The file cannot be read. |
+| `ERR_BG_UPLOAD_FILE_NOT_FOUND` | Nothing at that path, or it is a directory. Checked when the call arrives and again on the state queue immediately before the task is created. |
+| `ERR_BG_UPLOAD_FILE_NOT_READABLE` | The file cannot be read. Checked at the same two points. |
 | `ERR_BG_UPLOAD_DUPLICATE` | A task with this id is already running or suspended. |
-| `ERR_BG_UPLOAD_START_FAILED` | The session was invalidated while the task was being created. |
+| `ERR_BG_UPLOAD_START_FAILED` | The session was invalidated while the task was being created, or `URLSession` raised an Objective-C exception when creating the task. The message carries the reason. |
+
+Task creation goes through a small Objective-C shim, `EloBackgroundUploadTaskFactory` (`ios/EloBackgroundUploadTaskFactory.h` and `.m`). `uploadTask(with:fromFile:)` on a background session raises an `NSException` when it cannot use the file, and Swift cannot catch one, so without the shim a file deleted in the instant between the last check and the call would terminate the app. The shim catches it and returns an `NSError`, which becomes `ERR_BG_UPLOAD_START_FAILED`.
+
+### Why a cancelled upload was cancelled
+
+A completion with `cancelled: true` has `errorDomain` `NSURLErrorDomain` and `errorCode` `-999`. `cancelReason` says who cancelled it:
+
+| `cancelReason` | Meaning | What JS should do |
+|---|---|---|
+| `null` | This app cancelled it (`cancelUpload`), or iOS gave no reason. | Nothing: the cancel was asked for. |
+| `0` | The user force-quit the app; iOS cancels its background transfers. | Start the upload again. |
+| `1` | Background App Refresh is off for the app. | Start again while the app is open. |
+| `2` | The system ran short of resources. | Start again. |
+
+The value is `NSURLErrorBackgroundTaskCancelledReasonKey` from the error's `userInfo`. The wrapper exports the three numbers as `NATIVE_BACKGROUND_UPLOAD_CANCEL_REASON`.
 
 ### Completions are stored, and delivered at least once
 
-A transfer can finish while JS is not running (the app is suspended, or was terminated and relaunched in the background). Every finished task is therefore written to `UserDefaults` under `com.elorated.bgupload.finishedUploads.v1` before any event is sent: id, HTTP status, error text (500 characters at most), `NSURLError` code, whether it was cancelled, the first 2 KB of the response body, and a finished-at timestamp in milliseconds. The list keeps the 50 most recent records.
+A transfer can finish while JS is not running (the app is suspended, or was terminated and relaunched in the background). Every finished task is therefore written to `UserDefaults` under `com.elorated.bgupload.finishedUploads.v1` before any event is sent: id, HTTP status, error text (500 characters at most), error domain, `NSURLError` code, whether it was cancelled, the cancel reason when iOS gave one, the first 2 KB of the response body, and a finished-at timestamp in milliseconds. The list keeps the 50 most recent records.
 
-Because the record is stored whether or not JS is listening, the same completion can arrive both as an `onUploadComplete` event and from `consumeFinishedUploads()`. Callers must treat a completion as idempotent, keyed by `id`.
+Because the record is stored whether or not JS is listening, the same completion can arrive both as an `onUploadComplete` event and from `consumeFinishedUploads()` or `peekFinishedUploads()`. Callers must treat a completion as idempotent, keyed by `id`.
 
-`consumeFinishedUploads()` builds the session if it does not exist yet, which is what makes iOS deliver the outcomes of transfers that ended while the app was not running. Those arrive a moment after the session is created, so the call waits for one `getAllTasks` round trip before reading the store. That ordering is best effort; a record that lands later is returned by the next call.
+`consumeFinishedUploads()` and `peekFinishedUploads()` build the session if it does not exist yet, which is what makes iOS deliver the outcomes of transfers that ended while the app was not running. Those arrive a moment after the session is created, so the call waits for one `getAllTasks` round trip before reading the store. That ordering is best effort; a record that lands later is returned by the next call.
 
 A stored record omits the keys that have no value (a property list cannot hold a null). The JS wrapper fills them with `null`.
 
 ## JS wrapper
 
-`apps/mobile/lib/video/native-background-upload.ts` is the only supported way to call the module. It uses `requireOptionalNativeModule`, so it resolves to "unavailable" on the shipped 1.0 binary, on Android, in Expo Go and in Jest: `isNativeBackgroundUploadAvailable()` returns `false`, `startNativeBackgroundUpload()` rejects with `ERR_BG_UPLOAD_UNAVAILABLE`, the list functions return `[]`, and the listeners return an inert subscription.
+`apps/mobile/lib/video/native-background-upload.ts` is the only supported way to call the module. It uses `requireOptionalNativeModule`, so it resolves to "unavailable" on the shipped 1.0 binary, on Android, in Expo Go and in Jest: `isNativeBackgroundUploadAvailable()` returns `false`, `startNativeBackgroundUpload()` rejects with `ERR_BG_UPLOAD_UNAVAILABLE`, the list functions (including `peekFinishedNativeBackgroundUploads()`) return `[]`, `acknowledgeFinishedNativeBackgroundUploads()` resolves `0`, and the listeners return an inert subscription.
 
 ## Coexistence with expo-file-system
 
@@ -80,4 +98,4 @@ This was checked once in the iOS simulator (Debug build, 2026-12-02) by driving 
 
 ## Not verified
 
-Compiled for the iOS simulator only. Everything that depends on real iOS scheduling is unproven: that the transfer continues while the app is suspended or the phone is locked, that it survives system termination, that `getUploads()` re-attaches after a relaunch, that iOS relaunches the app and the completion is stored when no JS is running, that the system completion handler is actually reached, what a force-quit does, and how a 2 GB single PUT behaves. The device test script is section 7 of the spike document.
+Compiled in Debug for the iOS simulator and in Release for a device (arm64), and launched in the simulator, where the app delegate fan-out and the exception shim were driven from the debugger (a missing file on a background session does raise `Cannot read file at ...`, and the shim returned it as an error with the app still running). No upload has been sent through the module, and no JS has called it. The stored-record functions (`peekFinishedUploads`, `acknowledgeFinishedUploads`, the 50-record cap) and the per-upload network flags have not been exercised at runtime. Everything that depends on real iOS scheduling is unproven: that the transfer continues while the app is suspended or the phone is locked, that it survives system termination, that `getUploads()` re-attaches after a relaunch, that iOS relaunches the app and the completion is stored when no JS is running, that the system completion handler is actually reached, what a force-quit does, and how a 2 GB single PUT behaves. The device test script is section 7 of the spike document.

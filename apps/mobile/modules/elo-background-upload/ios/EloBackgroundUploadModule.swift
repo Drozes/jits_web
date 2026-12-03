@@ -5,6 +5,12 @@ import Foundation
 struct EloBackgroundUploadOptions: Record {
   @Field var httpMethod: String = "PUT"
   @Field var headers: [String: String] = [:]
+  // Per-upload network limits. All default to true (no restriction), which
+  // is the session's own setting. A request can only narrow what the
+  // session allows, so false here restricts this one upload.
+  @Field var allowsCellularAccess: Bool = true
+  @Field var allowsExpensiveNetworkAccess: Bool = true
+  @Field var allowsConstrainedNetworkAccess: Bool = true
 }
 
 /**
@@ -76,6 +82,9 @@ public final class EloBackgroundUploadModule: Module {
 
       var request = URLRequest(url: target)
       request.httpMethod = method
+      request.allowsCellularAccess = options.allowsCellularAccess
+      request.allowsExpensiveNetworkAccess = options.allowsExpensiveNetworkAccess
+      request.allowsConstrainedNetworkAccess = options.allowsConstrainedNetworkAccess
       for (name, value) in options.headers where !name.isEmpty {
         request.setValue(value, forHTTPHeaderField: name)
       }
@@ -86,8 +95,12 @@ public final class EloBackgroundUploadModule: Module {
           promise.resolve(nil)
         case .failure(.duplicate):
           promise.reject("ERR_BG_UPLOAD_DUPLICATE", "An upload with this id is already in flight.")
-        case .failure(.taskCreationFailed):
-          promise.reject("ERR_BG_UPLOAD_START_FAILED", "The upload task could not be created.")
+        case .failure(.fileNotFound):
+          promise.reject("ERR_BG_UPLOAD_FILE_NOT_FOUND", "There is no file to upload at the given path.")
+        case .failure(.fileNotReadable):
+          promise.reject("ERR_BG_UPLOAD_FILE_NOT_READABLE", "The file to upload cannot be read.")
+        case .failure(.taskCreationFailed(let reason)):
+          promise.reject("ERR_BG_UPLOAD_START_FAILED", "The upload task could not be created: \(reason)")
         }
       }
     }
@@ -110,6 +123,20 @@ public final class EloBackgroundUploadModule: Module {
     AsyncFunction("consumeFinishedUploads") { (promise: Promise) in
       EloBackgroundUploadManager.shared.consumeFinishedUploads { records in
         promise.resolve(records)
+      }
+    }
+
+    /// Returns the stored completion records without clearing them.
+    AsyncFunction("peekFinishedUploads") { (promise: Promise) in
+      EloBackgroundUploadManager.shared.peekFinishedUploads { records in
+        promise.resolve(records)
+      }
+    }
+
+    /// Removes the stored records with these ids. Resolves the number removed.
+    AsyncFunction("acknowledgeFinishedUploads") { (ids: [String], promise: Promise) in
+      EloBackgroundUploadManager.shared.acknowledgeFinishedUploads(ids: ids) { removed in
+        promise.resolve(removed)
       }
     }
   }

@@ -40,7 +40,27 @@ export interface NativeBackgroundUploadOptions {
   /** Defaults to PUT. */
   httpMethod?: NativeBackgroundUploadMethod;
   headers?: Record<string, string>;
+  /** False keeps this upload off cellular. Defaults to true. */
+  allowsCellularAccess?: boolean;
+  /** False keeps this upload off networks iOS marks expensive (cellular, personal hotspot). Defaults to true. */
+  allowsExpensiveNetworkAccess?: boolean;
+  /** False pauses this upload in Low Data Mode. Defaults to true. */
+  allowsConstrainedNetworkAccess?: boolean;
 }
+
+/**
+ * Values of `cancelReason`: why iOS itself cancelled a background task
+ * (`NSURLErrorBackgroundTaskCancelledReasonKey`). A task this app cancelled
+ * has `cancelled: true` and `cancelReason: null`.
+ */
+export const NATIVE_BACKGROUND_UPLOAD_CANCEL_REASON = {
+  /** The user swiped the app away. iOS cancels its background transfers. */
+  USER_FORCE_QUIT: 0,
+  /** Background App Refresh is off for the app. */
+  BACKGROUND_UPDATES_DISABLED: 1,
+  /** The system ran short of resources. */
+  INSUFFICIENT_SYSTEM_RESOURCES: 2,
+} as const;
 
 /** One task the session still holds, possibly started by an earlier process. */
 export interface NativeBackgroundUpload {
@@ -64,8 +84,16 @@ export interface NativeBackgroundUploadCompletion {
   error: string | null;
   /** The `NSURLError` code that goes with `error`, or null. */
   errorCode: number | null;
+  /** The error's domain (`NSURLErrorDomain` for transport errors), or null. */
+  errorDomain: string | null;
   /** True when the task ended because it was cancelled. */
   cancelled: boolean;
+  /**
+   * Why iOS cancelled the task (see `NATIVE_BACKGROUND_UPLOAD_CANCEL_REASON`),
+   * or null when iOS gave no reason, which is the case for a cancel this app
+   * asked for and for any task that was not cancelled.
+   */
+  cancelReason: number | null;
   /** The first 2 KB of the response body, or null when there was none. */
   responseBody: string | null;
   /** Unix time in milliseconds. */
@@ -98,6 +126,8 @@ interface EloBackgroundUploadNativeModule {
   getUploads(): Promise<unknown>;
   cancelUpload(id: string): Promise<unknown>;
   consumeFinishedUploads(): Promise<unknown>;
+  peekFinishedUploads(): Promise<unknown>;
+  acknowledgeFinishedUploads(ids: string[]): Promise<unknown>;
   addListener(eventName: string, listener: (event: unknown) => void): NativeBackgroundUploadSubscription;
 }
 
@@ -152,7 +182,9 @@ function toCompletion(value: unknown): NativeBackgroundUploadCompletion | null {
     httpStatus: asNumber(record.httpStatus),
     error: asString(record.error),
     errorCode: asNumber(record.errorCode),
+    errorDomain: asString(record.errorDomain),
     cancelled: record.cancelled === true,
+    cancelReason: asNumber(record.cancelReason),
     responseBody: asString(record.responseBody),
     finishedAt: asNumber(record.finishedAt) ?? 0,
   };
@@ -183,6 +215,9 @@ export async function startNativeBackgroundUpload(
   await native.startUpload(id, fileUri, url, {
     httpMethod: options.httpMethod ?? "PUT",
     headers: options.headers ?? {},
+    allowsCellularAccess: options.allowsCellularAccess ?? true,
+    allowsExpensiveNetworkAccess: options.allowsExpensiveNetworkAccess ?? true,
+    allowsConstrainedNetworkAccess: options.allowsConstrainedNetworkAccess ?? true,
   });
 }
 
@@ -205,6 +240,26 @@ export async function cancelNativeBackgroundUpload(id: string): Promise<boolean>
 export async function consumeFinishedNativeBackgroundUploads(): Promise<NativeBackgroundUploadCompletion[]> {
   if (!native) return [];
   return toList(await native.consumeFinishedUploads(), toCompletion);
+}
+
+/**
+ * Return the stored completions WITHOUT clearing them. Handle each one
+ * durably, then pass its id to `acknowledgeFinishedNativeBackgroundUploads`.
+ * Unlike `consumeFinishedNativeBackgroundUploads`, a crash between reading
+ * and handling loses nothing. Empty when the module is absent.
+ */
+export async function peekFinishedNativeBackgroundUploads(): Promise<NativeBackgroundUploadCompletion[]> {
+  if (!native) return [];
+  return toList(await native.peekFinishedUploads(), toCompletion);
+}
+
+/**
+ * Remove the stored completions with these ids. Resolves how many were
+ * removed (0 when the module is absent or nothing matched).
+ */
+export async function acknowledgeFinishedNativeBackgroundUploads(ids: string[]): Promise<number> {
+  if (!native || ids.length === 0) return 0;
+  return asNumber(await native.acknowledgeFinishedUploads(ids)) ?? 0;
 }
 
 const NO_SUBSCRIPTION: NativeBackgroundUploadSubscription = { remove: () => undefined };
