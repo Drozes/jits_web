@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Mobile: version 1.1 native build (runtime fork to 1.1)
+
+Needs a TestFlight build (not OTA-eligible): the marketing version moves from 1.0 to 1.1 to match App Store Connect, where 1.0 is live and 1.1 is in Prepare for Submission. `runtimeVersion` policy is `appVersion`, so this forks the OTA runtime: OTAs published from this code target runtime 1.1 only and reach nobody until the 1.1 build is installed, and 1.0 installs keep receiving only OTAs published for runtime 1.0 (from a branch still on `expo.version` 1.0). No JS, UI or dependency change.
+
+**Changed**
+- `apps/mobile/app.json`: `expo.version` 1.0 to 1.1. `ios.buildNumber` and `android.versionCode` are untouched (EAS manages build numbers remotely).
+- `apps/mobile/__tests__/app-json-native.test.ts`: the version pin expects 1.1.
+
 ### Mobile: dynamic capture bitrate (jits-n2im.33.1)
 
 JS-only (OTA-eligible on runtime 1.0), no backend change, no UI or copy change. Spec `specs/dynamic-capture-bitrate/spec.md`. Before each match recording the app picks the recording bitrate from the network at the face-off and this phone's recent upload throughput, within fixed per-platform levels that never go below the floor, and freezes it with the capture quality so it never changes mid-recording. Device verification is `jits-n2im.33.2`.
