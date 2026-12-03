@@ -1,0 +1,6 @@
+{
+  "name": "elo-background-upload",
+  "version": "1.0.0",
+  "description": "iOS background URLSession upload with a fixed session identifier, so an upload can be re-attached after relaunch.",
+  "private": true
+}

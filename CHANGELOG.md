@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Mobile: native background upload module, dormant (jits-n2im.9 groundwork)
+
+Native code, so it needs a build (it rides the 1.1 binary) and cannot ship by OTA. No behaviour change: nothing calls it, `isBackgroundUploadSupported()` still returns `false`, and there is no `app.json`, `package.json`, Info.plist, entitlement or `UIBackgroundModes` change. iOS only; the module does not exist on Android. Compiled for the iOS simulator, NOT verified on a physical device. It is in the binary so the JS on top of it can be finished, device-tested and switched on later by OTA.
+
+**Added**
+- `apps/mobile/modules/elo-background-upload/` (local Expo module, Swift, autolinked from `modules/`): one background `URLSession` with the fixed identifier `<bundle id>.bgupload` (`com.elorated.mobile.bgupload`), created lazily (nothing runs at a normal launch). `startUpload(id, fileUri, url, options)` (file-based task, https only, PUT by default, duplicate ids refused), `getUploads()` (re-attach to in-flight tasks after a relaunch), `cancelUpload(id)`, `consumeFinishedUploads()`, and the events `onUploadProgress` (at most 2 per second per task) and `onUploadComplete`. Finished tasks are stored in `UserDefaults` (`com.elorated.bgupload.finishedUploads.v1`, the 50 most recent) so an outcome is not lost when JS is not running. This closes the gap in the background upload spike: `expo-file-system` names its background session with a random UUID per launch and cannot re-attach.
+- `EloBackgroundUploadAppDelegateSubscriber` handles `handleEventsForBackgroundURLSession` for its own identifier only and passes every other session straight through, so it coexists with `expo-file-system`'s handler; the reasoning, with source references, is in the module's `README.md`.
+- `apps/mobile/lib/video/native-background-upload.ts`: the typed wrapper (`requireOptionalNativeModule`, so it reads as unavailable on the 1.0 binary, on Android, in Expo Go and in Jest). No call site.
+
+**Tests**
+- New: `apps/mobile/__tests__/lib/video/native-background-upload.test.ts` (module absent, Android, module present with a mocked native module, and a dormancy guard that fails if app code imports the wrapper or `isBackgroundUploadSupported()` stops returning `false`).
+
 ### Mobile: dynamic capture bitrate (jits-n2im.33.1)
 
 JS-only (OTA-eligible on runtime 1.0), no backend change, no UI or copy change. Spec `specs/dynamic-capture-bitrate/spec.md`. Before each match recording the app picks the recording bitrate from the network at the face-off and this phone's recent upload throughput, within fixed per-platform levels that never go below the floor, and freezes it with the capture quality so it never changes mid-recording. Device verification is `jits-n2im.33.2`.
