@@ -85,11 +85,20 @@ export function useTimekeeperPause({ matchId, timer, sync, actorId, endedRef, no
   latestTap: () => number;
   /** A resume the server took went past tap `throughTapId`: a late acceptance of it only re-reads (m-1). */
   resumed: (throughTapId: number) => void;
+  /**
+   * An end pressed while the pause synced has failed and the controls are back
+   * (review C-r2 R2-M1): settle a pause still SYNCING now, as its skipped
+   * timeout would have (the rollback, then the direct read that applies the
+   * server's pause if the server took it, else NOT SYNCED).
+   */
+  endFailed: () => void;
 } {
   const { reconcileNow } = useMatchSyncContext();
   const [machine, setMachine] = React.useState<PauseMachine>(START);
   const machineRef = React.useRef<PauseMachine>(START);
   const tapSeqRef = React.useRef(0);
+  /** When the newest tap left (Date.now()), for an end that fails after its timeout was skipped. */
+  const tapSentAtRef = React.useRef(0);
   const mountedRef = React.useRef(true);
   const timersRef = React.useRef(new Set<ReturnType<typeof setTimeout>>());
   React.useEffect(() => {
@@ -169,6 +178,7 @@ export function useTimekeeperPause({ matchId, timer, sync, actorId, endedRef, no
     const cur = machineRef.current.sync;
     if (cur.kind === "syncing" || cur.kind === "refused_time_up" || endedRef.current) return;
     const tapId = ++tapSeqRef.current;
+    tapSentAtRef.current = Date.now();
     const tappedAt = new Date(nowRef.current()).toISOString();
     dispatch({ type: "tap", tapId, tappedAt });
     // An end pressed while the pause syncs (frame 2) owns the screen: no rollback under ENDING (m-8).
@@ -189,10 +199,17 @@ export function useTimekeeperPause({ matchId, timer, sync, actorId, endedRef, no
   const syncing = React.useCallback(() => machineRef.current.sync.kind === "syncing", []);
   const latestTap = React.useCallback(() => tapSeqRef.current, []);
   const resumed = React.useCallback((throughTapId: number) => dispatch({ type: "resumed", throughTapId }), [dispatch]);
+  const endFailed = React.useCallback(() => {
+    const cur = machineRef.current.sync;
+    if (cur.kind !== "syncing" || endedRef.current) return;
+    // Still inside the 5 s: the tap's own timeout fires on time (it reads `endedRef` then).
+    if (Date.now() - tapSentAtRef.current < PAUSE_SYNC_MS) return;
+    dispatch({ type: "timeout", tapId: cur.tapId });
+  }, [dispatch, endedRef]);
 
   const view = pauseViewOf(machine.sync, timer.paused);
   return React.useMemo(
-    () => ({ view, tap, clear, syncing, latestTap, resumed }),
-    [view, tap, clear, syncing, latestTap, resumed],
+    () => ({ view, tap, clear, syncing, latestTap, resumed, endFailed }),
+    [view, tap, clear, syncing, latestTap, resumed, endFailed],
   );
 }

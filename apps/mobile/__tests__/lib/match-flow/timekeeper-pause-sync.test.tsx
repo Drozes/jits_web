@@ -214,3 +214,74 @@ describe("m-8: an end pressed while the pause syncs", () => {
     expect(m.reconcileNow).not.toHaveBeenCalled();
   });
 });
+
+describe("R2-M1: an end pressed during SYNCING that then fails (review C-r2)", () => {
+  /** The reviewer's ordering: tap, END while syncing, the pause answered while the end is out, 6 s, the end fails. */
+  async function endFailsAfterSync(m: ReturnType<typeof mount>, pauseReply: unknown, read: unknown) {
+    let reply: (v: unknown) => void = () => undefined;
+    mockPauseAt.mockReturnValueOnce(new Promise((r) => (reply = r)));
+    let endReply: (v: unknown) => void = () => undefined;
+    mockEnd.mockReturnValueOnce(new Promise((r) => (endReply = r)));
+    await act(async () => void m.result.current.controls.handlePauseResume());
+    await act(async () => void m.result.current.controls.handleEnd());
+    await act(async () => reply(pauseReply));
+    await flush();
+    await advance(6_000);
+    // m-8 still holds: no rollback while the end is in flight.
+    expect(m.result.current.controls.pauseView).toBe("syncing");
+    mockGetMatch.mockResolvedValue(read);
+    await act(async () => endReply({ ok: false, error: { code: "UNKNOWN", message: "net" } }));
+    await flush();
+    expect(m.endedRef.current).toBe(false);
+  }
+
+  it("the server never paused: NOT SYNCED with the clock on server time; PAUSE and Leave work again (the reviewer's case)", async () => {
+    const m = mount();
+    await endFailsAfterSync(m, { ok: false, error: { code: "PAUSE_TOO_LATE", message: "x" } }, { status: "in_progress", paused_at: null, total_paused_duration: 0 });
+    expect(m.result.current.controls.pauseView).toBe("not_synced");
+    expect(m.result.current.timer.paused).toBe(false);
+    await advance(10_000);
+    await m.snapshot({ paused_at: null });
+    // PAUSE goes out again.
+    mockPauseAt.mockReturnValueOnce(new Promise(() => undefined));
+    await act(async () => void m.result.current.controls.handlePauseResume());
+    expect(mockPauseAt).toHaveBeenCalledTimes(2);
+    // Leave asks again (after this new pause settles: roll it back first).
+    await advance(5_000);
+    await flush();
+    const { Alert } = require("react-native");
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    await act(async () => void m.result.current.controls.handleLeave());
+    expect(alert).toHaveBeenCalledTimes(1);
+    alert.mockRestore();
+  });
+
+  it("the server took the pause: band PAUSED from the direct read, and Resume works", async () => {
+    const m = mount();
+    const tap = new Date(TAP_MS).toISOString();
+    await endFailsAfterSync(m, { ok: true, data: { pausedAt: tap } }, { status: "in_progress", paused_at: tap, total_paused_duration: 0 });
+    expect(m.result.current.timer.paused).toBe(true);
+    expect(m.result.current.controls.pauseView).toBe("paused");
+    mockResume.mockResolvedValueOnce({ ok: true, data: { total_paused_duration: 11 } });
+    await act(async () => void m.result.current.controls.handlePauseResume());
+    await flush();
+    expect(mockResume).toHaveBeenCalledTimes(1);
+    expect(m.result.current.timer.paused).toBe(false);
+  });
+
+  it("an end that fails inside the 5 s leaves the tap's own timeout to fire on time", async () => {
+    const m = mount();
+    mockPauseAt.mockReturnValueOnce(new Promise(() => undefined));
+    let endReply: (v: unknown) => void = () => undefined;
+    mockEnd.mockReturnValueOnce(new Promise((r) => (endReply = r)));
+    await act(async () => void m.result.current.controls.handlePauseResume());
+    await act(async () => void m.result.current.controls.handleEnd());
+    await advance(2_000);
+    await act(async () => endReply({ ok: false, error: { code: "UNKNOWN", message: "net" } }));
+    await flush();
+    expect(m.result.current.controls.pauseView).toBe("syncing");
+    await advance(3_000);
+    await flush();
+    expect(m.result.current.controls.pauseView).toBe("not_synced");
+  });
+});

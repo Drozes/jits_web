@@ -105,6 +105,8 @@ export function useLiveControls({
   // Read through a ref: handleEnd does not re-memoise on every clock tick.
   const elapsedRef = React.useRef(timer.elapsed);
   elapsedRef.current = timer.elapsed;
+  // The timekeeper's pause machine, created below; the end's failure tells it to settle (R2-M1).
+  const tkPauseRef = React.useRef<ReturnType<typeof useTimekeeperPause> | null>(null);
 
   /**
    * The timekeeper's end: `end_match_clock`, then `match_ended` with the
@@ -128,6 +130,8 @@ export function useLiveControls({
         endedRef.current = false;
         setEnded(false);
         setEndFailures((n) => n + 1);
+        // A pause that was still syncing when the end went out settles now (R2-M1).
+        tkPauseRef.current?.endFailed();
       }
       setBusy(null);
       reconcileNow();
@@ -198,6 +202,7 @@ export function useLiveControls({
 
   // The timekeeper's pause at the tap (B-16), its own module so this shared hook stays mode-neutral.
   const tkPause = useTimekeeperPause({ matchId, timer, sync, actorId: actorId ?? null, endedRef, now });
+  tkPauseRef.current = tkPause;
 
   const handlePauseResume = React.useCallback(async () => {
     if (busy || endedRef.current) return;
