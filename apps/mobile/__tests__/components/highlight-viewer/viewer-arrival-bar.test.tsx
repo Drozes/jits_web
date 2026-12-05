@@ -257,8 +257,9 @@ async function flush() {
   });
 }
 
-async function renderViewer(source: "push" | "bell" | "home" | "profile" | "match_detail" = "home") {
-  const utils = render(<ViewerScreen id="h1" source={source} />);
+async function renderViewer(source: "push" | "bell" | "home" | "profile" | "match_detail" = "home", arrivalShare = source === "push") {
+  // The timekeeper-mode winner push links with arrival=share; renderViewer("push", false) is the shipped legacy push link.
+  const utils = render(<ViewerScreen id="h1" source={source} arrivalShare={arrivalShare} />);
   await flush();
   const frame = utils.queryByTestId("viewer-frame");
   if (frame) {
@@ -314,6 +315,19 @@ describe("F08.2-a: the arrival share bar (LC-5)", () => {
 
   it.each(["bell", "home", "profile", "match_detail"] as const)("negative: a %s arrival has no bar and keeps the rail Share", async (source) => {
     const utils = await renderViewer(source);
+    expect(utils.queryByTestId("viewer-arrival-bar")).toBeNull();
+    expect(utils.getByTestId("viewer-share")).toBeTruthy();
+  });
+
+  it("negative (PM-TKS-82): a legacy push link (source=push, no arrival=share) on a win shows no bar and the shipped rail Share", async () => {
+    const utils = await renderViewer("push", false);
+    expect(utils.queryByTestId("viewer-arrival-bar")).toBeNull();
+    expect(utils.getByTestId("viewer-share")).toBeTruthy();
+    expect(redCtas(utils)).toHaveLength(1);
+  });
+
+  it("negative: arrival=share without source=push (a bell or home link) shows no bar", async () => {
+    const utils = await renderViewer("bell", true);
     expect(utils.queryByTestId("viewer-arrival-bar")).toBeNull();
     expect(utils.getByTestId("viewer-share")).toBeTruthy();
   });

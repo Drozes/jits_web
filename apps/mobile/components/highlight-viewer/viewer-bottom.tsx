@@ -33,7 +33,7 @@ export function ViewerBottom(p: {
   onReport?: () => void;
 }) {
   const { binding, progress, vs, entry, shareEnabled } = p;
-  const bar = showArrivalShareBar({ source: p.source, outcome: p.outcome, canManage: binding.canManage, shareEnabled, primaryPath: vs.share.activePath });
+  const bar = showArrivalShareBar({ source: p.source, arrivalShare: binding.arrivalShare === true, outcome: p.outcome, canManage: binding.canManage, shareEnabled, primaryPath: vs.share.activePath });
   const top = binding.showHint ? (
     <SwipeHint />
   ) : binding.caughtUp ? (
