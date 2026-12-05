@@ -32,6 +32,8 @@ Contract `tks-handoff/CONTRACT.md` part 2 (frozen 2026-12-05). The Foundation la
 
 **Fixed**
 - A recording that produced no file no longer leaves its upload entry pending ("preparing upload" forever under the result step).
+- A timekeeper whose seat was released for a refused camera or refused consent stays on the reasoned exit (P-TKS-05 frame 5) until Back to Home, instead of a toast that closed it (`components/match-flow/faceoff/seat-ended-exit.tsx`, rendered by the wizard).
+- A failed pre-start Leave of the seat says "Couldn't leave" with "Check your connection and try again."
 
 ### Mobile: timekeeper mode, simplified (slices)
 
@@ -44,12 +46,18 @@ Lines the slices asked for; each lands with its slice's merge.
 - Home shows the standby banner, the timekeeper request banner and the released or seat-ended notice.
 - The reel lane helper reads "Turn on filming at the face-off."
 - The timekeeper-mode athlete verdict (P-TKS-07 frames 4 to 6, `components/match-flow/verdict/verdict-timekeeper-mode.tsx`); the payoff plays on first view in timekeeper mode (X-07); the tap marks are the submission winner's only, in every match (X-10).
+- Timekeeper face-off: no weights, READY or NOT READY rows, the reason names the athlete, START WITHIN 10 MIN then the no-contest chip from 3:00, camera denied ends the seat at once with a reasoned exit; timekeeper live screen: top band with the clock counting up, PAUSE under the thumb, pause stamped at the tap and synced within 5 s or rolled back, the TIME moment; the live clock reads the server clock in timekeeper mode; the countdown length comes from the server for own-weight two-athlete matches.
+- An own-weight two-athlete match starts from the server's ready rows; the legacy face-off is unchanged.
 
 **Added**
 - Post-accept camera and microphone step for timekeepers (`components/match-flow/crew/post-accept-permissions.tsx`).
+- The own-weight face-off (`components/match-flow/faceoff/own-weight-*.tsx`, `weight-flag-sheet.tsx`, `weight-flag-panels.tsx`), its rules and hook (`lib/match-flow/own-weight-rules.ts`, `own-weight-copy.ts`, `use-own-weight-faceoff.ts`, `own-weight-film-store.ts`, `own-weight-race.ts`): one "Ready at {w} lbs", "Not my weight? Edit" with the edit cap, the opponent's stated weight with the gap strip and the trace tag, the weight flag with one re-weigh and the flagger's 2:00 decision (and the no-answer card in a two-athlete match), the UPDATED state with a haptic, the "Film from your phone too" card (ON by default, checked for space and the upload cap at face-off open, OFF after 3 OFFs in a row on the device), the weight-dispute NO CONTEST screen.
 - Profile "Timed N matches" (`components/profile/timed-matches-row.tsx`, `lib/profile/use-timed-matches.ts`).
 - Admin > Repeat flaggers (`app/(app)/settings/admin/flaggers.tsx`, `components/admin/repeat-flaggers.tsx`, `lib/admin/use-repeat-flaggers.ts`).
 - Held by slice D until it commits: the timekeeper's result form (`result-form-tk.tsx`, `result-finish-sheet.tsx`) and done screen (`timekeeper-done-upload.tsx`).
+
+**Removed**
+- `apps/mobile/lib/match-flow/use-timekeeper-checks.ts` (the timekeeper's weight verdicts).
 
 **Fixed**
 - The header chip no longer says CONFIRM for a timekeeper-mode match (`components/layout/use-confirm-owed.ts`).
