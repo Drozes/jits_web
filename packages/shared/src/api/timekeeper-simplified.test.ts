@@ -271,8 +271,11 @@ describe("face-off and weights (part 1 2.1)", () => {
     expect(rpc).toHaveBeenLastCalledWith("reweigh_for_match", { p_match_id: "M1", p_weight: 170.2 });
     expect((await flagOpponentWeight(client, "M1")).ok).toBe(true);
     expect(rpc).toHaveBeenLastCalledWith("flag_opponent_weight", { p_match_id: "M1" });
-    expect((await answerWeightFlag(client, "M1", null)).ok).toBe(true);
-    expect(rpc).toHaveBeenLastCalledWith("answer_weight_flag", { p_match_id: "M1", p_new_weight: null });
+    expect((await answerWeightFlag(client, "M1", null, 171.44)).ok).toBe(true);
+    // PM-TKS-56: the answer carries the flagger's raw rated weight as seen.
+    expect(rpc).toHaveBeenLastCalledWith("answer_weight_flag", { p_match_id: "M1", p_new_weight: null, p_opponent_weight_seen: 171.44 });
+    expect((await answerWeightFlag(client, "M1", 168.5, null)).ok).toBe(true);
+    expect(rpc).toHaveBeenLastCalledWith("answer_weight_flag", { p_match_id: "M1", p_new_weight: 168.5, p_opponent_weight_seen: null });
     expect((await decideWeightFlag(client, "M1", "cancel")).ok).toBe(true);
     expect(rpc).toHaveBeenLastCalledWith("decide_weight_flag", { p_match_id: "M1", p_decision: "cancel" });
   });

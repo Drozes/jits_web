@@ -24,7 +24,7 @@ type TksFunctions = {
   mark_match_ready: TksFn<{ p_match_id: string; p_confirm_opponent_weight?: boolean; p_opponent_weight_seen?: number | null }>;
   reweigh_for_match: TksFn<{ p_match_id: string; p_weight: number }>;
   flag_opponent_weight: TksFn<{ p_match_id: string }>;
-  answer_weight_flag: TksFn<{ p_match_id: string; p_new_weight?: number | null }>;
+  answer_weight_flag: TksFn<{ p_match_id: string; p_new_weight?: number | null; p_opponent_weight_seen?: number | null }>;
   decide_weight_flag: TksFn<{ p_match_id: string; p_decision: string }>;
   admin_list_repeat_flaggers: TksFn<{ p_days?: number }>;
   add_timekeeper_to_queue: TksFn<{ p_match_id: string; p_invitee_id: string }>;
@@ -1335,13 +1335,29 @@ export function flagOpponentWeight(supabase: Client, matchId: string): Promise<T
   return call(() => tks(supabase).rpc("flag_opponent_weight", { p_match_id: matchId }), stateOf);
 }
 
-/** The flagged athlete's answer: a new weight, or null for "My weight is right". */
+/**
+ * The flagged athlete's answer: a new weight, or null for "My weight is
+ * right". The answer also marks this athlete ready, so it carries the
+ * flagger's rated weight as this phone shows it, raw (two decimals,
+ * PM-TKS-38), exactly as `markReady` does (PM-TKS-56, Part 1 Revision 4): the
+ * server refuses it with `weight_changed` when the flagger's weight moved,
+ * and with `weight_seen_required` when it is null in an own-weight match.
+ */
 export function answerWeightFlag(
   supabase: Client,
   matchId: string,
   newWeightLbs: number | null,
+  opponentWeightSeen: number | null,
 ): Promise<TkResult<TimekeeperMatchState>> {
-  return call(() => tks(supabase).rpc("answer_weight_flag", { p_match_id: matchId, p_new_weight: newWeightLbs }), stateOf);
+  return call(
+    () =>
+      tks(supabase).rpc("answer_weight_flag", {
+        p_match_id: matchId,
+        p_new_weight: newWeightLbs,
+        p_opponent_weight_seen: opponentWeightSeen,
+      }),
+    stateOf,
+  );
 }
 
 /** The flagger's decision after an answer or a lapse; a cancel returns the cancelled match's state. */
