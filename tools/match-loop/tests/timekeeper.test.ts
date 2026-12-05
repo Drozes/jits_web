@@ -71,7 +71,7 @@ import {
 import { metroProjectRoot, metroTreeProblem } from "../oracle/logs";
 import { TIMEKEEPER_DECK_MESSAGES } from "@jits/shared/api/timekeeper";
 import { droppedOut, historyVerdict, recipientsOf } from "../oracle/tk-db";
-import { anyNameRe, countdownSeconds, DEADLINE_CHIP_RE, NO_CONTEST_CHIP_RE, nameForms, TimekeeperScreens, TK_CONFIRM_SETTLE_MS, TK_UI, YOUR_RATING } from "../sim/timekeeper-screens";
+import { anyNameRe, CONSUMED_IDS, countdownSeconds, DEADLINE_CHIP_RE, NO_CONTEST_CHIP_RE, nameForms, READY_CONTROL, TimekeeperScreens, TK_CONFIRM_SETTLE_MS, TK_UI, YOUR_RATING } from "../sim/timekeeper-screens";
 import { INVITE_CLAIM_MARKERS, Screens } from "../sim/screens";
 import type { Simctl } from "../sim/simctl";
 import { PRACTICE_PARTNER, PRACTICE_UI, portraitIn } from "../sim/capture-screens";
@@ -86,7 +86,7 @@ import { DOB_REQUIRED_COPY } from "../../../packages/shared/src/utils/invite-cop
 import { TK } from "../scenarios/timekeeper/tk-flows";
 import type { Config } from "../config";
 import { Trace } from "../bot/trace";
-import { frameContains, Idb, tapPoint, type AXElement, type Query, type StillTiming } from "../sim/idb";
+import { frameContains, Idb, matches, tapPoint, type AXElement, type Query, type StillTiming } from "../sim/idb";
 
 const ROOT = resolve(__dirname, "../../..");
 const src = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
@@ -2036,4 +2036,48 @@ test("T0B drives the test-only window and the harness's sweep on the stack, bots
   const close = body.indexOf("    });\n    // The scenario's fixtures are undone");
   assert.ok(close > 0 && body.indexOf('"db:tk-windows-removed"') > close, "the window check runs after tkScenario has undone its fixtures");
   assert.doesNotMatch(body, /ctx\.(ui|idb)\./, "bots only: the simulator is never driven");
+});
+
+// --- T5: TK-F4 reported as StaticText (baseline 2026-12-03, run 20-52-27-304Z) ----
+
+test("TK-F4 is pressed when idb reports it as StaticText (the T5 flake), by testID and exact label", async () => {
+  const asText = (enabled = true) => el({ AXUniqueId: "ready-button", AXLabel: C["TK-F4"], type: "StaticText", enabled });
+  assert.equal(matches(asText(), READY_CONTROL), true);
+  assert.equal(matches(asText(false), READY_CONTROL), false, "never a disabled or busy TK-F4");
+  assert.equal(matches(el({ AXUniqueId: "ready-button", AXLabel: "I'm ready", type: "StaticText" }), READY_CONTROL), false, "the two-athlete ready shares the testID, never the label");
+  assert.equal(matches(el({ AXLabel: C["TK-F4"], type: "StaticText" }), READY_CONTROL), false, "the label alone (a text line) is not the control");
+  const { ui, taps } = tkScripted(({ ready }) => (ready === 0 ? [stepMarker("Ready"), asText()] : [stepMarker("Ready"), waitingLine]));
+  assert.deepEqual(await ui.weighInAndReady(2_000), { weighedIn: false, readyPresses: 1 });
+  assert.deepEqual(taps, ["ready-button"]);
+});
+
+// --- the 26 deck ids the harness consumes (CONTRACT part 2 section 9.4) -----------
+
+test("the harness's 26 consumed deck ids: each exists in the deck now, each successor exists, the fate totals are Foundation's", () => {
+  assert.equal(CONSUMED_IDS.length, 26);
+  assert.equal(new Set(CONSUMED_IDS.map((c) => c.id)).size, 26);
+  const deck = C as Record<string, unknown>;
+  for (const c of CONSUMED_IDS) {
+    assert.ok(c.id in deck, `${c.id} is still in TIMEKEEPER_COPY (it leaves only in F-final, after the harness moved off it)`);
+    if (c.successor) assert.ok(c.successor in deck, `${c.id}'s successor ${c.successor} is in the deck`);
+  }
+  const count = (f: string) => CONSUMED_IDS.filter((c) => c.fate === f).length;
+  assert.equal(count("kept") + count("changed_in_place"), 14);
+  assert.equal(count("successor"), 5);
+  assert.equal(count("retired"), 7);
+  // PM-TKS-9 changed TK-W2's description in place; t04 reads it by id.
+  assert.equal((C["TK-W2"] as { description: string }).description, "No timekeeper joined in time. Nothing counts for either of you.");
+});
+
+test("every deck id the harness reads is in the consumed list (a new read must be added to it)", () => {
+  const read = new Set<string>();
+  const harness = join(ROOT, "tools/match-loop");
+  for (const f of readdirSync(harness, { recursive: true, encoding: "utf8" })) {
+    if (!f.endsWith(".ts") || f.startsWith("tests/") || f.startsWith(".runs/")) continue;
+    for (const m of readFileSync(join(harness, f), "utf8").matchAll(/C\["(TK-[A-Z0-9]+)"\]/g)) read.add(m[1]);
+  }
+  read.add("TK-AR1"); // read by this file's own selector test
+  const listed = new Set(CONSUMED_IDS.map((c) => c.id));
+  assert.deepEqual([...read].filter((id) => !listed.has(id)).sort(), []);
+  assert.deepEqual([...listed].filter((id) => !read.has(id)).sort(), [], "the list holds no id the harness no longer reads");
 });

@@ -162,6 +162,50 @@ export const TK_UI = {
 } as const;
 
 /**
+ * The 26 deck ids the harness consumes and their fate in "Timekeeper mode,
+ * simplified" (CONTRACT part 2 section 9.4, SLICE-FOUNDATION's change
+ * report): `kept` ids stay; a `successor` id is what the harness reads once
+ * the named slice draws it (until then the shipped screen still shows the
+ * shipped id, so the selectors above keep it); a `retired` id leaves the
+ * deck in F-final, after the harness has moved off it with that slice. The
+ * table is pinned by `tests/timekeeper.test.ts`, so a deck change that
+ * drops one of these ids fails without a simulator.
+ */
+export const CONSUMED_IDS: ReadonlyArray<{
+  id: string;
+  fate: "kept" | "successor" | "retired" | "changed_in_place";
+  successor?: string;
+  slice?: "A" | "B";
+}> = [
+  { id: "TK-D9", fate: "kept" },
+  { id: "TK-W1", fate: "successor", successor: "TKS-029", slice: "A" },
+  { id: "TK-P7", fate: "successor", successor: "TKS-040", slice: "A" },
+  { id: "TK-P17", fate: "retired", slice: "A" },
+  { id: "TK-P20", fate: "retired", slice: "A" },
+  { id: "TK-P21", fate: "successor", successor: "TKS-081", slice: "A" },
+  { id: "TK-P22", fate: "retired", slice: "A" },
+  { id: "TK-D1", fate: "kept" },
+  { id: "TK-F1", fate: "kept" },
+  { id: "TK-F2", fate: "retired", slice: "B" },
+  { id: "TK-F3", fate: "retired", slice: "B" },
+  { id: "TK-AR2", fate: "successor", successor: "TKS-009", slice: "A" },
+  { id: "TK-F4", fate: "retired", successor: "TKS-142", slice: "B" },
+  { id: "TK-F5", fate: "kept" },
+  { id: "TK-F7", fate: "retired", slice: "B" },
+  { id: "TK-L2", fate: "kept" },
+  { id: "TK-D7", fate: "kept" },
+  { id: "TK-D8", fate: "kept" },
+  { id: "TK-R5", fate: "kept" },
+  { id: "TK-RC1", fate: "kept" },
+  { id: "TK-W2", fate: "changed_in_place" },
+  { id: "TK-NC1", fate: "kept" },
+  { id: "TK-NC2", fate: "kept" },
+  { id: "TK-NC5", fate: "kept" },
+  { id: "TK-NC7", fate: "kept" },
+  { id: "TK-AR1", fate: "successor", successor: "TKS-V01", slice: "A" },
+];
+
+/**
  * How long after Blue's one Confirm press the verdict may take (PM29 (5)):
  * the send ceiling (no reply for 20 s ends the press as failed), then the
  * confirm step's `ADVANCE_AFTER_CONFIRM_MS` before it moves on, plus a
@@ -216,11 +260,18 @@ function labelled(re: RegExp): Query {
 }
 
 /**
- * TK-F4 as a control (`type: "Button"` takes any interactive element, never
- * its text), only while it is enabled: a busy or disabled TK-F4 is never
- * pressed, on screen or once scrolled into view (`tapControl`).
+ * TK-F4 as a control, by its testID AND its exact label, never by element
+ * type, only while it is enabled: a busy or disabled TK-F4 is never pressed,
+ * on screen or once scrolled into view (`tapControl`). idb sometimes reports
+ * an `accessibilityRole="button"` Pressable as StaticText, as it does the
+ * prompt's Accept and the face-off's Leave (`PROMPT_BUTTONS`,
+ * `FACEOFF_LEAVE` in screens.ts): seen on TK-F4 itself in the baseline's T5
+ * (`StaticText:Weight looks right, I'm ready#ready-button`, 2026-12-03 run
+ * 20-52-27-304Z), where a `type: "Button"` filter never pressed it. The
+ * testID plus the label is unique: the two-athlete face-off's `ready-button`
+ * reads "I'm ready", never TK-F4.
  */
-const READY_CONTROL: Query = { label: TK_UI.readyButton, enabled: true, type: "Button" };
+export const READY_CONTROL: Query = { id: "ready-button", label: TK_UI.readyButton, enabled: true };
 
 /**
  * Every `TimekeeperScreens` tap goes through `tapWhenStill` (or
@@ -351,7 +402,7 @@ export class TimekeeperScreens {
       const ready = els.find((e) => matches(e, READY_CONTROL));
       // A press counts only when it was made: TK-F4 moving, going or turning
       // busy under the harness is read again, never tapped where it was.
-      if (ready && (presses === 0 || (retapDue && presses < TK_READY_MAX_PRESSES)) && (await this.tapControl(READY_CONTROL, ready, at, { label: TK_UI.readyButton }))) {
+      if (ready && (presses === 0 || (retapDue && presses < TK_READY_MAX_PRESSES)) && (await this.tapControl(READY_CONTROL, ready, at, { id: READY_CONTROL.id, label: TK_UI.readyButton }))) {
         presses++;
         lastTap = Date.now();
       }
