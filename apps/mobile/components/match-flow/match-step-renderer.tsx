@@ -1,5 +1,5 @@
 import * as React from "react";
-import type { MatchStep } from "@/lib/match-flow/step-router";
+import { isWeightDisputeNoContest, type MatchStep } from "@/lib/match-flow/step-router";
 import type { BroadcastResult } from "@jits/shared/hooks/use-session-match-sync";
 import type { SubmissionType } from "@jits/shared/types/submission-type";
 import type { MatchExtras } from "@/lib/match-flow/match-extras";
@@ -268,8 +268,11 @@ export function MatchStepRenderer(props: MatchStepRendererProps) {
       </View>
     );
   }
-  if (step === "summary" && matchStatus === "cancelled") {
-    // Only a weight-dispute no contest routes an athlete to `summary` on a cancelled match (section 5).
+  if (
+    step === "summary" &&
+    isWeightDisputeNoContest({ status: matchStatus, cancelReason: match.cancel_reason ?? null }, roles)
+  ) {
+    // The weight-dispute no contest, by the router's own predicate (section 5; REVIEW-FOUNDATION-r1 m1).
     return (
       <WeightDisputeNoContest
         matchId={matchId}

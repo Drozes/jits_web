@@ -59,10 +59,11 @@ const p = (id: string, name: string) => ({
 });
 
 type Kind = "legacy" | "own" | "tk";
-function matchOf(kind: Kind, status: string): MatchDetails {
+function matchOf(kind: Kind, status: string, cancelReason: string | null = null): MatchDetails {
   return {
     id: "M1",
     status,
+    cancel_reason: cancelReason,
     participants: [p("me", "Mina Park"), p("opp", "Demo Okafor")],
     challenger_id: "opp",
     own_weight_only: kind === "own",
@@ -84,11 +85,11 @@ const STATE = (o: Partial<TimekeeperMatchState> = {}) =>
 function renderAs(
   kind: Kind,
   step: MatchStep,
-  o: { status?: string; tkState?: TimekeeperMatchState | null; starter?: number | null; viewer?: string } = {},
+  o: { status?: string; cancelReason?: string | null; tkState?: TimekeeperMatchState | null; starter?: number | null; viewer?: string } = {},
 ) {
   for (const k of Object.keys(mockProps)) delete mockProps[k];
   const status = o.status ?? (step === "live" ? "in_progress" : "pending");
-  const match = matchOf(kind, status);
+  const match = matchOf(kind, status, o.cancelReason === undefined ? (status === "cancelled" ? "weight_dispute" : null) : o.cancelReason);
   const roles = deriveMatchRoles(match, o.viewer ?? "me")!;
   return render(
     <MatchFlowProvider match={match} roles={roles} tkState={o.tkState ?? null}>
@@ -152,6 +153,15 @@ describe("the weight-dispute NO CONTEST screen", () => {
     renderAs(kind, "summary", { status: "cancelled", tkState: STATE({ flag: FLAG } as never) });
     expect(mockProps["no-contest"]).toMatchObject({ matchId: "M1", flag: FLAG, exitHref: "/arena", exitLabel: "Arena" });
     expect(mockProps.verdict).toBeUndefined();
+  });
+
+  it("only a weight-dispute cancel on the own-weight rules mounts it (the router's predicate, REVIEW-FOUNDATION-r1 m1)", () => {
+    renderAs("own", "summary", { status: "cancelled", cancelReason: "athlete_left" });
+    expect(mockProps["no-contest"]).toBeUndefined();
+    expect(mockProps.verdict).toBeDefined();
+    renderAs("legacy", "summary", { status: "cancelled", cancelReason: "weight_dispute" });
+    expect(mockProps["no-contest"]).toBeUndefined();
+    expect(mockProps.verdict).toBeDefined();
   });
 
   it("no flag in hand reads null", () => {

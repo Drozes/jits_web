@@ -61,6 +61,7 @@ import { MatchFlowProvider } from "@/lib/match-flow/match-flow-context";
 import { deriveMatchRoles } from "@/lib/match-flow/match-roles";
 import { readMatchExtras } from "@/lib/match-flow/match-extras";
 import { SEND_CEILING_MS } from "@/lib/match-flow/send-timing";
+import { TK_STATE_ADDITIONS } from "../../support/timekeeper-state-additions";
 
 const NOW = Date.parse("2026-10-20T12:10:00Z");
 
@@ -113,6 +114,7 @@ function matchOf(overrides: Record<string, unknown> = {}): MatchDetails {
 }
 
 const STATE = {
+  ...TK_STATE_ADDITIONS,
   ready: [],
   athleteChecks: [],
   timekeeperChecks: [],
