@@ -43,16 +43,23 @@ jest.mock("@/lib/supabase/client", () => ({
 
 const mockGetState = jest.fn();
 const mockTick = jest.fn();
+const mockMyTimekeeping = jest.fn();
 jest.mock("@jits/shared/api/timekeeper", () => ({
   getTimekeeperMatchState: (...a: unknown[]) => mockGetState(...a),
   tickTimekeeperMatch: (...a: unknown[]) => mockTick(...a),
+  getMyTimekeeping: (...a: unknown[]) => mockMyTimekeeping(...a),
 }));
 
 import {
   COUNTDOWN_VALUE_POLL_MS,
   nextTickDeadline,
   OWN_WEIGHT_FACEOFF_POLL_MS,
+  SEAT_END_REASON_WAIT_MS,
   TICK_GRACE_MS,
+  TICK_MAX_ATTEMPTS,
+  TICK_RETRY_BACKOFF_MS,
+  TICK_RETRY_WINDOW_MS,
+  tickDeadlines,
   TIMEKEEPER_STATE_POLL_MS,
   timekeeperStatePollMs,
   useTimekeeperState,
@@ -89,6 +96,7 @@ beforeEach(() => {
   }) as never);
   mockGetState.mockResolvedValue({ ok: true, data: STATE(1) });
   mockTick.mockResolvedValue({ ok: true, data: { applied: [] } });
+  mockMyTimekeeping.mockResolvedValue({ ok: true, data: { match: null, endedSeat: null } });
 });
 
 afterEach(() => {
@@ -227,6 +235,41 @@ describe("useTimekeeperState: results", () => {
     const { result } = setup();
     await flush();
     expect(result.current.lostAccess).toBe(true);
+    expect(result.current.seatEndReason).toBeNull();
+  });
+
+  it("asks the server why the seat ended before reporting the loss (C11, REVIEW-FOUNDATION-r1 m2)", async () => {
+    mockGetState.mockResolvedValue({ ok: false, error: { code: "NOT_PARTICIPANT", message: "x" } });
+    mockMyTimekeeping.mockResolvedValue({
+      ok: true,
+      data: { match: null, endedSeat: { matchId: "M1", reason: "camera_denied", endedAt: "T", athletes: [] } },
+    });
+    const { result } = setup();
+    await flush();
+    expect(result.current.lostAccess).toBe(true);
+    expect(result.current.seatEndReason).toBe("camera_denied");
+  });
+
+  it("an ended seat on another match, or no answer in time, reads no reason", async () => {
+    mockGetState.mockResolvedValue({ ok: false, error: { code: "NOT_PARTICIPANT", message: "x" } });
+    mockMyTimekeeping.mockResolvedValue({
+      ok: true,
+      data: { match: null, endedSeat: { matchId: "M9", reason: "seat_failed", endedAt: "T", athletes: [] } },
+    });
+    const other = setup();
+    await flush();
+    expect(other.result.current.seatEndReason).toBeNull();
+    other.unmount();
+    mockMyTimekeeping.mockImplementation(() => new Promise(() => undefined));
+    const slow = setup();
+    await flush();
+    expect(slow.result.current.lostAccess).toBe(false);
+    act(() => {
+      jest.advanceTimersByTime(SEAT_END_REASON_WAIT_MS);
+    });
+    await flush();
+    expect(slow.result.current.lostAccess).toBe(true);
+    expect(slow.result.current.seatEndReason).toBeNull();
   });
 
   it("keeps the last state on any other failure", async () => {
@@ -369,10 +412,36 @@ describe("timekeeperStatePollMs: the own-weight rules (CONTRACT.md part 2 sectio
   });
 });
 
-describe("the client tick (section 6.9)", () => {
+describe("the client tick (section 6.9, REVIEW-FOUNDATION-r1 M1)", () => {
   const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+  const APPLIED = { ok: true, data: { applied: ["step"] } };
+  const NOTHING = { ok: true, data: { applied: [] } };
 
-  it("nextTickDeadline takes the earliest server-enforced deadline, and null without one", () => {
+  /** Mount with `state` and no poll, then run the clock in 100 ms steps up to `untilMs`, recording when each tick fired. */
+  async function tickTimes(state: Record<string, unknown>, untilMs: number): Promise<number[]> {
+    const t0 = Date.now();
+    const times: number[] = [];
+    mockTick.mockImplementation(async () => {
+      times.push(Date.now() - t0);
+      return tickAnswers.shift() ?? APPLIED;
+    });
+    mockGetState.mockResolvedValue({ ok: true, data: { ...STATE(1), ...state } });
+    setup(true, null);
+    await flush();
+    for (let t = 0; t < untilMs; t += 100) {
+      act(() => {
+        jest.advanceTimersByTime(100);
+      });
+      await flush();
+    }
+    return times;
+  }
+  let tickAnswers: unknown[] = [];
+  beforeEach(() => {
+    tickAnswers = [];
+  });
+
+  it("tickDeadlines lists every server-enforced deadline once, soonest first; nextTickDeadline skips the done ones", () => {
     const s = {
       ready: [],
       startBlockers: [],
@@ -382,39 +451,75 @@ describe("the client tick (section 6.9)", () => {
       queue: [{ status: "asking", expiresAt: at(45_000) }],
       standby: null,
       seat: { seatFailAt: at(20_000) },
-      find: { deadlineAt: at(90_000), decisionDeadlineAt: null },
+      find: { deadlineAt: at(90_000), decisionDeadlineAt: at(60_000) },
     } as unknown as TimekeeperMatchState;
-    expect(nextTickDeadline(s)).toBe(s.seat!.seatFailAt);
+    expect(tickDeadlines(s)).toEqual([at(20_000), at(30_000), at(45_000), at(60_000), at(90_000)]);
+    expect(nextTickDeadline(s)).toBe(at(20_000));
+    expect(nextTickDeadline(s, new Set([at(20_000), at(30_000)]))).toBe(at(45_000));
+    expect(tickDeadlines(STATE(1) as unknown as TimekeeperMatchState)).toEqual([]);
     expect(nextTickDeadline(STATE(1) as unknown as TimekeeperMatchState)).toBeNull();
   });
 
-  it("ticks once at the deadline plus the grace, then re-reads; the same deadline never ticks twice", async () => {
-    const deadline = at(10_000);
-    mockGetState.mockResolvedValue({ ok: true, data: { ...STATE(1), timeoutAt: deadline } });
-    setup(true, null); // no poll: every read below is the tick's
-    await flush();
-    mockGetState.mockClear();
-    act(() => {
-      jest.advanceTimersByTime(10_000 + TICK_GRACE_MS - 50);
+  // [label, state, the server's answers in order, how long to run, the tick times expected (ms after mount)]
+  const ROWS: [string, () => Record<string, unknown>, unknown[], number, number[]][] = [
+    [
+      "one deadline: once, at the deadline plus the grace, never before",
+      () => ({ timeoutAt: at(5_000) }),
+      [APPLIED],
+      20_000,
+      [5_500],
+    ],
+    [
+      "several deadlines in a row: the passed finder deadline stays in the state and the decision deadline is still ticked",
+      () => ({ find: { deadlineAt: at(10_000), decisionDeadlineAt: at(70_000) } }),
+      [APPLIED, APPLIED],
+      80_000,
+      [10_500, 70_500],
+    ],
+    [
+      "an answered flag: answer-by passes with nothing due, decide-by is still ticked",
+      () => ({ flag: { answerBy: at(5_000), decideBy: at(20_000) } }),
+      [NOTHING, NOTHING, NOTHING, APPLIED],
+      30_000,
+      [5_500, 6_500, 8_500, 20_500],
+    ],
+    [
+      "an early fire: nothing applied, retried after the backoff, done once applied",
+      () => ({ seat: { seatFailAt: at(3_000) } }),
+      [NOTHING, APPLIED],
+      20_000,
+      [3_500, 4_500],
+    ],
+    [
+      "a refusal (RATE_LIMITED) is retried like nothing applied, at most three times in all",
+      () => ({ standby: { until: at(2_000) } }),
+      [{ ok: false, error: { code: "RATE_LIMITED" } }, { ok: false, error: { code: "RATE_LIMITED" } }, { ok: false, error: { code: "RATE_LIMITED" } }],
+      30_000,
+      [2_500, 3_500, 5_500],
+    ],
+    [
+      "a stale deadline (passed long before the mount): one tick, no retry",
+      () => ({ timeoutAt: at(-60_000) }),
+      [NOTHING],
+      10_000,
+      [0],
+    ],
+  ];
+
+  it.each(ROWS)("%s", async (_label, state, answers, untilMs, expected) => {
+    tickAnswers = [...answers];
+    const times = await tickTimes(state(), untilMs);
+    // Each tick lands within the 100 ms step that contains its due time.
+    expect(times.length).toBe(expected.length);
+    times.forEach((t, i) => {
+      expect(t).toBeGreaterThanOrEqual(expected[i]);
+      expect(t).toBeLessThan(expected[i] + 100);
     });
-    expect(mockTick).not.toHaveBeenCalled();
-    act(() => {
-      jest.advanceTimersByTime(100);
-    });
-    await flush();
-    expect(mockTick).toHaveBeenCalledTimes(1);
     expect(mockTick).toHaveBeenCalledWith(expect.anything(), "M1");
-    expect(mockGetState).toHaveBeenCalledTimes(1);
-    // The re-read still carries the same deadline: no second tick.
-    act(() => {
-      jest.advanceTimersByTime(30_000);
-    });
-    await flush();
-    expect(mockTick).toHaveBeenCalledTimes(1);
   });
 
-  it("a refused tick (RATE_LIMITED) is ignored and still re-reads", async () => {
-    mockTick.mockResolvedValue({ ok: false, error: { code: "RATE_LIMITED" } });
+  it("re-reads after every tick", async () => {
+    tickAnswers = [APPLIED];
     mockGetState.mockResolvedValue({ ok: true, data: { ...STATE(1), timeoutAt: at(1_000) } });
     setup(true, null);
     await flush();
@@ -458,6 +563,10 @@ describe("the client tick (section 6.9)", () => {
     });
     await flush();
     expect(mockTick).not.toHaveBeenCalled();
+  });
+
+  it("the retry rule's constants", () => {
+    expect([TICK_GRACE_MS, TICK_RETRY_BACKOFF_MS, TICK_MAX_ATTEMPTS, TICK_RETRY_WINDOW_MS]).toEqual([500, 1_000, 3, 15_000]);
   });
 });
 

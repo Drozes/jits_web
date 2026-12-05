@@ -265,17 +265,15 @@ export function useWizardSync({
 
   // The timekeeper lost the seat (their own pre-start Leave, or the server
   // ended it): the match is not readable for them any more (spec 6.2,
-  // TK-K17). The reason comes from their own queue row in the last state
-  // read, when that read already carried it (C11); else the one-line toast.
+  // TK-K17). The state hook asks the server why (`get_my_timekeeping_match`,
+  // C11) before it reports the loss; no reason in time is the one-line toast.
   const lostAccess = timekeeper.lostAccess;
-  const lastStateRef = React.useRef(timekeeper.state);
-  if (timekeeper.state) lastStateRef.current = timekeeper.state;
+  const seatEndReason = timekeeper.seatEndReason;
   React.useEffect(() => {
     const r = rolesRef.current;
     if (!lostAccess || r?.viewer !== "timekeeper") return;
-    const own = lastStateRef.current?.queue?.find((q) => q.athleteId === currentAthleteId && q.seatEndReason);
-    exitNoContest("no_longer_timekeeper", r, own?.seatEndReason ?? null);
-  }, [lostAccess, exitNoContest, currentAthleteId]);
+    exitNoContest("no_longer_timekeeper", r, seatEndReason);
+  }, [lostAccess, seatEndReason, exitNoContest]);
 
   const markExiting = React.useCallback(() => {
     exitingRef.current = true;

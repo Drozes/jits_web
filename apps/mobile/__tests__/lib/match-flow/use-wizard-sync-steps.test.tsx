@@ -49,7 +49,11 @@ jest.mock("@/lib/match-flow/use-match-reconciler", () => ({
 }));
 
 // The timekeeper-mode state: null until a test lands a read.
-const mockTk: { state: { ready: { athleteId: string; readyAt: string }[] } | null } = { state: null };
+const mockTk: {
+  state: { ready: { athleteId: string; readyAt: string }[] } | null;
+  lostAccess: boolean;
+  seatEndReason: string | null;
+} = { state: null, lostAccess: false, seatEndReason: null };
 const mockTkRefresh = jest.fn();
 /** The last `doneSettled` the wizard passed to the state poll. */
 const mockTkPoll: { doneSettled: boolean | undefined } = { doneSettled: undefined };
@@ -63,7 +67,7 @@ jest.mock("@/lib/match-flow/use-timekeeper-state", () => ({
   },
   useTimekeeperState: (p: { enabled: boolean }) => {
     mockTkParams.enabled = p.enabled;
-    return { state: mockTk.state, lostAccess: false, refresh: mockTkRefresh };
+    return { state: mockTk.state, lostAccess: mockTk.lostAccess, seatEndReason: mockTk.seatEndReason, refresh: mockTkRefresh };
   },
 }));
 
@@ -175,6 +179,8 @@ beforeEach(() => {
   mockReconciler.doneSettled = undefined;
   mockTkPoll.doneSettled = undefined;
   mockTk.state = null;
+  mockTk.lostAccess = false;
+  mockTk.seatEndReason = null;
   mockPlan.hold = false;
   mockTkRefresh.mockClear();
   mockToastInfo.mockClear();
@@ -485,5 +491,23 @@ describe("the own-weight rules (D-9; CONTRACT.md part 2 sections 5 and 6.9)", ()
     mount(ME, row("pending", { timekeeperMode: false }));
     snapshot(row("cancelled", { timekeeperMode: false, cancelReason: "weight_dispute" }));
     expect(mockToastInfo).toHaveBeenCalledWith({ text1: "Match cancelled", description: "This match was cancelled." });
+  });
+});
+
+describe("the timekeeper loses the seat (TK-K17, C11)", () => {
+  it("exits with the reasoned line when the state hook has the seat-end reason", () => {
+    mockTk.lostAccess = true;
+    mockTk.seatEndReason = "camera_denied";
+    mount(TK, row("pending"));
+    expect(mockToastInfo).toHaveBeenCalledWith({
+      text1: "You're no longer timekeeping this match.",
+      description: "Camera access is off for ELO RATED, so we asked the next person.",
+    });
+  });
+
+  it("exits with the one-line toast without a reason", () => {
+    mockTk.lostAccess = true;
+    mount(TK, row("pending"));
+    expect(mockToastInfo).toHaveBeenCalledWith({ text1: "You're no longer timekeeping this match.", description: "" });
   });
 });
