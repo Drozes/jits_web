@@ -16,6 +16,8 @@ import { useFaceoffLeave } from "./use-faceoff-leave";
 import { useMergedReady, type FaceoffTimekeeperView } from "./use-merged-ready";
 import { useStartClaim, type StartClaim } from "./use-timekeeper-start";
 import { PRESS_COPY } from "./press-copy";
+import { useOwnWeightFaceoff, type OwnWeightFaceoff } from "./use-own-weight-faceoff";
+import { useFilmCard } from "./own-weight-film-store";
 
 export type { WeightCheckView } from "./weight-check-view";
 export type { FaceoffTimekeeperView } from "./use-merged-ready";
@@ -47,8 +49,12 @@ export interface FaceoffParams {
   weightChecks?: WeightChecksHandle;
   /** Move the wizard to the ready step (weights confirmed). */
   onWeighedIn: () => void;
-  /** start_match completed here, or the opponent's timer_started arrived. */
-  onStarted: (startedAt: string) => void;
+  /**
+   * start_match completed here, or the opponent's timer_started arrived. An
+   * own-weight two-athlete start passes the countdown's length it returned
+   * (CONTRACT.md part 2 section 7).
+   */
+  onStarted: (startedAt: string, countdownSeconds?: number) => void;
   /** The opponent cancelled: the wizard's single exit. */
   onCancelledRemotely: (description?: string) => void;
   /**
@@ -107,6 +113,13 @@ export interface Faceoff {
    * plus the merged ready's busy state. Null in a two-athlete match.
    */
   timekeeper: FaceoffTimekeeperView | null;
+  /**
+   * An athlete on the own-weight rules (D-9; timekeeper mode and a
+   * two-athlete own-weight match): the own-weight face-off's state and
+   * presses (`useOwnWeightFaceoff`, slice B). Null in a legacy match and for
+   * the timekeeper.
+   */
+  ownWeight: OwnWeightFaceoff | null;
 }
 
 /** The face-off's policy inputs from the viewer's caps; without them, the two-athlete flow's. */
@@ -143,8 +156,14 @@ function policyOf(flow: FaceoffFlow | null | undefined) {
  * drop-out, `roles.caps.leave`) and the claim their Start takes against it.
  */
 export function useFaceoff(p: FaceoffParams): Faceoff {
+  // An athlete on the own-weight rules (D-9): the film card decides filming,
+  // the server's ready rows decide ready, and the channel's ready and
+  // weigh-in broadcasts are only hints to re-read (plan 5.3).
+  const ownWeight = p.flow?.roles.caps.weightRules === "own_only" && p.flow.roles.me != null;
   // Off until the athlete allowed AI processing (5.1.2(i)), whatever was remembered.
-  const recording = useEffectiveRecordingOptIn(p.meId);
+  const legacyRecording = useEffectiveRecordingOptIn(p.meId);
+  const filmCard = useFilmCard(p.matchId);
+  const recording = ownWeight ? filmCard.state === "on" || filmCard.state === "on_locked" : legacyRecording;
   // Record only (live location fixes 4.6): one silent reading logged as
   // match_start, never awaited by anything below and never asking.
   useFaceoffLocationLog(p.matchId, p.active);
@@ -192,22 +211,36 @@ export function useFaceoff(p: FaceoffParams): Faceoff {
   const myReadyRef = React.useRef(myReadyNow);
   myReadyRef.current = myReadyNow;
   // The toggle, persisted for the server too (jits-n2im.14). Fire and
-  // forget: ready never waits on it.
-  useRecordingIntent(p.meId, p.matchId, recording, p.active, myReadyNow);
+  // forget: ready never waits on it. The own-weight film card writes its own
+  // intent with the ready (R4-02), never from the legacy device choice.
+  useRecordingIntent(p.meId, p.matchId, recording, p.active && !ownWeight, myReadyNow);
 
+  const ownWeightRef = React.useRef(ownWeight);
+  ownWeightRef.current = ownWeight;
+  const rereadRef = React.useRef<() => void>(() => undefined);
   const sync = useStepMatchSync({
     matchId: p.matchId,
     enabled: p.active,
     // The weight in the payload is informational: both sides read the
     // rated weights from the challenge.
     onWeighedIn: (athleteId) => {
-      if (athleteId === pRef.current.opponentId) setOpponentWeighed(true);
+      if (athleteId !== pRef.current.opponentId) return;
+      // Own-weight rules: the opponent wrote (an edit, a flag call): read the state now.
+      if (ownWeightRef.current) {
+        rereadRef.current();
+        return;
+      }
+      setOpponentWeighed(true);
     },
     onRecordingOptIn: (athleteId, on) => {
       if (athleteId === pRef.current.opponentId) setOpponentRecording(on);
     },
     onReadySignal: (athleteId) => {
       if (athleteId !== pRef.current.opponentId) return;
+      if (ownWeightRef.current) {
+        rereadRef.current();
+        return;
+      }
       // Ready implies weighed in, even if that broadcast was lost.
       setOpponentWeighed(true);
       setOpponentReady(true);
@@ -232,6 +265,19 @@ export function useFaceoff(p: FaceoffParams): Faceoff {
     },
   });
 
+  const ow = useOwnWeightFaceoff({
+    active: p.active && ownWeight,
+    flow: p.flow,
+    matchId: p.matchId,
+    meId: p.meId,
+    opponentId: p.opponentId,
+    sendHint: () => void sync.broadcastReady(pRef.current.meId),
+  });
+  rereadRef.current = ow.reread;
+  const owActive = p.active && ownWeight;
+  const owCanStart =
+    owActive && ow.state != null && ow.meReady && ow.opponentReady && !ow.hold && (ow.state.startBlockers ?? []).length === 0;
+
   useFaceoffAnnounce({
     active: p.active,
     meId: p.meId,
@@ -252,9 +298,10 @@ export function useFaceoff(p: FaceoffParams): Faceoff {
     matchId: p.matchId,
     // Timekeeper mode: no auto-start; only the timekeeper starts the match.
     enabled: policy.autoStart,
-    myReady,
-    opponentReady,
-    canStart: checkState.canStart,
+    // Own-weight rules: the two server ready rows and an empty blocker list (plan 5.3), never the broadcast.
+    myReady: ownWeight ? owActive && ow.meReady : myReady,
+    opponentReady: ownWeight ? owActive && ow.opponentReady : opponentReady,
+    canStart: ownWeight ? owCanStart : checkState.canStart,
     startedRef,
     cancelledRef,
     broadcastTimerStarted: sync.broadcastTimerStarted,
@@ -264,6 +311,7 @@ export function useFaceoff(p: FaceoffParams): Faceoff {
       checks.refetch();
     },
     onGaveUp: () => setMyReady(false),
+    ...(ownWeight ? { onStaleView: ow.staleRefusal } : {}),
   });
 
   const editWeight = React.useCallback(async (lbs: number) => {
@@ -360,5 +408,6 @@ export function useFaceoff(p: FaceoffParams): Faceoff {
     timekeeperStart: seat.claim,
     weightCheck: { ...checkState, busy: actions.busy, check: actions.check, reweigh: actions.reweigh },
     timekeeper: tk,
+    ownWeight: ownWeight ? ow : null,
   };
 }
