@@ -22,6 +22,18 @@ const WEIGHT_GATE_CODES: readonly DomainErrorCode[] = ["WEIGHT_FLAGGED", "WEIGHT
 export const START_RETRY_BACKOFF_MS: readonly number[] = [2_000, 4_000];
 /** The most `start_match` calls one run makes: the first, then one after each wait. */
 export const MAX_START_ATTEMPTS = START_RETRY_BACKOFF_MS.length + 1;
+/**
+ * Own-weight rules (REVIEW-B-r1 M-2): the server's two ready rows stay after a
+ * failed start, and nobody can tap ready again, so the run never gives up:
+ * after the shipped waits it keeps retrying every this many ms, and says the
+ * shipped "Couldn't start match" once, at the `MAX_START_ATTEMPTS`th failure.
+ */
+export const PERSISTENT_RETRY_CAP_MS = 8_000;
+
+/** The wait before the next attempt of a persistent run, after `failures` failures. */
+export function persistentRetryDelayMs(failures: number): number {
+  return failures <= START_RETRY_BACKOFF_MS.length ? START_RETRY_BACKOFF_MS[failures - 1] : PERSISTENT_RETRY_CAP_MS;
+}
 
 interface DualAutoStartParams {
   matchId: string;
@@ -59,6 +71,14 @@ interface DualAutoStartParams {
    * the shipped handling.
    */
   onStaleView?: () => void;
+  /**
+   * Own-weight rules only (REVIEW-B-r1 M-2): ready is the server's rows,
+   * which a failure does not clear, so the run must never stop for good.
+   * `rearmKey` changes whenever the face-off's state changes in substance
+   * (the ready rows, the blockers, the flag); each change re-arms a waiting
+   * or stopped run at once. Absent: the shipped bounded run (A29).
+   */
+  persistent?: { rearmKey: string };
 }
 
 /** `ready`: the effect may start. `waiting`: a backoff before the next attempt. `stopped`: the run is over. */
@@ -99,10 +119,29 @@ export function useDualAutoStart(p: DualAutoStartParams): { starting: boolean; s
   }, []);
   React.useEffect(() => clearRetry, [clearRetry]);
 
+  /** A persistent run waits and tries again; it never stops for good. */
+  const waitThenRetry = React.useCallback(
+    (ms: number) => {
+      setRun("waiting");
+      clearRetry();
+      retryTimerRef.current = setTimeout(() => {
+        retryTimerRef.current = null;
+        setRun("ready");
+      }, ms);
+    },
+    [clearRetry],
+  );
+
   /** A failure that is neither the weight gate nor a lost race (A29). */
   const failed = React.useCallback(
     (message: string) => {
       const failures = ++failuresRef.current;
+      if (pRef.current.persistent) {
+        // Silent for the shipped waits, then the shipped toast once, still retrying.
+        if (failures === MAX_START_ATTEMPTS) toast.error({ text1: "Couldn't start match", description: message });
+        waitThenRetry(persistentRetryDelayMs(failures));
+        return;
+      }
       if (failures === 1) toast.error({ text1: "Couldn't start match", description: message });
       if (failures >= MAX_START_ATTEMPTS) {
         setRun("stopped");
@@ -116,17 +155,22 @@ export function useDualAutoStart(p: DualAutoStartParams): { starting: boolean; s
         setRun("ready");
       }, START_RETRY_BACKOFF_MS[failures - 1]);
     },
-    [clearRetry],
+    [clearRetry, waitThenRetry],
   );
 
   // Only between attempts of a failed run: while a call is in flight Leave
   // is hidden (and refuses), and a run with no failure keeps the shipped Leave.
   const stop = React.useCallback(() => {
     if (failuresRef.current === 0 || startedRef.current) return;
+    if (pRef.current.persistent) {
+      // Never stopped for good (the server's rows stay): the next try waits the longest backoff, or a state change.
+      waitThenRetry(PERSISTENT_RETRY_CAP_MS);
+      return;
+    }
     clearRetry();
     setRun("stopped");
     pRef.current.onGaveUp();
-  }, [clearRetry, startedRef]);
+  }, [clearRetry, startedRef, waitThenRetry]);
 
   const handleStart = React.useCallback(async () => {
     // Never start a match this athlete is cancelling (Leave in flight).
@@ -145,7 +189,9 @@ export function useDualAutoStart(p: DualAutoStartParams): { starting: boolean; s
     if (!result.ok && result.error.code === "ATHLETES_NOT_READY" && pRef.current.onStaleView) {
       startedRef.current = false;
       setStarting(false);
-      setRun("stopped");
+      // A persistent run waits for the re-read (a state change re-arms it), with the longest backoff as the floor.
+      if (pRef.current.persistent) waitThenRetry(PERSISTENT_RETRY_CAP_MS);
+      else setRun("stopped");
       pRef.current.onStaleView();
       return;
     }
@@ -154,6 +200,8 @@ export function useDualAutoStart(p: DualAutoStartParams): { starting: boolean; s
       // checks. Clear ready so a retry needs a fresh tap, not a loop.
       startedRef.current = false;
       setStarting(false);
+      // Own-weight rules: no loop on a stale view either; a state change re-arms it.
+      if (pRef.current.persistent) waitThenRetry(PERSISTENT_RETRY_CAP_MS);
       pRef.current.onWeightGate();
       toast.info({ text1: "Match on hold", description: result.error.message });
       return;
@@ -178,7 +226,7 @@ export function useDualAutoStart(p: DualAutoStartParams): { starting: boolean; s
     await settleWithin(broadcastTimerStarted(startedAt), SEND_GRACE_MS);
     if (typeof countdown === "number") pRef.current.onStarted(startedAt, countdown);
     else pRef.current.onStarted(startedAt);
-  }, [startedRef, cancelledRef, broadcastTimerStarted, failed]);
+  }, [startedRef, cancelledRef, broadcastTimerStarted, failed, waitThenRetry]);
 
   const { myReady, opponentReady, canStart } = p;
   const enabled = p.enabled !== false;
@@ -202,6 +250,14 @@ export function useDualAutoStart(p: DualAutoStartParams): { starting: boolean; s
     clearRetry();
     setRun("ready");
   }, [staleAware, opponentReady, clearRetry]);
+
+  // Own-weight rules: every substantive state change re-arms a waiting or stopped run at once.
+  const rearmKey = p.persistent?.rearmKey ?? null;
+  React.useEffect(() => {
+    if (rearmKey == null) return;
+    clearRetry();
+    setRun("ready");
+  }, [rearmKey, clearRetry]);
 
   React.useEffect(() => {
     if (enabled && run === "ready" && myReady && opponentReady && canStart && !startedRef.current && !starting) {

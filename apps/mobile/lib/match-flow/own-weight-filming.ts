@@ -1,14 +1,16 @@
 import * as React from "react";
 import { supabase } from "@/lib/supabase/client";
 import { canUploadMatchVideo } from "@jits/shared/api/match-video-upload";
-import { consentedIn, useAiConsent } from "@/lib/moderation/ai-consent";
-import { useFreeSpaceAtOpen } from "@/lib/video/recording-space";
+import { consentedIn, isAiConsentKnownFor, useAiConsent } from "@/lib/moderation/ai-consent";
+import { useFreeSpaceCheckAtOpen } from "@/lib/video/recording-space";
 import { logFilmCardAtReady } from "./timekeeper-telemetry";
 import { OFF_RUN_LIMIT, deriveFilmCard, filmCardTag, nextOffRun } from "./own-weight-rules";
 import {
   countReady,
   entryOf,
+  hydrateFilmCard,
   loadOffRun,
+  lockFilmCard,
   offRunNow,
   patchFilmCard,
   saveOffRun,
@@ -68,7 +70,9 @@ export function useOwnWeightFilming(p: OwnWeightFilmingParams): OwnWeightFilming
   const myReady = entry.ready ?? p.myReady;
   const consentState = useAiConsent();
   const consent = consentedIn(consentState, athleteId, "athlete");
-  const lowSpace = useFreeSpaceAtOpen(enabled, p.durationSeconds);
+  const consentKnown = consentState.athleteId === athleteId && consentState.known;
+  const space = useFreeSpaceCheckAtOpen(enabled, p.durationSeconds);
+  const lowSpace = space.lowSpace;
   const [, bumpRun] = React.useReducer((n: number) => n + 1, 0);
 
   // The OFF memory, once per app run.
@@ -80,6 +84,12 @@ export function useOwnWeightFilming(p: OwnWeightFilmingParams): OwnWeightFilming
       alive = false;
     };
   }, [enabled]);
+
+  // This phone's record of the match (its choice, its card frozen at Ready): a cold reopen or re-entry keeps them (PM-TKS-69).
+  React.useEffect(() => {
+    if (!enabled || !matchId) return;
+    void hydrateFilmCard(matchId);
+  }, [enabled, matchId]);
 
   // The upload cap at face-off open (B-39): the shipped preflight, once per match.
   React.useEffect(() => {
@@ -98,6 +108,12 @@ export function useOwnWeightFilming(p: OwnWeightFilmingParams): OwnWeightFilming
     };
   }, [enabled, matchId]);
 
+  // Settled: every input of the default rule is in, so the card neither flashes a wrong state nor mounts and
+  // unmounts the preview above Ready (REVIEW-B-r1 m-6). A card frozen at Ready (restored on a cold re-entry) needs none.
+  const settled =
+    enabled &&
+    entry.hydrated &&
+    (entry.locked != null || (entry.camera != null && entry.capChecked && space.checked && consentKnown && isAiConsentKnownFor(athleteId)));
   const state = enabled
     ? deriveFilmCard({
         choice: entry.choice,
@@ -113,36 +129,37 @@ export function useOwnWeightFilming(p: OwnWeightFilmingParams): OwnWeightFilming
   // The derived state and the space reading, for the card and the ready press.
   React.useEffect(() => {
     if (!enabled) return;
-    patchFilmCard(matchId, { state, lowSpace });
-  }, [enabled, matchId, state, lowSpace]);
+    patchFilmCard(matchId, { state, lowSpace, settled });
+  }, [enabled, matchId, state, lowSpace, settled]);
 
   // Ready freezes the card (the state line, or OFF); a cleared ready opens it again (D-12).
   React.useEffect(() => {
     if (!enabled) return;
     const cur = entryOf(matchId);
-    // Never freeze on inputs not in yet (the camera permission, the cap): a reopen into a ready athlete waits for them.
-    const settled = cur.camera != null && cur.capChecked;
+    // Never freeze on inputs not in yet: a reopen into a ready athlete waits for them.
     if (myReady && !cur.locked && settled) {
       const frozen = { on: state === "on", state };
-      patchFilmCard(matchId, { locked: frozen });
+      lockFilmCard(matchId, frozen);
       if (countReady(matchId)) {
         logFilmCardAtReady({ matchId, mode, state: filmCardTag(state) });
         const run = offRunNow();
         const n = nextOffRun(run, { state, choice: cur.choice });
         if (n !== run) saveOffRun(n, matchId);
       }
-    } else if (!myReady && cur.locked) {
-      patchFilmCard(matchId, { locked: null });
+    } else if (cur.locked && entry.ready === false) {
+      // Only the face-off's own read opens a frozen card again (D-12); the wizard's alone never does, so a
+      // cold re-entry on live, where the face-off is not mounted, keeps this phone's intent (PM-TKS-69).
+      lockFilmCard(matchId, null);
     }
-  }, [enabled, matchId, myReady, state, mode, entry.camera, entry.capChecked]);
+  }, [enabled, matchId, myReady, state, mode, settled, entry.ready]);
 
   const setOn = React.useCallback((on: boolean) => setFilmCardOn(matchId, on), [matchId]);
 
   return React.useMemo(
     () =>
       enabled
-        ? { recording: state === "on" || state === "on_locked", state, lowSpace, setOn }
+        ? { recording: settled && (state === "on" || state === "on_locked"), state, lowSpace, setOn }
         : { recording: false, state: "off_choice" as const, lowSpace: null, setOn: () => undefined },
-    [enabled, state, lowSpace, setOn],
+    [enabled, settled, state, lowSpace, setOn],
   );
 }

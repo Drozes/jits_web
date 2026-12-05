@@ -506,6 +506,7 @@ describe("no auto-start, no ready broadcast (spec 4.2 Start, Q2)", () => {
     act(() => mockHandlers.onReadySignal?.(CH));
     expect(s.getByTestId("ready-panel-opponent").props.accessibilityLabel).toBe("Opponent, not ready");
     // Timekeeper mode, simplified: the broadcast is only a hint to re-read the state (plan 5.3).
+    await flush();
     expect(mockGetState).toHaveBeenCalledWith({ tag: "client" }, "M1");
   });
 

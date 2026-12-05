@@ -114,6 +114,16 @@ export function CapsTitle({ children, testID }: { children: React.ReactNode; tes
   );
 }
 
+/** A card title in sentence case (DM Sans), for a deck entry that is not `upper` ("Film from your phone too"). */
+export function CardHeading({ children, testID }: { children: React.ReactNode; testID?: string }) {
+  const p = usePalette();
+  return (
+    <Text testID={testID} className="font-heading" style={[typeStep("callout"), { color: p.text }]}>
+      {children}
+    </Text>
+  );
+}
+
 /** A plate card (surface-3, hairline, 4 px corners). */
 export function Card({ children, testID, gap = 10 }: { children: React.ReactNode; testID?: string; gap?: number }) {
   const p = usePalette();

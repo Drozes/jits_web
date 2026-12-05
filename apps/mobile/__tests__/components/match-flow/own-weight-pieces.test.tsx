@@ -12,6 +12,7 @@
  *  - the one-time filming setup's outcomes.
  */
 import * as React from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { act, fireEvent, render, renderHook, within } from "@testing-library/react-native";
 
 jest.mock("lucide-react-native", () => {
@@ -77,7 +78,8 @@ async function flush() {
   }
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await AsyncStorage.clear();
   jest.clearAllMocks();
   __resetRaceLostForTests();
   __resetFilmCardStoreForTests();
@@ -215,7 +217,7 @@ describe("the film card", () => {
   );
 
   it("first time (frame 1b): the lines; one tap opens 'Before you film', Allow then the prompts, then ON", async () => {
-    patchFilmCard("M1", { state: "off_first_time" });
+    patchFilmCard("M1", { state: "off_first_time", settled: true });
     mockGiveConsent.mockImplementation(async () => {
       __resetAiConsentForTests({ athleteId: "me", consentAt: "2026-10-14T12:00:00Z", known: true });
       return true;
@@ -240,7 +242,7 @@ describe("the film card", () => {
   });
 
   it("low space (frame 1c): the shipped alert inside the card, a solid amber rule, never dashed", () => {
-    patchFilmCard("M1", { state: "off_low_space", lowSpace: { gbToFree: 0.3 } });
+    patchFilmCard("M1", { state: "off_low_space", lowSpace: { gbToFree: 0.3 }, settled: true });
     const s = render(card());
     const alert = s.getByTestId("own-weight-low-space");
     within(alert).getByText(lowSpaceText(0.3));
@@ -249,7 +251,7 @@ describe("the film card", () => {
   });
 
   it("at the cap in a two-athlete match: the state line and the no-timekeeper reason, no switch", () => {
-    patchFilmCard("M1", { state: "off_cap" });
+    patchFilmCard("M1", { state: "off_cap", settled: true });
     const s = render(card("two_athlete"));
     s.getByText(C["TKS-146"]);
     s.getByText(C["TKS-N01"]);

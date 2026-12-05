@@ -20,6 +20,7 @@
  * the cap `legacy_check` (no `own_weight_only`), renders the plate.
  */
 import * as React from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState } from "react-native";
 import { act, fireEvent, render, within } from "@testing-library/react-native";
 
@@ -251,7 +252,8 @@ async function serverSays(next: TimekeeperMatchState) {
 
 const FORCED_PLATE_IDS = ["faceoff-weight-check-plate", "weight-check-prompt", "weight-check-confirm", "weight-check-flag"];
 
-beforeEach(() => {
+beforeEach(async () => {
+  await AsyncStorage.clear();
   jest.clearAllMocks();
   jest.spyOn(AppState, "addEventListener").mockImplementation((() => ({ remove: jest.fn() })) as never);
   jest.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -593,3 +595,84 @@ describe("the announce (plan 5.3 Freshness)", () => {
     expect(mockBroadcast.broadcastReady).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("REVIEW-B-r1 fixes", () => {
+  it("m-5: until the first state read lands, Ready is disabled and names the match weight (never '--')", async () => {
+    mockGetMatchDetails.mockResolvedValue(match(true));
+    mockGetState.mockReturnValue(new Promise(() => undefined));
+    const s = render(<MatchFlowWizard exitHref="/arena" exitLabel="Back to Arena" matchId="M1" currentAthleteId={ME} />);
+    await flush();
+    const ready = s.getByTestId("ready-button");
+    expect(ready.props.accessibilityState.disabled).toBe(true);
+    expect(ready.props.accessibilityLabel).toBe("Ready at 172.5 lbs");
+    fireEvent.press(ready);
+    await flush();
+    expect(mockMarkReady).not.toHaveBeenCalled();
+  });
+
+  it("M-2: a failed start is re-armed by the next state change (the run never stops for good)", async () => {
+    mockStart.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "x" } });
+    mockGetMatchDetails.mockResolvedValue(match(true));
+    await mount(true, state({ readyIds: [ME, OPP] }));
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    mockStart.mockResolvedValue({ ok: true, data: { started_at: "2026-12-05T12:01:00.000Z", countdown_seconds: 3 } });
+    await serverSays(state({ readyIds: [ME, OPP], weights: [{ athleteId: ME, weight: 172.5 }, { athleteId: OPP, weight: 171.4 }] }));
+    expect(mockStart).toHaveBeenCalledTimes(2);
+  });
+
+  it("m-7: a weight_flagged start refusal re-reads the state and never the legacy weight checks", async () => {
+    mockStart.mockResolvedValue({ ok: false, error: { code: "WEIGHT_FLAGGED", message: "x" } });
+    const s = await mount(true, state({ readyIds: [ME, OPP] }));
+    expect(mockStart).toHaveBeenCalled();
+    expect(mockGetChecks).not.toHaveBeenCalled();
+    expect(toast.info).toHaveBeenCalled();
+    s.getByTestId("match-step-ready");
+  });
+
+  it("m-9: no 'Not my weight? Edit' while a flag holds the match", async () => {
+    const s = await mount(true, state({ flag: { status: "open", flaggerId: ME, subjectId: OPP, myFlagUsed: true } }));
+    expect(s.queryByTestId("own-weight-edit")).toBeNull();
+  });
+
+  it("m-1, m-2, m-3: the decision card is amber-ruled with a dot; cancel is negative text 24 px or more under the primary", async () => {
+    const answered = { status: "answered" as const, flaggerId: ME, subjectId: OPP, answer: "reweighed" as const, before: 171.4, after: 173, myFlagUsed: true, decideBy: "2099-01-01T00:00:00Z" };
+    const s = await mount(true, state({ flag: answered }));
+    const card = s.getByTestId("weight-flag-decide");
+    expect(card.props.style.borderLeftWidth).toBe(3);
+    within(card).getByTestId("weight-flag-card-dot");
+    const zone = s.getByTestId("weight-flag-cancel-zone");
+    const z = zone.props.style;
+    expect(z.marginTop + z.paddingTop).toBeGreaterThanOrEqual(24);
+    expect(z.borderTopWidth).toBe(1);
+    const order = testIds(s);
+    expect(order.indexOf("weight-flag-cancel")).toBeGreaterThan(order.indexOf("weight-flag-continue"));
+    const cancelText = within(s.getByTestId("weight-flag-cancel")).getByText(C["TKS-203"]);
+    expect(String(cancelText.props.className)).toMatch(/text-negative/);
+    expect(String(cancelText.props.className)).toMatch(/uppercase/);
+  });
+
+  it("m-4: 'Your weight now' is drawn upper case (deck upper true)", async () => {
+    const s = await mount(true, state({ flag: { status: "open", flaggerId: OPP, subjectId: ME } }));
+    expect(s.getByTestId("weight-flag-answer-label").props.children).toBe("YOUR WEIGHT NOW");
+  });
+
+  it("m-10: the opponent's name and weight are read by VoiceOver (no grouping label replaces them)", async () => {
+    const s = await mount();
+    const row = s.getByTestId("own-weight-opponent-row");
+    expect(row.props.accessible).toBeFalsy();
+    expect(row.props.accessibilityLabel).toBeUndefined();
+  });
+});
+
+function testIds(s: ReturnType<typeof render>): string[] {
+  const out: string[] = [];
+  const walk = (node: unknown) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) return node.forEach(walk);
+    const n = node as { props?: { testID?: string }; children?: unknown };
+    if (n.props?.testID) out.push(n.props.testID);
+    walk(n.children);
+  };
+  walk(s.toJSON());
+  return out;
+}

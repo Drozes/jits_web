@@ -138,10 +138,15 @@ export function OwnWeightFaceoffBody({ matchId, mode, opponent }: OwnWeightFaceo
     audio: false,
     opponentName: opponent.shortName,
   });
-  const status = <OwnWeightStatus line={line} onSwap={() => void ow.swap()} swapBusy={ow.busy != null} />;
+  // Nothing appears above a primary (plan 5.2; REVIEW-B-r1 M-3): while Ready is on screen the one swap goes below it.
+  const swapBelow = line.swap && !ow.meReady;
+  const status = <OwnWeightStatus line={swapBelow ? { ...line, swap: false } : line} onSwap={() => void ow.swap()} swapBusy={ow.busy != null} />;
   const flagger = opponent.shortName;
   const showReady = !ow.meReady && !ow.hold && !f.starting;
-  const showEdit = ow.panel === "none" || ow.panel === "flagger_waiting";
+  // Never while a flag holds the match: the server refuses the edit then (`weight_flagged`; m-9).
+  const showEdit = ow.panel === "none" && !ow.hold;
+  // Until the first state read lands there is no opponent weight to be ready at (m-5), and a stale tap waits for its re-read (n-6).
+  const readyBlocked = ow.state == null || ow.rereading || ow.busy != null;
   return (
     <View style={{ gap: 12 }}>
       {ow.panel === "subject_answer" ? (
@@ -154,7 +159,14 @@ export function OwnWeightFaceoffBody({ matchId, mode, opponent }: OwnWeightFaceo
           {ow.panel === "decide" ? <DecisionCard ow={ow} opponentName={opponent.shortName} /> : null}
           {ow.panel === "decide_no_answer" ? <NoAnswerCard ow={ow} opponentName={opponent.shortName} /> : null}
           {showReady ? (
-            <Button testID="ready-button" label={readyLabel(ow.myWeight)} height={64} busy={ow.busy === "ready"} disabled={ow.busy != null} onPress={() => void ow.ready()} />
+            <Button
+              testID="ready-button"
+              label={readyLabel(ow.myWeight ?? f.myWeight)}
+              height={64}
+              busy={ow.busy === "ready"}
+              disabled={readyBlocked}
+              onPress={() => void ow.ready()}
+            />
           ) : null}
         </>
       )}
@@ -165,6 +177,9 @@ export function OwnWeightFaceoffBody({ matchId, mode, opponent }: OwnWeightFaceo
           disabled={!editLinkEnabled(ow.editsLeft) || ow.busy != null || f.starting}
           onPress={() => setEditing(true)}
         />
+      ) : null}
+      {swapBelow ? (
+        <TextLink testID="own-weight-swap" label={TIMEKEEPER_COPY["TKS-076"]} disabled={ow.busy != null} onPress={() => void ow.swap()} />
       ) : null}
       <OwnWeightEditSheet
         visible={editing}

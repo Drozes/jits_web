@@ -11,10 +11,18 @@ import type { FilmCardState } from "./own-weight-filming";
  * apart from the hook's module so a test that stubs the hook still has a
  * store. Also the OFF memory (question 19): its own per-device key, never
  * RECORDING_OPTIN_KEY.
+ *
+ * Per match, this phone's choice, its frozen card at Ready (its recording
+ * intent) and whether its Ready was counted are also kept on the device
+ * (`filmCardMatchKey`), so a cold reopen of a pending face-off keeps an OFF
+ * choice and a cold re-entry into a match in progress films when this
+ * phone's intent was on (PM-TKS-69; REVIEW-B-r1 M-4).
  */
 
 /** The per-device run of matches in which the athlete turned the card OFF (question 19). Never `RECORDING_OPTIN_KEY`. */
 export const FILM_CARD_OFF_RUN_KEY = "match-flow:film-card-off-run";
+/** This phone's card for one match (choice, frozen card, counted), on the device. */
+export const filmCardMatchKey = (matchId: string) => `match-flow:film-card:${matchId}`;
 
 type Camera = { granted: boolean; canAskAgain: boolean } | null;
 
@@ -29,13 +37,30 @@ export interface FilmCardEntry {
   lowSpace: { gbToFree: number } | null;
   /** My ready as the face-off last read it (its presses return the state at once); null until the face-off reads one. */
   ready: boolean | null;
+  /** This match's device record was read (or there was none). */
+  hydrated: boolean;
+  /** Every input of the default rule is in (or the card was frozen): until then the card draws nothing that can change, and nothing films. */
+  settled: boolean;
+  /** This match's Ready was counted (the funnel event and the OFF memory), on this device. */
+  counted: boolean;
 }
 
-const EMPTY: FilmCardEntry = { choice: null, camera: null, atCap: false, capChecked: false, locked: null, state: "off_first_time", lowSpace: null, ready: null };
+const EMPTY: FilmCardEntry = {
+  choice: null,
+  camera: null,
+  atCap: false,
+  capChecked: false,
+  locked: null,
+  state: "off_first_time",
+  lowSpace: null,
+  ready: null,
+  hydrated: false,
+  settled: false,
+  counted: false,
+};
+const hydrating = new Map<string, Promise<void>>();
 const entries = new Map<string, FilmCardEntry>();
 const listeners = new Set<() => void>();
-/** Matches whose Ready was counted (funnel event, OFF memory), once each per app run. */
-const counted = new Set<string>();
 let offRun = 0;
 let offRunLoaded: Promise<void> | null = null;
 
@@ -57,6 +82,44 @@ export function patchFilmCard(matchId: string, next: Partial<FilmCardEntry>) {
   if ((Object.keys(next) as (keyof FilmCardEntry)[]).every((k) => cur[k] === merged[k])) return;
   entries.set(matchId, merged);
   emit();
+}
+
+/** What this phone keeps of a match's card. */
+function persist(matchId: string): void {
+  const e = entryOf(matchId);
+  const record = { choice: e.choice, locked: e.locked, counted: e.counted };
+  void AsyncStorage.setItem(filmCardMatchKey(matchId), JSON.stringify(record)).catch(() => undefined);
+}
+
+/** Read this match's device record once per app run; a choice or a frozen card already made in this run wins. */
+export function hydrateFilmCard(matchId: string): Promise<void> {
+  let pending = hydrating.get(matchId);
+  if (!pending) {
+    pending = AsyncStorage.getItem(filmCardMatchKey(matchId))
+      .then((raw) => {
+        const v = raw ? (JSON.parse(raw) as { choice?: unknown; locked?: unknown; counted?: unknown }) : null;
+        const cur = entryOf(matchId);
+        const locked =
+          v && typeof v.locked === "object" && v.locked !== null && typeof (v.locked as { on?: unknown }).on === "boolean"
+            ? (v.locked as FilmCardEntry["locked"])
+            : null;
+        patchFilmCard(matchId, {
+          hydrated: true,
+          choice: cur.choice ?? (typeof v?.choice === "boolean" ? v.choice : null),
+          locked: cur.locked ?? locked,
+          counted: cur.counted || v?.counted === true,
+        });
+      })
+      .catch(() => patchFilmCard(matchId, { hydrated: true }));
+    hydrating.set(matchId, pending);
+  }
+  return pending;
+}
+
+/** Freeze the card at Ready (or open it again after a D-12 clear), and keep it on the device. */
+export function lockFilmCard(matchId: string, locked: FilmCardEntry["locked"]): void {
+  patchFilmCard(matchId, { locked });
+  persist(matchId);
 }
 
 export function loadOffRun(): Promise<void> {
@@ -94,6 +157,7 @@ export function publishFilmReady(matchId: string, ready: boolean): void {
 export function setFilmCardOn(matchId: string, on: boolean): void {
   if (entryOf(matchId).locked) return;
   patchFilmCard(matchId, { choice: on });
+  persist(matchId);
   if (on && offRun > 0) saveOffRun(0, matchId);
 }
 
@@ -105,8 +169,9 @@ export function useFilmCard(matchId: string): FilmCardEntry {
 
 /** Whether this phone films the match, read outside React (the ready press writes it as the intent first). */
 export function filmCardRecording(matchId: string): boolean {
-  const s = entryOf(matchId).state;
-  return s === "on" || s === "on_locked";
+  const e = entryOf(matchId);
+  if (e.locked) return e.locked.on;
+  return e.settled && e.state === "on";
 }
 
 
@@ -115,17 +180,18 @@ export function offRunNow(): number {
   return offRun;
 }
 
-/** True the first time a match's Ready is counted this app run (the funnel event and the OFF memory, once each). */
+/** True the first time a match's Ready is counted on this device (the funnel event and the OFF memory, once each). */
 export function countReady(matchId: string): boolean {
-  if (counted.has(matchId)) return false;
-  counted.add(matchId);
+  if (entryOf(matchId).counted) return false;
+  patchFilmCard(matchId, { counted: true });
+  persist(matchId);
   return true;
 }
 
 /** Tests only. */
 export function __resetFilmCardStoreForTests(): void {
   entries.clear();
-  counted.clear();
+  hydrating.clear();
   offRun = 0;
   offRunLoaded = null;
   emit();

@@ -32,7 +32,8 @@ export function OwnWeightOpponentCard({ ow, opponentName }: { ow: OwnWeightFaceo
   const reweighed = ow.panel === "decide" && ow.state?.flag.answer === "reweighed";
   return (
     <Card testID="own-weight-opponent-card" gap={8}>
-      <View accessible accessibilityLabel={TIMEKEEPER_COPY["TKS-A035"]} style={{ flexDirection: "row", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
+      {/* Not one grouped element: a group's label would replace the name and weight for VoiceOver (REVIEW-B-r1 m-10). */}
+      <View testID="own-weight-opponent-row" style={{ flexDirection: "row", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
         <Mono color={p.text3}>{TIMEKEEPER_COPY["TKS-134"]}</Mono>
         <Mono testID="own-weight-opponent-weight" bold color={p.text} spacing="caps-l">
           {TIMEKEEPER_COPY["TKS-135"]({ athleteB: opponentName, weightB: weight })}

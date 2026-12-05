@@ -82,7 +82,15 @@ export function useRecordingSpaceWarning(enabled: boolean, durationSeconds: numb
  * advice, never a gate.
  */
 export function useFreeSpaceAtOpen(enabled: boolean, durationSeconds: number | null | undefined): { gbToFree: number } | null {
-  const [freeBytes, setFreeBytes] = React.useState<number | null>(null);
+  return useFreeSpaceCheckAtOpen(enabled, durationSeconds).lowSpace;
+}
+
+/** `useFreeSpaceAtOpen` plus whether the reading is in (`checked`: read, or the read failed), so the card can wait for it. */
+export function useFreeSpaceCheckAtOpen(
+  enabled: boolean,
+  durationSeconds: number | null | undefined,
+): { checked: boolean; lowSpace: { gbToFree: number } | null } {
+  const [reading, setReading] = React.useState<{ freeBytes: number | null } | null>(null);
   const checkedRef = React.useRef(false);
   React.useEffect(() => {
     if (!enabled || checkedRef.current) return;
@@ -91,14 +99,17 @@ export function useFreeSpaceAtOpen(enabled: boolean, durationSeconds: number | n
     void Promise.resolve()
       .then(() => FileSystem.getFreeDiskStorageAsync())
       .then((bytes) => {
-        if (!cancelled) setFreeBytes(bytes);
+        if (!cancelled) setReading({ freeBytes: bytes });
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!cancelled) setReading({ freeBytes: null });
+      });
     return () => {
       cancelled = true;
       checkedRef.current = false;
     };
   }, [enabled]);
-  const gb = enabled ? recordingShortfallGb(freeBytes, durationSeconds) : null;
-  return React.useMemo(() => (gb == null ? null : { gbToFree: gb }), [gb]);
+  const gb = enabled && reading ? recordingShortfallGb(reading.freeBytes, durationSeconds) : null;
+  const checked = enabled && reading != null;
+  return React.useMemo(() => ({ checked, lowSpace: gb == null ? null : { gbToFree: gb } }), [checked, gb]);
 }

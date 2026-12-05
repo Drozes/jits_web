@@ -275,6 +275,17 @@ export function useFaceoff(p: FaceoffParams): Faceoff {
   });
   rereadRef.current = ow.reread;
   const owActive = p.active && ownWeight;
+  // The face-off's state in substance (never the read time): a change re-arms a waiting start run (M-2).
+  const owRearmKey = ow.state
+    ? [
+        ow.meReady,
+        ow.opponentReady,
+        (ow.state.startBlockers ?? []).join(","),
+        ow.state.flag?.status ?? "none",
+        ow.myWeight,
+        ow.opponentWeight,
+      ].join("|")
+    : "";
   const owCanStart =
     owActive && ow.state != null && ow.meReady && ow.opponentReady && !ow.hold && (ow.state.startBlockers ?? []).length === 0;
 
@@ -308,12 +319,15 @@ export function useFaceoff(p: FaceoffParams): Faceoff {
     cancelledRef,
     broadcastTimerStarted: sync.broadcastTimerStarted,
     onStarted: p.onStarted,
-    onWeightGate: () => {
-      setMyReady(false);
-      checks.refetch();
-    },
+    // Own-weight rules: the shipped weight-gate branch (local ready, the legacy checks) is not used (plan 5.3); a re-read instead.
+    onWeightGate: ownWeight
+      ? ow.reread
+      : () => {
+          setMyReady(false);
+          checks.refetch();
+        },
     onGaveUp: () => setMyReady(false),
-    ...(ownWeight ? { onStaleView: ow.staleRefusal } : {}),
+    ...(ownWeight ? { onStaleView: ow.staleRefusal, persistent: { rearmKey: owRearmKey } } : {}),
   });
 
   const editWeight = React.useCallback(async (lbs: number) => {

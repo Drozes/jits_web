@@ -224,7 +224,7 @@ describe("timekeeper mode: an athlete", () => {
 
   it("face-off and verdict are the athletes' own", () => {
     renderAs("me", true, "ready");
-    // Slice B's own-weight face-off (section 6.4), in timekeeper mode.
+    // PM-TKS-58 (CONTRACT part 2 6.4 stub pin replaced by slice B): the own-weight face-off, in timekeeper mode.
     expect(mockProps["own-weight"]).toMatchObject({ mode: "timekeeper" });
     renderAs("me", true, "summary");
     expect(mockProps.verdict).toBeDefined();

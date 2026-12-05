@@ -12,7 +12,7 @@ import { AiConsentSheet } from "@/components/moderation/ai-consent-sheet";
 import { Switch } from "@/components/ui/switch";
 import { useMatchRecorder } from "../match-recorder-context";
 import { Mono } from "../fight/fight-ui";
-import { AmberRuleBox, AmberText, Card, CapsTitle, Prose } from "./own-weight-parts";
+import { AmberRuleBox, AmberText, Card, CardHeading, Prose } from "./own-weight-parts";
 
 /**
  * "Film from your phone too" (BRIEF Round 3b and Round 4; P-TKS-03 frames 1
@@ -56,6 +56,8 @@ export function OwnWeightFilmCard({
 
   const setOn = React.useCallback((on: boolean) => setFilmCardOn(matchId, on), [matchId]);
   const state = card.state;
+  // Until every input is in, the card draws only what cannot change (no switch, no state line), so it never flashes "first time".
+  const settling = !card.settled && card.locked == null;
   const on = state === "on" || state === "on_locked";
   const locked = card.locked != null;
   const onChange = React.useCallback(
@@ -76,18 +78,22 @@ export function OwnWeightFilmCard({
   );
 
   const oppLine = OWN_WEIGHT_SHIPPED.recordingChoice(opponentName.toUpperCase(), opponentRecording);
-  const nobody = mode === "two_athlete" && !on && opponentRecording === false;
+  const nobody = !settling && mode === "two_athlete" && !on && opponentRecording === false;
   return (
     <View style={{ gap: 10 }}>
       <Card testID="own-weight-film-card">
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
           <View style={{ flex: 1, gap: 4 }}>
-            <CardLines state={state} mode={mode} />
+            {settling ? (
+              <CardHeading testID="own-weight-film-settling">{TIMEKEEPER_COPY["TKS-138"]}</CardHeading>
+            ) : (
+              <CardLines state={state} mode={mode} />
+            )}
             <Mono testID="own-weight-film-opponent" color={opponentRecording ? p.text : p.text3}>
               {oppLine}
             </Mono>
           </View>
-          {state === "on_locked" || state === "off_cap" ? null : (
+          {settling || state === "on_locked" || state === "off_cap" ? null : (
             // The one app Switch (never red or green): its track and thumb come from the theme.
             <Switch
               testID="own-weight-film-switch"
@@ -98,7 +104,7 @@ export function OwnWeightFilmCard({
             />
           )}
         </View>
-        {card.lowSpace && state !== "off_cap" && state !== "on_locked" ? (
+        {!settling && card.lowSpace && state !== "off_cap" && state !== "on_locked" ? (
           <AmberRuleBox testID="own-weight-low-space" alert>
             <AmberText>{lowSpaceText(card.lowSpace.gbToFree)}</AmberText>
           </AmberRuleBox>
@@ -136,7 +142,7 @@ function CardLines({ state, mode }: { state: FilmCardState; mode: OwnWeightMode 
   const firstTime = state === "off_first_time" || state === "off_camera_denied";
   return (
     <View testID={`own-weight-film-${state}`} style={{ gap: 4 }}>
-      <CapsTitle>{TIMEKEEPER_COPY["TKS-138"]}</CapsTitle>
+      <CardHeading testID="own-weight-film-title">{TIMEKEEPER_COPY["TKS-138"]}</CardHeading>
       <Prose>{state === "on" ? TIMEKEEPER_COPY["TKS-139"] : TIMEKEEPER_COPY["TKS-143"]}</Prose>
       {firstTime ? <Prose testID="own-weight-film-first-time">{TIMEKEEPER_COPY["TKS-144"]}</Prose> : null}
     </View>

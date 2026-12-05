@@ -119,6 +119,8 @@ const RED_ALLOWED: Allow = {
   "components/match-flow/faceoff/faceoff-top.tsx": { lines: 5, reason: "the red VS, your-side accent and you-mark dot (brand chrome next to the VS, Open decision 12) and the invalid weight edge (a negative)" },
   "components/match-flow/faceoff/vs-plate.tsx": { lines: 2, reason: "the VS plate's red VS and your-side rule (brand chrome next to the VS, Open decision 12; timekeeper mode, simplified, CONTRACT.md part 2 section 6.1)" },
   "components/match-flow/faceoff/faceoff-weight-check.tsx": { lines: 1, reason: "the invalid weight edge" },
+  // Slice B request R-B10 (REVIEW-B-r1 m-2, D-4 rejected): applied for the orchestrator's merge window.
+  "components/match-flow/faceoff/weight-flag-panels.tsx": { lines: 1, reason: "the flag decision cards' cancel: destructive negative text behind a hairline, never a fill (P-TKS-04 frames 5 and 8)" },
   "components/match-flow/fight/fight-ui.tsx": { lines: 1, reason: "a negative rating delta" },
   "components/match-flow/live/athlete-bar.tsx": { lines: 3, reason: "the broadcast VS, its rule and the you-mark beside it (brand chrome next to the VS, Open decision 12)" },
   "components/match-flow/live/hold-to-end-button.tsx": { lines: 2, reason: "End match CTA fill and its hold fill" },

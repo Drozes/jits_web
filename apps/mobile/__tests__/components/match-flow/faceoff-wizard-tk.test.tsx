@@ -162,6 +162,7 @@ afterEach(() => {
 
 describe("a timekeeper-mode athlete", () => {
   it("mounts on the one own-weight face-off (ready) with its plate and one ready button, and never starts the match", async () => {
+    // PM-TKS-58 (CONTRACT part 2 6.4 stub pin replaced by slice B).
     // Timekeeper mode, simplified (CONTRACT.md part 2 section 5): a seated
     // athlete has no weigh-in step. Slice B landed the own-weight face-off
     // (P-TKS-03): the plate's readiness in place of the shipped plates, and
@@ -232,6 +233,7 @@ describe("the timekeeper offline before the start (TK-D7, spec 4.3)", () => {
   const offline = () => ({ ok: true, data: tkState({ ready: [CH], presence: "offline" }) });
 
   it("an athlete's own-weight face-off no longer draws TK-D7: an away timekeeper is the seat's AWAY (P-TKS-03 frame 5, slice B)", async () => {
+    // PM-TKS-58 (D-7 / P-TKS-03 frame 5; CONTRACT part 2 6.4 stub pin replaced by slice B).
     __resetAiConsentForTests({ athleteId: OP, consentAt: "2026-10-14T12:00:00Z", known: true });
     mockGetTkState.mockResolvedValue(offline());
     const screen = await mount(OP, tkMatch());

@@ -18,6 +18,7 @@
  *    button is ever drawn above the camera slot.
  */
 import * as React from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { View } from "react-native";
 import { act, fireEvent, render, within } from "@testing-library/react-native";
 
@@ -143,14 +144,15 @@ function Screen({ st }: { st: TimekeeperMatchState }) {
 }
 
 async function flush() {
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 12; i++) {
     await act(async () => {
       await Promise.resolve();
     });
   }
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await AsyncStorage.clear();
   jest.useFakeTimers();
   jest.setSystemTime(NOW);
   __resetServerClockForTests();
@@ -286,5 +288,45 @@ describe("layout", () => {
     fireEvent.press(s.getByTestId("ready-button"));
     await flush();
     expect(mockMarkReady).toHaveBeenCalledWith({ tag: "client" }, "M1", 171.4);
+  });
+});
+
+describe("nothing appears above Ready (plan 5.2; REVIEW-B-r1 M-3)", () => {
+  /** The testIDs drawn before Ready, with the status line's kind folded (its words change, its slot does not). */
+  const above = (s: ReturnType<typeof render>) => {
+    const order = testIDsInOrder(s.toJSON()).map((id) => (id.startsWith("own-weight-status-") ? "own-weight-status-line" : id));
+    return order.slice(0, order.indexOf("ready-button"));
+  };
+
+  it.each([
+    ["AWAY", seat({ state: "away", awaySince: "2026-12-05T11:59:54.000Z", seatFailAt: "2026-12-05T12:00:24.000Z" })],
+    ["CAN'T FILM", seat({ cantFilmSince: "2026-12-05T11:59:00.000Z" })],
+  ])("not ready, the seat goes %s: Ready keeps its place and the swap comes after it", async (_n, next) => {
+    const s = render(<Screen st={state({ seat: seat({ state: "ready", cantFilmSince: null }) })} />);
+    await flush();
+    const before = above(s);
+    s.rerender(<Screen st={{ ...state({ seat: next }), readAt: 2 }} />);
+    await flush();
+    expect(above(s)).toEqual(before);
+    const order = testIDsInOrder(s.toJSON());
+    expect(order.indexOf("own-weight-swap")).toBeGreaterThan(order.indexOf("ready-button"));
+    expect(order.indexOf("own-weight-swap")).toBeGreaterThan(order.indexOf("own-weight-edit"));
+  });
+
+  it("ready (frames 5, 5b as drawn): the swap sits in the status block, no primary on screen", async () => {
+    const s = render(<Screen st={state({ ready: [CH], seat: seat({ state: "away", seatFailAt: "2026-12-05T12:00:24.000Z" }) })} />);
+    await flush();
+    expect(s.queryByTestId("ready-button")).toBeNull();
+    within(s.getByTestId("own-weight-status")).getByTestId("own-weight-swap");
+  });
+});
+
+describe("casing per the deck (CONTRACT part 2 9.1)", () => {
+  it("'Film from your phone too' is sentence case (upper false), drawn without the uppercase style", async () => {
+    const s = render(<Screen st={state()} />);
+    await flush();
+    const title = s.getByTestId("own-weight-film-title");
+    expect(title.props.children).toBe("Film from your phone too");
+    expect(String(title.props.className ?? "")).not.toMatch(/uppercase/);
   });
 });

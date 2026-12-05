@@ -29,7 +29,10 @@ import { useOwnWeightFilming, type OwnWeightFilmingParams } from "@/lib/match-fl
 import {
   FILM_CARD_OFF_RUN_KEY,
   __resetFilmCardStoreForTests,
+  entryOf,
+  filmCardMatchKey,
   publishFilmCamera,
+  publishFilmReady,
   setFilmCardOn,
 } from "@/lib/match-flow/own-weight-film-store";
 import { RECORDING_OPTIN_KEY } from "@/lib/match-flow/recording-optin";
@@ -48,7 +51,7 @@ const params = (o: Partial<OwnWeightFilmingParams> = {}): OwnWeightFilmingParams
 });
 
 async function flush() {
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 12; i++) {
     await act(async () => {
       await Promise.resolve();
     });
@@ -153,13 +156,17 @@ describe("Ready, the funnel event and the OFF memory", () => {
     expect(events[0][1]).toMatchObject({ tags: { "tk.mode": "two_athlete", "tk.card_state": "on" }, extra: { match_id: "M1" } });
   });
 
-  it("a cleared ready opens the card again with the same choice (D-12)", async () => {
+  it("a cleared ready opens the card again with the same choice (D-12), on the face-off's own read only", async () => {
     const { result, rerender } = await mount();
     act(() => setFilmCardOn("M1", false));
     rerender(params({ myReady: true }));
     await flush();
     expect(result.current.state).toBe("off_choice");
+    // The wizard's read alone never opens a frozen card (a cold re-entry on live keeps it, PM-TKS-69).
     rerender(params({ myReady: false }));
+    await flush();
+    expect(entryOf("M1").locked).not.toBeNull();
+    act(() => publishFilmReady("M1", false));
     await flush();
     expect(result.current.state).toBe("off_choice");
     act(() => setFilmCardOn("M1", true));
@@ -222,5 +229,77 @@ describe("disabled (a legacy match, the timekeeper)", () => {
     expect(mockPreflight).not.toHaveBeenCalled();
     expect(mockFreeDisk).not.toHaveBeenCalled();
     expect(mockCapture).not.toHaveBeenCalled();
+  });
+});
+
+describe("cold reopen and re-entry (PM-TKS-69; REVIEW-B-r1 M-4)", () => {
+  it("re-entry into a match in progress films when this phone's intent was on, with no card mounted", async () => {
+    await AsyncStorage.setItem(filmCardMatchKey("M1"), JSON.stringify({ choice: null, locked: { on: true, state: "on" }, counted: true }));
+    const { result } = await mount({ myReady: false }, null);
+    expect(result.current.recording).toBe(true);
+    expect(result.current.state).toBe("on_locked");
+    // Not counted twice (the funnel event and the OFF memory were this phone's at its Ready).
+    expect(mockCapture).not.toHaveBeenCalled();
+  });
+
+  it("re-entry with this phone's intent off does not film (negative)", async () => {
+    await AsyncStorage.setItem(filmCardMatchKey("M1"), JSON.stringify({ choice: false, locked: { on: false, state: "off_choice" }, counted: true }));
+    const { result } = await mount({ myReady: false }, null);
+    expect(result.current.recording).toBe(false);
+  });
+
+  it("a cold reopen of a pending face-off keeps the athlete's OFF choice (never the default ON)", async () => {
+    await AsyncStorage.setItem(filmCardMatchKey("M1"), JSON.stringify({ choice: false, locked: null, counted: false }));
+    const { result } = await mount();
+    expect(result.current.state).toBe("off_choice");
+    expect(result.current.recording).toBe(false);
+  });
+
+  it("the choice and the frozen card are written to this phone as they happen", async () => {
+    const { rerender } = await mount();
+    act(() => setFilmCardOn("M1", false));
+    rerender(params({ myReady: true }));
+    await flush();
+    const saved = JSON.parse((await AsyncStorage.getItem(filmCardMatchKey("M1"))) ?? "{}");
+    expect(saved).toMatchObject({ choice: false, locked: { on: false }, counted: true });
+  });
+});
+
+describe("no flash on open (REVIEW-B-r1 m-6)", () => {
+  it("never 'first time' and never recording until every input is in; then ON once, with no OFF after it", async () => {
+    const seen: string[] = [];
+    const recordings: boolean[] = [];
+    const hook = renderHook((p: OwnWeightFilmingParams) => {
+      const r = useOwnWeightFilming(p);
+      recordings.push(r.recording);
+      seen.push(entryOf("M1").settled ? r.state : "settling");
+      return r;
+    }, { initialProps: params() });
+    act(() => publishFilmCamera("M1", { granted: true, canAskAgain: true }));
+    await flush();
+    expect(hook.result.current.state).toBe("on");
+    expect(seen.filter((s) => s !== "settling")).not.toContain("off_first_time");
+    // Recording turns on once and never back off on its own.
+    const firstOn = recordings.indexOf(true);
+    expect(firstOn).toBeGreaterThan(0);
+    expect(recordings.slice(firstOn).every(Boolean)).toBe(true);
+  });
+
+  it("a low-space reading that comes in late never turns a shown ON off: the card waits for it", async () => {
+    let resolveDisk: (n: number) => void = () => undefined;
+    mockFreeDisk.mockReturnValue(new Promise((r) => (resolveDisk = r)));
+    const recordings: boolean[] = [];
+    renderHook((p: OwnWeightFilmingParams) => {
+      const r = useOwnWeightFilming(p);
+      recordings.push(r.recording);
+      return r;
+    }, { initialProps: params() });
+    act(() => publishFilmCamera("M1", { granted: true, canAskAgain: true }));
+    await flush();
+    expect(recordings.some(Boolean)).toBe(false);
+    await act(async () => resolveDisk(0.1 * GB));
+    await flush();
+    expect(recordings.some(Boolean)).toBe(false);
+    expect(entryOf("M1").state).toBe("off_low_space");
   });
 });

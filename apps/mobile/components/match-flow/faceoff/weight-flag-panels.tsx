@@ -1,7 +1,8 @@
 import * as React from "react";
 import { Text, TextInput, View } from "react-native";
+import { StatePressable } from "@/components/ui/state-pressable";
 import { usePalette, TABULAR } from "@/lib/theme/palette";
-import { typeSize } from "@/lib/typography";
+import { TRACKING, typeSize, typeStep } from "@/lib/typography";
 import { TIMEKEEPER_COPY, formatCountdown } from "@/lib/match-flow/timekeeper-copy";
 import { OWN_WEIGHT_SHIPPED } from "@/lib/match-flow/own-weight-copy";
 import { isValidReweigh } from "@/lib/match-flow/use-weight-check-actions";
@@ -19,12 +20,43 @@ import { AmberRuleBox, AmberText, Card, CapsTitle, Prose } from "./own-weight-pa
  * `flagPanel` (`own-weight-rules.ts`); each press goes through the face-off's
  * own-weight presses (busy at once, bounded).
  *
- * The cancel on a decision card is destructive, never a fill, and sits
- * behind a hairline at least `CANCEL_CLEARANCE` (24 px) under the one
- * primary (C6), so a slipped thumb cannot reach it; under the soft limit
- * (B-42) it is replaced by the reason line (continue only).
+ * The cancel on a decision card is negative caps text as drawn (never a
+ * fill, never a second button), with a 44 px hit area, behind a hairline at
+ * least `CANCEL_CLEARANCE` (24 px) under the one primary (C6), so a slipped
+ * thumb cannot reach it; under the soft limit (B-42) it is replaced by the
+ * reason line (continue only). Both decision cards are amber-ruled plates
+ * with an amber dot before the title (P-TKS-04 frames 5 and 8).
  */
 export const CANCEL_CLEARANCE = 26;
+/** The hairline zone's own padding above the cancel; the rest of the clearance is its top margin. */
+export const CANCEL_ZONE_PADDING = 12;
+
+/** The decision cards' plate: the amber rule with a heavier left edge (P-TKS-04 frames 5 and 8). */
+function AmberCard({ children, testID }: { children: React.ReactNode; testID: string }) {
+  const p = usePalette();
+  return (
+    <View
+      testID={testID}
+      style={{ padding: 12, gap: 10, backgroundColor: p.plate, borderWidth: 1, borderLeftWidth: 3, borderColor: p.amber, borderRadius: FIGHT_RADIUS.plate }}
+    >
+      {children}
+    </View>
+  );
+}
+
+/** The amber dot and the ink title, then the 2:00 chip. */
+function CardTitle({ title, at }: { title: string; at: string | null | undefined }) {
+  const p = usePalette();
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+      <View testID="weight-flag-card-dot" style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: p.amber }} />
+      <Text className="font-heading" style={[typeSize("callout"), { flex: 1, color: p.text }]}>
+        {title}
+      </Text>
+      <DecideChip at={at} />
+    </View>
+  );
+}
 
 /** The flagger's 2:00 chip (amber, bold with the full rule at 0:30 and under). */
 const DECIDE_EMPHASIS_S = 30;
@@ -67,7 +99,9 @@ function WeightField({ value, onChange, testID }: { value: string; onChange: (v:
 export function SubjectAnswer({ ow, flaggerName, status }: { ow: OwnWeightFaceoff; flaggerName: string; status: React.ReactNode }) {
   const [text, setText] = React.useState(ow.myWeight != null ? formatLbs(ow.myWeight) : "");
   const lbs = Number(text);
-  const valid = text.trim() !== "" && isValidReweigh(lbs);
+  // A re-weigh is a new value: the stated weight unchanged is "My weight is right" (n-8).
+  const unchanged = ow.myWeight != null && Math.round(lbs * 10) === Math.round(ow.myWeight * 10);
+  const valid = text.trim() !== "" && isValidReweigh(lbs) && !unchanged;
   const busy = ow.busy === "answer";
   const stated = ow.myWeight != null ? formatLbs(ow.myWeight) : "--";
   return (
@@ -75,7 +109,7 @@ export function SubjectAnswer({ ow, flaggerName, status }: { ow: OwnWeightFaceof
       <AmberRuleBox>
         <AmberText>{TIMEKEEPER_COPY["TKS-185"]({ athleteA: flaggerName })}</AmberText>
         <Prose tone="text">{TIMEKEEPER_COPY["TKS-186"]({ athleteA: flaggerName })}</Prose>
-        <Mono>{TIMEKEEPER_COPY["TKS-187"]}</Mono>
+        <Mono testID="weight-flag-answer-label">{TIMEKEEPER_COPY["TKS-187"].toUpperCase()}</Mono>
         <WeightField testID="weight-flag-answer-input" value={text} onChange={setText} />
       </AmberRuleBox>
       {status}
@@ -123,10 +157,26 @@ export function SubjectLapsedPanel({ flaggerName }: { flaggerName: string }) {
 function CancelOrLimit({ ow, label, testID }: { ow: OwnWeightFaceoff; label: string; testID: string }) {
   const p = usePalette();
   const allowed = ow.state?.flag.cancelAllowed !== false;
+  const disabled = ow.busy != null;
   return (
-    <View testID={`${testID}-zone`} style={{ marginTop: CANCEL_CLEARANCE - 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: p.hairline }}>
+    <View
+      testID={`${testID}-zone`}
+      style={{ marginTop: CANCEL_CLEARANCE - CANCEL_ZONE_PADDING, paddingTop: CANCEL_ZONE_PADDING, borderTopWidth: 1, borderTopColor: p.hairline }}
+    >
       {allowed ? (
-        <Button testID={testID} variant="destructive" height={44} label={label} disabled={ow.busy != null} onPress={() => void ow.decide("cancel")} />
+        <StatePressable
+          testID={testID}
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          accessibilityState={{ disabled }}
+          disabled={disabled}
+          onPress={() => void ow.decide("cancel")}
+          style={{ minHeight: 44, justifyContent: "center", alignSelf: "flex-start" }}
+        >
+          <Text className="font-heading uppercase text-negative" style={[typeStep("body"), { letterSpacing: TRACKING.caps }]}>
+            {label}
+          </Text>
+        </StatePressable>
       ) : (
         <Prose testID="weight-flag-cancel-limited" tone="text3">
           {TIMEKEEPER_COPY["TKS-N07"]}
@@ -159,13 +209,8 @@ export function DecisionCard({ ow, opponentName }: { ow: OwnWeightFaceoff; oppon
       ? TIMEKEEPER_COPY["TKS-V10"]({ athleteB: opponentName, w: before })
       : TIMEKEEPER_COPY["TKS-198"]({ athleteB: opponentName, w: after });
   return (
-    <Card testID="weight-flag-decide" gap={10}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <Text className="font-heading" style={[typeSize("callout"), { flex: 1, color: p.text }]}>
-          {title}
-        </Text>
-        <DecideChip at={flag?.decideBy} />
-      </View>
+    <AmberCard testID="weight-flag-decide">
+      <CardTitle title={title} at={flag?.decideBy} />
       <View style={{ flexDirection: "row", gap: 16 }}>
         <Mono>{TIMEKEEPER_COPY["TKS-199"]({ w: before })}</Mono>
         <Mono bold color={p.text}>{TIMEKEEPER_COPY["TKS-200"]({ w: after })}</Mono>
@@ -173,7 +218,7 @@ export function DecisionCard({ ow, opponentName }: { ow: OwnWeightFaceoff; oppon
       <Prose>{TIMEKEEPER_COPY["TKS-201"]}</Prose>
       <Button testID="weight-flag-continue" label={TIMEKEEPER_COPY["TKS-202"]} busy={ow.busy === "decide"} onPress={() => void ow.decide("continue")} />
       <CancelOrLimit ow={ow} label={TIMEKEEPER_COPY["TKS-203"]} testID="weight-flag-cancel" />
-    </Card>
+    </AmberCard>
   );
 }
 
@@ -184,13 +229,8 @@ export function NoAnswerCard({ ow, opponentName }: { ow: OwnWeightFaceoff; oppon
   const stated = flag?.before ?? ow.opponentWeight;
   const w = stated != null ? formatLbs(stated) : "--";
   return (
-    <Card testID="weight-flag-no-answer" gap={10}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <Text className="font-heading" style={[typeSize("callout"), { flex: 1, color: p.text }]}>
-          {TIMEKEEPER_COPY["TKS-223"]({ athleteB: opponentName })}
-        </Text>
-        <DecideChip at={flag?.decideBy} />
-      </View>
+    <AmberCard testID="weight-flag-no-answer">
+      <CardTitle title={TIMEKEEPER_COPY["TKS-223"]({ athleteB: opponentName })} at={flag?.decideBy} />
       <View style={{ flexDirection: "row", gap: 16 }}>
         <Mono bold color={p.text}>{TIMEKEEPER_COPY["TKS-224"]({ w })}</Mono>
         <Mono>{TIMEKEEPER_COPY["TKS-225"]}</Mono>
@@ -198,6 +238,6 @@ export function NoAnswerCard({ ow, opponentName }: { ow: OwnWeightFaceoff; oppon
       <Prose>{TIMEKEEPER_COPY["TKS-226"]}</Prose>
       <Button testID="weight-flag-continue" label={TIMEKEEPER_COPY["TKS-227"]({ w })} busy={ow.busy === "decide"} onPress={() => void ow.decide("continue")} />
       <CancelOrLimit ow={ow} label={TIMEKEEPER_COPY["TKS-096"]} testID="weight-flag-cancel" />
-    </Card>
+    </AmberCard>
   );
 }

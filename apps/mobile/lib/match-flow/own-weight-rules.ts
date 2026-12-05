@@ -302,7 +302,7 @@ export function deriveFilmCard(f: FilmCardFacts): FilmCardState {
   if (f.locked) return f.locked.on ? "on_locked" : f.locked.state;
   if (f.atCap) return "off_cap";
   const permitted = f.camera?.granted === true;
-  if (f.choice === true) return permitted && f.consent ? "on" : "off_camera_denied";
+  if (f.choice === true) return permitted && f.consent ? "on" : f.camera == null ? "off_first_time" : "off_camera_denied";
   if (f.choice === false) return "off_choice";
   if (f.camera && !f.camera.granted && !f.camera.canAskAgain) return "off_camera_denied";
   if (!f.consent || !permitted) return "off_first_time";

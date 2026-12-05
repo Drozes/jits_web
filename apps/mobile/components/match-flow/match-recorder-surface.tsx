@@ -9,6 +9,7 @@ import { useCaptureQuality } from "@/lib/video/use-capture-quality";
 import { useCaptureBitrate } from "@/lib/video/use-capture-bitrate";
 import { CameraOverlay, type Viewfinder } from "./camera-overlay";
 import { useMatchRecorder, useMatchRecordingCapture } from "./match-recorder-context";
+import { useFilmCard } from "@/lib/match-flow/own-weight-film-store";
 
 /** The framing hint under the ready preview (the match-loop label contract reads it by this id). */
 export const READY_HINT_TEST_ID = "ready-capture-hint";
@@ -66,6 +67,8 @@ export function MatchRecorderCamera({
   matchId?: string | null;
 }) {
   const recorder = useMatchRecorder();
+  // The own-weight film card already says "Recording starts with the match." (TKS-150): no second line under its preview (REVIEW-B-r1 m-11).
+  const ownWeightCard = useFilmCard(matchId ?? "").hydrated;
   const warming = step === "ready";
   // Live is full screen: the camera fills the screen at the recorded aspect
   // and the live step draws its chrome over it. Same element either way, so
@@ -120,7 +123,7 @@ export function MatchRecorderCamera({
         layout={fullscreen ? "fullscreen" : "card"}
         viewfinder={viewfinder}
       />
-      {notes ? <ReadyNotes hint={hint} beside={beside} /> : null}
+      {notes ? <ReadyNotes hint={hint} beside={beside} previewLine={!ownWeightCard} /> : null}
     </View>
   );
 }
@@ -131,12 +134,14 @@ export function MatchRecorderCamera({
  * stays upright, `MatchOrientationController`). Beside the narrow 9:16 card,
  * else under the card.
  */
-function ReadyNotes({ hint, beside }: { hint: ReadyHintId | null; beside: boolean }) {
+function ReadyNotes({ hint, beside, previewLine }: { hint: ReadyHintId | null; beside: boolean; previewLine: boolean }) {
   const lines = (
     <>
-      <Text className="font-mono tabular-nums text-micro text-ink-3 uppercase tracking-caps-l">
-        Preview only. Recording starts with the match.
-      </Text>
+      {previewLine ? (
+        <Text className="font-mono tabular-nums text-micro text-ink-3 uppercase tracking-caps-l">
+          Preview only. Recording starts with the match.
+        </Text>
+      ) : null}
       {hint ? (
         <Text testID={READY_HINT_TEST_ID} className="font-mono tabular-nums text-micro text-ink-3 uppercase tracking-caps-l">
           {CAPTURE_COPY[hint]}

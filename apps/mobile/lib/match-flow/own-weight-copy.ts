@@ -1,4 +1,4 @@
-import { TIMEKEEPER_COPY } from "./timekeeper-copy";
+import { TIMEKEEPER_COPY, type TimekeeperCopyId } from "./timekeeper-copy";
 
 /**
  * The own-weight face-off's words that have no `TKS-*` id of their own
@@ -42,9 +42,12 @@ export const OWN_WEIGHT_SHIPPED = {
   saveAndReady: "Save and ready",
 } as const;
 
-/** A deck line by id, with the values it takes. */
+/** Deck ids the generated module does not carry yet (PM-TKS-47; request R-B2): only these may need a fallback. */
+export type PendingDeckId = "TKS-V23" | "TKS-V24";
+
+/** A deck line by id (a typed id, so a mistyped one does not compile), with the values it takes. */
 export interface DeckLine {
-  id: string;
+  id: TimekeeperCopyId | PendingDeckId;
   params: Record<string, string>;
 }
 

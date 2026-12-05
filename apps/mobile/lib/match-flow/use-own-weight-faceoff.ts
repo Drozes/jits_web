@@ -92,6 +92,8 @@ export interface OwnWeightFaceoff {
   /** My ready was cleared by it: the status line's TKS-162. */
   cleared: boolean;
   busy: OwnWeightPress | null;
+  /** A stale refusal's re-read is in flight: Ready waits for it (no resend of the stale weight). */
+  rereading: boolean;
   ready: () => Promise<void>;
   saveWeight: (lbs: number, andReady: boolean) => Promise<SaveResult>;
   flag: () => Promise<boolean>;
@@ -182,14 +184,18 @@ export function useOwnWeightFaceoff(p: OwnWeightFaceoffParams): OwnWeightFaceoff
   }, [meReady, updatedByOpponent, oppEditAt, clearedAt]);
   const cleared = !meReady && ((updatedByOpponent && clearedAt === oppEditAt) || forced);
 
-  const reread = React.useCallback(() => {
-    if (!pRef.current.active) return;
-    void getTimekeeperMatchState(supabase, pRef.current.matchId).then((res) => {
-      if (res.ok && res.data) {
-        const fresh = res.data;
-        setLocal((cur) => newer(cur, fresh));
-      }
-    });
+  const [rereading, setRereading] = React.useState(false);
+  const reread = React.useCallback((): Promise<void> => {
+    if (!pRef.current.active) return Promise.resolve();
+    return Promise.resolve()
+      .then(() => getTimekeeperMatchState(supabase, pRef.current.matchId))
+      .then((res) => {
+        if (res.ok && res.data) {
+          const fresh = res.data;
+          setLocal((cur) => newer(cur, fresh));
+        }
+      })
+      .catch(() => undefined);
   }, []);
 
   const apply = React.useCallback((fresh: TimekeeperMatchState | null | undefined) => {
@@ -210,7 +216,8 @@ export function useOwnWeightFaceoff(p: OwnWeightFaceoffParams): OwnWeightFaceoff
         }
       }
       setForced(true);
-      reread();
+      setRereading(true);
+      void reread().then(() => setRereading(false));
     },
     [mode, reread],
   );
@@ -405,6 +412,7 @@ export function useOwnWeightFaceoff(p: OwnWeightFaceoffParams): OwnWeightFaceoff
     updated,
     cleared,
     busy,
+    rereading,
     ready,
     saveWeight,
     flag: flagOpponent,
