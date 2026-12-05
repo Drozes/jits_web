@@ -1,18 +1,21 @@
 /**
- * The asked person's sheet (timekeeper mode M2, spec 4.2 Seat, 11, 14.8 M2;
- * board P-TK-B4): opened from a push (match only) or the realtime row
- * (with the request), it reads `get_timekeeper_request`, counts down
- * `ANSWER IN {m:ss}` (TK-T5), asks for AI consent first (D12, the shipped
- * sheet; Not now leaves TK-T8 and Accept available), seats the timekeeper on
- * Accept and opens the match, closes on Decline, and closes with TK-T6 when
- * the request is no longer open (withdrawn, lapsed, declined elsewhere, or
- * the asked person turned busy). A request accepted elsewhere (this person's
- * other device, or before the app was killed and reopened from the push)
- * opens the match while they are still seated (spec 11), and otherwise
- * closes with TK-T6. While it is up it marks itself open, which holds the
- * incoming-challenge prompt (spec 9.1).
+ * The asked person's sheet (P-TKS-02 frames 1 and 2; timekeeper mode spec
+ * 4.2 Seat, 11): opened from a push (match only) or the realtime row (with
+ * the request), it reads `get_timekeeper_request`, stamps `opened_at` once
+ * (SEEN), counts down `ANSWER IN {m:ss}` (TK-T5) on the server clock, shows
+ * who asked, the matchup on the compact VS plate, the match length and the
+ * job in one line. When the timekeeper consent version is not current the
+ * consent sits in the sheet and the primary is "Accept and film" (records
+ * consent, then accepts); otherwise plain Accept. Decline is one tap, except
+ * within 2 s of the request showing, when it asks first. It seats the
+ * timekeeper on Accept and opens the match, closes on Decline, closes with
+ * TK-T6 when the request is no longer open, and with TKS-N10 on
+ * `update_required`. A request accepted elsewhere opens the match while this
+ * person is still seated (spec 11). While it is up it marks itself open,
+ * which holds the incoming-challenge prompt (spec 9.1).
  */
 import * as React from "react";
+import { Alert } from "react-native";
 import { act, fireEvent, render } from "@testing-library/react-native";
 
 jest.mock("lucide-react-native", () => {
@@ -33,18 +36,18 @@ const mockGetRequest = jest.fn();
 const mockLatest = jest.fn();
 const mockRespond = jest.fn();
 const mockSeat = jest.fn();
+const mockOpened = jest.fn();
 jest.mock("@jits/shared/api/timekeeper", () => ({
   ...jest.requireActual("@jits/shared/api/timekeeper"),
   getTimekeeperRequest: (...a: unknown[]) => mockGetRequest(...a),
   getLatestTimekeeperRequest: (...a: unknown[]) => mockLatest(...a),
   respondTimekeeperRequest: (...a: unknown[]) => mockRespond(...a),
   getMyTimekeepingMatch: (...a: unknown[]) => mockSeat(...a),
+  markTimekeeperRequestOpened: (...a: unknown[]) => mockOpened(...a),
 }));
-const mockConsent = { given: true, giveOk: true };
+const mockConsent = { giveOk: true };
 const mockGive = jest.fn();
-const mockHasConsent = jest.fn((..._a: unknown[]) => mockConsent.given);
 jest.mock("@/lib/moderation/ai-consent", () => ({
-  hasAiConsentFor: (...a: unknown[]) => mockHasConsent(...a),
   giveAiConsent: (...a: unknown[]) => {
     mockGive(...a);
     return Promise.resolve(mockConsent.giveOk);
@@ -71,12 +74,14 @@ jest.mock("@/lib/video/capture-prep", () => ({
 }));
 
 import { TimekeepSheet } from "@/components/match-flow/crew/timekeep-sheet";
-import { TIMEKEEP_SHEET_POLL_MS } from "@/components/match-flow/crew/use-timekeep-sheet";
+import { DECLINE_CONFIRM_WINDOW_MS, TIMEKEEP_SHEET_POLL_MS } from "@/components/match-flow/crew/use-timekeep-sheet";
+import { SEND_CEILING_MS } from "@/lib/match-flow/send-timing";
 import { __resetIncomingTimekeeperRequestsForTests } from "@/lib/match-flow/use-incoming-timekeeper-requests";
 import { isTimekeepSheetOpen, isTimekeepSheetOpenFor, wasTimekeepRequestShown } from "@/lib/match-flow/timekeep-sheet-store";
 import { isInArenaMatch } from "@/lib/arena/arena-store";
 import { toast } from "@/components/ui/toast";
 import { AI_CONSENT_COPY } from "@/lib/moderation/moderation-copy";
+import { SHIPPED_COPY, TIMEKEEPER_COPY as C } from "@/lib/match-flow/timekeeper-copy";
 import { __resetServerClockForTests, noteServerTime } from "@/lib/arena/incoming-challenges";
 
 const NOW = Date.parse("2026-10-20T10:00:00.000Z");
@@ -88,13 +93,19 @@ const REQUEST = {
   matchId: M1,
   status: "pending",
   expiresAt: new Date(NOW + 102_000).toISOString(),
-  requestedBy: { id: "a", displayName: "Marco Reyes" },
+  requestedBy: { id: "a", displayName: "Marco Reyes", avatarUrl: null },
   athletes: [
     { id: "a", displayName: "Marco Reyes" },
     { id: "b", displayName: "Dayo Okafor" },
   ],
-  durationSeconds: 300,
+  durationSeconds: 360,
+  openedAt: null,
+  consentCurrent: true,
+  queuePosition: 1,
+  serverNow: null,
 };
+/** Frame 1: the timekeeper consent version is not current on the server. */
+const consentNotCurrent = { ok: true, data: { ...REQUEST, consentCurrent: false } };
 const pending = { ok: true, data: REQUEST };
 const withStatus = (status: string) => ({ ok: true, data: { ...REQUEST, status } });
 /** `get_my_timekeeping_match`: the match this person is seated on as timekeeper. */
@@ -122,8 +133,8 @@ beforeEach(() => {
   jest.useFakeTimers({ now: NOW, doNotFake: ["nextTick", "setImmediate"] });
   mockRouter.canGoBack.mockReturnValue(true);
   mockFocus.focused = true;
-  mockConsent.given = true;
   mockConsent.giveOk = true;
+  mockOpened.mockResolvedValue({ ok: true, data: { openedAt: new Date(NOW).toISOString() } });
   mockGetRequest.mockResolvedValue(pending);
   mockLatest.mockResolvedValue({ ok: true, data: { requestId: Q1, status: "pending", inviteeId: "tk-1", inviteeName: "Jo Cruz", expiresAt: REQUEST.expiresAt } });
   mockRespond.mockResolvedValue({ ok: true, data: { matchId: M1 } });
@@ -135,23 +146,94 @@ afterEach(() => {
   __resetServerClockForTests();
 });
 
-const t6 = () => expect(toast.info).toHaveBeenCalledWith("This request is no longer open.");
+const t6 = () => expect(toast.info).toHaveBeenCalledWith(C["TK-T6"]);
+/** Past the 2 s in which Decline asks first (DECLINE_CONFIRM_WINDOW_MS). */
+function pastConfirmWindow() {
+  act(() => jest.advanceTimersByTime(DECLINE_CONFIRM_WINDOW_MS));
+}
 
 describe("timekeep sheet", () => {
-  it("from the realtime row: reads the request and asks, with the answer countdown", async () => {
+  it("frame 2 (consent current): who asked, the countdown, the title, the matchup, the length, the job, Decline and plain Accept", async () => {
     const s = await open();
     expect(mockGetRequest).toHaveBeenCalledWith(expect.anything(), Q1);
     expect(mockLatest).not.toHaveBeenCalled();
-    s.getByText("Timekeep this match?");
-    expect(s.getByTestId("timekeep-answer-in")).toHaveTextContent("ANSWER IN 1:42");
-    // Challenger first (spec 9, board P-TK-B4).
-    expect(s.getByTestId("timekeep-matchup")).toHaveTextContent(/^M\. Reyes\s*VS\s*D\. Okafor$/);
-    s.getByText("You start the match, run the clock and record the result. Your rating isn't affected.");
-    s.getByText("Timekeepers record the match on video. ELO RATED analyses the film with AI.");
-    s.getByLabelText("Decline");
-    s.getByLabelText("Accept");
+    expect(s.getByTestId("timekeep-asked-by")).toHaveTextContent(C["TKS-097"]({ athleteA: "M. Reyes" }));
+    expect(s.getByTestId("timekeep-asked-by")).toHaveTextContent("M. REYES ASKED YOU");
+    expect(s.getByTestId("timekeep-answer-in")).toHaveTextContent(C["TK-T5"](102));
+    s.getByText(C["TK-T1"]);
+    s.getByLabelText(C["TKS-A022"]);
+    // Challenger first, on the compact VS plate, read as one element.
+    expect(s.getByTestId("timekeep-matchup").props.accessibilityLabel).toBe(C["TKS-A002"]({ athleteA: "M. Reyes", athleteB: "D. Okafor" }));
+    expect(s.getByTestId("vs-plate-left-name")).toHaveTextContent("M. Reyes");
+    expect(s.getByTestId("vs-plate-right-name")).toHaveTextContent("D. Okafor");
+    expect(s.getByTestId("timekeep-minutes")).toHaveTextContent(C["TKS-100"]({ n: "6" }));
+    expect(s.getByTestId("timekeep-what")).toHaveTextContent(C["TKS-101"]);
+    expect(s.getByTestId("timekeep-decline")).toHaveTextContent(C["TK-T4"]);
+    s.getByLabelText(C["TKS-A024"]);
+    expect(s.getByTestId("timekeep-accept")).toHaveTextContent(C["TK-T3"]);
+    // Frame 2 has no consent block and no must-allow line.
+    expect(s.queryByTestId("timekeep-consent")).toBeNull();
+    expect(s.queryByText(C["TKS-107"])).toBeNull();
+    expect(s.queryByText(C["TKS-106"])).toBeNull();
     act(() => jest.advanceTimersByTime(1_000));
-    expect(s.getByTestId("timekeep-answer-in")).toHaveTextContent("ANSWER IN 1:41");
+    expect(s.getByTestId("timekeep-answer-in")).toHaveTextContent(C["TK-T5"](101));
+  });
+
+  it("the shipped lines the board dropped (TK-T2, TK-T7, TK-T8) are gone, and no weight or rating number shows", async () => {
+    const s = await open();
+    for (const id of ["TK-T2", "TK-T7", "TK-T8"] as const) expect(s.queryByText(C[id])).toBeNull();
+    expect(s.queryByText(/LBS|ELO|\d+\.\d/)).toBeNull();
+    expect(s.queryByTestId("vs-plate-left-weight")).toBeNull();
+    expect(s.queryByTestId("vs-plate-left-rating")).toBeNull();
+    expect(s.queryByTestId("vs-plate-your-side")).toBeNull();
+  });
+
+  it("frame 1 (consent not current): the consent block with the shipped words, Accept and film, and the must-allow line", async () => {
+    mockGetRequest.mockResolvedValue(consentNotCurrent);
+    const s = await open();
+    s.getByTestId("timekeep-consent");
+    s.getByText(AI_CONSENT_COPY.title);
+    expect(s.getByTestId("timekeep-consent-body")).toHaveTextContent(AI_CONSENT_COPY.timekeeperBody);
+    expect(s.queryByText(AI_CONSENT_COPY.body)).toBeNull();
+    expect(s.getByTestId("timekeep-consent-privacy")).toHaveTextContent(AI_CONSENT_COPY.privacyLink);
+    expect(s.getByTestId("timekeep-accept")).toHaveTextContent(C["TKS-106"]);
+    expect(s.getByTestId("timekeep-must-allow")).toHaveTextContent(C["TKS-107"]);
+    expect(s.getByTestId("timekeep-decline")).toHaveTextContent(C["TK-T4"]);
+  });
+
+  it("no match length: no length tag", async () => {
+    mockGetRequest.mockResolvedValue({ ok: true, data: { ...REQUEST, durationSeconds: null } });
+    const s = await open();
+    expect(s.queryByTestId("timekeep-minutes")).toBeNull();
+  });
+
+  it("stamps opened_at once for a shown request (SEEN), not on every poll", async () => {
+    await open();
+    expect(mockOpened).toHaveBeenCalledTimes(1);
+    expect(mockOpened).toHaveBeenCalledWith(expect.anything(), Q1);
+    act(() => jest.advanceTimersByTime(TIMEKEEP_SHEET_POLL_MS * 2));
+    await flush();
+    expect(mockOpened).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not stamp opened_at for a request that is no longer pending", async () => {
+    mockGetRequest.mockResolvedValue(withStatus("expired"));
+    await open();
+    expect(mockOpened).not.toHaveBeenCalled();
+  });
+
+  it("a stamp that fails changes nothing on the sheet", async () => {
+    mockOpened.mockRejectedValue(new Error("offline"));
+    const s = await open();
+    s.getByTestId("timekeep-accept");
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
+  it("feeds the read's server_now to the shared clock: ANSWER IN counts on the server's clock", async () => {
+    // The server's clock is 30 s behind this phone's.
+    mockGetRequest.mockResolvedValue({ ok: true, data: { ...REQUEST, serverNow: new Date(NOW - 30_000).toISOString() } });
+    const s = await open();
+    expect(s.getByTestId("timekeep-answer-in")).toHaveTextContent(C["TK-T5"](132));
   });
 
   it.each([
@@ -213,100 +295,174 @@ describe("timekeep sheet", () => {
     expect(mockRouter.replace).toHaveBeenCalledWith("/");
   });
 
-  it("Accept with consent on record seats the timekeeper and opens the match", async () => {
+  it("Accept with consent current seats the timekeeper and opens the match, and records no consent", async () => {
     const s = await open();
-    fireEvent.press(s.getByLabelText("Accept"));
+    fireEvent.press(s.getByTestId("timekeep-accept"));
     await flush();
+    expect(mockGive).not.toHaveBeenCalled();
     expect(mockRespond).toHaveBeenCalledWith(expect.anything(), Q1, true);
     expect(mockRouter.replace).toHaveBeenCalledWith(`/match/${M1}`);
     expect(toast.info).not.toHaveBeenCalled();
   });
 
-  it("consent first: Accept opens the shipped sheet; Not now leaves TK-T8 and Accept reopens it", async () => {
-    mockConsent.given = false;
+  it("Accept goes busy at once: a second tap sends nothing more", async () => {
+    let resolve: (v: unknown) => void = () => undefined;
+    mockRespond.mockReturnValue(new Promise((r) => (resolve = r)));
     const s = await open();
-    fireEvent.press(s.getByLabelText("Accept"));
-    s.getByTestId("ai-consent-sheet");
-    // The timekeeper's own body (jits-o47s.46), never the athlete's.
-    expect(s.getByTestId("ai-consent-body")).toHaveTextContent(AI_CONSENT_COPY.timekeeperBody);
-    expect(s.getByTestId("ai-consent-body")).toHaveTextContent(/^As timekeeper, you film this match\./);
-    expect(s.queryByText(AI_CONSENT_COPY.body)).toBeNull();
-    s.getByText(AI_CONSENT_COPY.title);
-    expect(mockRespond).not.toHaveBeenCalled();
-    fireEvent.press(s.getByTestId("ai-consent-not-now"));
-    expect(s.queryByTestId("ai-consent-sheet")).toBeNull();
-    expect(s.getByTestId("timekeep-consent-refused")).toHaveTextContent("You need to allow recording to timekeep.");
-    fireEvent.press(s.getByLabelText("Accept"));
-    s.getByTestId("ai-consent-sheet");
+    fireEvent.press(s.getByTestId("timekeep-accept"));
+    fireEvent.press(s.getByTestId("timekeep-accept"));
+    expect(mockRespond).toHaveBeenCalledTimes(1);
+    resolve({ ok: true, data: { matchId: M1 } });
+    await flush();
   });
 
-  it("Allow and film records consent, then accepts", async () => {
-    mockConsent.given = false;
+  it("Accept and film records the timekeeper consent, then accepts, in one tap", async () => {
+    mockGetRequest.mockResolvedValue(consentNotCurrent);
     const s = await open();
-    fireEvent.press(s.getByLabelText("Accept"));
-    fireEvent.press(s.getByTestId("ai-consent-allow"));
+    fireEvent.press(s.getByTestId("timekeep-accept"));
     await flush();
-    // The timekeeper text's consent (its own version), asked for the timekeeper text too.
     expect(mockGive).toHaveBeenCalledWith("timekeeper");
-    expect(mockHasConsent).toHaveBeenCalledWith(expect.anything(), "timekeeper");
+    expect(mockGive.mock.invocationCallOrder[0]).toBeLessThan(mockRespond.mock.invocationCallOrder[0]);
     expect(mockRespond).toHaveBeenCalledWith(expect.anything(), Q1, true);
     expect(mockRouter.replace).toHaveBeenCalledWith(`/match/${M1}`);
+    // No second sheet to answer: the consent is in this one.
+    expect(s.queryByTestId("ai-consent-sheet")).toBeNull();
   });
 
-  it("leaving the consent sheet without an answer (its privacy link) hides it and sends nothing", async () => {
-    mockConsent.given = false;
+  it("a consent that cannot be saved shows the shipped error, sends no accept, and keeps Accept and film", async () => {
+    mockGetRequest.mockResolvedValue(consentNotCurrent);
+    mockConsent.giveOk = false;
     const s = await open();
-    fireEvent.press(s.getByLabelText("Accept"));
-    s.getByTestId("ai-consent-sheet");
-    fireEvent.press(s.getByTestId("ai-consent-privacy"));
+    fireEvent.press(s.getByTestId("timekeep-accept"));
     await flush();
-    expect(s.queryByTestId("ai-consent-sheet")).toBeNull();
+    expect(s.getByTestId("timekeep-consent-error")).toHaveTextContent(AI_CONSENT_COPY.failed);
+    expect(mockRespond).not.toHaveBeenCalled();
+    expect(s.getByTestId("timekeep-accept")).toHaveTextContent(C["TKS-106"]);
+    mockConsent.giveOk = true;
+    fireEvent.press(s.getByTestId("timekeep-accept"));
+    await flush();
+    expect(mockRespond).toHaveBeenCalledWith(expect.anything(), Q1, true);
+  });
+
+  it("the privacy link opens the policy at section 4 and sends nothing", async () => {
+    mockGetRequest.mockResolvedValue(consentNotCurrent);
+    const s = await open();
+    fireEvent.press(s.getByTestId("timekeep-consent-privacy"));
+    expect(mockRouter.push).toHaveBeenCalledWith("/legal/privacy?section=4");
     expect(mockRespond).not.toHaveBeenCalled();
     expect(mockGive).not.toHaveBeenCalled();
-    // Not a refusal either: no TK-T8, and Accept asks for consent again.
-    expect(s.queryByTestId("timekeep-consent-refused")).toBeNull();
-    fireEvent.press(s.getByLabelText("Accept"));
-    s.getByTestId("ai-consent-sheet");
-    expect(mockRespond).not.toHaveBeenCalled();
   });
 
-  it("Decline never needs consent: without it on record, Decline answers at once with no consent sheet", async () => {
-    mockConsent.given = false;
+  it("Decline never needs consent: frame 1's Decline answers with no consent recorded", async () => {
+    mockGetRequest.mockResolvedValue(consentNotCurrent);
     const s = await open();
-    fireEvent.press(s.getByLabelText("Decline"));
-    expect(s.queryByTestId("ai-consent-sheet")).toBeNull();
+    pastConfirmWindow();
+    fireEvent.press(s.getByTestId("timekeep-decline"));
     await flush();
+    expect(mockGive).not.toHaveBeenCalled();
     expect(mockRespond).toHaveBeenCalledWith(expect.anything(), Q1, false);
     expect(mockRespond).toHaveBeenCalledTimes(1);
     expect(mockRouter.back).toHaveBeenCalled();
   });
 
-  it("a consent that cannot be saved keeps the consent sheet with its shipped error, and sends nothing", async () => {
-    mockConsent.given = false;
-    mockConsent.giveOk = false;
-    const s = await open();
-    fireEvent.press(s.getByLabelText("Accept"));
-    fireEvent.press(s.getByTestId("ai-consent-allow"));
-    await flush();
-    expect(s.getByTestId("ai-consent-error")).toHaveTextContent(AI_CONSENT_COPY.failed);
-    expect(mockRespond).not.toHaveBeenCalled();
-  });
-
-  it("the server's consent_required backstop: TK-T8, and the next Accept asks for consent", async () => {
+  it("the server's consent_required backstop: the consent block appears and the next Accept records consent first", async () => {
     mockRespond.mockResolvedValueOnce({ ok: false, error: { code: "CONSENT_REQUIRED", message: "x" } });
     const s = await open();
-    fireEvent.press(s.getByLabelText("Accept"));
+    expect(s.queryByTestId("timekeep-consent")).toBeNull();
+    fireEvent.press(s.getByTestId("timekeep-accept"));
     await flush();
-    s.getByTestId("timekeep-consent-refused");
-    fireEvent.press(s.getByLabelText("Accept"));
-    s.getByTestId("ai-consent-sheet");
-    expect(mockRespond).toHaveBeenCalledTimes(1);
+    s.getByTestId("timekeep-consent");
+    expect(s.getByTestId("timekeep-accept")).toHaveTextContent(C["TKS-106"]);
+    fireEvent.press(s.getByTestId("timekeep-accept"));
+    await flush();
+    expect(mockGive).toHaveBeenCalledWith("timekeeper");
+    expect(mockRespond).toHaveBeenCalledTimes(2);
   });
+
+  it("update_required (this version cannot timekeep): TKS-N10 and close, not TK-T6", async () => {
+    mockRespond.mockResolvedValue({ ok: false, error: { code: "UPDATE_REQUIRED", message: "x" } });
+    const s = await open();
+    fireEvent.press(s.getByTestId("timekeep-accept"));
+    await flush();
+    expect(toast.info).toHaveBeenCalledWith({ text1: C["TKS-N10"].title, description: C["TKS-N10"].body });
+    expect(toast.info).not.toHaveBeenCalledWith(C["TK-T6"]);
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(mockReleasePrep).toHaveBeenCalledWith(M1);
+  });
+
+  it("an accept with no reply within SEND_CEILING_MS ends busy and keeps the answer available", async () => {
+    mockRespond.mockReturnValueOnce(new Promise(() => undefined));
+    const s = await open();
+    fireEvent.press(s.getByTestId("timekeep-accept"));
+    act(() => jest.advanceTimersByTime(SEND_CEILING_MS));
+    await flush();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    fireEvent.press(s.getByTestId("timekeep-accept"));
+    await flush();
+    expect(mockRespond).toHaveBeenCalledTimes(2);
+  });
+
+  describe("Decline within 2 s of the request showing asks first (anti mis-tap)", () => {
+    it("inside the window: an alert, nothing sent until its Decline", async () => {
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+      const s = await open();
+      fireEvent.press(s.getByTestId("timekeep-decline"));
+      expect(alert).toHaveBeenCalledTimes(1);
+      expect(mockRespond).not.toHaveBeenCalled();
+      const [title, , buttons] = alert.mock.calls[0];
+      expect(title).toBe(C["TK-T4"]);
+      expect(buttons?.map((b) => b.text)).toEqual([SHIPPED_COPY.back, C["TK-T4"]]);
+      act(() => buttons?.[1].onPress?.());
+      await flush();
+      expect(mockRespond).toHaveBeenCalledWith(expect.anything(), Q1, false);
+      expect(mockRouter.back).toHaveBeenCalledTimes(1);
+      alert.mockRestore();
+    });
+
+    it("inside the window, Back keeps the sheet and sends nothing", async () => {
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+      const s = await open();
+      fireEvent.press(s.getByTestId("timekeep-decline"));
+      const buttons = alert.mock.calls[0][2];
+      act(() => buttons?.[0].onPress?.());
+      await flush();
+      expect(mockRespond).not.toHaveBeenCalled();
+      s.getByTestId("timekeep-sheet");
+      alert.mockRestore();
+    });
+
+    it("after the window: one tap, no alert", async () => {
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+      const s = await open();
+      pastConfirmWindow();
+      fireEvent.press(s.getByTestId("timekeep-decline"));
+      await flush();
+      expect(alert).not.toHaveBeenCalled();
+      expect(mockRespond).toHaveBeenCalledWith(expect.anything(), Q1, false);
+      alert.mockRestore();
+    });
+
+    it("1.9 s in still asks; 2.0 s in does not", async () => {
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+      const s = await open();
+      act(() => jest.advanceTimersByTime(DECLINE_CONFIRM_WINDOW_MS - 100));
+      fireEvent.press(s.getByTestId("timekeep-decline"));
+      expect(alert).toHaveBeenCalledTimes(1);
+      act(() => jest.advanceTimersByTime(100));
+      fireEvent.press(s.getByTestId("timekeep-decline"));
+      await flush();
+      expect(alert).toHaveBeenCalledTimes(1);
+      expect(mockRespond).toHaveBeenCalledWith(expect.anything(), Q1, false);
+      alert.mockRestore();
+    });
+  });
+
 
   it.each(["REQUEST_CLOSED", "NOT_REQUESTED", "TIMEKEEPER_BUSY", "ATHLETE_IN_TIMEKEEPER_MATCH"])("an accept refused %s: TK-T6 and close", async (code) => {
     mockRespond.mockResolvedValue({ ok: false, error: { code, message: "x" } });
     const s = await open();
-    fireEvent.press(s.getByLabelText("Accept"));
+    fireEvent.press(s.getByTestId("timekeep-accept"));
     await flush();
     t6();
     expect(mockRouter.back).toHaveBeenCalled();
@@ -316,10 +472,10 @@ describe("timekeep sheet", () => {
   it("a failed send keeps the answer available", async () => {
     mockRespond.mockRejectedValueOnce(new Error("offline"));
     const s = await open();
-    fireEvent.press(s.getByLabelText("Accept"));
+    fireEvent.press(s.getByTestId("timekeep-accept"));
     await flush();
     expect(mockRouter.replace).not.toHaveBeenCalled();
-    fireEvent.press(s.getByLabelText("Accept"));
+    fireEvent.press(s.getByTestId("timekeep-accept"));
     await flush();
     expect(mockRespond).toHaveBeenCalledTimes(2);
     expect(mockRouter.replace).toHaveBeenCalledWith(`/match/${M1}`);
@@ -327,7 +483,8 @@ describe("timekeep sheet", () => {
 
   it("Decline answers and closes, with no notice", async () => {
     const s = await open();
-    fireEvent.press(s.getByLabelText("Decline"));
+    pastConfirmWindow();
+    fireEvent.press(s.getByTestId("timekeep-decline"));
     await flush();
     expect(mockRespond).toHaveBeenCalledWith(expect.anything(), Q1, false);
     expect(mockRouter.back).toHaveBeenCalled();
@@ -348,7 +505,8 @@ describe("timekeep sheet", () => {
     let resolve: (v: unknown) => void = () => undefined;
     mockRespond.mockReturnValue(new Promise((r) => (resolve = r)));
     const s = await open();
-    fireEvent.press(s.getByLabelText("Decline"));
+    pastConfirmWindow();
+    fireEvent.press(s.getByTestId("timekeep-decline"));
     act(() => mockRowListener?.({ id: Q1, matchId: M1, status: "declined", expiresAt: REQUEST.expiresAt }));
     await flush();
     expect(toast.info).not.toHaveBeenCalled();
@@ -365,7 +523,7 @@ describe("timekeep sheet", () => {
     let resolve: (v: unknown) => void = () => undefined;
     mockRespond.mockReturnValue(new Promise((r) => (resolve = r)));
     const s = await open();
-    fireEvent.press(s.getByLabelText("Accept"));
+    fireEvent.press(s.getByTestId("timekeep-accept"));
     act(() => mockRowListener?.({ id: Q1, matchId: M1, status: "accepted", expiresAt: REQUEST.expiresAt }));
     await flush();
     expect(toast.info).not.toHaveBeenCalled();
@@ -397,7 +555,7 @@ describe("timekeep sheet", () => {
     act(() => jest.advanceTimersByTime(102_000));
     await flush();
     expect(s.getByTestId("timekeep-answer-in")).toHaveTextContent("ANSWER IN 0:00");
-    s.getByLabelText("Accept");
+    s.getByTestId("timekeep-accept");
     expect(toast.info).not.toHaveBeenCalled();
     expect(mockRouter.back).not.toHaveBeenCalled();
     mockGetRequest.mockResolvedValue(withStatus("expired"));
@@ -420,7 +578,7 @@ describe("timekeep sheet", () => {
     act(() => jest.advanceTimersByTime(TIMEKEEP_SHEET_POLL_MS));
     await flush();
     expect(toast.info).not.toHaveBeenCalled();
-    s.getByLabelText("Accept");
+    s.getByTestId("timekeep-accept");
   });
 
   it("declined on my other device (the poll sees it): TK-T6 and close", async () => {
@@ -571,7 +729,8 @@ describe("timekeep sheet", () => {
 
     it("Decline releases it", async () => {
       const s = await open();
-      fireEvent.press(s.getByLabelText("Decline"));
+      pastConfirmWindow();
+    fireEvent.press(s.getByTestId("timekeep-decline"));
       await flush();
       expect(mockReleasePrep).toHaveBeenCalledWith(M1);
     });
@@ -590,7 +749,7 @@ describe("timekeep sheet", () => {
 
     it("an accepted answer hands it off: not released, even on unmount", async () => {
       const s = await open();
-      fireEvent.press(s.getByLabelText("Accept"));
+      fireEvent.press(s.getByTestId("timekeep-accept"));
       await flush();
       expect(mockRouter.replace).toHaveBeenCalledWith(`/match/${M1}`);
       s.unmount();
@@ -607,21 +766,12 @@ describe("timekeep sheet", () => {
       expect(mockReleasePrep).not.toHaveBeenCalled();
     });
 
-    it("a consent refusal does not release it (Accept stays available)", async () => {
-      mockConsent.given = false;
-      const s = await open();
-      fireEvent.press(s.getByLabelText("Accept"));
-      fireEvent.press(s.getByTestId("ai-consent-not-now"));
-      s.getByTestId("timekeep-consent-refused");
-      expect(mockReleasePrep).not.toHaveBeenCalled();
-    });
-
     it("the server's consent_required answer does not release it", async () => {
       mockRespond.mockResolvedValueOnce({ ok: false, error: { code: "CONSENT_REQUIRED", message: "x" } });
       const s = await open();
-      fireEvent.press(s.getByLabelText("Accept"));
+      fireEvent.press(s.getByTestId("timekeep-accept"));
       await flush();
-      s.getByTestId("timekeep-consent-refused");
+      s.getByTestId("timekeep-consent");
       expect(mockReleasePrep).not.toHaveBeenCalled();
     });
   });
