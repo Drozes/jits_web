@@ -7,7 +7,13 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { formatCountdown, SHIPPED_COPY, TIMEKEEPER_COPY as C, type TimekeeperCopyId } from "@/lib/match-flow/timekeeper-copy";
+import {
+  formatCountdown,
+  SHIPPED_COPY,
+  TIMEKEEPER_COPY as C,
+  type ShippedTimekeeperCopyId as TimekeeperCopyId,
+} from "@/lib/match-flow/timekeeper-copy";
+import { TKS_COPY } from "@/lib/match-flow/timekeeper-copy-tks";
 import { mapTimekeeperError, TIMEKEEPER_DECK_MESSAGES } from "@jits/shared/api/timekeeper";
 import { domainErrorFromHint } from "@jits/shared/api/errors";
 
@@ -156,7 +162,8 @@ const DECK: Record<TimekeeperCopyId, unknown> = {
   "TK-P21": "J. Cruz can't timekeep. Pick someone else.",
   "TK-P22": "J. Cruz didn't answer. Pick someone else.",
   "TK-P23": "J. Cruz is your timekeeper",
-  "TK-W2": { title: "Match cancelled", description: "No timekeeper joined in 10 minutes." },
+  // PM-TKS-9 (timekeeper mode, simplified, no-source item 4): changed in place.
+  "TK-W2": { title: "Match cancelled", description: "No timekeeper joined in time. Nothing counts for either of you." },
   "TK-T1": "Timekeep this match?",
   "TK-T2": "You start the match, run the clock and record the result. Your rating isn't affected.",
   "TK-T3": "Accept",
@@ -272,8 +279,9 @@ const EM_DASH = String.fromCharCode(0x2014);
 const H_BAR = String.fromCharCode(0x2015);
 
 describe("TIMEKEEPER_COPY", () => {
-  it("covers exactly the deck ids the app shows", () => {
-    expect(Object.keys(C).sort()).toEqual(Object.keys(DECK).sort());
+  it("covers exactly the deck ids the app shows (the shipped ids plus the generated TKS-* ids)", () => {
+    expect(Object.keys(C).sort()).toEqual([...Object.keys(DECK), ...Object.keys(TKS_COPY)].sort());
+    expect(Object.keys(TKS_COPY).every((id) => /^TKS-(\d{3}|V\d{2}|N\d{2}|A\d{3})$/.test(id))).toBe(true);
   });
 
   it.each(Object.keys(DECK) as TimekeeperCopyId[])("%s reads as the deck", (id) => {
@@ -281,8 +289,14 @@ describe("TIMEKEEPER_COPY", () => {
   });
 
   it("no string has an em dash, an exclamation mark or an emoji", () => {
-    for (const id of Object.keys(RENDERED) as TimekeeperCopyId[]) {
-      for (const s of strings(RENDERED[id])) {
+    // The TKS-* ids render with every placeholder filled by "X" (copy-deck-conformance renders them with the deck's samples).
+    const fill = new Proxy({}, { get: () => "X" });
+    const render = (v: unknown): unknown =>
+      typeof v === "function" ? (v as (p: unknown) => unknown)(fill) : v && typeof v === "object" ? Object.values(v).map(render) : v;
+    const all: Record<string, unknown> = { ...RENDERED };
+    for (const [id, v] of Object.entries(TKS_COPY)) all[id] = render(v);
+    for (const id of Object.keys(all)) {
+      for (const s of strings(all[id])) {
         expect([id, s.includes(EM_DASH) || s.includes(H_BAR) || s.includes("!") || /\p{Extended_Pictographic}/u.test(s)]).toEqual([
           id,
           false,

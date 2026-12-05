@@ -11,7 +11,17 @@
  * push function), and the retired or deferred ids (TK-D2 to TK-D6, TK-P10,
  * TK-P11, TK-P24 to TK-P28, TK-U1, TK-U2, TK-X*).
  *
- * Placeholders, as the deck names them: `a` and `b` are the athletes' short
+ * Timekeeper mode, simplified (2026-11-30 deck,
+ * `design/native-screens/proposals/2026-11-30-timekeeper-simplified/COPY-DECK.json`;
+ * CONTRACT.md part 2 section 9): its NEW and CHANGED strings are the
+ * generated `TKS-*` ids of `timekeeper-copy-tks.ts`, spread in at the end of
+ * `TIMEKEEPER_COPY` and pinned against the deck by
+ * `copy-deck-conformance.test.ts`. They take one object argument keyed by the
+ * deck's placeholder names. A shipped id the deck CHANGED keeps its old words
+ * until the F-final cleanup deletes it (PM-TKS-37); only TK-W2's description
+ * changed in place (PM-TKS-9).
+ *
+ * Placeholders of the shipped ids, as the 2026-10-15 deck names them: `a` and `b` are the athletes' short
  * names (challenger first), `name` the timekeeper's short name (upper-cased
  * here where the deck writes `{NAME}`), `athlete` the athlete who acted,
  * `opponent` the other athlete. Countdowns take whole seconds and print
@@ -49,6 +59,8 @@ function spokenCountdown(seconds: number): string {
   const total = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
   return `${Math.floor(total / 60)} minutes ${total % 60} seconds`;
 }
+
+import { TKS_COPY } from "./timekeeper-copy-tks";
 
 const up = (s: string) => s.toUpperCase();
 
@@ -89,7 +101,11 @@ export const TIMEKEEPER_COPY = {
   "TK-P21": (name: string) => `${name} can't timekeep. Pick someone else.`,
   "TK-P22": (name: string) => `${name} didn't answer. Pick someone else.`,
   "TK-P23": (name: string) => `${name} is your timekeeper`,
-  "TK-W2": { title: MATCH_CANCELLED, description: "No timekeeper joined in 10 minutes." } as TimekeeperToast,
+  /** The description is PM-TKS-9's (timekeeper mode, simplified, no-source item 4), changed in place. */
+  "TK-W2": {
+    title: MATCH_CANCELLED,
+    description: "No timekeeper joined in time. Nothing counts for either of you.",
+  } as TimekeeperToast,
 
   // The asked person (B4).
   "TK-T1": "Timekeep this match?",
@@ -248,9 +264,16 @@ export const TIMEKEEPER_COPY = {
   "TK-WG1": "Weight gap: the heavier athlete is favoured.",
   "TK-WG2": (classes: number) =>
     `${classes} weight class${classes === 1 ? "" : "es"} apart. The heavier athlete was favoured.`,
+
+  // Timekeeper mode, simplified: the generated TKS-* ids (timekeeper-copy-tks.ts).
+  ...TKS_COPY,
 } as const;
 
 export type TimekeeperCopyId = keyof typeof TIMEKEEPER_COPY;
+/** The generated ids of the 2026-11-30 deck (`TKS-nnn`, `TKS-Vnn`, `TKS-Nnn`, `TKS-Annn`). */
+export type TksCopyId = keyof typeof TKS_COPY;
+/** The ids the 2026-10-15 deck shipped (pinned word for word by `timekeeper-copy.test.ts`). */
+export type ShippedTimekeeperCopyId = Exclude<TimekeeperCopyId, TksCopyId>;
 
 /**
  * Shipped strings a timekeeper-mode surface reuses unchanged, as the deck's

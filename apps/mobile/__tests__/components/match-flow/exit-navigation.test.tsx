@@ -636,7 +636,7 @@ describe("timekeeper-mode exits (spec 6.2; slice M4)", () => {
   });
 
   it.each([
-    ["no_timekeeper", "Match cancelled", "No timekeeper joined in 10 minutes."],
+    ["no_timekeeper", "Match cancelled", "No timekeeper joined in time. Nothing counts for either of you."],
     ["timekeeper_left", "No contest", "J. Cruz left the match. It won't count."],
     ["timekeeper_offline", "No contest", "J. Cruz went offline. The match won't count."],
     ["admin_void", "No contest", "An admin voided M. Park vs D. Okafor. It won't count."],

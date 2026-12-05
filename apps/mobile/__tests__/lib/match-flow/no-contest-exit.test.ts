@@ -42,7 +42,7 @@ const exit = (reason: NoContestExitReason | null, viewer: keyof typeof AS, actor
 
 describe("the athletes (spec 6.2: TK-W2, TK-NC1, TK-NC2, TK-NC4, TK-NC5, TK-NC7, TK-E1)", () => {
   it.each([
-    ["no_timekeeper", "Match cancelled", "No timekeeper joined in 10 minutes."],
+    ["no_timekeeper", "Match cancelled", "No timekeeper joined in time. Nothing counts for either of you."],
     ["timekeeper_left", "No contest", "J. Cruz left the match. It won't count."],
     ["timekeeper_offline", "No contest", "J. Cruz went offline. The match won't count."],
     ["admin_void", "No contest", "An admin voided M. Reyes vs D. Okafor. It won't count."],
