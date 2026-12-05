@@ -18,6 +18,9 @@ jest.mock("lucide-react-native", () => {
   return new Proxy({}, { get: (_t: Record<string, unknown>, prop: string) => (prop === "__esModule" ? true : stub) });
 });
 jest.mock("@/lib/supabase/client", () => ({ supabase: { tag: "client" } }));
+// Integration: the screen clears the status bar (a notch's top inset).
+const mockInsets = { top: 47, bottom: 34, left: 0, right: 0 };
+jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => mockInsets }));
 
 const mockBack = jest.fn();
 const mockCanGoBack = jest.fn(() => true);
@@ -70,6 +73,13 @@ beforeEach(() => {
 afterEach(() => jest.useRealTimers());
 
 describe("frame 1: the sent challenge, pushed", () => {
+  it("clears the status bar: the top bar sits under the top inset, as on the face-off (integration)", () => {
+    const s = render(<ChallengeSentScreen challengeId="ch-1" me={ME} />);
+    const style = s.getByTestId("challenge-sent-scroll").props.contentContainerStyle;
+    expect(style.paddingTop).toBe(mockInsets.top + 8);
+    expect(style.paddingBottom).toBe(16 + mockInsets.bottom);
+  });
+
   it("draws the top bar, the kicker with its countdown, the title, the plate, the list and Cancel challenge", () => {
     const s = render(<ChallengeSentScreen challengeId="ch-1" me={ME} />);
     expect(s.getByTestId("challenge-sent-top-label")).toHaveTextContent(C["TKS-002"]);

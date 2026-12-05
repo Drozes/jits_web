@@ -73,6 +73,17 @@ describe("dev-sim hooks are inert outside __DEV__ (X-08)", () => {
     expect(g.fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("matches the RPC name exactly: pause_match never catches pause_match_at, start_match never start_match_from_challenge (SLICE-H R4)", async () => {
+    const rpc = (name: string, query = "") => `http://127.0.0.1:54321/rest/v1/rpc/${name}${query}`;
+    devSimApply("rpc=pause_match:drop");
+    await expect(devRpcFetch(rpc("pause_match_at"), { method: "POST" })).resolves.toBeInstanceOf(Response);
+    await expect(devRpcFetch(rpc("pause_match", "?select=*"), { method: "POST" })).rejects.toThrow(/dropped pause_match/);
+    devSimApply("rpc=start_match:drop");
+    await expect(devRpcFetch(rpc("start_match_from_challenge"), { method: "POST" })).resolves.toBeInstanceOf(Response);
+    await expect(devRpcFetch(rpc("start_match"), { method: "POST" })).rejects.toThrow(/dropped start_match\)/);
+    expect(g.fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("armed in dev, then a release build: the interceptor passes every call straight to fetch", async () => {
     devSimApply("rpc=pause_match:drop:all");
     // Async body: flip __DEV__ for the whole awaited span (afterEach restores it).

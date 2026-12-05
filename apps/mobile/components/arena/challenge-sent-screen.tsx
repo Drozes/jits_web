@@ -1,6 +1,7 @@
 import * as React from "react";
 import { ScrollView, Text, View } from "react-native";
 import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronLeft } from "lucide-react-native";
 import { Button } from "@/components/ui/elo-system/button";
 import { StatePressable } from "@/components/ui/state-pressable";
@@ -40,6 +41,7 @@ export interface ChallengeSentScreenProps {
 export function ChallengeSentScreen({ challengeId, me }: ChallengeSentScreenProps) {
   const p = usePalette();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const focused = useScreenFocused();
   const { outgoing, isBusy } = useArenaState();
   const mine = outgoing?.challengeId === challengeId ? outgoing : null;
@@ -64,7 +66,8 @@ export function ChallengeSentScreen({ challengeId, me }: ChallengeSentScreenProp
   };
   return (
     <View testID="challenge-sent-screen" className="flex-1 bg-surface">
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }}>
+      {/* A headerless pushed screen: clear the status bar as the face-off it leads to does (`paddingTop: insets.top + 8`). */}
+      <ScrollView testID="challenge-sent-scroll" contentContainerStyle={{ padding: 16, paddingTop: insets.top + 8, paddingBottom: 16 + insets.bottom, gap: 16 }}>
         <FaceoffTopBar
           label={C["TKS-002"]}
           labelTestID="challenge-sent-top-label"
