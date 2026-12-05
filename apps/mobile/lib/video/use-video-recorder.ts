@@ -15,6 +15,7 @@ import {
 } from "./recording-limits";
 import {
   beginMatchUploadAttempt,
+  clearMatchUpload,
   setMatchUpload,
   useMatchUpload,
 } from "./match-upload-store";
@@ -283,7 +284,11 @@ export function useVideoRecorder(
   // store, not a second copy of it.
   const upload = useMatchUpload(matchId);
   const videoId = upload?.videoId ?? null;
-  const truncation = upload?.truncation ?? null;
+  // An attempt that ended with no clip forgets its store entry (no "pending"
+  // upload for a file that will never exist), so a truncation it reported is
+  // kept here instead, for the same callers (jits-2zpe).
+  const [noClipTruncation, setNoClipTruncation] = React.useState<RecordingTruncation | null>(null);
+  const truncation = upload?.truncation ?? noClipTruncation;
   // Real byte-level progress, written by the upload manager from the tus
   // PATCH responses. It is read from the store rather than held here so it
   // keeps flowing after this hook is replaced (the wizard remounts on every
@@ -509,6 +514,16 @@ export function useVideoRecorder(
     // nothing, so the previous outcome is still the truth about this match.
     truncationRef.current = null;
     if (uploadEnabled) beginMatchUploadAttempt(matchId);
+    // Every exit below that ends with no clip forgets the attempt it just
+    // began, so the match's upload entry never stays "pending" for a file
+    // that will never exist (slice D request 4, spike question 3). The
+    // recorder's own state still says what happened.
+    setNoClipTruncation(null);
+    const endWithoutClip = () => {
+      if (!uploadEnabled) return;
+      setNoClipTruncation(truncationRef.current);
+      clearMatchUpload(matchId);
+    };
     transition("recording");
     try {
       // recordAsync resolves only when stopRecording is called (or
@@ -569,6 +584,7 @@ export function useVideoRecorder(
               await handleUpload(result.uri, timing);
             } else {
               console.warn(`[video] ${logTag} recordAsync resolved without a URI; clip skipped`);
+              endWithoutClip();
               transition("idle");
             }
           } else {
@@ -596,6 +612,7 @@ export function useVideoRecorder(
               console.warn(
                 `[video] ${logTag} recordAsync settled while not stopping after ${Math.round(elapsedMs / 1000)}s with no URI; the recording was lost`,
               );
+              endWithoutClip();
               transition(
                 "error",
                 hitCap
@@ -613,6 +630,7 @@ export function useVideoRecorder(
               stoppingRef.current = false;
               pendingStopRef.current = false;
               console.warn(`[video] ${logTag} recorder gone before the codec retry; no clip`);
+              endWithoutClip();
               transition("idle");
               return;
             }
@@ -675,6 +693,7 @@ export function useVideoRecorder(
               console.warn(
                 `[video] ${logTag} stop requested before recording could start; no clip`,
               );
+              endWithoutClip();
               transition("idle");
               return;
             }
@@ -686,9 +705,11 @@ export function useVideoRecorder(
             stoppingRef.current = false;
             pendingStopRef.current = false;
             console.warn(`[video] ${logTag} stop requested before recording could start; no clip`);
+            endWithoutClip();
             transition("idle");
             return;
           }
+          endWithoutClip();
           transition("error", `Recording failed: ${msg}`);
           return;
         }
