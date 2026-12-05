@@ -48,6 +48,9 @@ Lines the slices asked for; each lands with its slice's merge.
 - The timekeeper-mode athlete verdict (P-TKS-07 frames 4 to 6, `components/match-flow/verdict/verdict-timekeeper-mode.tsx`); the payoff plays on first view in timekeeper mode (X-07); the tap marks are the submission winner's only, in every match (X-10).
 - Timekeeper face-off: no weights, READY or NOT READY rows, the reason names the athlete, START WITHIN 10 MIN then the no-contest chip from 3:00, camera denied ends the seat at once with a reasoned exit; timekeeper live screen: top band with the clock counting up, PAUSE under the thumb, pause stamped at the tap and synced within 5 s or rolled back, the TIME moment; the live clock reads the server clock in timekeeper mode; the countdown length comes from the server for own-weight two-athlete matches.
 - An own-weight two-athlete match starts from the server's ready rows; the legacy face-off is unchanged.
+- The timekeeper's face-off opens with the post-accept camera and microphone step, once per seat, while a permission is still missing; a camera refused in the step releases the seat once and shows the reasoned exit, with Start off behind it (`components/match-flow/faceoff/faceoff-timekeeper.tsx`).
+- Own-weight two-athlete face-off: while Leave's "Cancel match?" alert is open, a retrying start waits, so Cancel Match always cancels; Keep Waiting lets it go on (`lib/match-flow/use-dual-auto-start.ts`, `use-faceoff-leave.ts`, `use-faceoff.ts`).
+- The race strip (Start won over this phone's weight change) shows on the live screen of a timekeeper-mode athlete and of an own-weight two-athlete match, never on the timekeeper's phone or in a legacy match (`components/match-flow/steps/live-step.tsx`, `lib/match-flow/match-flow-context.tsx` `useMatchFlowOptional`).
 
 **Added**
 - Post-accept camera and microphone step for timekeepers (`components/match-flow/crew/post-accept-permissions.tsx`).
@@ -61,6 +64,8 @@ Lines the slices asked for; each lands with its slice's merge.
 
 **Fixed**
 - The header chip no longer says CONFIRM for a timekeeper-mode match (`components/layout/use-confirm-owed.ts`).
+- The sent challenge screen (`/challenge/<id>`) clears the status bar and the home indicator; "< ARENA" no longer sits under the clock (`components/arena/challenge-sent-screen.tsx`).
+- Dev builds only: the simulator's RPC fault matches the RPC name exactly, so arming `pause_match` never drops `pause_match_at` (`lib/dev/dev-sim-hooks.ts`).
 
 ### Mobile: dynamic capture bitrate (jits-n2im.33.1)
 
