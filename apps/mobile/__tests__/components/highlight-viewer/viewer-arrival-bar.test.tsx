@@ -487,14 +487,24 @@ describe("F08.3-a, F08.3-b: the one-time Instagram sheet (frame 3)", () => {
     expect(mockShare.start).toHaveBeenCalledWith({ surface: "arrival_bar" });
   });
 
-  it("the rail Share goes through the same one-time sheet, logging surface rail", async () => {
+  it("negative (PM-TKS-83 M1): a legacy reel's rail Share opens the shipped share sheet directly, whatever the handle", async () => {
     setAuthHandle(null);
     const utils = await renderViewer("home");
     fireEvent.press(utils.getByTestId("viewer-share"));
     await flush();
-    expect(callsOf("ig_handle_prompt_shown")).toEqual([{ source: "home", surface: "rail" }]);
-    fireEvent.press(utils.getByTestId("ig-handle-skip"));
+    expect(callsOf("ig_handle_prompt_shown")).toHaveLength(0);
+    expect(utils.queryByTestId("ig-handle-sheet")).toBeNull();
+    expect(mockShare.start).toHaveBeenCalledWith({ surface: "rail" });
+    expect(utils.getByTestId("sheet")).toBeTruthy();
+  });
+
+  it("negative (PM-TKS-83 M1): a legacy push link (no arrival=share) with an empty handle shows the shipped rail Share and no sheet", async () => {
+    setAuthHandle(null);
+    const utils = await renderViewer("push", false);
+    fireEvent.press(utils.getByTestId("viewer-share"));
     await flush();
+    expect(callsOf("ig_handle_prompt_shown")).toHaveLength(0);
+    expect(utils.queryByTestId("ig-handle-sheet")).toBeNull();
     expect(mockShare.start).toHaveBeenCalledWith({ surface: "rail" });
   });
 });

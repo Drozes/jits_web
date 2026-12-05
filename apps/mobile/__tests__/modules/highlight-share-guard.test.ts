@@ -362,12 +362,39 @@ describe("3b. the allowed importers do not launder the share module", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("the share block imports nothing from the share module and re-exports nothing (it is a slot, not a way in)", () => {
+  /**
+   * The share block is mounted by the verdict, which may import only that
+   * one file of the viewer directory (rule above). So the block must be a
+   * leaf: it may import React and nothing else, no share module, and no other
+   * viewer file (a viewer file such as `use-viewer-share` imports the share
+   * module, which would make the verdict a way in; PM-TKS-83 M2).
+   */
+  function shareBlockImportProblems(source: string): string[] {
+    return importsOf(source)
+      .filter((ref) => ref.specifier !== "react")
+      .map((ref) => `imports ${ref.specifier}`);
+  }
+
+  it("the share block is a leaf: it imports React and nothing else, and re-exports nothing", () => {
     const file = path.join(VIEWER_ROOT, "verdict-share-block.tsx");
     const source = fs.readFileSync(file, "utf8");
+    expect(shareBlockImportProblems(source)).toEqual([]);
     expect(importsOfShareModule(file)).toEqual([]);
     expect(forbiddenHits(source)).toEqual([]);
     expect(shareReExports(file, source)).toEqual([]);
+  });
+
+  it.each([
+    ["a viewer hook that imports the share module (probe P4)", 'import * as React from "react";\nimport { useViewerShare } from "./use-viewer-share";'],
+    ["a viewer file by alias", 'import { ViewerActions } from "@/components/highlight-viewer/viewer-actions";'],
+    ["the share module", 'import { useHighlightShare } from "@/lib/highlight-share";'],
+    ["a dynamic import", 'const m = require("./use-viewer-share");'],
+  ])("the leaf check catches %s", (_label, fixture) => {
+    expect(shareBlockImportProblems(fixture).length).toBeGreaterThan(0);
+  });
+
+  it("the leaf check does not flag React or a type-only React import", () => {
+    expect(shareBlockImportProblems('import * as React from "react";\nimport type { ReactNode } from "react";')).toEqual([]);
   });
 
   it.each([

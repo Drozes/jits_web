@@ -31,12 +31,16 @@ export interface ShareEntry {
  * `ig-handle-asked.<athleteId>`). It logs `ig_handle_prompt_shown` when it
  * opens and `ig_handle_saved` or `ig_handle_skipped` on the answer; swiping
  * the sheet away is no answer (nothing is stored, no share starts, it asks
- * again next time). With no signed-in athlete in context the sheet never shows.
+ * again next time). With no signed-in athlete in context the sheet never shows,
+ * and it never shows outside an `arrival=share` arrival: a legacy reel's Share
+ * (rail or otherwise) opens the shipped share sheet directly (PM-TKS-83).
  */
 export function useShareEntry(
   highlightId: string,
   source: HighlightShareSourceTag,
   openShare: (surface: ShareSurface) => void,
+  /** The arrival is the timekeeper-mode winner push (`source=push` and `arrival=share`). Only then can the one-time sheet show (PM-TKS-83 M1). */
+  arrivalShare: boolean,
 ): ShareEntry {
   const auth = React.useContext(AuthContext);
   const athlete = auth?.athlete ?? null;
@@ -58,7 +62,7 @@ export function useShareEntry(
     (surface: ShareSurface) => {
       if (checkingRef.current || igSheetOpen) return;
       surfaceRef.current = surface;
-      if (athleteId === null || hasHandle) {
+      if (!arrivalShare || athleteId === null || hasHandle) {
         openRef.current(surface);
         return;
       }
@@ -76,7 +80,7 @@ export function useShareEntry(
           checkingRef.current = false;
         });
     },
-    [athleteId, hasHandle, highlightId, igSheetOpen, source],
+    [arrivalShare, athleteId, hasHandle, highlightId, igSheetOpen, source],
   );
 
   const answered = React.useCallback(() => {

@@ -54,6 +54,14 @@ describe("Settings practice match row", () => {
   });
 });
 
+describe("Settings with timekeeper_role off or unknown (PM-TKS-83)", () => {
+  it("draws no TIMEKEEPING section: the legacy Settings screen is unchanged", () => {
+    const s = render(<SettingsScreen />);
+    expect(s.queryByTestId("settings-timekeeping")).toBeNull();
+    expect(s.queryByText("TIMEKEEPING")).toBeNull();
+  });
+});
+
 describe("Settings delete account row", () => {
   it("links to /settings/delete-account from the account plate", () => {
     const s = render(<SettingsScreen />);
