@@ -166,15 +166,14 @@ async function flow(ctx: ScenarioCtx, ch: SimDriver, cd: SimDriver, tk: SimDrive
       latencies[d.account] = t;
     }),
   );
-  ctx.oracle("ui:athletes-live-within-2s-of-start", true, "<= 2000 ms each (plan 7.5 three-simulator oracle; informational in the skeleton)", latencies,
-    Object.values(latencies).some((v) => v === null || v > 2_000) ? "above the plan's 2 s: the gate oracle will need a faster read or a lower bound per platform" : undefined);
+  ctx.info("ui:athletes-off-faceoff-latency-ms", "ms from the timekeeper's Start tap to each athlete's screen off the face-off (plan 7.5's 2 s bound is not checked yet: open question 3)", latencies);
   ctx.eq("ui:both-athletes-reached-live", true, Object.values(latencies).every((v) => v !== null));
   const live = await tkDb.match(matchId);
   ctx.eq("db:started-by-the-timekeeper-ui", "in_progress", live?.status ?? null);
 
   await pace(4_000);
   const holds = await ctx.step(`${names[tk.account]} holds to end (UI)`, () => tkUi.holdToEnd(2));
-  ctx.oracle("ui:end-holds", true, "1 (informational)", holds);
+  ctx.info("ui:end-holds", "Hold to end presses made", holds);
   await ctx.step(`${names[tk.account]} records a draw (UI)`, () => tkUi.recordDraw());
   const done = await tkDb.waitMatch(matchId, "completed", (m) => m.status === "completed", TK.db).catch(() => tkDb.match(matchId));
   ctx.eq("db:result-recorded-by-the-timekeeper-ui", { status: "completed", result: "draw" }, { status: done?.status ?? null, result: done?.result ?? null });

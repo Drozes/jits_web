@@ -73,7 +73,8 @@ export interface OracleRecord {
   id: string;
   /** False only for a real failure; a skipped oracle is ok but not a pass. */
   ok: boolean;
-  status: "pass" | "fail" | "skipped";
+  /** `info`: a measurement recorded for the evidence, checking no bound (neither a pass nor a fail). */
+  status: "pass" | "fail" | "skipped" | "info";
   expected: unknown;
   actual: unknown;
   note?: string;
@@ -234,6 +235,12 @@ export class ScenarioCtx {
     this.oracles.push({ id, ok, status: ok ? "pass" : "fail", expected, actual, note });
     log(`    ${ok ? "ok  " : "FAIL"} ${id}${ok ? "" : ` expected=${JSON.stringify(expected)} actual=${JSON.stringify(actual)}`}`);
     return ok;
+  }
+
+  /** A measurement for the evidence (REVIEW-H-r1 m1): checks no bound, so it is neither a pass nor a fail. */
+  info(id: string, what: string, actual: unknown, note?: string): void {
+    this.oracles.push({ id, ok: true, status: "info", expected: what, actual, note });
+    log(`    INFO ${id} ${JSON.stringify(actual)}`);
   }
 
   /** An oracle that could not be evaluated. Does not fail the scenario, is not a pass. */

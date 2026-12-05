@@ -91,6 +91,9 @@ export function castRunsFor(
   const roles = scenario.simRoles ?? [];
   if (ask.threeSims) return scenario.threeSims ? [{ kind: "three" }] : [];
   if (ask.simRole === null) return roles.length > 0 || scenario.threeSims ? [] : null;
+  // A bots-only scenario (TS-00, TS-16) runs once with no cast under --sim-role all, so
+  // one gate command covers the whole TS set per role (REVIEW-H-r1 M3).
+  if (ask.simRole === "all" && scenario.simRoles && roles.length === 0 && !scenario.threeSims) return null;
   const wanted = ask.simRole === "all" ? roles : roles.filter((r) => r === ask.simRole);
   return wanted.map((role) => ({ kind: "single", role }));
 }

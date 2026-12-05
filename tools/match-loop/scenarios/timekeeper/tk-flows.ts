@@ -509,9 +509,8 @@ export async function checkTkDone(
   // 30 minutes (A24) and the timekeeper's Home may offer the match until then:
   // recorded, not asserted (an earlier run's open result can be the one offered).
   const mine = await tk.myTimekeepingMatch();
-  ctx.oracle(
+  ctx.info(
     "bot:timekeeper-home-offer",
-    true,
     "informational (D-8: the edit window stays open 30 minutes after the record)",
     mine.ok ? { offersThisMatch: mine.data?.matchId === m.matchId, offered: mine.data?.matchId ?? null } : { code: mine.error.code },
   );

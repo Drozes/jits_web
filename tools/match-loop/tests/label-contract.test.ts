@@ -626,3 +626,19 @@ test("Blue's sent challenge reads as out on the Arena strip or on the challenge-
   assert.equal(matches(el({ AXLabel: "Cancel challenge", AXUniqueId: "challenge-sent-cancel", type: "StaticText" }), CHALLENGE_SENT_CANCEL), true);
   assert.equal(matches(el({ AXLabel: "Cancel challenge", type: "Button" }), CHALLENGE_SENT_CANCEL), false, "the Arena strip's Cancel is not the sent screen's");
 });
+
+test("waitWaitingPlate: flag OFF accepts only the shipped strip and fails on the challenge-sent screen; flag ON accepts either (REVIEW-H-r1 M2)", async () => {
+  const strip = at(300, { AXLabel: "Waiting for Demo Red", type: "StaticText" });
+  const sent = at(100, { AXLabel: "Waiting for D. Red", type: "Heading", AXUniqueId: "challenge-sent-title" });
+  const off = (screen: AXElement[]) => {
+    const ui = new Screens(new OneScreenIdb(screen), {} as Simctl, 0);
+    return ui;
+  };
+  await off([strip]).waitWaitingPlate("Demo Red", 100);
+  await assert.rejects(off([sent]).waitWaitingPlate("Demo Red", 100), ExpectationTimeout, "the sent screen alone does not prove the flag-OFF strip");
+  await assert.rejects(off([strip, sent]).waitWaitingPlate("Demo Red", 100), ExpectationTimeout, "the sent screen with the flag OFF is a regression");
+  const on = new Screens(new OneScreenIdb([sent]), {} as Simctl, 0);
+  on.sentScreenExpected = true;
+  await on.waitWaitingPlate("Demo Red", 100);
+  assert.match(readFileSync(resolve(HARNESS, "run.ts"), "utf8"), /ui\.sentScreenExpected = args\.tkFlagOn;/);
+});

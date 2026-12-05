@@ -15,7 +15,7 @@ import { castFor, castRunsFor, castTag, parseSimRole, roleOf, SIM_ROLES, singleS
 import { checkDevSimConfig, DevSim, devSimDefaultsArgv } from "../sim/dev-sim";
 import { jsLocationOf, metroPortProblem, openInAlertCancel, parseSimsEnv, simsFrom } from "../sim/fleet";
 import { BE_MIGRATION_VERSIONS, quotesId, readAppSources, tksSlicesIn, FOUNDATION_MARKER, TKS_SLICE_MARKER_IDS } from "../scenarios/tks/needs";
-import { notRunReason } from "../lib/results";
+import { exitCodeFor, negativeControlVerdict, notRunReason, notRunResult } from "../lib/results";
 import { pendingReason, type MobileSlice } from "../scenarios/timekeeper/integration";
 import type { Need } from "../scenarios/context";
 import { TKS_SCENARIOS, TKS_STUBS } from "../scenarios/tks";
@@ -253,4 +253,35 @@ test("TS-00 makes every call raw through the bot's own PostgREST client and prov
   for (const o of dbOracles) assert.doesNotMatch(o, /\.code\b|\.data\b/, `a db: oracle reads a bot reply: ${o.slice(0, 80)}`);
   // The bots send the new client's capabilities.
   assert.match(src, /V2_CAPS = \["timekeeper_v1", "timekeeper_v2", "own_weight_v1"\]/);
+});
+
+test("every negative control names, as data, the oracle that must go red first and the env: precondition that proves the setting (REVIEW-H-r1 M4)", () => {
+  const withControl = TKS_STUBS.filter((s) => s.negativeControl);
+  assert.equal(withControl.length, 11, "the ten controls of plan 7.5 (the queue advance on TS-02 and TS-03)");
+  for (const s of withControl) {
+    assert.ok(s.control, `${s.id} has its control as data`);
+    assert.match(s.control!.mustFail, /^(db|server|ui):/, s.id);
+    assert.match(s.control!.settingActive, /^env:/, s.id);
+  }
+});
+
+test("negativeControlVerdict: only a plain fail whose FIRST red is the named oracle, with the setting proven, passes", () => {
+  const o = (id: string, status: "pass" | "fail" | "skipped") => ({ id, ok: status !== "fail", status, expected: null, actual: null });
+  const control = { mustFail: "db:readies-survive-the-seat-failure", settingActive: "env:unseat-clears-readies" };
+  const good = { status: "fail" as const, oracles: [o("env:unseat-clears-readies", "pass"), o("db:seated", "pass"), o("db:readies-survive-the-seat-failure", "fail"), o("ui:later", "fail")] };
+  assert.equal(negativeControlVerdict(good, control).passed, true);
+  assert.equal(negativeControlVerdict({ ...good, status: "env_error" }, control).passed, false, "an environment error is a failed control");
+  assert.equal(negativeControlVerdict({ ...good, status: "harness_error" }, control).passed, false, "a harness error is a failed control");
+  assert.equal(negativeControlVerdict({ status: "fail", oracles: [o("env:unseat-clears-readies", "pass"), o("ui:setup-step", "fail"), o("db:readies-survive-the-seat-failure", "fail")] }, control).passed, false, "red first for another reason");
+  assert.equal(negativeControlVerdict({ status: "fail", oracles: [o("env:unseat-clears-readies", "fail"), o("db:readies-survive-the-seat-failure", "fail")] }, control).passed, false, "the setting not proven");
+  assert.equal(negativeControlVerdict({ status: "pass", oracles: [o("env:unseat-clears-readies", "pass")] }, control).passed, false, "green is a failed control");
+});
+
+test("a scenario the cast does not cover is recorded not_run and fails the run; bots-only scenarios run once under --sim-role all (REVIEW-H-r1 M3)", () => {
+  const r = notRunResult({ id: "TS-29", title: "t" }, "it has no UI for --sim-role challenger");
+  assert.equal(r.status, "not_run");
+  assert.equal(exitCodeFor([r]), 1);
+  assert.equal(castRunsFor({ simRoles: [] }, { simRole: "all", threeSims: false }), null, "TS-00 and TS-16 run once with no cast");
+  assert.deepEqual(castRunsFor({ simRoles: [] }, { simRole: "challenger", threeSims: false }), [], "and are recorded not_run under one role");
+  assert.match(readFileSync(resolve(__dirname, "../run.ts"), "utf8"), /const res = notRunResult\(s, why\);[^]*?results\.push\(res\);/);
 });

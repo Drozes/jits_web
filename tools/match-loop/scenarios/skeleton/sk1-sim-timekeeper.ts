@@ -143,7 +143,7 @@ const scenario: Scenario = {
               await pace(2_000);
 
               const holds = await ctx.step("the simulator holds to end", () => ui.holdToEnd(2));
-              ctx.oracle("ui:end-holds", true, "1 (informational: spike trap 2 saw a first hold miss)", holds, holds > 1 ? "a second hold was needed" : undefined);
+              ctx.info("ui:end-holds", "Hold to end presses made (spike trap 2 saw a first hold miss)", holds);
               await ctx.step("the simulator records a draw", () => ui.recordDraw());
               const done = await tkDb.waitMatch(mid, "completed", (m) => m.status === "completed", TK.db).catch(() => tkDb.match(mid));
               ctx.eq("db:result-recorded-by-simulator", { status: "completed", result: "draw" }, { status: done?.status ?? null, result: done?.result ?? null });

@@ -57,7 +57,7 @@ import { castFor, castRunsFor, castTag, parseSimRole, uiAccounts, type CastAccou
 import { simDriver, type SimDriver } from "./sim/fleet";
 import { clearAtLaunch } from "./sim/dev-sim";
 import type { Need } from "./scenarios/context";
-import { exitCodeFor, notRunReason, pendingResult, scenarioResult, type ScenarioResult, type Status } from "./lib/results";
+import { exitCodeFor, notRunReason, notRunResult, pendingResult, scenarioResult, type ScenarioResult, type Status } from "./lib/results";
 
 interface Args {
   tier: "core" | "extended" | "timekeeper" | "tks" | "skeleton" | "all";
@@ -353,6 +353,8 @@ async function main(): Promise<number> {
   const idb = new Idb(cfg.udid, cfg.idbPython, join(runDir, "idb-commands.log"));
   const simctl = new Simctl(cfg.udid, cfg.bundleId);
   const ui = new Screens(idb, simctl);
+  // Slice A's challenge-sent screen exists only while the flag is ON (M2 of REVIEW-H-r1).
+  ui.sentScreenExpected = args.tkFlagOn;
   const metro = new MetroLog(cfg.metroLog);
   const fleet = new Map<CastAccount, SimDriver>([["blue", { account: "blue", udid: cfg.udid, idb, simctl, ui }]]);
   if (args.threeSims) {
@@ -417,8 +419,11 @@ async function main(): Promise<number> {
         // A stub never runs: it is recorded pending once, whatever the cast.
         const runs: (CastMode | null)[] = s.stub ? [null] : (castRunsFor(s, { simRole: args.simRole, threeSims: args.threeSims }) ?? [null]);
         if (runs.length === 0) {
+          // Recorded and failing the run (REVIEW-H-r1 M3): never green over a scenario that did not run.
           const why = args.threeSims ? "it has no three-simulator run" : args.simRole ? `it has no UI for --sim-role ${args.simRole}` : "it needs --sim-role or --three-sims";
-          log(`== ${s.id}: not run (${why})`);
+          const res = notRunResult(s, why);
+          log(`== ${s.id}: NOT RUN (${why})`);
+          results.push(res);
           continue;
         }
         for (const mode of runs) {
@@ -483,6 +488,8 @@ async function main(): Promise<number> {
     gitSha,
     args,
     integratedSlices: [...have].sort(),
+    // Which stack this run drove (REVIEW-H-r1 m5).
+    stack: { name: cfg.stack, supabaseUrl: cfg.supabaseUrl, dbUrl: cfg.dbUrl },
     cast: args.threeSims ? "three" : args.simRole,
     startedAt: runId,
     finishedAt: new Date().toISOString(),
@@ -494,7 +501,7 @@ async function main(): Promise<number> {
   writeFileSync(resultPath, redactJson(out, 2));
   appendFileSync(
     join(RUNS_DIR, "history.jsonl"),
-    redactJson({ type: "run", runId, gitSha, ts: new Date().toISOString(), summary, results: results.map((r) => ({ id: r.id, status: r.status, fingerprint: r.fingerprint })) }) + "\n",
+    redactJson({ type: "run", runId, gitSha, stack: cfg.stack, ts: new Date().toISOString(), summary, results: results.map((r) => ({ id: r.id, status: r.status, fingerprint: r.fingerprint })) }) + "\n",
   );
   log(`result: ${resultPath}`);
   log(`summary: ${JSON.stringify(summary)}`);

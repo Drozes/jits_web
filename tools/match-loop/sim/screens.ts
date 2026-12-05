@@ -582,9 +582,30 @@ export class Screens {
     }
   }
 
-  /** Blue's sent challenge, on the Arena's strip or on the challenge-sent screen (`waitingPlateQueries`). */
+  /**
+   * Whether this run holds `timekeeper_role` ON (`--tk-flag-on`): only then
+   * does slice A push the challenge-sent screen after a send
+   * (`apps/mobile/lib/arena/use-arena-timekeeper.ts`). Set by the runner.
+   */
+  sentScreenExpected = false;
+
+  /**
+   * Blue's sent challenge. Flag OFF (the legacy tiers): only the shipped
+   * Arena strip counts, and the challenge-sent screen must be absent (slice
+   * A shows it only with the flag ON, so seeing it then is a regression).
+   * Flag held ON: the strip or the challenge-sent screen (`waitingPlateQueries`).
+   */
   async waitWaitingPlate(name: string, timeoutMs = 10_000): Promise<void> {
-    await this.idb.waitAny(waitingPlateQueries(name), timeoutMs);
+    const qs = waitingPlateQueries(name);
+    if (this.sentScreenExpected) {
+      await this.idb.waitAny(qs, timeoutMs);
+      return;
+    }
+    await this.idb.waitFor(qs[0], timeoutMs);
+    const els = await this.idb.describe();
+    if (els.some((e) => e.AXUniqueId === "challenge-sent-title")) {
+      throw new ExpectationTimeout("no challenge-sent screen with the flag OFF (slice A shows it only when timekeeper_role is on)", 0, summarise(els));
+    }
   }
 
   /**
@@ -593,7 +614,7 @@ export class Screens {
    * the screen's own `challenge-sent-cancel` is tapped when it is there.
    */
   async cancelOutgoing(): Promise<void> {
-    const sent = await this.idb.find(CHALLENGE_SENT_CANCEL);
+    const sent = this.sentScreenExpected ? await this.idb.find(CHALLENGE_SENT_CANCEL) : undefined;
     if (sent) {
       await this.idb.tap(sent);
       return;
