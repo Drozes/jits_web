@@ -49,6 +49,27 @@ const mockRecorder: {
   cameraReady: true,
 };
 jest.mock("@/components/match-flow/match-recorder-context", () => ({ useMatchRecorder: () => mockRecorder }));
+/**
+ * The permission source the post-accept step reads and asks through
+ * (Foundation's `capturePermissionSource`, PM-TKS-63; integration of slice A
+ * request 4). Granted by default; a case sets the answers it needs.
+ */
+type Answer = { granted: boolean; canAskAgain: boolean };
+const GRANTED: Answer = { granted: true, canAskAgain: true };
+const mockSource = {
+  camera: GRANTED as Answer,
+  mic: GRANTED as Answer,
+  requestCamera: null as (() => Promise<Answer>) | null,
+  requestMicrophone: null as (() => Promise<Answer>) | null,
+};
+jest.mock("@/lib/video/capture-permissions", () => ({
+  capturePermissionSource: () => ({
+    getCamera: async () => mockSource.camera,
+    getMicrophone: async () => mockSource.mic,
+    requestCamera: () => (mockSource.requestCamera ? mockSource.requestCamera() : Promise.resolve(mockSource.camera)),
+    requestMicrophone: () => (mockSource.requestMicrophone ? mockSource.requestMicrophone() : Promise.resolve(mockSource.mic)),
+  }),
+}));
 const mockStart = jest.fn();
 const mockLeave = jest.fn();
 const mockRelease = jest.fn();
@@ -81,7 +102,7 @@ jest.mock("@jits/shared/hooks/use-session-match-sync", () => ({ useSessionMatchS
 
 import type { TimekeeperMatchState } from "@jits/shared/api/timekeeper";
 import { FaceoffProvider } from "@/components/match-flow/faceoff/faceoff-context";
-import { FaceoffTimekeeper, FaceoffTimekeeperTop } from "@/components/match-flow/faceoff/faceoff-timekeeper";
+import { FaceoffTimekeeper, FaceoffTimekeeperTop, __resetPostAcceptSeatsForTests } from "@/components/match-flow/faceoff/faceoff-timekeeper";
 import { toast } from "@/components/ui/toast";
 import { MatchFlowProvider } from "@/lib/match-flow/match-flow-context";
 import { MatchSyncProvider } from "@/lib/match-flow/match-sync-context";
@@ -136,6 +157,11 @@ beforeEach(() => {
   mockRecorder.permission = { granted: true, canAskAgain: true };
   mockRecorder.micPermission = { granted: true, canAskAgain: true };
   mockRecorder.cameraReady = true;
+  mockSource.camera = GRANTED;
+  mockSource.mic = GRANTED;
+  mockSource.requestCamera = null;
+  mockSource.requestMicrophone = null;
+  __resetPostAcceptSeatsForTests();
   mockRelease.mockResolvedValue({ ok: true, data: { status: "pending", reason: "camera_denied" } });
   __resetAiConsentForTests({ athleteId: TK, consentAt: "2026-10-14T12:00:00Z", known: true });
   mockStart.mockResolvedValue({ ok: true, data: { startedAt: "2026-10-21T12:06:00.000Z" } });
@@ -391,8 +417,11 @@ describe("camera denied: the seat ends at once, with the reason (frame 5; B-43, 
     }
   });
 
-  it("negative: a camera the OS can still ask for releases nothing", async () => {
+  it("negative: a camera the OS can still ask for releases nothing while the prompt is open", async () => {
+    // Integration (slice A request 4): the post-accept step asks; the face-off releases nothing while the OS prompt is up.
     mockRecorder.permission = { granted: false, canAskAgain: true };
+    mockSource.camera = { granted: false, canAskAgain: true };
+    mockSource.requestCamera = () => new Promise(() => undefined);
     render(<Screen />);
     await flush();
     expect(mockRelease).not.toHaveBeenCalled();
@@ -741,5 +770,84 @@ describe("Leave: the seat's drop-out before the start (A5, R21; TK-K14)", () => 
     expect(mockDismissTo).not.toHaveBeenCalled();
     expect(JSON.stringify([(toast.error as jest.Mock).mock.calls, (toast.info as jest.Mock).mock.calls])).not.toContain("server words");
     expect(s.getByTestId("faceoff-leave").props.accessibilityState).toMatchObject({ disabled: false });
+  });
+});
+
+/**
+ * Integration (Foundation merge window; slice A request 4, slice C item 1,
+ * PM-TKS-63): the post-accept step on the timekeeper's face-off, through
+ * Foundation's permission source.
+ */
+describe("the post-accept camera and microphone step on the face-off", () => {
+  it("both granted: no step, the face-off at once", async () => {
+    const s = render(<Screen />);
+    await flush();
+    expect(s.queryByTestId("post-accept-permissions")).toBeNull();
+    s.getByTestId("faceoff-start");
+  });
+
+  it("a camera the OS can ask for, then refused: one release (by the step), then frame 5", async () => {
+    mockRecorder.permission = { granted: false, canAskAgain: true };
+    mockSource.camera = { granted: false, canAskAgain: true };
+    mockSource.requestCamera = async () => ({ granted: false, canAskAgain: false });
+    const s = render(<Screen state={tkState({ ready: [CH, OP] })} />);
+    await flush();
+    await flush();
+    expect(mockRelease).toHaveBeenCalledTimes(1);
+    expect(mockRelease).toHaveBeenCalledWith({ tag: "client" }, "M1", "camera_denied");
+    s.getByTestId("faceoff-camera-denied-exit");
+    // The recorder then reads the camera refused with no re-ask: the face-off does not release a second time.
+    mockRecorder.permission = { granted: false, canAskAgain: false };
+    s.rerender(<Screen state={tkState({ ready: [CH, OP] })} />);
+    await flush();
+    expect(mockRelease).toHaveBeenCalledTimes(1);
+  });
+
+  it("the microphone refused: frame 3b, then the face-off; the seat is kept", async () => {
+    jest.useFakeTimers();
+    try {
+      mockRecorder.micPermission = { granted: false, canAskAgain: true };
+      mockSource.mic = { granted: false, canAskAgain: true };
+      mockSource.requestMicrophone = async () => ({ granted: false, canAskAgain: false });
+      const s = render(<Screen />);
+      await flush();
+      s.getByTestId("post-accept-permissions");
+      expect(s.queryByTestId("faceoff-start")).toBeNull();
+      await act(async () => {
+        jest.advanceTimersByTime(3_000);
+      });
+      await flush();
+      expect(s.queryByTestId("post-accept-permissions")).toBeNull();
+      s.getByTestId("faceoff-start");
+      expect(mockRelease).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("once per seat: a remount after the step finished does not ask again", async () => {
+    mockRecorder.micPermission = { granted: false, canAskAgain: true };
+    mockSource.mic = { granted: false, canAskAgain: true };
+    let asks = 0;
+    mockSource.requestMicrophone = async () => {
+      asks += 1;
+      return GRANTED;
+    };
+    const first = render(<Screen />);
+    await flush();
+    expect(asks).toBe(1);
+    first.unmount();
+    const second = render(<Screen />);
+    await flush();
+    expect(asks).toBe(1);
+    second.getByTestId("faceoff-start");
+  });
+
+  it("a camera already refused with no re-ask stays the face-off's own release (no step)", async () => {
+    mockRecorder.permission = { granted: false, canAskAgain: false };
+    const s = render(<Screen />);
+    await flush();
+    expect(s.queryByTestId("post-accept-permissions")).toBeNull();
+    expect(mockRelease).toHaveBeenCalledTimes(1);
   });
 });

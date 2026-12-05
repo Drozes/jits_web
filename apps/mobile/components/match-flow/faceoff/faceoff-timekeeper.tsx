@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Lock, Video } from "lucide-react-native";
 import { HOME_HREF } from "@/lib/deep-links/retired-routes";
 import { exitMatchTo } from "@/lib/match-flow/exit-to";
-import { useStepMatchSync } from "@/lib/match-flow/match-sync-context";
+import { useMatchSyncContext, useStepMatchSync } from "@/lib/match-flow/match-sync-context";
 import { useMatchFlow } from "@/lib/match-flow/match-flow-context";
 import type { RatedWeight } from "@/lib/match-flow/step-seams";
 import { SHIPPED_COPY, TIMEKEEPER_COPY } from "@/lib/match-flow/timekeeper-copy";
@@ -37,6 +37,21 @@ import { useFaceoffContext } from "./faceoff-context";
 import { FaceoffTopBar, LeaveButton, useLeaveOnBack } from "./faceoff-top-bar";
 import { TimekeeperConsentGate } from "./timekeeper-consent-gate";
 import { VsPlate } from "./vs-plate";
+import { PostAcceptPermissions } from "../crew/post-accept-permissions";
+import { postAcceptNeeded } from "../crew/use-post-accept-permissions";
+import { capturePermissionSource } from "@/lib/video/capture-permissions";
+
+/**
+ * Seats whose post-accept step has finished (slice A request 4, integration
+ * item 1): `matchId:timekeeperId:seatedAt`. Module-level, so a remount of the
+ * face-off (a step change, a reconcile) does not ask again for the same seat.
+ */
+const postAcceptDoneSeats = new Set<string>();
+
+/** Tests only: forget every finished post-accept step. */
+export function __resetPostAcceptSeatsForTests(): void {
+  postAcceptDoneSeats.clear();
+}
 
 export interface FaceoffTimekeeperProps {
   matchId: string;
@@ -129,15 +144,41 @@ export function FaceoffTimekeeperTop() {
  * Start's `timer_started` leaves through it.
  */
 export function FaceoffTimekeeper({ matchId }: FaceoffTimekeeperProps) {
-  const { roles, tkState } = useMatchFlow();
-  const { timekeeperStart } = useFaceoffContext();
+  const { match, roles, tkState } = useMatchFlow();
+  const { timekeeperStart, leave, cancelling } = useFaceoffContext();
+  const { reconcileNow } = useMatchSyncContext();
   const sync = useStepMatchSync({ matchId });
   const recorder = useMatchRecorder();
   const timekeeperId = roles.timekeeper?.id ?? null;
   const rows = timekeeperFaceoffRows(roles.athletes, tkState);
   const camera = useCameraGate(timekeeperId);
   const seat = useTimekeeperSeatRelease(matchId);
-  useCameraDeniedRelease(matchId, camera, seat.release);
+  // The post-accept camera and microphone step (P-TKS-02 frames 3 and 3b;
+  // slice A request 4, PM-TKS-63): mounted while the match is pending, once
+  // per seat, when the recorder reports a permission still missing that the
+  // step can act on (a camera the OS can still ask for, or the microphone).
+  // A camera already refused with no re-ask stays the face-off's own release
+  // (B-43 below). The step reads and asks through Foundation's source, which
+  // the simulated camera drives in a dev build (TS-27, TS-T1). While it runs
+  // it owns a refusal: the face-off's own release waits, so the seat is never
+  // released twice, and the face-off body waits behind it.
+  const seatKey = timekeeperId ? `${matchId}:${timekeeperId}:${tkState?.seat?.seatedAt ?? ""}` : null;
+  const [stepDone, setStepDone] = React.useState(() => seatKey != null && postAcceptDoneSeats.has(seatKey));
+  const [stepReleased, setStepReleased] = React.useState(false);
+  const permsKnown = recorder.permission != null && recorder.micPermission != null;
+  const stepActive =
+    match.status === "pending" &&
+    seatKey != null &&
+    !stepDone &&
+    !stepReleased &&
+    permsKnown &&
+    !(recorder.permission!.granted === false && recorder.permission!.canAskAgain === false) &&
+    postAcceptNeeded(recorder.permission!, recorder.micPermission!);
+  const finishStep = React.useCallback(() => {
+    if (seatKey) postAcceptDoneSeats.add(seatKey);
+    setStepDone(true);
+  }, [seatKey]);
+  useCameraDeniedRelease(matchId, camera, seat.release, stepActive || stepReleased);
   usePermissionTelemetry(matchId, recorder.permission, recorder.micPermission ?? null);
   // The heartbeat carries the camera (B-14): READY on the athletes' seat footer once it is up.
   const cameraReady = recorder.cameraReady ?? null;
@@ -156,16 +197,34 @@ export function FaceoffTimekeeper({ matchId }: FaceoffTimekeeperProps) {
   const [a, b] = roles.athletes;
   return (
     <View testID="faceoff-timekeeper" style={{ gap: 16 }}>
-      <LockedRecordLine />
-      <View>
-        {rows.map((row) => (
-          <FaceoffAthleteRow key={row.athleteId} row={row} />
-        ))}
-      </View>
-      <TimekeeperConsentGate timekeeperId={timekeeperId} onRefuse={() => seat.release("consent_refused")} />
-      <StartControl gate={gate} starting={starting} onStart={start} />
+      {stepActive ? (
+        <PostAcceptPermissions
+          matchId={matchId}
+          athletes={{ a: a.shortName, b: b.shortName }}
+          permissions={capturePermissionSource()}
+          onDone={finishStep}
+          onSeatReleased={(outcome) => {
+            finishStep();
+            if (outcome === "released") setStepReleased(true);
+            else reconcileNow();
+          }}
+          onLeave={leave}
+          leaving={cancelling}
+        />
+      ) : (
+        <>
+          <LockedRecordLine />
+          <View>
+            {rows.map((row) => (
+              <FaceoffAthleteRow key={row.athleteId} row={row} />
+            ))}
+          </View>
+          <TimekeeperConsentGate timekeeperId={timekeeperId} onRefuse={() => seat.release("consent_refused")} />
+          <StartControl gate={gate} starting={starting} onStart={start} />
+        </>
+      )}
       <CameraDeniedExit
-        visible={seat.status === "released" && seat.reason === "camera_denied"}
+        visible={(seat.status === "released" && seat.reason === "camera_denied") || stepReleased}
         athleteA={a.shortName}
         athleteB={b.shortName}
       />
@@ -181,14 +240,19 @@ function useCameraGate(timekeeperId: string | null): CameraGate {
   return cameraGateOf(recorder.permission, { known, given: consentedIn(consent, timekeeperId, "timekeeper") });
 }
 
-/** Camera denied with no re-ask (B-43): the seat is released at once, once. */
-function useCameraDeniedRelease(matchId: string, camera: CameraGate, release: (reason: "camera_denied") => void) {
+/** Camera denied with no re-ask (B-43): the seat is released at once, once; not while the post-accept step owns it. */
+function useCameraDeniedRelease(
+  matchId: string,
+  camera: CameraGate,
+  release: (reason: "camera_denied") => void,
+  skip: boolean,
+) {
   const sentRef = React.useRef(false);
   React.useEffect(() => {
-    if (camera !== "denied" || sentRef.current) return;
+    if (skip || camera !== "denied" || sentRef.current) return;
     sentRef.current = true;
     release("camera_denied");
-  }, [camera, matchId, release]);
+  }, [camera, matchId, release, skip]);
 }
 
 type PermissionResult = "granted" | "denied" | "blocked";

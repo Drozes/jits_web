@@ -43,16 +43,19 @@ jest.mock("@/lib/supabase/client", () => ({
 jest.mock("@/lib/video/use-film-status", () => require("../../support/film-status-mock").unavailableFilmStatusModule());
 jest.mock("@jits/shared/hooks/use-match-videos-realtime", () => ({ useMatchVideosRealtime: () => ({ subscribed: true }) }));
 jest.mock("@/components/ui/toast", () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
-jest.mock("expo-router", () => ({ useRouter: () => ({ dismissTo: jest.fn(), push: jest.fn(), back: jest.fn() }) }));
+const mockDismissTo = jest.fn();
+jest.mock("expo-router", () => ({ useRouter: () => ({ dismissTo: mockDismissTo, push: jest.fn(), back: jest.fn() }) }));
 jest.mock("@/lib/network/mutation-queue", () => ({
   mutationQueue: { size: () => 0, subscribe: () => () => {}, enqueue: (_k: string, fn: () => unknown) => fn() },
   isQueuedResult: () => false,
 }));
 jest.mock("@/lib/error-tracking/sentry", () => ({ captureException: jest.fn() }));
 jest.mock("@/lib/match-flow/use-keep-awake", () => ({ useMatchKeepAwake: () => undefined }));
+/** The recorder's camera answer; a case may refuse it (the M-2 case below). */
+const mockRecorderPermission: { current: { granted: boolean; canAskAgain: boolean } } = { current: { granted: true, canAskAgain: true } };
 jest.mock("@/components/match-flow/match-recorder-context", () => ({
   MatchRecorderProvider: ({ children }: { children: React.ReactNode }) => children,
-  useMatchRecorder: () => ({ permission: { granted: true, canAskAgain: true }, state: "idle", stop: jest.fn(() => Promise.resolve()) }),
+  useMatchRecorder: () => ({ permission: mockRecorderPermission.current, state: "idle", stop: jest.fn(() => Promise.resolve()) }),
 }));
 jest.mock("@/components/match-flow/match-recorder-surface", () => {
   const R = jest.requireActual("react");
@@ -78,9 +81,13 @@ jest.mock("@jits/shared/api/queries", () => ({
   getRatingStakes: async () => null,
 }));
 const mockGetTkState = jest.fn();
+const mockRelease = jest.fn();
+const mockMyTimekeeping = jest.fn();
 jest.mock("@jits/shared/api/timekeeper", () => ({
   ...jest.requireActual("@jits/shared/api/timekeeper"),
   getTimekeeperMatchState: (...a: unknown[]) => mockGetTkState(...a),
+  releaseTimekeeperSeat: (...a: unknown[]) => mockRelease(...a),
+  getMyTimekeeping: (...a: unknown[]) => mockMyTimekeeping(...a),
 }));
 const mockStart = jest.fn();
 jest.mock("@jits/shared/api/mutations", () => ({ startMatch: (...a: unknown[]) => mockStart(...a), cancelSessionMatch: jest.fn() }));
@@ -154,6 +161,8 @@ beforeEach(() => {
   jest.spyOn(console, "warn").mockImplementation(() => undefined);
   __resetRecordingOptInForTests(false);
   mockGetTkState.mockResolvedValue({ ok: true, data: tkState({ ready: [CH] }) });
+  mockRecorderPermission.current = { granted: true, canAskAgain: true };
+  mockMyTimekeeping.mockResolvedValue({ ok: true, data: { match: null, endedSeat: null } });
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -265,6 +274,44 @@ describe("the timekeeper offline before the start (TK-D7, spec 4.3)", () => {
     const screen = await mount(OP, match);
     screen.getByTestId("match-step-weight");
     expect(screen.queryByTestId("live-timekeeper-offline")).toBeNull();
+  });
+});
+
+/**
+ * REVIEW-C-r1 M-2, slice C integration item 2: the camera-denied exit (P-TKS-05
+ * frame 5) survives the wizard's lost-seat path. A denied camera, the release
+ * (`release_timekeeper_seat` with `camera_denied`), a NOT_PARTICIPANT state
+ * read, and frame 5 (its four lines and Open Settings) stays on screen until
+ * Back to Home exits. Signs F05.5-a to F05.5-e.
+ */
+describe("the timekeeper's camera refused: frame 5 until Back to Home (M-2)", () => {
+  it("release, NOT_PARTICIPANT, polls: frame 5 stays with its four lines and Open Settings; Back to Home exits", async () => {
+    __resetAiConsentForTests({ athleteId: TK, consentAt: "2026-10-14T12:00:00Z", known: true });
+    mockRecorderPermission.current = { granted: false, canAskAgain: false };
+    mockRelease.mockResolvedValue({ ok: true, data: { status: "pending", reason: "camera_denied" } });
+    mockMyTimekeeping.mockResolvedValue({
+      ok: true,
+      data: { match: null, endedSeat: { matchId: "M1", reason: "camera_denied", endedAt: "T", athletes: [] } },
+    });
+    const screen = await mount(TK, tkMatch());
+    expect(mockRelease).toHaveBeenCalledWith(expect.anything(), "M1", "camera_denied");
+    // The seat is gone: the next state read refuses this phone.
+    mockGetTkState.mockResolvedValue({ ok: false, error: { code: "NOT_PARTICIPANT", message: "x" } });
+    for (let i = 0; i < 4; i++) {
+      await act(async () => {
+        jest.advanceTimersByTime(4_000);
+      });
+      await flush();
+    }
+    expect(screen.getAllByTestId("faceoff-camera-denied-exit")).toHaveLength(1);
+    screen.getByText("YOU'RE NO LONGER TIMEKEEPING");
+    screen.getByText("Camera access is off, so you can't time this match.");
+    screen.getByText("We asked the next person in the queue. M. Reyes and D. Okafor stay ready. Nothing counts against you.");
+    screen.getByText("To timekeep another match, allow the camera for ELO RATED in Settings.");
+    screen.getByTestId("faceoff-open-settings");
+    expect(mockDismissTo).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByTestId("faceoff-back-home"));
+    expect(mockDismissTo).toHaveBeenCalledWith("/");
   });
 });
 
