@@ -154,6 +154,16 @@ export function devSimCameraHandle(): DevSimCameraHandle | null {
 }
 
 /**
+ * The request is the RPC `name` exactly: `/rest/v1/rpc/<name>` followed by
+ * the query or the end of the path, so arming `pause_match` never catches
+ * `pause_match_at` (SLICE-H R4).
+ */
+function isRpc(url: string, name: string): boolean {
+  const path = url.split(/[?#]/, 1)[0];
+  return path.endsWith(`/rest/v1/rpc/${name}`);
+}
+
+/**
  * `fetch` for the Supabase client: drops or delays the named RPC when armed,
  * passes everything else through. Release: plain `fetch` (the client module
  * does not even install it outside `__DEV__`).
@@ -163,7 +173,7 @@ export function devRpcFetch(input: RequestInfo | URL, init?: RequestInit): Promi
   devSimReadLaunchDefault();
   const fault = config.rpc;
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-  if (!fault || !url.includes(`/rest/v1/rpc/${fault.name}`)) return fetch(input, init);
+  if (!fault || !isRpc(url, fault.name)) return fetch(input, init);
   if (!fault.sticky) config = { ...config, rpc: null };
   if (fault.kind === "drop") {
     console.warn(`[dev-sim] dropped rpc ${fault.name}`);

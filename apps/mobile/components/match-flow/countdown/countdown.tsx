@@ -24,20 +24,41 @@ export const SLAM_FROM_SCALE = 1.6;
 export const SLAM_MS = 140;
 const SLAM_EASE = Easing.out(Easing.back(1.7));
 
-/** The numeral showing `msLeft` before GO: 3, 2 or 1 (0 once it is GO). */
-/** The fraction of the countdown still to run at `goAt`, 0 to 1. */
-function fractionLeft(goAt: number): number {
-  return Math.max(0, Math.min(1, (goAt - Date.now()) / COUNTDOWN_MS));
+/** The fraction of the countdown (`totalMs` long) still to run at `goAt`, 0 to 1. */
+function fractionLeft(goAt: number, totalMs: number): number {
+  return Math.max(0, Math.min(1, (goAt - Date.now()) / totalMs));
 }
 
-export function countdownNumeral(msLeft: number): number {
+/**
+ * The numeral showing `msLeft` before GO: 3, 2 or 1 for the shipped 3 s
+ * countdown (0 once it is GO). `capSeconds` is the countdown's length, so a
+ * 10 s countdown (an own-weight two-athlete match in which a phone films,
+ * CONTRACT.md part 2 section 7) slams 10 down to 1.
+ */
+export function countdownNumeral(msLeft: number, capSeconds: number = COUNTDOWN_MS / 1000): number {
   if (msLeft <= 0) return 0;
-  return Math.min(3, Math.ceil(msLeft / 1000));
+  return Math.min(capSeconds, Math.ceil(msLeft / 1000));
 }
 
 interface CountdownProps {
-  /** Epoch ms of GO on this device. */
-  goAt: number;
+  /**
+   * Epoch ms of GO on this device; null while the countdown's length is not
+   * known yet (an own-weight two-athlete match whose state read has not
+   * landed): the hold frame, with the header and the caption but no numeral,
+   * no bar and no haptic (CONTRACT.md part 2 section 7.4, never a guess).
+   */
+  goAt: number | null;
+  /** The whole countdown, ms: the bar's length and the numeral's cap. Default the shipped `COUNTDOWN_MS`. */
+  totalMs?: number;
+  /** A line above the caption (TKS-176 `SET YOUR PHONE DOWN FACING THE MAT`, the long countdown only); absent, none. */
+  line?: string;
+  /** The matchup over the numeral (TKS-174 `{A} VS {B}`, P-TKS-03 frame 7, the long countdown only); absent, none. */
+  header?: string;
+  /**
+   * Drawn in the athlete chip's place: the timekeeper-mode plate with names
+   * only (no rating, no weight, X-02, B-19). Absent: the shipped chip.
+   */
+  chip?: React.ReactNode;
   recording: boolean;
   me: FaceoffAthlete;
   opponent: FaceoffAthlete;
@@ -74,6 +95,10 @@ export function numeralSize(windowHeight: number): number {
  */
 export function Countdown({
   goAt,
+  totalMs = COUNTDOWN_MS,
+  line,
+  header,
+  chip,
   recording,
   me,
   opponent,
@@ -87,18 +112,20 @@ export function Countdown({
   const reduceMotion = useReduceMotion();
   // Re-render only when the numeral changes (a timer to the next second
   // boundary), not on a fast interval; the bar animates on the UI thread.
-  const [numeral, setNumeral] = React.useState(() => countdownNumeral(goAt - Date.now()));
+  const cap = Math.max(1, Math.round(totalMs / 1000));
+  const [numeral, setNumeral] = React.useState(() => (goAt == null ? 0 : countdownNumeral(goAt - Date.now(), cap)));
   React.useEffect(() => {
+    if (goAt == null) return;
     const left = goAt - Date.now();
-    const next = countdownNumeral(left);
+    const next = countdownNumeral(left, cap);
     if (next !== numeral) {
       setNumeral(next);
       return;
     }
     if (next === 0) return;
-    const t = setTimeout(() => setNumeral(countdownNumeral(goAt - Date.now())), Math.max(1, left - (next - 1) * 1000));
+    const t = setTimeout(() => setNumeral(countdownNumeral(goAt - Date.now(), cap)), Math.max(1, left - (next - 1) * 1000));
     return () => clearTimeout(t);
-  }, [goAt, numeral]);
+  }, [goAt, numeral, cap]);
 
   // The Signal Red bar drains from full to empty over the whole countdown,
   // on the UI thread (scaleX from the left edge). It runs to GO exactly, so
@@ -106,12 +133,13 @@ export function Countdown({
   // Motion too: a progress fill tells the athlete the time left and is not
   // vestibular motion. The first frame is the true fraction left, so a
   // re-entry mid-countdown never paints a full bar first.
-  const remaining = useSharedValue(fractionLeft(goAt));
+  const remaining = useSharedValue(goAt == null ? 1 : fractionLeft(goAt, totalMs));
   React.useEffect(() => {
+    if (goAt == null) return;
     const left = Math.max(0, goAt - Date.now());
-    remaining.value = fractionLeft(goAt);
+    remaining.value = fractionLeft(goAt, totalMs);
     remaining.value = withTiming(0, { duration: left, easing: easing.linear });
-  }, [goAt, remaining]);
+  }, [goAt, totalMs, remaining]);
   const barStyle = useAnimatedStyle(() => ({ transform: [{ scaleX: remaining.value }] }));
 
   // Countdown slam: each NEW numeral drops in from 1.6x and lands, with one
@@ -186,10 +214,17 @@ export function Countdown({
           </Mono>
         </View>
       </View>
+      {header && !landscape ? (
+        <View pointerEvents="none" style={{ position: "absolute", left: 16, right: 16, top: insets.top + 56, alignItems: "center" }}>
+          <Mono testID="countdown-header" bold spacing="caps-xl" color={ON_MEDIA.text}>
+            {header}
+          </Mono>
+        </View>
+      ) : null}
       <View
         accessible
         accessibilityRole="timer"
-        accessibilityLabel={numeral > 0 ? `Match starts in ${numeral}` : "Go"}
+        accessibilityLabel={goAt == null ? undefined : numeral > 0 ? `Match starts in ${numeral}` : "Go"}
         style={{ flex: 1, alignItems: "center", justifyContent: "center" }}
       >
         {reduceMotion && outgoing !== null ? (
@@ -215,16 +250,23 @@ export function Countdown({
           gap: 12,
         }}
       >
-        <View style={{ width: "100%", height: 3, backgroundColor: ON_MEDIA.track }}>
-          <Animated.View testID="countdown-progress" style={[{ width: "100%", height: 3, backgroundColor: ON_MEDIA.cta, transformOrigin: "left" }, barStyle]} />
-        </View>
+        {goAt == null ? null : (
+          <View style={{ width: "100%", height: 3, backgroundColor: ON_MEDIA.track }}>
+            <Animated.View testID="countdown-progress" style={[{ width: "100%", height: 3, backgroundColor: ON_MEDIA.cta, transformOrigin: "left" }, barStyle]} />
+          </View>
+        )}
+        {line && !landscape ? (
+          <Mono testID="countdown-line" bold color={ON_MEDIA.text}>
+            {line}
+          </Mono>
+        ) : null}
         {/* Landscape has no room under the numeral for the caption or the
             athlete chip; the numeral and the bar carry it there. */}
         {landscape ? null : <Mono color={ON_MEDIA.text2}>{caption}</Mono>}
       </View>
       {landscape ? null : (
         <View testID="countdown-chip" style={{ position: "absolute", left: 16, right: 16, bottom: Math.max(insets.bottom, 16) + 26 }}>
-          <FaceoffChip me={me} opponent={opponent} myWeight={myWeight} opponentWeight={opponentWeight} height={56} onMedia />
+          {chip ?? <FaceoffChip me={me} opponent={opponent} myWeight={myWeight} opponentWeight={opponentWeight} height={56} onMedia />}
         </View>
       )}
     </View>

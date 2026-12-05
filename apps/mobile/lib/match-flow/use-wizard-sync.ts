@@ -11,6 +11,15 @@ import { isAllowedBackward } from "./step-transitions";
 import { useMatchReconciler, type ReconcileSnapshot } from "./use-match-reconciler";
 import { timekeeperStatePollMs, useTimekeeperState } from "./use-timekeeper-state";
 import { noContestExit, type NoContestExitReason } from "./no-contest-exit";
+import { HOME_HREF } from "@/lib/deep-links/retired-routes";
+
+/** The timekeeper's reasoned exit after the seat was released (P-TKS-05 frame 5). */
+export interface SeatEndedState {
+  reason: "camera_denied" | "consent_refused";
+  /** The athletes' short names, challenger first. */
+  athleteA: string;
+  athleteB: string;
+}
 import type { SeatEndReason } from "@jits/shared/api/timekeeper";
 
 /**
@@ -269,11 +278,26 @@ export function useWizardSync({
   // C11) before it reports the loss; no reason in time is the one-line toast.
   const lostAccess = timekeeper.lostAccess;
   const seatEndReason = timekeeper.seatEndReason;
+  // A seat released for a refused camera or refused recording consent ends
+  // on P-TKS-05 frame 5, which the wizard renders in place of the match
+  // (`seatEnded`) until the timekeeper taps Back to Home: an exit with a
+  // toast here would close that screen within one read (REVIEW-C-r1 M-2).
+  const [seatEnded, setSeatEnded] = React.useState<SeatEndedState | null>(null);
   React.useEffect(() => {
     const r = rolesRef.current;
     if (!lostAccess || r?.viewer !== "timekeeper") return;
+    if (seatEndReason === "camera_denied" || seatEndReason === "consent_refused") {
+      // Nothing else may exit this wizard now; the screen's own button does.
+      exitingRef.current = true;
+      // Set once: this effect re-runs whenever the exit callbacks change identity.
+      setSeatEnded((prev) => prev ?? { reason: seatEndReason, athleteA: r.athletes[0].shortName, athleteB: r.athletes[1].shortName });
+      return;
+    }
     exitNoContest("no_longer_timekeeper", r, seatEndReason);
   }, [lostAccess, seatEndReason, exitNoContest]);
+  const leaveSeatEnded = React.useCallback(() => {
+    exitMatchTo(router, HOME_HREF, { pastGuard: true });
+  }, [router]);
 
   const markExiting = React.useCallback(() => {
     exitingRef.current = true;
@@ -389,5 +413,11 @@ export function useWizardSync({
     syncContext,
     /** Null for a two-athlete match (`MatchFlowProvider`'s `tkState`). */
     tkState: timekeeper.state,
+    /**
+     * Set once a timekeeper's seat ended for a refused camera or consent: the
+     * wizard renders the reasoned exit (P-TKS-05 frame 5) instead of the
+     * match, and `onBackHome` leaves for Home.
+     */
+    seatEndedExit: seatEnded ? { ...seatEnded, onBackHome: leaveSeatEnded } : null,
   };
 }

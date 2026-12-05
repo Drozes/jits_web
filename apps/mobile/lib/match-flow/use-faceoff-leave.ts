@@ -8,7 +8,7 @@ import { settleWithin } from "@jits/shared/hooks/session-match-channel";
 import { exitMatchTo } from "./exit-to";
 import { SEND_GRACE_MS, useMatchSyncContext } from "./match-sync-context";
 import type { MatchRoles } from "./match-roles";
-import { athleteLeaveAlert, leaveSeat, prestartLeaveAlert, UNSEATED_TOAST } from "./timekeeper-actions";
+import { athleteLeaveAlert, leaveSeat, prestartLeaveAlert, SEAT_LEAVE_FAILED_TOAST, UNSEATED_TOAST } from "./timekeeper-actions";
 import { PRESS_COPY } from "./press-copy";
 
 /** The names a timekeeper-mode Leave alert gives (`MatchRoles` satisfies it). */
@@ -23,6 +23,14 @@ interface FaceoffLeaveBase {
   /** Set here while the cancel (or the timekeeper's leave) is in flight; the start never runs then. */
   cancelledRef: React.MutableRefObject<boolean>;
   broadcastMatchCancelled: () => Promise<unknown>;
+  /**
+   * The Leave alert opened (REVIEW-B-r1 r2-1): the own-weight face-off holds
+   * its auto-start run until the athlete is back (`onKeepWaiting`). Optional:
+   * without it the alert is the shipped one, unchanged.
+   */
+  onAlertOpen?: () => void;
+  /** The athlete stays (Keep Waiting, the alert dismissed, or a cancel that failed): the held run may go on. */
+  onKeepWaiting?: () => void;
 }
 
 /**
@@ -96,6 +104,7 @@ export function useFaceoffLeave(p: FaceoffLeaveParams): { cancelling: boolean; l
     if (!result.ok) {
       cancelledRef.current = false;
       setCancelling(false);
+      pRef.current.onKeepWaiting?.();
       if (!timekeeperMode) {
         toast.error({ text1: "Could not cancel", description: result.error.message });
         return;
@@ -133,6 +142,12 @@ export function useFaceoffLeave(p: FaceoffLeaveParams): { cancelling: boolean; l
       reconcileNow();
       return;
     }
+    // A Leave that changed nothing (a network error, an unknown refusal) says
+    // so (jits-o47s.30; slice C request 1); a refusal because the match moved
+    // on only re-reads, and the DB moves the screen.
+    if (outcome === "failed") {
+      toast.error({ text1: SEAT_LEAVE_FAILED_TOAST.title, description: SEAT_LEAVE_FAILED_TOAST.description });
+    }
     cancelledRef.current = false;
     setCancelling(false);
     reconcileNow();
@@ -142,10 +157,25 @@ export function useFaceoffLeave(p: FaceoffLeaveParams): { cancelling: boolean; l
     if (policy === "none" || cancelledRef.current || startedRef.current) return;
     const a = leaveAlert(pRef.current);
     const act = policy === "timekeeper_seat" ? doLeaveSeat : doCancel;
-    Alert.alert(a.title, a.body, [
-      { text: a.cancel, style: "cancel" },
-      { text: a.confirm, style: "destructive", onPress: () => void act() },
-    ]);
+    const keepWaiting = pRef.current.onKeepWaiting;
+    pRef.current.onAlertOpen?.();
+    if (!keepWaiting) {
+      // The shipped alert, unchanged (every caller without the hold).
+      Alert.alert(a.title, a.body, [
+        { text: a.cancel, style: "cancel" },
+        { text: a.confirm, style: "destructive", onPress: () => void act() },
+      ]);
+      return;
+    }
+    Alert.alert(
+      a.title,
+      a.body,
+      [
+        { text: a.cancel, style: "cancel", onPress: keepWaiting },
+        { text: a.confirm, style: "destructive", onPress: () => void act() },
+      ],
+      { onDismiss: keepWaiting },
+    );
   }, [policy, startedRef, cancelledRef, doCancel, doLeaveSeat]);
 
   return { cancelling, leave };

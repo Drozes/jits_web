@@ -108,7 +108,8 @@ describe("copy deck conformance (plan 7.6 check 1)", () => {
   it("the deck has the counts the contract was written against (PM-TKS-42)", () => {
     const by = (s: string) => entries.filter((e) => e.status === s).length;
     expect([by("NEW"), by("CHANGED"), by("UNCHANGED"), by("UNCHANGED_SHIPPED"), by("DATA")]).toEqual([214, 17, 30, 72, 39]);
-    expect([deck.variants.items.length, deck.proposedNoSource.items.length, deck.two_athlete.items.length]).toEqual([22, 17, 42]);
+    // 24 variants since PM-TKS-47; 44 no-source items since the Foundation merge window (slice A request 3, slice B R-B4, slice D request 9).
+    expect([deck.variants.items.length, deck.proposedNoSource.items.length, deck.two_athlete.items.length]).toEqual([24, 44, 42]);
   });
 
   describe("(a) NEW and CHANGED entries render through their TKS-* id", () => {
@@ -180,6 +181,24 @@ describe("copy deck conformance (plan 7.6 check 1)", () => {
 
     it("TK-E1 shares TK-W2's title (the deck names both)", () => {
       expect(C["TK-E1"]("M. Reyes").title).toBe(C["TK-W2"].title);
+    });
+  });
+
+  describe("(c2) UNCHANGED_SHIPPED entries with a SHIPPED_COPY key render through it", () => {
+    const KEYED: Record<string, (s: Record<string, string>) => string> = {
+      "SHIPPED_COPY.cancel": () => SHIPPED_COPY.cancel,
+      "SHIPPED_COPY.byFinish": (s) => SHIPPED_COPY.byFinish(s.finish, s["mm:ss"] ?? s.mm),
+    };
+    const keyed = entries.filter((e) => (e as Entry & { shippedCopyKey?: string }).shippedCopyKey);
+
+    it("every key named in the deck has an adapter", () => {
+      expect(keyed.map((e) => (e as Entry & { shippedCopyKey: string }).shippedCopyKey).sort()).toEqual(Object.keys(KEYED).sort());
+    });
+
+    it.each(keyed.map((e) => [e.id, e] as const))("%s", (_, e) => {
+      const key = (e as Entry & { shippedCopyKey: string }).shippedCopyKey;
+      const rendered = KEYED[key]({ ...META, ...(e.samples ?? {}) });
+      for (const upper of occurrences(e)) expect(shown(rendered, upper)).toBe(shown(e.sample, upper));
     });
   });
 

@@ -22,10 +22,10 @@ export const COUNTDOWN_VALUE_POLL_MS = 1_000;
 /** How long after a server deadline (on the server-clock estimate) the client first asks the server to apply it. */
 export const TICK_GRACE_MS = 500;
 /**
- * A tick the server answers with nothing applied (`applied: []`: not yet due
- * on its clock, or the row was locked) is retried while its deadline passed
+ * A deadline the re-read after its tick still shows (not yet due on the
+ * server's clock, a locked row, a refusal) is ticked again while it passed
  * less than this long ago: an early fire is a clock estimate off by a round
- * trip. Further back, nothing applied means the step was already applied.
+ * trip. Further back it is stale, and one tick was enough.
  */
 export const TICK_RETRY_WINDOW_MS = 15_000;
 /** The retry backoff: this many ms times the attempts so far (1 s, then 2 s). */
@@ -311,15 +311,17 @@ export function useTimekeeperState({ matchId, enabled, pollMs }: UseTimekeeperSt
     return () => clearInterval(id);
   }, [enabled, appActive, pollMs, refresh]);
 
-  // The client tick (section 6.9, as amended after REVIEW-FOUNDATION-r1 M1):
-  // ask the server to apply every deadline the state shows, each one once it
-  // has passed on the server-clock estimate plus TICK_GRACE_MS, never
-  // before; then re-read. A deadline value is done once the server applied a
-  // step for it, once it was stale when ticked, or after TICK_MAX_ATTEMPTS;
-  // an answer with nothing applied (not yet due, or a refusal such as
-  // RATE_LIMITED) while the deadline is fresh is retried with a short
-  // backoff. Ticks are idempotent and rate limited on the server, so a
-  // duplicate is harmless. Foreground only; the server's cron still runs.
+  // The client tick (section 6.9, as amended after REVIEW-FOUNDATION-r1 M1
+  // and its note R2-N1): ask the server to apply every deadline the state
+  // shows, each one once it has passed on the server-clock estimate plus
+  // TICK_GRACE_MS, never before; then re-read. The decision is keyed on the
+  // deadline itself, never on what the tick applied (one tick may apply an
+  // earlier deadline and not this one): a value the re-read no longer shows
+  // is simply never scheduled again; one it still shows is ticked again
+  // after a short backoff while fresh, at most TICK_MAX_ATTEMPTS times; a
+  // stale one gets one tick. Ticks are idempotent and rate limited on the
+  // server, so a duplicate is harmless. Foreground only; the server's cron
+  // still runs.
   const newBook = (id: string) => ({
     matchId: id,
     seeded: false,
@@ -331,13 +333,12 @@ export function useTimekeeperState({ matchId, enabled, pollMs }: UseTimekeeperSt
   const bookRef = React.useRef(newBook(matchId));
   if (bookRef.current.matchId !== matchId) bookRef.current = newBook(matchId);
   const [tickGen, bumpTick] = React.useReducer((n: number) => n + 1, 0);
-  const callTick = React.useCallback(async (id: string): Promise<boolean> => {
+  const callTick = React.useCallback(async (id: string): Promise<void> => {
     try {
-      const res = await tickTimekeeperMatch(supabase, id);
-      return res.ok && res.data.applied.length > 0;
+      // The answer is not read: the re-read below says whether this deadline is still pending (R2-N1).
+      await tickTimekeeperMatch(supabase, id);
     } catch (err) {
       console.warn("[match-flow] timekeeper tick failed", err);
-      return false;
     }
   }, []);
   const tickFor = React.useCallback(
@@ -346,14 +347,14 @@ export function useTimekeeperState({ matchId, enabled, pollMs }: UseTimekeeperSt
       const id = matchIdRef.current;
       const book = bookRef.current;
       if (at) book.inFlight.add(at);
-      const applied = await callTick(id);
+      await callTick(id);
       if (!run.current.mounted || id !== matchIdRef.current || book !== bookRef.current) return;
       if (at) {
         book.inFlight.delete(at);
         const attempts = (book.attempts.get(at) ?? 0) + 1;
         book.attempts.set(at, attempts);
         const fresh = serverNow() - Date.parse(at) < TICK_RETRY_WINDOW_MS;
-        if (applied || !fresh || attempts >= TICK_MAX_ATTEMPTS) book.done.add(at);
+        if (!fresh || attempts >= TICK_MAX_ATTEMPTS) book.done.add(at);
         else book.notBefore.set(at, Date.now() + TICK_RETRY_BACKOFF_MS * attempts);
         bumpTick();
       }

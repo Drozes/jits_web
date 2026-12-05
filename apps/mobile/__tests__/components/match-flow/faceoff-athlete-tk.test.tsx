@@ -54,9 +54,12 @@ jest.mock("@jits/shared/api/match-weight-checks", () => ({
   reweighForMatch: jest.fn(),
 }));
 const mockMarkReady = jest.fn();
+/** The own-weight face-off's re-read on a hint (slice B, plan 5.3): a timekeeper-mode athlete is on the own-weight rules. */
+const mockGetState = jest.fn(async () => ({ ok: true, data: null }));
 jest.mock("@jits/shared/api/timekeeper", () => ({
   ...jest.requireActual("@jits/shared/api/timekeeper"),
   markMatchReady: (...a: unknown[]) => mockMarkReady(...a),
+  getTimekeeperMatchState: (...a: unknown[]) => mockGetState(...(a as [])),
 }));
 jest.mock("@/lib/invites/location", () => ({
   ...jest.requireActual("@/lib/invites/location"),
@@ -502,6 +505,9 @@ describe("no auto-start, no ready broadcast (spec 4.2 Start, Q2)", () => {
     await flush();
     act(() => mockHandlers.onReadySignal?.(CH));
     expect(s.getByTestId("ready-panel-opponent").props.accessibilityLabel).toBe("Opponent, not ready");
+    // Timekeeper mode, simplified: the broadcast is only a hint to re-read the state (plan 5.3).
+    await flush();
+    expect(mockGetState).toHaveBeenCalledWith({ tag: "client" }, "M1");
   });
 
   it("the timekeeper's timer_started only re-reads (M-R8); the reconciler moves to live", async () => {

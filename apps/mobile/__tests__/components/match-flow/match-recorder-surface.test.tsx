@@ -474,3 +474,19 @@ describe("the capture prep key", () => {
     expect(getCapturePrepSnapshot("M-prep")).toBeNull();
   });
 });
+
+describe("the own-weight film card's preview (slice B, REVIEW-B-r1 m-11)", () => {
+  it("drops the shipped 'Preview only' line where the film card already says it; the legacy preview keeps it", async () => {
+    const { patchFilmCard, __resetFilmCardStoreForTests } = jest.requireActual("@/lib/match-flow/own-weight-film-store");
+    __resetFilmCardStoreForTests();
+    const legacy = render(<MatchRecorderCamera step="ready" capture={ATHLETE} matchId="M-legacy" />);
+    await settle();
+    legacy.getByText("Preview only. Recording starts with the match.");
+    legacy.unmount();
+    patchFilmCard("M-own", { hydrated: true });
+    const own = render(<MatchRecorderCamera step="ready" capture={ATHLETE} matchId="M-own" />);
+    await settle();
+    expect(own.queryByText("Preview only. Recording starts with the match.")).toBeNull();
+    __resetFilmCardStoreForTests();
+  });
+});

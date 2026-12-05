@@ -22,7 +22,13 @@ const mockGetMatchDetails = jest.fn();
 jest.mock("@jits/shared/api/queries", () => ({ getMatchDetails: (...a: unknown[]) => mockGetMatchDetails(...a) }));
 
 import { toast } from "@/components/ui/toast";
-import { MAX_START_ATTEMPTS, START_RETRY_BACKOFF_MS, useDualAutoStart } from "@/lib/match-flow/use-dual-auto-start";
+import {
+  MAX_START_ATTEMPTS,
+  PERSISTENT_RETRY_CAP_MS,
+  START_RETRY_BACKOFF_MS,
+  persistentRetryDelayMs,
+  useDualAutoStart,
+} from "@/lib/match-flow/use-dual-auto-start";
 
 const REFUSED = { ok: false, error: { code: "UNKNOWN", message: "Match is not pending" } };
 const GATED = { ok: false, error: { code: "WEIGHT_FLAGGED", message: "Weight flagged" } };
@@ -227,5 +233,140 @@ describe("stop() (Leave during a failed run)", () => {
     await advance(START_RETRY_BACKOFF_MS[1]);
     expect(mockStart).toHaveBeenCalledTimes(MAX_START_ATTEMPTS);
     expect(h.onGaveUp).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("own-weight rules (plan 5.3 Refusals, section 7)", () => {
+  function ownWeight(initial: { myReady: boolean; opponentReady: boolean }, withStale = true) {
+    const startedRef = { current: false };
+    const cancelledRef = { current: false };
+    const onStarted = jest.fn();
+    const onStaleView = jest.fn();
+    const hook = renderHook(
+      (i: { myReady: boolean; opponentReady: boolean }) =>
+        useDualAutoStart({
+          matchId: "M1",
+          myReady: i.myReady,
+          opponentReady: i.opponentReady,
+          canStart: true,
+          startedRef,
+          cancelledRef,
+          broadcastTimerStarted: jest.fn(() => Promise.resolve("ok")),
+          onStarted,
+          onWeightGate: jest.fn(),
+          onGaveUp: jest.fn(),
+          ...(withStale ? { onStaleView } : {}),
+        }),
+      { initialProps: initial },
+    );
+    return { ...hook, onStarted, onStaleView };
+  }
+
+  it("athletes_not_ready is a stale view: no toast, no retry, the caller re-reads; a fresh pair starts again", async () => {
+    mockStart.mockResolvedValue({ ok: false, error: { code: "ATHLETES_NOT_READY", message: "x" } });
+    const h = ownWeight({ myReady: true, opponentReady: true });
+    await settle();
+    expect(h.onStaleView).toHaveBeenCalledTimes(1);
+    expect(toast.error).not.toHaveBeenCalled();
+    await act(async () => {
+      jest.advanceTimersByTime?.(10_000);
+    });
+    await settle();
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    // The server's rows show the opponent not ready, then ready again: a new run.
+    mockStart.mockResolvedValue({ ok: true, data: { started_at: STARTED_AT, countdown_seconds: 10 } });
+    h.rerender({ myReady: true, opponentReady: false });
+    await settle();
+    h.rerender({ myReady: true, opponentReady: true });
+    await settle();
+    expect(mockStart).toHaveBeenCalledTimes(2);
+    expect(h.onStarted).toHaveBeenCalledWith(STARTED_AT, 10);
+  });
+
+  it("negative: without onStaleView (a legacy match) the shipped failure path applies", async () => {
+    mockStart.mockResolvedValue({ ok: false, error: { code: "ATHLETES_NOT_READY", message: "x" } });
+    mockGetMatchDetails.mockResolvedValue(NOT_STARTED);
+    const h = ownWeight({ myReady: true, opponentReady: true }, false);
+    await settle();
+    expect(h.onStaleView).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+
+  it("a legacy start passes only the instant, as shipped", async () => {
+    mockStart.mockResolvedValue({ ok: true, data: { started_at: STARTED_AT } });
+    const h = ownWeight({ myReady: true, opponentReady: true }, false);
+    await settle();
+    expect(h.onStarted).toHaveBeenCalledWith(STARTED_AT);
+    expect(h.onStarted.mock.calls[0]).toHaveLength(1);
+  });
+});
+
+describe("own-weight rules: the run never gives up (REVIEW-B-r1 M-2)", () => {
+  function persistent(rearmKey = "k1") {
+    const startedRef = { current: false };
+    const cancelledRef = { current: false };
+    const onStarted = jest.fn();
+    const onGaveUp = jest.fn();
+    const hook = renderHook(
+      (i: { key: string }) =>
+        useDualAutoStart({
+          matchId: "M1",
+          myReady: true,
+          opponentReady: true,
+          canStart: true,
+          startedRef,
+          cancelledRef,
+          broadcastTimerStarted: jest.fn(() => Promise.resolve("ok")),
+          onStarted,
+          onWeightGate: jest.fn(),
+          onGaveUp,
+          onStaleView: jest.fn(),
+          persistent: { rearmKey: i.key },
+        }),
+      { initialProps: { key: rearmKey } },
+    );
+    return { ...hook, onStarted, onGaveUp };
+  }
+
+  it("keeps retrying past the third failure with backoff, toasts once at the third, and starts after the give-up point", async () => {
+    mockStart.mockResolvedValue(REFUSED);
+    mockGetMatchDetails.mockResolvedValue(NOT_STARTED);
+    const h = persistent();
+    await settle();
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    expect(toast.error).not.toHaveBeenCalled();
+    for (const wait of [START_RETRY_BACKOFF_MS[0], START_RETRY_BACKOFF_MS[1]]) {
+      await act(async () => {
+        jest.advanceTimersByTime(wait);
+      });
+      await settle();
+    }
+    expect(mockStart).toHaveBeenCalledTimes(MAX_START_ATTEMPTS);
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(h.onGaveUp).not.toHaveBeenCalled();
+    // Past the shipped give-up point: a fourth try after the capped wait, and it starts.
+    mockStart.mockResolvedValue({ ok: true, data: { started_at: STARTED_AT, countdown_seconds: 3 } });
+    await act(async () => {
+      jest.advanceTimersByTime(PERSISTENT_RETRY_CAP_MS);
+    });
+    await settle();
+    expect(mockStart).toHaveBeenCalledTimes(MAX_START_ATTEMPTS + 1);
+    expect(h.onStarted).toHaveBeenCalledWith(STARTED_AT, 3);
+    expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+
+  it("a state change re-arms a waiting run at once", async () => {
+    mockStart.mockResolvedValue(REFUSED);
+    mockGetMatchDetails.mockResolvedValue(NOT_STARTED);
+    const h = persistent("a");
+    await settle();
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    h.rerender({ key: "b" });
+    await settle();
+    expect(mockStart).toHaveBeenCalledTimes(2);
+  });
+
+  it("the waits: 2 s, 4 s, then 8 s for good", () => {
+    expect([1, 2, 3, 4, 9].map(persistentRetryDelayMs)).toEqual([2_000, 4_000, 8_000, 8_000, 8_000]);
   });
 });

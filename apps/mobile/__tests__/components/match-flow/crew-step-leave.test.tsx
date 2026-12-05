@@ -24,6 +24,8 @@ jest.mock("@jits/shared/api/mutations", () => ({
   cancelSessionMatch: (...a: unknown[]) => mockCancel(...a),
 }));
 // The finder's read (slice A), not under test here: nobody to ask.
+// Integration (slice B merge): the real filming setup reads the wizard's recorder (R-B7); this suite mounts the crew step alone.
+jest.mock("@/lib/moderation/use-filming-setup", () => ({ useFilmingSetup: () => ({ needed: false, running: false, run: jest.fn() }) }));
 jest.mock("@jits/shared/api/timekeeper", () => ({
   ...jest.requireActual("@jits/shared/api/timekeeper"),
   getTimekeeperCandidateSections: async () => ({ ok: true, data: { recent: [], hereNow: [], friends: [] } }),

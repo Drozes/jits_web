@@ -1,99 +1,46 @@
 import * as React from "react";
 import { Text, View } from "react-native";
-import type { TimekeeperWeightVerdict } from "@jits/shared/api/timekeeper";
-import { SHIPPED_COPY, TIMEKEEPER_COPY } from "@/lib/match-flow/timekeeper-copy";
-import type { TimekeeperAthleteRow } from "@/lib/match-flow/weight-check-view";
+import { Check } from "lucide-react-native";
+import { TIMEKEEPER_COPY } from "@/lib/match-flow/timekeeper-copy";
+import type { TimekeeperFaceoffRow } from "@/lib/match-flow/timekeeper-faceoff-view";
 import { usePalette } from "@/lib/theme/palette";
 import { TRACKING, typeStep } from "@/lib/typography";
-import { FIGHT_RADIUS, TABULAR } from "../fight/fight-tokens";
-import { FightButton, Mono } from "../fight/fight-ui";
-import { weightText } from "./faceoff-top";
-
-/** The row's weigh-in word: TK-K1 / TK-K2, or the timekeeper's own verdict (TK-K5, shipped `YOU FLAGGED`). */
-function weighInLabel(row: TimekeeperAthleteRow): string {
-  if (row.check === "confirmed") return TIMEKEEPER_COPY["TK-K5"];
-  if (row.check === "flagged") return SHIPPED_COPY.youFlagged;
-  return row.weightLbs != null ? TIMEKEEPER_COPY["TK-K2"] : TIMEKEEPER_COPY["TK-K1"];
-}
+import { InitialsBlock, Mono } from "../fight/fight-ui";
 
 /**
- * One athlete on the timekeeper's face-off (COPY-DECK B6, TK-K1 to TK-K5):
- * the name and ready state (TK-K3, TK-K4), the rated weight (PM26) and the
- * weigh-in state, and, when the match has the timekeeper weight check (A19,
- * `row.canJudge`), the verdicts: `Confirm` and `Doesn't look right`, or
- * `Withdraw flag` over the timekeeper's own open flag. No Signal Red here:
- * the screen's one primary is Start. Amber marks what is still owed.
+ * One athlete on the timekeeper's face-off (board P-TKS-05 frames 1 to 3 and
+ * 6): the initials, the name and READY (an ink check) or NOT READY (an amber
+ * dot). No weight and no rating on this phone (W1, MI-3, B-19, X-02), and no
+ * weight verdict: the timekeeper's weight check is retired (B-27). No Signal
+ * Red here: the screen's one primary is Start.
  */
-export function FaceoffAthleteRow({
-  row,
-  busy,
-  onCheck,
-}: {
-  row: TimekeeperAthleteRow;
-  /** A verdict on this athlete is in flight or not in the state yet. */
-  busy: boolean;
-  onCheck: (verdict: TimekeeperWeightVerdict) => void;
-}) {
+export function FaceoffAthleteRow({ row }: { row: TimekeeperFaceoffRow }) {
   const p = usePalette();
   const id = row.athleteId;
-  // A verdict still owed, or the timekeeper's own flag holding the match.
-  const owed = row.canJudge || row.canWithdraw;
+  const word = row.ready ? TIMEKEEPER_COPY["TK-K4"] : TIMEKEEPER_COPY["TK-K3"];
   return (
     <View
       testID={`faceoff-athlete-row-${id}`}
-      style={{ padding: 12, gap: 10, backgroundColor: p.plate, borderWidth: 1, borderColor: p.hairline, borderRadius: FIGHT_RADIUS.plate }}
+      accessible
+      accessibilityLabel={`${row.shortName}, ${word}`}
+      style={{ minHeight: 52, paddingVertical: 8, flexDirection: "row", alignItems: "center", gap: 12, borderBottomWidth: 1, borderBottomColor: p.hairline }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-        <Text
-          numberOfLines={1}
-          className="font-heading uppercase"
-          style={[typeStep("subhead"), { flex: 1, letterSpacing: TRACKING.loose, color: p.text }]}
-        >
+      <InitialsBlock name={row.shortName} size={32} fontSize="caption" maxFontSizeMultiplier={1} />
+      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+        <Text numberOfLines={1} className="font-heading uppercase" style={[typeStep("subhead"), { letterSpacing: TRACKING.loose, color: p.text }]}>
           {row.shortName}
         </Text>
-        <Mono testID={`faceoff-athlete-ready-${id}`} bold color={row.ready ? p.text : p.amber}>
-          {row.ready ? TIMEKEEPER_COPY["TK-K4"] : TIMEKEEPER_COPY["TK-K3"]}
-        </Mono>
-      </View>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-        <Text testID={`faceoff-athlete-weight-${id}`} className="font-mono-bold" style={[typeStep("title"), { color: p.text }, TABULAR]}>
-          {weightText(row.weightLbs)}
-        </Text>
-        <Mono testID={`faceoff-athlete-weigh-in-${id}`} bold color={owed ? p.amber : p.text2}>
-          {weighInLabel(row)}
-        </Mono>
-      </View>
-      {row.canJudge ? (
-        <View style={{ flexDirection: "row", gap: 8 }}>
-          <FightButton
-            testID={`faceoff-athlete-confirm-${id}`}
-            label={SHIPPED_COPY.confirm}
-            variant="secondary"
-            height={44}
-            busy={busy}
-            onPress={() => onCheck("confirm")}
-            style={{ flex: 1 }}
-          />
-          <FightButton
-            testID={`faceoff-athlete-flag-${id}`}
-            label={SHIPPED_COPY.flag}
-            variant="ghost"
-            height={44}
-            disabled={busy}
-            onPress={() => onCheck("flag")}
-            style={{ flex: 1 }}
-          />
+        <View testID={`faceoff-athlete-ready-${id}`} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+          {row.ready ? (
+            <Check size={12} color={p.text} strokeWidth={2.5} />
+          ) : (
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: p.amber }} />
+          )}
+          <Mono bold size="micro" spacing="caps" color={row.ready ? p.text : p.amber}>
+            {word}
+          </Mono>
         </View>
-      ) : row.canWithdraw ? (
-        <FightButton
-          testID={`faceoff-athlete-withdraw-${id}`}
-          label={SHIPPED_COPY.withdrawFlag}
-          variant="secondary"
-          height={44}
-          busy={busy}
-          onPress={() => onCheck("withdraw")}
-        />
-      ) : null}
+      </View>
     </View>
   );
 }

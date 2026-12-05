@@ -41,6 +41,7 @@ function setup(paused = true) {
     paused,
     formatted: "04:50",
     percentComplete: 3,
+    totalPausedDuration: 0,
     syncFromBroadcast,
   };
   const sync = { broadcastTimerResumed: jest.fn(), broadcastTimerPaused: jest.fn(), broadcastMatchEnded: jest.fn() };
@@ -167,12 +168,17 @@ describe("pause on a match that is already paused", () => {
 
 const mockEndMatchClock = jest.fn();
 const mockLeaveSeat = jest.fn();
+const mockPauseAt = jest.fn();
 jest.mock("@jits/shared/api/timekeeper", () => ({
   endMatchClock: (...a: unknown[]) => mockEndMatchClock(...a),
+  pauseMatchAt: (...a: unknown[]) => mockPauseAt(...a),
   leaveMatchAsTimekeeper: (...a: unknown[]) => mockLeaveSeat(...a),
   // The real timekeeper table: the pause and resume refusals are sorted on the server's own hint.
   mapTimekeeperError: jest.requireActual("@jits/shared/api/timekeeper").mapTimekeeperError,
 }));
+
+const TAP_MS = Date.parse("2026-10-20T12:02:46.000Z");
+const TAP_ISO = new Date(TAP_MS).toISOString();
 
 describe("timekeeper mode", () => {
   const React = require("react") as typeof import("react");
@@ -182,7 +188,7 @@ describe("timekeeper mode", () => {
 
   function setupTk(endVia: "end_match_clock" | "broadcast" | null, paused = false) {
     const syncFromBroadcast = jest.fn();
-    const timer = { elapsed: 42, remaining: 258, running: true, paused, formatted: "04:18", percentComplete: 14, syncFromBroadcast };
+    const timer = { elapsed: 42, remaining: 258, running: true, paused, formatted: "04:18", percentComplete: 14, totalPausedDuration: 5, syncFromBroadcast };
     const sync = {
       broadcastTimerResumed: jest.fn(),
       broadcastTimerPaused: jest.fn(),
@@ -204,7 +210,7 @@ describe("timekeeper mode", () => {
     const wrapper = ({ children }: { children: React.ReactNode }) =>
       React.createElement(MatchSyncProvider, { value }, children);
     const { result } = renderHook(
-      () => useLiveControls({ matchId: "M1", timer, sync: sync as never, endedRef, onEnded, endVia }),
+      () => useLiveControls({ matchId: "M1", timer, sync: sync as never, endedRef, onEnded, endVia, now: () => TAP_MS }),
       { wrapper },
     );
     return { result, sync, endedRef, onEnded, syncFromBroadcast };
@@ -253,6 +259,8 @@ describe("timekeeper mode", () => {
     expect(failed.result.current.canAutoEnd).toBe(true);
     expect(failed.sync.broadcastMatchEnded).not.toHaveBeenCalled();
     expect(reconcileNow).toHaveBeenCalledTimes(1);
+    // jits-o47s.30: the failure is said, with the shipped guidance.
+    expect(toast.error).toHaveBeenCalledWith({ text1: "Couldn't end the match", description: "Check your connection and try again." });
   });
 
   it("the auto-end stops being offered after MAX_AUTO_END_ATTEMPTS failed server ends", async () => {
@@ -284,6 +292,8 @@ describe("timekeeper mode", () => {
       expect(movedOn.sync.broadcastMatchEnded).not.toHaveBeenCalled();
       expect(movedOn.onEnded).not.toHaveBeenCalled();
       expect(reconcileNow).toHaveBeenCalledTimes(1);
+      // Negative (jits-o47s.30): a clock that moved on is the re-read's to show, never "Couldn't end the match".
+      expect(toast.error).not.toHaveBeenCalled();
     },
   );
 
@@ -331,85 +341,54 @@ describe("timekeeper mode", () => {
     ["match_not_live", "The clock has ended"],
     ["match_not_in_progress", "Match is not in progress"],
     ["not_timekeeper", "Only the timekeeper can pause this match"],
-  ])("a pause or resume the server refused because the clock moved on (%s): the shipped title alone, which is true, never the server's text, and a re-read (M-R4, PM29)", async (hint, message) => {
+  ])("a resume the server refused because the clock moved on (%s): the shipped title alone, which is true, never the server's text, and a re-read (M-R4, PM29)", async (hint, message) => {
     const refusal = refusedBy(hint, message);
     // The shared table knows none of these hints: the code alone cannot tell.
     expect(refusal.error.code).toBe("UNKNOWN");
-    mockPause.mockResolvedValue(refusal);
-    const running = setupTk("end_match_clock");
-    await act(async () => {
-      await running.result.current.handlePauseResume();
-    });
-    expect(toast.error).toHaveBeenLastCalledWith({ text1: "Couldn't pause" });
-    expect(reconcileNow).toHaveBeenCalledTimes(1);
-    expect(mockGetMatchDetails).not.toHaveBeenCalled();
-
     mockResume.mockResolvedValue(refusal);
     const paused = setupTk("end_match_clock", true);
     await act(async () => {
       await paused.result.current.handlePauseResume();
     });
     expect(toast.error).toHaveBeenLastCalledWith({ text1: "Couldn't resume" });
-    expect(toast.error).toHaveBeenCalledTimes(2);
-    expect(reconcileNow).toHaveBeenCalledTimes(2);
-    expect(running.sync.broadcastTimerPaused).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(reconcileNow).toHaveBeenCalledTimes(1);
+    expect(mockGetMatchDetails).not.toHaveBeenCalled();
     expect(paused.sync.broadcastTimerResumed).not.toHaveBeenCalled();
     expect(shown()).not.toContain(message);
   });
 
-  it("a pause or resume that failed for a reason the screen cannot show (a network error, an unknown refusal): the title with the guidance, never the error's text, and a re-read (PM29)", async () => {
+  it("a resume that failed for a reason the screen cannot show (a network error, an unknown refusal): the title with the guidance, never the error's text, and a re-read (PM29)", async () => {
     // supabase-js on a dead connection: no SQLSTATE, no hint.
-    mockPause.mockResolvedValue({ ok: false, error: mapPostgrestError({ code: "", hint: "", message: "TypeError: Network request failed", details: "" } as never) });
-    const running = setupTk("end_match_clock");
-    await act(async () => {
-      await running.result.current.handlePauseResume();
-    });
-    expect(toast.error).toHaveBeenLastCalledWith({ text1: "Couldn't pause", description: GUIDANCE });
-    mockResume.mockResolvedValue(refusedBy("not_found", "Match not found"));
+    mockResume.mockResolvedValue({ ok: false, error: mapPostgrestError({ code: "", hint: "", message: "TypeError: Network request failed", details: "" } as never) });
     const paused = setupTk("end_match_clock", true);
     await act(async () => {
       await paused.result.current.handlePauseResume();
     });
     expect(toast.error).toHaveBeenLastCalledWith({ text1: "Couldn't resume", description: GUIDANCE });
-    // A DomainError with no server refusal behind it (a wrapper that built one itself).
-    mockPause.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "The clock has ended" } });
-    const again = setupTk("end_match_clock");
+    mockResume.mockResolvedValue(refusedBy("not_found", "Match not found"));
+    const again = setupTk("end_match_clock", true);
     await act(async () => {
       await again.result.current.handlePauseResume();
     });
-    expect(toast.error).toHaveBeenLastCalledWith({ text1: "Couldn't pause", description: GUIDANCE });
-    expect(reconcileNow).toHaveBeenCalledTimes(3);
-    expect(shown()).not.toMatch(/Network request failed|Match not found|The clock has ended/);
+    expect(toast.error).toHaveBeenLastCalledWith({ text1: "Couldn't resume", description: GUIDANCE });
+    expect(reconcileNow).toHaveBeenCalledTimes(2);
+    expect(shown()).not.toMatch(/Network request failed|Match not found/);
   });
 
   it("already in the state asked for, and the recovery read finds the match no longer running: the title alone and a re-read", async () => {
-    mockPause.mockResolvedValue(refusedBy("already_paused", "Match is already paused"));
-    mockGetMatchDetails.mockResolvedValueOnce({ status: "completed", paused_at: null, total_paused_duration: 0 });
-    const running = setupTk("end_match_clock");
-    await act(async () => {
-      await running.result.current.handlePauseResume();
-    });
-    expect(mockGetMatchDetails).toHaveBeenCalledTimes(1);
-    expect(toast.error).toHaveBeenLastCalledWith({ text1: "Couldn't pause" });
     mockResume.mockResolvedValue(refusedBy("match_not_paused", "Match is not paused"));
     mockGetMatchDetails.mockResolvedValueOnce({ status: "cancelled", paused_at: null, total_paused_duration: 0 });
     const paused = setupTk("end_match_clock", true);
     await act(async () => {
       await paused.result.current.handlePauseResume();
     });
-    expect(mockGetMatchDetails).toHaveBeenCalledTimes(2);
+    expect(mockGetMatchDetails).toHaveBeenCalledTimes(1);
     expect(toast.error).toHaveBeenLastCalledWith({ text1: "Couldn't resume" });
-    expect(reconcileNow).toHaveBeenCalledTimes(2);
+    expect(reconcileNow).toHaveBeenCalledTimes(1);
   });
 
   it("already in the state asked for, but the recovery read failed (null): this phone cannot tell, so the guidance and a re-read", async () => {
-    mockPause.mockResolvedValue(refusedBy("already_paused", "Match is already paused"));
-    mockGetMatchDetails.mockResolvedValueOnce(null);
-    const running = setupTk("end_match_clock");
-    await act(async () => {
-      await running.result.current.handlePauseResume();
-    });
-    expect(toast.error).toHaveBeenLastCalledWith({ text1: "Couldn't pause", description: GUIDANCE });
     mockResume.mockResolvedValue(refusedBy("match_not_paused", "Match is not paused"));
     mockGetMatchDetails.mockResolvedValueOnce(null);
     const paused = setupTk("end_match_clock", true);
@@ -417,9 +396,8 @@ describe("timekeeper mode", () => {
       await paused.result.current.handlePauseResume();
     });
     expect(toast.error).toHaveBeenLastCalledWith({ text1: "Couldn't resume", description: GUIDANCE });
-    expect(running.syncFromBroadcast).not.toHaveBeenCalled();
     expect(paused.syncFromBroadcast).not.toHaveBeenCalled();
-    expect(reconcileNow).toHaveBeenCalledTimes(2);
+    expect(reconcileNow).toHaveBeenCalledTimes(1);
     expect(shown()).not.toContain("Match is");
   });
 
@@ -442,40 +420,6 @@ describe("timekeeper mode", () => {
 
   describe("PM29: the ceiling on a server-run pause and resume", () => {
     afterEach(() => jest.useRealTimers());
-
-    it("no reply: the controls stay busy just before the ceiling; at it Couldn't pause with the guidance, the controls back (End works again), and a late reply is dropped", async () => {
-      jest.useFakeTimers();
-      let reply: (v: unknown) => void = () => undefined;
-      mockPause.mockReturnValue(new Promise((r) => (reply = r)));
-      const running = setupTk("end_match_clock");
-      await act(async () => {
-        void running.result.current.handlePauseResume();
-      });
-      expect(running.result.current.busy).toBe("pause");
-      await act(async () => {
-        jest.advanceTimersByTime(SEND_CEILING_MS - 1);
-      });
-      expect(running.result.current.busy).toBe("pause");
-      expect(toast.error).not.toHaveBeenCalled();
-      await act(async () => {
-        jest.advanceTimersByTime(1);
-      });
-      expect(running.result.current.busy).toBeNull();
-      expect(toast.error).toHaveBeenCalledTimes(1);
-      expect(toast.error).toHaveBeenCalledWith({ text1: "Couldn't pause", description: "Check your connection and try again." });
-      expect(reconcileNow).toHaveBeenCalledTimes(1);
-      // The late pause reply: the DB reads resync the clock; this phone applies and announces nothing.
-      await act(async () => {
-        reply({ ok: true, data: { paused_at: PAUSED_AT } });
-      });
-      expect(running.syncFromBroadcast).not.toHaveBeenCalled();
-      expect(running.sync.broadcastTimerPaused).not.toHaveBeenCalled();
-      // End is no longer held behind the dead pause.
-      await act(async () => {
-        running.result.current.handleEnd();
-      });
-      expect(mockEndMatchClock).toHaveBeenCalledTimes(1);
-    });
 
     it("a resume with no reply ends the same way", async () => {
       jest.useFakeTimers();
@@ -507,7 +451,7 @@ describe("timekeeper mode", () => {
   });
 
   it("names the timekeeper on the pause and resume broadcasts", async () => {
-    mockPause.mockResolvedValue({ ok: true, data: { paused_at: PAUSED_AT } });
+    mockPauseAt.mockResolvedValue({ ok: true, data: { pausedAt: PAUSED_AT } });
     const running = setupTk("end_match_clock");
     await act(async () => {
       await running.result.current.handlePauseResume();
@@ -520,6 +464,139 @@ describe("timekeeper mode", () => {
       await paused.result.current.handlePauseResume();
     });
     expect(paused.sync.broadcastTimerResumed).toHaveBeenCalledWith(7, "tk-1");
+  });
+
+  describe("the pause at the tap (pause_match_at, B-16; P-TKS-06 frames 2 to 6)", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+    const flush = () =>
+      act(async () => {
+        for (let i = 0; i < 6; i++) await Promise.resolve();
+      });
+    async function tapPause(r: ReturnType<typeof setupTk>["result"]) {
+      await act(async () => {
+        void r.current.handlePauseResume();
+      });
+    }
+
+    it("the tap freezes the clock at once on its server-clock instant and sends that instant: PAUSED · SYNCING", async () => {
+      mockPauseAt.mockReturnValue(new Promise(() => undefined));
+      const t = setupTk("end_match_clock");
+      await tapPause(t.result);
+      expect(mockPauseAt).toHaveBeenCalledWith({}, "M1", TAP_ISO);
+      expect(t.syncFromBroadcast).toHaveBeenCalledWith({ type: "paused", pausedAt: TAP_ISO });
+      expect(t.result.current.pauseView).toBe("syncing");
+      // No busy state: HOLD TO END stays live while the pause syncs.
+      expect(t.result.current.busy).toBeNull();
+      expect(mockPause).not.toHaveBeenCalled();
+    });
+
+    it("synced: the server's pause is applied and the athletes are told, naming the timekeeper", async () => {
+      mockPauseAt.mockResolvedValue({ ok: true, data: { pausedAt: PAUSED_AT } });
+      const t = setupTk("end_match_clock");
+      await tapPause(t.result);
+      await flush();
+      expect(t.syncFromBroadcast).toHaveBeenLastCalledWith({ type: "paused", pausedAt: PAUSED_AT });
+      expect(t.sync.broadcastTimerPaused).toHaveBeenCalledWith(PAUSED_AT, "tk-1");
+      expect(t.result.current.pauseView).toBe("running"); // this mock timer never reads paused; the band reads the timer
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it("refused as too late: NOT SYNCED, the clock rolls back to server time, a re-read, no toast", async () => {
+      mockPauseAt.mockResolvedValue({ ok: false, error: { code: "PAUSE_TOO_LATE", message: "server words" } });
+      const t = setupTk("end_match_clock");
+      await tapPause(t.result);
+      await flush();
+      expect(t.syncFromBroadcast).toHaveBeenLastCalledWith({ type: "resumed", totalPausedDuration: 5 });
+      expect(t.result.current.pauseView).toBe("not_synced");
+      expect(reconcileNow).toHaveBeenCalledTimes(1);
+      expect(t.sync.broadcastTimerPaused).not.toHaveBeenCalled();
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it("no answer within 5 s: NOT SYNCED with the rollback; the late acceptance then applies the server's pause", async () => {
+      let reply: (v: unknown) => void = () => undefined;
+      mockPauseAt.mockReturnValue(new Promise((r) => (reply = r)));
+      const t = setupTk("end_match_clock");
+      await tapPause(t.result);
+      await act(async () => {
+        jest.advanceTimersByTime(4_999);
+      });
+      expect(t.result.current.pauseView).toBe("syncing");
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(t.result.current.pauseView).toBe("not_synced");
+      expect(t.syncFromBroadcast).toHaveBeenLastCalledWith({ type: "resumed", totalPausedDuration: 5 });
+      await act(async () => reply({ ok: true, data: { pausedAt: PAUSED_AT } }));
+      await flush();
+      expect(t.syncFromBroadcast).toHaveBeenLastCalledWith({ type: "paused", pausedAt: PAUSED_AT });
+      expect(t.sync.broadcastTimerPaused).toHaveBeenCalledTimes(1);
+    });
+
+    it("negative: a late refusal after the rollback changes nothing more", async () => {
+      let reply: (v: unknown) => void = () => undefined;
+      mockPauseAt.mockReturnValue(new Promise((r) => (reply = r)));
+      const t = setupTk("end_match_clock");
+      await tapPause(t.result);
+      await act(async () => {
+        jest.advanceTimersByTime(5_000);
+      });
+      const calls = t.syncFromBroadcast.mock.calls.length;
+      await act(async () => reply({ ok: false, error: { code: "PAUSE_TOO_LATE", message: "x" } }));
+      await flush();
+      expect(t.syncFromBroadcast.mock.calls.length).toBe(calls);
+      expect(t.result.current.pauseView).toBe("not_synced");
+    });
+
+    it("refused after time up (match_not_live): the not-counted line, the rollback, a re-read", async () => {
+      mockPauseAt.mockResolvedValue({ ok: false, error: { code: "MATCH_NOT_LIVE", message: "x" } });
+      const t = setupTk("end_match_clock");
+      await tapPause(t.result);
+      await flush();
+      expect(t.result.current.pauseView).toBe("refused_time_up");
+      expect(t.syncFromBroadcast).toHaveBeenLastCalledWith({ type: "resumed", totalPausedDuration: 5 });
+      expect(reconcileNow).toHaveBeenCalled();
+      // Nothing pauses after that.
+      await tapPause(t.result);
+      expect(mockPauseAt).toHaveBeenCalledTimes(1);
+    });
+
+    it("already paused on the server: the DB's pause is applied", async () => {
+      mockPauseAt.mockResolvedValue({ ok: false, error: { code: "ALREADY_PAUSED", message: "x" } });
+      mockGetMatchDetails.mockResolvedValueOnce({ status: "in_progress", paused_at: PAUSED_AT, total_paused_duration: 0 });
+      const t = setupTk("end_match_clock");
+      await tapPause(t.result);
+      await flush();
+      expect(t.syncFromBroadcast).toHaveBeenLastCalledWith({ type: "paused", pausedAt: PAUSED_AT });
+      expect(t.result.current.pauseView).toBe("running");
+    });
+
+    it("NOT SYNCED goes away by itself, and PAUSE can be tapped again", async () => {
+      mockPauseAt.mockResolvedValueOnce({ ok: false, error: { code: "UNKNOWN", message: "x" } });
+      const t = setupTk("end_match_clock");
+      await tapPause(t.result);
+      await flush();
+      expect(t.result.current.pauseView).toBe("not_synced");
+      await act(async () => {
+        jest.advanceTimersByTime(6_000);
+      });
+      expect(t.result.current.pauseView).toBe("running");
+      mockPauseAt.mockReturnValue(new Promise(() => undefined));
+      await tapPause(t.result);
+      expect(mockPauseAt).toHaveBeenCalledTimes(2);
+      expect(t.result.current.pauseView).toBe("syncing");
+    });
+
+    it("negative: a two-athlete pause never uses pause_match_at (the shipped pause_match, device clock)", async () => {
+      mockPause.mockResolvedValue({ ok: true, data: { paused_at: PAUSED_AT } });
+      const t = setupTk("broadcast");
+      await tapPause(t.result);
+      await flush();
+      expect(mockPauseAt).not.toHaveBeenCalled();
+      expect(mockPause).toHaveBeenCalledTimes(1);
+      expect(t.result.current.pauseView).toBe("running");
+    });
   });
 
   describe("the timekeeper's Leave while the clock runs (useTimekeeperLiveLeave)", () => {
@@ -550,7 +627,8 @@ describe("timekeeper mode", () => {
       expect(endedRef.current).toBe(false);
       expect(sync.broadcastMatchCancelled).not.toHaveBeenCalled();
       expect(reconcileNow).toHaveBeenCalledTimes(1);
-      expect(toast.error).not.toHaveBeenCalled();
+      // jits-o47s.30: the failure is said, title and guidance.
+      expect(toast.error).toHaveBeenCalledWith({ text1: "Couldn't leave", description: "Check your connection and try again." });
       // Offered again.
       await leave(result);
       expect(mockLeaveSeat).toHaveBeenCalledTimes(2);
@@ -574,13 +652,13 @@ describe("timekeeper mode", () => {
       expect(mockLeaveSeat).not.toHaveBeenCalled();
     });
 
-    it("never opens while a pause is in flight", async () => {
-      mockPause.mockImplementation(() => new Promise(() => undefined));
-      const { result } = setupTk("end_match_clock");
+    it("never opens while a resume is in flight", async () => {
+      mockResume.mockImplementation(() => new Promise(() => undefined));
+      const { result } = setupTk("end_match_clock", true);
       act(() => {
         void result.current.handlePauseResume();
       });
-      expect(result.current.busy).toBe("pause");
+      expect(result.current.busy).toBe("resume");
       await leave(result);
       expect(alert).not.toHaveBeenCalled();
       expect(mockLeaveSeat).not.toHaveBeenCalled();

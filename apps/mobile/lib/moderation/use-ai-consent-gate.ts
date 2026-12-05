@@ -5,7 +5,7 @@ import { giveAiConsent, hasAiConsent } from "./ai-consent";
 import { AI_CONSENT_COPY } from "./moderation-copy";
 
 export interface AiConsentGate {
-  /** The face-off "Record from my phone" switch's handler. */
+  /** The legacy face-off's filming switch's handler. */
   onRecordingChange: (next: boolean) => void;
   sheet: {
     visible: boolean;
@@ -18,7 +18,8 @@ export interface AiConsentGate {
 }
 
 /**
- * The consent gate in front of "Record from my phone" (5.1.2(i)). Turning it
+ * The consent gate in front of the legacy face-off's filming switch (5.1.2(i);
+ * the own-weight film card uses `use-filming-setup.ts`). Turning it
  * on without consent opens "Before you film" instead: Allow records consent
  * and only then turns recording on; Not now leaves it off and says the match
  * still counts. Turning it off, or on with consent, passes straight through.

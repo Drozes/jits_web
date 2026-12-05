@@ -417,15 +417,26 @@ describe("the client tick (section 6.9, REVIEW-FOUNDATION-r1 M1)", () => {
   const APPLIED = { ok: true, data: { applied: ["step"] } };
   const NOTHING = { ok: true, data: { applied: [] } };
 
-  /** Mount with `state` and no poll, then run the clock in 100 ms steps up to `untilMs`, recording when each tick fired. */
-  async function tickTimes(state: Record<string, unknown>, untilMs: number): Promise<number[]> {
+  /**
+   * Mount with no poll and run the clock in 100 ms steps up to `untilMs`,
+   * recording when each tick fired. The server is modelled by `states`: the
+   * read returns `states[k]`, where k is how many ticks so far applied
+   * something (an APPLIED answer), clamped to the last one.
+   */
+  async function tickTimes(states: Record<string, unknown>[], untilMs: number): Promise<number[]> {
     const t0 = Date.now();
     const times: number[] = [];
+    let appliedSoFar = 0;
     mockTick.mockImplementation(async () => {
       times.push(Date.now() - t0);
-      return tickAnswers.shift() ?? APPLIED;
+      const answer = (tickAnswers.shift() ?? APPLIED) as { ok: boolean; data?: { applied: string[] } };
+      if (answer.ok && answer.data && answer.data.applied.length > 0) appliedSoFar += 1;
+      return answer;
     });
-    mockGetState.mockResolvedValue({ ok: true, data: { ...STATE(1), ...state } });
+    mockGetState.mockImplementation(async () => ({
+      ok: true,
+      data: { ...STATE(1), ...states[Math.min(appliedSoFar, states.length - 1)] },
+    }));
     setup(true, null);
     await flush();
     for (let t = 0; t < untilMs; t += 100) {
@@ -460,55 +471,67 @@ describe("the client tick (section 6.9, REVIEW-FOUNDATION-r1 M1)", () => {
     expect(nextTickDeadline(STATE(1) as unknown as TimekeeperMatchState)).toBeNull();
   });
 
-  // [label, state, the server's answers in order, how long to run, the tick times expected (ms after mount)]
-  const ROWS: [string, () => Record<string, unknown>, unknown[], number, number[]][] = [
+  // [label, server states by ticks applied so far, the server's answers in order, how long to run, tick times (ms after mount)]
+  const ROWS: [string, () => Record<string, unknown>[], unknown[], number, number[]][] = [
     [
-      "one deadline: once, at the deadline plus the grace, never before",
-      () => ({ timeoutAt: at(5_000) }),
+      "one deadline: once, at the deadline plus the grace, never before; gone from the re-read, never again",
+      () => [{ timeoutAt: at(5_000) }, {}],
       [APPLIED],
       20_000,
       [5_500],
     ],
     [
-      "several deadlines in a row: the passed finder deadline stays in the state and the decision deadline is still ticked",
-      () => ({ find: { deadlineAt: at(10_000), decisionDeadlineAt: at(70_000) } }),
-      [APPLIED, APPLIED],
+      "several deadlines in a row: the passed finder deadline stays in the state (bounded retries), the decision deadline is still ticked",
+      () => [
+        { find: { deadlineAt: at(10_000), decisionDeadlineAt: null } },
+        { find: { deadlineAt: at(10_000), decisionDeadlineAt: at(70_000) } },
+        { find: null },
+      ],
+      [APPLIED, NOTHING, NOTHING, APPLIED],
       80_000,
-      [10_500, 70_500],
+      [10_500, 11_500, 13_500, 70_500],
     ],
     [
       "an answered flag: answer-by passes with nothing due, decide-by is still ticked",
-      () => ({ flag: { answerBy: at(5_000), decideBy: at(20_000) } }),
+      () => [{ flag: { answerBy: at(5_000), decideBy: at(20_000) } }, {}],
       [NOTHING, NOTHING, NOTHING, APPLIED],
       30_000,
       [5_500, 6_500, 8_500, 20_500],
     ],
     [
-      "an early fire: nothing applied, retried after the backoff, done once applied",
-      () => ({ seat: { seatFailAt: at(3_000) } }),
+      "an early fire: still shown after the tick, ticked again after the backoff, gone once applied",
+      () => [{ seat: { seatFailAt: at(3_000) } }, {}],
       [NOTHING, APPLIED],
       20_000,
       [3_500, 4_500],
     ],
     [
-      "a refusal (RATE_LIMITED) is retried like nothing applied, at most three times in all",
-      () => ({ standby: { until: at(2_000) } }),
+      "R2-N1: a tick that applies an earlier deadline does not retire a later one still shown",
+      // A (5.0 s) ticks early and applies nothing; B (5.05 s) ticks and the server applies A only; B is still shown, so B is ticked again.
+      () => [{ timeoutAt: at(5_000), noContestAt: at(5_050) }, { noContestAt: at(5_050) }, {}],
+      [NOTHING, APPLIED, APPLIED],
+      20_000,
+      [5_500, 5_550, 6_550],
+    ],
+    [
+      "a refusal (RATE_LIMITED) is retried while the deadline is shown, at most three times in all",
+      () => [{ standby: { until: at(2_000) } }],
       [{ ok: false, error: { code: "RATE_LIMITED" } }, { ok: false, error: { code: "RATE_LIMITED" } }, { ok: false, error: { code: "RATE_LIMITED" } }],
       30_000,
       [2_500, 3_500, 5_500],
     ],
     [
       "a stale deadline (passed long before the mount): one tick, no retry",
-      () => ({ timeoutAt: at(-60_000) }),
+      () => [{ timeoutAt: at(-60_000) }],
       [NOTHING],
       10_000,
       [0],
     ],
   ];
 
-  it.each(ROWS)("%s", async (_label, state, answers, untilMs, expected) => {
+  it.each(ROWS)("%s", async (_label, states, answers, untilMs, expected) => {
     tickAnswers = [...answers];
-    const times = await tickTimes(state(), untilMs);
+    const times = await tickTimes(states(), untilMs);
     // Each tick lands within the 100 ms step that contains its due time.
     expect(times.length).toBe(expected.length);
     times.forEach((t, i) => {

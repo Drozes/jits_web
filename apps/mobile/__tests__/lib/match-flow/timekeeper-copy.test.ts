@@ -410,8 +410,19 @@ describe("SHIPPED_COPY: shipped strings a timekeeper-mode surface reuses (deck '
         "back",
         "couldNotConfirm",
         "checkConnection",
+        "cancel",
+        "byFinish",
       ].sort(),
     );
+  });
+
+  it("S279 and S302: the shipped Cancel and the verdict's how-it-ended line (Foundation merge window)", () => {
+    expect(S.cancel).toBe("Cancel");
+    expect(src("components", "arena", "arena-plates.tsx")).toContain(`label="${S.cancel}"`);
+    expect(S.byFinish("Armbar", "04:12")).toBe("by Armbar · 04:12");
+    const VERDICT = src("components", "match-flow", "verdict", "verdict-step.tsx");
+    expect(VERDICT).toContain("`by ${submissionName}`");
+    expect(VERDICT).toContain('.join(" \\u00b7 ")');
   });
 
   it("A2: the face-off's Leave and its label, the same words as the shipped face-off", () => {
@@ -567,9 +578,9 @@ describe("SHIPPED_COPY: shipped strings a timekeeper-mode surface reuses (deck '
     });
 
     it("every timekeeper-mode press takes it from here (directly, or through the confirm or the press adapter), with no literal of its own", () => {
+      // PM-TKS-58, B-27 and CONTRACT part 2 8.2: slice C deleted `use-timekeeper-checks.ts` (the retired timekeeper verdicts).
       const direct = [
         ["lib", "match-flow", "use-merged-ready.ts"],
-        ["lib", "match-flow", "use-timekeeper-checks.ts"],
         ["lib", "match-flow", "use-timekeeper-start.ts"],
         ["components", "match-flow", "steps", "result-edit-entry.tsx"],
       ];
@@ -620,9 +631,10 @@ describe("SHIPPED_COPY: shipped strings a timekeeper-mode surface reuses (deck '
       S.elo(1301),
       S.won(A),
       S.athleteConfirmed("M. REYES"),
+      S.byFinish("Armbar", "04:12"),
     ];
-    // 27 plain strings and the 10 builders, rendered.
-    expect(all).toHaveLength(37);
+    // 28 plain strings and the 11 builders, rendered.
+    expect(all).toHaveLength(39);
     for (const s of all) {
       expect([s, s.includes(EM_DASH) || s.includes("!") || /\p{Extended_Pictographic}/u.test(s)]).toEqual([s, false]);
     }

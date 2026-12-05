@@ -1,18 +1,45 @@
 import * as React from "react";
+import { View } from "react-native";
 import type { MatchAthleteView } from "@/lib/match-flow/match-roles";
-import { FaceoffTop } from "./faceoff-top";
-import { FaceoffBody } from "./faceoff-body";
+import { TIMEKEEPER_COPY, SHIPPED_COPY } from "@/lib/match-flow/timekeeper-copy";
+import {
+  cantFilmDueAt,
+  editLinkEnabled,
+  panelHidesFilmCard,
+  readyLabel,
+  seatCantFilm,
+  statusLine,
+} from "@/lib/match-flow/own-weight-rules";
+import { useFilmCard } from "@/lib/match-flow/own-weight-film-store";
+import { shortName } from "@/lib/match-flow/short-name";
+import { Button } from "@/components/ui/elo-system/button";
+import { serverNow, useRerenderAt, useSecondsLeft } from "../crew/use-seconds-left";
+import { useFaceoffContext } from "./faceoff-context";
+import { FaceoffTopBar, LeaveButton, useLeaveOnBack } from "./faceoff-top-bar";
+import { VsPlate, VsPlateSeatFooter } from "./vs-plate";
+import { OwnWeightOpponentCard } from "./own-weight-opponent-card";
+import { OwnWeightFilmCard } from "./own-weight-film-card";
+import { OwnWeightStatus } from "./own-weight-status";
+import { OwnWeightEditSheet } from "./own-weight-edit-sheet";
+import { TextLink } from "./own-weight-parts";
+import { DecisionCard, NoAnswerCard, SubjectAnswer, SubjectLapsedPanel, SubjectWaitsPanel } from "./weight-flag-panels";
 
 /**
- * STUB by Foundation (CONTRACT.md part 2 section 6.4), owned by slice B from
- * the commit that added it. The own-weight face-off (P-TKS-03): one screen
- * for the weigh-in and the ready check, in timekeeper mode and in a
- * two-athlete own-weight match. Three pieces, because the CameraView keeps
- * its tree slot from the face-off to live (`match-recorder-surface.tsx`):
- * the wizard renders the top and the above-camera piece, then its camera
- * slot, and the step renderer renders the body below it. The props are
- * frozen; the bodies are slice B's. Until B lands, the shipped face-off at
- * phase "ready" stands in.
+ * The own-weight face-off (CONTRACT.md part 2 section 6.4; boards P-TKS-03
+ * and P-TKS-04; plan 5.3): one screen for the weigh-in and the ready check,
+ * for an athlete in timekeeper mode and in a two-athlete own-weight match.
+ * Three pieces, because the CameraView keeps its tree slot from the face-off
+ * to live (`match-recorder-surface.tsx`): the wizard renders the top and the
+ * above-camera piece, then its camera slot (the film card's live preview),
+ * and the step renderer renders the body below it. The legacy face-off
+ * (`FaceoffTop`, `FaceoffBody`, the opponent check plate) is untouched and
+ * never mounts here (TA-14).
+ *
+ * Timekeeper mode adds the seat footer inside the plate and the
+ * timekeeper's status lines; a two-athlete match has neither, keeps the
+ * shipped rating on the plate (PM-TKS-24), the shipped two-athlete status
+ * strings and the "No one is recording this match" alert, and starts on its
+ * own (`useDualAutoStart`, fed by the server's ready rows).
  */
 export interface OwnWeightFaceoffProps {
   matchId: string;
@@ -22,17 +49,150 @@ export interface OwnWeightFaceoffProps {
   durationSeconds: number;
 }
 
-/** Above the camera: the top bar ("FACE-OFF", Leave) and the big VsPlate with readiness and, in timekeeper mode, the seat footer. Stub: the shipped FaceoffTop at phase "ready". */
-export function OwnWeightFaceoffTop({ me, opponent }: OwnWeightFaceoffProps): React.ReactElement {
-  return <FaceoffTop phase="ready" me={me} opponent={opponent} />;
+/** Above the camera: the top bar ("FACE-OFF", Leave) and the big VsPlate with readiness and, in timekeeper mode, the seat footer. */
+export function OwnWeightFaceoffTop({ mode, me, opponent }: OwnWeightFaceoffProps): React.ReactElement {
+  const f = useFaceoffContext();
+  const ow = f.ownWeight;
+  useLeaveOnBack(f.canLeave, f.leave);
+  const seat = mode === "timekeeper" ? (ow?.state?.seat ?? null) : null;
+  // PM-TKS-24: a two-athlete own-weight match keeps the shipped rating; timekeeper mode never shows one (X-02).
+  const rating = (a: MatchAthleteView) => (mode === "two_athlete" ? { elo: a.currentElo } : undefined);
+  return (
+    <View style={{ gap: 12 }}>
+      <FaceoffTopBar
+        label={TIMEKEEPER_COPY["TKS-130"]}
+        leave={
+          f.canLeave ? (
+            <LeaveButton
+              testID="faceoff-leave"
+              accessibilityRole="button"
+              accessibilityLabel={SHIPPED_COPY.leave.a11y}
+              cancelling={f.cancelling}
+              onPress={f.leave}
+            />
+          ) : null
+        }
+      />
+      <VsPlate
+        size="big"
+        viewerIsAthlete
+        left={{ athleteId: me.athleteId, displayName: me.displayName, weightLbs: ow?.myWeight ?? null, readiness: ow?.meReady ? "ready" : "not_ready", rating: rating(me) }}
+        right={{
+          athleteId: opponent.athleteId,
+          displayName: opponent.displayName,
+          tag: TIMEKEEPER_COPY["TKS-132"],
+          readiness: ow?.opponentReady ? "ready" : "not_ready",
+          rating: rating(opponent),
+        }}
+        footer={seat ? <VsPlateSeatFooter timekeeperName={seat.timekeeper.displayName} state={seat.state} /> : undefined}
+      />
+    </View>
+  );
 }
 
-/** Between the header and the camera slot: their stated weight, the flag link, the gap strip, the film card's head and switch. Stub: null. */
-export function OwnWeightFaceoffAboveCamera(_props: OwnWeightFaceoffProps): React.ReactElement | null {
-  return null;
+/** Between the header and the camera slot: their stated weight, the flag link, the gap strip, and the film card (its preview is the camera slot right under it). */
+export function OwnWeightFaceoffAboveCamera({ matchId, mode, me, opponent }: OwnWeightFaceoffProps): React.ReactElement | null {
+  const f = useFaceoffContext();
+  const ow = f.ownWeight;
+  if (!ow) return null;
+  return (
+    <View style={{ gap: 12 }}>
+      <OwnWeightOpponentCard ow={ow} opponentName={opponent.shortName} />
+      {panelHidesFilmCard(ow.panel) ? null : (
+        <OwnWeightFilmCard
+          matchId={matchId}
+          athleteId={me.athleteId}
+          mode={mode}
+          opponentName={opponent.shortName}
+          opponentRecording={f.opponentRecording}
+        />
+      )}
+    </View>
+  );
 }
 
-/** Below the camera, from the step renderer: the card's foot, the status line, "Ready at {w} lbs", "Not my weight? Edit", the flag sheets. Stub: the shipped FaceoffBody at phase "ready". */
-export function OwnWeightFaceoffBody({ matchId, me, opponent, durationSeconds }: OwnWeightFaceoffProps): React.ReactElement {
-  return <FaceoffBody phase="ready" me={me} opponent={opponent} matchId={matchId} durationSeconds={durationSeconds} />;
+/** Below the camera: the flag panels, the status line, "Ready at {w} lbs", "Not my weight? Edit" and the edit sheet. */
+export function OwnWeightFaceoffBody({ matchId, mode, opponent }: OwnWeightFaceoffProps): React.ReactElement | null {
+  const f = useFaceoffContext();
+  const ow = f.ownWeight;
+  const film = useFilmCard(matchId);
+  const [editing, setEditing] = React.useState(false);
+  const seat = mode === "timekeeper" ? (ow?.state?.seat ?? null) : null;
+  const awaySeconds = useSecondsLeft(seat?.state === "away" ? seat.seatFailAt : null);
+  useRerenderAt(seat?.state === "not_ready" ? cantFilmDueAt(seat.cantFilmSince) : null);
+  if (!ow) return null;
+
+  const line = statusLine({
+    mode,
+    meReady: ow.meReady,
+    oppReady: ow.opponentReady,
+    starting: f.starting,
+    hold: ow.hold,
+    cleared: ow.cleared,
+    filming: film.state === "on" || film.state === "on_locked",
+    seat: seat ? { state: seat.state, name: shortName(seat.timekeeper.displayName) } : null,
+    cantFilm: seatCantFilm(seat?.state, seat?.cantFilmSince, serverNow()),
+    awaySecondsLeft: awaySeconds,
+    swapAvailable: ow.state?.swapAvailable === true,
+    // The audio capability (C7, plan section 6): false until the device spike passes and slice N ships it.
+    audio: false,
+    opponentName: opponent.shortName,
+  });
+  // Nothing appears above a primary (plan 5.2; REVIEW-B-r1 M-3): while Ready is on screen the one swap goes below it.
+  const swapBelow = line.swap && !ow.meReady;
+  const status = <OwnWeightStatus line={swapBelow ? { ...line, swap: false } : line} onSwap={() => void ow.swap()} swapBusy={ow.busy != null} />;
+  const flagger = opponent.shortName;
+  const showReady = !ow.meReady && !ow.hold && !f.starting;
+  // Never while a flag holds the match: the server refuses the edit then (`weight_flagged`; m-9).
+  const showEdit = ow.panel === "none" && !ow.hold;
+  // Until the first state read lands there is no opponent weight to be ready at (m-5), and a stale tap waits for its re-read (n-6).
+  const readyBlocked = ow.state == null || ow.rereading || ow.busy != null;
+  return (
+    <View style={{ gap: 12 }}>
+      {ow.panel === "subject_answer" ? (
+        <SubjectAnswer ow={ow} flaggerName={flagger} status={status} />
+      ) : (
+        <>
+          {ow.panel === "subject_waits" ? <SubjectWaitsPanel ow={ow} flaggerName={flagger} /> : null}
+          {ow.panel === "subject_lapsed" ? <SubjectLapsedPanel flaggerName={flagger} /> : null}
+          {status}
+          {ow.panel === "decide" ? <DecisionCard ow={ow} opponentName={opponent.shortName} /> : null}
+          {ow.panel === "decide_no_answer" ? <NoAnswerCard ow={ow} opponentName={opponent.shortName} /> : null}
+          {showReady ? (
+            <Button
+              testID="ready-button"
+              label={readyLabel(ow.myWeight ?? f.myWeight)}
+              height={64}
+              busy={ow.busy === "ready"}
+              disabled={readyBlocked}
+              onPress={() => void ow.ready()}
+            />
+          ) : null}
+        </>
+      )}
+      {showEdit ? (
+        <TextLink
+          testID="own-weight-edit"
+          label={TIMEKEEPER_COPY["TKS-033"]}
+          disabled={!editLinkEnabled(ow.editsLeft) || ow.busy != null || f.starting}
+          onPress={() => setEditing(true)}
+        />
+      ) : null}
+      {swapBelow ? (
+        <TextLink testID="own-weight-swap" label={TIMEKEEPER_COPY["TKS-076"]} disabled={ow.busy != null} onPress={() => void ow.swap()} />
+      ) : null}
+      <OwnWeightEditSheet
+        visible={editing}
+        matchId={matchId}
+        origin="faceoff"
+        currentLbs={ow.myWeight}
+        opponentWeightSeen={ow.opponentWeight}
+        opponentName={opponent.shortName}
+        editsLeft={ow.editsLeft}
+        onSaved={() => undefined}
+        onClose={() => setEditing(false)}
+      />
+    </View>
+  );
 }
+

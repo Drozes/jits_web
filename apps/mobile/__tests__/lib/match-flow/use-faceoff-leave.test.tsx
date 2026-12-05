@@ -245,13 +245,21 @@ describe("the timekeeper's Leave before the start (timekeeper_seat, A5)", () => 
     expect(mockToast.error).not.toHaveBeenCalled();
   });
 
-  it("a network failure re-arms and re-reads, with no raw message shown (M-R4)", async () => {
+  it("a network failure re-arms and re-reads, and says Couldn't leave, with no raw message shown (M-R4; slice C request 1)", async () => {
     mockLeaveSeat.mockRejectedValue(new Error("offline"));
     const { result } = setup({ leave: "timekeeper_seat", roles: timekeeperRoles });
     await leaveAndAnswer(result);
     expect(reconcileNow).toHaveBeenCalled();
     expect(result.current.cancelling).toBe(false);
-    expect(mockToast.error).not.toHaveBeenCalled();
+    expect(mockToast.error).toHaveBeenCalledTimes(1);
+    expect(mockToast.error).toHaveBeenCalledWith({ text1: "Couldn't leave", description: "Check your connection and try again." });
+  });
+
+  it("an unknown refusal is a failure too: the same toast, never the server's text", async () => {
+    mockLeaveSeat.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "raw server text" } });
+    const { result } = setup({ leave: "timekeeper_seat", roles: timekeeperRoles });
+    await leaveAndAnswer(result);
+    expect(mockToast.error).toHaveBeenCalledWith({ text1: "Couldn't leave", description: "Check your connection and try again." });
   });
 
   it("the clock was running after all (a no contest): the wizard's exit shows it (TK-NC3)", async () => {
@@ -272,5 +280,46 @@ describe("no Leave (none)", () => {
     expect(alert).not.toHaveBeenCalled();
     expect(mockCancel).not.toHaveBeenCalled();
     expect(mockLeaveSeat).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * REVIEW-B-r1 r2-1 (integration): the own-weight face-off holds its auto-start
+ * run while the Leave alert is open. The hook reports the alert opening and
+ * every way the athlete stays (Keep Waiting, the alert dismissed, a cancel
+ * that failed); without the callbacks the alert is the shipped one.
+ */
+describe("the hold around the Leave alert (r2-1)", () => {
+  it("reports the alert opening, then Keep Waiting and a dismiss as staying", async () => {
+    const onAlertOpen = jest.fn();
+    const onKeepWaiting = jest.fn();
+    const { result } = setup({ onAlertOpen, onKeepWaiting } as never);
+    let buttons: { onPress?: () => void }[] = [];
+    let options: { onDismiss?: () => void } | undefined;
+    jest.spyOn(Alert, "alert").mockImplementation((_t, _m, b, o) => {
+      buttons = (b ?? []) as typeof buttons;
+      options = o as typeof options;
+    });
+    act(() => result.current.leave());
+    expect(onAlertOpen).toHaveBeenCalledTimes(1);
+    expect(onKeepWaiting).not.toHaveBeenCalled();
+    buttons[0].onPress?.();
+    options?.onDismiss?.();
+    expect(onKeepWaiting).toHaveBeenCalledTimes(2);
+    expect(mockCancel).not.toHaveBeenCalled();
+  });
+
+  it("a cancel that fails counts as staying", async () => {
+    mockCancel.mockResolvedValueOnce({ ok: false, error: { code: "UNKNOWN", message: "boom" } });
+    const onKeepWaiting = jest.fn();
+    const { result } = setup({ onAlertOpen: jest.fn(), onKeepWaiting } as never);
+    await leaveAndAnswer(result);
+    expect(onKeepWaiting).toHaveBeenCalledTimes(1);
+  });
+
+  it("without the callbacks the alert is the shipped one (no options argument)", async () => {
+    const { result } = setup();
+    const alert = await leaveAndAnswer(result, false);
+    expect(alert.mock.calls[0]).toHaveLength(3);
   });
 });
