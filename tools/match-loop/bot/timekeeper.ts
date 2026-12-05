@@ -129,9 +129,15 @@ export function clockSeconds(
   return Math.max(0, Math.floor(ms / 1000));
 }
 
-/** The reconcile roles of an athlete in a timekeeper-mode match (what `targetFor` reads). */
+/**
+ * The reconcile roles of an athlete in a timekeeper-mode match (what
+ * `targetFor` reads). `caps` is required by the app's routing (Foundation
+ * 33506cf1): a timekeeper-mode match is always on the own-weight rules
+ * (`weightRulesOf` in `apps/mobile/lib/match-flow/match-roles.ts`), as the
+ * app derives them. The routing itself is keyed on the mode.
+ */
 export function tkAthleteRoles(meId: string, opponentId: string, viewer: "challenger" | "opponent"): ReconcileRoles {
-  return { me: { athleteId: meId }, athletes: [{ athleteId: meId }, { athleteId: opponentId }], mode: "timekeeper", viewer };
+  return { me: { athleteId: meId }, athletes: [{ athleteId: meId }, { athleteId: opponentId }], mode: "timekeeper", viewer, caps: { weightRules: "own_only" } };
 }
 
 /**

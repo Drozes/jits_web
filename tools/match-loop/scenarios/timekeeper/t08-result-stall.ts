@@ -7,7 +7,7 @@ import { EnvError, HarnessError, pollUntil } from "../../lib/util";
 import {
   finishWithin,
   pickAndSeat,
-  tkBothConfirm,
+  tkBothOnVerdict,
   tkEnd,
   tkFaceoffToLive,
   tkRecord,
@@ -101,7 +101,7 @@ async function stall(ctx: ScenarioCtx, cast: TkCast, gold: string): Promise<void
   await tkRecord(ctx, cast, m, cast.green, side, { result: "submission", winnerId: ctx.ids.blue, submissionCode: "armbar", finishTimeSeconds: finishWithin(finalElapsedS) });
   const resolved = await tkDb.flags(m.matchId);
   ctx.eq("db:late-record-resolves-the-flag", true, resolved.some((f) => f.kind === "result_stall" && !!f.resolved_at));
-  await tkBothConfirm(ctx, m);
+  await tkBothOnVerdict(ctx, m);
 }
 
 export default scenario;

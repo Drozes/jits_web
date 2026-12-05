@@ -169,7 +169,9 @@ export interface ConfirmOutcome {
  * That is all `targetFor` reads.
  */
 function selfRunRoles(meId: string, opponentId: string): ReconcileRoles {
-  return { me: { athleteId: meId }, athletes: [{ athleteId: meId }, { athleteId: opponentId }] };
+  // The legacy two-athlete bot (it sends no own_weight_v1): the shipped check rules, so the
+  // legacy tiers stay on the legacy path (Foundation review, caps required since 33506cf1).
+  return { me: { athleteId: meId }, athletes: [{ athleteId: meId }, { athleteId: opponentId }], caps: { weightRules: "legacy_check" } };
 }
 
 /**

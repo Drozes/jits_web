@@ -8,7 +8,7 @@ import {
   checkTkDone,
   seat,
   tkBlueChallengesRed,
-  tkBothConfirm,
+  tkBothOnVerdict,
   tkEnd,
   tkFaceoffToLive,
   tkRecord,
@@ -55,7 +55,7 @@ const scenario: Scenario = {
       await tkFaceoffToLive(ctx, cast, m, cast.green, side);
       await tkEnd(ctx, m, side);
       await tkRecord(ctx, cast, m, cast.green, side, { result: "draw" });
-      await tkBothConfirm(ctx, m);
+      await tkBothOnVerdict(ctx, m);
       await checkSummary(ctx, "DRAW", { matchId: m.matchId, stake: null });
       await checkTkDone(ctx, m, cast.green, side, { draw: true });
       await exitToArena(ctx);

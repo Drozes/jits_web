@@ -892,16 +892,29 @@ test("the clock reading runs from GO, without the paused time", () => {
   assert.equal(clockSeconds({ started_at: started, total_paused_duration: 0, paused_at: pausedAt }, t0 + APP_TIMING.COUNTDOWN_MS + 50_000), 30, "the current pause counts as paused");
 });
 
-test("the bot athlete routes through the app's timekeeper-mode targetFor (spec 6.2)", () => {
+test("the bot athlete routes through the app's timekeeper-mode targetFor (spec 6.2; CONTRACT part 2 section 5)", () => {
   const roles = tkAthleteRoles("me", "opp", "challenger");
+  assert.deepEqual(roles.caps, { weightRules: "own_only" }, "a timekeeper-mode match is on the own-weight rules, as the app derives them");
   const t = (s: Partial<Parameters<typeof targetFor>[0]>) => targetFor({ status: "pending", confirmedAthleteIds: [], ...s }, roles);
   assert.equal(t({ timekeeperId: null }), "crew");
-  assert.equal(t({ timekeeperId: "tk" }), "weight");
+  // Routing change (Foundation 33506cf1, keyed on the mode): a seated athlete is on the merged face-off.
+  assert.equal(t({ timekeeperId: "tk" }), "ready");
   assert.equal(t({ status: "in_progress", endedAt: null }), "live");
   assert.equal(t({ status: "in_progress", endedAt: "2026-10-20T10:00:00Z" }), "result");
-  assert.equal(t({ status: "completed", confirmedAthleteIds: ["me"] }), "confirm");
+  // Routing change (D-8): a completed match is the verdict for every athlete; no athlete confirms.
+  assert.equal(t({ status: "completed", confirmedAthleteIds: [] }), "summary");
+  assert.equal(t({ status: "completed", confirmedAthleteIds: ["me"] }), "summary");
   assert.equal(t({ status: "completed", confirmedAthleteIds: ["me", "opp"] }), "summary");
   assert.equal(t({ status: "cancelled" }), "exit");
+});
+
+test("the legacy two-athlete bot keeps the shipped routing (caps legacy_check): confirm until both confirmed", () => {
+  const roles = { me: { athleteId: "me" }, athletes: [{ athleteId: "me" }, { athleteId: "opp" }] as const, caps: { weightRules: "legacy_check" as const } };
+  const t = (s: Partial<Parameters<typeof targetFor>[0]>) => targetFor({ status: "pending", confirmedAthleteIds: [], ...s }, roles);
+  assert.equal(t({ status: "in_progress" }), "live");
+  assert.equal(t({ status: "completed", confirmedAthleteIds: ["me"] }), "confirm");
+  assert.equal(t({ status: "completed", confirmedAthleteIds: ["me", "opp"] }), "summary");
+  assert.match(src("tools/match-loop/bot/match-side.ts"), /caps: \{ weightRules: "legacy_check" \}/, "the legacy bot states the legacy rules");
 });
 
 test("the bot athlete reads its step through the app's own snapshot (no second derivation)", () => {
@@ -1975,8 +1988,14 @@ test("Blue's timekeeper-mode Confirm is pressed once, only once offered and enab
   for (const f of readdirSync(dir)) assert.doesNotMatch(readFileSync(join(dir, f), "utf8"), /ui\.confirmResult\(/, `${f} confirms through blueConfirmsOnce`);
   const flows = src("tools/match-loop/scenarios/timekeeper/tk-flows.ts");
   assert.match(flows, /\.confirmOnce\(TK\.step\)\);\n\s+ctx\.eq\("ui:tk-confirm-one-press", 1, presses/);
-  assert.match(flows, /await blueConfirmsOnce\(ctx, "Blue confirms"\);[^]*?waitStep\("summary", TK\.handshake\)/);
-  assert.match(src("tools/match-loop/scenarios/timekeeper/t09-result-edit.ts"), /await blueConfirmsOnce\(ctx, "Blue confirms the \(wrong\) result"\);\n\s+await ctx\.step\("Blue reaches the verdict", \(\) => ctx\.ui\.waitStep\("summary", TK\.handshake\)\);/);
+  // D-8 (Timekeeper mode, simplified, CONTRACT part 2 section 5): no timekeeper-mode athlete
+  // confirms, so no timekeeper scenario presses Confirm; both athletes stay on the verdict.
+  for (const f of readdirSync(dir)) {
+    if (f === "tk-flows.ts") continue;
+    assert.doesNotMatch(readFileSync(join(dir, f), "utf8"), /blueConfirmsOnce\(ctx/, `${f} presses no athlete Confirm in timekeeper mode (D-8)`);
+  }
+  assert.match(flows, /export async function tkBothOnVerdict[^]*?waitStep\("summary", TK\.handshake\)[^]*?db:no-athlete-confirmation/);
+  assert.match(flows, /export async function tkRecord[^]*?waitStep\("summary", TK\.step\)/, "the record puts Blue on the verdict");
 });
 
 test("a Confirm that settles in the bottom band (the LogBox toast's) is never tapped there: it is scrolled into view first (W3FIX review minor 2)", async () => {

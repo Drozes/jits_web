@@ -6,7 +6,7 @@ import {
   finishWithin,
   pickAndSeat,
   tkBlueChallengesRed,
-  tkBothConfirm,
+  tkBothOnVerdict,
   tkEnd,
   tkFaceoffToLive,
   tkRecord,
@@ -23,12 +23,12 @@ const EDIT_S = 20;
  * (`tk_edit_window`; production 30 minutes from `completed_at`) the edit is
  * refused `edit_window_closed`, nothing changes (`result_edit_count` 0, the
  * winner as recorded), the timekeeper's state reads the window closed, and
- * Blue stays on confirm with no TK-RC1. Both then confirm.
+ * Blue stays on the verdict (D-8: no athlete confirm) with no TK-RC1.
  */
 const scenario: Scenario = {
   id: "T18",
   tier: "timekeeper",
-  title: "Edit window closed: the timekeeper's late edit is refused edit_window_closed, Blue stays on confirm",
+  title: "Edit window closed: the timekeeper's late edit is refused edit_window_closed, Blue stays on the verdict",
   needs: ["M3", "M4", "M5", "M8"],
   async run(ctx) {
     await tkScenario(ctx, { windows: { tk_edit_window: EDIT_S } }, async (cast) => {
@@ -49,9 +49,9 @@ const scenario: Scenario = {
       const row = await tkDb.match(m.matchId);
       ctx.eq("db:result-unchanged", { result_edit_count: 0, edited: false }, { result_edit_count: row?.result_edit_count, edited: !!row?.result_edited_at });
       await pace(3_000);
-      ctx.eq("ui:still-on-confirm", "confirm", await ctx.ui.currentStep());
+      ctx.eq("ui:still-on-the-verdict", "summary", await ctx.ui.currentStep(), "D-8: a timekeeper-mode athlete is on the verdict once the result is recorded");
       ctx.eq("ui:no-tk-rc1", false, await cast.ui.hasLabel(TK_UI.changedResult(cast.green.me.displayName)));
-      await tkBothConfirm(ctx, m);
+      await tkBothOnVerdict(ctx, m);
     });
   },
 };

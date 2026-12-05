@@ -291,7 +291,8 @@ export async function seat(ctx: ScenarioCtx, tk: TimekeeperBot, req: TkRequestRo
   const side = await ctx.step(`${tk.me.displayName} accepts and is seated`, () => tk.acceptAndSeat(req.id, m.athletes));
   await checkSeatedDb(ctx, tk, req, m);
   await ctx.step("Blue leaves crew for the face-off", () => ctx.ui.waitStepIn(["weight", "ready"], TK.step));
-  await ctx.expect("bot:red-routed-to-the-face-off", "weight", () => m.red.waitTarget((t) => t === "weight", "the face-off", T.db));
+  // Foundation 33506cf1: a seated timekeeper-mode athlete is on the merged face-off (`ready`).
+  await ctx.expect("bot:red-routed-to-the-face-off", "ready", () => m.red.waitTarget((t) => t === "ready", "the face-off", T.db));
   return side;
 }
 
@@ -421,19 +422,20 @@ export function finishWithin(finalElapsedS: number, wanted = 60): number {
 }
 
 /**
- * The timekeeper records; Blue moves to confirm with TK-R5 and no rating
- * (A25); the match is completed with no confirmation row for anyone.
+ * The timekeeper records; both athletes go straight to the verdict (D-8,
+ * CONTRACT part 2 section 5: a completed timekeeper-mode match is `summary`
+ * for everyone, no athlete confirms; Foundation routes on the mode); the
+ * match is completed with no confirmation row for anyone. The confirm step
+ * that drew TK-R5 and hid the rating (A25) is gone for these athletes; where
+ * the verdict names the timekeeper is slice D's (P-TKS-07).
  */
 export async function tkRecord(ctx: ScenarioCtx, cast: TkCast, m: TkMatch, tk: TimekeeperBot, side: TimekeeperSide, result: BroadcastResult): Promise<void> {
   const rec = await ctx.step("the timekeeper records the result", () => side.record(result));
   ctx.eq("bot:timekeeper-record-ok", { ok: true }, rec);
-  await ctx.step("Blue is moved to the confirm step", () => ctx.ui.waitStep("confirm", TK.step));
-  await ctx.expect("bot:red-routed-to-confirm", "confirm", () => m.red.waitTarget((t) => t === "confirm", "the confirm step", T.db));
-  await ctx.expect("ui:result-recorded-by-timekeeper", true, async () => {
-    await cast.ui.waitLabel(TK_UI.recordedBy(tk.me.displayName), TK.step);
-    return true;
-  });
-  ctx.eq("ui:no-rating-on-confirm", false, await cast.ui.hasLabel(new RegExp(`^${YOUR_RATING}$`, "i")), "A25");
+  await ctx.step("Blue is moved to the verdict (D-8: no athlete confirm)", () => ctx.ui.waitStep("summary", TK.step));
+  await ctx.expect("bot:red-routed-to-the-verdict", "summary", () => m.red.waitTarget((t) => t === "summary", "the verdict", T.db));
+  ctx.eq("ui:no-athlete-confirm", false, !!(await ctx.idb.find(TK_UI.confirm)), "D-8: no Confirm (confirm-result) for a timekeeper-mode athlete");
+  ctx.skip("ui:result-recorded-by-timekeeper", `TK-R5 (${tk.me.displayName}) was drawn on the athlete confirm step, which D-8 removed; slice D places it (P-TKS-07)`);
   const row = await tkDb.match(m.matchId);
   ctx.eq("db:match-completed", { status: "completed", result: result.result }, { status: row?.status, result: row?.result });
   ctx.eq("db:no-confirmation-at-record", 0, (await db.confirmations(m.matchId)).length, "the timekeeper's record confirms nobody");
@@ -451,26 +453,17 @@ export async function blueConfirmsOnce(ctx: ScenarioCtx, title: string): Promise
 }
 
 /**
- * Both athletes confirm (Blue on screen, Red's bot with the edit count);
- * both reach the verdict: Blue on screen, Red through the app's own routing
- * read from the database (TEST-PLAN 4.2 T1: the verdict on both athletes).
+ * Both athletes are on the verdict with nothing to confirm (D-8): Blue on
+ * screen (after a beat, so a late move back to confirm would show), Red
+ * through the app's own routing read from the database, and no
+ * confirmation row (Blue's app never confirms; Red's bot mirrors the app).
+ * Replaces "both confirm" (TEST-PLAN 4.2 T1) for timekeeper-mode matches.
  */
-export async function tkBothConfirm(ctx: ScenarioCtx, m: TkMatch): Promise<void> {
-  const redRun = (async () => {
-    await pace(ctx.opts.timing === "human" ? 1_200 : 100);
-    return m.red.confirm();
-  })();
-  redRun.catch(() => undefined);
-  await blueConfirmsOnce(ctx, "Blue confirms");
-  const r = await redRun;
-  ctx.eq("bot:red-confirm-ok", true, r.ok, r.ok ? undefined : `${r.code} ${r.message}`);
-  await ctx.step("Blue reaches the verdict", () => ctx.ui.waitStep("summary", TK.handshake));
-  const conf = await pollUntil("2 confirmations", async () => {
-    const c = await db.confirmations(m.matchId);
-    return c.length >= 2 ? c : undefined;
-  }, { timeoutMs: 8_000 }).catch(() => db.confirmations(m.matchId));
-  ctx.eq("db:confirmations-athletes-only", [...m.athletes].sort(), conf.map((c) => c.athlete_id).sort());
-  await ctx.expect("bot:red-routed-to-the-verdict", "summary", () => m.red.waitTarget((t) => t === "summary", "the verdict", T.db));
+export async function tkBothOnVerdict(ctx: ScenarioCtx, m: TkMatch): Promise<void> {
+  await pace(ctx.opts.timing === "human" ? 2_000 : 300);
+  await ctx.step("Blue stays on the verdict", () => ctx.ui.waitStep("summary", TK.handshake));
+  await ctx.expect("bot:red-on-the-verdict", "summary", () => m.red.waitTarget((t) => t === "summary", "the verdict", T.db));
+  ctx.eq("db:no-athlete-confirmation", [], (await db.confirmations(m.matchId)).map((c) => c.athlete_id), "D-8: no athlete confirms a timekeeper-mode result");
 }
 
 /**
@@ -505,15 +498,18 @@ export async function checkTkDone(
   ctx.eq("db:athletes-told-recorded", [...m.athletes].sort(), recipientsOf(n, "timekeeper_result_recorded"), "TK-N7");
   const row = await tkDb.match(m.matchId);
   ctx.eq("db:recorded-by-the-timekeeper", { result_recorded_by_admin: false }, { result_recorded_by_admin: row?.result_recorded_by_admin });
+  // D-8: no athlete confirm closes the edit window, so it stays open for its
+  // 30 minutes (A24) and the timekeeper's Home may offer the match until then:
+  // recorded, not asserted (an earlier run's open result can be the one offered).
   const mine = await tk.myTimekeepingMatch();
-  ctx.eq(
-    "bot:timekeeper-done-off-home",
-    { ok: true, offersThisMatch: false },
-    mine.ok ? { ok: true, offersThisMatch: mine.data?.matchId === m.matchId } : { ok: false, code: mine.error.code },
-    mine.ok && mine.data ? `Home offers another match: ${mine.data.matchId} (${mine.data.status}), left by an earlier run` : "both confirmed: the edit window is closed, Home no longer offers the match (A24)",
+  ctx.oracle(
+    "bot:timekeeper-home-offer",
+    true,
+    "informational (D-8: the edit window stays open 30 minutes after the record)",
+    mine.ok ? { offersThisMatch: mine.data?.matchId === m.matchId, offered: mine.data?.matchId ?? null } : { code: mine.error.code },
   );
   const st = await side.state();
-  ctx.eq("bot:timekeeper-edit-closed", false, st?.editOpen ?? null);
+  ctx.eq("bot:timekeeper-edit-open-after-record", true, st?.editOpen ?? null, "D-8: the window is not closed by athlete confirms; it closes 30 minutes after the record");
 }
 
 /**

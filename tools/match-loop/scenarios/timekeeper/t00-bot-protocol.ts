@@ -77,7 +77,7 @@ const scenario: Scenario = {
       const side = await ctx.step("Gold accepts (consent first when missing) and is seated", () => tk.acceptAndSeat(req.id, m.athletes));
       await checkSeatedDb(ctx, tk, req, m);
       ctx.eq("db:timekeeper-consented", true, await tkDb.consented(tk.me.id), "TK-T7, TK-T8: accept needs the AI consent");
-      await bothRouted(ctx, "bot:athletes-on-the-face-off", "weight", sides);
+      await bothRouted(ctx, "bot:athletes-on-the-face-off", "ready", sides);
 
       // Flag probe: the flag holds Start (as one blocker among others), then is withdrawn.
       const rr = await ctx.step("Red readies (TK-F4)", () => redSide.markReady());
@@ -143,7 +143,8 @@ const scenario: Scenario = {
       const done = await tkDb.match(matchId);
       ctx.eq("db:match-completed", { status: "completed", result: "submission" }, { status: done?.status, result: done?.result });
       ctx.eq("db:no-confirmation-at-record", 0, (await db.confirmations(matchId)).length, "the timekeeper's record confirms nobody");
-      await bothRouted(ctx, "bot:athletes-on-confirm", "confirm", sides);
+      // D-8 (Foundation 33506cf1): a completed timekeeper-mode match is the verdict for both athletes.
+      await bothRouted(ctx, "bot:athletes-on-the-verdict-at-record", "summary", sides);
       const redFirst = await ctx.step("Red confirms the recorded result", () => redSide.confirm());
       ctx.eq("bot:red-confirm-ok", true, redFirst.ok, redFirst.ok ? undefined : `${redFirst.code} ${redFirst.message}`);
       const edit = await ctx.step("Gold corrects the winner to Green", () =>
@@ -165,7 +166,8 @@ const scenario: Scenario = {
           return recipientsOf(rows, "timekeeper_result_edited").length >= 2 ? rows : undefined;
         }, { timeoutMs: 5_000 }).catch(() => tkDb.notifications(matchId));
         ctx.eq("db:athletes-told-edited", [...m.athletes].sort(), recipientsOf(n, "timekeeper_result_edited"), "TK-N9");
-        await bothRouted(ctx, "bot:athletes-back-on-confirm", "confirm", sides);
+        // D-8: the A8 move back to confirm is gone for timekeeper-mode athletes.
+        await bothRouted(ctx, "bot:athletes-stay-on-the-verdict-after-the-edit", "summary", sides);
         const redAgain = await ctx.step("Red confirms the corrected result", () => redSide.confirm());
         ctx.eq("bot:red-reconfirm-ok", true, redAgain.ok, redAgain.ok ? undefined : `${redAgain.code} ${redAgain.message}`);
       } else {
