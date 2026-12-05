@@ -46,7 +46,7 @@ interface MatchStepRendererProps {
   confirmedAthleteIds: string[];
   /** B3/B4 fields read from the match in hand (null on an older backend). */
   extras: MatchExtras;
-  /** "Record from my phone" (decision 5). */
+  /** This phone films the match (decision 5): the legacy face-off's opt-in, or the own-weight film card (section 6.5). */
   recording: boolean;
   /** The match's rated weights (see useMatchWeights). */
   matchWeights?: { mine: number | null; theirs: number | null };

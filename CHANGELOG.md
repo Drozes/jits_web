@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+### Mobile: timekeeper mode, simplified (Foundation)
+
+Contract `tks-handoff/CONTRACT.md` part 2 (frozen 2026-12-05). The Foundation layer the slices build on; the screens are the slices' (A to E) and their lines join this section as they land. Needs the jr_be timekeeper mode, simplified migrations before any release (the wrapper types are hand-written until the generated types replace them). Every timekeeper-mode string is a deck id; the shipped words stay until the F-final cleanup.
+
+**Added**
+- `packages/shared/src/api/timekeeper.ts`: the simplified RPC wrappers (ready with the opponent's weight seen, own-weight re-weigh, the weight flag and its answer and decision, the timekeeper queue and pre-picks, standby, swap, search extension and cancel, seat release, pause at, the client tick, candidate sections, search, stats), the new state shape (`TimekeeperMatchStateFull`, `parseTimekeeperMatchState`, `fullTimekeeperState`), 31 error codes, and the hand-written RPC types in one marked block.
+- `apps/mobile/lib/supabase/client.ts`: `CLIENT_CAPABILITIES` (`timekeeper_v1`, `timekeeper_v2`, `own_weight_v1`), sent as `x-elo-client-caps`; the D-9 rollback removes one line.
+- `apps/mobile/lib/dev/dev-sim-hooks.ts`, `dev-control-protocol.ts`, `dev-control-channel.ts`: the dev-only simulated camera and request interceptor (lifted from the simulator spike), armed by the iOS user default `devSim` or the realtime topic `dev-sim:<athleteId>`; inert in a release bundle (`__tests__/lib/dev/dev-sim-hooks-inert.test.ts`).
+- `apps/mobile/lib/match-flow/timekeeper-telemetry.ts`: the three client events of plan section 13 under the `tk.` tag prefix (scrubbed to the athlete id).
+- `apps/mobile/lib/match-flow/timekeeper-copy-tks.ts`: the 343 generated `TKS-*` copy ids, from `design/native-screens/proposals/2026-11-30-timekeeper-simplified/COPY-DECK.json` by `tools/gen-copy-ids.mjs`; conformance checks `__tests__/lib/match-flow/copy-deck-conformance.test.ts` and `__tests__/design/board-copy-walk.test.ts`.
+- `apps/mobile/components/match-flow/faceoff/vs-plate.tsx` (VsPlate, VsPlateSeatFooter, formatLbs), `faceoff-top-bar.tsx` (the top bar, Leave and Android back, moved unchanged), `countdown-chip.tsx` (every countdown on the server clock).
+- Stubs with frozen props for the slices: `faceoff/own-weight-faceoff.tsx`, `own-weight-edit-sheet.tsx` (props in `own-weight-edit-sheet.props.ts`), `weight-dispute-no-contest.tsx`, `lib/match-flow/own-weight-filming.ts`, `lib/moderation/use-filming-setup.ts`, `components/highlight-viewer/verdict-share-block.tsx`.
+
+**Changed**
+- `apps/mobile/lib/match-flow/match-roles.ts`: `caps.weightRules` (own-weight rules for timekeeper mode and a two-athlete `own_weight_only` match), the own-weight two-athlete caps, and no athlete confirm in timekeeper mode (D-8).
+- Routing (`step-router.ts`, `reconcile.ts`, `step-transitions.ts`): a seated timekeeper-mode athlete is on one merged face-off (`ready`), a two-athlete own-weight match starts on `ready`, a weight-dispute cancel takes an athlete to the NO CONTEST screen and exits the timekeeper with its toast. A legacy match routes exactly as before.
+- `apps/mobile/lib/match-flow/use-timekeeper-state.ts`: also runs for an own-weight two-athlete match (2 s on the face-off, 1 s on live until the countdown length is known), listens to the queue and flag tables, feeds the server clock estimate and asks the server to apply its earliest deadline (`tick_timekeeper_match`).
+- `TK-W2`'s description: "No timekeeper joined in time. Nothing counts for either of you." (PM-TKS-9).
+- TK-D9's chip counts down on the server clock instead of the device clock.
+- The Matches tab and Film Room helpers say "Turn on filming at the face-off" (the legacy face-off row keeps "Record from my phone").
+- `apps/mobile/lib/video/use-video-recorder.ts`: reports `cameraReady` and `micPermission` (the timekeeper's heartbeat and the film card read them).
+
 ### Mobile: dynamic capture bitrate (jits-n2im.33.1)
 
 JS-only (OTA-eligible on runtime 1.0), no backend change, no UI or copy change. Spec `specs/dynamic-capture-bitrate/spec.md`. Before each match recording the app picks the recording bitrate from the network at the face-off and this phone's recent upload throughput, within fixed per-platform levels that never go below the floor, and freezes it with the capture quality so it never changes mid-recording. Device verification is `jits-n2im.33.2`.

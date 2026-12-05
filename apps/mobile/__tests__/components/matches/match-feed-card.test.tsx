@@ -295,7 +295,7 @@ describe("meta row (AC 2.4, 6.5)", () => {
 describe("recording helper (C-L6, AC 6.7)", () => {
   it("only the card asked to teach it shows C-L6 under C-L7", () => {
     const withHelper = renderCard({ item: libItem({ match_id: "a", videos: [] }), noFilmHelper: true });
-    expect(withHelper.getByTestId("film-card-helper")).toHaveTextContent("Turn on Record from my phone at face-off.");
+    expect(withHelper.getByTestId("film-card-helper")).toHaveTextContent("Turn on filming at the face-off.");
     withHelper.unmount();
     const without = renderCard({ item: libItem({ match_id: "b", videos: [] }) });
     expect(without.queryByTestId("film-card-helper")).toBeNull();

@@ -60,7 +60,7 @@ export function FilmRoomEmpty({
       <Panel testID="film-room-empty-filtered" title="NO MATCHES FOR THIS FILTER" body="Try another result or opponent." action={{ label: "Show all", onPress: onClear }} />
     )
   ) : (
-    <Panel testID="film-room-empty" title="NO FILM YET" body="Your matches land here after the final whistle. Turn on Record from my phone before your next match to get the film and a breakdown." />
+    <Panel testID="film-room-empty" title="NO FILM YET" body="Your matches land here after the final whistle. Turn on filming at the face-off before your next match to get the film and a breakdown." />
   );
 }
 

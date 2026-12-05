@@ -95,7 +95,7 @@ export function MatchFlowWizard({
   const palette = usePalette();
   // The verdict turns its status bar back to the theme once its hero scrolls away.
   const wizardScroll = useWizardScrollSource();
-  // "Record from my phone" only counts with AI processing consent (5.1.2(i)).
+  // The device's filming opt-in (the legacy face-off row) only counts with AI processing consent (5.1.2(i)).
   const recordingOptIn = useEffectiveRecordingOptIn(currentAthleteId);
   const aiConsent = useAiConsent();
   const { match, submissionTypes, isLoading, error, refresh, applyMatch } =
@@ -108,8 +108,8 @@ export function MatchFlowWizard({
     [match, currentAthleteId],
   );
   // Whether this phone records the match: the camera warms on it and the
-  // live step arms the recorder. An athlete's own "Record from my phone", as
-  // always. The timekeeper always records (D12, `caps.recordingRequired`),
+  // live step arms the recorder. A legacy athlete's own filming opt-in, as
+  // always (an own-weight athlete's comes from the film card, below). The timekeeper always records (D12, `caps.recordingRequired`),
   // whatever the device toggle says, but still only with AI processing
   // consent (5.1.2(i)) to the timekeeper text: without it the timekeeper's
   // camera gate asks first.
