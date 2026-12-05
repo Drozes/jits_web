@@ -1,9 +1,11 @@
 import * as React from "react";
 import { Alert } from "react-native";
+import { toast } from "@/components/ui/toast";
 // From the protocol module, not the hook module: tests mock the hook module.
 import { settleWithin } from "@jits/shared/hooks/session-match-channel";
 import { SEND_GRACE_MS, useMatchSyncContext } from "./match-sync-context";
 import { leaveSeat, LIVE_LEAVE_ALERT } from "./timekeeper-actions";
+import { TIMEKEEPER_COPY } from "./timekeeper-copy";
 
 interface TimekeeperLiveLeaveParams {
   matchId: string;
@@ -59,6 +61,11 @@ export function useTimekeeperLiveLeave({
       return;
     }
     setLeaving(false);
+    // Nothing changed on the server (jits-o47s.30): say so. A seat or clock that moved on is the re-read's to show.
+    if (outcome === "failed") {
+      const f = TIMEKEEPER_COPY["TKS-N11"].leaveFailed;
+      toast.error({ text1: f.title, description: f.description });
+    }
     reconcileNow();
   }, [broadcastMatchCancelled, busyRef, endedRef, matchId, reconcileNow, setLeaving]);
 

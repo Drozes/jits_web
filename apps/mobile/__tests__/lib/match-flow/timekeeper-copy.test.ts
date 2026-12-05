@@ -567,9 +567,9 @@ describe("SHIPPED_COPY: shipped strings a timekeeper-mode surface reuses (deck '
     });
 
     it("every timekeeper-mode press takes it from here (directly, or through the confirm or the press adapter), with no literal of its own", () => {
+      // PM-TKS-58, B-27 and CONTRACT part 2 8.2: slice C deleted `use-timekeeper-checks.ts` (the retired timekeeper verdicts).
       const direct = [
         ["lib", "match-flow", "use-merged-ready.ts"],
-        ["lib", "match-flow", "use-timekeeper-checks.ts"],
         ["lib", "match-flow", "use-timekeeper-start.ts"],
         ["components", "match-flow", "steps", "result-edit-entry.tsx"],
       ];

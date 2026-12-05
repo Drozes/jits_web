@@ -10,9 +10,12 @@ import { matchHaptics } from "@/lib/match-flow/use-haptics";
 import { clampFinishSeconds } from "@/lib/match-flow/clamp-finish-seconds";
 import type { UseVideoRecorderReturn } from "@/lib/video/use-video-recorder";
 import { toLiveAthlete, type LiveParticipant } from "@/lib/match-flow/live-view-state";
+import { noteTimekeeperSeat } from "@/lib/match-flow/use-timekeeper-presence";
 import { LiveBroadcast, type LiveControls } from "../live/live-broadcast";
 import { timekeeperLiveSlots } from "../live/timekeeper-live-plates";
+import { TimekeeperLiveScreen } from "../live/timekeeper-live-screen";
 import { liveTimeoutChip } from "../faceoff/timeout-chip";
+import { serverNow } from "../crew/use-seconds-left";
 
 export interface LiveStepProps {
   matchId: string;
@@ -89,6 +92,12 @@ export interface LiveStepProps {
   /** Timekeeper mode with a seated timekeeper (`stepSeams`): TK-L1, TK-L2, TK-D7, TK-D9, TK-L3, TK-K16. */
   timekeeper?: LiveTimekeeperSeam;
   /**
+   * The left-hand mirror of the timekeeper's thumb bar (PAUSE under the left
+   * thumb). Default false. No setting draws it yet (open question in
+   * SLICE-C.md), so every caller leaves it out.
+   */
+  mirrored?: boolean;
+  /**
    * Draws the TK-D9 no-contest countdown at `timeoutAt`. Default: M3's chip
    * (`faceoff/timeout-chip.tsx`, `liveTimeoutChip`), read-only, on the
    * on-media ground (jits-o47s.29). It shows only with a seated timekeeper
@@ -147,7 +156,12 @@ export function LiveStep(props: LiveStepProps) {
     endVia = "broadcast",
     timekeeper,
     renderTimeoutChip = liveTimeoutChip,
+    mirrored = false,
   } = props;
+  // Timekeeper mode reads the server's clock (finding 5, opt-in): every phone
+  // shows the server's match time and a pause tap is stamped in server-clock
+  // terms (B-16). A two-athlete match keeps the device clock.
+  const clockNow = timekeeper ? serverNow : undefined;
   const endedRef = React.useRef(false);
   const startHapticFiredRef = React.useRef(false);
   const warnHapticFiredRef = React.useRef(false);
@@ -168,7 +182,7 @@ export function LiveStep(props: LiveStepProps) {
   // which re-applies the DB pause state after a missed broadcast but ignores
   // a read older than a change already applied here.
   const timer = usePauseResync(
-    useSessionMatchTimer({ durationSeconds, startedAt, pausedAt, totalPausedDuration }),
+    useSessionMatchTimer({ durationSeconds, startedAt, pausedAt, totalPausedDuration, now: clockNow }),
     pausedAt,
     totalPausedDuration,
   );
@@ -205,6 +219,7 @@ export function LiveStep(props: LiveStepProps) {
     handleLeave,
     endFailures,
     canAutoEnd,
+    pauseView,
   } = useLiveControls({
     matchId,
     timer,
@@ -213,6 +228,7 @@ export function LiveStep(props: LiveStepProps) {
     onEnded: wrappedOnEnded,
     endVia,
     onLeftSeat: () => void recorder.stop(),
+    now: clockNow,
   });
 
   // Fire match-start haptic once when the step mounts
@@ -276,7 +292,7 @@ export function LiveStep(props: LiveStepProps) {
     runsClock,
     paused: timer.paused,
     ended,
-    busy: busy !== null,
+    busy: busy !== null || pauseView === "syncing",
     // The shipped error plate's state (`deriveLiveView`): the camera is
     // allowed and the recorder failed, so Restart can work. Without the
     // permission, the shipped permission plate stays (one action).
@@ -285,6 +301,44 @@ export function LiveStep(props: LiveStepProps) {
     onRestartCamera: () => void recorder.start(),
     renderTimeoutChip,
   });
+  // The seated timekeeper's heartbeat reports the camera and that the clock has started (`useTimekeeperPresence`).
+  const seatCameraReady = recorder.cameraReady;
+  React.useEffect(() => {
+    if (!timekeeper || !runsClock) return;
+    noteTimekeeperSeat(matchId, { phase: "after_start", cameraReady: seatCameraReady ?? null });
+  }, [matchId, timekeeper, runsClock, seatCameraReady]);
+  const sinceGo = useSecondsSince(startedAt, clockNow ?? Date.now, timekeeper != null && !ended);
+
+  if (timekeeper) {
+    return (
+      <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+        <TimekeeperLiveScreen
+          leftName={me.displayName}
+          rightName={opponent.displayName}
+          durationSeconds={durationSeconds}
+          elapsed={timer.elapsed}
+          remaining={timer.remaining}
+          sinceGo={sinceGo}
+          recorder={recorder}
+          runsClock={runsClock}
+          pauseView={pauseView}
+          controlsDisabled={busy !== null || ended}
+          endPending={busy === "end" || ended}
+          onPauseResume={handlePauseResume}
+          onEnd={onHoldEnd}
+          holdKey={endFailures}
+          controlsStrip={controlsStrip ?? tk.controlsStrip}
+          banner={tk.banner}
+          hudExtra={tk.hudExtra}
+          hideNoVideoPlate={tk.hideNoVideoPlate}
+          recordingOff={!recordingEnabled}
+          opponentEnded={opponentEnded}
+          mirrored={mirrored}
+          holdAtTimeUp={runsClock && endVia !== null && !canAutoEnd}
+        />
+      </View>
+    );
+  }
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
       <LiveBroadcast
@@ -310,4 +364,23 @@ export function LiveStep(props: LiveStepProps) {
       />
     </View>
   );
+}
+
+/**
+ * Whole seconds since `startedAt` (GO) on `now`, re-read each second while
+ * `active`: the timekeeper-mode REC tally, which runs on through a pause.
+ */
+function useSecondsSince(startedAt: string, now: () => number, active: boolean): number {
+  const read = React.useCallback(() => {
+    const t = Date.parse(startedAt);
+    return Number.isFinite(t) ? Math.max(0, Math.floor((now() - t) / 1000)) : 0;
+  }, [startedAt, now]);
+  const [value, setValue] = React.useState(read);
+  React.useEffect(() => {
+    setValue(read());
+    if (!active) return;
+    const id = setInterval(() => setValue(read()), 1000);
+    return () => clearInterval(id);
+  }, [read, active]);
+  return value;
 }

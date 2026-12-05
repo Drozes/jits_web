@@ -8,22 +8,24 @@ import { AttentionLine } from "../crew/attention-line";
 import { FightButton } from "../fight/fight-ui";
 
 /**
- * A seated timekeeper without consent to the timekeeper text (accepted on
- * another device or an older build, or the text changed since; jits-o47s.46)
- * would otherwise wait at TK-K10 for a camera that never arms. Once this
- * timekeeper's consent is known to be missing, the face-off opens the same
- * timekeeper "Before you film" sheet the request sheet shows. Allow records
- * it and the camera gate opens; Not now leaves TK-T8 and an "Allow and film"
- * button that opens the sheet again (secondary: Start stays the one primary).
+ * The consent fallback (board P-TKS-05 frame 6): a seated timekeeper whose
+ * consent to the timekeeper text is not current (accepted on another device
+ * or an older build, or the text changed since; jits-o47s.46). Once this
+ * timekeeper's consent is known to be missing, the face-off shows TK-T8 with
+ * an "Allow and film" button (secondary: Start stays the one primary, and
+ * reads ALLOW RECORDING TO START), and opens the same timekeeper "Before you
+ * film" sheet the request sheet shows, once by itself. Allow records it and
+ * the camera gate opens. Not now refuses: the seat is released at once with
+ * `consent_refused` (B-43, P-TKS-02 frame 2d) through `onRefuse`, and the
+ * next person is asked. Closing the sheet without a choice keeps frame 6.
  */
-export function TimekeeperConsentGate({ timekeeperId }: { timekeeperId: string | null }) {
+export function TimekeeperConsentGate({ timekeeperId, onRefuse }: { timekeeperId: string | null; onRefuse: () => void }) {
   const consent = useAiConsent();
   const known = timekeeperId != null && consent.athleteId === timekeeperId && consent.known;
   const missing = known && !consentedIn(consent, timekeeperId, "timekeeper");
   const [visible, setVisible] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const [refused, setRefused] = React.useState(false);
   const askedRef = React.useRef(false);
   const alive = React.useRef(true);
   React.useEffect(
@@ -52,13 +54,12 @@ export function TimekeeperConsentGate({ timekeeperId }: { timekeeperId: string |
     setBusy(false);
     if (!ok) return setError(AI_CONSENT_COPY.failed);
     setVisible(false);
-    setRefused(false);
   };
 
   if (!missing) return null;
   return (
     <View style={{ gap: 12 }}>
-      {refused ? <AttentionLine testID="faceoff-consent-refused" text={TIMEKEEPER_COPY["TK-T8"]} /> : null}
+      <AttentionLine testID="faceoff-consent-missing" text={TIMEKEEPER_COPY["TK-T8"]} />
       <FightButton testID="faceoff-consent-open" variant="secondary" height={44} label={AI_CONSENT_COPY.allow} onPress={open} />
       <AiConsentSheet
         visible={visible}
@@ -68,7 +69,7 @@ export function TimekeeperConsentGate({ timekeeperId }: { timekeeperId: string |
         onAllow={() => void onAllow()}
         onNotNow={() => {
           setVisible(false);
-          setRefused(true);
+          onRefuse();
         }}
         onDismiss={() => setVisible(false)}
       />
