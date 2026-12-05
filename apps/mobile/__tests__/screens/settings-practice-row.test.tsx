@@ -22,6 +22,8 @@ jest.mock("lucide-react-native", () => {
   return new Proxy({}, { get: (_t, p) => (p === "__esModule" ? true : stub) });
 });
 
+// The TIMEKEEPING plate (slice E) imports the client; it reads nothing without an athlete.
+jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 jest.mock("@/components/layout/app-header", () => ({ AppHeader: () => null }));
 jest.mock("@/components/layout/page-container", () => ({
   PageContainer: ({ children }: { children: React.ReactNode }) => children,

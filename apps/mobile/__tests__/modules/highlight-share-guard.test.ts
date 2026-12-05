@@ -312,6 +312,7 @@ describe("3. who may import the share module", () => {
 
 const VIEWER_ROOT = path.join(MOBILE_ROOT, "components", "highlight-viewer");
 const VIEWER_ROUTE = "app/(app)/highlight/[id].tsx";
+const VERDICT_STEP = "components/match-flow/verdict/verdict-step.tsx";
 
 /** Re-exports of the share module in `source` (export * / export {..} from it). */
 function shareReExports(file: string, source: string): string[] {
@@ -343,7 +344,7 @@ describe("3b. the allowed importers do not launder the share module", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("only the viewer route imports components/highlight-viewer/, and only the screen", () => {
+  it("only the viewer route imports components/highlight-viewer/ (the screen), plus the verdict step (the share block only)", () => {
     const offenders: string[] = [];
     for (const file of appSourceFiles()) {
       if (isInside(file, VIEWER_ROOT)) continue;
@@ -351,11 +352,22 @@ describe("3b. the allowed importers do not launder the share module", () => {
         const target = resolveSpecifier(file, ref.specifier);
         if (target === null || !isInside(target, VIEWER_ROOT)) continue;
         const rel = mobileRelative(file);
-        const ok = rel === VIEWER_ROUTE && path.basename(target) === "viewer-screen";
+        const ok =
+          (rel === VIEWER_ROUTE && path.basename(target) === "viewer-screen") ||
+          // D-3 (PM-TKS-62): the verdict mounts the share block, and only that file of the viewer directory.
+          (rel === VERDICT_STEP && path.basename(target) === "verdict-share-block");
         if (!ok) offenders.push(`${rel}: imports ${ref.specifier}`);
       }
     }
     expect(offenders).toEqual([]);
+  });
+
+  it("the share block imports nothing from the share module and re-exports nothing (it is a slot, not a way in)", () => {
+    const file = path.join(VIEWER_ROOT, "verdict-share-block.tsx");
+    const source = fs.readFileSync(file, "utf8");
+    expect(importsOfShareModule(file)).toEqual([]);
+    expect(forbiddenHits(source)).toEqual([]);
+    expect(shareReExports(file, source)).toEqual([]);
   });
 
   it.each([
