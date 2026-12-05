@@ -550,3 +550,81 @@ export async function logHighlightShareEvent(
     // Swallowed on purpose (see above).
   }
 }
+
+/*
+ * Timekeeper mode, simplified (P-TKS-08): the athlete's own Instagram handle
+ * for the one-time sheet, and the two TIMEKEEPING settings (M11 columns).
+ * Plain owner writes (the columns are owner-writable); every wrapper returns
+ * a `Result<T>` and never throws.
+ */
+
+/** Saves the athlete's own Instagram handle (normalised; the server trigger and CHECK normalise and verify again). Blank or malformed input is refused before any request. */
+export async function setOwnInstagramHandle(
+  supabase: Client,
+  athleteId: string,
+  raw: string,
+): Promise<Result<{ handle: string }>> {
+  const handle = normalizeInstagramHandle(raw);
+  if (handle === null || !isValidInstagramHandle(handle)) {
+    return { ok: false, error: { code: "UNKNOWN", message: "Enter a valid Instagram handle." } };
+  }
+  try {
+    const { error } = await supabase.from("athletes").update({ instagram_handle: handle }).eq("id", athleteId);
+    if (error) return { ok: false, error: mapPostgrestError(error, "instagram_handle") };
+    return { ok: true, data: { handle } };
+  } catch {
+    return { ok: false, error: MALFORMED };
+  }
+}
+
+export interface TimekeepingPrefs {
+  /** `athletes.timekeeper_credit_opt_out` inverted: true when "Filmed by" may be shown (the default). */
+  creditMe: boolean;
+  /** `notification_preferences.enable_timekeeper_first_look` (default true). Stored only; no first-look flow reads it yet. */
+  firstLook: boolean;
+}
+
+/** The two TIMEKEEPING settings. A missing row reads as the defaults (credit on, first look on). */
+export async function getTimekeepingPrefs(supabase: Client, athleteId: string): Promise<Result<TimekeepingPrefs>> {
+  try {
+    const [athlete, prefs] = await Promise.all([
+      supabase.from("athletes").select("timekeeper_credit_opt_out").eq("id", athleteId).maybeSingle(),
+      supabase.from("notification_preferences").select("enable_timekeeper_first_look").eq("athlete_id", athleteId).maybeSingle(),
+    ]);
+    if (athlete.error) return { ok: false, error: mapPostgrestError(athlete.error, "timekeeping_prefs") };
+    if (prefs.error) return { ok: false, error: mapPostgrestError(prefs.error, "timekeeping_prefs") };
+    return {
+      ok: true,
+      data: {
+        creditMe: athlete.data?.timekeeper_credit_opt_out !== true,
+        firstLook: prefs.data?.enable_timekeeper_first_look !== false,
+      },
+    };
+  } catch {
+    return { ok: false, error: MALFORMED };
+  }
+}
+
+/** "Credit me on reels I film": off removes Filmed by from FUTURE renders and captions (already rendered reels keep it). */
+export async function setTimekeeperCreditMe(supabase: Client, athleteId: string, creditMe: boolean): Promise<Result<void>> {
+  try {
+    const { error } = await supabase.from("athletes").update({ timekeeper_credit_opt_out: !creditMe }).eq("id", athleteId);
+    if (error) return { ok: false, error: mapPostgrestError(error, "timekeeper_credit") };
+    return { ok: true, data: undefined };
+  } catch {
+    return { ok: false, error: MALFORMED };
+  }
+}
+
+/** "First look at winners' reels": stored only (first look is held, no flow reads it). */
+export async function setTimekeeperFirstLook(supabase: Client, athleteId: string, on: boolean): Promise<Result<void>> {
+  try {
+    const { error } = await supabase
+      .from("notification_preferences")
+      .upsert({ athlete_id: athleteId, enable_timekeeper_first_look: on }, { onConflict: "athlete_id" });
+    if (error) return { ok: false, error: mapPostgrestError(error, "timekeeper_first_look") };
+    return { ok: true, data: undefined };
+  } catch {
+    return { ok: false, error: MALFORMED };
+  }
+}

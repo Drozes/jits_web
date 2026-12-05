@@ -5,9 +5,13 @@ import {
   getHighlightDetail,
   getHighlightFlags,
   getMyHighlights,
+  getTimekeepingPrefs,
   logHighlightShareEvent,
   markHighlightSeen,
   prepareHighlightShare,
+  setOwnInstagramHandle,
+  setTimekeeperCreditMe,
+  setTimekeeperFirstLook,
   signHighlightDownload,
 } from "./highlight-share";
 import {
@@ -651,5 +655,79 @@ describe("no raw data access outside packages/shared/src/api", () => {
     for (const file of files) {
       expect(fs.readFileSync(file, "utf8"), file).not.toMatch(/\.rpc\(|\.from\(/);
     }
+  });
+});
+
+describe("the TIMEKEEPING settings and the own Instagram handle (P-TKS-08 frames 3 and 8)", () => {
+  function tableClient(handlers: {
+    update?: () => { error: unknown };
+    athleteRow?: unknown;
+    prefsRow?: unknown;
+    upsert?: () => { error: unknown };
+  }) {
+    const calls: Array<[string, string, unknown]> = [];
+    const from = vi.fn((table: string) => ({
+      update: (patch: unknown) => ({
+        eq: async () => {
+          calls.push([table, "update", patch]);
+          return handlers.update?.() ?? { error: null };
+        },
+      }),
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: table === "athletes" ? handlers.athleteRow : handlers.prefsRow,
+            error: null,
+          }),
+        }),
+      }),
+      upsert: async (row: unknown) => {
+        calls.push([table, "upsert", row]);
+        return handlers.upsert?.() ?? { error: null };
+      },
+    }));
+    return { client: { from } as never, calls };
+  }
+
+  it("saves a normalised handle on the athlete's row, and refuses blank or malformed input without a request", async () => {
+    const { client, calls } = tableClient({});
+    await expect(setOwnInstagramHandle(client, "ath-1", "  @MReyes.BJJ ")).resolves.toEqual({ ok: true, data: { handle: "mreyes.bjj" } });
+    expect(calls).toEqual([["athletes", "update", { instagram_handle: "mreyes.bjj" }]]);
+    for (const bad of ["", "   ", "@", "a..b", "has space", "x".repeat(31)]) {
+      const r = await setOwnInstagramHandle(client, "ath-1", bad);
+      expect(r.ok).toBe(false);
+    }
+    expect(calls).toHaveLength(1);
+  });
+
+  it("reports a failed handle save as a refusal", async () => {
+    const { client } = tableClient({ update: () => ({ error: { code: "23514", message: "chk_athletes_instagram_handle" } }) });
+    const r = await setOwnInstagramHandle(client, "ath-1", "ok.handle");
+    expect(r.ok).toBe(false);
+  });
+
+  it("reads both settings with defaults on a missing row (credit on, first look on)", async () => {
+    const empty = tableClient({ athleteRow: null, prefsRow: null });
+    await expect(getTimekeepingPrefs(empty.client, "ath-1")).resolves.toEqual({ ok: true, data: { creditMe: true, firstLook: true } });
+    const off = tableClient({ athleteRow: { timekeeper_credit_opt_out: true }, prefsRow: { enable_timekeeper_first_look: false } });
+    await expect(getTimekeepingPrefs(off.client, "ath-1")).resolves.toEqual({ ok: true, data: { creditMe: false, firstLook: false } });
+  });
+
+  it("writes the opt-out inverted and upserts first look", async () => {
+    const t = tableClient({});
+    await setTimekeeperCreditMe(t.client, "ath-1", false);
+    await setTimekeeperCreditMe(t.client, "ath-1", true);
+    await setTimekeeperFirstLook(t.client, "ath-1", false);
+    expect(t.calls).toEqual([
+      ["athletes", "update", { timekeeper_credit_opt_out: true }],
+      ["athletes", "update", { timekeeper_credit_opt_out: false }],
+      ["notification_preferences", "upsert", { athlete_id: "ath-1", enable_timekeeper_first_look: false }],
+    ]);
+  });
+
+  it("returns a refusal, never a throw, when the write fails", async () => {
+    const t = tableClient({ update: () => ({ error: { code: "42501", message: "denied" } }), upsert: () => ({ error: { code: "42501", message: "denied" } }) });
+    expect((await setTimekeeperCreditMe(t.client, "ath-1", false)).ok).toBe(false);
+    expect((await setTimekeeperFirstLook(t.client, "ath-1", true)).ok).toBe(false);
   });
 });
