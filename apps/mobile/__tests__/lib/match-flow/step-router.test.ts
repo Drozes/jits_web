@@ -74,7 +74,7 @@ describe("getCurrentStep", () => {
 // ---- timekeeper mode (spec 6.2; TEST-PLAN 3.2, M1) ----
 
 describe("getCurrentStep: the two-athlete flow ignores the timekeeper-mode keys", () => {
-  const SELF_RUN = { mode: "self_run" as const, viewer: "challenger" as const, me: { athleteId: "me-1" } };
+  const SELF_RUN = { mode: "self_run" as const, viewer: "challenger" as const, me: { athleteId: "me-1" }, caps: { weightRules: "legacy_check" as const } };
 
   it.each(["pending", "in_progress", "completed", "disputed", "voided", "cancelled", "weird"])(
     "%s maps as without roles",
@@ -93,8 +93,9 @@ describe("getCurrentStep: the two-athlete flow ignores the timekeeper-mode keys"
 });
 
 describe("getCurrentStep: timekeeper mode, one row per (server state, viewer)", () => {
-  const ATHLETE = { mode: "timekeeper" as const, viewer: "opponent" as const, me: { athleteId: "me-1" } };
-  const TIMEKEEPER = { mode: "timekeeper" as const, viewer: "timekeeper" as const, me: null };
+  // `caps` is required on the routing input (REVIEW-FOUNDATION-r1 M3); timekeeper mode routes on the mode.
+  const ATHLETE = { mode: "timekeeper" as const, viewer: "opponent" as const, me: { athleteId: "me-1" }, caps: { weightRules: "own_only" as const } };
+  const TIMEKEEPER = { mode: "timekeeper" as const, viewer: "timekeeper" as const, me: null, caps: { weightRules: "own_only" as const } };
   const READY_ME = { ready: [{ athleteId: "me-1" }] };
   const READY_OTHER = { ready: [{ athleteId: "opp-1" }] };
   const ENDED = "2026-10-20T10:05:00Z";
@@ -102,8 +103,9 @@ describe("getCurrentStep: timekeeper mode, one row per (server state, viewer)", 
   // [label, match, tkState, athlete step, timekeeper step]
   const ROWS: [string, { status: string; timekeeper_id?: string | null; ended_at?: string | null }, { ready: { athleteId: string }[] } | null, string, string][] = [
     ["pending, no timekeeper", { status: "pending", timekeeper_id: null }, null, "crew", "weight"],
-    ["pending, seated, state not read yet", { status: "pending", timekeeper_id: "tk-1" }, null, "weight", "weight"],
-    ["pending, seated, I am not ready", { status: "pending", timekeeper_id: "tk-1" }, READY_OTHER, "weight", "weight"],
+    // The one merged face-off (section 5): ready whatever the state says.
+    ["pending, seated, state not read yet", { status: "pending", timekeeper_id: "tk-1" }, null, "ready", "weight"],
+    ["pending, seated, I am not ready", { status: "pending", timekeeper_id: "tk-1" }, READY_OTHER, "ready", "weight"],
     ["pending, seated, I am ready", { status: "pending", timekeeper_id: "tk-1" }, READY_ME, "ready", "weight"],
     ["in_progress, clock running", { status: "in_progress", timekeeper_id: "tk-1", ended_at: null }, null, "live", "live"],
     ["in_progress, clock ended", { status: "in_progress", timekeeper_id: "tk-1", ended_at: ENDED }, null, "result", "result"],
@@ -160,8 +162,16 @@ describe("getCurrentStep: the own-weight rules", () => {
       for (const cancel_reason of [null, "weight_dispute"]) {
         const m = { status, cancel_reason };
         expect(getCurrentStep(m, TWO_ATHLETE_LEGACY)).toBe(getCurrentStep({ status }));
-        expect(getCurrentStep(m, { mode: "self_run", viewer: "challenger", me: { athleteId: "me-1" } })).toBe(getCurrentStep({ status }));
+        expect(getCurrentStep(m, null)).toBe(getCurrentStep({ status }));
       }
     }
+  });
+});
+
+describe("getCurrentStep: timekeeper mode routes on the mode (REVIEW-FOUNDATION-r1 M3)", () => {
+  it("a caps value cannot select another timekeeper-mode routing", () => {
+    const legacyCaps = { mode: "timekeeper" as const, viewer: "challenger" as const, me: { athleteId: "me-1" }, caps: { weightRules: "legacy_check" as const } };
+    expect(getCurrentStep({ status: "pending", timekeeper_id: "tk-1" }, legacyCaps)).toBe("ready");
+    expect(getCurrentStep({ status: "cancelled", cancel_reason: "weight_dispute" }, legacyCaps)).toBe("summary");
   });
 });

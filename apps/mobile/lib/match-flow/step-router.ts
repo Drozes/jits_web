@@ -68,16 +68,17 @@ export interface RouteRoles {
   viewer: ViewerRole;
   me: { athleteId: string } | null;
   /**
-   * The weight rules (`MatchCaps.weightRules`, D-9). Optional so a caller
-   * that builds roles by hand keeps compiling; absent reads "legacy_check",
-   * the shipped routing in both modes.
+   * The weight rules (`MatchCaps.weightRules`, D-9). Required, so no caller
+   * can drop it and fall back to another routing without a type error
+   * (REVIEW-FOUNDATION-r1 M3). Timekeeper mode routes on `mode` alone; the
+   * rules pick the two-athlete own-weight flow.
    */
-  caps?: { weightRules: WeightRules };
+  caps: { weightRules: WeightRules };
 }
 
-/** The match is on the own-weight rules (D-9): a timekeeper-mode match, or a two-athlete match the server snapshot as own-weight. */
-export function ownWeightRules(roles: { caps?: { weightRules: WeightRules } } | null | undefined): boolean {
-  return roles?.caps?.weightRules === "own_only";
+/** The match is on the own-weight rules (D-9): every timekeeper-mode match, or a two-athlete match the server snapshot as own-weight. */
+export function ownWeightRules(roles: { mode?: MatchMode; caps: { weightRules: WeightRules } }): boolean {
+  return roles.mode === "timekeeper" || roles.caps.weightRules === "own_only";
 }
 
 /**
@@ -87,7 +88,7 @@ export function ownWeightRules(roles: { caps?: { weightRules: WeightRules } } | 
  */
 export function isWeightDisputeNoContest(
   match: { status: string; cancelReason: string | null },
-  roles: { viewer?: ViewerRole; me: { athleteId: string } | null; caps?: { weightRules: WeightRules } },
+  roles: { mode?: MatchMode; viewer?: ViewerRole; me: { athleteId: string } | null; caps: { weightRules: WeightRules } },
 ): boolean {
   return (
     match.status === "cancelled" &&
@@ -113,13 +114,14 @@ export interface RouteTimekeeperState {
 export function getCurrentStep(
   match: MatchLike,
   roles?: RouteRoles | null,
-  tkState?: RouteTimekeeperState | null,
+  // Kept for the callers' signature; the merged face-off no longer reads the ready rows (section 5.2).
+  _tkState?: RouteTimekeeperState | null,
 ): MatchStep {
   if (roles && isWeightDisputeNoContest({ status: match.status, cancelReason: match.cancel_reason ?? null }, roles)) {
     return "summary";
   }
-  if (roles?.mode === "timekeeper") return timekeeperStep(match, roles, tkState ?? null);
-  if (ownWeightRules(roles)) return ownWeightStep(match);
+  if (roles?.mode === "timekeeper") return timekeeperStep(match, roles);
+  if (roles && ownWeightRules(roles)) return ownWeightStep(match);
   return selfRunStep(match);
 }
 
@@ -159,26 +161,20 @@ function selfRunStep(match: MatchLike): MatchStep {
 }
 
 /**
- * Timekeeper mode (spec 6.2). Athletes pick on `crew` until someone is
- * seated, then the face-off: on the own-weight rules (every timekeeper-mode
- * match of this build) the one merged face-off, `ready`, whatever the state
- * says (P-TKS-03; `weight` never mounts for an athlete); without them (roles
- * built by hand with no caps) the shipped rule, `ready` once the server has
- * them ready. The timekeeper has one combined face-off screen. Once the clock has ended
+ * Timekeeper mode (spec 6.2; CONTRACT.md part 2 section 5). Athletes pick on
+ * `crew` until someone is seated, then the one merged face-off, `ready`,
+ * whatever the state says (P-TKS-03; `weight` never mounts for an athlete).
+ * The timekeeper has one combined face-off screen. Once the clock has ended
  * everyone is on `result` (the athletes' waiting view, the timekeeper's
- * form), and a completed match mounts on `summary` like the two-athlete flow
- * (the reconciler's initial correction moves an athlete who still owes a
- * confirmation to `confirm`; the timekeeper's `summary` is the done screen).
+ * form), and a completed match is `summary` for everyone: the athletes'
+ * verdict with no confirm (D-8), the timekeeper's done screen.
  */
-function timekeeperStep(match: MatchLike, roles: RouteRoles, tkState: RouteTimekeeperState | null): MatchStep {
+function timekeeperStep(match: MatchLike, roles: RouteRoles): MatchStep {
   const athlete = roles.viewer !== "timekeeper";
   switch (match.status) {
-    case "pending": {
+    case "pending":
       if (!match.timekeeper_id) return athlete ? "crew" : "weight";
-      if (athlete && ownWeightRules(roles)) return "ready";
-      const me = roles.me?.athleteId;
-      return athlete && me && tkState?.ready.some((r) => r.athleteId === me) ? "ready" : "weight";
-    }
+      return athlete ? "ready" : "weight";
     case "in_progress":
       return match.ended_at ? "result" : "live";
     case "completed":

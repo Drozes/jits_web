@@ -1,7 +1,7 @@
 /**
  * `isAllowedBackward` (lib/match-flow/step-transitions.ts): the only
  * backward steps beyond the initial correction (timekeeper mode spec 6.2,
- * A5, A8; TEST-PLAN 3.2, M1). The truth table: every (from, to) pair, for an
+ * A5; D-8 retired A8; TEST-PLAN 3.2, M1). The truth table: every (from, to) pair, for an
  * athlete and the timekeeper of a timekeeper-mode match and for a
  * two-athlete match, against the snapshots that prove or do not prove a move.
  */
@@ -13,11 +13,14 @@ const ME = "me-1";
 const OPP = "opp-1";
 const athletes = [{ athleteId: ME }, { athleteId: OPP }] as const;
 
-const TK_ATHLETE: ReconcileRoles = { mode: "timekeeper", viewer: "opponent", me: { athleteId: ME }, athletes };
-const TK_TIMEKEEPER: ReconcileRoles = { mode: "timekeeper", viewer: "timekeeper", me: null, athletes };
-const SELF_RUN: ReconcileRoles = { mode: "self_run", viewer: "challenger", me: { athleteId: ME }, athletes };
+// `caps` is required on the routing input (REVIEW-FOUNDATION-r1 M3).
+const OWN = { weightRules: "own_only" as const };
+const LEGACY = { weightRules: "legacy_check" as const };
+const TK_ATHLETE: ReconcileRoles = { mode: "timekeeper", viewer: "opponent", me: { athleteId: ME }, athletes, caps: OWN };
+const TK_TIMEKEEPER: ReconcileRoles = { mode: "timekeeper", viewer: "timekeeper", me: null, athletes, caps: OWN };
+const SELF_RUN: ReconcileRoles = { mode: "self_run", viewer: "challenger", me: { athleteId: ME }, athletes, caps: LEGACY };
 /** The match-loop bot's roles: no mode, the two-athlete flow. */
-const BOT: ReconcileRoles = { me: { athleteId: ME }, athletes };
+const BOT: ReconcileRoles = { me: { athleteId: ME }, athletes, caps: LEGACY };
 
 /** Pending, nobody seated: a pre-start drop-out (A5). */
 const DROPPED: MatchSnapshot = { status: "pending", confirmedAthleteIds: [], timekeeperId: null };
@@ -38,14 +41,13 @@ describe("isAllowedBackward", () => {
     expect(isAllowedBackward("ready", "crew", DROPPED, TK_ATHLETE)).toBe(true);
   });
 
-  it("allows summary back to confirm for a timekeeper-mode athlete after an edit reset their confirmation", () => {
-    expect(isAllowedBackward("summary", "confirm", EDITED, TK_ATHLETE)).toBe(true);
+  it("D-8: never summary back to confirm, even after an edit reset the athlete's confirmation", () => {
+    expect(isAllowedBackward("summary", "confirm", EDITED, TK_ATHLETE)).toBe(false);
   });
 
   it("allows nothing else for a timekeeper-mode athlete, whatever the snapshot", () => {
     for (const [from, to] of pairs) {
-      const expected = (to === "crew" && (from === "weight" || from === "ready")) || (from === "summary" && to === "confirm");
-      if (expected) continue;
+      if (to === "crew" && (from === "weight" || from === "ready")) continue;
       for (const s of [DROPPED, EDITED]) expect(isAllowedBackward(from, to, s, TK_ATHLETE)).toBe(false);
     }
   });
@@ -71,42 +73,19 @@ describe("isAllowedBackward", () => {
     });
   });
 
-  describe("back to confirm needs the edit and the reset in the snapshot", () => {
-    it.each<[string, MatchSnapshot]>([
-      ["no edit since the verdict was reached", { ...EDITED, summaryEditCount: 1 }],
-      ["the wizard has no summary baseline", { ...EDITED, summaryEditCount: undefined }],
-      ["no edit at all", { ...EDITED, resultEditCount: 0, summaryEditCount: 0 }],
-      ["my confirmation still stands", { ...EDITED, confirmedAthleteIds: [ME, OPP] }],
-      ["the confirmations are unknown", { ...EDITED, confirmedAthleteIds: null }],
-      ["the match is disputed", { ...EDITED, status: "disputed" }],
-    ])("not when %s", (_label, s) => {
-      expect(isAllowedBackward("summary", "confirm", s, TK_ATHLETE)).toBe(false);
-    });
-
-    // The baseline is the count the verdict was reached on, not the last read's: a read that
-    // cannot prove the reset leaves it, and the next consistent read proves the same edit.
-    it.each<[string, MatchSnapshot]>([
-      ["a read that straddles the edit (count grew, my confirmation still listed)", { ...EDITED, confirmedAthleteIds: [ME] }],
-      ["a read whose confirmations failed", { ...EDITED, confirmedAthleteIds: null }],
-    ])("%s does not use the edit up", (_label, inconclusive) => {
-      expect(isAllowedBackward("summary", "confirm", inconclusive, TK_ATHLETE)).toBe(false);
-      expect(isAllowedBackward("summary", "confirm", { ...inconclusive, confirmedAthleteIds: [] }, TK_ATHLETE)).toBe(true);
-    });
-
-    it("a later edit is proven against the same baseline", () => {
-      expect(isAllowedBackward("summary", "confirm", { ...EDITED, resultEditCount: 2 }, TK_ATHLETE)).toBe(true);
-    });
-  });
 });
 
 describe("isAllowedBackward: the own-weight rules (D-8, D-9)", () => {
   const OWN: ReconcileRoles = { ...TK_ATHLETE, caps: { weightRules: "own_only" } };
   const OWN_TWO_ATHLETE: ReconcileRoles = { ...SELF_RUN, caps: { weightRules: "own_only" } };
 
-  it("a timekeeper-mode athlete on the own-weight rules never goes back to confirm (no athlete confirm)", () => {
-    expect(isAllowedBackward("summary", "confirm", EDITED, OWN)).toBe(false);
-    // Roles without caps (the harness's) keep the shipped A8 move.
-    expect(isAllowedBackward("summary", "confirm", EDITED, TK_ATHLETE)).toBe(true);
+  it("timekeeper mode routes on the mode: the caps value changes nothing there", () => {
+    const legacyCaps: ReconcileRoles = { ...TK_ATHLETE, caps: LEGACY };
+    for (const [from, to] of pairs) {
+      for (const s of [DROPPED, EDITED]) {
+        expect(isAllowedBackward(from, to, s, legacyCaps)).toBe(isAllowedBackward(from, to, s, OWN));
+      }
+    }
   });
 
   it("keeps the pre-start drop-out back to crew", () => {
