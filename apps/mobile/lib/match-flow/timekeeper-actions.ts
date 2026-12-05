@@ -14,7 +14,13 @@
  * gone) asks the caller to re-read, and the DB moves the screen (M-R8).
  */
 import { supabase } from "@/lib/supabase/client";
-import { endMatchClock, leaveMatchAsTimekeeper, mapTimekeeperError } from "@jits/shared/api/timekeeper";
+import {
+  endMatchClock,
+  leaveMatchAsTimekeeper,
+  mapTimekeeperError,
+  releaseTimekeeperSeat,
+  type SeatReleaseReason,
+} from "@jits/shared/api/timekeeper";
 import type { DomainError, DomainErrorCode } from "@jits/shared/api/errors";
 import { TIMEKEEPER_COPY, type AthletePair, type TimekeeperAlert, type TimekeeperToast } from "./timekeeper-copy";
 
@@ -106,6 +112,37 @@ export async function leaveSeat(matchId: string): Promise<LeaveSeatOutcome> {
     const res = await leaveMatchAsTimekeeper(supabase, matchId);
     if (res.ok) return res.data.status === "cancelled" ? "no_contest" : "unseated";
     return SEAT_MOVED_ON.has(res.error.code) ? "moved_on" : "failed";
+  } catch {
+    return "failed";
+  }
+}
+
+/**
+ * `released`: the seat is given up for the reason (timekeeper mode,
+ * simplified, PM-TKS-28): the athletes go on to the next person and this
+ * phone no longer timekeeps the match. `moved_on`: the server refused
+ * because the seat or the match moved on (already started, no longer
+ * seated): re-read. `failed`: nothing changed (a network error, an unknown
+ * refusal).
+ */
+export type ReleaseSeatOutcome = "released" | "moved_on" | "failed";
+
+const RELEASE_MOVED_ON: ReadonlySet<DomainErrorCode> = new Set<DomainErrorCode>([
+  "NOT_TIMEKEEPER",
+  "NOT_TIMEKEEPER_MODE",
+  "MATCH_NOT_PENDING",
+]);
+
+/**
+ * The seated timekeeper releases the seat with a reason (CONTRACT.md part 2
+ * section 8.2, for slices A and C): the camera refused or recording consent
+ * refused, before the start (`release_timekeeper_seat`).
+ */
+export async function releaseSeatForReason(matchId: string, reason: SeatReleaseReason): Promise<ReleaseSeatOutcome> {
+  try {
+    const res = await releaseTimekeeperSeat(supabase, matchId, reason);
+    if (res.ok) return "released";
+    return RELEASE_MOVED_ON.has(res.error.code) ? "moved_on" : "failed";
   } catch {
     return "failed";
   }
