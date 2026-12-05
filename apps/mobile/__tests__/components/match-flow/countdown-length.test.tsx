@@ -180,6 +180,16 @@ describe("the legacy path keeps COUNTDOWN_MS (section 7.6)", () => {
     const short = stage(NOW, { countdownSeconds: 3 });
     expect(short.queryByTestId("countdown-line")).toBeNull();
   });
+
+  it("F03.7-a: the long countdown names the matchup over the numeral (TKS-174); 3 s and the legacy default do not", () => {
+    const long = stage(NOW, { countdownSeconds: 10 });
+    expect(long.getByTestId("countdown-header")).toHaveTextContent("K. REYES VS M. PARK");
+    long.unmount();
+    const short = stage(NOW, { countdownSeconds: 3 });
+    expect(short.queryByTestId("countdown-header")).toBeNull();
+    short.unmount();
+    expect(stage(NOW).queryByTestId("countdown-header")).toBeNull();
+  });
 });
 
 describe("timekeeper mode: the countdown names the athletes only (X-02, B-19)", () => {

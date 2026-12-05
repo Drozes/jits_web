@@ -9,6 +9,15 @@ import { useMatchSyncContext } from "./match-sync-context";
 type Timer = ReturnType<typeof useSessionMatchTimer>;
 
 /**
+ * A timekeeper's pause that never reached the server, taken back on this
+ * phone (`useTimekeeperPause`'s rollback): the clock runs again, but the
+ * tapped instant is NOT recorded as seen resumed, so a read that shows the
+ * server did take that pause (its reply was lost) is applied at once rather
+ * than held back as stale (review C-r1 M-1).
+ */
+export type PauseRollback = { rollbackPause: (totalPausedDuration: number) => void };
+
+/**
  * How long after a pause/resume applied here a same-total DB read that
  * disagrees with it is treated as possibly in flight across that change. A
  * reconciler fetch is tens to hundreds of milliseconds; the live poll is
@@ -90,7 +99,7 @@ export function usePauseResync(
   timer: Timer,
   pausedAt: string | null,
   totalPausedDuration: number,
-): Timer {
+): Timer & PauseRollback {
   const knownRef = React.useRef<KnownPauseState>({
     pausedAt,
     totalPausedDuration,
@@ -119,6 +128,14 @@ export function usePauseResync(
     [syncFromBroadcast],
   );
 
+  const rollbackPause = React.useCallback(
+    (total: number) => {
+      knownRef.current = { ...knownRef.current, pausedAt: null, totalPausedDuration: total, lastChangeAt: Date.now() };
+      syncFromBroadcast({ type: "resumed", totalPausedDuration: total });
+    },
+    [syncFromBroadcast],
+  );
+
   React.useEffect(
     () =>
       subscribeSnapshot((m: MatchDetails) => {
@@ -132,5 +149,5 @@ export function usePauseResync(
     [subscribeSnapshot, track],
   );
 
-  return { ...timer, syncFromBroadcast: track };
+  return { ...timer, syncFromBroadcast: track, rollbackPause };
 }

@@ -87,15 +87,17 @@ export function startReasonIsAttention(r: StartReason): boolean {
 
 /**
  * The athlete Start waits for: one not ready names them; when the other one
- * changed their weight in this match (`weight_updates`, D-12 cleared the
- * readies), the line names the change and the action (frame 2).
+ * edited their own weight in this match (`weight_updates` with a source other
+ * than `flag_answer`: an edit clears both readies, D-12), the line names the
+ * change and the action (frame 2).
  */
 function waitingOn(rows: readonly TimekeeperFaceoffRow[], state: Pick<TimekeeperMatchState, "weightUpdates">): StartReason {
   const notReady = rows.filter((r) => !r.ready);
   if (notReady.length !== 1) return { kind: "waiting_both" };
   const waiting = notReady[0];
   const other = rows.find((r) => r.athleteId !== waiting.athleteId);
-  const updated = other != null && (state.weightUpdates ?? []).some((u) => u.athleteId === other.athleteId);
+  // Only an own-weight edit clears the other athlete's ready (D-12); a flag answer does not (R-6), so it is never the reason.
+  const updated = other != null && (state.weightUpdates ?? []).some((u) => u.athleteId === other.athleteId && u.source !== "flag_answer");
   return updated && other ? { kind: "ask_ready", updated: other.shortName, name: waiting.shortName } : { kind: "waiting_for", name: waiting.shortName };
 }
 

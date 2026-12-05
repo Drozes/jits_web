@@ -13,6 +13,7 @@ import { PRESS_COPY } from "./press-copy";
 import { useSendCeiling } from "./send-timing";
 import { clockMovedOn, endClockAsTimekeeper } from "./timekeeper-actions";
 import { toastClockEndFailed, useTimekeeperPause } from "./use-timekeeper-pause";
+import type { PauseRollback } from "./use-pause-resync";
 import { useTimekeeperLiveLeave } from "./use-timekeeper-live-leave";
 import type { useSessionMatchTimer } from "@jits/shared/hooks/use-session-match-timer";
 
@@ -32,7 +33,8 @@ export const MAX_AUTO_END_ATTEMPTS = 3;
 
 interface UseLiveControlsParams {
   matchId: string;
-  timer: Timer;
+  /** The live step's tracked timer (`usePauseResync`), whose rollback the timekeeper's pause uses. */
+  timer: Timer & Partial<PauseRollback>;
   sync: Sync;
   endedRef: React.MutableRefObject<boolean>;
   /** Called with the pause-aware clock reading taken at the End tap. */
@@ -203,9 +205,13 @@ export function useLiveControls({
       tkPause.tap();
       return;
     }
+    // No resume while the timekeeper's pause syncs: it could reach the server
+    // before the tap's acceptance and leave the server running and this phone paused (m-3).
     if (tkPause.syncing()) return;
     if (timer.paused) {
       tkPause.clear();
+      // Every tap so far is behind this resume once the server takes it (m-1).
+      const through = tkPause.latestTap();
       setBusy("resume");
       const res = await send(resumeMatch(supabase, matchId));
       setBusy(null);
@@ -225,6 +231,7 @@ export function useLiveControls({
             type: "resumed",
             totalPausedDuration: fresh.total_paused_duration,
           });
+          if (endVia === "end_match_clock") tkPause.resumed(through);
           return;
         }
         unread = fresh == null;
@@ -234,6 +241,7 @@ export function useLiveControls({
         return;
       }
       timer.syncFromBroadcast({ type: "resumed", totalPausedDuration: res.data.total_paused_duration });
+      if (endVia === "end_match_clock") tkPause.resumed(through);
       if (actorId) sync.broadcastTimerResumed(res.data.total_paused_duration, actorId);
       else sync.broadcastTimerResumed(res.data.total_paused_duration);
     } else {

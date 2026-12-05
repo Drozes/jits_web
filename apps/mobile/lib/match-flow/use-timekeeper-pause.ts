@@ -8,16 +8,17 @@ import type { useSessionMatchTimer } from "@jits/shared/hooks/use-session-match-
 import { useMatchSyncContext } from "./match-sync-context";
 import { TIMEKEEPER_COPY } from "./timekeeper-copy";
 import {
-  IDLE,
   NOT_SYNCED_SHOW_MS,
   PAUSE_SYNC_MS,
-  pauseReducer,
+  START,
+  pauseMachine,
   pauseViewOf,
+  type MachineEvent,
   type PauseAnswer,
-  type PauseEvent,
-  type PauseSync,
+  type PauseMachine,
   type PauseView,
 } from "./timekeeper-pause";
+import type { PauseRollback } from "./use-pause-resync";
 
 type Sync = ReturnType<typeof useSessionMatchSync>;
 type Timer = ReturnType<typeof useSessionMatchTimer>;
@@ -26,6 +27,15 @@ type Timer = ReturnType<typeof useSessionMatchTimer>;
 export function toastClockEndFailed(): void {
   const f = TIMEKEEPER_COPY["TKS-N11"].endFailed;
   toast.error({ text1: f.title, description: f.description });
+}
+
+/** The match row, or null when the read failed. */
+async function readMatch(matchId: string) {
+  try {
+    return (await getMatchDetails(supabase, matchId)) ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** How one `pause_match_at` reply reads; an already-paused refusal reads the DB and takes its pause. */
@@ -38,7 +48,7 @@ export async function pauseAnswerOf(
   const code = res.error.code;
   if (code === "MATCH_NOT_LIVE") return { outcome: "time_up" };
   if (code === "ALREADY_PAUSED" || code === "MATCH_NOT_IN_PROGRESS") {
-    const fresh = await getMatchDetails(supabase, matchId).catch(() => null);
+    const fresh = await readMatch(matchId);
     if (fresh && fresh.status === "in_progress" && fresh.paused_at) return { outcome: "ok", pausedAt: fresh.paused_at };
   }
   return { outcome: "not_synced" };
@@ -46,7 +56,8 @@ export async function pauseAnswerOf(
 
 interface TimekeeperPauseParams {
   matchId: string;
-  timer: Timer;
+  /** The tracked timer (`usePauseResync`); its `rollbackPause` keeps a rolled-back tap out of the resumed list. */
+  timer: Timer & Partial<PauseRollback>;
   sync: Sync;
   /** The timekeeper's id, named on the pause broadcast (a hint, M-R8). */
   actorId: string | null;
@@ -70,10 +81,14 @@ export function useTimekeeperPause({ matchId, timer, sync, actorId, endedRef, no
   tap: () => void;
   clear: () => void;
   syncing: () => boolean;
+  /** The newest tap so far (a resume pressed now goes past it). */
+  latestTap: () => number;
+  /** A resume the server took went past tap `throughTapId`: a late acceptance of it only re-reads (m-1). */
+  resumed: (throughTapId: number) => void;
 } {
   const { reconcileNow } = useMatchSyncContext();
-  const [state, setState] = React.useState<PauseSync>(IDLE);
-  const stateRef = React.useRef<PauseSync>(IDLE);
+  const [machine, setMachine] = React.useState<PauseMachine>(START);
+  const machineRef = React.useRef<PauseMachine>(START);
   const tapSeqRef = React.useRef(0);
   const mountedRef = React.useRef(true);
   const timersRef = React.useRef(new Set<ReturnType<typeof setTimeout>>());
@@ -100,48 +115,66 @@ export function useTimekeeperPause({ matchId, timer, sync, actorId, endedRef, no
   }, []);
 
   const dispatch = React.useCallback(
-    (event: PauseEvent) => {
-      const step = pauseReducer(stateRef.current, event);
-      stateRef.current = step.state;
-      setState(step.state);
+    (event: MachineEvent) => {
+      const step = pauseMachine(machineRef.current, event);
+      machineRef.current = step.machine;
+      setMachine(step.machine);
       const t = timerRef.current;
       switch (step.effect.type) {
         case "freeze":
           t.syncFromBroadcast({ type: "paused", pausedAt: step.effect.pausedAt });
           break;
         case "rollback":
-          // Back on server time: the pause this phone showed never happened there.
-          t.syncFromBroadcast({ type: "resumed", totalPausedDuration: t.totalPausedDuration });
+          // Back on server time, without marking the tap as seen resumed (M-1):
+          // a read that shows the server did take it is applied, not held back.
+          if (t.rollbackPause) t.rollbackPause(t.totalPausedDuration);
+          else t.syncFromBroadcast({ type: "resumed", totalPausedDuration: t.totalPausedDuration });
           break;
         case "apply":
           t.syncFromBroadcast({ type: "paused", pausedAt: step.effect.pausedAt });
           if (actorId) sync.broadcastTimerPaused(step.effect.pausedAt, actorId);
           else sync.broadcastTimerPaused(step.effect.pausedAt);
           break;
+        case "reread":
+          reconcileNow();
+          break;
         case "none":
           break;
       }
       if (step.effect.type === "rollback") {
-        if (step.state.kind === "not_synced") {
-          const tapId = step.state.tapId;
+        const sync0 = step.machine.sync;
+        if (sync0.kind === "not_synced") {
+          const tapId = sync0.tapId;
           later(NOT_SYNCED_SHOW_MS, () => {
-            const cur = stateRef.current;
+            const cur = machineRef.current.sync;
             if (cur.kind === "not_synced" && cur.tapId === tapId) dispatch({ type: "clear" });
           });
+          // The reply may have been lost after the server took the pause: read the
+          // match now and take its pause as this tap's (late) acceptance (M-1).
+          void (async () => {
+            const fresh = await readMatch(matchId);
+            if (!mountedRef.current || endedRef.current) return;
+            if (fresh && fresh.status === "in_progress" && fresh.paused_at) {
+              dispatch({ type: "answer", tapId, answer: { outcome: "ok", pausedAt: fresh.paused_at } });
+            }
+          })();
         }
         reconcileNow();
       }
     },
-    [actorId, later, reconcileNow, sync],
+    [actorId, endedRef, later, matchId, reconcileNow, sync],
   );
 
   const tap = React.useCallback(() => {
-    const cur = stateRef.current;
+    const cur = machineRef.current.sync;
     if (cur.kind === "syncing" || cur.kind === "refused_time_up" || endedRef.current) return;
     const tapId = ++tapSeqRef.current;
     const tappedAt = new Date(nowRef.current()).toISOString();
     dispatch({ type: "tap", tapId, tappedAt });
-    later(PAUSE_SYNC_MS, () => dispatch({ type: "timeout", tapId }));
+    // An end pressed while the pause syncs (frame 2) owns the screen: no rollback under ENDING (m-8).
+    later(PAUSE_SYNC_MS, () => {
+      if (!endedRef.current) dispatch({ type: "timeout", tapId });
+    });
     void (async () => {
       const res = await pauseMatchAt(supabase, matchId, tappedAt).catch(() => null);
       const answer = await pauseAnswerOf(matchId, res);
@@ -151,10 +184,15 @@ export function useTimekeeperPause({ matchId, timer, sync, actorId, endedRef, no
   }, [dispatch, endedRef, later, matchId]);
 
   const clear = React.useCallback(() => {
-    if (stateRef.current.kind === "not_synced") dispatch({ type: "clear" });
+    if (machineRef.current.sync.kind === "not_synced") dispatch({ type: "clear" });
   }, [dispatch]);
-  const syncing = React.useCallback(() => stateRef.current.kind === "syncing", []);
+  const syncing = React.useCallback(() => machineRef.current.sync.kind === "syncing", []);
+  const latestTap = React.useCallback(() => tapSeqRef.current, []);
+  const resumed = React.useCallback((throughTapId: number) => dispatch({ type: "resumed", throughTapId }), [dispatch]);
 
-  const view = pauseViewOf(state, timer.paused);
-  return React.useMemo(() => ({ view, tap, clear, syncing }), [view, tap, clear, syncing]);
+  const view = pauseViewOf(machine.sync, timer.paused);
+  return React.useMemo(
+    () => ({ view, tap, clear, syncing, latestTap, resumed }),
+    [view, tap, clear, syncing, latestTap, resumed],
+  );
 }

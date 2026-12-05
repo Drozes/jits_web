@@ -978,7 +978,7 @@ describe("P-TKS-06: the timekeeper-mode live screen, frame by frame", () => {
     return out.join(" | ");
   };
   /** A weight or a rating as text: "170 LBS", "168.5", "1512", "ELO". */
-  const WEIGHT_OR_RATING = /\b\d{2,3}(?:\.\d)?\s*(?:LBS|lbs)\b|\b\d{2,3}\.\d\b|\bELO\b|\b1[0-9]{3}\b/;
+  const WEIGHT_OR_RATING = /\b\d{2,3}(?:\.\d)?\s*(?:LBS|lbs)\b|\b\d{2,3}\.\d\b|\bELO\b|\bUNRATED\b|(?<![\d:.])\b\d{3,4}\b(?![\d:.])/;
   /** Every backgroundColor drawn on the screen. */
   const fills = (s: ReturnType<typeof render>) => {
     const out: unknown[] = [];
@@ -1154,5 +1154,80 @@ describe("the live clock's source: the server clock in timekeeper mode, the devi
     const s = renderLive({ selfId: null, remaining: 200 });
     // The shipped slab counts down on the device clock: 200 s left.
     expect(s.getByTestId("live-timer")).toHaveTextContent("03:20");
+  });
+});
+
+describe("PM-TKS-67: time up after the bounded auto-ends failed (review C-r1 M-3)", () => {
+  const { toast } = require("@/components/ui/toast") as { toast: { error: jest.Mock } };
+  const failEnd = () => ({ ok: false, error: { code: "UNKNOWN", message: "network" } });
+
+  async function failAutoEnds(n: number) {
+    for (let i = 0; i < n; i++) await advance(AUTO_END_DELAY_MS + 100);
+  }
+
+  it("negative: during the first failures the bar still reads OPENING THE RESULT", async () => {
+    mockEndMatchClock.mockResolvedValue(failEnd());
+    const s = asTimekeeper({ remaining: 0 });
+    await failAutoEnds(MAX_AUTO_END_ATTEMPTS - 1);
+    expect(mockEndMatchClock).toHaveBeenCalledTimes(MAX_AUTO_END_ATTEMPTS - 1);
+    s.getByTestId("live-opening-result");
+    expect(s.queryByTestId("live-end")).toBeNull();
+  });
+
+  it("after the last auto-end fails, HOLD TO END is back at TIME (enabled, not ENDING); Pause stays off", async () => {
+    mockEndMatchClock.mockResolvedValue(failEnd());
+    const s = asTimekeeper({ remaining: 0 });
+    await failAutoEnds(MAX_AUTO_END_ATTEMPTS + 1);
+    expect(mockEndMatchClock).toHaveBeenCalledTimes(MAX_AUTO_END_ATTEMPTS);
+    s.getByTestId("live-time-moment");
+    expect(s.queryByTestId("live-opening-result")).toBeNull();
+    const end = s.getByTestId("live-end");
+    expect(end.props.accessibilityState).toMatchObject({ disabled: false });
+    expect(end).not.toHaveTextContent("ENDING");
+    expect(s.getByTestId("live-pause-toggle").props.accessibilityState).toMatchObject({ disabled: true });
+    expect(toast.error).toHaveBeenCalledWith({ text1: "Couldn't end the match", description: "Check your connection and try again." });
+  });
+
+  it("a held end that fails says so and offers the hold again; one that succeeds goes to the result", async () => {
+    mockEndMatchClock.mockResolvedValue(failEnd());
+    const s = asTimekeeper({ remaining: 0 });
+    await failAutoEnds(MAX_AUTO_END_ATTEMPTS + 1);
+    const toasts = toast.error.mock.calls.length;
+    await act(async () => completeHold(s.getByTestId("live-end")));
+    await flush();
+    expect(mockEndMatchClock).toHaveBeenCalledTimes(MAX_AUTO_END_ATTEMPTS + 1);
+    expect(toast.error.mock.calls.length).toBe(toasts + 1);
+    expect(s.getByTestId("live-end").props.accessibilityState).toMatchObject({ disabled: false });
+    expect(s.onEnded).not.toHaveBeenCalled();
+    mockEndMatchClock.mockImplementation(async (...a: unknown[]) => ({ ok: true, data: { endedAt: new Date(NOW).toISOString(), finalElapsedS: a[2] } }));
+    await act(async () => completeHold(s.getByTestId("live-end")));
+    await flush();
+    expect(s.onEnded).toHaveBeenCalledWith(DURATION);
+  });
+
+  it("negative: an athlete's phone never gets the hold at time up", async () => {
+    const s = asAthlete({ remaining: 0 });
+    await failAutoEnds(MAX_AUTO_END_ATTEMPTS + 1);
+    expect(s.queryByTestId("live-end")).toBeNull();
+    s.getByTestId("live-clock-runner");
+  });
+});
+
+describe("the thumb bar's split: PAUSE the big target (review C-r1 m-6)", () => {
+  const { THUMB_BAR_FLEX } = require("@/components/match-flow/live/timekeeper-live-screen") as typeof import("@/components/match-flow/live/timekeeper-live-screen");
+  const flexOf = (n: { props: { style: unknown } }) => (Object.assign({}, ...[n.props.style].flat(3).filter(Boolean)) as { flex?: number }).flex;
+
+  it.each([false, true])("mirrored %s: PAUSE takes 1.6 parts, HOLD TO END 1, each in its own wrapper", (mirrored) => {
+    const s = asTimekeeper({ props: { mirrored } });
+    expect(THUMB_BAR_FLEX).toEqual({ hold: 1, pause: 1.6 });
+    expect(flexOf(s.getByTestId("live-thumb-pause"))).toBe(1.6);
+    expect(flexOf(s.getByTestId("live-thumb-hold"))).toBe(1);
+    expect(flexOf(s.getByTestId("live-thumb-pause"))!).toBeGreaterThan(flexOf(s.getByTestId("live-thumb-hold"))!);
+  });
+
+  it("negative: the two-athlete screen keeps the shipped buttons with no wrapper", () => {
+    const s = renderLive({ selfId: null });
+    expect(s.queryByTestId("live-thumb-pause")).toBeNull();
+    s.getByTestId("live-pause-toggle");
   });
 });

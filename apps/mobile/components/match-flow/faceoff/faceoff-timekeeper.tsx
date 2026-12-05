@@ -297,10 +297,16 @@ function StartControl({ gate, starting, onStart }: { gate: StartGate; starting: 
  * over the face-off; the wizard's exit for the lost seat replaces it.
  */
 function CameraDeniedExit({ visible, athleteA, athleteB }: { visible: boolean; athleteA: string; athleteB: string }) {
-  return visible ? <CameraDeniedExitBody athleteA={athleteA} athleteB={athleteB} /> : null;
+  return visible ? <CameraDeniedExitScreen athleteA={athleteA} athleteB={athleteB} /> : null;
 }
 
-function CameraDeniedExitBody({ athleteA, athleteB }: { athleteA: string; athleteB: string }) {
+/**
+ * Frame 5 on its own (exported for the wizard, review C-r1 M-2): Foundation's
+ * lost-seat path renders it for a `camera_denied` seat end instead of
+ * exiting with a toast. `athleteA` and `athleteB` are the two short names,
+ * challenger first. Back to Home is the exit.
+ */
+export function CameraDeniedExitScreen({ athleteA, athleteB }: { athleteA: string; athleteB: string }) {
   const p = usePalette();
   const router = useRouter();
   const insets = useSafeAreaInsets();

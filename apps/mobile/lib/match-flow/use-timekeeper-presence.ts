@@ -32,6 +32,22 @@ const SEAT_GONE: ReadonlySet<DomainErrorCode> = new Set<DomainErrorCode>([
   "MATCH_NOT_PENDING",
 ]);
 
+/**
+ * Waits for `prev` to settle, but never longer than `LOST_BEAT_MS` (a beat
+ * on a dead connection may never settle): the ordering of the background
+ * beat against the beats around it (review C-r1 m-2).
+ */
+function settledOrLost(prev: Promise<unknown>): Promise<void> {
+  return new Promise((resolve) => {
+    const t = setTimeout(resolve, LOST_BEAT_MS);
+    const done = () => {
+      clearTimeout(t);
+      resolve();
+    };
+    prev.then(done, done);
+  });
+}
+
 /** Where the seat is: before the start (the face-off) or after it (live, result). */
 export type SeatPhase = "before_start" | "after_start";
 
@@ -96,6 +112,11 @@ export function clearTimekeeperSeat(matchId?: string): void {
 export function useTimekeeperPresence(matchId: string, seated: boolean): void {
   const [foreground, setForeground] = React.useState(() => AppState.currentState !== "background");
   const backgroundedAtRef = React.useRef<number | null>(null);
+  // The latest beat sent, of either kind, and the background beat still on its way.
+  // Every beat without `backgrounded` clears `backgrounded_at` on the server, so the
+  // background beat goes after the beat in flight, and the return beat after it (m-2).
+  const lastBeatRef = React.useRef<Promise<unknown>>(Promise.resolve());
+  const backgroundBeatRef = React.useRef<Promise<unknown> | null>(null);
 
   React.useEffect(() => {
     if (!seated) return;
@@ -107,9 +128,14 @@ export function useTimekeeperPresence(matchId: string, seated: boolean): void {
         // the server stamps `backgrounded_at`, so the athletes see AWAY at once
         // and the 30 s count starts now, not at the next missed beat.
         backgroundedAtRef.current = Date.now();
-        touchMatchTimekeeper(supabase, matchId, { cameraReady: timekeeperSeatNote(matchId).cameraReady, backgrounded: true }).catch(
-          (err: unknown) => console.warn("[match-flow] timekeeper background beat failed", err),
-        );
+        const sent = settledOrLost(lastBeatRef.current)
+          .then(() => touchMatchTimekeeper(supabase, matchId, { cameraReady: timekeeperSeatNote(matchId).cameraReady, backgrounded: true }))
+          .catch((err: unknown) => console.warn("[match-flow] timekeeper background beat failed", err));
+        lastBeatRef.current = sent;
+        backgroundBeatRef.current = sent;
+        void sent.then(() => {
+          if (backgroundBeatRef.current === sent) backgroundBeatRef.current = null;
+        });
       } else if (fg && backgroundedAtRef.current != null) {
         // Back: the time away for section 13 (the foreground beat clears `backgrounded_at`).
         logTimekeeperBackgrounded({
@@ -156,7 +182,9 @@ export function useTimekeeperPresence(matchId: string, seated: boolean): void {
           beat();
         }
       };
-      touchMatchTimekeeper(supabase, matchId, { cameraReady: timekeeperSeatNote(matchId).cameraReady }).then(
+      const call = touchMatchTimekeeper(supabase, matchId, { cameraReady: timekeeperSeatNote(matchId).cameraReady });
+      lastBeatRef.current = call;
+      call.then(
         (res) => {
           if (!res.ok && SEAT_GONE.has(res.error.code)) stop();
           settle();
@@ -167,7 +195,10 @@ export function useTimekeeperPresence(matchId: string, seated: boolean): void {
         },
       );
     };
-    beat();
+    // Back from the background: the return beat goes after the background beat has settled (m-2).
+    const pendingBackground = backgroundBeatRef.current;
+    if (pendingBackground) void settledOrLost(pendingBackground).then(() => beat());
+    else beat();
     timer = setInterval(() => beat(), TIMEKEEPER_HEARTBEAT_MS);
     // A change of the camera (or the phase) beats at once, so the seat's READY reaches the athletes now.
     const onNote = (id: string) => {

@@ -21,6 +21,12 @@
  * The reducer returns the next state and one effect for the live step's
  * timer: `freeze` (pause the clock at the tap), `rollback` (clear this
  * phone's pause, back on server time), `apply` (the server's pause), or none.
+ *
+ * `pauseMachine` wraps it with the one fact the reducer cannot know: the
+ * newest tap a resume has already gone past (review C-r1 m-1, PM-TKS-55). An
+ * acceptance of such a tap, landing late, never pauses the phone again while
+ * the server runs: it asks for a re-read instead (the server refuses such a
+ * tap after M9; an acceptance can only be an old one).
  */
 
 /** The longest the band may read `PAUSED · SYNCING` before the clock rolls back (B-3, P-TKS-06 frame 2). */
@@ -50,7 +56,13 @@ export type PauseEvent =
   /** The NOT SYNCED line has been up long enough, or a resume went out: back to idle. */
   | { type: "clear" };
 
-export type PauseEffect = { type: "none" } | { type: "freeze"; pausedAt: string } | { type: "rollback" } | { type: "apply"; pausedAt: string };
+export type PauseEffect =
+  | { type: "none" }
+  | { type: "freeze"; pausedAt: string }
+  | { type: "rollback" }
+  | { type: "apply"; pausedAt: string }
+  /** Read the match: an acceptance this phone can no longer trust (it predates a resume). */
+  | { type: "reread" };
 
 export interface PauseStep {
   state: PauseSync;
@@ -105,4 +117,29 @@ export function pauseViewOf(state: PauseSync, timerPaused: boolean): PauseView {
     case "idle":
       return timerPaused ? "paused" : "running";
   }
+}
+
+/** The pause machine: the reducer's state plus the newest tap a resume went past. */
+export interface PauseMachine {
+  sync: PauseSync;
+  /** Tap ids at or under this one were resumed past; 0 before any resume. */
+  resumedThrough: number;
+}
+
+export const START: PauseMachine = { sync: IDLE, resumedThrough: 0 };
+
+/** A resume went out (and the server took it) after tap `throughTapId`. */
+export type MachineEvent = PauseEvent | { type: "resumed"; throughTapId: number };
+
+export function pauseMachine(m: PauseMachine, event: MachineEvent): { machine: PauseMachine; effect: PauseEffect } {
+  if (event.type === "resumed") {
+    // A resume ends any NOT SYNCED line too: the clock is the server's again.
+    const sync = m.sync.kind === "not_synced" ? IDLE : m.sync;
+    return { machine: { sync, resumedThrough: Math.max(m.resumedThrough, event.throughTapId) }, effect: NONE };
+  }
+  if (event.type === "answer" && event.answer.outcome === "ok" && event.tapId <= m.resumedThrough) {
+    return { machine: m, effect: { type: "reread" } };
+  }
+  const step = pauseReducer(m.sync, event);
+  return { machine: { sync: step.state, resumedThrough: m.resumedThrough }, effect: step.effect };
 }

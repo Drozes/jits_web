@@ -4,6 +4,7 @@ import type { UseVideoRecorderReturn } from "@/lib/video/use-video-recorder";
 import type { LiveParticipant } from "@/lib/match-flow/live-view-state";
 import { LEGACY_COUNTDOWN_SECONDS } from "@/lib/match-flow/step-seams";
 import { TIMEKEEPER_COPY } from "@/lib/match-flow/timekeeper-copy";
+import { shortName } from "@/lib/match-flow/short-name";
 import { LiveStep, type LiveStepProps } from "../steps/live-step";
 import { VsPlate } from "../faceoff/vs-plate";
 import { COUNTDOWN_MS, Countdown, GoFlash } from "./countdown";
@@ -146,11 +147,14 @@ export function LiveStage(props: LiveStageProps) {
   const shownMe = timekeeperMode ? namesOnly(me) : me;
   const shownOpponent = timekeeperMode ? namesOnly(opponent) : opponent;
   if (phase === "countdown") {
+    // The long countdown (an own-weight two-athlete match in which a phone films, P-TKS-03 frame 7) names the matchup and asks to set the phone down.
+    const long = countdownSeconds != null && countdownSeconds > LEGACY_COUNTDOWN_SECONDS;
     return (
       <Countdown
         goAt={goAt}
         totalMs={countdownMs ?? COUNTDOWN_MS}
-        line={countdownSeconds != null && countdownSeconds > LEGACY_COUNTDOWN_SECONDS ? TIMEKEEPER_COPY["TKS-176"] : undefined}
+        line={long ? TIMEKEEPER_COPY["TKS-176"] : undefined}
+        header={long ? TIMEKEEPER_COPY["TKS-174"]({ athleteA: shortName(me.displayName), athleteB: shortName(opponent.displayName) }) : undefined}
         chip={
           timekeeperMode ? (
             <VsPlate

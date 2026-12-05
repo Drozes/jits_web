@@ -52,6 +52,8 @@ interface CountdownProps {
   totalMs?: number;
   /** A line above the caption (TKS-176 `SET YOUR PHONE DOWN FACING THE MAT`, the long countdown only); absent, none. */
   line?: string;
+  /** The matchup over the numeral (TKS-174 `{A} VS {B}`, P-TKS-03 frame 7, the long countdown only); absent, none. */
+  header?: string;
   /**
    * Drawn in the athlete chip's place: the timekeeper-mode plate with names
    * only (no rating, no weight, X-02, B-19). Absent: the shipped chip.
@@ -95,6 +97,7 @@ export function Countdown({
   goAt,
   totalMs = COUNTDOWN_MS,
   line,
+  header,
   chip,
   recording,
   me,
@@ -211,6 +214,13 @@ export function Countdown({
           </Mono>
         </View>
       </View>
+      {header && !landscape ? (
+        <View pointerEvents="none" style={{ position: "absolute", left: 16, right: 16, top: insets.top + 56, alignItems: "center" }}>
+          <Mono testID="countdown-header" bold spacing="caps-xl" color={ON_MEDIA.text}>
+            {header}
+          </Mono>
+        </View>
+      ) : null}
       <View
         accessible
         accessibilityRole="timer"

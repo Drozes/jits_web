@@ -64,7 +64,15 @@ export interface TimekeeperLiveScreenProps {
   opponentEnded?: { name: string; finalFormatted: string; finalRemaining: number } | null;
   /** The left-hand mirror: PAUSE under the left thumb, HOLD TO END on the right. Default false (PAUSE right). */
   mirrored?: boolean;
+  /**
+   * The bounded auto-ends at 00:00 all failed (PM-TKS-67): HOLD TO END comes
+   * back at time up so the match is never stuck. Default false.
+   */
+  holdAtTimeUp?: boolean;
 }
+
+/** The thumb bar's split (P-TKS-06 frame 1): PAUSE is the big target, HOLD TO END the smaller one. */
+export const THUMB_BAR_FLEX = { hold: 1, pause: 1.6 } as const;
 
 /**
  * The timekeeper-mode live screen (board P-TKS-06): a slim top band with the
@@ -100,6 +108,7 @@ export function TimekeeperLiveScreen(props: TimekeeperLiveScreenProps) {
     recordingOff = false,
     opponentEnded,
     mirrored = false,
+    holdAtTimeUp = false,
   } = props;
   const insets = useSafeAreaInsets();
   // Set on render, as the shipped screen does: after a recording stops the tally reads NO VIDEO, never CAMERA STARTING.
@@ -125,10 +134,26 @@ export function TimekeeperLiveScreen(props: TimekeeperLiveScreenProps) {
   const ended = opponentEnded ? (
     <OpponentEndedPlate name={opponentEnded.name} finalFormatted={opponentEnded.finalFormatted} durationFormatted={durationFormatted} />
   ) : null;
-  const pause = <PauseButton paused={paused} disabled={controlsDisabled || endPending || pauseView === "syncing" || timeUp} onPress={onPauseResume} />;
-  const hold = <HoldToEndButton key={holdKey} disabled={endPending || timeUp || (controlsDisabled && pauseView !== "syncing")} ending={endPending || view.autoEndPending} onEnd={onEnd} />;
+  // PM-TKS-67: after the bounded auto-ends failed, the hold is back at time up (not while an end is in flight).
+  const timeUpHold = timeUp && runsClock && holdAtTimeUp && !endPending;
+  // Each shipped button in a row wrapper with the board's split, so the shared buttons are not touched (review C-r1 m-6).
+  const pause = (
+    <View testID="live-thumb-pause" style={{ flex: THUMB_BAR_FLEX.pause, flexDirection: "row" }}>
+      <PauseButton paused={paused} disabled={controlsDisabled || endPending || pauseView === "syncing" || timeUp} onPress={onPauseResume} />
+    </View>
+  );
+  const hold = (
+    <View testID="live-thumb-hold" style={{ flex: THUMB_BAR_FLEX.hold, flexDirection: "row" }}>
+      <HoldToEndButton
+        key={holdKey}
+        disabled={endPending || (timeUp && !timeUpHold) || (controlsDisabled && pauseView !== "syncing")}
+        ending={endPending || (view.autoEndPending && !timeUpHold)}
+        onEnd={onEnd}
+      />
+    </View>
+  );
   let bar: React.ReactNode;
-  if (timeUp && runsClock) bar = <BarLine testID="live-opening-result" text={TIMEKEEPER_COPY["TKS-250"]} />;
+  if (timeUp && runsClock && !timeUpHold) bar = <BarLine testID="live-opening-result" text={TIMEKEEPER_COPY["TKS-250"]} />;
   else if (!runsClock) bar = opponentEnded ? null : (controlsStrip ?? null);
   else
     bar = (
@@ -161,6 +186,7 @@ export function TimekeeperLiveScreen(props: TimekeeperLiveScreenProps) {
           timeUp={timeUp && !opponentEnded}
           formatted={opponentEnded ? opponentEnded.finalFormatted : formatElapsed(Math.min(elapsed, durationSeconds))}
           seconds={opponentEnded ? durationSeconds - opponentEnded.finalRemaining : elapsed}
+          durationFormatted={durationFormatted}
         />
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <BandName testID="live-name-left" text={leftName} align="left" />
@@ -256,7 +282,7 @@ function BandName({ testID, text, align }: { testID: string; text: string; align
  * lands in 180 ms, once (Reduce Motion: shown still). No haptic here: the end
  * that follows buzzes once (`LiveStep`).
  */
-function BandClock({ timeUp, formatted, seconds }: { timeUp: boolean; formatted: string; seconds: number }) {
+function BandClock({ timeUp, formatted, seconds, durationFormatted }: { timeUp: boolean; formatted: string; seconds: number; durationFormatted: string }) {
   const reduceMotion = useReduceMotion();
   const scale = useSharedValue(1);
   const slammedRef = React.useRef(false);
@@ -288,7 +314,7 @@ function BandClock({ timeUp, formatted, seconds }: { timeUp: boolean; formatted:
       <Text
         testID="live-timer"
         accessibilityRole="timer"
-        accessibilityLabel={spokenDuration(seconds)}
+        accessibilityLabel={`${spokenDuration(seconds)}, ${TIMEKEEPER_COPY["TKS-169"]({ mm: durationFormatted })}`}
         className="font-mono-bold"
         style={[{ ...CLOCK, color: BROADCAST.inkDark }, TABULAR]}
       >

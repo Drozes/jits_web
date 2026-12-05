@@ -334,6 +334,7 @@ export function LiveStep(props: LiveStepProps) {
           recordingOff={!recordingEnabled}
           opponentEnded={opponentEnded}
           mirrored={mirrored}
+          holdAtTimeUp={runsClock && endVia !== null && !canAutoEnd}
         />
       </View>
     );

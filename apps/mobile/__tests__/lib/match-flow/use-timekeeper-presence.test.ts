@@ -330,3 +330,48 @@ describe("the camera on the seat (B-14)", () => {
     expect(timekeeperSeatNote("M1")).toEqual({ cameraReady: null, phase: "before_start" });
   });
 });
+
+describe("the background beat's order (review C-r1 m-2)", () => {
+  const kinds = () => mockTouch.mock.calls.map((c) => ((c[2] as { backgrounded?: boolean }).backgrounded ? "background" : "beat"));
+
+  it("a beat still in flight when the app goes to the background goes first; the background beat follows once it settles", async () => {
+    let settle: (v: unknown) => void = () => undefined;
+    mockTouch.mockImplementationOnce(() => new Promise((r) => (settle = r)));
+    renderHook(() => useTimekeeperPresence("M1", true));
+    await flush();
+    setAppState("background");
+    await flush();
+    // Held behind the beat in flight: a later-arriving plain beat would clear `backgrounded_at`.
+    expect(kinds()).toEqual(["beat"]);
+    await act(async () => settle(OK));
+    await flush();
+    expect(kinds()).toEqual(["beat", "background"]);
+  });
+
+  it("a beat in flight that never settles holds the background beat no longer than a lost beat", async () => {
+    mockTouch.mockImplementationOnce(() => new Promise(() => undefined));
+    renderHook(() => useTimekeeperPresence("M1", true));
+    await flush();
+    setAppState("background");
+    await advance(LOST_BEAT_MS - 1);
+    expect(kinds()).toEqual(["beat"]);
+    await advance(1);
+    expect(kinds()).toEqual(["beat", "background"]);
+  });
+
+  it("the return beat goes after the background beat has settled", async () => {
+    renderHook(() => useTimekeeperPresence("M1", true));
+    await flush();
+    let settleBackground: (v: unknown) => void = () => undefined;
+    mockTouch.mockImplementationOnce(() => new Promise((r) => (settleBackground = r)));
+    setAppState("background");
+    await flush();
+    expect(kinds()).toEqual(["beat", "background"]);
+    setAppState("active");
+    await flush();
+    expect(kinds()).toEqual(["beat", "background"]);
+    await act(async () => settleBackground(OK));
+    await flush();
+    expect(kinds()).toEqual(["beat", "background", "beat"]);
+  });
+});

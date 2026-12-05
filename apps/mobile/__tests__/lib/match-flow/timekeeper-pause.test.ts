@@ -9,6 +9,8 @@ import {
   IDLE,
   NOT_SYNCED_SHOW_MS,
   PAUSE_SYNC_MS,
+  START,
+  pauseMachine,
   pauseReducer,
   pauseViewOf,
   type PauseEvent,
@@ -74,5 +76,34 @@ describe("pauseViewOf: what the band and the strip show", () => {
     [refused(), false, "refused_time_up"],
   ])("%j with the timer paused %s reads %s", (state, paused, view) => {
     expect(pauseViewOf(state, paused)).toBe(view);
+  });
+});
+
+describe("pauseMachine: a resume goes past older taps (review C-r1 m-1, PM-TKS-55)", () => {
+  it("a resume after tap 1, then tap 1's late acceptance: no pause again, a re-read", () => {
+    const resumed = pauseMachine({ sync: IDLE, resumedThrough: 0 }, { type: "resumed", throughTapId: 1 });
+    expect(resumed).toEqual({ machine: { sync: IDLE, resumedThrough: 1 }, effect: NONE });
+    expect(pauseMachine(resumed.machine, ok(1))).toEqual({ machine: resumed.machine, effect: { type: "reread" } });
+  });
+
+  it("negative: a tap after the resume is accepted as usual", () => {
+    const m = { sync: syncing(2), resumedThrough: 1 };
+    expect(pauseMachine(m, ok(2))).toEqual({ machine: { sync: IDLE, resumedThrough: 1 }, effect: { type: "apply", pausedAt: SERVER } });
+  });
+
+  it("negative: before any resume a late acceptance applies (the M-1 case)", () => {
+    expect(pauseMachine({ sync: notSynced(1), resumedThrough: 0 }, ok(1)).effect).toEqual({ type: "apply", pausedAt: SERVER });
+  });
+
+  it("a resume clears a NOT SYNCED line and never moves resumedThrough back", () => {
+    const m = pauseMachine({ sync: notSynced(3), resumedThrough: 2 }, { type: "resumed", throughTapId: 1 });
+    expect(m.machine).toEqual({ sync: IDLE, resumedThrough: 2 });
+  });
+
+  it("every other event passes through to the reducer", () => {
+    expect(pauseMachine(START, { type: "tap", tapId: 1, tappedAt: TAP })).toEqual({
+      machine: { sync: syncing(1), resumedThrough: 0 },
+      effect: { type: "freeze", pausedAt: TAP },
+    });
   });
 });

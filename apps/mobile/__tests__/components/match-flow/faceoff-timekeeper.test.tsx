@@ -156,7 +156,7 @@ const allText = (s: ReturnType<typeof render>) => {
   return out.join(" | ");
 };
 /** A weight ("170.2", "168 LBS") or a rating ("1487", "ELO 1500") on screen. */
-const WEIGHT_OR_RATING = /\b\d{2,3}(?:\.\d)?\s*(?:LBS|lbs)\b|\b\d{2,3}\.\d\b|\bELO\b|\bUNRATED\b|\b1[0-9]{3}\b/;
+const WEIGHT_OR_RATING = /\b\d{2,3}(?:\.\d)?\s*(?:LBS|lbs)\b|\b\d{2,3}\.\d\b|\bELO\b|\bUNRATED\b|(?<![\d:.])\b\d{3,4}\b(?![\d:.])/;
 
 const OPEN = { ready: [CH, OP], startBlockers: [] };
 
@@ -240,6 +240,11 @@ describe("athlete rows: READY or NOT READY, never a weight (frames 1 to 3)", () 
     expect(WEIGHT_OR_RATING.test("168 LBS")).toBe(true);
     expect(WEIGHT_OR_RATING.test("ELO 1500")).toBe(true);
     expect(WEIGHT_OR_RATING.test("1487")).toBe(true);
+    // Any standalone 3 or 4 digit number is a rating, whatever its range (review C-r1 n-2).
+    expect(WEIGHT_OR_RATING.test("2015")).toBe(true);
+    expect(WEIGHT_OR_RATING.test("Rating 987")).toBe(true);
+    expect(WEIGHT_OR_RATING.test("UNRATED")).toBe(true);
+    expect(WEIGHT_OR_RATING.test("REC 01:40 | OF 06:00 | START WITHIN 10 MIN")).toBe(false);
     expect(WEIGHT_OR_RATING.test("D. OKAFOR UPDATED WEIGHT · ASK M. REYES TO TAP READY")).toBe(false);
     expect(WEIGHT_OR_RATING.test("NO CONTEST IN 2:59")).toBe(false);
   });

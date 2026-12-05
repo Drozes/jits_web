@@ -26,15 +26,18 @@ const ATHLETES = [
 ];
 const AT = "2026-12-05T12:00:00Z";
 
-function state(p: { ready?: string[]; blockers?: TimekeeperStartBlocker[]; updated?: string[] }) {
+function state(p: { ready?: string[]; blockers?: TimekeeperStartBlocker[]; updated?: string[]; answered?: string[] }) {
   return {
     ready: (p.ready ?? []).map((athleteId) => ({ athleteId, readyAt: AT })),
-    weightUpdates: (p.updated ?? []).map((athleteId) => ({ athleteId, at: AT, source: "reweigh" as const })),
+    weightUpdates: [
+      ...(p.updated ?? []).map((athleteId) => ({ athleteId, at: AT, source: "reweigh" as const })),
+      ...(p.answered ?? []).map((athleteId) => ({ athleteId, at: AT, source: "flag_answer" as const })),
+    ],
     startBlockers: p.blockers ?? [],
   };
 }
 
-function gate(p: { ready?: string[]; blockers?: TimekeeperStartBlocker[]; updated?: string[] }, camera: CameraGate = "ready") {
+function gate(p: { ready?: string[]; blockers?: TimekeeperStartBlocker[]; updated?: string[]; answered?: string[] }, camera: CameraGate = "ready") {
   const s = state(p);
   return deriveStartGate({ state: s, rows: timekeeperFaceoffRows(ATHLETES, s), camera });
 }
@@ -98,6 +101,20 @@ describe("deriveStartGate and its reason (frames 1, 2, 3, 6; P-TKS-04 frame 6)",
   it("negative: the not-ready athlete's own edit is no action line, only who Start waits for", () => {
     const g = gate({ ready: ["okafor"], blockers: ["athletes_not_ready"], updated: ["reyes"] });
     expect(g.reason).toEqual({ kind: "waiting_for", name: "M. Reyes" });
+  });
+
+  it("negative (m-7): the other athlete's flag answer is no edit, so Start just waits for the not-ready athlete", () => {
+    const g = gate({ ready: ["okafor"], blockers: ["athletes_not_ready"], answered: ["okafor"] });
+    expect(g.reason).toEqual({ kind: "waiting_for", name: "M. Reyes" });
+  });
+
+  it("an edit with an unknown source (null) counts as an edit", () => {
+    const s0 = { ...state({ ready: ["okafor"], blockers: ["athletes_not_ready"] }), weightUpdates: [{ athleteId: "okafor", at: AT, source: null }] };
+    expect(deriveStartGate({ state: s0, rows: timekeeperFaceoffRows(ATHLETES, s0), camera: "ready" }).reason).toEqual({
+      kind: "ask_ready",
+      updated: "D. Okafor",
+      name: "M. Reyes",
+    });
   });
 
   it("both not ready: WAITING FOR BOTH ATHLETES, even after an edit", () => {
