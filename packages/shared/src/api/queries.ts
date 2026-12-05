@@ -494,7 +494,9 @@ export type MatchCancelReason =
   | "timekeeper_left"
   | "timekeeper_offline"
   | "pause_timeout"
-  | "admin_void";
+  | "admin_void"
+  /** A weight flag ended the match before the start (B-18, B-35, B-41). */
+  | "weight_dispute";
 
 /** The caller's role in the match, as `get_match_details` reports it (BE-G). */
 export type MatchViewerRole = "challenger" | "opponent" | "timekeeper";
@@ -543,6 +545,13 @@ export interface MatchDetails {
   requires_timekeeper?: boolean;
   /** Snapshot of the `timekeeper_weight_check` sub-flag (A19). */
   tk_weight_check_required?: boolean;
+  /**
+   * D-9: the own-weight rules snapshot (`match_weight_rules`, CONTRACT.md part 1
+   * 3.7). True in a two-athlete match whose two phones sent `own_weight_v1`;
+   * missing reads false, the legacy check rules. Only
+   * `lib/match-flow/match-roles.ts` reads it (X-09).
+   */
+  own_weight_only?: boolean;
   /** The challenge's challenger; null for a session match. */
   challenger_id?: string | null;
   /** The timekeeper ended the clock (status stays `in_progress` until the result). */

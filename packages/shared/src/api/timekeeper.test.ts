@@ -71,8 +71,9 @@ const STATE = {
 };
 
 describe("parseTimekeeperMatchState", () => {
-  it("shapes every field", () => {
-    expect(parseTimekeeperMatchState(STATE)).toEqual({
+  it("shapes every shipped field", () => {
+    // The shipped shape is a subset of the new state (CONTRACT.md part 2 2.3).
+    expect(parseTimekeeperMatchState(STATE)).toMatchObject({
       ready: [{ athleteId: "a", readyAt: "2026-10-20T10:00:00Z" }],
       athleteChecks: [
         { checkerId: "a", subjectId: "b", status: "confirmed" },
@@ -114,7 +115,7 @@ describe("parseTimekeeperMatchState", () => {
         presence: "maybe",
         weights: [{ weight: 170 }, { athlete_id: "a", weight: "heavy" }, "junk"],
       }),
-    ).toEqual({
+    ).toMatchObject({
       ready: [],
       athleteChecks: [{ checkerId: "a", subjectId: "b", status: "pending" }],
       timekeeperChecks: [],
@@ -364,12 +365,17 @@ describe("picker and seat (BE-B)", () => {
         matchId: "M1",
         status: "expired",
         expiresAt: "E",
-        requestedBy: { id: "a", displayName: "Mina Park" },
+        requestedBy: { id: "a", displayName: "Mina Park", avatarUrl: null },
         athletes: [
           { id: "a", displayName: "Mina Park" },
           { id: "b", displayName: "Demo Okafor" },
         ],
         durationSeconds: 300,
+        // Part 1 3.4 additions, absent from an older server.
+        openedAt: null,
+        consentCurrent: false,
+        queuePosition: null,
+        serverNow: null,
       },
     });
     expect(rpc).toHaveBeenCalledWith("get_timekeeper_request", { p_request_id: "q1" });
@@ -432,7 +438,7 @@ describe("live, end, edit, presence (BE-D, BE-E)", () => {
 
   it("touchMatchTimekeeper", async () => {
     const { client, rpc } = rpcClient({ data: { ok: true, seen_at: "T" } });
-    expect(await touchMatchTimekeeper(client, "M1")).toEqual({ ok: true, data: { seenAt: "T" } });
+    expect(await touchMatchTimekeeper(client, "M1")).toEqual({ ok: true, data: { seenAt: "T", seatState: null } });
     expect(rpc).toHaveBeenCalledWith("touch_match_timekeeper", { p_match_id: "M1" });
   });
 

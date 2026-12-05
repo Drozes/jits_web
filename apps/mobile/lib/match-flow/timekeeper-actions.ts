@@ -57,6 +57,9 @@ const PAUSE_MOVED_ON: ReadonlySet<DomainErrorCode> = new Set<DomainErrorCode>([
   ...CLOCK_MOVED_ON,
   "MATCH_NOT_IN_PROGRESS",
   "MATCH_NOT_PAUSED",
+  // The timekeeper table reads `already_paused` as its own code since the
+  // simplified build (CONTRACT.md part 2 2.4); the same moved-on outcome.
+  "ALREADY_PAUSED",
 ]);
 
 /**
