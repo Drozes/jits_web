@@ -229,3 +229,68 @@ describe("stop() (Leave during a failed run)", () => {
     expect(h.onGaveUp).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("own-weight rules (plan 5.3 Refusals, section 7)", () => {
+  function ownWeight(initial: { myReady: boolean; opponentReady: boolean }, withStale = true) {
+    const startedRef = { current: false };
+    const cancelledRef = { current: false };
+    const onStarted = jest.fn();
+    const onStaleView = jest.fn();
+    const hook = renderHook(
+      (i: { myReady: boolean; opponentReady: boolean }) =>
+        useDualAutoStart({
+          matchId: "M1",
+          myReady: i.myReady,
+          opponentReady: i.opponentReady,
+          canStart: true,
+          startedRef,
+          cancelledRef,
+          broadcastTimerStarted: jest.fn(() => Promise.resolve("ok")),
+          onStarted,
+          onWeightGate: jest.fn(),
+          onGaveUp: jest.fn(),
+          ...(withStale ? { onStaleView } : {}),
+        }),
+      { initialProps: initial },
+    );
+    return { ...hook, onStarted, onStaleView };
+  }
+
+  it("athletes_not_ready is a stale view: no toast, no retry, the caller re-reads; a fresh pair starts again", async () => {
+    mockStart.mockResolvedValue({ ok: false, error: { code: "ATHLETES_NOT_READY", message: "x" } });
+    const h = ownWeight({ myReady: true, opponentReady: true });
+    await settle();
+    expect(h.onStaleView).toHaveBeenCalledTimes(1);
+    expect(toast.error).not.toHaveBeenCalled();
+    await act(async () => {
+      jest.advanceTimersByTime?.(10_000);
+    });
+    await settle();
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    // The server's rows show the opponent not ready, then ready again: a new run.
+    mockStart.mockResolvedValue({ ok: true, data: { started_at: STARTED_AT, countdown_seconds: 10 } });
+    h.rerender({ myReady: true, opponentReady: false });
+    await settle();
+    h.rerender({ myReady: true, opponentReady: true });
+    await settle();
+    expect(mockStart).toHaveBeenCalledTimes(2);
+    expect(h.onStarted).toHaveBeenCalledWith(STARTED_AT, 10);
+  });
+
+  it("negative: without onStaleView (a legacy match) the shipped failure path applies", async () => {
+    mockStart.mockResolvedValue({ ok: false, error: { code: "ATHLETES_NOT_READY", message: "x" } });
+    mockGetMatchDetails.mockResolvedValue(NOT_STARTED);
+    const h = ownWeight({ myReady: true, opponentReady: true }, false);
+    await settle();
+    expect(h.onStaleView).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+
+  it("a legacy start passes only the instant, as shipped", async () => {
+    mockStart.mockResolvedValue({ ok: true, data: { started_at: STARTED_AT } });
+    const h = ownWeight({ myReady: true, opponentReady: true }, false);
+    await settle();
+    expect(h.onStarted).toHaveBeenCalledWith(STARTED_AT);
+    expect(h.onStarted.mock.calls[0]).toHaveLength(1);
+  });
+});

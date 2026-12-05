@@ -132,10 +132,6 @@ function newer(a: TimekeeperMatchState | null | undefined, b: TimekeeperMatchSta
   return b.readAt > a.readAt ? b : a;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
-}
-
 export function useOwnWeightFaceoff(p: OwnWeightFaceoffParams): OwnWeightFaceoff {
   const { matchId, meId, opponentId, active } = p;
   const mode: OwnWeightMode = p.flow?.roles.mode === "timekeeper" ? "timekeeper" : "two_athlete";
@@ -269,7 +265,14 @@ export function useOwnWeightFaceoff(p: OwnWeightFaceoffParams): OwnWeightFaceoff
       const { matchId: id, meId: me } = pRef.current;
       const res = await press("ready", async () => {
         // R4-02: the intent first, so the server's countdown length sees it (B-45); bounded.
-        await Promise.race([persistRecordingIntent(me, id, filmCardRecording(id)), sleep(INTENT_WAIT_MS)]);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          persistRecordingIntent(me, id, filmCardRecording(id)),
+          new Promise<void>((r) => {
+            timer = setTimeout(r, INTENT_WAIT_MS);
+          }),
+        ]);
+        clearTimeout(timer);
         return markReady(supabase, id, seen);
       });
       if (!res) return;

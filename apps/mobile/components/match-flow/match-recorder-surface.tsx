@@ -54,7 +54,8 @@ export function MatchRecorderCamera({
   /** The wizard's step; null before any match step (practice's lobby and wait). */
   step: MatchStep | null;
   /**
-   * "Record from my phone" (the match face-off, decision 5). Default true
+   * This phone films the match: the legacy face-off's row or the own-weight
+   * face-off's film card (the match face-off, decision 5). Default true
    * (practice). Off: no capture session at all on ready or live; the live
    * screen shows its no-video plate instead.
    */
