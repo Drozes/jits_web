@@ -67,6 +67,16 @@ describe("VsPlate", () => {
   });
 });
 
+describe("the red your-side rule (orchestrator ruling on REVIEW-FOUNDATION-r1 N8)", () => {
+  it("marks the left side only when the viewer is one of the two athletes", () => {
+    expect(render(<VsPlate size="big" left={ME} right={OPP} viewerIsAthlete />).getByTestId("vs-plate-your-side")).toBeTruthy();
+  });
+
+  it("marks no side on the asked person's or the timekeeper's phone (the default)", () => {
+    expect(render(<VsPlate size="compact" left={ME} right={OPP} />).queryByTestId("vs-plate-your-side")).toBeNull();
+  });
+});
+
 describe("VsPlateSeatFooter", () => {
   it.each([
     ["ready", "READY", "Timed by Jo Cruz, ready"],

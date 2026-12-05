@@ -155,7 +155,7 @@ describe("dev-sim hook seams and module shape (X-08)", () => {
     expect(src).toMatch(b);
   });
 
-  it("every exported function of the hook module checks __DEV__ before doing anything", () => {
+  it("every exported function of the hook modules checks __DEV__ before doing anything (REVIEW-FOUNDATION-r1 m7)", () => {
     const src = read("lib/dev/dev-sim-hooks.ts");
     const bodies = [...src.matchAll(/export function (\w+)\([^)]*\)[^{]*\{\n([^\n]*)/g)];
     expect(bodies.length).toBeGreaterThanOrEqual(6);
@@ -165,6 +165,13 @@ describe("dev-sim hook seams and module shape (X-08)", () => {
     }
     // The hook reads null in release through its subscribe and snapshot (both __DEV__-checked).
     expect(src).toMatch(/if \(!__DEV__\) return \(\) => undefined;/);
+    // The control channel: its one effect starts with the __DEV__ check, so a release build opens no channel.
+    const channel = read("lib/dev/dev-control-channel.ts");
+    expect(channel).toMatch(/React\.useEffect\(\(\) => \{\n\s*if \(!__DEV__/);
+    // No exported arrow function escapes the scan in either module.
+    for (const rel of ["lib/dev/dev-sim-hooks.ts", "lib/dev/dev-control-channel.ts"]) {
+      expect([rel, /export const \w+\s*=\s*(?:async\s*)?\(/.test(read(rel))]).toEqual([rel, false]);
+    }
   });
 
   it("only the seams and the control channel import the hook module", () => {

@@ -16,6 +16,7 @@ import * as React from "react";
 import { render } from "@testing-library/react-native";
 import type { MatchDetails } from "@jits/shared/api/queries";
 import type { TimekeeperMatchState } from "@jits/shared/api/timekeeper";
+import { TK_STATE_ADDITIONS } from "../../support/timekeeper-state-additions";
 
 jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 
@@ -83,6 +84,7 @@ function matchOf(timekeeperMode: boolean): MatchDetails {
  * after a face-off re-weigh, so neither equals the profile's 170.
  */
 const RATED: TimekeeperMatchState = {
+  ...TK_STATE_ADDITIONS,
   ready: [],
   athleteChecks: [],
   timekeeperChecks: [],

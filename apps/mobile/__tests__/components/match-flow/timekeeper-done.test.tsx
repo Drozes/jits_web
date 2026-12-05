@@ -58,6 +58,7 @@ import { MatchFlowProvider } from "@/lib/match-flow/match-flow-context";
 import { deriveMatchRoles } from "@/lib/match-flow/match-roles";
 import { readMatchExtras } from "@/lib/match-flow/match-extras";
 import { paletteFor } from "@/lib/theme/palette";
+import { TK_STATE_ADDITIONS } from "../../support/timekeeper-state-additions";
 
 /** The DISPUTED tag is an attention state: amber, never the plate's default text2. */
 const DARK = paletteFor("dark");
@@ -114,6 +115,7 @@ function matchOf(overrides: Record<string, unknown> = {}): MatchDetails {
 
 function tkStateOf(overrides: Partial<TimekeeperMatchState> = {}): TimekeeperMatchState {
   return {
+    ...TK_STATE_ADDITIONS,
     ready: [],
     athleteChecks: [],
     timekeeperChecks: [],

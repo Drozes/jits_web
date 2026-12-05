@@ -13,6 +13,7 @@ import type { MatchDetails } from "@jits/shared/api/queries";
 import type { TimekeeperMatchState } from "@jits/shared/api/timekeeper";
 import { deriveMatchRoles } from "@/lib/match-flow/match-roles";
 import { LEGACY_COUNTDOWN_SECONDS, stepSeams } from "@/lib/match-flow/step-seams";
+import { TK_STATE_ADDITIONS } from "../../support/timekeeper-state-additions";
 
 function participant(id: string, name: string) {
   return {
@@ -47,6 +48,7 @@ function match(o: { tk: boolean; seated?: boolean }): MatchDetails {
 
 function state(o: Partial<TimekeeperMatchState>): TimekeeperMatchState {
   return {
+    ...TK_STATE_ADDITIONS,
     ready: [],
     athleteChecks: [],
     timekeeperChecks: [],

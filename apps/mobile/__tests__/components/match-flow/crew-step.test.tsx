@@ -38,6 +38,7 @@ jest.mock("@jits/shared/api/timekeeper", () => ({
 
 import type { MatchDetails } from "@jits/shared/api/queries";
 import type { TimekeeperMatchState } from "@jits/shared/api/timekeeper";
+import { TK_STATE_ADDITIONS } from "../../support/timekeeper-state-additions";
 import { CrewStep } from "@/components/match-flow/crew/crew-step";
 import { OWN_CHANGE_GRACE_MS } from "@/components/match-flow/crew/use-crew-request";
 import { MatchFlowProvider } from "@/lib/match-flow/match-flow-context";
@@ -77,6 +78,7 @@ const MATCH = {
 } as unknown as MatchDetails;
 
 const STATE: TimekeeperMatchState = {
+  ...TK_STATE_ADDITIONS,
   ready: [],
   athleteChecks: [],
   timekeeperChecks: [],

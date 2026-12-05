@@ -8,7 +8,8 @@ import { InitialsBlock, Mono } from "../fight/fight-ui";
 
 /**
  * The VS plate (CONTRACT.md part 2 section 6.1; boards P-TKS-01 to P-TKS-05):
- * the two athletes side by side, the red VS between them, and, in timekeeper
+ * the two athletes side by side, the red VS between them (and the viewer's
+ * red side rule, on an athlete's own phone only), and, in timekeeper
  * mode, the seat footer inside the plate. One component for the own-weight
  * face-off (slice B, "big"), the asked person's sheet and the finder (slice
  * A, "compact") and the countdown (slice C, `tone="on-media"`). It draws only
@@ -44,6 +45,13 @@ export interface VsPlateProps {
   footer?: React.ReactNode;
   /** "on-media" over the camera (the countdown), with the ON_MEDIA chip tokens. */
   tone?: "themed" | "on-media";
+  /**
+   * The viewer is one of the two athletes, so `left` is them: the plate marks
+   * their side with the red rule. Default false: on the asked person's and
+   * the timekeeper's phones no side is marked (orchestrator ruling after
+   * REVIEW-FOUNDATION-r1 N8).
+   */
+  viewerIsAthlete?: boolean;
   testID?: string;
 }
 
@@ -145,14 +153,24 @@ function Side({ a, align, size, inks, testID }: { a: VsPlateAthlete; align: "lef
   );
 }
 
-export function VsPlate({ size, left, right, footer, tone = "themed", testID = "vs-plate" }: VsPlateProps): React.ReactElement {
+export function VsPlate({
+  size,
+  left,
+  right,
+  footer,
+  tone = "themed",
+  viewerIsAthlete = false,
+  testID = "vs-plate",
+}: VsPlateProps): React.ReactElement {
   const inks = useInks(tone);
   const big = size === "big";
   return (
     <View testID={testID} style={{ backgroundColor: inks.ground, borderRadius: FIGHT_RADIUS.plate, overflow: "hidden" }}>
       <View style={{ minHeight: big ? 96 : 64, flexDirection: "row", alignItems: "center", paddingHorizontal: 12, paddingVertical: big ? 14 : 10, gap: 8 }}>
-        {/* Your side's red rule (brand chrome next to the VS, as the shipped fight card). */}
-        <View style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: 3, backgroundColor: inks.red }} />
+        {/* Your side's red rule (brand chrome next to the VS, as the shipped fight card), only on an athlete's own phone. */}
+        {viewerIsAthlete ? (
+          <View testID={`${testID}-your-side`} style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: 3, backgroundColor: inks.red }} />
+        ) : null}
         <Side a={left} align="left" size={size} inks={inks} testID={`${testID}-left`} />
         <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: big ? 48 : 32, alignItems: "center" }}>
           <Text className="font-display" style={[typeStep(big ? "headline-2xl" : "headline"), { color: inks.red }]}>

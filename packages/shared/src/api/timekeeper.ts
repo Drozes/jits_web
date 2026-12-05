@@ -427,6 +427,23 @@ export interface TimekeeperMatchStateFull {
 }
 
 /** The fields this build adds to the shipped state (CONTRACT.md part 2 section 2.3). */
+/**
+ * The keys Part 1 3.1 leaves out of the timekeeper's document ("ABSENT"):
+ * `weights` (shipped, kept required: the parser fills `[]`),
+ * `under_profile_lbs` and `my_ready_edits_left`.
+ */
+type AbsentForTimekeeperKey = "underProfileLbs" | "myReadyEditsLeft";
+
+/**
+ * The state as the app passes it around: every key Part 1 3.1 always sends is
+ * required; only the keys it leaves out for the timekeeper are optional
+ * (REVIEW-FOUNDATION-r1 m6, orchestrator ruling). The parser fills every
+ * field anyway (`TimekeeperMatchStateFull`).
+ */
+export type TimekeeperMatchState = Omit<TimekeeperMatchStateFull, AbsentForTimekeeperKey> &
+  Partial<Pick<TimekeeperMatchStateFull, AbsentForTimekeeperKey>>;
+
+/** The keys this build added to the shipped state. */
 type NewStateKey =
   | "mode"
   | "viewerRole"
@@ -445,14 +462,8 @@ type NewStateKey =
   | "disputeClosesAt"
   | "countdownSeconds";
 
-/**
- * The state as the app passes it around. The parser always fills every
- * field (`TimekeeperMatchStateFull`); the new ones are optional here only
- * until Foundation's cleanup commit, so the shipped test fixtures, which
- * build the shipped shape by hand, still compile. New code reads the state
- * through `fullTimekeeperState`.
- */
-export type TimekeeperMatchState = Omit<TimekeeperMatchStateFull, NewStateKey> &
+/** The shipped state shape, with the new keys optional: what `fullTimekeeperState` completes (an older server, or a hand-built value). */
+export type TimekeeperMatchStateInput = Omit<TimekeeperMatchStateFull, NewStateKey> &
   Partial<Pick<TimekeeperMatchStateFull, NewStateKey>>;
 
 const NO_FLAG: WeightFlagView = {
@@ -601,6 +612,9 @@ export function parseTimekeeperMatchState(data: unknown, readAt: number = Date.n
   const shippedPresence = oneOf(data.presence, ["online", "offline"] as const);
 
   return {
+    // A missing `mode` only comes from a server before this build, which answered the state read for
+    // timekeeper-mode matches alone (a two-athlete match got not_timekeeper_mode); Part 1 3.1 and the M2
+    // stub always send it (REVIEW-FOUNDATION-r1 m9, kept on purpose).
     mode: oneOf(data.mode, ["timekeeper", "two_athlete"] as const) ?? "timekeeper",
     viewerRole: oneOf(data.viewer_role, ["challenger", "opponent", "timekeeper"] as const),
     status: str(data.status) ?? "",
@@ -699,7 +713,7 @@ export function parseTimekeeperMatchState(data: unknown, readAt: number = Date.n
  * the shipped shape reads as a timekeeper-mode state with no flag, no queue,
  * no seat and no new deadlines. New code reads the state through this.
  */
-export function fullTimekeeperState(state: TimekeeperMatchState): TimekeeperMatchStateFull {
+export function fullTimekeeperState(state: TimekeeperMatchStateInput): TimekeeperMatchStateFull {
   return {
     ...state,
     mode: state.mode ?? "timekeeper",

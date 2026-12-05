@@ -126,8 +126,13 @@ describe("releaseSeatForReason (release_timekeeper_seat, PM-TKS-28; CONTRACT.md 
     await expect(releaseSeatForReason("M1", "camera_denied")).resolves.toBe("moved_on");
   });
 
-  it("any other refusal, or a throw, fails with nothing changed", async () => {
+  it("REASON_NOT_ALLOWED (the match started) asks for the shipped Leave (REVIEW-FOUNDATION-r1 m3)", async () => {
     mockRelease.mockResolvedValueOnce({ ok: false, error: { code: "REASON_NOT_ALLOWED", message: "x" } });
+    await expect(releaseSeatForReason("M1", "camera_denied")).resolves.toBe("use_leave");
+  });
+
+  it("any other refusal, or a throw, fails with nothing changed", async () => {
+    mockRelease.mockResolvedValueOnce({ ok: false, error: { code: "UNKNOWN", message: "x" } });
     await expect(releaseSeatForReason("M1", "camera_denied")).resolves.toBe("failed");
     mockRelease.mockRejectedValueOnce(new Error("network"));
     await expect(releaseSeatForReason("M1", "consent_refused")).resolves.toBe("failed");

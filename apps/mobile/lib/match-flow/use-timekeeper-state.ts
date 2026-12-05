@@ -2,7 +2,13 @@ import * as React from "react";
 import { AppState, type AppStateStatus } from "react-native";
 import { supabase } from "@/lib/supabase/client";
 import { superviseChannel } from "@/lib/supabase/supervise-channel";
-import { getTimekeeperMatchState, tickTimekeeperMatch, type TimekeeperMatchState } from "@jits/shared/api/timekeeper";
+import {
+  getMyTimekeeping,
+  getTimekeeperMatchState,
+  tickTimekeeperMatch,
+  type SeatEndReason,
+  type TimekeeperMatchState,
+} from "@jits/shared/api/timekeeper";
 import { noteStateServerNow, serverNow } from "@/components/match-flow/crew/use-seconds-left";
 import type { MatchMode, ViewerRole, WeightRules } from "./match-roles";
 import type { MatchStep } from "./step-router";
@@ -13,8 +19,19 @@ export const TIMEKEEPER_STATE_POLL_MS = 4_000;
 export const OWN_WEIGHT_FACEOFF_POLL_MS = 2_000;
 /** Live, two-athlete own-weight, until the countdown's length is known (CONTRACT.md part 2 section 7). */
 export const COUNTDOWN_VALUE_POLL_MS = 1_000;
-/** How long after a server deadline the client asks the server to apply it (`tick_timekeeper_match`). */
+/** How long after a server deadline (on the server-clock estimate) the client first asks the server to apply it. */
 export const TICK_GRACE_MS = 500;
+/**
+ * A tick the server answers with nothing applied (`applied: []`: not yet due
+ * on its clock, or the row was locked) is retried while its deadline passed
+ * less than this long ago: an early fire is a clock estimate off by a round
+ * trip. Further back, nothing applied means the step was already applied.
+ */
+export const TICK_RETRY_WINDOW_MS = 15_000;
+/** The retry backoff: this many ms times the attempts so far (1 s, then 2 s). */
+export const TICK_RETRY_BACKOFF_MS = 1_000;
+/** At most this many ticks per deadline value per mount. */
+export const TICK_MAX_ATTEMPTS = 3;
 
 /**
  * The state poll for a step: every step polls but an athlete's verdict
@@ -70,21 +87,59 @@ export interface TimekeeperStateHandle {
    * longer seated, after their own pre-start Leave (spec 6.2, TK-K17).
    */
   lostAccess: boolean;
+  /**
+   * Why the seat ended, once `lostAccess` is true and the server said
+   * (`get_my_timekeeping_match`'s ended seat for this match, Part 1 3.3; C11):
+   * the reasoned TK-K17 line. Null when it did not say in time.
+   */
+  seatEndReason: SeatEndReason | null;
   /** Re-read now (the wizard calls it whenever a match snapshot moves the step). */
   refresh: () => void;
+}
+
+/** How long the lost-seat exit waits for the seat's end reason before it shows the one-line toast. */
+export const SEAT_END_REASON_WAIT_MS = 1_500;
+
+/**
+ * The reason this caller's seat on `matchId` ended (Part 1 3.3 `ended_seat`,
+ * the last 10 minutes), or null: a failed or slow read, or another match.
+ * The timekeeper's own state cannot carry it (its `queue` is null, Part 1 3.1).
+ */
+async function endedSeatReason(matchId: string): Promise<SeatEndReason | null> {
+  const read = (async () => {
+    try {
+      const res = await getMyTimekeeping(supabase);
+      return res.ok && res.data.endedSeat?.matchId === matchId ? res.data.endedSeat.reason : null;
+    } catch {
+      return null;
+    }
+  })();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), SEAT_END_REASON_WAIT_MS);
+  });
+  try {
+    return await Promise.race([read, timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 /** Per-mount suffix: `supabase.channel(topic)` hands back a live duplicate. */
 let channelSeq = 0;
 
 /**
- * The earliest deadline in this state that the server applies only through
- * `tick_timekeeper_match` (CONTRACT.md part 2 section 6.9): the asking row's
- * answer-by, the standby, the seat's fail-at, the finder's deadline and
- * decision deadline, the flag's answer-by and decide-by, the face-off or
- * pause timeout and the no-contest instant. Null when there is none.
+ * Every deadline in this state that the server applies only through
+ * `tick_timekeeper_match` (CONTRACT.md part 2 section 6.9), soonest first,
+ * each value once: the asking row's answer-by, the standby, the seat's
+ * fail-at, the finder's deadline and decision deadline, the flag's answer-by
+ * and decide-by, the face-off or pause timeout and the no-contest instant. A
+ * deadline that has passed may stay in the state next to a later one (the
+ * finder's deadline during its decision, an answered flag's answer-by), so
+ * the hook works through all of them, not only the soonest
+ * (REVIEW-FOUNDATION-r1 M1).
  */
-export function nextTickDeadline(s: TimekeeperMatchState): string | null {
+export function tickDeadlines(s: TimekeeperMatchState): string[] {
   // Read field by field (the new fields are optional on the shared type until the F-final cleanup).
   const asking = s.queue?.find((q) => q.status === "asking")?.expiresAt ?? null;
   const candidates = [
@@ -98,12 +153,17 @@ export function nextTickDeadline(s: TimekeeperMatchState): string | null {
     s.timeoutAt ?? null,
     s.noContestAt ?? null,
   ];
-  let best: { at: string; t: number } | null = null;
+  const seen = new Map<string, number>();
   for (const at of candidates) {
     const t = at ? Date.parse(at) : NaN;
-    if (Number.isFinite(t) && (!best || t < best.t)) best = { at: at!, t };
+    if (at && Number.isFinite(t)) seen.set(at, t);
   }
-  return best?.at ?? null;
+  return [...seen.entries()].sort((a, b) => a[1] - b[1]).map(([at]) => at);
+}
+
+/** The soonest deadline of `tickDeadlines` not in `skip`, or null. */
+export function nextTickDeadline(s: TimekeeperMatchState, skip: ReadonlySet<string> = new Set()): string | null {
+  return tickDeadlines(s).find((at) => !skip.has(at)) ?? null;
 }
 
 /**
@@ -112,7 +172,7 @@ export function nextTickDeadline(s: TimekeeperMatchState): string | null {
  * 2.4; CONTRACT.md part 2 section 6.9): ready rows, the queue and seat, the
  * weight flag, timeouts, the edit window, the Start blockers and the
  * countdown's length. Every read feeds the server clock estimate, and the
- * hook ticks the server at the earliest deadline it enforces. Re-read on mount, on a row INSERT or UPDATE
+ * hook ticks the server at every deadline it enforces. Re-read on mount, on a row INSERT or UPDATE
  * in the timekeeper-mode tables (one supervised channel, jits-fa9x), on a
  * poll while in the foreground, on the return to the foreground, and on
  * demand. Supabase Realtime does not deliver a DELETE through a column
@@ -126,6 +186,7 @@ export function nextTickDeadline(s: TimekeeperMatchState): string | null {
 export function useTimekeeperState({ matchId, enabled, pollMs }: UseTimekeeperStateParams): TimekeeperStateHandle {
   const [state, setState] = React.useState<TimekeeperMatchState | null>(null);
   const [lostAccess, setLostAccess] = React.useState(false);
+  const [seatEndReason, setSeatEndReason] = React.useState<SeatEndReason | null>(null);
   const [appActive, setAppActive] = React.useState(AppState.currentState !== "background");
   const enabledRef = React.useRef(enabled);
   enabledRef.current = enabled;
@@ -145,6 +206,7 @@ export function useTimekeeperState({ matchId, enabled, pollMs }: UseTimekeeperSt
   React.useEffect(() => {
     setState(null);
     setLostAccess(false);
+    setSeatEndReason(null);
   }, [matchId]);
 
   const refresh = React.useCallback(() => {
@@ -169,6 +231,10 @@ export function useTimekeeperState({ matchId, enabled, pollMs }: UseTimekeeperSt
           setState(res.data);
         } else if (res.error.code === "NOT_PARTICIPANT") {
           r.applied = seq;
+          // C11: ask the server why the seat ended before reporting the loss (bounded wait).
+          const reason = await endedSeatReason(id);
+          if (!r.mounted || id !== matchIdRef.current) return;
+          setSeatEndReason(reason);
           setLostAccess(true);
         }
         // Any other failure keeps the last state; the next trigger tries again.
@@ -245,46 +311,78 @@ export function useTimekeeperState({ matchId, enabled, pollMs }: UseTimekeeperSt
     return () => clearInterval(id);
   }, [enabled, appActive, pollMs, refresh]);
 
-  // The client tick (section 6.9): ask the server to apply a deadline it
-  // enforces only through `tick_timekeeper_match`, then re-read. Once per
-  // distinct deadline per mount, in the foreground only; a refusal
-  // (RATE_LIMITED included) is ignored, the server's own cron still runs.
-  const tickedRef = React.useRef<{ matchId: string; at: Set<string>; seeded: boolean }>({
-    matchId,
-    at: new Set(),
+  // The client tick (section 6.9, as amended after REVIEW-FOUNDATION-r1 M1):
+  // ask the server to apply every deadline the state shows, each one once it
+  // has passed on the server-clock estimate plus TICK_GRACE_MS, never
+  // before; then re-read. A deadline value is done once the server applied a
+  // step for it, once it was stale when ticked, or after TICK_MAX_ATTEMPTS;
+  // an answer with nothing applied (not yet due, or a refusal such as
+  // RATE_LIMITED) while the deadline is fresh is retried with a short
+  // backoff. Ticks are idempotent and rate limited on the server, so a
+  // duplicate is harmless. Foreground only; the server's cron still runs.
+  const newBook = (id: string) => ({
+    matchId: id,
     seeded: false,
+    done: new Set<string>(),
+    inFlight: new Set<string>(),
+    attempts: new Map<string, number>(),
+    notBefore: new Map<string, number>(),
   });
-  if (tickedRef.current.matchId !== matchId) tickedRef.current = { matchId, at: new Set(), seeded: false };
-  const tick = React.useCallback(() => {
-    if (!run.current.mounted || !enabledRef.current) return;
-    const id = matchIdRef.current;
-    void (async () => {
-      try {
-        await tickTimekeeperMatch(supabase, id);
-      } catch (err) {
-        console.warn("[match-flow] timekeeper tick failed", err);
+  const bookRef = React.useRef(newBook(matchId));
+  if (bookRef.current.matchId !== matchId) bookRef.current = newBook(matchId);
+  const [tickGen, bumpTick] = React.useReducer((n: number) => n + 1, 0);
+  const callTick = React.useCallback(async (id: string): Promise<boolean> => {
+    try {
+      const res = await tickTimekeeperMatch(supabase, id);
+      return res.ok && res.data.applied.length > 0;
+    } catch (err) {
+      console.warn("[match-flow] timekeeper tick failed", err);
+      return false;
+    }
+  }, []);
+  const tickFor = React.useCallback(
+    async (at: string | null) => {
+      if (!run.current.mounted || !enabledRef.current) return;
+      const id = matchIdRef.current;
+      const book = bookRef.current;
+      if (at) book.inFlight.add(at);
+      const applied = await callTick(id);
+      if (!run.current.mounted || id !== matchIdRef.current || book !== bookRef.current) return;
+      if (at) {
+        book.inFlight.delete(at);
+        const attempts = (book.attempts.get(at) ?? 0) + 1;
+        book.attempts.set(at, attempts);
+        const fresh = serverNow() - Date.parse(at) < TICK_RETRY_WINDOW_MS;
+        if (applied || !fresh || attempts >= TICK_MAX_ATTEMPTS) book.done.add(at);
+        else book.notBefore.set(at, Date.now() + TICK_RETRY_BACKOFF_MS * attempts);
+        bumpTick();
       }
-      if (run.current.mounted && id === matchIdRef.current) refresh();
-    })();
-  }, [refresh]);
+      refresh();
+    },
+    [callTick, refresh],
+  );
   const current = enabled ? state : null;
   React.useEffect(() => {
     if (!current || !appActive) return;
-    const ticked = tickedRef.current;
-    if (!ticked.seeded) {
-      ticked.seeded = true;
+    const book = bookRef.current;
+    if (!book.seeded) {
+      book.seeded = true;
       // PM-TKS-30: the first read of a pending timekeeper-mode match with a finder seeds the pre-picks at once.
-      if (current.mode === "timekeeper" && current.status === "pending" && current.find != null) tick();
+      if (current.mode === "timekeeper" && current.status === "pending" && current.find != null) void tickFor(null);
     }
-    const at = nextTickDeadline(current);
-    if (!at || ticked.at.has(at)) return;
-    const wait = Math.max(0, Date.parse(at) - serverNow() + TICK_GRACE_MS);
-    const timer = setTimeout(() => {
-      ticked.at.add(at);
-      tick();
-    }, wait);
+    let next: { at: string; wait: number } | null = null;
+    for (const at of tickDeadlines(current)) {
+      if (book.done.has(at) || book.inFlight.has(at)) continue;
+      const due = Date.parse(at) + TICK_GRACE_MS - serverNow();
+      const backoff = (book.notBefore.get(at) ?? 0) - Date.now();
+      const wait = Math.max(0, due, backoff);
+      if (!next || wait < next.wait) next = { at, wait };
+    }
+    if (!next) return;
+    const { at, wait } = next;
+    const timer = setTimeout(() => void tickFor(at), wait);
     return () => clearTimeout(timer);
-  }, [current, appActive, tick]);
+  }, [current, appActive, tickFor, tickGen]);
 
-  return { state: current, lostAccess: enabled && lostAccess, refresh };
+  return { state: current, lostAccess: enabled && lostAccess, seatEndReason: enabled ? seatEndReason : null, refresh };
 }

@@ -9,6 +9,7 @@ import type { MatchDetails } from "@jits/shared/api/queries";
 import type { TimekeeperCheckStatus, TimekeeperMatchState, TimekeeperStartBlocker } from "@jits/shared/api/timekeeper";
 import { deriveMatchRoles, type MatchRoles } from "@/lib/match-flow/match-roles";
 import type { FaceoffParams } from "@/lib/match-flow/use-faceoff";
+import { TK_STATE_ADDITIONS } from "./timekeeper-state-additions";
 
 export const CH = "ch-1";
 export const OP = "op-1";
@@ -78,6 +79,7 @@ export function tkState(over: {
   const weights = over.weights ?? { [CH]: 168, [OP]: 170.2 };
   const presence = over.presence === undefined ? "online" : over.presence;
   return {
+    ...TK_STATE_ADDITIONS,
     ready: (over.ready ?? []).map((athleteId) => ({ athleteId, readyAt: "2026-10-21T12:00:00.000Z" })),
     athleteChecks: (over.athleteChecks ?? []).map(([checkerId, subjectId, status]) => ({ checkerId, subjectId, status })),
     timekeeperChecks: (over.timekeeperChecks ?? []).map(([subjectId, status]) => ({ subjectId, status })),

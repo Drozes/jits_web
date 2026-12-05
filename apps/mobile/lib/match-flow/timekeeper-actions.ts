@@ -122,10 +122,12 @@ export async function leaveSeat(matchId: string): Promise<LeaveSeatOutcome> {
  * simplified, PM-TKS-28): the athletes go on to the next person and this
  * phone no longer timekeeps the match. `moved_on`: the server refused
  * because the seat or the match moved on (already started, no longer
- * seated): re-read. `failed`: nothing changed (a network error, an unknown
- * refusal).
+ * seated): re-read. `use_leave`: the match has started
+ * (`REASON_NOT_ALLOWED`, Part 1 2.3), so a reasoned release does not apply
+ * and the shipped mid-match Leave does (REVIEW-FOUNDATION-r1 m3). `failed`:
+ * nothing changed (a network error, an unknown refusal).
  */
-export type ReleaseSeatOutcome = "released" | "moved_on" | "failed";
+export type ReleaseSeatOutcome = "released" | "moved_on" | "use_leave" | "failed";
 
 const RELEASE_MOVED_ON: ReadonlySet<DomainErrorCode> = new Set<DomainErrorCode>([
   "NOT_TIMEKEEPER",
@@ -142,6 +144,7 @@ export async function releaseSeatForReason(matchId: string, reason: SeatReleaseR
   try {
     const res = await releaseTimekeeperSeat(supabase, matchId, reason);
     if (res.ok) return "released";
+    if (res.error.code === "REASON_NOT_ALLOWED") return "use_leave";
     return RELEASE_MOVED_ON.has(res.error.code) ? "moved_on" : "failed";
   } catch {
     return "failed";
