@@ -350,13 +350,19 @@ export const ARENA_GO_OFFLINE: Query = { id: "arena-segment-offline", label: "Go
  * off or unknown), or the challenge-sent screen the Arena pushes right after
  * a send when `timekeeper_role` is known ON (slice A, PM-TKS-64,
  * `components/arena/challenge-sent-screen.tsx`: its title "Waiting for {short
- * name}" is a header). Either one means the challenge is out.
+ * name}" is a header). Either one means the challenge is out. idb exposes
+ * that title as a Heading WITHOUT its testID (`challenge-sent-title` is not in
+ * the tree: dumped by TS-01 on 2026-12-05, run 2026-12-05T18-11-08), so it is
+ * read by its type and the opponent's name; the screen's buttons keep theirs
+ * (`challenge-sent-back`, `challenge-sent-cancel`, `SENT_SCREEN_IDS`).
  */
+export const SENT_SCREEN_IDS = ["challenge-sent-back", "challenge-sent-cancel"] as const;
+
 export function waitingPlateQueries(name: string): Query[] {
   const names = [...new Set([name, shortName(name)])].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   return [
     { label: `Waiting for ${name}`, type: "StaticText" },
-    { id: "challenge-sent-title", label: new RegExp(`^Waiting for (?:${names.join("|")})$`, "i") },
+    { label: new RegExp(`^Waiting for (?:${names.join("|")})$`, "i"), type: "Heading" },
   ];
 }
 
@@ -603,7 +609,7 @@ export class Screens {
     }
     await this.idb.waitFor(qs[0], timeoutMs);
     const els = await this.idb.describe();
-    if (els.some((e) => e.AXUniqueId === "challenge-sent-title")) {
+    if (els.some((e) => (SENT_SCREEN_IDS as readonly string[]).includes(e.AXUniqueId ?? ""))) {
       throw new ExpectationTimeout("no challenge-sent screen with the flag OFF (slice A shows it only when timekeeper_role is on)", 0, summarise(els));
     }
   }

@@ -631,24 +631,26 @@ test("Blue's sent challenge reads as out on the Arena strip or on the challenge-
   const qs = waitingPlateQueries("Demo Red");
   const any = (e: AXElement) => qs.some((q) => matches(e, q));
   assert.equal(any(el({ AXLabel: "Waiting for Demo Red", type: "StaticText" })), true, "the Arena's strip (flag off)");
-  assert.equal(any(el({ AXLabel: "Waiting for D. Red", type: "Heading", AXUniqueId: "challenge-sent-title" })), true, "the sent screen's title (flag on)");
-  assert.equal(any(el({ AXLabel: "Waiting for D. Red", type: "StaticText" })), false, "a short name without the sent screen's testID");
-  assert.equal(any(el({ AXLabel: "Waiting for D. Green", type: "Heading", AXUniqueId: "challenge-sent-title" })), false, "another opponent");
+  // As idb exposes it (no testID on the heading; TS-01's dump, 2026-12-05).
+  assert.equal(any(el({ AXLabel: "Waiting for D. Red", type: "Heading" })), true, "the sent screen's title (flag on)");
+  assert.equal(any(el({ AXLabel: "Waiting for D. Red", type: "StaticText" })), false, "a short name that is not the sent screen's heading");
+  assert.equal(any(el({ AXLabel: "Waiting for D. Green", type: "Heading" })), false, "another opponent");
   assert.equal(matches(el({ AXLabel: "Cancel challenge", AXUniqueId: "challenge-sent-cancel", type: "StaticText" }), CHALLENGE_SENT_CANCEL), true);
   assert.equal(matches(el({ AXLabel: "Cancel challenge", type: "Button" }), CHALLENGE_SENT_CANCEL), false, "the Arena strip's Cancel is not the sent screen's");
 });
 
 test("waitWaitingPlate: flag OFF accepts only the shipped strip and fails on the challenge-sent screen; flag ON accepts either (REVIEW-H-r1 M2)", async () => {
   const strip = at(300, { AXLabel: "Waiting for Demo Red", type: "StaticText" });
-  const sent = at(100, { AXLabel: "Waiting for D. Red", type: "Heading", AXUniqueId: "challenge-sent-title" });
+  const sentTitle = at(100, { AXLabel: "Waiting for D. Red", type: "Heading" });
+  const sentBack = at(60, { AXLabel: "Back to the Arena", type: "Button", AXUniqueId: "challenge-sent-back" });
   const off = (screen: AXElement[]) => {
     const ui = new Screens(new OneScreenIdb(screen), {} as Simctl, 0);
     return ui;
   };
   await off([strip]).waitWaitingPlate("Demo Red", 100);
-  await assert.rejects(off([sent]).waitWaitingPlate("Demo Red", 100), ExpectationTimeout, "the sent screen alone does not prove the flag-OFF strip");
-  await assert.rejects(off([strip, sent]).waitWaitingPlate("Demo Red", 100), ExpectationTimeout, "the sent screen with the flag OFF is a regression");
-  const on = new Screens(new OneScreenIdb([sent]), {} as Simctl, 0);
+  await assert.rejects(off([sentBack, sentTitle]).waitWaitingPlate("Demo Red", 100), ExpectationTimeout, "the sent screen alone does not prove the flag-OFF strip");
+  await assert.rejects(off([strip, sentBack, sentTitle]).waitWaitingPlate("Demo Red", 100), ExpectationTimeout, "the sent screen with the flag OFF is a regression");
+  const on = new Screens(new OneScreenIdb([sentBack, sentTitle]), {} as Simctl, 0);
   on.sentScreenExpected = true;
   await on.waitWaitingPlate("Demo Red", 100);
   assert.match(readFileSync(resolve(HARNESS, "run.ts"), "utf8"), /ui\.sentScreenExpected = args\.tkFlagOn;/);

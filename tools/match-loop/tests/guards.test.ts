@@ -9,8 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { activeEnvValue, assertSafe, type Config } from "../config";
 import { connInfo, psqlEnv, useLocalDbPort } from "../lib/psql";
-import { dbPortFor, defaultDbUrl, LOCAL_STACKS, SHARED_STACK, stackForApi } from "../lib/stacks";
-import { RESTORE_FILE, restoreFile } from "../fixtures/timekeeper";
+import { dbPortFor, defaultDbUrl, embeddedStackProblem, LOCAL_STACKS, SHARED_STACK, stackForApi } from "../lib/stacks";
+import { LOCAL_ATHLETE_IO, LOCAL_FLAG_IO, LOCAL_SQL_IO, RESTORE_FILE, restoreFile } from "../fixtures/timekeeper";
 import { EnvError } from "../lib/util";
 import { redact, registerSecret } from "../lib/redact";
 
@@ -199,4 +199,25 @@ test("each stack has its own fixture restore record: a run on one stack never pu
   assert.notEqual(restoreFile(55822), RESTORE_FILE);
   assert.match(restoreFile(55822), /fixture-restore-55822\.json$/);
   assert.equal(restoreFile(), RESTORE_FILE, "psql drives the shared stack by default");
+  // Every local IO follows the port psql drives NOW (a spread of a getter would pin it at load).
+  useLocalDbPort(55822);
+  try {
+    for (const io of [LOCAL_SQL_IO, LOCAL_FLAG_IO, LOCAL_ATHLETE_IO]) assert.match(io.restorePath, /fixture-restore-55822\.json$/);
+  } finally {
+    useLocalDbPort(54322);
+  }
+  for (const io of [LOCAL_SQL_IO, LOCAL_FLAG_IO, LOCAL_ATHLETE_IO]) assert.equal(io.restorePath, RESTORE_FILE);
+  assert.doesNotMatch(readFileSync(join(__dirname, "../fixtures/timekeeper.ts"), "utf8"), /\{ \.\.\.LOCAL_(?:SQL|FLAG)_IO/);
+});
+
+test("the installed build's embedded stack must be the configured one (Metro's env never moves a native build)", () => {
+  const cfgText = (url: string) => JSON.stringify({ name: "ELO RATED", extra: { SUPABASE_URL: url } });
+  const integ = LOCAL_STACKS[1];
+  assert.match(embeddedStackProblem(cfgText("http://127.0.0.1:54321"), integ, "sim") ?? "", /talks to the shared stack/, "the 2026-12-05 case: a shared build on an integ run");
+  assert.equal(embeddedStackProblem(cfgText("http://127.0.0.1:55821"), integ, "sim"), null);
+  assert.equal(embeddedStackProblem(cfgText("http://127.0.0.1:54321"), SHARED_STACK, "sim"), null);
+  assert.match(embeddedStackProblem(cfgText("https://abc.supabase.co"), SHARED_STACK, "sim") ?? "", /not a local stack/);
+  assert.equal(embeddedStackProblem(null, integ, "sim"), null, "no embedded config: the runtime proof decides");
+  assert.equal(embeddedStackProblem(JSON.stringify({ extra: {} }), integ, "sim"), null, "no embedded URL: the app falls back to Metro's env");
+  assert.match(readFileSync(join(__dirname, "../run.ts"), "utf8"), /embeddedStackProblem\(text, stackForApi\(cfg\.supabaseUrl\), `simulator \$\{u\}`\)/);
 });

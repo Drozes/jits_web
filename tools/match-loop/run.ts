@@ -33,7 +33,8 @@
  * .runs/history.jsonl. Exits non-zero when any scenario is fail,
  * harness_error or env_error (`known` and `flake` do not fail the run).
  */
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { embeddedStackProblem, stackForApi } from "./lib/stacks";
 import { join } from "node:path";
 import { loadConfig, loadPassword, resolveAthleteIds, RUNS_DIR, REPO_ROOT, type Config, type AthleteIds } from "./config";
 import { EnvError, HarnessError, ExpectationTimeout, isoStamp, log, run } from "./lib/util";
@@ -342,6 +343,14 @@ async function main(): Promise<number> {
   // serve this checkout (oracle/logs.ts). A log that names no project
   // cannot tell, and the run goes on.
   const metroRoot = readMetroProjectRoot(cfg.metroLog);
+  // The stack each simulator's installed build talks to (embedded at native build time).
+  for (const u of new Set([cfg.udid, ...(args.threeSims ? Object.values(cfg.sims) : [])])) {
+    const container = await run("xcrun", ["simctl", "get_app_container", u, cfg.bundleId, "app"]).then((r) => r.stdout.trim(), () => "");
+    const file = container ? join(container, "EXConstants.bundle", "app.config") : "";
+    const text = file && existsSync(file) ? readFileSync(file, "utf8") : null;
+    const problem = embeddedStackProblem(text, stackForApi(cfg.supabaseUrl), `simulator ${u}`);
+    if (problem) throw new EnvError(problem);
+  }
   const treeProblem = metroTreeProblem(metroRoot, REPO_ROOT);
   if (treeProblem) throw new EnvError(treeProblem);
   if (!metroRoot) log("the Metro log names no project root: cannot confirm that Metro serves this checkout");

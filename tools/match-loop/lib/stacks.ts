@@ -91,3 +91,33 @@ export function dbPortFor(url: string, stack: LocalStack): number {
 export function defaultDbUrl(stack: LocalStack): string {
   return `postgresql://postgres:postgres@127.0.0.1:${stack.dbPort}/postgres`;
 }
+
+/**
+ * The stack a simulator build talks to, read from the build itself (pure,
+ * for tests). The app reads `Constants.expoConfig.extra.SUPABASE_URL` first
+ * (`apps/mobile/lib/env.ts`), and a build launched through RCT_jsLocation
+ * takes it from the config embedded at NATIVE build time
+ * (`EXConstants.bundle/app.config`), not from Metro's .env: switching
+ * Metro's env never moves it (2026-12-05, TS-01's three env errors). Null
+ * when the build's stack is the configured one, else why not.
+ */
+export function embeddedStackProblem(appConfigText: string | null, configured: LocalStack, where: string): string | null {
+  if (appConfigText === null) return null; // no embedded config to read: the runtime app:online proof still decides
+  let url: unknown;
+  try {
+    url = (JSON.parse(appConfigText) as { extra?: { SUPABASE_URL?: unknown } }).extra?.SUPABASE_URL;
+  } catch {
+    return `${where}: the embedded app.config is not JSON`;
+  }
+  if (typeof url !== "string" || url.length === 0) return null; // the app falls back to Metro's env
+  let built: LocalStack;
+  try {
+    built = stackForApi(url);
+  } catch {
+    return `${where}: the installed build talks to ${url}, not a local stack`;
+  }
+  if (built.name !== configured.name) {
+    return `${where}: the installed build talks to the ${built.name} stack (${url}, embedded at native build time; Metro's env does not change it), but this run is configured for the ${configured.name} stack. Install the build made for it (tks-handoff/SLICE-H.md section 10).`;
+  }
+  return null;
+}

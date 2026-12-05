@@ -584,7 +584,15 @@ export interface AthleteColumnIo extends SqlIo {
   read(ids: readonly string[], columns: readonly AthleteColumn[]): Promise<AthleteRestore[]>;
 }
 
-export const LOCAL_ATHLETE_IO: AthleteColumnIo = { ...LOCAL_SQL_IO, read: readAthleteColumns };
+// Never `...LOCAL_SQL_IO`: a spread reads the restorePath getter once, at load, and would pin
+// the shared stack's record on an integration run (seen 2026-12-05 in TS-01's run).
+export const LOCAL_ATHLETE_IO: AthleteColumnIo = {
+  exec: (sql) => LOCAL_SQL_IO.exec(sql),
+  read: readAthleteColumns,
+  get restorePath() {
+    return restoreFile();
+  },
+};
 
 /**
  * Run `fn`, then put `columns` of each athlete back to the values they had
