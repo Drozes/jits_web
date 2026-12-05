@@ -25,6 +25,7 @@ import { join, resolve } from "node:path";
 import { queryJson } from "./lib/psql";
 import { registerSecret } from "./lib/redact";
 import { EnvError } from "./lib/util";
+import { parseSimsEnv, simsFrom } from "./sim/sims-config";
 
 export const REPO_ROOT = resolve(__dirname, "../..");
 export const HARNESS_DIR = __dirname;
@@ -41,6 +42,12 @@ export interface Config {
   supabaseUrl: string;
   publishableKey: string;
   udid: string;
+  /**
+   * The simulator of each account for role rotation and the three-simulator
+   * runs (plan 7.5): `sims` in local.config.json or `MATCH_LOOP_SIMS`
+   * (`blue=UDID,red=UDID,green=UDID`); Blue's defaults to `udid`.
+   */
+  sims: Partial<Record<"blue" | "red" | "green", string>>;
   bundleId: string;
   metroUrl: string;
   /** Metro's stdout log. Null = the log oracle is SKIPPED. */
@@ -70,6 +77,7 @@ export interface AthleteIds {
 
 interface LocalConfigFile {
   udid?: string;
+  sims?: Partial<Record<"blue" | "red" | "green", string>>;
   idbPython?: string;
   metroLog?: string;
   requireMetroLog?: boolean;
@@ -109,11 +117,14 @@ function required(name: string, envName: string, value: string | undefined): str
 export function loadConfig(): Config {
   const f = readLocalConfig();
   const requireEnv = process.env.MATCH_LOOP_REQUIRE_METRO_LOG;
+  const udid = required("udid", "MATCH_LOOP_UDID", pick("MATCH_LOOP_UDID", f.udid));
+  const simsEnv = process.env.MATCH_LOOP_SIMS?.trim();
   const cfg: Config = {
     supabaseUrl: pick("MATCH_LOOP_SUPABASE_URL", f.supabaseUrl, "http://127.0.0.1:54321")!,
     // The local stack's well-known publishable key (not a secret).
     publishableKey: pick("MATCH_LOOP_SUPABASE_KEY", f.publishableKey, "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH")!,
-    udid: required("udid", "MATCH_LOOP_UDID", pick("MATCH_LOOP_UDID", f.udid)),
+    udid,
+    sims: simsFrom(udid, simsEnv ? parseSimsEnv(simsEnv) : f.sims),
     bundleId: pick("MATCH_LOOP_BUNDLE_ID", f.bundleId, "com.elorated.mobile")!,
     metroUrl: pick("MATCH_LOOP_METRO_URL", f.metroUrl, "http://127.0.0.1:8081")!,
     metroLog: pick("METRO_LOG", f.metroLog) ?? null,

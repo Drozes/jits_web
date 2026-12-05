@@ -10,28 +10,50 @@ import { MobileOpponent, TIMEKEEPER_CAP, type AccountKey, type ClientOptions, ty
 import { MatchSide, type Fidelity, type Timing } from "../bot/match-side";
 import { TimekeeperBot, TkAthleteSide } from "../bot/timekeeper";
 import type { MobileSlice } from "./timekeeper/integration";
+import type { BeMigration, TksSlice } from "./tks/needs";
 import type { Idb } from "../sim/idb";
 import { summarise } from "../sim/idb";
 import type { Simctl } from "../sim/simctl";
 import type { Screens } from "../sim/screens";
+import type { SimDriver } from "../sim/fleet";
+import type { Cast, CastAccount, CastMode, SimRole } from "./roles";
+import { proveAppOnline } from "../bot/app-on-local";
+import { ensureFourthAccount } from "../fixtures/timekeeper";
 import { MetroLog } from "../oracle/logs";
 import { redactJson } from "../lib/redact";
-import { ExpectationTimeout, log } from "../lib/util";
+import { ExpectationTimeout, HarnessError, log } from "../lib/util";
 
-/** `timekeeper`: the timekeeper-mode scenarios T1 to T18 (TEST-PLAN 4.2), never part of the flag-OFF guard. */
-export type Tier = "core" | "extended" | "timekeeper";
+/**
+ * `timekeeper`: the shipped timekeeper-mode scenarios T0 to T18 (TEST-PLAN
+ * 4.2); `tks`: the "Timekeeper mode, simplified" set TS-00 to TS-32 (plan
+ * 7.5, stubs until their slices land); `skeleton`: the harness skeleton's
+ * own proofs (SK1, SK3). None of the three is part of the flag-OFF guard.
+ */
+export type Tier = "core" | "extended" | "timekeeper" | "tks" | "skeleton";
+
+/** What a scenario needs from the build or the stack before it can run. */
+export type Need = MobileSlice | TksSlice | BeMigration;
 
 export interface Scenario {
   id: string;
   tier: Tier;
   title: string;
   /**
-   * Timekeeper-mode slices the scenario drives on the simulator. Until every
-   * one is integrated in the build (`scenarios/timekeeper/integration.ts`)
-   * the runner records the scenario as `pending` with the reason, without
-   * running it.
+   * Slices (the shipped M2 to M10, this build's TKS-F to TKS-E) and this
+   * build's migrations (BE-M1 to BE-M11) the scenario needs. Until every
+   * one is in the build or on the stack (`scenarios/timekeeper/integration.ts`,
+   * `scenarios/tks/needs.ts`) the runner records the scenario as `pending`
+   * with the reason, without running it.
    */
-  needs?: MobileSlice[];
+  needs?: Need[];
+  /** Roles the simulator can play in it (`--sim-role`); absent: a legacy scenario with its own cast (Blue an athlete). */
+  simRoles?: SimRole[];
+  /** It runs with all three actors on real UIs (`--three-sims`). */
+  threeSims?: boolean;
+  /** A stub (TS set): registered with its id and needs, never run (always `pending`). */
+  stub?: boolean;
+  /** The plan's negative control for it (7.5), for the record. */
+  negativeControl?: string;
   /** Default status when the scenario fails on a documented hypothesis. */
   expectedFailure?: string;
   /** Broadcast sends are EXPECTED to fail (E8 outage): record, do not fail. */
@@ -78,6 +100,12 @@ export class ScenarioCtx {
   readonly startedAt = new Date().toISOString();
   readonly opts: RunOptions;
 
+  /** The cast of this run (`--sim-role`, `--three-sims`); null for a legacy run. */
+  readonly cast: Cast | null;
+  readonly castMode: CastMode | null;
+  /** The simulator of each UI account in the cast (Blue's is the run's own `idb`). */
+  private readonly fleet: ReadonlyMap<CastAccount, SimDriver>;
+
   constructor(
     readonly cfg: Config,
     readonly ids: AthleteIds,
@@ -88,6 +116,7 @@ export class ScenarioCtx {
     readonly metro: MetroLog,
     opts: RunOptions,
     readonly password: string,
+    roles: { cast: Cast; mode: CastMode; fleet: ReadonlyMap<CastAccount, SimDriver> } | null = null,
   ) {
     // Per-scenario copy: a scenario may switch itself to fast timing.
     this.opts = { ...opts };
@@ -95,6 +124,35 @@ export class ScenarioCtx {
     this.trace = new Trace(join(dir, "trace.jsonl"));
     this.artifacts.trace = join(dir, "trace.jsonl");
     this.metroStart = metro.offset();
+    this.cast = roles?.cast ?? null;
+    this.castMode = roles?.mode ?? null;
+    this.fleet = roles?.fleet ?? new Map();
+  }
+
+  /** The cast; a scenario that has roles runs only under `--sim-role` or `--three-sims`. */
+  requireCast(): Cast {
+    if (!this.cast) throw new HarnessError("this scenario needs a cast: run it with --sim-role or --three-sims");
+    return this.cast;
+  }
+
+  /** The simulator an account plays through in this run. */
+  sim(account: CastAccount): SimDriver {
+    const d = this.fleet.get(account);
+    if (!d) throw new HarnessError(`${account} is not on a simulator in this run (cast: ${JSON.stringify(this.cast)})`);
+    return d;
+  }
+
+  /**
+   * Each account's app is signed in and on the LOCAL realtime (`app:online`),
+   * seen by a Demo Gold bot (provisioned if missing): never an account a
+   * simulator plays, so a bot's own presence cannot stand in for an app.
+   */
+  async proveOnline(accounts: readonly CastAccount[]): Promise<string[]> {
+    this.fourthId ??= await ensureFourthAccount(this.cfg, this.password);
+    const gold = this.identity("gold");
+    const out: string[] = [];
+    for (const a of accounts) out.push(await proveAppOnline(this.cfg, this.ids, this.password, a, 20_000, gold));
+    return out;
   }
 
   identity(key: AccountKey): Identity {

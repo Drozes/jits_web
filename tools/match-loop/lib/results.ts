@@ -6,8 +6,30 @@
  * scenario that must fail does fail, and fails the run (M7 review).
  */
 import { createHash } from "node:crypto";
-import type { OracleRecord, Scenario, StepRecord } from "../scenarios/context";
+import type { Need, OracleRecord, Scenario, StepRecord } from "../scenarios/context";
+import { pendingReason, type MobileSlice } from "../scenarios/timekeeper/integration";
+import { needWhat, type BeMigration, type TksSlice } from "../scenarios/tks/needs";
 import { normaliseError } from "./util";
+
+/**
+ * Why a scenario does not run on this build (pure, for tests): a stub never
+ * runs, even with every need in; otherwise the needs still missing, or null.
+ * For the shipped slices (M2 to M10) the text is `pendingReason`'s, byte for
+ * byte, so the T scenarios' pending fingerprints do not move.
+ */
+export function notRunReason(s: Pick<Scenario, "needs" | "stub">, present: ReadonlySet<Need>): string | null {
+  const needs = s.needs ?? [];
+  const isMobile = (n: Need): n is MobileSlice => /^M\d+$/.test(n);
+  const mobile = needs.filter(isMobile);
+  const other = needs.filter((n): n is TksSlice | BeMigration => !isMobile(n));
+  const parts: string[] = [];
+  const m = pendingReason(mobile, present as ReadonlySet<MobileSlice>);
+  if (m) parts.push(m.replace(/^pending: /, ""));
+  const missing = other.filter((n) => !present.has(n));
+  if (missing.length) parts.push(`needs ${missing.map(needWhat).join("; ")}, not yet in this build or on the stack`);
+  if (s.stub) return `pending: stub, not written yet${parts.length ? ` (${parts.join("; ")})` : " (every need is in: write it)"}`;
+  return parts.length ? `pending: ${parts.join("; ")}` : null;
+}
 
 /**
  * `pending`: a timekeeper scenario whose slices are not in this build yet;

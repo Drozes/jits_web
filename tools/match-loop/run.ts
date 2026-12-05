@@ -5,6 +5,14 @@
  *                         [--fidelity strict|lenient] [--timing human|fast]
  *                         [--rerun-failures N] [--preflight | --preflight-only]
  *                         [--signin-blue] [--no-typecheck] [--tk-flag-on] [--no-pending]
+ *                         [--sim-role challenger|challenged|timekeeper|all] [--three-sims]
+ *
+ * `--sim-role` (plan 7.5 stage 1) puts the one simulator (Blue) in that role
+ * of every selected scenario that has UI for it, bots playing the other two
+ * roles (`all`: once per role); legacy scenarios, which have no roles, are
+ * not run under it. `--three-sims` (stage 2) runs the selected scenarios
+ * that support it with all three actors on real UIs, one simulator per
+ * account (`sims` in local.config.json). See `scenarios/roles.ts`.
  *
  * `--tier all` is core plus extended (the flag-OFF guard); the timekeeper
  * tier runs only with `--tier timekeeper` or `--only`.
@@ -43,11 +51,16 @@ import { validatePayload } from "./bot/protocol";
 import type { Fidelity, Timing } from "./bot/match-side";
 import { holdFlagForRun, putBackFailures, recoverFixtures, timekeeperRoleOffProblem } from "./fixtures/timekeeper";
 import { acquireRunLock } from "./lib/run-lock";
-import { integratedSlices, pendingFails, pendingReason } from "./scenarios/timekeeper/integration";
-import { exitCodeFor, pendingResult, scenarioResult, type ScenarioResult, type Status } from "./lib/results";
+import { integratedSlices, pendingFails } from "./scenarios/timekeeper/integration";
+import { beMigrationsOnStack, readAppSources, tksSlicesIn } from "./scenarios/tks/needs";
+import { castFor, castRunsFor, castTag, parseSimRole, uiAccounts, type CastAccount, type CastMode, type SimRole } from "./scenarios/roles";
+import { simDriver, type SimDriver } from "./sim/fleet";
+import { clearAtLaunch } from "./sim/dev-sim";
+import type { Need } from "./scenarios/context";
+import { exitCodeFor, notRunReason, pendingResult, scenarioResult, type ScenarioResult, type Status } from "./lib/results";
 
 interface Args {
-  tier: "core" | "extended" | "timekeeper" | "all";
+  tier: "core" | "extended" | "timekeeper" | "tks" | "skeleton" | "all";
   only: string[] | null;
   repeat: number;
   fidelity: Fidelity;
@@ -59,6 +72,8 @@ interface Args {
   typecheck: boolean;
   tkFlagOn: boolean;
   noPending: boolean;
+  simRole: SimRole | "all" | null;
+  threeSims: boolean;
 }
 
 function parseArgs(argv: string[]): Args {
@@ -75,6 +90,8 @@ function parseArgs(argv: string[]): Args {
     typecheck: true,
     tkFlagOn: false,
     noPending: false,
+    simRole: null,
+    threeSims: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
@@ -95,9 +112,15 @@ function parseArgs(argv: string[]): Args {
     else if (k === "--no-typecheck") a.typecheck = false;
     else if (k === "--tk-flag-on") a.tkFlagOn = true;
     else if (k === "--no-pending") a.noPending = true;
+    else if (k === "--sim-role") a.simRole = parseSimRole(v());
+    else if (k === "--three-sims") a.threeSims = true;
     else throw new Error(`unknown flag ${k}`);
   }
-  if (!["core", "extended", "timekeeper", "all"].includes(a.tier)) throw new Error(`bad --tier ${a.tier}`);
+  if (!["core", "extended", "timekeeper", "tks", "skeleton", "all"].includes(a.tier)) throw new Error(`bad --tier ${a.tier}`);
+  if (a.simRole && a.threeSims) throw new Error("--sim-role and --three-sims are exclusive (three simulators play every role)");
+  if ((a.simRole || a.threeSims) && !a.only && a.tier !== "tks" && a.tier !== "skeleton") {
+    throw new Error(`--sim-role and --three-sims run the tks and skeleton tiers (or --only): --tier ${a.tier} has no scenario with roles`);
+  }
   if (!["strict", "lenient"].includes(a.fidelity)) throw new Error(`bad --fidelity ${a.fidelity}`);
   if (!["human", "fast"].includes(a.timing)) throw new Error(`bad --timing ${a.timing}`);
   return a;
@@ -204,12 +227,20 @@ interface Env {
   ui: Screens;
   metro: MetroLog;
   opts: RunOptions;
+  /** The simulator of each UI account this run drives (Blue's is the run's own idb). */
+  fleet: Map<CastAccount, SimDriver>;
 }
 
-async function runOne(env: Env, s: Scenario, dir: string, known: Map<string, string>): Promise<ScenarioResult> {
+/**
+ * Run one scenario. A cast run gets the scenario with its tagged id
+ * (`castTag`), so its fingerprints and `known` beads are its own:
+ * TS-01@challenger is not TS-01@timekeeper.
+ */
+async function runOne(env: Env, s: Scenario, dir: string, known: Map<string, string>, mode: CastMode | null = null): Promise<ScenarioResult> {
   const t0 = Date.now();
   log(`== ${s.id}: ${s.title}`);
-  const ctx = new ScenarioCtx(env.cfg, env.ids, dir, env.idb, env.simctl, env.ui, env.metro, env.opts, env.password);
+  const roles = mode ? { cast: castFor(mode), mode, fleet: env.fleet } : null;
+  const ctx = new ScenarioCtx(env.cfg, env.ids, dir, env.idb, env.simctl, env.ui, env.metro, env.opts, env.password, roles);
   let stopLog: (() => void) | null = null;
   try {
     stopLog = await env.simctl.startLogStream(join(dir, "device.log"));
@@ -259,7 +290,7 @@ async function runOne(env: Env, s: Scenario, dir: string, known: Map<string, str
   );
   const fp = result.fingerprint;
   writeFileSync(join(dir, "scenario.json"), redactJson(result, 2));
-  log(`== ${s.id}: ${result.status.toUpperCase()}${fp ? ` (${fp})` : ""} in ${Math.round(result.ms / 1000)}s${errMsg ? ` - ${errMsg}` : ""}`);
+  log(`== ${result.id}: ${result.status.toUpperCase()}${fp ? ` (${fp})` : ""} in ${Math.round(result.ms / 1000)}s${errMsg ? ` - ${errMsg}` : ""}`);
   for (const p of putBacks) log(`   and a put-back failed after it: ${p}`);
   return result;
 }
@@ -290,6 +321,17 @@ async function main(): Promise<number> {
   // A previous run killed inside a timekeeper fixture may have left a flag
   // on or a test window set: put them back before anything else runs.
   for (const line of await recoverFixtures()) log(`recovered from an interrupted run: ${line}`);
+  // A dev-hook launch default left by a killed skeleton or TS run would put
+  // the next app launch on a simulated camera: clear it on every simulator
+  // this machine's runs drive (a no-op when none is set), and close the app
+  // there, since a running app keeps the config it read (and any RPC fault
+  // armed live) until it is relaunched.
+  for (const u of new Set([cfg.udid, ...Object.values(cfg.sims)])) {
+    const was = await clearAtLaunch(u, cfg.bundleId).catch(() => null);
+    if (!was) continue;
+    await new Simctl(u, cfg.bundleId).terminate();
+    log(`recovered from an interrupted run: cleared the devSim launch default "${was}" on simulator ${u} and closed the app`);
+  }
   // Every run, gate or not (preflight is optional): the flag-OFF tiers must
   // never run with the shared flag left on by hand or by a run whose restore
   // record is gone. The harness never turns off a flag it did not set.
@@ -312,7 +354,16 @@ async function main(): Promise<number> {
   const simctl = new Simctl(cfg.udid, cfg.bundleId);
   const ui = new Screens(idb, simctl);
   const metro = new MetroLog(cfg.metroLog);
-  const env: Env = { cfg, ids, password, idb, simctl, ui, metro, opts: { fidelity: args.fidelity, timing: args.timing } };
+  const fleet = new Map<CastAccount, SimDriver>([["blue", { account: "blue", udid: cfg.udid, idb, simctl, ui }]]);
+  if (args.threeSims) {
+    for (const acct of uiAccounts(castFor({ kind: "three" }))) {
+      if (fleet.has(acct)) continue;
+      const u = cfg.sims[acct];
+      if (!u) throw new EnvError(`--three-sims needs a simulator for ${acct}: add "sims": { "${acct}": "<udid>" } to tools/match-loop/local.config.json (or MATCH_LOOP_SIMS)`);
+      fleet.set(acct, simDriver(cfg, acct, u, runDir));
+    }
+  }
+  const env: Env = { cfg, ids, password, idb, simctl, ui, metro, opts: { fidelity: args.fidelity, timing: args.timing }, fleet };
 
   if (args.signinBlue) await signInBlue({ cfg, ui, idb, simctl, password, ids });
 
@@ -346,6 +397,8 @@ async function main(): Promise<number> {
 
   const present = integratedSlices();
   const failPending = pendingFails(present, args.noPending);
+  // This build's slices and migrations, read from the tree and the stack (scenarios/tks/needs.ts).
+  const have = new Set<Need>([...present, ...tksSlicesIn(readAppSources()), ...(await beMigrationsOnStack())]);
   const results: ScenarioResult[] = [];
   const releaseFlag = args.tkFlagOn ? await holdFlagForRun() : null;
   // On Ctrl-C or SIGTERM the cleanup hooks run in the order they were
@@ -360,34 +413,47 @@ async function main(): Promise<number> {
   try {
     for (let rep = 0; rep < args.repeat; rep++) {
       for (const s of selected) {
-        const tag = args.repeat > 1 ? `${s.id}-r${rep + 1}` : s.id;
-        const pending = pendingReason(s.needs, present);
-        if (pending) {
-          const res = pendingResult(s, pending, failPending);
-          log(`== ${s.id}: ${res.status.toUpperCase()} (${res.error})`);
-          results.push(res);
+        // `--sim-role` / `--three-sims`: one run per cast the scenario supports; a run with no cast otherwise.
+        // A stub never runs: it is recorded pending once, whatever the cast.
+        const runs: (CastMode | null)[] = s.stub ? [null] : (castRunsFor(s, { simRole: args.simRole, threeSims: args.threeSims }) ?? [null]);
+        if (runs.length === 0) {
+          const why = args.threeSims ? "it has no three-simulator run" : args.simRole ? `it has no UI for --sim-role ${args.simRole}` : "it needs --sim-role or --three-sims";
+          log(`== ${s.id}: not run (${why})`);
           continue;
         }
-        let res = await runOne(env, s, join(runDir, tag), known);
-        if (res.status === "env_error") {
-          results.push(res);
-          continue;
-        }
-        const history: ScenarioResult["previousAttempts"] = [];
-        let attempts = 1;
-        while ((res.status === "fail" || res.status === "harness_error") && attempts <= args.rerunFailures) {
-          history.push({ status: res.status, fingerprint: res.fingerprint, dir: join(runDir, attempts === 1 ? tag : `${tag}-a${attempts}`) });
-          attempts++;
-          const again = await runOne(env, s, join(runDir, `${tag}-a${attempts}`), known);
-          if (again.status === "pass") {
-            res = { ...again, status: "flake" };
-            break;
+        for (const mode of runs) {
+          const id = castTag(s.id, mode);
+          const tag = args.repeat > 1 ? `${id}-r${rep + 1}` : id;
+          const pending = notRunReason(s, have);
+          if (pending) {
+            const res = pendingResult(s, pending, failPending);
+            res.id = id;
+            log(`== ${id}: ${res.status.toUpperCase()} (${res.error})`);
+            results.push(res);
+            continue;
           }
-          res = again;
+          const cs = mode ? { ...s, id } : s;
+          let res = await runOne(env, cs, join(runDir, tag), known, mode);
+          if (res.status === "env_error") {
+            results.push(res);
+            continue;
+          }
+          const history: ScenarioResult["previousAttempts"] = [];
+          let attempts = 1;
+          while ((res.status === "fail" || res.status === "harness_error") && attempts <= args.rerunFailures) {
+            history.push({ status: res.status, fingerprint: res.fingerprint, dir: join(runDir, attempts === 1 ? tag : `${tag}-a${attempts}`) });
+            attempts++;
+            const again = await runOne(env, cs, join(runDir, `${tag}-a${attempts}`), known, mode);
+            if (again.status === "pass") {
+              res = { ...again, status: "flake" };
+              break;
+            }
+            res = again;
+          }
+          res.attempts = attempts;
+          if (history.length) res.previousAttempts = history;
+          results.push(res);
         }
-        res.attempts = attempts;
-        if (history.length) res.previousAttempts = history;
-        results.push(res);
       }
     }
   } finally {
@@ -399,6 +465,12 @@ async function main(): Promise<number> {
     }
   }
 
+  // Nothing ran (every selected scenario needed another cast): never a green run.
+  if (results.length === 0) {
+    log(`no scenario ran: each of ${selected.map((x) => x.id).join(", ")} needs another cast (--sim-role, --three-sims)`);
+    return 1;
+  }
+
   const summary = results.reduce<Record<string, number>>((acc, r) => {
     acc[r.status] = (acc[r.status] ?? 0) + 1;
     return acc;
@@ -407,7 +479,8 @@ async function main(): Promise<number> {
     runId,
     gitSha,
     args,
-    integratedSlices: [...present].sort(),
+    integratedSlices: [...have].sort(),
+    cast: args.threeSims ? "three" : args.simRole,
     startedAt: runId,
     finishedAt: new Date().toISOString(),
     summary,

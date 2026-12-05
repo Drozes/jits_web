@@ -1,5 +1,9 @@
 {
   "udid": "<simulator UDID, from `xcrun simctl list devices booted`>",
+  "sims": {
+    "red": "<Red's simulator UDID, the timekeeper in --three-sims (camera and microphone granted)>",
+    "green": "<Green's simulator UDID>"
+  },
   "idbPython": "/opt/homebrew/opt/python@3.14/bin/python3.14",
   "metroLog": "/path/to/metro.log (stdout of `npx expo start`, e.g. `npx expo start --dev-client > metro.log 2>&1`)",
   "requireMetroLog": true,

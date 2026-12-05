@@ -560,6 +560,64 @@ Target: the core tier takes about 3.5 minutes; the extended tier about
 control once per run, the 12 s accepted fallback in E20, and the
 accept + 14 s re-count in E18 and E19).
 
+### Timekeeper mode, simplified: roles, three simulators, dev hooks
+
+The build "Timekeeper mode, simplified" (plan 7.5) replaces T0 to T18 with
+TS-00 to TS-32 and TS-T1 (`--tier tks`, `scenarios/tks/`). They are stubs
+until their slices and migrations land: each records `pending` with what it
+still needs, read from the build and the stack (`scenarios/tks/needs.ts`:
+a slice is in once the app quotes the first copy id only that slice draws;
+a migration once its version is in `supabase_migrations`), and a stub never
+runs, so `--tier tks` with `--no-pending` (or on any build that sends the
+timekeeper capability) fails until every stub is written. `--tier all`
+stays core plus extended.
+
+```
+npm run match-loop -- --tier skeleton --sim-role timekeeper    # SK1: the simulator timekeeps the shipped flow
+npm run match-loop -- --tier skeleton --three-sims             # SK3: three simulators, one per role
+npm run match-loop -- --only TS-01 --sim-role all              # once per role it has UI for (TS-01@challenger, ...) once written; a stub is recorded pending once
+```
+
+- `--sim-role challenger|challenged|timekeeper|all`: the one simulator (Blue,
+  as step 3 signs it in) plays that role of every selected scenario that has
+  UI for it; bots play the other two (`scenarios/roles.ts`: Blue an athlete,
+  Red is the other athlete and Green the timekeeper; Blue the timekeeper,
+  Red challenges Green). Legacy scenarios have no roles and are not run
+  under it. Results are tagged `<id>@<role>`.
+- `--three-sims`: all three actors are real UIs, one simulator per account:
+  Blue challenges, Green is challenged, Red timekeeps (the iPhone Air, camera
+  and microphone granted). The simulators come from `sims` in
+  `local.config.json` (`{ "blue": "<udid>", "red": "<udid>", "green": "<udid>" }`,
+  or `MATCH_LOOP_SIMS=red=U2,green=U3`; Blue's is always `udid`, and a
+  different `sims.blue` is refused). `--sim-role` and `--three-sims` run only
+  with `--tier tks`, `--tier skeleton` or `--only`, and a run in which no
+  scenario ran (every one needed another cast) exits 1.
+  A scenario readies each one with `readySim` (`sim/fleet.ts`): boot, point
+  `RCT_jsLocation` at the run's Metro, arm or clear the dev hooks, relaunch,
+  and sign in to its account WITHOUT a deep link (identity from the Profile
+  tab's name, sign-out from its Sign Out row; `simctl openurl` raises
+  SpringBoard's "Open in" alert on a fresh simulator, which is cancelled if
+  found), dismissing the iOS "Save Password?" sheet. Each simulator's
+  `idb-commands-<account>.log` lands in the run folder. All three run the
+  same bundle from one Metro.
+- Dev hooks (Foundation F2, `apps/mobile/lib/dev/`, inert in release; the
+  harness side is `sim/dev-sim.ts`): the simulated camera and microphone,
+  and the request interceptor that drops or delays one named RPC for the
+  simulator's client only. Arm at launch with the `devSim` user default
+  (`armAtLaunch`, then relaunch; the app logs `[dev-sim] config {...}` to
+  Metro) or live with a realtime broadcast on `dev-sim:<athleteId>`
+  (`sendLive`, from any bot client). Configs come from `DevSim` builders and
+  are refused when the app would ignore a token. Every run clears a launch
+  default left on any configured simulator at its start (a killed run), and
+  scenarios clear it at their end, so a legacy run never launches on a
+  simulated camera.
+- Skeleton proofs (`--tier skeleton`): SK1 runs the shipped timekeeper flow
+  with the simulator as the timekeeper (sheet, consent, face-off with the
+  simulated camera, live with one pause dropped by the interceptor and the
+  same pause sent without it, result, done) and SK3 the same flow with
+  three simulators; both are retired by TS-T1 and the three-simulator TS
+  runs.
+
 ## 5. Triage (per fingerprint)
 
 Each failed oracle gets `sha1(scenario | oracle id | normalised EXPECTED

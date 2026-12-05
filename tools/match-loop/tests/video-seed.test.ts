@@ -26,6 +26,7 @@ function cfg(over: Partial<Config> = {}): Config {
     supabaseUrl: "http://127.0.0.1:54321",
     publishableKey: "sb_publishable_test",
     udid: "X",
+    sims: { blue: "X" },
     bundleId: "com.elorated.mobile",
     metroUrl: "http://127.0.0.1:8081",
     metroLog: null,

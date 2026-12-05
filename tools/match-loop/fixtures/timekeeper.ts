@@ -549,7 +549,7 @@ async function readAthleteColumns(ids: readonly string[], columns: readonly Athl
  * or the write would outlive the scenario (never in the restore record, so
  * neither the finally nor `recoverFixtures` would put it back).
  */
-export function unrestoredSetColumns(columns: readonly AthleteColumn[], set: Partial<Record<AthleteColumn, string>>): string[] {
+export function unrestoredSetColumns(columns: readonly AthleteColumn[], set: Partial<Record<AthleteColumn, string | null>>): string[] {
   return Object.keys(set).filter((c) => !(columns as readonly string[]).includes(c));
 }
 
@@ -581,7 +581,7 @@ export async function withAthleteColumns<T>(
   ids: readonly string[],
   columns: readonly AthleteColumn[],
   fn: () => Promise<T>,
-  set: Partial<Record<AthleteColumn, string>> = {},
+  set: Partial<Record<AthleteColumn, string | null>> = {},
   io: AthleteColumnIo = LOCAL_ATHLETE_IO,
   note?: Note,
 ): Promise<T> {

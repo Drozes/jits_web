@@ -8,6 +8,9 @@
  * the pending rule and the scenario registry.
  */
 import { after, test } from "node:test";
+// The harness skeleton's tests (role rotation, fleet, dev hooks, TS stubs):
+// registered here until the root `match-loop:test` script lists the file.
+import "./tks-harness.test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -1844,7 +1847,7 @@ test("the timekeeper tier holds T1 to T18 (T13 moved to the device script) plus 
   // The flag-OFF guard is unchanged: the same ids, none of them pending.
   assert.deepEqual(SCENARIOS.filter((s) => s.tier === "core").map((s) => s.id), ["C1", "C2", "C3", "C4", "C5", "C6", "C6B"]);
   assert.equal(SCENARIOS.filter((s) => s.tier === "extended").length, 20);
-  assert.ok(SCENARIOS.filter((s) => s.tier !== "timekeeper").every((s) => !s.needs), "a flag-OFF scenario never waits on a timekeeper slice");
+  assert.ok(SCENARIOS.filter((s) => s.tier === "core" || s.tier === "extended").every((s) => !s.needs && !s.simRoles && !s.threeSims && !s.stub), "a flag-OFF scenario never waits on a timekeeper slice, a cast or a stub");
   // Without the app's header no simulator pair can be a timekeeper match;
   // T0 and T0B (bots only), T11 (mixed on purpose) and T14 (capture policy, flag OFF) are the exceptions.
   for (const s of SCENARIOS.filter((x) => x.tier === "timekeeper" && !["T0", "T0B", "T11", "T14"].includes(x.id))) {

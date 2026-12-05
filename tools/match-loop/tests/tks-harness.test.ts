@@ -1,0 +1,217 @@
+/**
+ * The harness skeleton of "Timekeeper mode, simplified" (plan 7.5): role
+ * rotation, the three-simulator fleet, the dev hooks' harness side, the
+ * build markers of the new slices and migrations, and the TS stubs.
+ * Pure tests, no simulator. Run by `npm run match-loop:test` through the
+ * import at the top of `tests/timekeeper.test.ts` until the root script
+ * lists this file (a request in tks-handoff/SLICE-H.md).
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { applyDevSimConfig, DEV_SIM_OFF } from "../../../apps/mobile/lib/dev/dev-control-protocol";
+import { castFor, castRunsFor, castTag, parseSimRole, roleOf, SIM_ROLES, singleSimCast, THREE_SIM_CAST, uiAccounts } from "../scenarios/roles";
+import { checkDevSimConfig, DevSim, devSimDefaultsArgv } from "../sim/dev-sim";
+import { jsLocationOf, metroPortProblem, openInAlertCancel, parseSimsEnv, simsFrom } from "../sim/fleet";
+import { BE_MIGRATION_VERSIONS, quotesId, readAppSources, tksSlicesIn, FOUNDATION_MARKER, TKS_SLICE_MARKER_IDS } from "../scenarios/tks/needs";
+import { notRunReason } from "../lib/results";
+import { pendingReason, type MobileSlice } from "../scenarios/timekeeper/integration";
+import type { Need } from "../scenarios/context";
+import { TKS_SCENARIOS, TKS_STUBS } from "../scenarios/tks";
+import { SCENARIOS, scenariosForTier } from "../scenarios";
+import { HarnessError, EnvError } from "../lib/util";
+import type { AXElement } from "../sim/idb";
+
+const el = (p: Partial<AXElement>): AXElement => ({ AXLabel: null, AXUniqueId: null, AXValue: null, type: "Button", frame: { x: 0, y: 0, width: 10, height: 10 }, ...p });
+
+// --- roles ----------------------------------------------------------------------
+
+test("single-simulator casts: Blue plays the asked role, the bots the other two, each account once", () => {
+  for (const role of SIM_ROLES) {
+    const cast = singleSimCast(role);
+    assert.equal(cast[role].account, "blue");
+    assert.deepEqual(uiAccounts(cast), ["blue"]);
+    assert.deepEqual(new Set(SIM_ROLES.map((r) => cast[r].account)).size, 3, `${role}: three distinct accounts`);
+    assert.equal(roleOf(cast, "blue"), role);
+  }
+  // Blue the athlete: Red is the other athlete, Green the timekeeper (the shipped scenarios' cast).
+  assert.equal(singleSimCast("challenger").challenged.account, "red");
+  assert.equal(singleSimCast("challenged").challenger.account, "red");
+  assert.equal(singleSimCast("challenger").timekeeper.account, "green");
+  // Blue the timekeeper: Red challenges Green.
+  assert.deepEqual([singleSimCast("timekeeper").challenger.account, singleSimCast("timekeeper").challenged.account], ["red", "green"]);
+});
+
+test("the three-simulator cast: every role a UI, Red (camera granted on the iPhone Air) timekeeps", () => {
+  assert.deepEqual(uiAccounts(THREE_SIM_CAST), ["blue", "green", "red"]);
+  assert.equal(THREE_SIM_CAST.timekeeper.account, "red");
+  assert.equal(castFor({ kind: "three" }), THREE_SIM_CAST);
+});
+
+test("castRunsFor: one run per asked role the scenario has UI for, none for a legacy scenario under --sim-role", () => {
+  const tsAll = { simRoles: [...SIM_ROLES], threeSims: true };
+  const tkOnly = { simRoles: ["timekeeper" as const] };
+  const legacy = {};
+  assert.equal(castRunsFor(legacy, { simRole: null, threeSims: false }), null, "no cast asked: the scenario's own (legacy) cast");
+  assert.equal(castRunsFor({ simRoles: [] }, { simRole: null, threeSims: false }), null, "bots only (TS-00, TS-16): runs with no cast");
+  assert.deepEqual(castRunsFor(tkOnly, { simRole: null, threeSims: false }), [], "a scenario with roles needs --sim-role");
+  assert.deepEqual(castRunsFor({ threeSims: true }, { simRole: null, threeSims: false }), [], "a three-simulator scenario needs --three-sims");
+  assert.deepEqual(castRunsFor(legacy, { simRole: "challenger", threeSims: false }), []);
+  assert.deepEqual(castRunsFor(tsAll, { simRole: "all", threeSims: false })?.map((m) => castTag("TS-01", m)), ["TS-01@challenger", "TS-01@challenged", "TS-01@timekeeper"]);
+  assert.deepEqual(castRunsFor(tkOnly, { simRole: "challenger", threeSims: false }), []);
+  assert.deepEqual(castRunsFor(tkOnly, { simRole: "timekeeper", threeSims: false }), [{ kind: "single", role: "timekeeper" }]);
+  assert.deepEqual(castRunsFor(tsAll, { simRole: null, threeSims: true }), [{ kind: "three" }]);
+  assert.deepEqual(castRunsFor(tkOnly, { simRole: null, threeSims: true }), [], "not a three-simulator scenario");
+  assert.equal(castTag("SK1", null), "SK1");
+});
+
+test("parseSimRole accepts the three roles and all, refuses anything else", () => {
+  for (const r of [...SIM_ROLES, "all"]) assert.equal(parseSimRole(r), r);
+  assert.throws(() => parseSimRole("referee"), HarnessError);
+});
+
+// --- dev hooks (harness side) -----------------------------------------------------
+
+test("every DevSim builder is a config the app's own parser applies with nothing ignored", () => {
+  const configs = [
+    DevSim.cameraReady,
+    DevSim.cameraNotReady,
+    DevSim.cameraSlow(2500),
+    DevSim.cameraDenied,
+    DevSim.micDenied,
+    DevSim.drop("pause_match"),
+    DevSim.drop("pause_match_at", true),
+    DevSim.delay("start_match", 8000),
+    DevSim.delay("start_match", 8000, true),
+    DevSim.rpcOff,
+    DevSim.reset,
+  ];
+  for (const c of configs) assert.deepEqual(applyDevSimConfig(DEV_SIM_OFF, c).ignored, [], c);
+  assert.deepEqual(checkDevSimConfig(DevSim.cameraReady), { camera: "ready", slowMs: 0, mic: "granted", rpc: null });
+  assert.deepEqual(checkDevSimConfig(DevSim.drop("pause_match")).rpc, { name: "pause_match", kind: "drop", delayMs: 0, sticky: false });
+  assert.deepEqual(checkDevSimConfig(DevSim.delay("start_match", 8000, true)).rpc, { name: "start_match", kind: "delay", delayMs: 8000, sticky: true });
+  assert.equal(checkDevSimConfig(DevSim.cameraSlow(2500)).slowMs, 2500);
+});
+
+test("a config the app would partly ignore is refused before it is armed (a typo never arms half a fault)", () => {
+  assert.throws(() => checkDevSimConfig("camera=redy"), /would ignore: camera=redy/);
+  assert.throws(() => checkDevSimConfig("rpc=pause_match:dorp"), HarnessError);
+  assert.throws(() => checkDevSimConfig("camra=ready,mic=granted"), /camra=ready/);
+});
+
+test("the launch default is the app's own key on the app's own domain, written and deleted per simulator", () => {
+  assert.deepEqual(devSimDefaultsArgv("U1", "com.elorated.mobile", "camera=ready"), ["simctl", "spawn", "U1", "defaults", "write", "com.elorated.mobile", "devSim", "camera=ready"]);
+  assert.deepEqual(devSimDefaultsArgv("U1", "com.elorated.mobile", null), ["simctl", "spawn", "U1", "defaults", "delete", "com.elorated.mobile", "devSim"]);
+});
+
+// --- fleet ------------------------------------------------------------------------
+
+test("the UDID list: Blue defaults to the legacy udid, two accounts on one simulator are refused", () => {
+  assert.deepEqual(simsFrom("B", undefined), { blue: "B" });
+  assert.deepEqual(simsFrom("B", { red: "R", green: "G" }), { blue: "B", red: "R", green: "G" });
+  assert.deepEqual(simsFrom("B", { blue: "B", red: "R" }), { blue: "B", red: "R" }, "an explicit Blue entry equal to udid is fine");
+  assert.throws(() => simsFrom("B", { blue: "B2", red: "R" }), EnvError, "Blue's simulator is always the legacy udid");
+  assert.throws(() => simsFrom("B", { red: "B" }), EnvError);
+  assert.deepEqual(parseSimsEnv("blue=B, red=R,green=G"), { blue: "B", red: "R", green: "G" });
+  assert.throws(() => parseSimsEnv("gold=X"), EnvError);
+  assert.throws(() => parseSimsEnv("red="), EnvError);
+});
+
+test("the run's Metro URL must be the Metro behind the Metro log", () => {
+  assert.equal(metroPortProblem("Starting Metro\nWaiting on http://localhost:8083\n", "http://127.0.0.1:8083"), null);
+  assert.match(metroPortProblem("Waiting on http://localhost:8082\n", "http://127.0.0.1:8083") ?? "", /waits on port 8082/);
+  assert.equal(metroPortProblem("no port here", "http://127.0.0.1:8083"), null, "a log that names no port cannot tell");
+});
+
+test("RCT_jsLocation comes from the run's Metro URL", () => {
+  assert.equal(jsLocationOf("http://127.0.0.1:8083"), "127.0.0.1:8083");
+  assert.throws(() => jsLocationOf("http://127.0.0.1"), EnvError);
+});
+
+test("a SpringBoard Open-in alert is cancelled, never accepted; the app's own screens are left alone", () => {
+  const alert = [el({ type: "Alert", AXLabel: "Open in “ELO RATED”?" }), el({ AXLabel: "Cancel" }), el({ AXLabel: "Open" })];
+  assert.equal(openInAlertCancel(alert)?.AXLabel, "Cancel");
+  assert.equal(openInAlertCancel([el({ AXLabel: "Home" }), el({ AXLabel: "Cancel", AXUniqueId: "faceoff-leave" })]), undefined);
+});
+
+// --- build markers ----------------------------------------------------------------
+
+test("a slice is in once a non-definition app source quotes its marker id (comments and the deck modules do not count)", () => {
+  assert.equal(quotesId(`const t = C["TKS-029"]({ m });`, "TKS-029"), true);
+  assert.equal(quotesId(`// renders "TKS-029" later`, "TKS-029"), false);
+  assert.equal(quotesId(`C["TKS-0290"]`, "TKS-029"), false);
+  const files = new Map<string, string>([
+    [FOUNDATION_MARKER, "export const DEV_SIM_DEFAULTS_KEY = 'devSim';"],
+    ["apps/mobile/lib/match-flow/timekeeper-copy-tks.ts", `"TKS-029": (p) => p.m, "TKS-142": 1`],
+    ["apps/mobile/components/match-flow/crew/finder.tsx", `C["TKS-029"]`],
+  ]);
+  assert.deepEqual([...tksSlicesIn(files)].sort(), ["TKS-A", "TKS-F"]);
+});
+
+test("on this build the markers read Foundation in, and any slice they read in really renders its marker id", () => {
+  const sources = readAppSources();
+  const slices = tksSlicesIn(sources);
+  assert.ok(slices.has("TKS-F"));
+  for (const s of slices) {
+    if (s === "TKS-F") continue;
+    const id = TKS_SLICE_MARKER_IDS[s];
+    assert.ok([...sources.entries()].some(([rel, src]) => !rel.includes("timekeeper-copy") && src.includes(`"${id}"`)), `${s} renders ${id}`);
+  }
+});
+
+test("notRunReason: a stub never runs, even with every need in; a legacy scenario always runs; a T scenario's text is pendingReason's", () => {
+  const all = new Set<Need>(["M2", "M3", "M4", "M5", "M8", "TKS-F", "TKS-A", "BE-M1", "BE-M4"]);
+  assert.match(notRunReason({ needs: ["TKS-A", "BE-M4"], stub: true }, all) ?? "", /^pending: stub, not written yet \(every need is in: write it\)$/);
+  assert.match(notRunReason({ needs: ["TKS-B", "BE-M3b"], stub: true }, all) ?? "", /^pending: stub, not written yet \(needs TKS-B .*BE-M3b \(migration 20261203100250\)/);
+  assert.equal(notRunReason({}, new Set()), null, "a legacy scenario has no needs");
+  assert.equal(notRunReason({ needs: ["TKS-A", "BE-M1"] }, all), null);
+  assert.match(notRunReason({ needs: ["BE-M9"] }, all) ?? "", /^pending: needs BE-M9 \(migration 20261203100800\)/);
+  const shipped = new Set<MobileSlice>(["M2", "M8"]);
+  assert.equal(notRunReason({ needs: ["M2", "M3", "M8"] }, shipped), pendingReason(["M2", "M3", "M8"], shipped), "byte for byte, so T fingerprints do not move");
+  assert.equal(notRunReason({ needs: ["M2", "M8"] }, shipped), null);
+});
+
+test("the migration versions are CONTRACT part 1 section 1.1's, in file order", () => {
+  const v = Object.values(BE_MIGRATION_VERSIONS);
+  assert.deepEqual([...v].sort(), v);
+  assert.equal(BE_MIGRATION_VERSIONS["BE-M1"], "20261203100000");
+  assert.equal(BE_MIGRATION_VERSIONS["BE-M3b"], "20261203100250");
+  assert.equal(BE_MIGRATION_VERSIONS["BE-M11"], "20261203101000");
+});
+
+// --- TS stubs ---------------------------------------------------------------------
+
+test("the TS set is the plan's table: TS-00 to TS-32 and TS-T1, each once", () => {
+  const ids = TKS_STUBS.map((s) => s.id);
+  const want = [...Array.from({ length: 33 }, (_, i) => `TS-${String(i).padStart(2, "0")}`), "TS-T1"];
+  assert.deepEqual([...ids].sort(), [...want].sort());
+  assert.equal(new Set(ids).size, ids.length);
+});
+
+test("the three-simulator gate set is plan 7.9 item 5's (TS-01, TS-06, TS-11, TS-12, TS-14)", () => {
+  assert.deepEqual(TKS_STUBS.filter((s) => s.threeSims).map((s) => s.id), ["TS-01", "TS-06", "TS-11", "TS-12", "TS-14"]);
+});
+
+test("the ten negative controls of plan 7.5 each sit on their scenario", () => {
+  const nc = (id: string) => TKS_STUBS.find((s) => s.id === id)?.negativeControl ?? "";
+  assert.match(nc("TS-02"), /queue lapse advance/);
+  assert.match(nc("TS-05"), /seat failure keeps readies/);
+  assert.match(nc("TS-10"), /away 30 s no contest/);
+  assert.match(nc("TS-11"), /pause refused after time up/);
+  assert.match(nc("TS-12"), /flag 2:00 continue/);
+  assert.match(nc("TS-15"), /D-10 edit window/);
+  assert.match(nc("TS-20"), /two-athlete D-12 blocker/);
+  assert.match(nc("TS-24"), /own-weight edit cap/);
+  assert.match(nc("TS-25"), /two-athlete flag lapse/);
+  assert.match(nc("TS-27"), /camera-denied release/);
+});
+
+test("every TS stub is a stub (never runs), registered in tier tks only, never in the flag-OFF guard", () => {
+  for (const s of TKS_SCENARIOS) {
+    assert.equal(s.stub, true, s.id);
+    assert.equal(s.tier, "tks", s.id);
+  }
+  const all = scenariosForTier("all").map((s) => s.id);
+  assert.ok(!all.some((id) => id.startsWith("TS-") || id.startsWith("SK")), "--tier all is core plus extended only");
+  assert.deepEqual(scenariosForTier("tks").map((s) => s.id).sort(), TKS_STUBS.map((s) => s.id).sort());
+  assert.ok(SCENARIOS.some((s) => s.id === "TS-01"));
+});
