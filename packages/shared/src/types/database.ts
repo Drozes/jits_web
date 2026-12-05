@@ -433,6 +433,13 @@ export type Database = {
             referencedRelation: "matches"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "athlete_location_events_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
+          },
         ]
       }
       athletes: {
@@ -557,10 +564,48 @@ export type Database = {
           },
         ]
       }
+      challenge_timekeeper_picks: {
+        Row: {
+          challenge_id: string
+          created_at: string
+          invitee_id: string
+          position: number
+        }
+        Insert: {
+          challenge_id: string
+          created_at?: string
+          invitee_id: string
+          position: number
+        }
+        Update: {
+          challenge_id?: string
+          created_at?: string
+          invitee_id?: string
+          position?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "challenge_timekeeper_picks_challenge_id_fkey"
+            columns: ["challenge_id"]
+            isOneToOne: false
+            referencedRelation: "challenges"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "challenge_timekeeper_picks_invitee_id_fkey"
+            columns: ["invitee_id"]
+            isOneToOne: false
+            referencedRelation: "athletes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       challenges: {
         Row: {
           challenger_id: string
+          challenger_ow_capable: boolean
           challenger_tk_capable: boolean
+          challenger_tk2_capable: boolean
           challenger_weight: number | null
           created_at: string
           expires_at: string
@@ -569,7 +614,9 @@ export type Database = {
           invite_id: string | null
           match_type: Database["public"]["Enums"]["match_type_enum"]
           opponent_id: string
+          opponent_ow_capable: boolean
           opponent_tk_capable: boolean
+          opponent_tk2_capable: boolean
           opponent_weight: number | null
           proposed_gym_id: string | null
           status: string
@@ -577,7 +624,9 @@ export type Database = {
         }
         Insert: {
           challenger_id: string
+          challenger_ow_capable?: boolean
           challenger_tk_capable?: boolean
+          challenger_tk2_capable?: boolean
           challenger_weight?: number | null
           created_at?: string
           expires_at?: string
@@ -586,7 +635,9 @@ export type Database = {
           invite_id?: string | null
           match_type: Database["public"]["Enums"]["match_type_enum"]
           opponent_id: string
+          opponent_ow_capable?: boolean
           opponent_tk_capable?: boolean
+          opponent_tk2_capable?: boolean
           opponent_weight?: number | null
           proposed_gym_id?: string | null
           status?: string
@@ -594,7 +645,9 @@ export type Database = {
         }
         Update: {
           challenger_id?: string
+          challenger_ow_capable?: boolean
           challenger_tk_capable?: boolean
+          challenger_tk2_capable?: boolean
           challenger_weight?: number | null
           created_at?: string
           expires_at?: string
@@ -603,7 +656,9 @@ export type Database = {
           invite_id?: string | null
           match_type?: Database["public"]["Enums"]["match_type_enum"]
           opponent_id?: string
+          opponent_ow_capable?: boolean
           opponent_tk_capable?: boolean
+          opponent_tk2_capable?: boolean
           opponent_weight?: number | null
           proposed_gym_id?: string | null
           status?: string
@@ -838,6 +893,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "matches"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fk_elo_history_match"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
           },
         ]
       }
@@ -1182,6 +1244,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "highlight_rebuilds_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: true
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
+          },
+          {
             foreignKeyName: "highlight_rebuilds_plan_id_fkey"
             columns: ["plan_id"]
             isOneToOne: false
@@ -1362,7 +1431,9 @@ export type Database = {
           entry_point: string | null
           id: string
           inviter_id: string
+          inviter_ow_capable: boolean
           inviter_tk_capable: boolean
+          inviter_tk2_capable: boolean
           kind: string
           link_expires_at: string | null
           public_token: string | null
@@ -1381,7 +1452,9 @@ export type Database = {
           entry_point?: string | null
           id?: string
           inviter_id: string
+          inviter_ow_capable?: boolean
           inviter_tk_capable?: boolean
+          inviter_tk2_capable?: boolean
           kind: string
           link_expires_at?: string | null
           public_token?: string | null
@@ -1400,7 +1473,9 @@ export type Database = {
           entry_point?: string | null
           id?: string
           inviter_id?: string
+          inviter_ow_capable?: boolean
           inviter_tk_capable?: boolean
+          inviter_tk2_capable?: boolean
           kind?: string
           link_expires_at?: string | null
           public_token?: string | null
@@ -1504,6 +1579,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "match_analyses_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: true
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
+          },
+          {
             foreignKeyName: "match_analyses_primary_video_id_fkey"
             columns: ["primary_video_id"]
             isOneToOne: false
@@ -1552,6 +1634,13 @@ export type Database = {
             referencedRelation: "matches"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "match_confirmations_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
+          },
         ]
       }
       match_disputes: {
@@ -1592,6 +1681,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "matches"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_disputes_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
           },
           {
             foreignKeyName: "match_disputes_raised_by_fkey"
@@ -1656,6 +1752,13 @@ export type Database = {
             isOneToOne: true
             referencedRelation: "matches"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_footage_verdicts_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: true
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
           },
         ]
       }
@@ -1750,6 +1853,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "match_highlight_plans_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: true
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
+          },
+          {
             foreignKeyName: "match_highlight_plans_primary_video_id_fkey"
             columns: ["primary_video_id"]
             isOneToOne: false
@@ -1787,6 +1897,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "matches"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_media_events_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
           },
         ]
       }
@@ -1855,6 +1972,13 @@ export type Database = {
             isOneToOne: true
             referencedRelation: "matches"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_media_state_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: true
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
           },
         ]
       }
@@ -1966,6 +2090,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "matches"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "fk_participants_match"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
           },
         ]
       }
@@ -2111,6 +2242,13 @@ export type Database = {
             referencedRelation: "matches"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "match_ready_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
+          },
         ]
       }
       match_recording_intents: {
@@ -2152,6 +2290,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "matches"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_recording_intents_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
           },
         ]
       }
@@ -2211,6 +2356,13 @@ export type Database = {
             isOneToOne: true
             referencedRelation: "matches"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_sync_requests_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: true
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
           },
         ]
       }
@@ -2296,6 +2448,72 @@ export type Database = {
             referencedRelation: "matches"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "match_timekeeper_codes_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: true
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
+          },
+        ]
+      }
+      match_timekeeper_find_state: {
+        Row: {
+          decision_deadline_at: string | null
+          extension_used_at: string | null
+          extension_used_by: string | null
+          match_id: string
+          prepick_seeded_at: string | null
+          swap_used_at: string | null
+          swap_used_by: string | null
+        }
+        Insert: {
+          decision_deadline_at?: string | null
+          extension_used_at?: string | null
+          extension_used_by?: string | null
+          match_id: string
+          prepick_seeded_at?: string | null
+          swap_used_at?: string | null
+          swap_used_by?: string | null
+        }
+        Update: {
+          decision_deadline_at?: string | null
+          extension_used_at?: string | null
+          extension_used_by?: string | null
+          match_id?: string
+          prepick_seeded_at?: string | null
+          swap_used_at?: string | null
+          swap_used_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "match_timekeeper_find_state_extension_used_by_fkey"
+            columns: ["extension_used_by"]
+            isOneToOne: false
+            referencedRelation: "athletes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_timekeeper_find_state_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: true
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_timekeeper_find_state_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: true
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
+          },
+          {
+            foreignKeyName: "match_timekeeper_find_state_swap_used_by_fkey"
+            columns: ["swap_used_by"]
+            isOneToOne: false
+            referencedRelation: "athletes"
+            referencedColumns: ["id"]
+          },
         ]
       }
       match_timekeeper_flags: {
@@ -2333,6 +2551,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "matches"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_timekeeper_flags_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
           },
           {
             foreignKeyName: "match_timekeeper_flags_resolved_by_fkey"
@@ -2377,6 +2602,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "match_timekeeper_history_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
+          },
+          {
             foreignKeyName: "match_timekeeper_history_timekeeper_id_fkey"
             columns: ["timekeeper_id"]
             isOneToOne: false
@@ -2387,16 +2619,25 @@ export type Database = {
       }
       match_timekeeper_presence: {
         Row: {
+          backgrounded_at: string | null
+          camera_ready: boolean
+          camera_ready_since: string | null
           match_id: string
           seen_at: string
           timekeeper_id: string
         }
         Insert: {
+          backgrounded_at?: string | null
+          camera_ready?: boolean
+          camera_ready_since?: string | null
           match_id: string
           seen_at: string
           timekeeper_id: string
         }
         Update: {
+          backgrounded_at?: string | null
+          camera_ready?: boolean
+          camera_ready_since?: string | null
           match_id?: string
           seen_at?: string
           timekeeper_id?: string
@@ -2410,10 +2651,101 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "match_timekeeper_presence_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: true
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
+          },
+          {
             foreignKeyName: "match_timekeeper_presence_timekeeper_id_fkey"
             columns: ["timekeeper_id"]
             isOneToOne: false
             referencedRelation: "athletes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      match_timekeeper_queue: {
+        Row: {
+          added_by: string
+          asked_at: string | null
+          closed_at: string | null
+          created_at: string
+          id: number
+          invitee_id: string
+          match_id: string
+          position: number
+          request_id: string | null
+          seat_end_reason: string | null
+          source: string
+          standby_until: string | null
+          status: string
+        }
+        Insert: {
+          added_by: string
+          asked_at?: string | null
+          closed_at?: string | null
+          created_at?: string
+          id?: never
+          invitee_id: string
+          match_id: string
+          position: number
+          request_id?: string | null
+          seat_end_reason?: string | null
+          source?: string
+          standby_until?: string | null
+          status?: string
+        }
+        Update: {
+          added_by?: string
+          asked_at?: string | null
+          closed_at?: string | null
+          created_at?: string
+          id?: never
+          invitee_id?: string
+          match_id?: string
+          position?: number
+          request_id?: string | null
+          seat_end_reason?: string | null
+          source?: string
+          standby_until?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "match_timekeeper_queue_added_by_fkey"
+            columns: ["added_by"]
+            isOneToOne: false
+            referencedRelation: "athletes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_timekeeper_queue_invitee_id_fkey"
+            columns: ["invitee_id"]
+            isOneToOne: false
+            referencedRelation: "athletes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_timekeeper_queue_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_timekeeper_queue_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
+          },
+          {
+            foreignKeyName: "match_timekeeper_queue_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: false
+            referencedRelation: "match_timekeeper_requests"
             referencedColumns: ["id"]
           },
         ]
@@ -2426,6 +2758,7 @@ export type Database = {
           id: string
           invitee_id: string
           match_id: string
+          opened_at: string | null
           requested_by: string
           responded_at: string | null
           status: string
@@ -2437,6 +2770,7 @@ export type Database = {
           id?: string
           invitee_id: string
           match_id: string
+          opened_at?: string | null
           requested_by: string
           responded_at?: string | null
           status: string
@@ -2448,6 +2782,7 @@ export type Database = {
           id?: string
           invitee_id?: string
           match_id?: string
+          opened_at?: string | null
           requested_by?: string
           responded_at?: string | null
           status?: string
@@ -2468,11 +2803,48 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "match_timekeeper_requests_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
+          },
+          {
             foreignKeyName: "match_timekeeper_requests_requested_by_fkey"
             columns: ["requested_by"]
             isOneToOne: false
             referencedRelation: "athletes"
             referencedColumns: ["id"]
+          },
+        ]
+      }
+      match_timekeeper_resumes: {
+        Row: {
+          last_resumed_at: string
+          match_id: string
+        }
+        Insert: {
+          last_resumed_at: string
+          match_id: string
+        }
+        Update: {
+          last_resumed_at?: string
+          match_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "match_timekeeper_resumes_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: true
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_timekeeper_resumes_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: true
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
           },
         ]
       }
@@ -2511,6 +2883,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "matches"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_timekeeper_weight_checks_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
           },
           {
             foreignKeyName: "match_timekeeper_weight_checks_subject_id_fkey"
@@ -2625,6 +3004,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "match_video_notifications_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
+          },
+          {
             foreignKeyName: "match_video_notifications_recipient_id_fkey"
             columns: ["recipient_id"]
             isOneToOne: false
@@ -2659,6 +3045,13 @@ export type Database = {
             isOneToOne: true
             referencedRelation: "matches"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_video_push_settlements_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: true
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
           },
         ]
       }
@@ -2829,6 +3222,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "match_videos_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
+          },
+          {
             foreignKeyName: "match_videos_primary_video_id_fkey"
             columns: ["primary_video_id"]
             isOneToOne: false
@@ -2907,11 +3307,189 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "match_weight_checks_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
+          },
+          {
             foreignKeyName: "match_weight_checks_subject_id_fkey"
             columns: ["subject_id"]
             isOneToOne: false
             referencedRelation: "athletes"
             referencedColumns: ["id"]
+          },
+        ]
+      }
+      match_weight_flags: {
+        Row: {
+          answer: string | null
+          answer_by: string | null
+          answered_at: string | null
+          closed_at: string | null
+          decide_by: string | null
+          flagger_id: string
+          match_id: string
+          opened_at: string
+          outcome: string | null
+          status: string
+          subject_id: string
+          weight_after: number | null
+          weight_before: number | null
+        }
+        Insert: {
+          answer?: string | null
+          answer_by?: string | null
+          answered_at?: string | null
+          closed_at?: string | null
+          decide_by?: string | null
+          flagger_id: string
+          match_id: string
+          opened_at?: string
+          outcome?: string | null
+          status?: string
+          subject_id: string
+          weight_after?: number | null
+          weight_before?: number | null
+        }
+        Update: {
+          answer?: string | null
+          answer_by?: string | null
+          answered_at?: string | null
+          closed_at?: string | null
+          decide_by?: string | null
+          flagger_id?: string
+          match_id?: string
+          opened_at?: string
+          outcome?: string | null
+          status?: string
+          subject_id?: string
+          weight_after?: number | null
+          weight_before?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "match_weight_flags_flagger_id_fkey"
+            columns: ["flagger_id"]
+            isOneToOne: false
+            referencedRelation: "athletes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_weight_flags_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_weight_flags_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
+          },
+          {
+            foreignKeyName: "match_weight_flags_subject_id_fkey"
+            columns: ["subject_id"]
+            isOneToOne: false
+            referencedRelation: "athletes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      match_weight_rules: {
+        Row: {
+          countdown_seconds: number | null
+          created_at: string
+          match_id: string
+          own_weight_only: boolean
+        }
+        Insert: {
+          countdown_seconds?: number | null
+          created_at?: string
+          match_id: string
+          own_weight_only: boolean
+        }
+        Update: {
+          countdown_seconds?: number | null
+          created_at?: string
+          match_id?: string
+          own_weight_only?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "match_weight_rules_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: true
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_weight_rules_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: true
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
+          },
+        ]
+      }
+      match_weight_trace: {
+        Row: {
+          after_ready: boolean
+          athlete_id: string
+          created_at: string
+          delta_lbs: number | null
+          id: number
+          match_id: string
+          match_weight: number
+          profile_weight: number | null
+          source: string
+        }
+        Insert: {
+          after_ready?: boolean
+          athlete_id: string
+          created_at?: string
+          delta_lbs?: number | null
+          id?: never
+          match_id: string
+          match_weight: number
+          profile_weight?: number | null
+          source: string
+        }
+        Update: {
+          after_ready?: boolean
+          athlete_id?: string
+          created_at?: string
+          delta_lbs?: number | null
+          id?: never
+          match_id?: string
+          match_weight?: number
+          profile_weight?: number | null
+          source?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "match_weight_trace_athlete_id_fkey"
+            columns: ["athlete_id"]
+            isOneToOne: false
+            referencedRelation: "athletes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_weight_trace_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "matches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "match_weight_trace_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
           },
         ]
       }
@@ -3399,6 +3977,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "session_participants_current_match_id_fkey"
+            columns: ["current_match_id"]
+            isOneToOne: false
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
+          },
+          {
             foreignKeyName: "session_participants_session_id_fkey"
             columns: ["session_id"]
             isOneToOne: false
@@ -3568,6 +4153,7 @@ export type Database = {
           invite_id: string | null
           kind: string
           match_id: string | null
+          reason: string | null
           recipient_athlete_id: string
           subject_athlete_id: string
         }
@@ -3578,6 +4164,7 @@ export type Database = {
           invite_id?: string | null
           kind: string
           match_id?: string | null
+          reason?: string | null
           recipient_athlete_id: string
           subject_athlete_id: string
         }
@@ -3588,6 +4175,7 @@ export type Database = {
           invite_id?: string | null
           kind?: string
           match_id?: string | null
+          reason?: string | null
           recipient_athlete_id?: string
           subject_athlete_id?: string
         }
@@ -3723,6 +4311,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "fk_submissions_match"
+            columns: ["match_id"]
+            isOneToOne: true
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
+          },
+          {
             foreignKeyName: "fk_submissions_type"
             columns: ["submission_type_id"]
             isOneToOne: false
@@ -3811,6 +4406,32 @@ export type Database = {
             columns: ["video_id"]
             isOneToOne: false
             referencedRelation: "match_videos"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tk_rpc_throttle: {
+        Row: {
+          athlete_id: string
+          created_at: string
+          kind: string
+        }
+        Insert: {
+          athlete_id: string
+          created_at?: string
+          kind: string
+        }
+        Update: {
+          athlete_id?: string
+          created_at?: string
+          kind?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tk_rpc_throttle_athlete_id_fkey"
+            columns: ["athlete_id"]
+            isOneToOne: false
+            referencedRelation: "athletes"
             referencedColumns: ["id"]
           },
         ]
@@ -3982,6 +4603,7 @@ export type Database = {
           file_size_bytes: number | null
           id: string
           idx: number
+          redispatch_count: number
           retry_count: number
           start_s: number
           status: string
@@ -3998,6 +4620,7 @@ export type Database = {
           file_size_bytes?: number | null
           id?: string
           idx: number
+          redispatch_count?: number
           retry_count?: number
           start_s: number
           status?: string
@@ -4014,6 +4637,7 @@ export type Database = {
           file_size_bytes?: number | null
           id?: string
           idx?: number
+          redispatch_count?: number
           retry_count?: number
           start_s?: number
           status?: string
@@ -4337,6 +4961,13 @@ export type Database = {
             referencedRelation: "matches"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "video_highlight_ready_notifications_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
+          },
         ]
       }
       video_highlight_share_events: {
@@ -4518,6 +5149,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "video_highlights_match_id_fkey"
+            columns: ["match_id"]
+            isOneToOne: false
+            referencedRelation: "tk_metrics_funnel"
+            referencedColumns: ["match_id"]
+          },
+          {
             foreignKeyName: "video_highlights_match_video_id_fkey"
             columns: ["match_video_id"]
             isOneToOne: false
@@ -4561,6 +5199,7 @@ export type Database = {
       }
       video_upload_events: {
         Row: {
+          as_timekeeper: boolean
           athlete_id: string
           created_at: string
           id: string
@@ -4568,6 +5207,7 @@ export type Database = {
           video_id: string | null
         }
         Insert: {
+          as_timekeeper?: boolean
           athlete_id: string
           created_at?: string
           id?: string
@@ -4575,6 +5215,7 @@ export type Database = {
           video_id?: string | null
         }
         Update: {
+          as_timekeeper?: boolean
           athlete_id?: string
           created_at?: string
           id?: string
@@ -4675,7 +5316,37 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      tk_metrics_funnel: {
+        Row: {
+          both_ready: boolean | null
+          clock_started: boolean | null
+          created_at: string | null
+          faceoff_opened: boolean | null
+          film_athlete_angle: boolean | null
+          film_timekeeper_angle: boolean | null
+          first_or_repeat: string | null
+          match_id: string | null
+          mode: string | null
+          reel_ready: boolean | null
+          reel_shared: boolean | null
+          result_recorded: boolean | null
+          tk_found: boolean | null
+          tk_not_found: boolean | null
+          winner_reel_shared_24h: boolean | null
+        }
+        Relationships: []
+      }
+      tk_metrics_guardrails: {
+        Row: {
+          day: string | null
+          denominator: number | null
+          dimension: string | null
+          metric: string | null
+          mode: string | null
+          numerator: number | null
+        }
+        Relationships: []
+      }
     }
     Functions: {
       _ai_labels_visible: { Args: never; Returns: boolean }
@@ -4762,6 +5433,7 @@ export type Database = {
         Args: { p_match_id: string }
         Returns: number
       }
+      _chunk_analyze_dispatch_timeout_ms: { Args: never; Returns: number }
       _claim_failure: {
         Args: {
           p_code: string
@@ -5097,6 +5769,10 @@ export type Database = {
         Args: { p_err: string; p_match_id: string; p_now: string }
         Returns: undefined
       }
+      _match_own_weight_rules: {
+        Args: { p_match_id: string }
+        Returns: boolean
+      }
       _match_plan_candidates_v1: { Args: { p_result: Json }; Returns: Json }
       _match_reel_states: { Args: { p_match_id: string }; Returns: Json }
       _match_requires_timekeeper: {
@@ -5191,6 +5867,10 @@ export type Database = {
         Returns: undefined
       }
       _ops_rebuild_settle: { Args: { p_rebuild_id: string }; Returns: string }
+      _ops_recut_late_angle_match: {
+        Args: { p_dry_run: boolean; p_match_id: string; p_note: string }
+        Returns: Json
+      }
       _ops_reprocess_eval: {
         Args: { p_allow_single_angle?: boolean; p_match_id: string }
         Returns: Json
@@ -5211,6 +5891,11 @@ export type Database = {
         Args: { p_detail: string; p_highlight_id: string; p_reason: string }
         Returns: undefined
       }
+      _ow_cancel_weight_dispute: {
+        Args: { p_match_id: string; p_outcome: string }
+        Returns: undefined
+      }
+      _ow_start_match: { Args: { p_match_id: string }; Returns: Json }
       _playback_backfill_in_flight: {
         Args: { p_lease_minutes?: number }
         Returns: number
@@ -5352,7 +6037,9 @@ export type Database = {
           entry_point: string | null
           id: string
           inviter_id: string
+          inviter_ow_capable: boolean
           inviter_tk_capable: boolean
+          inviter_tk2_capable: boolean
           kind: string
           link_expires_at: string | null
           public_token: string | null
@@ -5408,6 +6095,9 @@ export type Database = {
         Returns: string
       }
       _storage_object_size: { Args: { p_metadata: Json }; Returns: number }
+      _stranded_chunk_batch: { Args: never; Returns: number }
+      _stranded_chunk_grace: { Args: never; Returns: string }
+      _stranded_chunk_max_redispatches: { Args: never; Returns: number }
       _sync_source_rank: { Args: { p_source: string }; Returns: number }
       _timekeeper_busy: { Args: { p_athlete: string }; Returns: boolean }
       _timekeeper_sheet: {
@@ -5431,6 +6121,18 @@ export type Database = {
         Returns: undefined
       }
       _tk_cancel_before_start: { Args: { p_match_id: string }; Returns: Json }
+      _tk_candidate_card: {
+        Args: {
+          p_band: string
+          p_busy_as: string
+          p_challenger: string
+          p_opponent: string
+          p_person: string
+          p_picked_by: string
+          p_queue_status: string
+        }
+        Returns: Json
+      }
       _tk_check_opponent_weight: {
         Args: { p_match_id: string; p_verdict: string; p_weight_seen?: number }
         Returns: Json
@@ -5454,13 +6156,32 @@ export type Database = {
         Args: { p_kind: string; p_match_id: string }
         Returns: boolean
       }
+      _tk_flag_apply: {
+        Args: { p_match_id: string; p_step: string }
+        Returns: undefined
+      }
+      _tk_flag_cancel_limited_until: {
+        Args: { p_athlete: string }
+        Returns: string
+      }
+      _tk_flag_due: { Args: { p_match_id: string }; Returns: string }
       _tk_invitee_refusal: {
         Args: { p_athlete: string; p_match_id: string }
         Returns: string
       }
       _tk_lapse_request: { Args: { p_request_id: string }; Returns: boolean }
+      _tk_last_ended_seat: { Args: { p_athlete: string }; Returns: Json }
       _tk_leave_as_timekeeper: { Args: { p_match_id: string }; Returns: Json }
+      _tk_limit: { Args: { p_name: string }; Returns: number }
       _tk_match_athletes: { Args: { p_match_id: string }; Returns: string[] }
+      _tk_nearby_bands: {
+        Args: { p_athletes: string[] }
+        Returns: {
+          athlete_id: string
+          band_rank: number
+          distance_band: string
+        }[]
+      }
       _tk_notify: {
         Args: {
           p_kind: string
@@ -5470,8 +6191,31 @@ export type Database = {
         }
         Returns: number
       }
+      _tk_notify_seat_ended: {
+        Args: { p_match_id: string; p_reason: string; p_timekeeper: string }
+        Returns: undefined
+      }
       _tk_offline_since: { Args: { p_match_id: string }; Returns: string }
       _tk_pause_match: { Args: { p_match_id: string }; Returns: Json }
+      _tk_person_relation: {
+        Args: { p_challenger: string; p_opponent: string; p_person: string }
+        Returns: Json
+      }
+      _tk_queue_advance: {
+        Args: { p_cause: string; p_match_id: string }
+        Returns: string
+      }
+      _tk_queue_apply: {
+        Args: { p_match_id: string; p_step: string }
+        Returns: undefined
+      }
+      _tk_queue_close: {
+        Args: { p_match_id: string; p_reason: string }
+        Returns: undefined
+      }
+      _tk_queue_due: { Args: { p_match_id: string }; Returns: string }
+      _tk_queue_seed: { Args: { p_match_id: string }; Returns: boolean }
+      _tk_queue_state: { Args: { p_match_id: string }; Returns: Json }
       _tk_record_match_result: {
         Args: {
           p_finish_time_seconds?: number
@@ -5487,6 +6231,17 @@ export type Database = {
         Args: { p_match_id: string; p_weight: number }
         Returns: Json
       }
+      _tk_seat_state: {
+        Args: { p_match_id: string }
+        Returns: {
+          away_since: string
+          cant_film_since: string
+          live_away_at: string
+          seat_fail_at: string
+          seated_at: string
+          state: string
+        }[]
+      }
       _tk_seat_timekeeper: {
         Args: { p_athlete_id: string; p_match_id: string }
         Returns: undefined
@@ -5497,22 +6252,35 @@ export type Database = {
       }
       _tk_start_blockers: { Args: { p_match_id: string }; Returns: string[] }
       _tk_start_match: { Args: { p_match_id: string }; Returns: Json }
+      _tk_throttle_hit: {
+        Args: {
+          p_athlete: string
+          p_kind: string
+          p_max: number
+          p_window: string
+        }
+        Returns: boolean
+      }
       _tk_tick_match: { Args: { p_match_id: string }; Returns: string }
+      _tk_under_profile_lbs: {
+        Args: { p_athlete_id: string; p_match_id: string }
+        Returns: number
+      }
       _tk_unseat_before_start: {
         Args: { p_match_id: string; p_reason?: string }
         Returns: undefined
       }
-      _tk_weight_check_payload: { Args: { p_match_id: string }; Returns: Json }
-      _tk_window: { Args: { p_name: string }; Returns: string }
-      _tk_write_opponent_check: {
+      _tk_weight_write: {
         Args: {
-          p_checker_id: string
+          p_after_ready?: boolean
+          p_athlete_id: string
           p_match_id: string
-          p_verdict: string
-          p_weight_seen: number
+          p_source: string
+          p_weight: number
         }
         Returns: undefined
       }
+      _tk_window: { Args: { p_name: string }; Returns: string }
       _tk_write_result: {
         Args: {
           p_actor: string
@@ -5536,6 +6304,7 @@ export type Database = {
         Returns: boolean
       }
       _video_reslice_max: { Args: never; Returns: number }
+      _video_stall_window: { Args: never; Returns: string }
       _video_upload_budget: {
         Args: { p_athlete_id: string }
         Returns: Record<string, unknown>
@@ -5557,11 +6326,19 @@ export type Database = {
         Args: { p_gateway?: string; p_platform?: string; p_token: string }
         Returns: Json
       }
+      add_timekeeper_to_queue: {
+        Args: { p_invitee_id: string; p_match_id: string }
+        Returns: Json
+      }
       admin_add_gym_manager: {
         Args: { p_athlete_id: string; p_gym_id: string }
         Returns: undefined
       }
       admin_get_server_setting: { Args: { p_key: string }; Returns: Json }
+      admin_get_tk_metrics: {
+        Args: { p_days?: number; p_view: string }
+        Returns: Json
+      }
       admin_invite_funnel: {
         Args: { p_channel?: string; p_since: string }
         Returns: Json
@@ -5673,6 +6450,16 @@ export type Database = {
           total_disputes_30d: number
         }[]
       }
+      admin_list_repeat_flaggers: {
+        Args: { p_days?: number }
+        Returns: {
+          athlete_id: string
+          cancels: number
+          display_name: string
+          last_cancel_at: string
+          limited_until: string
+        }[]
+      }
       admin_list_timekeeper_reviews: { Args: never; Returns: Json }
       admin_remove_gym_manager: {
         Args: { p_athlete_id: string; p_gym_id: string }
@@ -5720,6 +6507,14 @@ export type Database = {
       }
       admin_set_server_setting: {
         Args: { p_key: string; p_value: Json }
+        Returns: Json
+      }
+      answer_weight_flag: {
+        Args: {
+          p_match_id: string
+          p_new_weight?: number
+          p_opponent_weight_seen?: number
+        }
         Returns: Json
       }
       app_setting: { Args: { p_name: string }; Returns: string }
@@ -5778,19 +6573,7 @@ export type Database = {
         Returns: Json
       }
       cancel_session_match: { Args: { p_match_id: string }; Returns: Json }
-      cancel_timekeeper_request: {
-        Args: { p_request_id: string }
-        Returns: Json
-      }
-      check_athlete_weight_as_timekeeper: {
-        Args: {
-          p_match_id: string
-          p_subject_id: string
-          p_verdict: string
-          p_weight_seen?: number
-        }
-        Returns: Json
-      }
+      cancel_timekeeper_search: { Args: { p_match_id: string }; Returns: Json }
       check_opponent_weight: {
         Args: { p_match_id: string; p_verdict: string; p_weight_seen?: number }
         Returns: Json
@@ -5924,6 +6707,14 @@ export type Database = {
         }
         Returns: Json
       }
+      decide_weight_flag: {
+        Args: { p_decision: string; p_match_id: string }
+        Returns: Json
+      }
+      decline_timekeeper_standby: {
+        Args: { p_match_id: string }
+        Returns: Json
+      }
       delete_athlete_account: {
         Args: { p_auth_user_id: string }
         Returns: Json
@@ -5965,10 +6756,12 @@ export type Database = {
       expire_pending_challenges: { Args: never; Returns: number }
       expire_stale_invites: { Args: never; Returns: Json }
       expire_stale_live_sessions: { Args: never; Returns: Json }
+      extend_timekeeper_search: { Args: { p_match_id: string }; Returns: Json }
       fail_highlight_regeneration: {
         Args: { p_detail: string; p_feedback_id: string; p_outcome: string }
         Returns: undefined
       }
+      fail_stalled_video_analyses: { Args: never; Returns: number }
       finalize_pending_merges: { Args: never; Returns: number }
       finish_orphaned_storage_sweep: {
         Args: { p_error?: string; p_removed: number; p_run_id: number }
@@ -5978,6 +6771,7 @@ export type Database = {
         Args: { p_error?: string; p_video_id: string }
         Returns: undefined
       }
+      flag_opponent_weight: { Args: { p_match_id: string }; Returns: Json }
       flip_landed_video_reservations: { Args: never; Returns: number }
       get_admin_metrics: { Args: never; Returns: Json }
       get_arena_data: { Args: { p_limit?: number }; Returns: Json }
@@ -6011,6 +6805,10 @@ export type Database = {
           total_matches: number
           wins: number
         }[]
+      }
+      get_challenge_timekeeper_candidates: {
+        Args: { p_challenge_id: string }
+        Returns: Json
       }
       get_chunk_video_id: { Args: { p_chunk_id: string }; Returns: string }
       get_conversations: {
@@ -6149,7 +6947,9 @@ export type Database = {
         Args: { p_before?: string; p_before_id?: string; p_limit?: number }
         Returns: Json
       }
+      get_my_timekeeper_standby: { Args: never; Returns: Json }
       get_my_timekeeping_match: { Args: never; Returns: Json }
+      get_my_timekeeping_stats: { Args: never; Returns: Json }
       get_or_create_personal_invite: { Args: never; Returns: Json }
       get_playback_settings: { Args: never; Returns: Json }
       get_playback_url_target: {
@@ -6277,7 +7077,11 @@ export type Database = {
         Returns: undefined
       }
       mark_match_ready: {
-        Args: { p_confirm_opponent_weight?: boolean; p_match_id: string }
+        Args: {
+          p_confirm_opponent_weight?: boolean
+          p_match_id: string
+          p_opponent_weight_seen?: number
+        }
         Returns: Json
       }
       mark_practice_match: {
@@ -6286,6 +7090,10 @@ export type Database = {
           practice_match_completed_at: string
           practice_match_offered_at: string
         }[]
+      }
+      mark_timekeeper_request_opened: {
+        Args: { p_request_id: string }
+        Returns: Json
       }
       match_coming_angles: {
         Args: { p_match_id: string }
@@ -6313,6 +7121,10 @@ export type Database = {
       }
       normalize_instagram_handle: { Args: { p: string }; Returns: string }
       notify_chunk_analyze: { Args: { p_chunk_id: string }; Returns: undefined }
+      notify_chunk_analyze_async: {
+        Args: { p_chunk_id: string }
+        Returns: undefined
+      }
       notify_merge_function: {
         Args: { p_video_id: string }
         Returns: undefined
@@ -6323,6 +7135,10 @@ export type Database = {
           p_opponent_id: string
         }
         Returns: boolean
+      }
+      ops_recut_late_angle_reels: {
+        Args: { p_dry_run?: boolean; p_match_ids: string[]; p_note?: string }
+        Returns: Json
       }
       ops_reprocess_abort: {
         Args: { p_match_id: string; p_reason?: string }
@@ -6368,6 +7184,10 @@ export type Database = {
         }[]
       }
       pause_match: { Args: { p_match_id: string }; Returns: Json }
+      pause_match_at: {
+        Args: { p_match_id: string; p_tapped_at: string }
+        Returns: Json
+      }
       persist_video_chunks_and_finalize_slice: {
         Args: { p_chunks: Json; p_video_id: string }
         Returns: Json
@@ -6438,8 +7258,17 @@ export type Database = {
         }
         Returns: Json
       }
+      redispatch_stranded_chunks: { Args: never; Returns: number }
       refresh_invite_code: { Args: { p_invite_id: string }; Returns: Json }
+      release_timekeeper_seat: {
+        Args: { p_match_id: string; p_reason: string }
+        Returns: Json
+      }
       remove_friend: { Args: { p_athlete_id: string }; Returns: Json }
+      remove_from_timekeeper_queue: {
+        Args: { p_invitee_id: string; p_match_id: string }
+        Returns: Json
+      }
       remove_match_timekeeper: { Args: { p_match_id: string }; Returns: Json }
       report_content: {
         Args: {
@@ -6479,10 +7308,6 @@ export type Database = {
         Returns: undefined
       }
       request_match_sync: { Args: { p_match_id: string }; Returns: Json }
-      request_match_timekeeper: {
-        Args: { p_invitee_id: string; p_match_id: string }
-        Returns: Json
-      }
       request_pending_video_slices: { Args: never; Returns: number }
       request_playback_backfill: {
         Args: { p_dry_run?: boolean; p_limit?: number; p_profile?: string }
@@ -6518,6 +7343,10 @@ export type Database = {
         Returns: Json
       }
       scrub_presence_coordinates: { Args: never; Returns: Json }
+      search_timekeeper_candidates: {
+        Args: { p_match_id: string; p_query: string }
+        Returns: Json
+      }
       set_active_avatar: { Args: { p_avatar_id: string }; Returns: Json }
       set_athlete_role: {
         Args: {
@@ -6525,6 +7354,10 @@ export type Database = {
           p_role: Database["public"]["Enums"]["athlete_role"]
         }
         Returns: undefined
+      }
+      set_challenge_timekeeper_picks: {
+        Args: { p_challenge_id: string; p_invitee_ids: string[] }
+        Returns: Json
       }
       set_default_still: { Args: { p_still_url: string }; Returns: string }
       set_gym_instagram_handle: {
@@ -6666,13 +7499,22 @@ export type Database = {
         }
         Returns: string
       }
+      swap_match_timekeeper: { Args: { p_match_id: string }; Returns: Json }
       sweep_match_video_pushes: {
         Args: { p_limit?: number; p_now?: string }
         Returns: number
       }
+      tick_timekeeper_match: { Args: { p_match_id: string }; Returns: Json }
       timekeeper_mode_tick: { Args: never; Returns: Json }
       toggle_scoutable: { Args: { p_scoutable: boolean }; Returns: boolean }
-      touch_match_timekeeper: { Args: { p_match_id: string }; Returns: Json }
+      touch_match_timekeeper: {
+        Args: {
+          p_backgrounded?: boolean
+          p_camera_ready?: boolean
+          p_match_id: string
+        }
+        Returns: Json
+      }
       touch_match_video_upload: {
         Args: {
           p_bytes_confirmed: number
