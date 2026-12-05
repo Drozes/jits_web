@@ -13,6 +13,11 @@
  *
  * Every press is counted and returned, never retried silently: a caller
  * that allows a second press records why (the Hold to end of spike trap 2).
+ *
+ * Every tap first closes a dev-build LogBox toast: the request interceptor
+ * logs a warning when it drops a call, and the "Open debugger to view
+ * warnings" toast then lies over the live screen's Pause and Hold to end
+ * (SK1's first run lost a Pause tap to it).
  */
 import type { AXElement, Idb, Query } from "./idb";
 import { matches, summarise } from "./idb";
@@ -28,8 +33,12 @@ export const TK_ROLE_UI = {
   start: { id: "faceoff-start" },
   /** Why Start is disabled, when it is. */
   startReason: { id: "faceoff-start-reason" },
-  /** The dev-only simulated camera stand-in ("SIMULATED CAMERA: READY / NOT READY"). */
-  simulatedPreview: { id: "dev-sim-preview" },
+  /**
+   * The dev-only simulated camera stand-in's text ("SIMULATED CAMERA: READY / NOT READY").
+   * Its container's testID (`dev-sim-preview`) is not in idb's tree (spike trap 1), so
+   * it is read by its text, seen in SK1's first run (2026-12-05T15-57-02-667Z).
+   */
+  simulatedPreview: { label: /^SIMULATED CAMERA: (?:NOT )?READY$/i },
   /** Live: Hold to end, Pause. */
   end: { id: "live-end" },
   pause: { id: "live-pause-toggle" },
@@ -50,6 +59,20 @@ export const END_HOLD_S = 3;
 export class TimekeeperRoleScreens {
   constructor(readonly idb: Idb) {}
 
+  /** Close a LogBox toast or inspector before a tap; waits for it to go when one was there. */
+  private async clearLogBox(): Promise<void> {
+    if (await this.idb.dismissLogBox()) await new Promise((r) => setTimeout(r, 500));
+  }
+
+  /** Wait for `q`, clear any LogBox, then tap it where it is now. */
+  private async tapFresh(q: Query, timeoutMs: number): Promise<AXElement> {
+    await this.idb.waitFor(q, timeoutMs);
+    await this.clearLogBox();
+    const el = await this.idb.waitFor(q, 5_000);
+    await this.idb.tap(el);
+    return el;
+  }
+
   async waitSheet(timeoutMs: number): Promise<AXElement> {
     return this.idb.waitFor(TK_ROLE_UI.sheetAccept, timeoutMs);
   }
@@ -60,20 +83,19 @@ export class TimekeeperRoleScreens {
    * face-off, or nothing (the press did not take). Never presses twice.
    */
   async accept(timeoutMs = 20_000): Promise<{ consent: boolean; reached: "faceoff" | "nothing" }> {
-    await this.idb.tap(await this.idb.waitFor(TK_ROLE_UI.sheetAccept, timeoutMs));
+    await this.tapFresh(TK_ROLE_UI.sheetAccept, timeoutMs);
     const next = await this.idb.waitAny([TK_ROLE_UI.start, TK_ROLE_UI.consentAllow], 15_000).catch(() => null);
     if (!next) return { consent: false, reached: "nothing" };
     if (next.index === 0) return { consent: false, reached: "faceoff" };
     await new Promise((r) => setTimeout(r, 800));
-    await this.idb.tap(await this.idb.waitFor(TK_ROLE_UI.consentAllow, 5_000));
+    await this.tapFresh(TK_ROLE_UI.consentAllow, 5_000);
     const after = await this.idb.waitFor(TK_ROLE_UI.start, timeoutMs).catch(() => null);
     return { consent: true, reached: after ? "faceoff" : "nothing" };
   }
 
   /** Start once it is enabled; returns the reason line seen while it was not (null when it never was disabled). */
   async startWhenEnabled(timeoutMs: number): Promise<void> {
-    const el = await this.idb.waitFor({ ...TK_ROLE_UI.start, enabled: true }, timeoutMs);
-    await this.idb.tap(el);
+    await this.tapFresh({ ...TK_ROLE_UI.start, enabled: true }, timeoutMs);
   }
 
   /** The face-off's Start state and reason line, read once. */
@@ -100,7 +122,7 @@ export class TimekeeperRoleScreens {
   }
 
   async tapPause(): Promise<void> {
-    await this.idb.tap(await this.idb.waitFor(TK_ROLE_UI.pause, 5_000));
+    await this.tapFresh(TK_ROLE_UI.pause, 5_000);
   }
 
   /**
@@ -110,7 +132,9 @@ export class TimekeeperRoleScreens {
   async holdToEnd(maxHolds = 2): Promise<number> {
     let holds = 0;
     while (holds < maxHolds) {
-      const end = await this.idb.waitFor(TK_ROLE_UI.end, 10_000);
+      await this.idb.waitFor(TK_ROLE_UI.end, 10_000);
+      await this.clearLogBox();
+      const end = await this.idb.waitFor(TK_ROLE_UI.end, 5_000);
       await this.idb.longPress(end, END_HOLD_S);
       holds++;
       if (await this.idb.waitFor(TK_ROLE_UI.draw, 6_000).then(() => true, () => false)) return holds;
@@ -121,14 +145,14 @@ export class TimekeeperRoleScreens {
 
   /** Draw, then Record; resolves once the done screen shows. */
   async recordDraw(timeoutMs = 20_000): Promise<void> {
-    await this.idb.tap(await this.idb.waitFor(TK_ROLE_UI.draw, 10_000));
+    await this.tapFresh(TK_ROLE_UI.draw, 10_000);
     await new Promise((r) => setTimeout(r, 800));
-    await this.idb.tap(await this.idb.waitFor({ ...TK_ROLE_UI.record, enabled: true }, 10_000));
+    await this.tapFresh({ ...TK_ROLE_UI.record, enabled: true }, 10_000);
     await this.idb.waitFor(TK_ROLE_UI.editOpen, timeoutMs);
   }
 
   /** Done: leave the done screen (a request waits while a match screen is up, spike trap 5). */
   async exitDone(timeoutMs = 10_000): Promise<void> {
-    await this.idb.tap(await this.idb.waitFor(TK_ROLE_UI.doneExit, timeoutMs));
+    await this.tapFresh(TK_ROLE_UI.doneExit, timeoutMs);
   }
 }

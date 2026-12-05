@@ -8,6 +8,8 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { applyDevSimConfig, DEV_SIM_OFF } from "../../../apps/mobile/lib/dev/dev-control-protocol";
 import { castFor, castRunsFor, castTag, parseSimRole, roleOf, SIM_ROLES, singleSimCast, THREE_SIM_CAST, uiAccounts } from "../scenarios/roles";
 import { checkDevSimConfig, DevSim, devSimDefaultsArgv } from "../sim/dev-sim";
@@ -19,7 +21,8 @@ import type { Need } from "../scenarios/context";
 import { TKS_SCENARIOS, TKS_STUBS } from "../scenarios/tks";
 import { SCENARIOS, scenariosForTier } from "../scenarios";
 import { HarnessError, EnvError } from "../lib/util";
-import type { AXElement } from "../sim/idb";
+import { matches, type AXElement } from "../sim/idb";
+import { TK_ROLE_UI } from "../sim/timekeeper-role-screens";
 
 const el = (p: Partial<AXElement>): AXElement => ({ AXLabel: null, AXUniqueId: null, AXValue: null, type: "Button", frame: { x: 0, y: 0, width: 10, height: 10 }, ...p });
 
@@ -214,4 +217,26 @@ test("every TS stub is a stub (never runs), registered in tier tks only, never i
   assert.ok(!all.some((id) => id.startsWith("TS-") || id.startsWith("SK")), "--tier all is core plus extended only");
   assert.deepEqual(scenariosForTier("tks").map((s) => s.id).sort(), TKS_STUBS.map((s) => s.id).sort());
   assert.ok(SCENARIOS.some((s) => s.id === "TS-01"));
+});
+
+// --- the simulator as the timekeeper --------------------------------------------------
+
+test("the simulated preview is read by its text (its container testID is not in idb's tree)", () => {
+  const src = readFileSync(resolve(__dirname, "../../../apps/mobile/components/match-flow/camera-overlay.tsx"), "utf8");
+  assert.match(src, /SIMULATED CAMERA: /, "the overlay draws the text the harness reads");
+  assert.equal(matches(el({ type: "StaticText", AXLabel: "SIMULATED CAMERA: READY" }), TK_ROLE_UI.simulatedPreview), true);
+  assert.equal(matches(el({ type: "StaticText", AXLabel: "SIMULATED CAMERA: NOT READY" }), TK_ROLE_UI.simulatedPreview), true);
+  assert.equal(matches(el({ type: "StaticText", AXLabel: "CAMERA STOPPED" }), TK_ROLE_UI.simulatedPreview), false);
+});
+
+test("every timekeeper control the simulator taps is a shipped testID", () => {
+  const files = ["crew/timekeep-sheet.tsx", "faceoff/faceoff-timekeeper.tsx", "live/hold-to-end-button.tsx", "live/pause-button.tsx", "steps/result-form.tsx", "steps/result-edit-entry.tsx", "steps/timekeeper-done.tsx"].map((f) =>
+    readFileSync(resolve(__dirname, "../../../apps/mobile/components/match-flow", f), "utf8"),
+  );
+  files.push(readFileSync(resolve(__dirname, "../../../apps/mobile/components/moderation/ai-consent-sheet.tsx"), "utf8"));
+  const all = files.join("\n");
+  for (const [k, q] of Object.entries(TK_ROLE_UI)) {
+    if (!("id" in q) || !q.id) continue;
+    assert.ok(all.includes(`"${q.id}"`), `${k}: testID ${q.id} is drawn by the app`);
+  }
 });

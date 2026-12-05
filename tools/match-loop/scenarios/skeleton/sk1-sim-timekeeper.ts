@@ -140,7 +140,7 @@ const scenario: Scenario = {
               await pace(1_500);
               await ctx.step("the simulator resumes", () => ui.tapPause());
               const resumed = await tkDb.waitMatch(mid, "resumed", (m) => !m.paused_at, TK.db).catch(() => tkDb.match(mid));
-              ctx.eq("db:resume-reaches-the-server", null, resumed?.paused_at ?? "still paused");
+              ctx.eq("db:resume-reaches-the-server", null, resumed ? resumed.paused_at : "no match row");
               await pace(2_000);
 
               const holds = await ctx.step("the simulator holds to end", () => ui.holdToEnd(2));
