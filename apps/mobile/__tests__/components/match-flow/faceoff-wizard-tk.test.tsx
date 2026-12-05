@@ -251,8 +251,9 @@ describe("the timekeeper offline before the start (TK-D7, spec 4.3)", () => {
     mockGetTkState.mockResolvedValue(offline());
     const screen = await mount(TK, tkMatch());
     screen.getByTestId("faceoff-timekeeper");
-    // The state that reads them offline has landed (slice C, P-TKS-05: the chip shows from 3:00, before it START WITHIN 10 MIN).
-    expect(screen.getByTestId("faceoff-start-within").props.children).toBe("START WITHIN 10 MIN");
+    // The state that reads them offline has landed: only that read makes the challenger READY
+    // (PM-TKS-58, C7: the timekeeper's header shows the TK-D9 chip only from 3:00, so it no longer proves the landing).
+    expect(screen.getByTestId(`faceoff-athlete-row-${CH}`).props.accessibilityLabel).toBe("M. Reyes, READY");
     expect(screen.queryByTestId("live-timekeeper-offline")).toBeNull();
     expect(screen.queryByText("J. CRUZ IS OFFLINE")).toBeNull();
   });

@@ -701,6 +701,7 @@ describe("timekeeper-mode exits (spec 6.2; slice M4)", () => {
 
   it("the seated timekeeper's wizard sends the heartbeat; an athlete's never does", async () => {
     const tk = await mountTk(TK, tkMatch("pending"));
+    // PM-TKS-58, B-14: every beat carries `camera_ready` as its third argument (slice C).
     expect(mockTouchTimekeeper).toHaveBeenCalledWith(expect.anything(), "M1", expect.anything());
     tk.unmount();
     mockTouchTimekeeper.mockClear();
@@ -726,6 +727,7 @@ describe("timekeeper-mode exits (spec 6.2; slice M4)", () => {
     ["in progress after the clock's end (the result is owed)", tkMatch("in_progress", { started_at: STARTED, ended_at: STARTED })],
   ])("the seated timekeeper's wizard beats while the match is %s", async (_label, m) => {
     await mountTk(TK, m, m);
+    // PM-TKS-58, B-14: every beat carries `camera_ready` as its third argument (slice C).
     expect(mockTouchTimekeeper).toHaveBeenCalledWith(expect.anything(), "M1", expect.anything());
     mockTouchTimekeeper.mockClear();
     await act(async () => {

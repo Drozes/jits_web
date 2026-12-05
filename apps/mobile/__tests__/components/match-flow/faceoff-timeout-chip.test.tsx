@@ -126,16 +126,27 @@ describe("on the face-off, all three roles, from the seat", () => {
     expect(s.getByTestId("timeout-chip-text").props.children).toBe("NO CONTEST IN 8:30");
   });
 
-  it("the timekeeper sees it in their header", async () => {
-    const flow = tkFlow(TK, { state: tkState({ timeoutAt: FACEOFF_TIMEOUT }) });
-    const s = render(
+  /** The timekeeper's header for a face-off timeout `timeoutAt`. */
+  const timekeeperTop = (timeoutAt: string) => {
+    const flow = tkFlow(TK, { state: tkState({ timeoutAt }) });
+    return render(
       <MatchFlowProvider match={flow.match} roles={flow.roles} tkState={flow.tkState}>
         <FaceoffProvider {...timekeeperFaceoffProps(flow)}>
           <FaceoffTimekeeperTop />
         </FaceoffProvider>
       </MatchFlowProvider>,
     );
-    // Slice C (P-TKS-05, C7): the timekeeper's header says START WITHIN 10 MIN until 3:00, then the chip.
+  };
+
+  // PM-TKS-58, C7 (P-TKS-05 frames 1 and 2): the timekeeper's header shows the chip from 3:00 only.
+  it("the timekeeper sees it in their header from 3:00", async () => {
+    const s = timekeeperTop("2026-10-21T12:02:30.000Z");
+    expect(s.getByTestId("timeout-chip-text").props.children).toBe("NO CONTEST IN 2:30");
+    expect(s.queryByTestId("faceoff-start-within")).toBeNull();
+  });
+
+  it("negative: with 8:30 left the timekeeper's header says START WITHIN 10 MIN, no chip", async () => {
+    const s = timekeeperTop(FACEOFF_TIMEOUT);
     expect(s.queryByTestId("timeout-chip-text")).toBeNull();
     expect(s.getByTestId("faceoff-start-within").props.children).toBe("START WITHIN 10 MIN");
   });
