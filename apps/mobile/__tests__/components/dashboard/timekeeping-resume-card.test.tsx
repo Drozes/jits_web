@@ -16,6 +16,7 @@ import {
 } from "@/components/dashboard/timekeeping-resume-card";
 import { ResumeMatchCard } from "@/components/dashboard/resume-match-card";
 import type { MyTimekeepingMatch } from "@jits/shared/api/timekeeper";
+import { TIMEKEEPER_COPY as T } from "@/lib/match-flow/timekeeper-copy";
 
 const NOW = Date.parse("2026-10-20T16:10:00Z");
 
@@ -128,5 +129,56 @@ describe("TimekeepingResumeCard", () => {
   it("renders nothing after the edit window", () => {
     const s = render(<TimekeepingResumeCard match={editWindow({ editClosesAt: "2026-10-20T16:00:00Z" })} primary={false} />);
     expect(s.queryByTestId("timekeeping-resume-card")).toBeNull();
+  });
+});
+
+/**
+ * BD-04 (jr_be-uey.40 item 3): during a result stall the card keeps offering
+ * the timekeeper's way back. The server now keeps an `in_progress` match with
+ * `ended_at` set past the 60-minute resume window (Part 1 3.3); the card has
+ * no time bound of its own, so it follows that read. Strings by deck id.
+ */
+
+describe("BD-04: the card during a result stall", () => {
+  // Started 70 minutes before NOW, clock ended, the result still owed, an admin review open.
+  const stall = (over: Partial<MyTimekeepingMatch> = {}) =>
+    match({
+      startedAt: "2026-10-20T15:00:00Z",
+      endedAt: "2026-10-20T15:10:00Z",
+      reviewPending: true,
+      ...over,
+    });
+
+  it("keeps TK-H4 and TK-H5, past the old 60-minute window and with a review pending", () => {
+    expect(timekeepingCardCopy(stall(), NOW)).toEqual({ line: T["TK-H4"], cta: T["TK-H5"] });
+    expect(timekeepingCardCopy(stall({ reviewPending: false }), NOW)).toEqual({ line: T["TK-H4"], cta: T["TK-H5"] });
+  });
+
+  it("renders the way back, the red primary while on duty, and a tap opens the match to record", () => {
+    const s = render(<TimekeepingResumeCard match={stall()} primary />);
+    expect(s.getByTestId("timekeeping-resume-role")).toHaveTextContent(T["TK-H1"]);
+    expect(s.getByTestId("timekeeping-resume-title")).toHaveTextContent(T["TK-H2"]({ a: "M. Reyes", b: "D. Okafor" }));
+    expect(s.getByTestId("timekeeping-resume-line")).toHaveTextContent(T["TK-H4"]);
+    const cta = s.getByLabelText(T["TK-H5"]);
+    expect(cta.props.className).toMatch(/(^|\s)bg-cta(\s|$)/);
+    fireEvent.press(cta);
+    expect(mockPush).toHaveBeenCalledWith("/match/tk-1");
+  });
+
+  it("negative: before the clock ends it is TK-H3, never the stall line", () => {
+    expect(timekeepingCardCopy(match(), NOW)?.line).toBe(T["TK-H3"]);
+    expect(timekeepingCardCopy(match(), NOW)?.line).not.toBe(T["TK-H4"]);
+  });
+
+  it("negative: once an admin records the result (completed, never editable by the timekeeper, PM19) the card is gone", () => {
+    const resolved = stall({ status: "completed", reviewPending: false, editOpen: false, editClosesAt: null });
+    expect(timekeepingCardCopy(resolved, NOW)).toBeNull();
+    const s = render(<TimekeepingResumeCard match={resolved} primary={false} />);
+    expect(s.queryByTestId("timekeeping-resume-card")).toBeNull();
+  });
+
+  it("no weight, no rating and no athlete confirm wording on the card (X-02, D-8)", () => {
+    const s = render(<TimekeepingResumeCard match={stall()} primary />);
+    expect(s.queryByText(/LBS|lbs|ELO|[Cc]onfirm/)).toBeNull();
   });
 });

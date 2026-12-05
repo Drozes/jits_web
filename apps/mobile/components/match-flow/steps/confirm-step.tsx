@@ -57,6 +57,9 @@ interface ConfirmStepProps {
   onCompleted: () => void;
 }
 
+/** "Dispute result": the confirm step's secondary, and the athlete verdict's quiet link in timekeeper mode (P-TKS-07 frames 4 to 6). */
+export const DISPUTE_RESULT_LABEL = "Dispute result";
+
 /** After this athlete confirms, how long the CONFIRMED row shows before the
  * step moves on to the verdict. */
 export const ADVANCE_AFTER_CONFIRM_MS = 1_500;
@@ -171,8 +174,9 @@ export function ConfirmStep(props: ConfirmStepProps) {
           submissionName,
           // A submission's length is its finish time; a draw ran to the final clock.
           lengthSeconds: isDraw ? (matchLengthSeconds ?? finishTimeSeconds) : (finishTimeSeconds ?? matchLengthSeconds),
-          // Beside the finish's name, as the shipped "by {finish}" line drew them.
-          tap: resultData?.result === "submission" && winner != null && submissionName != null,
+          // Beside the finish's name, as the shipped "by {finish}" line drew them; the
+          // winner's only (X-10, A1): a submission loss draws no marks, in every match.
+          tap: resultData?.result === "submission" && winner != null && winner.athleteId === me.athleteId && submissionName != null,
         }}
         tag={{ text: confirmVerdict(resultData, me.athleteId), testID: "confirm-verdict" }}
       />
@@ -208,7 +212,7 @@ export function ConfirmStep(props: ConfirmStepProps) {
             <FightButton
               testID="confirm-dispute"
               variant="secondary"
-              label="Dispute result"
+              label={DISPUTE_RESULT_LABEL}
               disabled={sending || waitingForNewResult}
               onPress={() => setShowDispute(true)}
               icon={(c) => <Flag size={16} color={c} />}

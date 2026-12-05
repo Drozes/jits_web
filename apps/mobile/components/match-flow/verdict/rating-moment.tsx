@@ -21,8 +21,8 @@ const RATING_TEXT = typeStep("title-xl");
 
 /**
  * Three Signal Red tick marks. `play` fills them one by one, 180ms apart, on
- * the UI thread; otherwise (the loser, a replay, Reduce Motion) they are
- * drawn filled and still. Decorative: the finish is already in the copy.
+ * the UI thread; otherwise (a replay, Reduce Motion) they are drawn filled
+ * and still. Drawn for the submission winner only (X-10). Decorative: the finish is already in the copy.
  */
 export function TapMarks({ play }: { play: boolean }) {
   const p = usePalette();
@@ -79,8 +79,9 @@ interface RatingMomentProps {
  * end state, silent):
  *
  * 1. A submission WIN gets "the tap": the card nudges three times as three
- *    Signal Red marks fill, 180ms apart, each with `tapTick`. The loser of a
- *    submission sees the marks filled, still and silent.
+ *    Signal Red marks fill, 180ms apart, each with `tapTick`. The marks are
+ *    the winner's only (X-10, A1, every match): the loser of a submission
+ *    sees none.
  * 2. The rating rolls like an odometer (`RollingNumber`), after the tap.
  * 3. When it lands the delta chip pops in, and a gain on a win fires
  *    `ratingGain`. Nothing buzzes on a loss or a draw.
@@ -95,7 +96,6 @@ export function RatingMoment({ play: playProp, outcome, disputed, submission, be
   const [play] = React.useState(() => playProp && !disputed);
   const showBefore = !disputed && before != null && before !== after;
   const submissionWin = submission && !disputed && outcome === "win";
-  const submissionLoss = submission && !disputed && outcome === "loss";
   const tapPlays = play && submissionWin;
   const change = delta ?? (before != null ? after - before : 0);
   const gain = outcome === "win" && !disputed && change > 0;
@@ -153,7 +153,8 @@ export function RatingMoment({ play: playProp, outcome, disputed, submission, be
                 className="font-mono-bold"
                 style={{ ...RATING_TEXT, color: p.text, fontVariant: ["tabular-nums"] }}
               />
-              {submissionWin || submissionLoss ? <TapMarks play={tapPlays} /> : null}
+              {/* X-10 (A1): the winner's marks only; a submission loss draws none, in every match. */}
+              {submissionWin ? <TapMarks play={tapPlays} /> : null}
             </View>
           }
           deltaNode={

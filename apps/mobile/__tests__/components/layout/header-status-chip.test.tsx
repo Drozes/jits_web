@@ -50,6 +50,12 @@ let mockToConfirm: { matchId: string; status: "in_progress"; opponentName: strin
 jest.mock("@/lib/match-flow/active-match-store", () => ({
   useMatchToConfirm: () => mockToConfirm,
 }));
+// PM-TKS-61: the chip never reads the timekeeper state (no new request on the legacy path).
+const mockStateRead = jest.fn();
+jest.mock("@jits/shared/api/timekeeper", () => ({
+  ...jest.requireActual("@jits/shared/api/timekeeper"),
+  getTimekeeperMatchState: (...a: unknown[]) => mockStateRead(...a),
+}));
 // The match this athlete timekeeps (timekeeper mode A20): none unless a test says so.
 let mockTimekeeping: Record<string, unknown> | null = null;
 const mockTimekeepingSelf: Array<string | null | undefined> = [];
@@ -1341,6 +1347,16 @@ describe("HeaderStatusChip", () => {
 
     fireEvent.press(getByTestId("header-status-chip"));
     expect(getByTestId("live-menu")).toBeTruthy();
+  });
+
+  it("PM-TKS-61: a legacy in-progress match shows the shipped CONFIRM and causes no timekeeper state read", async () => {
+    mockToConfirm = { matchId: "m-legacy", status: "in_progress", opponentName: "Sam" };
+    const { getByTestId } = render(<HeaderStatusChip />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(getByTestId("header-status-chip-confirm")).toBeTruthy();
+    expect(mockStateRead).not.toHaveBeenCalled();
   });
 
   it("offline + result to confirm: grey, CONFIRM opens the match, the rest goes live (AC-H10)", async () => {

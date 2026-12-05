@@ -1,5 +1,6 @@
 import { Text, View } from "react-native";
 import { cn } from "@/lib/cn";
+import { TimedMatchesRow } from "./timed-matches-row";
 
 interface ProfileQuickStatsProps {
   totalMatches: number;
@@ -40,6 +41,10 @@ function StatTile({
  * Per G1 wireframe the headline 2-up is Matches / Win Rate. The wider stat set
  * (current streak, best streak, ELO this month) renders as a second compact row
  * so we keep the existing data surfaced without duplicating it.
+ *
+ * The signed-in athlete's OWN Profile stats only (the Profile tab is its one
+ * mount): the third row, "TIMED / {n} MATCHES", reads the caller's own
+ * timekeeping count and must never appear on another athlete's profile.
  */
 export function ProfileQuickStats({
   totalMatches,
@@ -78,6 +83,8 @@ export function ProfileQuickStats({
           valueClassName={eloClass}
         />
       </View>
+      {/* The caller's own "TIMED / {n} MATCHES" (B-46); nothing at 0 or unread. */}
+      <TimedMatchesRow />
     </View>
   );
 }

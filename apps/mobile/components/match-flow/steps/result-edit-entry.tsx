@@ -1,6 +1,5 @@
 import * as React from "react";
-import { Text } from "react-native";
-import { Pencil } from "lucide-react-native";
+import { Text, View } from "react-native";
 import { toast } from "@/components/ui/toast";
 import { supabase } from "@/lib/supabase/client";
 import { editMatchResult, type TimekeeperMatchState } from "@jits/shared/api/timekeeper";
@@ -12,22 +11,29 @@ import { SHIPPED_COPY, TIMEKEEPER_COPY } from "@/lib/match-flow/timekeeper-copy"
 import { parseFinishTime } from "@/lib/match-flow/parse-finish-time";
 import { useSendCeiling } from "@/lib/match-flow/send-timing";
 import type { MatchAthleteView } from "@/lib/match-flow/match-roles";
-import type { ResultFormInitial, ResultSubmission } from "@/lib/match-flow/use-result-form";
+import { useResultForm, type ResultFormInitial, type ResultSubmission } from "@/lib/match-flow/use-result-form";
 import { usePalette } from "@/lib/theme/palette";
-import { typeStep } from "@/lib/typography";
-import { FightButton } from "../fight/fight-ui";
-import { ResultForm, type SubmissionLayout } from "./result-form";
+import { TRACKING, typeStep } from "@/lib/typography";
+import { formatLocalTime } from "@/lib/video/film-status";
+import { FightButton, Mono } from "../fight/fight-ui";
+import { FinishTimeField } from "./result-form";
+import { OutcomeTiles, TkFinishPicker } from "./result-form-tk";
 
 /**
  * Where the timekeeper's result edit stands on the done screen (timekeeper
- * mode A8, A24, PM19; spec 11): `open` offers Edit result (TK-ED1); `closed`
- * says why it is closed (TK-ED5, TK-ED6, TK-ED8; a dispute whose athlete is
- * not known yet shows no line, the DISPUTED state says it, and so does a
- * close whose reason this phone has not read yet); `hidden` offers
- * nothing (this viewer may not edit, an admin recorded it, the match is not
- * a completed result, or the timekeeper-mode state has not been read yet).
+ * mode A8, A24, PM19; spec 11; board P-TKS-07 frames 7 and 10): `open`
+ * offers Edit result (TK-ED1) with "You can fix it until {time}." (TKS-322)
+ * from `closesAt`, the server's `edit_closes_at`, which is anchored on the
+ * FIRST record and never restarts after an edit (D-10); `closed` says why
+ * it is closed (TK-ED5, TK-ED8; a dispute whose athlete is not known yet
+ * shows no line, the DISPUTED state says it, and so does a close whose
+ * reason this phone has not read yet); `hidden` offers nothing (this viewer
+ * may not edit, an admin recorded it, the match is not a completed result,
+ * or the timekeeper-mode state has not been read yet). TK-ED6 (both
+ * athletes confirmed) is gone: under D-8 nobody confirms in timekeeper mode
+ * (board P-TKS-07 frame 10 note).
  */
-export type EditEntry = { kind: "open" } | { kind: "closed"; line: string | null } | { kind: "hidden" };
+export type EditEntry = { kind: "open"; closesAt: string | null } | { kind: "closed"; line: string | null } | { kind: "hidden" };
 
 export interface EditEntryInput {
   /** `roles.caps.canEditResult`: only the timekeeper edits (A8, M-R3). */
@@ -40,8 +46,6 @@ export interface EditEntryInput {
   editOpen: boolean | null;
   /** When the window closes (`edit_closes_at`, kept from the last read that had it). */
   closesAt: string | null;
-  /** Both athletes have confirmed (the done screen's progress rows). */
-  bothConfirmed: boolean;
   /** The athlete who disputed, when a `match_disputed` broadcast named them; the timekeeper cannot read disputes. */
   disputerName: string | null;
   now: number;
@@ -52,9 +56,9 @@ export interface EditEntryInput {
  * (jr_be 024 4.6): not the timekeeper (the viewer's capability), a dispute,
  * then not a completed result or an admin's record, then the 30-minute
  * window (the server's own `edit_closes_at`, closed the moment it passes,
- * before the next read says so), then both confirmations. The server stays
- * the authority (`edit_open`); this only closes the entry as soon as the
- * server would refuse.
+ * before the next read says so). The server stays the authority
+ * (`edit_open`); this only closes the entry as soon as the server would
+ * refuse.
  */
 export function editEntryFor(i: EditEntryInput): EditEntry {
   if (!i.canEdit) return { kind: "hidden" };
@@ -64,10 +68,9 @@ export function editEntryFor(i: EditEntryInput): EditEntry {
   if (i.status !== "completed" || i.recordedByAdmin || i.editOpen == null) return { kind: "hidden" };
   const closesAt = i.closesAt != null ? Date.parse(i.closesAt) : NaN;
   if (Number.isFinite(closesAt) && i.now > closesAt) return { kind: "closed", line: TIMEKEEPER_COPY["TK-ED8"] };
-  if (i.bothConfirmed) return { kind: "closed", line: TIMEKEEPER_COPY["TK-ED6"] };
-  if (i.editOpen) return { kind: "open" };
+  if (i.editOpen) return { kind: "open", closesAt: Number.isFinite(closesAt) ? i.closesAt : null };
   // The server closed it inside a window this phone knows is still running:
-  // not the window, and the reason (both confirmations, a dispute) is not
+  // not the window, and the reason (a dispute, an admin's record) is not
   // read yet. No line until it is, rather than the wrong one.
   if (Number.isFinite(closesAt)) return { kind: "closed", line: null };
   // Closed with no other reason in sight: the window.
@@ -82,7 +85,6 @@ interface UseEditEntryParams {
   recordedByAdmin: boolean;
   tkState: TimekeeperMatchState | null;
   athletes: readonly [MatchAthleteView, MatchAthleteView];
-  confirmedAthleteIds: string[];
 }
 
 /**
@@ -95,7 +97,7 @@ interface UseEditEntryParams {
  * says the match is disputed; it moves no state, and a missed one shows no
  * line (the DISPUTED tag says it).
  */
-export function useEditEntry({ matchId, canEdit, status, recordedByAdmin, tkState, athletes, confirmedAthleteIds }: UseEditEntryParams): EditEntry {
+export function useEditEntry({ matchId, canEdit, status, recordedByAdmin, tkState, athletes }: UseEditEntryParams): EditEntry {
   const { reconcileNow } = useMatchSyncContext();
   const [disputerId, setDisputerId] = React.useState<string | null>(null);
   useStepMatchSync({
@@ -125,14 +127,20 @@ export function useEditEntry({ matchId, canEdit, status, recordedByAdmin, tkStat
     recordedByAdmin,
     editOpen: tkState ? tkState.editOpen : null,
     closesAt,
-    bothConfirmed: athletes.every((a) => confirmedAthleteIds.includes(a.athleteId)),
     disputerName: disputer?.shortName ?? null,
     now: Date.now(),
   });
 }
 
+/** "7:42 PM" (or "tomorrow 12:05 AM" across midnight), the phone's local time; null when unknown. */
+export function editDeadline(closesAt: string | null, now = Date.now()): string | null {
+  const t = closesAt != null ? Date.parse(closesAt) : NaN;
+  return Number.isFinite(t) ? formatLocalTime(t, now) : null;
+}
+
 /**
- * Edit result while the window is open; else why it closed (or nothing).
+ * Edit result while the window is open, beside "You can fix it until
+ * {time}." (TKS-322, frame 7); else why it closed (or nothing).
  * `waiting`: a saved edit's read has not landed yet, so the match in hand
  * still holds the result before it; the button waits for it rather than
  * open the form on that result at its old count (which the server would
@@ -141,15 +149,14 @@ export function useEditEntry({ matchId, canEdit, status, recordedByAdmin, tkStat
 export function ResultEditEntry({ entry, onEdit, waiting = false }: { entry: EditEntry; onEdit: () => void; waiting?: boolean }) {
   const p = usePalette();
   if (entry.kind === "open") {
+    const until = editDeadline(entry.closesAt);
     return (
-      <FightButton
-        testID="result-edit-open"
-        variant="secondary"
-        label={TIMEKEEPER_COPY["TK-ED1"]}
-        onPress={onEdit}
-        disabled={waiting}
-        icon={(c) => <Pencil size={16} color={c} />}
-      />
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+        <Text testID="result-edit-until" className="font-body" style={[typeStep("small"), { flex: 1, color: p.text2 }]}>
+          {until ? TIMEKEEPER_COPY["TKS-322"]({ time: until }) : null}
+        </Text>
+        <FightButton testID="result-edit-open" variant="secondary" height={44} label={TIMEKEEPER_COPY["TK-ED1"]} onPress={onEdit} disabled={waiting} />
+      </View>
     );
   }
   if (entry.kind === "closed" && entry.line) {
@@ -205,12 +212,13 @@ export interface ResultEditFormProps {
   athletes: readonly [MatchAthleteView, MatchAthleteView];
   clock: { durationSeconds: number; finalElapsedS: number | null };
   submissionTypes: SubmissionType[];
-  submissionLayout?: SubmissionLayout;
   /**
    * The result on record and its `result_edit_count` (the edit must carry
    * it). Read once, when the form opens: a later value is ignored.
    */
   recorded: { initial: ResultFormInitial | null; editCount: number };
+  /** The server's `edit_closes_at`, anchored on the first record (D-10): the TKS-339 line. */
+  closesAt?: string | null;
   /** Saved: the result's new `result_edit_count` (before `onClose`). */
   onSaved?: (resultEditCount: number) => void;
   /** Back to the done screen. */
@@ -218,14 +226,21 @@ export interface ResultEditFormProps {
 }
 
 /**
- * The timekeeper's edit (A8, A24): the result form prefilled with the result
- * on record (TK-ED2 under it, Save changes, TK-ED3), saved with
- * `edit_match_result` at the edit count it opened on. Save changes stays off
+ * The timekeeper's edit (A8, A24; board P-TKS-07 frame 10): the result form
+ * prefilled with the result on record ("Fix the result. {A} and {B} are
+ * told.", TKS-338, under it; Save changes, TK-ED3), then "EDITS CLOSE {time}
+ * · 30 MIN FROM YOUR FIRST RECORD" (TKS-339) from the server's
+ * `edit_closes_at` (anchored on the first record, never restarted by an
+ * edit, D-10), saved with `edit_match_result` at the edit count it opened
+ * on. The outcome is the result form's three tiles (`OutcomeTiles`: WINNER,
+ * NO WINNER, SELECT IF WON; F07.10-b), prefilled with the result on record,
+ * then, for a win, the finish chips and the finish time; the EDITS CLOSE line
+ * sits above Save changes, as drawn. Save changes stays off
  * until the result differs from the one on record: the server would take an
- * unchanged save as an edit (a new count, both confirmations deleted, TK-N9
- * and TK-RC1 sending both athletes back to confirm) with nothing changed.
- * Saved: TK-ED4 and back to the done screen; the athletes are back on
- * confirm. Refused: TK-ED7, and back when the edit can no longer succeed;
+ * unchanged save as an edit (a new count, both athletes told) with nothing
+ * changed. Saved: TK-ED4's title with TKS-N14 ("{A} and {B} are told and
+ * can still dispute it.", PM-TKS-23) and back to the done screen.
+ * Refused: TK-ED7, and back when the edit can no longer succeed;
  * a failure that leaves the form open (a network error, an unknown refusal)
  * adds `Check your connection and try again.` (PM29). The save is bounded
  * (`SEND_CEILING_MS`, PM29): Back is disabled while it is out, so a dead
@@ -240,12 +255,16 @@ export interface ResultEditFormProps {
  * at a newer count would overwrite that newer result unseen. The server's
  * `result_changed` refusal (R17) is what catches it.
  */
-export function ResultEditForm({ matchId, athletes, clock, submissionTypes, submissionLayout, recorded, onSaved, onClose }: ResultEditFormProps) {
+export function ResultEditForm({ matchId, athletes, clock, submissionTypes, recorded, closesAt = null, onSaved, onClose }: ResultEditFormProps) {
+  const p = usePalette();
   const { reconcileNow } = useMatchSyncContext();
   const [openedOn] = React.useState(recorded);
   const [busy, setBusy] = React.useState(false);
   const ceiling = useSendCeiling();
   const pair = { a: athletes[0].shortName, b: athletes[1].shortName };
+  const deadline = editDeadline(closesAt);
+  const boundSeconds = clock.finalElapsedS ?? clock.durationSeconds;
+  const form = useResultForm({ prefillSeconds: clock.finalElapsedS ?? undefined, boundSeconds, initial: openedOn.initial, requireChange: true });
 
   async function save(v: ResultSubmission) {
     if (busy) return;
@@ -264,8 +283,10 @@ export function ResultEditForm({ matchId, athletes, clock, submissionTypes, subm
     setBusy(false);
     reconcileNow();
     if (res.ok) {
-      const done = TIMEKEEPER_COPY["TK-ED4"](pair);
-      toast.success({ text1: done.title, description: done.description });
+      toast.success({
+        text1: TIMEKEEPER_COPY["TK-ED4"](pair).title,
+        description: TIMEKEEPER_COPY["TKS-N14"]({ athleteA: pair.a, athleteB: pair.b }),
+      });
       onSaved?.(res.data.resultEditCount);
       onClose();
       return;
@@ -280,21 +301,46 @@ export function ResultEditForm({ matchId, athletes, clock, submissionTypes, subm
   }
 
   return (
-    <>
-      <ResultForm
-        athletes={athletes}
-        durationSeconds={clock.durationSeconds}
-        finalElapsedS={clock.finalElapsedS}
-        submissionTypes={submissionTypes}
-        submissionLayout={submissionLayout}
-        initial={openedOn.initial}
-        requireChange
-        busy={busy}
-        onSubmit={(v) => void save(v)}
-        kicker={TIMEKEEPER_COPY["TK-ED2"](pair)}
-        copy={{ title: TIMEKEEPER_COPY["TK-ED1"], submit: TIMEKEEPER_COPY["TK-ED3"] }}
-      />
-      <FightButton testID="result-edit-back" variant="ghost" label={SHIPPED_COPY.back} onPress={onClose} disabled={busy} />
-    </>
+    <View testID="result-edit-form" style={{ gap: 20 }}>
+      <View style={{ gap: 10 }}>
+        <Text accessibilityRole="header" className="font-heading uppercase" style={[typeStep("headline-2xl"), { letterSpacing: TRACKING.loose, color: p.text }]}>
+          {TIMEKEEPER_COPY["TK-ED1"]}
+        </Text>
+        <Text testID="result-edit-told" className="font-body" style={[typeStep("body"), { color: p.text2 }]}>
+          {TIMEKEEPER_COPY["TKS-338"]({ athleteA: pair.a, athleteB: pair.b })}
+        </Text>
+      </View>
+      <OutcomeTiles athletes={athletes} outcome={form.outcome} winnerId={form.winnerId} onPickWinner={form.pickWinner} onPickDraw={form.pickDraw} />
+      {form.outcome === "submission" ? (
+        <>
+          <TkFinishPicker submissionTypes={submissionTypes} value={form.submissionCode} onChange={form.setSubmissionCode} />
+          <FinishTimeField
+            value={form.finishTimeStr}
+            onChange={form.onFinishChange}
+            fromClock={form.finishFromClock}
+            invalid={form.finishInvalid}
+            durationSeconds={boundSeconds}
+          />
+        </>
+      ) : null}
+      <View style={{ gap: 12 }}>
+        {deadline ? (
+          <Mono testID="result-edit-closes" color={p.text3} spacing="caps-l">
+            {TIMEKEEPER_COPY["TKS-339"]({ deadline }).toUpperCase()}
+          </Mono>
+        ) : null}
+        <FightButton
+          testID="result-record"
+          label={busy ? TIMEKEEPER_COPY["TK-ED3"].busy : TIMEKEEPER_COPY["TK-ED3"].text}
+          onPress={() => {
+            const v = form.value();
+            if (v) void save(v);
+          }}
+          disabled={!form.canSubmit}
+          busy={busy}
+        />
+        <FightButton testID="result-edit-back" variant="ghost" label={SHIPPED_COPY.back} onPress={onClose} disabled={busy} />
+      </View>
+    </View>
   );
 }
