@@ -1,5 +1,5 @@
 import * as React from "react";
-import { ScrollView, Text, View } from "react-native";
+import { RefreshControl, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useMatchDetails } from "@/lib/match-flow/use-match-details";
 import { MATCH_STEPS, type MatchStep } from "@/lib/match-flow/step-router";
@@ -22,6 +22,7 @@ import { MatchRecorderProvider, useMatchRecorder } from "./match-recorder-contex
 import { MatchRecorderCamera } from "./match-recorder-surface";
 import { MatchOrientationController, orientationModeFor } from "./match-orientation-controller";
 import { FaceoffProvider } from "./faceoff/faceoff-context";
+import { refreshCrew, useCrewRefreshing } from "./crew/crew-refresh";
 import { FaceoffTop } from "./faceoff/faceoff-top";
 import { OwnWeightFaceoffAboveCamera, OwnWeightFaceoffTop, type OwnWeightFaceoffProps } from "./faceoff/own-weight-faceoff";
 import { useOwnWeightFilming } from "@/lib/match-flow/own-weight-filming";
@@ -225,6 +226,10 @@ export function MatchFlowWizard({
   }, [step]);
 
   const advanceToResult = React.useCallback(() => setStep("result"), [setStep]);
+  // The finder's pull to refresh (P-TKS-01 frame 6; slice A request 2): the
+  // crew step registers its re-read in crew-refresh.ts, and this ScrollView,
+  // the one the step sits in, carries the control while the step is crew.
+  const crewRefreshing = useCrewRefreshing();
 
   // The match clock when the live step ended, keyed to its match so a later
   // match never inherits it. Only set by ending live on this device: a cold
@@ -335,6 +340,11 @@ export function MatchFlowWizard({
           scrollEventThrottle={32}
           style={{ flex: 1, backgroundColor: live ? BROADCAST.black : palette.bg }}
           scrollEnabled={!live}
+          refreshControl={
+            step === "crew" ? (
+              <RefreshControl testID="crew-refresh" refreshing={crewRefreshing} onRefresh={refreshCrew} tintColor={palette.text3} />
+            ) : undefined
+          }
           contentContainerStyle={
             fullBleed
               ? { flexGrow: 1 }

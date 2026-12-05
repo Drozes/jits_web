@@ -463,6 +463,30 @@ describe("timekeeper mode: the athletes", () => {
     expect(mockGetTimekeeperState).toHaveBeenCalledWith(expect.anything(), "M1");
   });
 
+  it("pull to refresh on the crew step re-reads the finder (P-TKS-01 frame 6, slice A request 2), and only there", async () => {
+    const { refreshCrew, useRegisterCrewRefresh } = jest.requireActual<typeof import("@/components/match-flow/crew/crew-refresh")>(
+      "@/components/match-flow/crew/crew-refresh",
+    );
+    const reread = jest.fn(async () => undefined);
+    function Finder() {
+      useRegisterCrewRefresh(reread);
+      return null;
+    }
+    const finder = render(<Finder />);
+    const screen = await mount(ME, tkRow("pending", { timekeeperId: null }));
+    screen.getByTestId("match-step-crew");
+    const { ScrollView } = jest.requireActual<typeof import("react-native")>("react-native");
+    const control = screen.UNSAFE_getByType(ScrollView).props.refreshControl as { props: { onRefresh: () => void; testID: string } };
+    expect(control.props.testID).toBe("crew-refresh");
+    expect(control.props.onRefresh).toBe(refreshCrew);
+    await act(async () => control.props.onRefresh());
+    expect(reread).toHaveBeenCalledTimes(1);
+    finder.unmount();
+    screen.unmount();
+    const seated = await mount(ME, tkRow("pending"));
+    expect(seated.UNSAFE_getByType(ScrollView).props.refreshControl).toBeUndefined();
+  });
+
   it("move to the face-off once someone is seated (the crew poll)", async () => {
     const screen = await mount(ME, tkRow("pending", { timekeeperId: null }));
     screen.getByTestId("match-step-crew");
