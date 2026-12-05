@@ -551,8 +551,8 @@ describe("SHIPPED_COPY: shipped strings a timekeeper-mode surface reuses (deck '
 
     it("the timekeeper's done screen and edit form take their shipped words from here, with no literal of their own", () => {
       expect(DONE).toContain("SHIPPED_COPY.disputed");
-      expect(DONE).toContain("SHIPPED_COPY.athleteConfirmed(");
-      expect(DONE).toContain("SHIPPED_COPY.waiting");
+      // D-8 (PM-TKS-58, slice D): the done screen no longer draws the athletes' confirm
+      // progress (no athlete confirm in timekeeper mode), so it takes no confirm words.
       expect(DONE).not.toMatch(/"DISPUTED"|CONFIRMED ✓`|"WAITING"/);
       expect(EDIT).toContain("label={SHIPPED_COPY.back}");
       expect(EDIT).not.toMatch(/"Back"/);
