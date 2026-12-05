@@ -36,6 +36,7 @@ import { ToastWatch } from "../../oracle/ui";
 import { TIMEKEEPER_COPY, type TimekeeperToast } from "../../../../apps/mobile/lib/match-flow/timekeeper-copy";
 import { shortName } from "../../../../apps/mobile/lib/match-flow/short-name";
 import { countdownSeconds, TimekeeperScreens, TK_UI, YOUR_RATING } from "../../sim/timekeeper-screens";
+import { ARENA_GO_LIVE, ARENA_GO_OFFLINE } from "../../sim/screens";
 import { ExpectationTimeout, pace, pollUntil } from "../../lib/util";
 import type { ScenarioCtx } from "../context";
 import {
@@ -587,7 +588,7 @@ export function watchToasts(ctx: ScenarioCtx): ToastWatch {
 export async function expectExitToast(ctx: ScenarioCtx, watch: ToastWatch, id: string, toast: TimekeeperToast): Promise<void> {
   try {
     await ctx.step("Blue is back on the Arena", () =>
-      ctx.idb.waitAny([{ label: "Go live", type: "Button" }, { label: "Go offline", type: "Button" }], TK.step),
+      ctx.idb.waitAny([ARENA_GO_LIVE, ARENA_GO_OFFLINE], TK.step),
     );
     const want = toast.description.toLowerCase();
     const seen = await pollUntil(`the "${toast.description}" toast`, () => watch.toasts().find((t) => (t.label ?? "").toLowerCase().includes(want)), {

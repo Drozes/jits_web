@@ -331,6 +331,18 @@ export const READY_CAPTURE_HINT = {
   retired: "Turn your phone sideways for a wide shot. It locks when the match starts.",
 } as const;
 
+/**
+ * The Arena's live toggle, scoped to the Arena's own control bar by testID
+ * (`components/arena/mat-board.tsx` `MatControlBar`: `arena-segment-live`
+ * carries "Go live" while offline, `arena-segment-offline` carries "Go
+ * offline" while live). Never the bare label: the timekeeper's done screen
+ * gains a secondary "Go live" (plan 5.4, TS-29) and an Arena step must never
+ * tap it (`tests/label-contract.test.ts` proves it). Practice's local Go
+ * live (`PRACTICE_UI.goLive`) is a different screen and keeps its own query.
+ */
+export const ARENA_GO_LIVE: Query = { id: "arena-segment-live", label: "Go live", type: "Button" };
+export const ARENA_GO_OFFLINE: Query = { id: "arena-segment-offline", label: "Go offline", type: "Button" };
+
 /** testIDs from apps/mobile/components/layout/header-status-chip.tsx / header-live-dot.tsx. */
 export const HEADER_CHIP_ID = "header-status-chip";
 export const HEADER_LIVE_DOT_ID = "header-live-dot";
@@ -491,7 +503,7 @@ export class Screens {
 
   async openArena(): Promise<void> {
     await this.tab("Arena");
-    await this.idb.waitAny([{ label: "Go live", type: "Button" }, { label: "Go offline", type: "Button" }, { label: /^Waiting for /, type: "StaticText" }], 15_000);
+    await this.idb.waitAny([ARENA_GO_LIVE, ARENA_GO_OFFLINE, { label: /^Waiting for /, type: "StaticText" }], 15_000);
   }
 
   /**
@@ -501,9 +513,9 @@ export class Screens {
    */
   async ensureLive(): Promise<void> {
     const els = await this.idb.describe();
-    if (await this.idb.find({ label: "Go live", type: "Button" }, els)) await this.tapGoLive();
+    if (await this.idb.find(ARENA_GO_LIVE, els)) await this.tapGoLive();
     await this.idb.waitFor(LIVE_CHIP, 15_000);
-    await this.idb.waitFor({ label: "Go offline", type: "Button" }, 15_000);
+    await this.idb.waitFor(ARENA_GO_OFFLINE, 15_000);
   }
 
   /**
@@ -514,15 +526,15 @@ export class Screens {
    * what it expects instead of for `Go offline`.
    */
   async tapGoLive(): Promise<void> {
-    await this.idb.tapQ({ label: "Go live", type: "Button", enabled: true }, 15_000);
+    await this.idb.tapQ({ ...ARENA_GO_LIVE, enabled: true }, 15_000);
   }
 
   async ensureOffline(): Promise<void> {
     const els = await this.idb.describe();
-    if (await this.idb.find({ label: "Go offline", type: "Button" }, els)) {
-      await this.idb.tapQ({ label: "Go offline", type: "Button", enabled: true }, 15_000);
+    if (await this.idb.find(ARENA_GO_OFFLINE, els)) {
+      await this.idb.tapQ({ ...ARENA_GO_OFFLINE, enabled: true }, 15_000);
     }
-    await this.idb.waitFor({ label: "Go live", type: "Button" }, 15_000);
+    await this.idb.waitFor(ARENA_GO_LIVE, 15_000);
     await this.idb.waitGone(LIVE_CHIP, 10_000);
   }
 

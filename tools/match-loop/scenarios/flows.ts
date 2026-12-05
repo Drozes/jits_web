@@ -13,7 +13,7 @@ import { proveAppOnLocalStack } from "../bot/app-on-local";
 import { APP_TIMING } from "../bot/protocol";
 import { ExpectationTimeout, HarnessError, pollUntil } from "../lib/util";
 import { matches, summarise } from "../sim/idb";
-import { GO_BACK } from "../sim/screens";
+import { ARENA_GO_LIVE, ARENA_GO_OFFLINE, GO_BACK } from "../sim/screens";
 import type { ScenarioCtx } from "./context";
 
 export const T = {
@@ -706,7 +706,7 @@ export async function checkSummary(ctx: ScenarioCtx, verdict: string, delta: Sum
 export async function exitToArena(ctx: ScenarioCtx): Promise<void> {
   const exit = await ctx.step("Blue taps Back to Arena", async () => {
     const r = await ctx.ui.exitSummary();
-    await ctx.idb.waitAny([{ label: "Go live", type: "Button" }, { label: "Go offline", type: "Button" }], T.step);
+    await ctx.idb.waitAny([ARENA_GO_LIVE, ARENA_GO_OFFLINE], T.step);
     return r;
   });
   if (exit.logBoxRetap) ctx.trace.note("harness", "logbox_retap", exit);
