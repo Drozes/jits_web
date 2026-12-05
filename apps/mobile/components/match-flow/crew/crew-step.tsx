@@ -12,7 +12,7 @@ import { Mono } from "../fight/fight-ui";
 import { CandidateList } from "./candidate-list";
 import { NobodyFooter, PicksFooter } from "./crew-footer";
 import { CrewHeading } from "./crew-heading";
-import { useRegisterCrewRefresh } from "./crew-refresh";
+import { useCrewRefreshWired, useRegisterCrewRefresh } from "./crew-refresh";
 import { CrewTopBar } from "./crew-top-bar";
 import {
   finderSections,
@@ -73,6 +73,7 @@ export function CrewStep({ matchId, exitHref }: CrewStepProps) {
   };
   const picker = useCrewCandidates({ matchId, query, onStale: reconcileNow });
   useRegisterCrewRefresh(picker.reload);
+  const pullWired = useCrewRefreshWired();
   const queue = useCrewQueue({
     matchId,
     onChanged: () => {
@@ -144,7 +145,7 @@ export function CrewStep({ matchId, exitHref }: CrewStepProps) {
         </>
       ) : (
         <>
-          {sections?.nobodyHere && shown.length === 0 && !picker.results ? (
+          {pullWired && sections?.nobodyHere && shown.length === 0 && !picker.results ? (
             <View style={{ alignItems: "center" }}>
               <Mono testID="crew-pull-hint" size="micro" color={p.text3}>
                 {C["TKS-084"]}

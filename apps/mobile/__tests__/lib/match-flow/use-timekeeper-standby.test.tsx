@@ -10,6 +10,8 @@ import { act, render } from "@testing-library/react-native";
 
 jest.mock("@/lib/supabase/client", () => ({ supabase: { tag: "client" } }));
 jest.mock("@/lib/arena/arena-store", () => ({ getLiveIntent: () => ({ live: false, decided: true }) }));
+let mockFlag = { enabled: true, known: true };
+jest.mock("@/lib/match-flow/use-timekeeper-enabled", () => ({ useTimekeeperEnabled: () => mockFlag }));
 const mockGetStandby = jest.fn();
 const mockDecline = jest.fn();
 const mockGetIncoming = jest.fn();
@@ -68,6 +70,17 @@ beforeEach(() => {
 
 afterEach(() => {
   jest.useRealTimers();
+});
+
+it.each([
+  ["off", { enabled: false, known: true }],
+  ["unknown", { enabled: false, known: false }],
+])("flag %s: never reads (timekeeper mode only, review m-5)", async (_n, flag) => {
+  mockFlag = flag;
+  render(<Owner />);
+  await flush();
+  expect(mockGetStandby).not.toHaveBeenCalled();
+  mockFlag = { enabled: true, known: true };
 });
 
 it("reads once on mount and does not poll while nothing is held", async () => {

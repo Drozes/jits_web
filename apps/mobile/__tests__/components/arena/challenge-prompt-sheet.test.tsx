@@ -575,13 +575,15 @@ describe("ChallengePromptSheet without rating stakes (timekeeper mode A11, O1)",
     expect(screen.getByTestId("challenge-prompt-leave-line")).toHaveTextContent(TIMEKEEPER_COPY["TKS-128"]);
   });
 
-  it("the flag known ON while the pick read runs: two lines are reserved, so the buttons never move", () => {
+  it("the flag known ON while the pick read runs: two empty lines are reserved (never a line that turns false), so the buttons never move", () => {
     mockTimekeeper = { enabled: true, known: true };
     mockPrePicked = null;
     const screen = render(<Harness challenge={RIVAL} />);
     const style = StyleSheet.flatten(screen.getByTestId("challenge-prompt-fallback").props.style) as { minHeight?: number; lineHeight?: number };
     expect(style.minHeight).toBeGreaterThanOrEqual((style.lineHeight ?? 0) * 2);
-    expect(screen.getByTestId("challenge-prompt-fallback")).toHaveTextContent(TIMEKEEPER_COPY["TKS-V01"]);
+    expect(screen.getByTestId("challenge-prompt-fallback")).toHaveTextContent("");
+    expect(screen.queryByText(TIMEKEEPER_COPY["TKS-V01"])).toBeNull();
+    expect(screen.queryByText(/timekeeper pick straight away/)).toBeNull();
   });
 
   it.each([

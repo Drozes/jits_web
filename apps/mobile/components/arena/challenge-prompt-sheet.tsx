@@ -144,6 +144,11 @@ const GLINT_WIDTH = 24;
  * neither, and then a blank is better than a made-up deadline. The server's
  * `expires_at` and the realtime status UPDATE still clear such a prompt.
  */
+/** `{m:ss} LEFT`, the prompt's countdown words (also the sent challenge's, P-TKS-01 frame 1). */
+export function formatLeft(countdown: string): string {
+  return `${countdown} LEFT`;
+}
+
 const PromptCountdown = React.memo(function PromptCountdown({
   createdAt,
   expiresAt,
@@ -166,7 +171,7 @@ const PromptCountdown = React.memo(function PromptCountdown({
       testID="challenge-prompt-countdown"
       accessibilityLabel={`${spokenCountdown(remainingMs)} left to answer`}
     >
-      {`${formatCountdown(remainingMs)} LEFT`}
+      {formatLeft(formatCountdown(remainingMs))}
     </Mono>
   );
 });
@@ -460,9 +465,12 @@ export function ChallengePromptSheet({
                   ]}
                 >
                   {timekeeper.enabled
-                    ? prePicked
-                      ? TIMEKEEPER_COPY["TKS-127"]({ athleteA: shortName(shown.challenge.challengerName) })
-                      : TIMEKEEPER_COPY["TKS-V01"]
+                    ? prePicked === null
+                      ? // The reserved lines stay empty until the pick read lands: never a line that turns false.
+                        ""
+                      : prePicked
+                        ? TIMEKEEPER_COPY["TKS-127"]({ athleteA: shortName(shown.challenge.challengerName) })
+                        : TIMEKEEPER_COPY["TKS-V01"]
                     : "Accept and you both drop straight into the match."}
                 </Text>
                 {timekeeper.enabled ? (

@@ -32,6 +32,9 @@ jest.mock("@/lib/arena/arena-store", () => ({
   arenaActions: { goLive: () => mockGoLive() },
 }));
 
+let mockFlag = { enabled: true, known: true };
+jest.mock("@/lib/match-flow/use-timekeeper-enabled", () => ({ useTimekeeperEnabled: () => mockFlag }));
+
 const mockGetMyTimekeeping = jest.fn();
 const mockGetIncoming = jest.fn();
 const mockGetRequest = jest.fn();
@@ -220,6 +223,21 @@ describe("frames 2c and 2d: the released timekeeper", () => {
     expect(s.queryByTestId("home-tk-notice-go-live")).toBeNull();
   });
 
+  it("Go live that did not go live keeps the notice (review m-2)", async () => {
+    postTimekeeperNotice({ kind: "seat_ended", matchId: MATCH, reason: "camera_denied" });
+    mockGoLive.mockResolvedValueOnce(false);
+    const s = render(<Home />);
+    await flush();
+    fireEvent.press(s.getByTestId("home-tk-notice-go-live"));
+    await flush();
+    expect(mockGoLive).toHaveBeenCalledTimes(1);
+    expect(s.getByTestId("home-tk-notice")).toBeTruthy();
+    mockGoLive.mockResolvedValueOnce("ignored" as never);
+    fireEvent.press(s.getByTestId("home-tk-notice-go-live"));
+    await flush();
+    expect(s.getByTestId("home-tk-notice")).toBeTruthy();
+  });
+
   it("2d not live going in ends 'Nothing counts against you.' with Go live", async () => {
     postTimekeeperNotice({ kind: "seat_ended", matchId: MATCH, reason: "camera_denied" });
     const s = render(<Home />);
@@ -293,5 +311,22 @@ describe("frame 4: reopen a pending request from Home", () => {
     });
     await flush();
     expect(s.queryByTestId("home-tk-request")).toBeNull();
+  });
+});
+
+describe("timekeeper mode only (review m-5)", () => {
+  it.each([
+    ["off", { enabled: false, known: true }],
+    ["unknown", { enabled: false, known: false }],
+  ])("flag %s: no read and no banner", async (_n, flag) => {
+    mockFlag = flag;
+    postTimekeeperNotice({ kind: "seat_ended", matchId: MATCH, reason: "camera_denied" });
+    const s = render(<Home withOwner />);
+    await flush();
+    expect(mockGetMyTimekeeping).not.toHaveBeenCalled();
+    expect(mockGetIncoming).not.toHaveBeenCalled();
+    expect(mockGetStandby).not.toHaveBeenCalled();
+    expect(s.queryByTestId("home-tk-notice")).toBeNull();
+    mockFlag = { enabled: true, known: true };
   });
 });

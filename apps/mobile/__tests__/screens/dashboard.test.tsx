@@ -10,6 +10,10 @@ const mockNavigate = jest.fn();
 // useFocusEffect runs its callback on mount (the first focus) and records it
 // so a test can simulate the tab regaining focus.
 const mockFocusCallbacks: (() => void)[] = [];
+// The timekeeper flag (Home's timekeeper banners read and draw only in timekeeper mode, review A r1 m-5).
+// eslint-disable-next-line no-var
+var mockTkFlag = { enabled: false, known: true };
+jest.mock("@/lib/match-flow/use-timekeeper-enabled", () => ({ useTimekeeperEnabled: () => mockTkFlag }));
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, replace: mockReplace, navigate: mockNavigate }),
   // The swipe viewer's entry (`openReelViewer`) pushes through the global router.
@@ -1111,8 +1115,12 @@ describe("DashboardScreen practice match offer", () => {
 describe("DashboardScreen timekeeper banners (P-TKS-02 frames 2b to 4)", () => {
   const notices = require("@/lib/match-flow/timekeeper-notices") as typeof import("@/lib/match-flow/timekeeper-notices");
 
+  beforeEach(() => {
+    mockTkFlag = { enabled: true, known: true };
+  });
   afterEach(() => {
     notices.__resetTimekeeperNoticesForTests();
+    mockTkFlag = { enabled: false, known: true };
   });
 
   it("draws a released timekeeper's notice above the resume cards, with no red CTA of its own", async () => {
@@ -1129,5 +1137,13 @@ describe("DashboardScreen timekeeper banners (P-TKS-02 frames 2b to 4)", () => {
     expect(utils.queryByTestId("home-tk-notice")).toBeNull();
     expect(utils.queryByTestId("home-tk-standby")).toBeNull();
     expect(utils.queryByTestId("home-tk-request")).toBeNull();
+  });
+
+  it("draws no timekeeper banner with the flag off, even with a notice posted (m-5)", async () => {
+    mockTkFlag = { enabled: false, known: true };
+    notices.postTimekeeperNotice({ kind: "seat_ended", matchId: "99999999-9999-4999-8999-999999999999", reason: "swapped" });
+    const utils = render(React.createElement(DashboardScreen));
+    await utils.findByText(LOADED);
+    expect(utils.queryByTestId("home-tk-notice")).toBeNull();
   });
 });

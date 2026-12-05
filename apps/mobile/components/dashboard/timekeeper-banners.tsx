@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useTimekeeperEnabled } from "@/lib/match-flow/use-timekeeper-enabled";
 import { Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { Timer } from "lucide-react-native";
@@ -43,7 +44,10 @@ import { useIsTimekeepSheetOpen, isTimekeepSheetOpenFor } from "@/lib/match-flow
  */
 export function TimekeeperBanners({ athleteId, refreshKey }: { athleteId: string; refreshKey: number }) {
   const focused = useScreenFocused();
-  useEndedSeatRead(athleteId, focused, refreshKey);
+  // Timekeeper mode only: with the flag off or unknown nothing is read or drawn (review A r1 m-5).
+  const enabled = useTimekeeperEnabled().enabled;
+  useEndedSeatRead(athleteId, focused && enabled, refreshKey);
+  if (!enabled) return null;
   return (
     <>
       <StandbyBanner />
@@ -326,8 +330,9 @@ function NoticeCard({ notice }: { notice: TimekeeperNotice }) {
           busy={busy}
           onPress={() =>
             press(async () => {
-              await arenaActions.goLive();
-              dismissTimekeeperNotice(notice.key);
+              // Gone only once going live succeeded; a refused go-live (location, permission,
+              // offline) keeps the offer, and the Arena's own go-live display says why.
+              if ((await arenaActions.goLive()) === true) dismissTimekeeperNotice(notice.key);
             })
           }
         />

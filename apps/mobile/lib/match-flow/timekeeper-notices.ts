@@ -171,11 +171,16 @@ export function nothingCountsSentence(): string {
   return splitLastSentence(C["TKS-113"])[1];
 }
 
-/** "The athletes went with someone else. Thanks for being up for it." (TKS-111 without TKS-V04). */
+/**
+ * "The athletes went with someone else. Thanks for being up for it." (TKS-111
+ * without TKS-V04). If the deck ever stops ending TKS-111 with TKS-V04, the
+ * body is empty rather than the full TKS-111, which would claim "You're
+ * still live" next to "Go live" (review A r1 n-1).
+ */
 export function swappedNotLiveBody(): string {
   const full: string = C["TKS-111"];
   const suffix = ` ${C["TKS-V04"]}`;
-  return full.endsWith(suffix) ? full.slice(0, full.length - suffix.length) : full;
+  return full.endsWith(suffix) ? full.slice(0, full.length - suffix.length) : "";
 }
 
 function seatEndedReasonSentence(reason: SeatEndedReason): string {

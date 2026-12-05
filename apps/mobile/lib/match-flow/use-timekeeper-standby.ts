@@ -19,6 +19,7 @@
  * (`timekeeper-notices.ts`). A failed read keeps what is on screen.
  */
 import * as React from "react";
+import { useTimekeeperEnabled } from "./use-timekeeper-enabled";
 import { AppState } from "react-native";
 import { supabase } from "@/lib/supabase/client";
 import {
@@ -118,6 +119,8 @@ export async function settleEndedStandby(athleteId: string, ended: TimekeeperSta
 
 /** Mounted once by the Arena owner for the signed-in athlete. */
 export function useTimekeeperStandby(athleteId: string): void {
+  // Timekeeper mode only: with the flag off or unknown no standby can exist, so nothing is read (review A r1 m-5).
+  const enabled = useTimekeeperEnabled().enabled;
   const alive = React.useRef(true);
   const reading = React.useRef(false);
 
@@ -144,6 +147,7 @@ export function useTimekeeperStandby(athleteId: string): void {
   }, [athleteId]);
 
   React.useEffect(() => {
+    if (!enabled) return;
     alive.current = true;
     if (owner !== athleteId) {
       owner = athleteId;
@@ -162,7 +166,7 @@ export function useTimekeeperStandby(athleteId: string): void {
       sub?.remove();
       unsubscribe();
     };
-  }, [athleteId, read]);
+  }, [athleteId, read, enabled]);
 
   // While a standby is held, re-read it.
   const held = React.useSyncExternalStore(subscribe, getSnapshot, getSnapshot) !== null;

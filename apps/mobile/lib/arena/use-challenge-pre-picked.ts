@@ -2,10 +2,13 @@
  * Whether the challenger pre-picked a timekeeper for this challenge
  * (P-TKS-02 frame 5, D-15): the incoming prompt's helper line says "Accept
  * and we ask {Name}'s timekeeper pick straight away." when there is a pick,
- * else the corrected TK-AR1. Read once per challenge id
- * (`challenge_timekeeper_picks` under RLS, the opponent may read it) and
- * kept for the process, so a Later and reopen keeps the line. A failed read
- * reads as no pick. Null while the read runs, or while `enabled` is false.
+ * else the corrected TK-AR1. Read per challenge id
+ * (`challenge_timekeeper_picks` under RLS, the opponent may read it). A
+ * found pick is kept for the process; "no pick" is read again on every
+ * present of the prompt (a Later and reopen), because the challenger may
+ * pick after the prompt first opened (review A r1 m-4). A failed read reads
+ * as no pick. Null while the read runs (the prompt then draws the reserved
+ * lines empty), or while `enabled` is false.
  */
 import * as React from "react";
 import { getChallengeTimekeeperPicks } from "@jits/shared/api/timekeeper";
@@ -17,6 +20,8 @@ const listeners = new Set<() => void>();
 
 export function useChallengePrePicked(challengeId: string | null, enabled: boolean): boolean | null {
   const [, bump] = React.useReducer((n: number) => n + 1, 0);
+  /** Challenge ids whose "no pick" this present read itself (a cached "no pick" from an earlier present is not trusted). */
+  const readHere = React.useRef(new Set<string>());
   React.useEffect(() => {
     listeners.add(bump);
     return () => {
@@ -24,8 +29,14 @@ export function useChallengePrePicked(challengeId: string | null, enabled: boole
     };
   }, []);
   React.useEffect(() => {
-    if (!enabled || !challengeId || known.has(challengeId) || inflight.has(challengeId)) return;
+    // The prompt closed (Later, an answer): its next present reads "no pick" anew.
+    if (!challengeId) readHere.current.clear();
+    if (!enabled || !challengeId || inflight.has(challengeId)) return;
+    // A new present of this challenge's prompt: a cached "no pick" is read again.
+    if (known.get(challengeId) === false && !readHere.current.has(challengeId)) known.delete(challengeId);
+    if (known.has(challengeId)) return;
     inflight.add(challengeId);
+    const here = readHere.current;
     void Promise.resolve()
       .then(() => getChallengeTimekeeperPicks(supabase, challengeId))
       .then(
@@ -33,12 +44,15 @@ export function useChallengePrePicked(challengeId: string | null, enabled: boole
         () => known.set(challengeId, false),
       )
       .finally(() => {
+        here.add(challengeId);
         inflight.delete(challengeId);
         for (const l of [...listeners]) l();
       });
   }, [challengeId, enabled]);
   if (!enabled || !challengeId) return null;
-  return known.get(challengeId) ?? null;
+  const value = known.get(challengeId);
+  if (value === false && !readHere.current.has(challengeId)) return null;
+  return value ?? null;
 }
 
 /** Test-only: forget every read. */

@@ -94,16 +94,23 @@ export function useCrewQueue({ matchId, onChanged }: Params): CrewQueue {
   const addPicks = React.useCallback(() => {
     const list = picks;
     if (list.length === 0) return;
-    void run("add", async () => {
-      let last: { ok: boolean; error?: { code: string } } = { ok: true };
-      for (const p of list) {
-        last = await within(addTimekeeperToQueue(supabase, matchId, p.athleteId));
-        if (!last.ok) break;
-      }
-      // Whatever landed is in the state now; the picks start over.
-      setPicks([]);
-      return last;
-    });
+    // One ceiling for the whole press (review A r1 m-7): a second add that lands late is
+    // refused or kept consistent by the server, and the state read shows it.
+    void run("add", () =>
+      within(
+        (async () => {
+          let last: { ok: boolean; error?: { code: string } } = { ok: true };
+          for (const p of list) {
+            last = await addTimekeeperToQueue(supabase, matchId, p.athleteId);
+            if (!last.ok) break;
+          }
+          return last;
+        })(),
+      ).finally(() => {
+        // Whatever landed is in the state now; the picks start over.
+        setPicks([]);
+      }),
+    );
   }, [picks, run, within, matchId]);
 
   const askAgain = React.useCallback(

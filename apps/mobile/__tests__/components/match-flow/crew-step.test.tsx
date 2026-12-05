@@ -55,6 +55,7 @@ import type { CandidateSections, QueueEntryStatus, QueueRow, TimekeeperCandidate
 import { TK_STATE_ADDITIONS } from "../../support/timekeeper-state-additions";
 import { CrewStep } from "@/components/match-flow/crew/crew-step";
 import { __resetFilmingSetupCardForTests } from "@/components/match-flow/crew/filming-setup-card";
+import { __resetCrewRefreshForTests, refreshCrew, useCrewRefreshing } from "@/components/match-flow/crew/crew-refresh";
 import { MatchFlowProvider } from "@/lib/match-flow/match-flow-context";
 import { MatchSyncProvider } from "@/lib/match-flow/match-sync-context";
 import { deriveMatchRoles } from "@/lib/match-flow/match-roles";
@@ -181,10 +182,19 @@ const SYNC = {
   timekeeperModeSelfId: REYES,
 };
 
+/** Stands in for Foundation's wizard RefreshControl (SLICE-A Request 2): it reads `useCrewRefreshing`. */
+function PullControl() {
+  useCrewRefreshing();
+  return null;
+}
+
+let withPull = false;
+
 function tree(viewer: string, tkState: TimekeeperMatchState | null) {
   return (
     <MatchFlowProvider match={MATCH} roles={deriveMatchRoles(MATCH, viewer)!} tkState={tkState}>
       <MatchSyncProvider value={SYNC}>
+        {withPull ? <PullControl /> : null}
         <CrewStep matchId="M1" exitHref="/arena" />
       </MatchSyncProvider>
     </MatchFlowProvider>
@@ -218,6 +228,8 @@ beforeEach(() => {
   mockCancelSearch.mockResolvedValue({ ok: true, data: undefined });
   __resetServerClockForTests();
   __resetFilmingSetupCardForTests();
+  __resetCrewRefreshForTests();
+  withPull = false;
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -310,6 +322,27 @@ describe("frame 2: Who's timing? (challenger, nobody queued)", () => {
     });
     await flush();
     expect(toast.error).toHaveBeenCalledWith(SHIPPED_COPY.checkConnection);
+  });
+
+  it("one ceiling for the whole press: two slow adds end the press at SEND_CEILING_MS, not 40 s (review m-7)", async () => {
+    mockAdd.mockImplementationOnce(() => new Promise((r) => setTimeout(() => r({ ok: true, data: { entryId: 1, asked: true } }), 15_000)));
+    mockAdd.mockImplementationOnce(() => new Promise(() => undefined));
+    const s = await mount();
+    fireEvent.press(s.getByTestId("crew-pick-cruz"));
+    fireEvent.press(s.getByTestId("crew-pick-patel"));
+    fireEvent.press(s.getByTestId("crew-ask"));
+    await act(async () => {
+      jest.advanceTimersByTime(15_000);
+    });
+    await flush();
+    expect(mockAdd).toHaveBeenCalledTimes(2);
+    expect(toast.error).not.toHaveBeenCalled();
+    await act(async () => {
+      jest.advanceTimersByTime(5_000);
+    });
+    await flush();
+    expect(toast.error).toHaveBeenCalledWith(SHIPPED_COPY.checkConnection);
+    expect(s.queryByTestId("crew-ask")).toBeNull();
   });
 
   it("Not my weight? Edit opens the own-weight sheet from the finder with the rated weights", async () => {
@@ -531,7 +564,8 @@ describe("frame 6: nobody here, search, keep looking", () => {
     mockSections.mockResolvedValue({ ok: true, data: { recent: [], hereNow: [], friends: [] } });
   });
 
-  it("PULL TO REFRESH, the two empty lines, the keep-looking line and Leave match", async () => {
+  it("PULL TO REFRESH (with a pull control attached), the two empty lines, the keep-looking line and Leave match", async () => {
+    withPull = true;
     const s = await mount();
     expect(s.getByTestId("crew-pull-hint")).toHaveTextContent(C["TKS-084"]);
     expect(s.getByTestId("crew-section-recent-empty")).toHaveTextContent(C["TKS-088"]);
@@ -539,6 +573,23 @@ describe("frame 6: nobody here, search, keep looking", () => {
     expect(s.queryByTestId("crew-section-friends")).toBeNull();
     s.getByText(C["TKS-090"]);
     expect(s.getByTestId("crew-leave-match")).toHaveTextContent(C["TKS-091"]);
+  });
+
+  it("no PULL TO REFRESH hint while no pull control is attached (review m-3); the rest of frame 6 shows", async () => {
+    const s = await mount();
+    expect(s.queryByTestId("crew-pull-hint")).toBeNull();
+    s.getByText(C["TKS-090"]);
+  });
+
+  it("a pull re-reads the people", async () => {
+    withPull = true;
+    await mount();
+    const before = mockSections.mock.calls.length;
+    await act(async () => {
+      refreshCrew();
+    });
+    await flush();
+    expect(mockSections.mock.calls.length).toBe(before + 1);
   });
 
   it("searches the server from 3 letters: SEARCH RESULTS, MEMBER, NOT NEARBY", async () => {
@@ -575,6 +626,7 @@ describe("frame 6: nobody here, search, keep looking", () => {
   });
 
   it("not frame 6 while someone is recent or here", async () => {
+    withPull = true;
     mockSections.mockResolvedValue({ ok: true, data: SECTIONS });
     const s = await mount();
     expect(s.queryByTestId("crew-pull-hint")).toBeNull();

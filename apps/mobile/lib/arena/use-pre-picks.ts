@@ -9,8 +9,10 @@
  * ticks (`defaultPrePicks`: recent timekeepers here now), saved at once, so
  * the pre-tick is the ask (PM-TKS-12: 0 taps on this path). Every tap
  * after that saves the whole set; the tick shows at once, the next tap
- * waits for the save (bounded by `SEND_CEILING_MS`), and a refused or
- * failed save puts the previous ticks back. Once the challenge is no longer
+ * waits for the save (bounded by `SEND_CEILING_MS`). A refused save puts
+ * the previous ticks back; a save with no reply or a failure re-reads the
+ * stored picks at once, and every poll shows what the server holds, so a
+ * save that lands after the ceiling shows (review A r1 m-1). Once the challenge is no longer
  * pending (accepted, declined, cancelled), nothing shows.
  */
 import * as React from "react";
@@ -68,8 +70,11 @@ export function usePrePicks(challengeId: string, active: boolean): PrePicks {
   const alive = React.useRef(true);
   const picksLoaded = React.useRef(false);
   const savingRef = React.useRef(false);
+  /** Bumped by every save, so a stored read that started before it never overwrites it. */
+  const saveSeq = React.useRef(0);
   const picksRef = React.useRef<string[]>([]);
   picksRef.current = picks;
+  const readStoredRef = React.useRef<() => Promise<string[] | null>>(async () => null);
 
   React.useEffect(() => {
     alive.current = true;
@@ -80,6 +85,7 @@ export function usePrePicks(challengeId: string, active: boolean): PrePicks {
 
   const save = React.useCallback(
     async (next: string[], previous: string[]) => {
+      saveSeq.current += 1;
       savingRef.current = true;
       setSaving(true);
       const res = await bounded(() => setChallengeTimekeeperPicks(supabase, challengeId, next));
@@ -90,12 +96,39 @@ export function usePrePicks(challengeId: string, active: boolean): PrePicks {
         for (const p of res.data) if (p.displayName) names.current.set(p.athleteId, p.displayName);
         setPicks([...res.data].sort((a, b) => a.position - b.position).map((p) => p.athleteId));
       } else {
-        if (res && !res.ok && res.error.code === "CHALLENGE_NOT_PENDING") setGone(true);
+        if (res && !res.ok && res.error.code === "CHALLENGE_NOT_PENDING") {
+          setGone(true);
+          return;
+        }
         setPicks(previous);
+        // A refusal wrote nothing: the previous ticks are the truth.
+        if (res && res.error.code !== "UNKNOWN") return;
+        // No reply, or a failure: the server may hold the save anyway (a late
+        // landing). Show what it holds now, and again on every poll.
+        const seq = saveSeq.current;
+        const stored = await readStoredRef.current();
+        if (alive.current && stored !== null && !savingRef.current && seq === saveSeq.current) setPicks(stored);
       }
     },
     [challengeId],
   );
+
+  /**
+   * The stored picks, the server's truth (`challenge_timekeeper_picks`):
+   * ids in pick order, or null when the read failed or timed out.
+   */
+  const readStored = React.useCallback(async (): Promise<string[] | null> => {
+    const stored = await bounded(() => getChallengeTimekeeperPicks(supabase, challengeId));
+    if (!stored?.ok) return null;
+    return [...stored.data]
+      .sort((a, b) => a.position - b.position)
+      .map((p) => {
+        if (p.displayName) names.current.set(p.athleteId, p.displayName);
+        return p.athleteId;
+      });
+  }, [challengeId]);
+
+  readStoredRef.current = readStored;
 
   const load = React.useCallback(async () => {
     const res = await bounded(() => getChallengeTimekeeperCandidates(supabase, challengeId));
@@ -106,28 +139,25 @@ export function usePrePicks(challengeId: string, active: boolean): PrePicks {
     }
     for (const c of [...res.data.recent, ...res.data.hereNow, ...res.data.friends]) names.current.set(c.athleteId, c.displayName);
     setSections(res.data);
-    if (picksLoaded.current) return;
+    // Every read shows what the server holds (a save that landed after the
+    // ceiling, or a first read that failed), never while a save is in flight.
+    if (savingRef.current) return;
+    const seq = saveSeq.current;
+    const storedIds = await readStored();
+    // A save that started meanwhile wins over this older read.
+    if (!alive.current || storedIds === null || savingRef.current || seq !== saveSeq.current) return;
+    const first = !picksLoaded.current;
     picksLoaded.current = true;
-    const stored = await bounded(() => getChallengeTimekeeperPicks(supabase, challengeId));
-    if (!alive.current) return;
-    const storedIds =
-      stored?.ok && stored.data.length > 0
-        ? [...stored.data].sort((a, b) => a.position - b.position).map((p) => {
-            if (p.displayName) names.current.set(p.athleteId, p.displayName);
-            return p.athleteId;
-          })
-        : null;
-    if (storedIds) {
+    if (storedIds.length > 0 || !first) {
       setPicks(storedIds);
       return;
     }
-    // A failed read of the stored picks never overwrites them with defaults.
-    if (!stored?.ok) return;
+    // First successful read, nothing stored: the default ticks are the ask (PM-TKS-12).
     const defaults = defaultPrePicks(res.data);
-    if (defaults.length === 0 || savingRef.current || picksRef.current.length > 0) return;
+    if (defaults.length === 0 || picksRef.current.length > 0) return;
     setPicks(defaults);
     void save(defaults, []);
-  }, [challengeId, save]);
+  }, [challengeId, save, readStored]);
 
   React.useEffect(() => {
     if (!active || gone) return;
@@ -148,7 +178,6 @@ export function usePrePicks(challengeId: string, active: boolean): PrePicks {
       const previous = picksRef.current;
       const next = togglePrePick(previous, athleteId);
       if (next.length === previous.length && next.every((id, i) => id === previous[i])) return;
-      picksLoaded.current = true;
       setPicks(next);
       void save(next, previous);
     },

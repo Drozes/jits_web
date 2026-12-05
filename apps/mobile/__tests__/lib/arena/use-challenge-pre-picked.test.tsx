@@ -51,14 +51,41 @@ it("a thrown read reads as no pick", async () => {
   expect(h.result.current).toBe(false);
 });
 
-it("reads once per challenge id, across remounts (Later and reopen keep the line)", async () => {
-  mockPicks.mockResolvedValue({ ok: true, data: [] });
+it("a found pick is read once per challenge id, across remounts (Later and reopen keep the line)", async () => {
+  mockPicks.mockResolvedValue({ ok: true, data: [{ position: 1, athleteId: "tk-1", displayName: "Jorge Cruz" }] });
   const a = renderHook(() => useChallengePrePicked("ch-1", true));
   await flush();
   a.unmount();
   const b = renderHook(() => useChallengePrePicked("ch-1", true));
   await flush();
-  expect(b.result.current).toBe(false);
+  expect(b.result.current).toBe(true);
   expect(mockPicks).toHaveBeenCalledTimes(1);
   expect(mockPicks).toHaveBeenCalledWith({ tag: "client" }, "ch-1");
+});
+
+it("'no pick' is read again on the next present: a pick made after the prompt opened shows on reopen (review m-4)", async () => {
+  mockPicks.mockResolvedValueOnce({ ok: true, data: [] });
+  const a = renderHook(() => useChallengePrePicked("ch-1", true));
+  await flush();
+  expect(a.result.current).toBe(false);
+  a.unmount();
+  mockPicks.mockResolvedValueOnce({ ok: true, data: [{ position: 1, athleteId: "tk-1", displayName: "Jorge Cruz" }] });
+  const b = renderHook(() => useChallengePrePicked("ch-1", true));
+  expect(b.result.current).toBeNull();
+  await flush();
+  expect(b.result.current).toBe(true);
+  expect(mockPicks).toHaveBeenCalledTimes(2);
+});
+
+it("the same mounted prompt re-reads 'no pick' when it is presented again after a Later (review m-4)", async () => {
+  mockPicks.mockResolvedValueOnce({ ok: true, data: [] });
+  const h = renderHook(({ id }: { id: string | null }) => useChallengePrePicked(id, true), { initialProps: { id: "ch-1" as string | null } });
+  await flush();
+  expect(h.result.current).toBe(false);
+  h.rerender({ id: null });
+  mockPicks.mockResolvedValueOnce({ ok: true, data: [{ position: 1, athleteId: "tk-1", displayName: "Jorge Cruz" }] });
+  h.rerender({ id: "ch-1" });
+  await flush();
+  expect(h.result.current).toBe(true);
+  expect(mockPicks).toHaveBeenCalledTimes(2);
 });

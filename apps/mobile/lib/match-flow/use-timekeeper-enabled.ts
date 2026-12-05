@@ -73,7 +73,8 @@ export function useTimekeeperEnabled(): TimekeeperFlagState {
     });
     return () => {
       listeners.delete(listener);
-      sub.remove();
+      // Some test doubles of AppState return no subscription.
+      sub?.remove();
     };
   }, []);
   return { enabled: value === true, known: value !== null };
