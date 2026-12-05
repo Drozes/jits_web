@@ -117,6 +117,7 @@ const RED_ALLOWED: Allow = {
   "components/match-flow/camera-overlay.tsx": { lines: 1, reason: "the REC dot over the camera" },
   "components/match-flow/countdown/countdown.tsx": { lines: 5, reason: "the countdown drain bar, GO slam and the REC tag (registered, Adding Flare)" },
   "components/match-flow/faceoff/faceoff-top.tsx": { lines: 5, reason: "the red VS, your-side accent and you-mark dot (brand chrome next to the VS, Open decision 12) and the invalid weight edge (a negative)" },
+  "components/match-flow/faceoff/vs-plate.tsx": { lines: 2, reason: "the VS plate's red VS and your-side rule (brand chrome next to the VS, Open decision 12; timekeeper mode, simplified, CONTRACT.md part 2 section 6.1)" },
   "components/match-flow/faceoff/faceoff-weight-check.tsx": { lines: 1, reason: "the invalid weight edge" },
   "components/match-flow/fight/fight-ui.tsx": { lines: 1, reason: "a negative rating delta" },
   "components/match-flow/live/athlete-bar.tsx": { lines: 3, reason: "the broadcast VS, its rule and the you-mark beside it (brand chrome next to the VS, Open decision 12)" },

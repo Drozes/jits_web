@@ -104,7 +104,8 @@ describe("one Button (WP3)", () => {
         count: 1,
         reason: "the locked (not disabled) Go live / offline toggle, a separate state from disabled",
       },
-      "components/match-flow/faceoff/faceoff-top.tsx": {
+      // LeaveButton moved out of faceoff-top.tsx unchanged (timekeeper mode, simplified, CONTRACT.md part 2 section 6.1).
+      "components/match-flow/faceoff/faceoff-top-bar.tsx": {
         count: 1,
         reason: "the face-off Cancel match control: its pressed dip and its in-flight cancelling dip (harness label, unchanged)",
       },

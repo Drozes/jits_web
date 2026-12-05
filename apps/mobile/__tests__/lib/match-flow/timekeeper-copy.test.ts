@@ -364,7 +364,8 @@ describe("SHIPPED_COPY: shipped strings a timekeeper-mode surface reuses (deck '
   const APP = join(__dirname, "..", "..", "..");
   const src = (...rel: string[]) => readFileSync(join(APP, ...rel), "utf8");
   const S = SHIPPED_COPY;
-  const TOP = src("components", "match-flow", "faceoff", "faceoff-top.tsx");
+  // The top bar and its Leave moved to faceoff-top-bar.tsx (CONTRACT.md part 2 section 6.1); FaceoffTop keeps the call site.
+  const TOP = src("components", "match-flow", "faceoff", "faceoff-top.tsx") + src("components", "match-flow", "faceoff", "faceoff-top-bar.tsx");
   const BODY = src("components", "match-flow", "faceoff", "faceoff-body.tsx");
   const CHECK = src("components", "match-flow", "faceoff", "faceoff-weight-check.tsx");
   const START = src("lib", "match-flow", "use-dual-auto-start.ts");
