@@ -71,6 +71,13 @@ import {
   isTimekeepTapHeld,
   subscribeTimekeepTapHold,
 } from "@/lib/match-flow/timekeep-sheet-store";
+import {
+  postTimekeeperNotice,
+  requestTimekeeperStandbyRefresh,
+  SEAT_ENDED_REASONS,
+  standbyTimekeeperName,
+  type SeatEndedReason,
+} from "@/lib/match-flow/timekeeper-notices";
 
 let configured = false;
 let responseSubscription: Notifications.EventSubscription | null = null;
@@ -100,6 +107,8 @@ interface NotificationData {
   timekeep_href?: unknown;
   admin_href?: unknown;
   match_id?: unknown;
+  kind?: unknown;
+  reason?: unknown;
 }
 
 const MATCH_HREF_RE = /^\/match\/[0-9a-f-]{36}$/;
@@ -130,6 +139,47 @@ function timekeeperMatchId(data: unknown): string | null {
   const d = (data ?? {}) as NotificationData;
   if (d.type !== TIMEKEEPER_PUSH_TYPE || typeof d.match_id !== "string") return null;
   return /^[0-9a-f-]{36}$/.test(d.match_id) ? d.match_id : null;
+}
+
+/**
+ * Timekeeper mode, simplified (CONTRACT.md part 1 5.3, PM-TKS-36): the
+ * kinds whose recipient is not a party of the match and carries no link.
+ * The push opens Home, where the standby banner or the notice is drawn
+ * (`timekeeper-notices.ts`); a tab root, so it is dropped during a match.
+ */
+export const TIMEKEEPER_HOME_KINDS: ReadonlySet<string> = new Set([
+  "timekeeper_standby",
+  "timekeeper_standby_released",
+  "timekeeper_seat_ended",
+]);
+
+/** The no-link timekeeper kind of a push, or null. */
+export function timekeeperHomeKind(data: unknown): string | null {
+  const d = (data ?? {}) as NotificationData;
+  if (d.type !== TIMEKEEPER_PUSH_TYPE || typeof d.kind !== "string") return null;
+  return TIMEKEEPER_HOME_KINDS.has(d.kind) ? d.kind : null;
+}
+
+/**
+ * Feed a no-link timekeeper push (received in the foreground, or tapped) to
+ * Home's banners: a standby push asks the standby read to run now; a release
+ * or a seat end posts its notice (each event is shown once, whichever of the
+ * push and Home's own read comes first). A row without a reason reads
+ * `away_prestart`, as the push builder reads it (Part 1 5.3).
+ */
+export function feedTimekeeperNotice(data: unknown): void {
+  const kind = timekeeperHomeKind(data);
+  const matchId = timekeeperMatchId(data);
+  if (!kind || !matchId) return;
+  if (kind === "timekeeper_standby" || kind === "timekeeper_standby_released") requestTimekeeperStandbyRefresh();
+  if (kind === "timekeeper_standby_released") {
+    postTimekeeperNotice({ kind: "standby_released", matchId, timekeeperName: standbyTimekeeperName(matchId) });
+  } else if (kind === "timekeeper_seat_ended") {
+    const raw = ((data ?? {}) as NotificationData).reason;
+    const reason: SeatEndedReason =
+      typeof raw === "string" && (SEAT_ENDED_REASONS as readonly string[]).includes(raw) ? (raw as SeatEndedReason) : "away_prestart";
+    postTimekeeperNotice({ kind: "seat_ended", matchId, reason });
+  }
 }
 
 /**
@@ -231,6 +281,7 @@ export function notificationTarget(data: unknown): string | null {
   if (!route) route = inviteHref(d);
   if (!route) route = timekeeperHref(d);
   if (!route) route = arenaHref(d.arena_href);
+  if (!route && timekeeperHomeKind(d)) route = HOME_HREF;
   if (!route && d.type === HIGHLIGHT_READY_PUSH_TYPE && typeof d.id === "string" && d.id) {
     route = `/highlight/${encodeURIComponent(d.id)}?source=push`;
   }
@@ -322,6 +373,8 @@ function handleResponse(response: Notifications.NotificationResponse | null): vo
     return;
   }
   const data = response?.notification?.request?.content?.data;
+  // A no-link timekeeper push: its banner is ready before Home opens.
+  feedTimekeeperNotice(data);
   if (isInArenaMatch() && dropsDuringMatch(data)) {
     if (id) handledIds.add(id);
     return;
@@ -419,6 +472,11 @@ export function setupNotificationHandlers(): void {
       // it, spec 8); both stay in the list. A timekeeper-mode push about
       // another match keeps its banner (only its tap waits for the exit).
       const data = notification?.request?.content?.data;
+      try {
+        feedTimekeeperNotice(data);
+      } catch {
+        // A banner is never worth breaking the notification over.
+      }
       const quiet =
         (isInArenaMatch() && (isHighlightNotification(data) || isMatchVideoNotification(data))) ||
         isAboutCurrentMatch(data);

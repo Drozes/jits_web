@@ -360,9 +360,9 @@ export function IncomingStrip({
 /**
  * `WAITING · ALEX · 8:12` + Cancel. The head is read as `Waiting for Alex`
  * (harness contract, exact), and the countdown as its own element
- * (`8 minutes 12 seconds left`), so VoiceOver hears both. `helper` is a line
- * under the strip (timekeeper mode's TK-AR2, only while the flag is known
- * ON; the screen decides). `closeBand` adds the different-mat line inside
+ * (`8 minutes 12 seconds left`), so VoiceOver hears both. `helper` sits
+ * under the strip: a line of text, or (timekeeper mode, only while the flag
+ * is known ON; the screen decides) the pre-pick list of P-TKS-01 frame 1. `closeBand` adds the different-mat line inside
  * the strip (Arena ranges); the two are independent.
  */
 export function WaitingStrip({
@@ -379,7 +379,7 @@ export function WaitingStrip({
   active: boolean;
   onCancel: () => void;
   disabled: boolean;
-  helper?: string | null;
+  helper?: React.ReactNode;
   /**
    * Sent to someone in Online & close (jr_be spec 023 section 8.4): a gentle
    * second line, `Possibly on a different mat · < 3 km`. Never blocking.
@@ -422,6 +422,16 @@ export function WaitingStrip({
     </StripShell>
   );
   if (!helper) return strip;
+  if (typeof helper !== "string") {
+    return (
+      <View>
+        {strip}
+        <View testID="arena-strip-waiting-helper" className="mt-3">
+          {helper}
+        </View>
+      </View>
+    );
+  }
   return (
     <View>
       {strip}

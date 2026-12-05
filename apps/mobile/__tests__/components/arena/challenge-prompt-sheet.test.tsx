@@ -69,6 +69,17 @@ jest.mock("@/lib/match-flow/use-timekeeper-enabled", () => ({
   useTimekeeperEnabled: () => mockTimekeeper,
 }));
 
+// Whether the challenger pre-picked a timekeeper (P-TKS-02 frame 5): null
+// (the read runs) unless a test says otherwise; the calls are recorded.
+let mockPrePicked: boolean | null = null;
+const mockPrePickedCalls: { challengeId: string | null; enabled: boolean }[] = [];
+jest.mock("@/lib/arena/use-challenge-pre-picked", () => ({
+  useChallengePrePicked: (challengeId: string | null, enabled: boolean) => {
+    mockPrePickedCalls.push({ challengeId, enabled });
+    return enabled ? mockPrePicked : null;
+  },
+}));
+
 // The window the prompt sizes itself against. Default: iPhone 14/15 (844pt).
 let mockWindow = { width: 390, height: 844, scale: 3, fontScale: 1 };
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
@@ -152,6 +163,8 @@ beforeEach(() => {
   mockGetRatingStakes.mockResolvedValue(null);
   mockGetEloStakes.mockReset();
   mockTimekeeper = { enabled: false, known: false };
+  mockPrePicked = null;
+  mockPrePickedCalls.length = 0;
   mockNotify.mockClear();
   mockImpact.mockClear();
   __setReduceMotionForTests(false);
@@ -530,25 +543,72 @@ describe("ChallengePromptSheet without rating stakes (timekeeper mode A11, O1)",
     expect(screen.queryByText(TIMEKEEPER_COPY["TK-AR1"])).toBeNull();
   });
 
-  it("the flag known ON: TK-AR1 in its place, in ink (board P-TK-B1)", () => {
+  it("the flag known ON, no pre-pick (P-TKS-02 frame 5): TKS-V01 then TKS-128, in ink, and no rating", () => {
     mockTimekeeper = { enabled: true, known: true };
+    mockPrePicked = false;
     const screen = render(<Harness challenge={RIVAL} />);
     const line = screen.getByTestId("challenge-prompt-fallback");
-    expect(line).toHaveTextContent("Accept, then pick a timekeeper together.");
+    expect(line).toHaveTextContent(TIMEKEEPER_COPY["TKS-V01"]);
+    expect(line).toHaveTextContent("Accept, then one of you asks a timekeeper.");
     expect([paletteFor("light").text, paletteFor("dark").text]).toContain(colorOf(line));
+    expect(screen.getByTestId("challenge-prompt-leave-line")).toHaveTextContent(TIMEKEEPER_COPY["TKS-128"]);
     expect(screen.queryByText(SHIPPED)).toBeNull();
+    expect(screen.queryByText(TIMEKEEPER_COPY["TK-AR1"])).toBeNull();
     expect(screen.queryByTestId("challenge-prompt-stakes")).toBeNull();
+    // D-11, X-02: the stated weight only, never a rating.
+    expect(screen.getByTestId("challenge-prompt-meta")).toHaveTextContent("190 LBS");
+    expect(screen.queryByText(/ELO/)).toBeNull();
+    expect(mockPrePickedCalls.at(-1)).toEqual({ challengeId: "ch-1", enabled: true });
+  });
+
+  it("the flag known ON with a pre-pick: TKS-127 names the challenger", () => {
+    mockTimekeeper = { enabled: true, known: true };
+    mockPrePicked = true;
+    const screen = render(<Harness challenge={{ ...RIVAL, challengerName: "Marco Reyes" }} />);
+    expect(screen.getByTestId("challenge-prompt-fallback")).toHaveTextContent(
+      TIMEKEEPER_COPY["TKS-127"]({ athleteA: "M. Reyes" }),
+    );
+    expect(screen.getByTestId("challenge-prompt-fallback")).toHaveTextContent(
+      "Accept and we ask M. Reyes's timekeeper pick straight away. You can add one too.",
+    );
+    expect(screen.queryByText(TIMEKEEPER_COPY["TKS-V01"])).toBeNull();
+    expect(screen.getByTestId("challenge-prompt-leave-line")).toHaveTextContent(TIMEKEEPER_COPY["TKS-128"]);
+  });
+
+  it("the flag known ON while the pick read runs: two empty lines are reserved (never a line that turns false), so the buttons never move", () => {
+    mockTimekeeper = { enabled: true, known: true };
+    mockPrePicked = null;
+    const screen = render(<Harness challenge={RIVAL} />);
+    const style = StyleSheet.flatten(screen.getByTestId("challenge-prompt-fallback").props.style) as { minHeight?: number; lineHeight?: number };
+    expect(style.minHeight).toBeGreaterThanOrEqual((style.lineHeight ?? 0) * 2);
+    expect(screen.getByTestId("challenge-prompt-fallback")).toHaveTextContent("");
+    expect(screen.queryByText(TIMEKEEPER_COPY["TKS-V01"])).toBeNull();
+    expect(screen.queryByText(/timekeeper pick straight away/)).toBeNull();
+  });
+
+  it.each([
+    ["unknown", { enabled: false, known: false }],
+    ["off", { enabled: false, known: true }],
+  ])("the flag %s: no pick read, no TKS-128 line, the rating kept (the shipped prompt)", (_l, flag) => {
+    mockTimekeeper = flag;
+    const screen = render(<Harness challenge={RIVAL} />);
+    expect(mockPrePickedCalls.every((c) => !c.enabled)).toBe(true);
+    expect(screen.queryByTestId("challenge-prompt-leave-line")).toBeNull();
+    expect(screen.getByTestId("challenge-prompt-meta")).toHaveTextContent("ELO 1350 · 190 LBS");
+    const style = StyleSheet.flatten(screen.getByTestId("challenge-prompt-fallback").props.style) as { minHeight?: number };
+    expect(style.minHeight).toBeUndefined();
   });
 
   it("follows the flag while the card is up, and keeps the line through a Later and reopen", () => {
+    mockPrePicked = false;
     const screen = render(<Harness challenge={RIVAL} />);
     expect(screen.getByTestId("challenge-prompt-fallback")).toHaveTextContent(SHIPPED);
     mockTimekeeper = { enabled: true, known: true };
     screen.rerender(<Harness challenge={RIVAL} />);
-    expect(screen.getByTestId("challenge-prompt-fallback")).toHaveTextContent(TIMEKEEPER_COPY["TK-AR1"]);
+    expect(screen.getByTestId("challenge-prompt-fallback")).toHaveTextContent(TIMEKEEPER_COPY["TKS-V01"]);
     screen.rerender(<Harness challenge={null} />);
     screen.rerender(<Harness challenge={RIVAL} />);
-    expect(screen.getByTestId("challenge-prompt-fallback")).toHaveTextContent(TIMEKEEPER_COPY["TK-AR1"]);
+    expect(screen.getByTestId("challenge-prompt-fallback")).toHaveTextContent(TIMEKEEPER_COPY["TKS-V01"]);
   });
 });
 
