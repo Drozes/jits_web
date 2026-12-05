@@ -4,16 +4,20 @@
  * The harness writes to a database (resets ELO, cancels matches) and drives a
  * real app. It must never be able to touch anything but the local stack, so
  * `loadConfig()` HARD REFUSES to return unless:
- *   - the Supabase API is 127.0.0.1/localhost:54321 with no path/query tricks,
- *   - the database is the fixed local target in `lib/psql.ts` (not
- *     configurable at all; PG* env vars are stripped when psql is spawned),
+ *   - the Supabase API is a plain local URL of an allowed local stack
+ *     (`lib/stacks.ts`: the shared stack 54321, the default, or the
+ *     integration stack 55821), with no path/query tricks,
+ *   - the database URL is that SAME stack's local database (psql gets a
+ *     connection string built from fixed parts and that port only, never the
+ *     URL; PG* env vars are stripped when psql is spawned),
  *   - every dotenv file Expo loads for the app (`.env`, `.env.local`,
  *     `.env.development`, `.env.development.local`) that sets
- *     EXPO_PUBLIC_SUPABASE_URL points at the local stack (a runtime check in
- *     preflight then proves the running app really talks to it),
+ *     EXPO_PUBLIC_SUPABASE_URL points at that same stack's API (a runtime
+ *     check in preflight and every scenario then proves the running app
+ *     really talks to it),
  *   - the bot's key is a publishable/anon key, never an `sb_secret_` or a
  *     service_role JWT (the bot must be subject to RLS exactly like the app),
- *   - the realtime container name looks like a local Supabase container.
+ *   - the realtime container is that stack's own (E8 pauses it).
  *
  * Machine-specific values (simulator UDID, idb's Python, the Metro log) are
  * NOT committed: they come from env vars or the gitignored
@@ -22,10 +26,11 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { queryJson } from "./lib/psql";
+import { queryJson, useLocalDbPort } from "./lib/psql";
 import { registerSecret } from "./lib/redact";
 import { EnvError } from "./lib/util";
 import { parseSimsEnv, simsFrom } from "./sim/sims-config";
+import { dbPortFor, defaultDbUrl, SHARED_STACK, stackForApi, type LocalStack } from "./lib/stacks";
 
 export const REPO_ROOT = resolve(__dirname, "../..");
 export const HARNESS_DIR = __dirname;
@@ -40,12 +45,17 @@ export const FOURTH_ACCOUNT = { email: "demo-gold@elorated.dev", name: "Demo Gol
 
 export interface Config {
   supabaseUrl: string;
+  /** The local database of the same stack (`MATCH_LOOP_DB_URL` or `dbUrl`; default the API's stack's). */
+  dbUrl: string;
+  /** The allowed local stack the API and database belong to (`lib/stacks.ts`). */
+  stack: LocalStack["name"];
   publishableKey: string;
   udid: string;
   /**
    * The simulator of each account for role rotation and the three-simulator
    * runs (plan 7.5): `sims` in local.config.json or `MATCH_LOOP_SIMS`
-   * (`blue=UDID,red=UDID,green=UDID`); Blue's defaults to `udid`.
+   * (`red=UDID,green=UDID`); Blue's is always `udid` (a different
+   * `sims.blue` is refused, `sim/sims-config.ts`).
    */
   sims: Partial<Record<"blue" | "red" | "green", string>>;
   bundleId: string;
@@ -77,6 +87,7 @@ export interface AthleteIds {
 
 interface LocalConfigFile {
   udid?: string;
+  dbUrl?: string;
   sims?: Partial<Record<"blue" | "red" | "green", string>>;
   idbPython?: string;
   metroLog?: string;
@@ -118,9 +129,13 @@ export function loadConfig(): Config {
   const f = readLocalConfig();
   const requireEnv = process.env.MATCH_LOOP_REQUIRE_METRO_LOG;
   const udid = required("udid", "MATCH_LOOP_UDID", pick("MATCH_LOOP_UDID", f.udid));
+  const supabaseUrl = pick("MATCH_LOOP_SUPABASE_URL", f.supabaseUrl, `http://127.0.0.1:${SHARED_STACK.apiPort}`)!;
+  const stack = stackForApi(supabaseUrl);
   const simsEnv = process.env.MATCH_LOOP_SIMS?.trim();
   const cfg: Config = {
-    supabaseUrl: pick("MATCH_LOOP_SUPABASE_URL", f.supabaseUrl, "http://127.0.0.1:54321")!,
+    supabaseUrl,
+    dbUrl: pick("MATCH_LOOP_DB_URL", f.dbUrl, defaultDbUrl(stack))!,
+    stack: stack.name,
     // The local stack's well-known publishable key (not a secret).
     publishableKey: pick("MATCH_LOOP_SUPABASE_KEY", f.publishableKey, "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH")!,
     udid,
@@ -131,7 +146,7 @@ export function loadConfig(): Config {
     requireMetroLog: requireEnv !== undefined ? requireEnv === "1" || requireEnv === "true" : f.requireMetroLog ?? true,
     jrBeRoot: pick("MATCH_LOOP_JR_BE", f.jrBeRoot, resolve(REPO_ROOT, "../jr_be"))!,
     idbPython: required("idbPython", "MATCH_LOOP_IDB_PYTHON", pick("MATCH_LOOP_IDB_PYTHON", f.idbPython)),
-    realtimeContainer: pick("MATCH_LOOP_REALTIME_CONTAINER", f.realtimeContainer, "supabase_realtime_jr_be")!,
+    realtimeContainer: pick("MATCH_LOOP_REALTIME_CONTAINER", f.realtimeContainer, stack.realtimeContainer)!,
     emails: {
       blue: "demo-blue@elorated.dev",
       red: "demo-red@elorated.dev",
@@ -141,6 +156,8 @@ export function loadConfig(): Config {
     names: { blue: "Demo Blue", red: "Demo Red", green: "Demo Green", gold: FOURTH_ACCOUNT.name },
   };
   assertSafe(cfg);
+  // psql follows the checked database (its port only; the URL never reaches libpq).
+  useLocalDbPort(dbPortFor(cfg.dbUrl, stackForApi(cfg.supabaseUrl)));
   return cfg;
 }
 
@@ -153,15 +170,17 @@ export const EXPO_ENV_FILES = [".env", ".env.development", ".env.local", ".env.d
 
 /** Throws EnvError unless every target is the local stack. */
 export function assertSafe(cfg: Config, mobileDir = join(REPO_ROOT, "apps/mobile")): void {
-  const api = new URL(cfg.supabaseUrl);
-  if (!isLocalHost(api.hostname) || api.port !== "54321" || api.search || api.username || api.password) {
-    throw new EnvError(`REFUSING: Supabase URL ${cfg.supabaseUrl} is not the plain local API (127.0.0.1:54321)`);
-  }
+  const stack = stackForApi(cfg.supabaseUrl);
+  dbPortFor(cfg.dbUrl, stack);
+  if (cfg.stack !== stack.name) throw new EnvError(`REFUSING: config says stack ${cfg.stack}, the API is the ${stack.name} stack's`);
   assertBotKey(cfg.publishableKey);
   if (!/^supabase_realtime_[A-Za-z0-9_-]+$/.test(cfg.realtimeContainer)) {
     throw new EnvError(
       `REFUSING: realtime container "${cfg.realtimeContainer}" does not match ^supabase_realtime_ (E8 pauses it)`,
     );
+  }
+  if (cfg.realtimeContainer !== stack.realtimeContainer) {
+    throw new EnvError(`REFUSING: realtime container "${cfg.realtimeContainer}" is not the ${stack.name} stack's (${stack.realtimeContainer}); E8 would pause another stack`);
   }
 
   // The app under test must be pointed at the same local backend, in every
@@ -180,9 +199,9 @@ export function assertSafe(cfg: Config, mobileDir = join(REPO_ROOT, "apps/mobile
     } catch {
       throw new EnvError(`REFUSING: apps/mobile/${file} EXPO_PUBLIC_SUPABASE_URL is not a URL`);
     }
-    if (!isLocalHost(host.hostname) || host.port !== "54321") {
+    if (!isLocalHost(host.hostname) || host.port !== String(stack.apiPort)) {
       throw new EnvError(
-        `REFUSING: apps/mobile/${file} EXPO_PUBLIC_SUPABASE_URL is ${host.host}, not the local stack`,
+        `REFUSING: apps/mobile/${file} EXPO_PUBLIC_SUPABASE_URL is ${host.host}, not the ${stack.name} stack the harness drives (127.0.0.1:${stack.apiPort}); restart Metro with the app env for this stack`,
       );
     }
   }

@@ -1,4 +1,5 @@
 import { EnvError, run } from "./util";
+import { LOCAL_STACKS, SHARED_STACK } from "./stacks";
 
 /**
  * psql as `postgres` against the LOCAL database only.
@@ -7,19 +8,33 @@ import { EnvError, run } from "./util";
  * query parameters and every `PG*` environment variable, any of which could
  * silently re-aim a URL that "looks" local. So the connection string is built
  * here from fixed parts, and psql is spawned with an environment that has
- * every `PG*` variable (and PGSERVICEFILE / PGPASSFILE) stripped.
+ * every `PG*` variable (and PGSERVICEFILE / PGPASSFILE) stripped. The one
+ * variable part is the port, and only an allowed local stack's database port
+ * can be set (`lib/stacks.ts`; `loadConfig()` sets it from the checked
+ * database URL). The default is the shared stack's 54322.
  */
 export const LOCAL_DB = Object.freeze({
   host: "127.0.0.1",
-  port: 54322,
   dbname: "postgres",
   user: "postgres",
   password: "postgres",
 });
 
-const CONNINFO =
-  `host=${LOCAL_DB.host} hostaddr=${LOCAL_DB.host} port=${LOCAL_DB.port} ` +
-  `dbname=${LOCAL_DB.dbname} user=${LOCAL_DB.user} sslmode=disable connect_timeout=5`;
+let dbPort: number = SHARED_STACK.dbPort;
+
+/** Point psql at an allowed local stack's database (never another port). */
+export function useLocalDbPort(port: number): void {
+  if (!LOCAL_STACKS.some((s) => s.dbPort === port)) throw new EnvError(`REFUSING: database port ${port} is no allowed local stack's`);
+  dbPort = port;
+}
+
+/** The connection string psql gets (pure but for the current port, for tests). */
+export function connInfo(): string {
+  return (
+    `host=${LOCAL_DB.host} hostaddr=${LOCAL_DB.host} port=${dbPort} ` +
+    `dbname=${LOCAL_DB.dbname} user=${LOCAL_DB.user} sslmode=disable connect_timeout=5`
+  );
+}
 
 /** process.env minus anything libpq reads, plus the fixed local password. */
 export function psqlEnv(): NodeJS.ProcessEnv {
@@ -37,7 +52,7 @@ export async function psql(sql: string, timeoutMs = 20_000): Promise<string> {
   try {
     const { stdout } = await run(
       "psql",
-      [CONNINFO, "-X", "-v", "ON_ERROR_STOP=1", "-Atq", "-c", sql],
+      [connInfo(), "-X", "-v", "ON_ERROR_STOP=1", "-Atq", "-c", sql],
       { timeoutMs, env: psqlEnv() },
     );
     return stdout.trim();

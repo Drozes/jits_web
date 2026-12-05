@@ -24,6 +24,8 @@ const ATHLETE = "d399ca0e-610c-4f6e-a08c-bbc18872f8d4";
 function cfg(over: Partial<Config> = {}): Config {
   return {
     supabaseUrl: "http://127.0.0.1:54321",
+    dbUrl: "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
+    stack: "shared",
     publishableKey: "sb_publishable_test",
     udid: "X",
     sims: { blue: "X" },
