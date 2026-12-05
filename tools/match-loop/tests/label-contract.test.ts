@@ -22,6 +22,8 @@ import {
   FACEOFF_LEAVE,
   ARENA_GO_LIVE,
   ARENA_GO_OFFLINE,
+  CHALLENGE_SENT_CANCEL,
+  waitingPlateQueries,
   HOLD_TO_END_MS,
   PROMPT_BUTTONS,
   READY_CAPTURE_HINT,
@@ -607,4 +609,17 @@ test("nothing in the harness taps or waits on a bare Go live / Go offline label 
     if (f !== "sim/capture-screens.ts" && lines.some((l) => /\btap\w*\(/.test(l))) offenders.push(`${f} (taps)`);
   }
   assert.deepEqual(offenders, []);
+});
+
+// --- the challenge-sent screen (slice A, PM-TKS-64) ------------------------------------
+
+test("Blue's sent challenge reads as out on the Arena strip or on the challenge-sent screen, never on a look-alike", () => {
+  const qs = waitingPlateQueries("Demo Red");
+  const any = (e: AXElement) => qs.some((q) => matches(e, q));
+  assert.equal(any(el({ AXLabel: "Waiting for Demo Red", type: "StaticText" })), true, "the Arena's strip (flag off)");
+  assert.equal(any(el({ AXLabel: "Waiting for D. Red", type: "Heading", AXUniqueId: "challenge-sent-title" })), true, "the sent screen's title (flag on)");
+  assert.equal(any(el({ AXLabel: "Waiting for D. Red", type: "StaticText" })), false, "a short name without the sent screen's testID");
+  assert.equal(any(el({ AXLabel: "Waiting for D. Green", type: "Heading", AXUniqueId: "challenge-sent-title" })), false, "another opponent");
+  assert.equal(matches(el({ AXLabel: "Cancel challenge", AXUniqueId: "challenge-sent-cancel", type: "StaticText" }), CHALLENGE_SENT_CANCEL), true);
+  assert.equal(matches(el({ AXLabel: "Cancel challenge", type: "Button" }), CHALLENGE_SENT_CANCEL), false, "the Arena strip's Cancel is not the sent screen's");
 });

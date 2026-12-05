@@ -20,6 +20,7 @@ import { ExpectationTimeout, HarnessError } from "../lib/util";
 import { PROMPT_INPUT_GUARD_MS } from "../../../apps/mobile/lib/arena/constants";
 import { MATCH_STEPS, type MatchStep } from "../../../apps/mobile/lib/match-flow/step-router";
 import { DOB_REQUIRED_COPY } from "../../../packages/shared/src/utils/invite-copy";
+import { shortName } from "../../../apps/mobile/lib/match-flow/short-name";
 
 /**
  * The invite claim screen (apps/mobile/app/(app)/invite/claim.tsx): what
@@ -343,6 +344,25 @@ export const READY_CAPTURE_HINT = {
 export const ARENA_GO_LIVE: Query = { id: "arena-segment-live", label: "Go live", type: "Button" };
 export const ARENA_GO_OFFLINE: Query = { id: "arena-segment-offline", label: "Go offline", type: "Button" };
 
+/**
+ * Blue's sent challenge, wherever the app shows it (pure, for tests): the
+ * Arena's waiting strip ("Waiting for {name}", the shipped sent state, flag
+ * off or unknown), or the challenge-sent screen the Arena pushes right after
+ * a send when `timekeeper_role` is known ON (slice A, PM-TKS-64,
+ * `components/arena/challenge-sent-screen.tsx`: its title "Waiting for {short
+ * name}" is a header). Either one means the challenge is out.
+ */
+export function waitingPlateQueries(name: string): Query[] {
+  const names = [...new Set([name, shortName(name)])].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return [
+    { label: `Waiting for ${name}`, type: "StaticText" },
+    { id: "challenge-sent-title", label: new RegExp(`^Waiting for (?:${names.join("|")})$`, "i") },
+  ];
+}
+
+/** The challenge-sent screen's own Cancel (slice A). */
+export const CHALLENGE_SENT_CANCEL: Query = { id: "challenge-sent-cancel", label: "Cancel challenge" };
+
 /** testIDs from apps/mobile/components/layout/header-status-chip.tsx / header-live-dot.tsx. */
 export const HEADER_CHIP_ID = "header-status-chip";
 export const HEADER_LIVE_DOT_ID = "header-live-dot";
@@ -562,11 +582,22 @@ export class Screens {
     }
   }
 
+  /** Blue's sent challenge, on the Arena's strip or on the challenge-sent screen (`waitingPlateQueries`). */
   async waitWaitingPlate(name: string, timeoutMs = 10_000): Promise<void> {
-    await this.idb.waitFor({ label: `Waiting for ${name}`, type: "StaticText" }, timeoutMs);
+    await this.idb.waitAny(waitingPlateQueries(name), timeoutMs);
   }
 
+  /**
+   * Withdraw Blue's sent challenge. While the challenge-sent screen is up two
+   * "Cancel challenge" controls exist (it and the Arena's strip under it), so
+   * the screen's own `challenge-sent-cancel` is tapped when it is there.
+   */
   async cancelOutgoing(): Promise<void> {
+    const sent = await this.idb.find(CHALLENGE_SENT_CANCEL);
+    if (sent) {
+      await this.idb.tap(sent);
+      return;
+    }
     await this.idb.tapQ({ label: "Cancel challenge", type: "Button" });
   }
 
