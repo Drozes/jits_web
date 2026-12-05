@@ -21,7 +21,7 @@ States: 3, 2, 1 (each slams in), GO (`GoFlash`: "GRAPPLE" in Bebas 116, `on-medi
 
 ## Motion
 
-Registry row **Countdown slam** (Moment): each numeral drops in from 1.6x (`SLAM_FROM_SCALE`) and lands in about 140ms (`SLAM_MS`, ease-out back 1.7) with a 100ms fade; the bar drains linearly over the whole countdown to GO; `countdownTick` (Heavy) per numeral and `countdownGo` at GO (fired by `LiveStage`). GO slams in the same way then fades over 700ms. Reduce Motion: numerals crossfade over `duration.fast` 240ms, the bar still drains (it is a timer), haptics kept.
+Registry row **Countdown slam** (Moment): the countdown is 3s, except a two-athlete own-weight match, which counts the server's 3 or 10s (`countdown_seconds`) and holds a still frame (no numeral, no bar, no haptic) until it knows. Each numeral drops in from 1.6x (`SLAM_FROM_SCALE`) and lands in about 140ms (`SLAM_MS`, ease-out back 1.7) with a 100ms fade; the bar drains linearly over the whole countdown to GO; `countdownTick` (Heavy) per numeral and `countdownGo` at GO (fired by `LiveStage`). GO slams in the same way then fades over 700ms. Reduce Motion: numerals crossfade over `duration.fast` 240ms, the bar still drains (it is a timer), haptics kept.
 
 ## Source
 

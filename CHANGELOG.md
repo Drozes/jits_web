@@ -12,17 +12,47 @@ Contract `tks-handoff/CONTRACT.md` part 2 (frozen 2026-12-05). The Foundation la
 - `apps/mobile/lib/dev/dev-sim-hooks.ts`, `dev-control-protocol.ts`, `dev-control-channel.ts`: the dev-only simulated camera and request interceptor (lifted from the simulator spike), armed by the iOS user default `devSim` or the realtime topic `dev-sim:<athleteId>`; inert in a release bundle (`__tests__/lib/dev/dev-sim-hooks-inert.test.ts`).
 - `apps/mobile/lib/match-flow/timekeeper-telemetry.ts`: the three client events of plan section 13 under the `tk.` tag prefix (scrubbed to the athlete id).
 - `apps/mobile/lib/match-flow/timekeeper-copy-tks.ts`: the 343 generated `TKS-*` copy ids, from `design/native-screens/proposals/2026-11-30-timekeeper-simplified/COPY-DECK.json` by `tools/gen-copy-ids.mjs`; conformance checks `__tests__/lib/match-flow/copy-deck-conformance.test.ts` and `__tests__/design/board-copy-walk.test.ts`.
-- `apps/mobile/components/match-flow/faceoff/vs-plate.tsx` (VsPlate, VsPlateSeatFooter, formatLbs), `faceoff-top-bar.tsx` (the top bar, Leave and Android back, moved unchanged), `countdown-chip.tsx` (every countdown on the server clock).
+- `apps/mobile/components/match-flow/faceoff/vs-plate.tsx` (VsPlate, VsPlateSeatFooter, formatLbs; the red side rule only on an athlete's own phone), `faceoff-top-bar.tsx` (the top bar, Leave and Android back, moved unchanged), `countdown-chip.tsx` (every countdown on the server clock).
+- `apps/mobile/lib/match-flow/timekeeper-actions.ts`: `releaseSeatForReason` (camera or recording consent refused before the start; `use_leave` once the match has started).
+- `apps/mobile/lib/video/capture-permissions.ts`: one camera and microphone permission source for the post-accept step and the camera card, simulated-camera aware in dev builds only.
+- Pull to refresh on the timekeeper finder: the match wizard's ScrollView carries a RefreshControl on the crew step (`components/match-flow/crew/crew-refresh.ts`).
+- Copy deck: 25 more NOSRC ids (`TKS-N18` to `TKS-N42`: the finder and asked-person lines slice A needed, Home's Go live label, the Timed matches label, the Admin > Repeat flaggers strings) and `SHIPPED_COPY.cancel`, `SHIPPED_COPY.byFinish`.
 - Stubs with frozen props for the slices: `faceoff/own-weight-faceoff.tsx`, `own-weight-edit-sheet.tsx` (props in `own-weight-edit-sheet.props.ts`), `weight-dispute-no-contest.tsx`, `lib/match-flow/own-weight-filming.ts`, `lib/moderation/use-filming-setup.ts`, `components/highlight-viewer/verdict-share-block.tsx`.
 
 **Changed**
 - `apps/mobile/lib/match-flow/match-roles.ts`: `caps.weightRules` (own-weight rules for timekeeper mode and a two-athlete `own_weight_only` match), the own-weight two-athlete caps, and no athlete confirm in timekeeper mode (D-8).
 - Routing (`step-router.ts`, `reconcile.ts`, `step-transitions.ts`): a seated timekeeper-mode athlete is on one merged face-off (`ready`), a two-athlete own-weight match starts on `ready`, a weight-dispute cancel takes an athlete to the NO CONTEST screen and exits the timekeeper with its toast. A legacy match routes exactly as before.
-- `apps/mobile/lib/match-flow/use-timekeeper-state.ts`: also runs for an own-weight two-athlete match (2 s on the face-off, 1 s on live until the countdown length is known), listens to the queue and flag tables, feeds the server clock estimate and asks the server to apply its earliest deadline (`tick_timekeeper_match`).
+- `apps/mobile/lib/match-flow/use-timekeeper-state.ts`: also runs for an own-weight two-athlete match (2 s on the face-off, 1 s on live until the countdown length is known), listens to the queue and flag tables, feeds the server clock estimate, and asks the server to apply every deadline it shows once passed (`tick_timekeeper_match`; a deadline still shown after its tick is ticked again, at most three times). A timekeeper who loses the seat is told why (`get_my_timekeeping_match`).
+- `answerWeightFlag` sends the flagger's weight as seen (PM-TKS-56).
 - `TK-W2`'s description: "No timekeeper joined in time. Nothing counts for either of you." (PM-TKS-9).
 - TK-D9's chip counts down on the server clock instead of the device clock.
 - The Matches tab and Film Room helpers say "Turn on filming at the face-off" (the legacy face-off row keeps "Record from my phone").
 - `apps/mobile/lib/video/use-video-recorder.ts`: reports `cameraReady` and `micPermission` (the timekeeper's heartbeat and the film card read them).
+- DESIGN.md Motion registry (and `design/system/project/Motion.md`): "The tap" is the submission winner's only, in every match; "Countdown slam" counts the server's 3 or 10 s in a two-athlete own-weight match; new "Thanks rise" on the timekeeper's done heading.
+
+**Fixed**
+- A recording that produced no file no longer leaves its upload entry pending ("preparing upload" forever under the result step).
+
+### Mobile: timekeeper mode, simplified (slices)
+
+Lines the slices asked for; each lands with its slice's merge.
+
+**Changed**
+- Timekeeper mode: Who's timing? asks a queue of up to 3 one at a time (RECENT, HERE NOW, FRIENDS, search from 3 letters, Ask again, Keep looking +5:00, seat-failure banner) (`apps/mobile/components/match-flow/crew/`).
+- The asked person's sheet shows who asked, the match length and consent inline with Accept and film; Decline confirms only within 2 s.
+- The timekeeper-mode challenge prompt shows no rating and the pre-pick line; the pre-pick list sits under the sent challenge.
+- Home shows the standby banner, the timekeeper request banner and the released or seat-ended notice.
+- The reel lane helper reads "Turn on filming at the face-off."
+- The timekeeper-mode athlete verdict (P-TKS-07 frames 4 to 6, `components/match-flow/verdict/verdict-timekeeper-mode.tsx`); the payoff plays on first view in timekeeper mode (X-07); the tap marks are the submission winner's only, in every match (X-10).
+
+**Added**
+- Post-accept camera and microphone step for timekeepers (`components/match-flow/crew/post-accept-permissions.tsx`).
+- Profile "Timed N matches" (`components/profile/timed-matches-row.tsx`, `lib/profile/use-timed-matches.ts`).
+- Admin > Repeat flaggers (`app/(app)/settings/admin/flaggers.tsx`, `components/admin/repeat-flaggers.tsx`, `lib/admin/use-repeat-flaggers.ts`).
+- Held by slice D until it commits: the timekeeper's result form (`result-form-tk.tsx`, `result-finish-sheet.tsx`) and done screen (`timekeeper-done-upload.tsx`).
+
+**Fixed**
+- The header chip no longer says CONFIRM for a timekeeper-mode match (`components/layout/use-confirm-owed.ts`).
 
 ### Mobile: dynamic capture bitrate (jits-n2im.33.1)
 
