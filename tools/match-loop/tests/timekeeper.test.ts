@@ -8,9 +8,6 @@
  * the pending rule and the scenario registry.
  */
 import { after, test } from "node:test";
-// The harness skeleton's tests (role rotation, fleet, dev hooks, TS stubs):
-// registered here until the root `match-loop:test` script lists the file.
-import "./tks-harness.test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
