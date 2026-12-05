@@ -34,6 +34,7 @@ jest.mock("@/components/match-flow/steps/result-step", () => ({ ResultStep: mock
 jest.mock("@/components/match-flow/steps/confirm-step", () => ({ ConfirmStep: mockProbe("confirm") }));
 jest.mock("@/components/match-flow/steps/end-step", () => ({ EndStep: mockProbe("end") }));
 jest.mock("@/components/match-flow/faceoff/faceoff-body", () => ({ FaceoffBody: mockProbe("faceoff") }));
+jest.mock("@/components/match-flow/faceoff/own-weight-faceoff", () => ({ OwnWeightFaceoffBody: mockProbe("own-weight") }));
 jest.mock("@/components/match-flow/verdict/verdict-step", () => ({ VerdictStep: mockProbe("verdict") }));
 jest.mock("@/components/match-flow/crew/crew-step", () => ({ CrewStep: mockProbe("crew") }));
 jest.mock("@/components/match-flow/faceoff/faceoff-timekeeper", () => ({ FaceoffTimekeeper: mockProbe("faceoff-timekeeper") }));
@@ -223,7 +224,8 @@ describe("timekeeper mode: an athlete", () => {
 
   it("face-off and verdict are the athletes' own", () => {
     renderAs("me", true, "ready");
-    expect(mockProps.faceoff.phase).toBe("ready");
+    // PM-TKS-58 (CONTRACT part 2 6.4 stub pin replaced by slice B): the own-weight face-off, in timekeeper mode.
+    expect(mockProps["own-weight"]).toMatchObject({ mode: "timekeeper" });
     renderAs("me", true, "summary");
     expect(mockProps.verdict).toBeDefined();
   });

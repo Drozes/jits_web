@@ -12,7 +12,10 @@ import {
   RECORDING_BYTES_PER_SECOND,
   RECORDING_SPACE_MARGIN,
   estimateRecordingBytes,
+  lowSpaceText,
+  recordingShortfallGb,
   recordingSpaceWarning,
+  useFreeSpaceAtOpen,
   useRecordingSpaceWarning,
 } from "@/lib/video/recording-space";
 
@@ -62,5 +65,33 @@ describe("useRecordingSpaceWarning", () => {
     const { result } = renderHook(() => useRecordingSpaceWarning(true, 600));
     await waitFor(() => expect(mockFreeDisk).toHaveBeenCalled());
     expect(result.current).toBeNull();
+  });
+});
+
+describe("the own-weight film card's check at face-off open (timekeeper mode, simplified; P-TKS-03 frame 1c)", () => {
+  it("the shortfall in GB and the shipped words for it", () => {
+    expect(recordingShortfallGb(200 * 1024 * 1024, 600)).toBe(0.5);
+    expect(recordingShortfallGb(10 * GB, 360)).toBeNull();
+    expect(recordingShortfallGb(null, 360)).toBeNull();
+    expect(lowSpaceText(0.3)).toBe("Not enough space on this phone to record. Free up 0.3 GB.");
+    expect(lowSpaceText(1)).toBe("Not enough space on this phone to record. Free up 1 GB.");
+    // 432 MB for a 6:00 match (plan 3.2).
+    expect(estimateRecordingBytes(360)).toBe(432_000_000);
+  });
+
+  it("checks once when the face-off opens, with no switch involved", async () => {
+    mockFreeDisk.mockResolvedValue(100 * 1024 * 1024);
+    const { result, rerender } = renderHook(({ on }: { on: boolean }) => useFreeSpaceAtOpen(on, 360), { initialProps: { on: true } });
+    await waitFor(() => expect(result.current).not.toBeNull());
+    expect(result.current?.gbToFree).toBeGreaterThan(0);
+    rerender({ on: true });
+    expect(mockFreeDisk).toHaveBeenCalledTimes(1);
+  });
+
+  it("disabled: no read, nothing to say (negative)", async () => {
+    const { result } = renderHook(() => useFreeSpaceAtOpen(false, 360));
+    await Promise.resolve();
+    expect(result.current).toBeNull();
+    expect(mockFreeDisk).not.toHaveBeenCalled();
   });
 });
