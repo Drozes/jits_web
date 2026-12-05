@@ -50,6 +50,12 @@ let mockToConfirm: { matchId: string; status: "in_progress"; opponentName: strin
 jest.mock("@/lib/match-flow/active-match-store", () => ({
   useMatchToConfirm: () => mockToConfirm,
 }));
+// The match mode read behind CONFIRM (D-8): every match in this suite is a
+// two-athlete match, so CONFIRM shows exactly as shipped. The timekeeper-mode
+// cases are in `header-status-chip-confirm-mode.test.tsx`.
+jest.mock("@/components/layout/use-confirm-owed", () => ({
+  useConfirmOwed: (matchId: string | null) => matchId !== null,
+}));
 // The match this athlete timekeeps (timekeeper mode A20): none unless a test says so.
 let mockTimekeeping: Record<string, unknown> | null = null;
 const mockTimekeepingSelf: Array<string | null | undefined> = [];

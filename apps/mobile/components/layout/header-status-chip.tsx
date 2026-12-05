@@ -12,6 +12,11 @@
  * mode A20, spec 9.1): it takes precedence over every live state, uses the
  * attention (amber) token and opens that match. Never during the completed
  * match's edit window, when the chip reports live status again (PM20).
+ *
+ * The `▪ CONFIRM` segment shows only for a two-athlete match (legacy or
+ * own-weight), exactly as shipped. A timekeeper-mode athlete has no confirm
+ * step (D-8, `caps.canConfirm` false: the timekeeper records and the result
+ * counts at once), so their open match never draws it (`useConfirmOwed`).
  */
 import * as React from "react";
 import { Pressable, Text, View, useWindowDimensions } from "react-native";
@@ -45,6 +50,7 @@ import { TIMEKEEPER_COPY } from "@/lib/match-flow/timekeeper-copy";
 import { usePalette } from "@/lib/theme/palette";
 import { cn } from "@/lib/cn";
 import { LiveMenuPopover } from "./live-menu-popover";
+import { useConfirmOwed } from "./use-confirm-owed";
 import {
   CHIP_HEIGHT,
   CHIP_MAX_WIDTH,
@@ -238,7 +244,10 @@ function LiveStatusChip({ onArena = false, onSpareWidth }: HeaderStatusChipProps
   const selfId = useArenaSelfId();
   const onMat = useOnMatCount(selfId);
   const nearbyClose = useNearbyCloseCount();
-  const toConfirm = useMatchToConfirm(selfId);
+  const openMatch = useMatchToConfirm(selfId);
+  // D-8: never CONFIRM for a timekeeper-mode match (no athlete confirm step).
+  const confirmOwed = useConfirmOwed(openMatch?.matchId ?? null);
+  const toConfirm = confirmOwed ? openMatch : null;
   const controllerReady = useHasArenaController();
   // Live as drawn, the overlay and pending: ONE snapshot, shared with the
   // Arena bar (rounds 5 and 6), restores and adoptions included.

@@ -49,6 +49,8 @@ jest.mock("@/lib/arena/use-lobby-presence", () => ({
 jest.mock("@/lib/match-flow/active-match-store", () => ({
   useMatchToConfirm: () => null,
 }));
+// The chip's CONFIRM mode read (D-8) imports the client; with no open match it never reads.
+jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 
 const mockAthlete = { id: "a1", current_elo: 1512, highest_elo: 1540, primary_gym_id: null };
 jest.mock("@/lib/auth/hooks", () => ({
