@@ -326,13 +326,15 @@ describe("the timekeeper sees the rated weights, never the profile ones (PM26)",
     s.unmount();
   });
 
+  // B-19, X-02 (PM-TKS-58, slice D): P-TKS-07 frame 1 draws the timekeeper's winner
+  // tiles with the name only; no weight and no rating, rated or profile, anywhere on the form.
   it("result form: both winner tiles", async () => {
     const s = await mountTimekeeper("2026-09-25T12:00:00.000Z");
     await toResult();
     s.getByTestId("match-step-result");
-    expect(s.getByTestId("result-winner-opp-1")).toHaveTextContent(/1487 · 168 LBS/);
-    expect(s.getByTestId("result-winner-me-1")).toHaveTextContent(/1512 · 170\.2 LBS/);
-    expect(lbsTexts(s).join(" ")).not.toMatch(/171\.4|172\.5/);
+    expect(s.getByTestId("result-winner-opp-1")).not.toHaveTextContent(/LBS|1487/);
+    expect(s.getByTestId("result-winner-me-1")).not.toHaveTextContent(/LBS|1512/);
+    expect(lbsTexts(s)).toEqual([]);
     s.unmount();
   });
 

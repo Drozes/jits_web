@@ -59,10 +59,11 @@ beforeEach(() => {
 afterEach(() => jest.useRealTimers());
 
 describe("sole", () => {
-  it("records without claiming: no claim broadcast and no 'recording for both' line", () => {
+  it("records without claiming, on the timekeeper's own form: no claim broadcast and no 'recording for both' line", () => {
     const s = render(<ResultStep {...BASE} entryPolicy="sole" />);
     fireEvent.press(s.getByTestId("result-winner-me-1"));
-    s.getByTestId("result-winner-chip");
+    s.getByTestId("result-form-tk");
+    expect(s.getByTestId("result-winner-me-1").props.accessibilityState).toMatchObject({ selected: true });
     expect(mockClaimBroadcast).not.toHaveBeenCalled();
     expect(s.queryByText(/recording for both of you/)).toBeNull();
   });
