@@ -410,8 +410,19 @@ describe("SHIPPED_COPY: shipped strings a timekeeper-mode surface reuses (deck '
         "back",
         "couldNotConfirm",
         "checkConnection",
+        "cancel",
+        "byFinish",
       ].sort(),
     );
+  });
+
+  it("S279 and S302: the shipped Cancel and the verdict's how-it-ended line (Foundation merge window)", () => {
+    expect(S.cancel).toBe("Cancel");
+    expect(src("components", "arena", "arena-plates.tsx")).toContain(`label="${S.cancel}"`);
+    expect(S.byFinish("Armbar", "04:12")).toBe("by Armbar · 04:12");
+    const VERDICT = src("components", "match-flow", "verdict", "verdict-step.tsx");
+    expect(VERDICT).toContain("`by ${submissionName}`");
+    expect(VERDICT).toContain('.join(" \\u00b7 ")');
   });
 
   it("A2: the face-off's Leave and its label, the same words as the shipped face-off", () => {
@@ -621,9 +632,10 @@ describe("SHIPPED_COPY: shipped strings a timekeeper-mode surface reuses (deck '
       S.elo(1301),
       S.won(A),
       S.athleteConfirmed("M. REYES"),
+      S.byFinish("Armbar", "04:12"),
     ];
-    // 27 plain strings and the 10 builders, rendered.
-    expect(all).toHaveLength(37);
+    // 28 plain strings and the 11 builders, rendered.
+    expect(all).toHaveLength(39);
     for (const s of all) {
       expect([s, s.includes(EM_DASH) || s.includes("!") || /\p{Extended_Pictographic}/u.test(s)]).toEqual([s, false]);
     }
