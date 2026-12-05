@@ -392,6 +392,8 @@ const VARIANTS: Record<string, Record<string, unknown>> = {
     result_edited_at: null,
     viewer_role: "opponent",
     timekeeper: null,
+    // Timekeeper mode, simplified (D-9; CONTRACT.md part 2 section 5.3): a legacy match with the key present.
+    own_weight_only: false,
   },
   reversed: { reverseParticipants: true },
 };

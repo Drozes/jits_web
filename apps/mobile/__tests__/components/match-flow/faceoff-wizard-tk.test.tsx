@@ -161,15 +161,16 @@ afterEach(() => {
 });
 
 describe("a timekeeper-mode athlete", () => {
-  it("weighs in with the timekeeper's row and the face-off timeout, then gets the merged ready, and never starts the match", async () => {
+  it("mounts on the one merged face-off (ready) with the timekeeper's row and the face-off timeout, and never starts the match", async () => {
+    // Timekeeper mode, simplified (CONTRACT.md part 2 section 5): a seated
+    // athlete has no weigh-in step. Until slice B lands the own-weight
+    // face-off, its stub is the shipped ready phase.
     __resetAiConsentForTests({ athleteId: OP, consentAt: "2026-10-14T12:00:00Z", known: true });
     const screen = await mount(OP, tkMatch());
-    screen.getByTestId("match-step-weight");
-    expect(screen.getByTestId("faceoff-timekeeper-row").props.accessibilityLabel).toBe(`${C["TK-F1"]}, J. Cruz, ${C["TK-F2"]}`);
-    expect(screen.getByTestId("timeout-chip-text").props.children).toBe("NO CONTEST IN 5:00");
-    fireEvent.press(screen.getByTestId("weight-confirm"));
-    await flush();
     screen.getByTestId("match-step-ready");
+    expect(screen.queryByTestId("match-step-weight")).toBeNull();
+    screen.getByTestId("faceoff-timekeeper-row");
+    expect(screen.getByTestId("timeout-chip-text").props.children).toBe("NO CONTEST IN 5:00");
     expect(screen.getByTestId("ready-button").props.accessibilityLabel).toBe(C["TK-F4"]);
     expect(screen.getByTestId("ready-panel-opponent").props.accessibilityLabel).toBe("Opponent, ready");
     await act(async () => {
@@ -177,6 +178,16 @@ describe("a timekeeper-mode athlete", () => {
     });
     await flush();
     expect(mockStart).not.toHaveBeenCalled();
+  });
+
+  it("the own-weight face-off's slots (section 6.7): its top above the camera slot, its body below", async () => {
+    __resetAiConsentForTests({ athleteId: OP, consentAt: "2026-10-14T12:00:00Z", known: true });
+    const screen = await mount(OP, tkMatch());
+    const order = testIdOrder(screen);
+    // The stubs stand in until slice B: the top is the shipped FaceoffTop, the body the shipped ready phase.
+    expect(order.indexOf("faceoff-top-label")).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf("faceoff-top-label")).toBeLessThan(order.indexOf("camera-slot"));
+    expect(order.indexOf("camera-slot")).toBeLessThan(order.indexOf("ready-button"));
   });
 
   it("Leave names the opponent and the timekeeper (TK-E4)", async () => {
@@ -224,7 +235,7 @@ describe("the timekeeper offline before the start (TK-D7, spec 4.3)", () => {
     __resetAiConsentForTests({ athleteId: OP, consentAt: "2026-10-14T12:00:00Z", known: true });
     mockGetTkState.mockResolvedValue(offline());
     const screen = await mount(OP, tkMatch());
-    screen.getByTestId("match-step-weight");
+    screen.getByTestId("match-step-ready");
     expect(screen.getByTestId("live-timekeeper-offline")).toBeTruthy();
     screen.getByText("J. CRUZ IS OFFLINE");
     expect(screen.getAllByTestId("timeout-chip")).toHaveLength(1);

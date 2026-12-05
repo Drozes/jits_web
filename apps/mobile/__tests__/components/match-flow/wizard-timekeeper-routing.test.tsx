@@ -114,6 +114,14 @@ jest.mock("@/components/ui/elo-system", () => {
 
 jest.mock("@/lib/error-tracking/sentry", () => ({ captureException: jest.fn() }));
 const mockKeepAwake = jest.fn();
+/** The own-weight film card (slice B's stub, section 6.5), driven here: what it says and what the wizard asked of it. */
+const mockFilming: { recording: boolean; params: { enabled: boolean }[] } = { recording: false, params: [] };
+jest.mock("@/lib/match-flow/own-weight-filming", () => ({
+  useOwnWeightFilming: (p: { enabled: boolean }) => {
+    mockFilming.params.push(p);
+    return { recording: p.enabled && mockFilming.recording, state: "off_choice", lowSpace: null, setOn: () => undefined };
+  },
+}));
 jest.mock("@/lib/match-flow/use-keep-awake", () => ({
   useMatchKeepAwake: (active: boolean) => mockKeepAwake(active),
 }));
@@ -195,9 +203,11 @@ jest.mock("@jits/shared/api/match-rank-change", () => ({
   getMatchRankChange: async () => ({ ok: false, error: { code: "UNKNOWN", message: "n/a" } }),
 }));
 const mockGetTimekeeperState = jest.fn();
+const mockTickTimekeeper = jest.fn(async () => ({ ok: true, data: { applied: [] } }));
 jest.mock("@jits/shared/api/timekeeper", () => ({
   ...jest.requireActual("@jits/shared/api/timekeeper"),
   getTimekeeperMatchState: (...a: unknown[]) => mockGetTimekeeperState(...a),
+  tickTimekeeperMatch: (...a: unknown[]) => mockTickTimekeeper(...(a as [])),
 }));
 
 // The done screen is M5's; the M1 stub's props are what the wizard hands it.
@@ -415,6 +425,8 @@ beforeEach(() => {
   jest.spyOn(console, "warn").mockImplementation(() => undefined);
   mockGetMatchConfirmations.mockResolvedValue([]);
   mockDetailsConfirmations.mockReturnValue([]);
+  mockFilming.recording = false;
+  mockFilming.params.length = 0;
   mockGetMatchDetailsWithConfirmations.mockImplementation(async (...a: unknown[]) => {
     const match = await mockGetMatchDetails(...a);
     return match ? { match, confirmations: mockDetailsConfirmations() } : null;
@@ -456,8 +468,8 @@ describe("timekeeper mode: the athletes", () => {
     screen.getByTestId("match-step-crew");
     mockGetMatchDetails.mockResolvedValue(tkRow("pending"));
     await tick(4_000);
-    screen.getByTestId("match-step-weight");
-    // The athletes' face-off, with its header.
+    // Timekeeper mode, simplified: the one merged face-off (section 5), with its header.
+    screen.getByTestId("match-step-ready");
     screen.getByTestId("faceoff-top-label");
   });
 
@@ -467,15 +479,19 @@ describe("timekeeper mode: the athletes", () => {
     screen.getByTestId("match-step-ready");
   });
 
-  it("stay on the weigh-in while the server has only the other athlete ready", async () => {
-    mockGetTimekeeperState.mockResolvedValue({ ok: true, data: { ...STATE, ready: [{ athleteId: OPP, readyAt: "R" }] } });
-    const screen = await mount(ME, tkRow("pending"));
-    screen.getByTestId("match-step-weight");
+  it("are on the merged face-off whatever the server's ready rows say (no weigh-in step)", async () => {
+    for (const ready of [[], [{ athleteId: OPP, readyAt: "R" }]]) {
+      mockGetTimekeeperState.mockResolvedValue({ ok: true, data: { ...STATE, ready } });
+      const screen = await mount(ME, tkRow("pending"));
+      screen.getByTestId("match-step-ready");
+      expect(screen.queryByTestId("match-step-weight")).toBeNull();
+      screen.unmount();
+    }
   });
 
   it("go back to crew after a pre-start drop-out (A5)", async () => {
     const screen = await mount(ME, tkRow("pending"));
-    screen.getByTestId("match-step-weight");
+    screen.getByTestId("match-step-ready");
     mockGetMatchDetails.mockResolvedValue(tkRow("pending", { timekeeperId: null }));
     await tick(4_000);
     screen.getByTestId("match-step-crew");
@@ -486,47 +502,26 @@ describe("timekeeper mode: the athletes", () => {
     screen.getByTestId("match-step-result");
   });
 
-  it("go back to confirm from the verdict when the timekeeper edits the result (A8)", async () => {
+  it("stay on the verdict when the timekeeper edits the result, whatever the reads say (D-8: no athlete confirm)", async () => {
     mockGetMatchConfirmations.mockResolvedValue([ME]);
     const screen = await mount(ME, tkRow("completed", { outcome: "win" }));
     screen.getByTestId("match-step-summary");
-    mockGetMatchConfirmations.mockResolvedValue([]);
-    mockGetMatchDetails.mockResolvedValue({ ...tkRow("completed", { outcome: "loss" }), result_edit_count: 1 });
-    await act(async () => mockRow.handler?.());
-    await flush();
-    screen.getByTestId("match-step-confirm");
+    for (const ids of [[], [ME], null]) {
+      mockGetMatchConfirmations.mockResolvedValueOnce(ids);
+      mockGetMatchDetails.mockResolvedValue({ ...tkRow("completed", { outcome: "loss" }), result_edit_count: 1 });
+      await act(async () => mockRow.handler?.());
+      await flush();
+      screen.getByTestId("match-step-summary");
+    }
+    expect(screen.queryByTestId("match-step-confirm")).toBeNull();
   });
 
-  it("go back to confirm when the first read after the edit straddles it (A8)", async () => {
-    mockGetMatchConfirmations.mockResolvedValue([ME]);
+  it("mount on the verdict, never confirm, for a completed match nobody confirmed (D-8)", async () => {
+    mockGetMatchConfirmations.mockResolvedValue([]);
     const screen = await mount(ME, tkRow("completed", { outcome: "win" }));
     screen.getByTestId("match-step-summary");
-    // The match read sees the edit; the confirmations read, a moment older, still lists me.
-    mockGetMatchConfirmations.mockResolvedValueOnce([ME]);
-    mockGetMatchDetails.mockResolvedValue({ ...tkRow("completed", { outcome: "loss" }), result_edit_count: 1 });
-    await act(async () => mockRow.handler?.());
-    await flush();
+    await tick(4_000);
     screen.getByTestId("match-step-summary");
-    // The next read is consistent: the edit, and my confirmation gone.
-    mockGetMatchConfirmations.mockResolvedValue([]);
-    await act(async () => mockRow.handler?.());
-    await flush();
-    screen.getByTestId("match-step-confirm");
-  });
-
-  it("go back to confirm when the confirmations read failed at the edit (A8)", async () => {
-    mockGetMatchConfirmations.mockResolvedValue([ME]);
-    const screen = await mount(ME, tkRow("completed", { outcome: "win" }));
-    screen.getByTestId("match-step-summary");
-    mockGetMatchConfirmations.mockResolvedValueOnce(null);
-    mockGetMatchDetails.mockResolvedValue({ ...tkRow("completed", { outcome: "loss" }), result_edit_count: 1 });
-    await act(async () => mockRow.handler?.());
-    await flush();
-    screen.getByTestId("match-step-summary");
-    mockGetMatchConfirmations.mockResolvedValue([]);
-    await act(async () => mockRow.handler?.());
-    await flush();
-    screen.getByTestId("match-step-confirm");
   });
 
   it("read the confirmations from the table, as before, never through get_match_details", async () => {
@@ -579,7 +574,7 @@ describe("timekeeper mode: the athletes", () => {
     const channel = cancelChannel();
     await act(async () => channel.onMatchCancelled?.(OPP));
     await flush();
-    screen.getByTestId("match-step-weight");
+    screen.getByTestId("match-step-ready");
     expect(mockRouterDismissTo).not.toHaveBeenCalled();
   });
 
@@ -591,15 +586,15 @@ describe("timekeeper mode: the athletes", () => {
     expect(mockRouterDismissTo).toHaveBeenCalledWith(EXIT);
   });
 
-  it("still make their own weight reads on the face-off (the challenge row, the weight checks)", async () => {
+  it("read their challenge row on the face-off but never the legacy weight checks (own-weight rules, D-9)", async () => {
     await mount(ME, tkRow("pending", { challengeId: "C1" }));
     expect(mockGetChallengeWeights).toHaveBeenCalledWith(expect.anything(), "C1");
-    expect(mockGetWeightChecks).toHaveBeenCalledWith(expect.anything(), "M1");
+    expect(mockGetWeightChecks).not.toHaveBeenCalled();
   });
 
   it("exit a cancelled match through exitMatchTo", async () => {
     const screen = await mount(ME, tkRow("pending"));
-    screen.getByTestId("match-step-weight");
+    screen.getByTestId("match-step-ready");
     mockGetMatchDetails.mockResolvedValue(tkRow("cancelled", { timekeeperId: null, cancelReason: "faceoff_timeout" }));
     await tick(4_000);
     expect(mockRouterDismissTo).toHaveBeenCalledWith(EXIT);
@@ -842,11 +837,31 @@ describe("the athletes record by their own choice, in both modes", () => {
     expect(mockCameraOptedIn).toHaveBeenLastCalledWith(false);
   });
 
-  it.each([true, false])("requires_timekeeper %s: toggle on and consent means recording", async (tk) => {
+  it("two-athlete (legacy): toggle on and consent means recording", async () => {
     __resetRecordingOptInForTests(true);
     consentFor(ME);
-    await mount(ME, tkRow("pending", { requiresTimekeeper: tk, timekeeperId: tk ? TK : null }));
+    await mount(ME, tkRow("pending", { requiresTimekeeper: false, timekeeperId: null }));
     expect(mockCameraOptedIn).toHaveBeenLastCalledWith(true);
+    expect(mockFilming.params.every((p) => !p.enabled)).toBe(true);
+  });
+
+  it("timekeeper mode: the face-off's film card decides (slice B, section 6.5), never the device toggle", async () => {
+    __resetRecordingOptInForTests(true);
+    consentFor(ME);
+    const off = await mount(ME, tkRow("pending"));
+    expect(mockCameraOptedIn).toHaveBeenLastCalledWith(false);
+    expect(mockFilming.params.at(-1)?.enabled).toBe(true);
+    off.unmount();
+    mockFilming.recording = true;
+    __resetRecordingOptInForTests(false);
+    await mount(ME, tkRow("pending"));
+    expect(mockCameraOptedIn).toHaveBeenLastCalledWith(true);
+  });
+
+  it("the timekeeper's phone never runs the film card", async () => {
+    consentFor(TK);
+    await mount(TK, tkRow("pending"));
+    expect(mockFilming.params.every((p) => !p.enabled)).toBe(true);
   });
 
   it.each([true, false])("requires_timekeeper %s: toggle on without consent means no recording", async (tk) => {
@@ -857,6 +872,24 @@ describe("the athletes record by their own choice, in both modes", () => {
 });
 
 describe("the two-athlete flow", () => {
+  it("5.3: a legacy match reads no timekeeper-mode state and ticks nothing, on any step", async () => {
+    for (const status of ["pending", "in_progress", "completed"]) {
+      const screen = await mount(ME, tkRow(status, { requiresTimekeeper: false, timekeeperId: null, outcome: "win" }));
+      await tick(30_000);
+      screen.unmount();
+    }
+    expect(mockGetTimekeeperState).not.toHaveBeenCalled();
+    expect(mockTickTimekeeper).not.toHaveBeenCalled();
+  });
+
+  it("an own-weight match (D-9) mounts on the one face-off and reads the state", async () => {
+    const own = { ...tkRow("pending", { requiresTimekeeper: false, timekeeperId: null }), own_weight_only: true } as ReturnType<typeof tkRow>;
+    const screen = await mount(ME, own);
+    screen.getByTestId("match-step-ready");
+    expect(mockGetTimekeeperState).toHaveBeenCalledWith(expect.anything(), "M1");
+    expect(mockFilming.params.at(-1)?.enabled).toBe(true);
+  });
+
   it("keeps the face-off's own cancel exit (the shipped toast, no re-read wait)", async () => {
     await mount(ME, tkRow("pending", { requiresTimekeeper: false, timekeeperId: null }));
     const channel = cancelChannel();

@@ -265,15 +265,15 @@ describe("verdictStepInputs", () => {
   it("a two-athlete match passes the renderer's name and this phone's copy through unchanged", () => {
     const roles = deriveMatchRoles(matchOf(false, { participants: [p("me", "Mina Park", "draw"), p("opp", "Demo Okafor", "draw")] }), "me")!;
     // Even with the match's outcome a draw, flag OFF reads exactly what it read before.
-    expect(verdictStepInputs(roles, FIRST_COPY, extras, "Armbar")).toEqual({ submissionName: "Armbar", finishTimeSeconds: 61, resultType: "submission" });
-    expect(verdictStepInputs(roles, null, extras, null)).toEqual({ submissionName: null, finishTimeSeconds: null, resultType: null });
+    expect(verdictStepInputs(roles, FIRST_COPY, extras, "Armbar")).toEqual({ submissionName: "Armbar", finishTimeSeconds: 61, resultType: "submission", payoffRule: "fresh" });
+    expect(verdictStepInputs(roles, null, extras, null)).toEqual({ submissionName: null, finishTimeSeconds: null, resultType: null, payoffRule: "fresh" });
   });
 
   // The renderer's submissionName is the match's recorded name, else the
   // catalogue's for this phone's code: "Armbar" for FIRST_COPY.
   it("after a submission-to-draw edit: the draw, with no finish name or time from this phone's first copy (A8)", () => {
     const roles = deriveMatchRoles(matchOf(true, { participants: [p("me", "Mina Park", "draw"), p("opp", "Demo Okafor", "draw")] }), "me")!;
-    expect(verdictStepInputs(roles, FIRST_COPY, extras, "Armbar")).toEqual({ submissionName: null, finishTimeSeconds: null, resultType: "draw" });
+    expect(verdictStepInputs(roles, FIRST_COPY, extras, "Armbar")).toEqual({ submissionName: null, finishTimeSeconds: null, resultType: "draw", payoffRule: "first_view" });
   });
 
   it("after a draw-to-submission edit: a submission, named and timed as the match has it (A8)", () => {
@@ -282,17 +282,18 @@ describe("verdictStepInputs", () => {
       submissionName: "Armbar",
       finishTimeSeconds: 95,
       resultType: "submission",
+      payoffRule: "first_view",
     });
   });
 
   it("a timekeeper-mode athlete before the match in hand has a result: this phone's copy stands in", () => {
     const roles = deriveMatchRoles(matchOf(true, { participants: [p("me", "Mina Park", null), p("opp", "Demo Okafor", null)] }), "me")!;
-    expect(verdictStepInputs(roles, FIRST_COPY, extras, "Armbar")).toEqual({ submissionName: "Armbar", finishTimeSeconds: 61, resultType: "submission" });
+    expect(verdictStepInputs(roles, FIRST_COPY, extras, "Armbar")).toEqual({ submissionName: "Armbar", finishTimeSeconds: 61, resultType: "submission", payoffRule: "first_view" });
   });
 
   it("the timekeeper-mode timekeeper is never given the match's result (its summary is the done screen)", () => {
     const roles = deriveMatchRoles(matchOf(true, { participants: [p("me", "Mina Park", "draw"), p("opp", "Demo Okafor", "draw")] }), "tk")!;
-    expect(verdictStepInputs(roles, FIRST_COPY, extras, "Armbar")).toEqual({ submissionName: "Armbar", finishTimeSeconds: 61, resultType: "submission" });
+    expect(verdictStepInputs(roles, FIRST_COPY, extras, "Armbar")).toEqual({ submissionName: "Armbar", finishTimeSeconds: 61, resultType: "submission", payoffRule: "first_view" });
   });
 
   it("a timekeeper-mode athlete reads the match in hand's result once it has one", () => {
@@ -301,6 +302,7 @@ describe("verdictStepInputs", () => {
       submissionName: "Kimura",
       finishTimeSeconds: 120,
       resultType: "submission",
+      payoffRule: "first_view",
     });
   });
 });

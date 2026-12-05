@@ -2,12 +2,19 @@ import * as React from "react";
 import { AppState, type AppStateStatus } from "react-native";
 import { supabase } from "@/lib/supabase/client";
 import { superviseChannel } from "@/lib/supabase/supervise-channel";
-import { getTimekeeperMatchState, type TimekeeperMatchState } from "@jits/shared/api/timekeeper";
-import type { ViewerRole } from "./match-roles";
+import { getTimekeeperMatchState, tickTimekeeperMatch, type TimekeeperMatchState } from "@jits/shared/api/timekeeper";
+import { noteStateServerNow, serverNow } from "@/components/match-flow/crew/use-seconds-left";
+import type { MatchMode, ViewerRole, WeightRules } from "./match-roles";
 import type { MatchStep } from "./step-router";
 
 /** How often a timekeeper-mode match re-reads its state (review tech M7). */
 export const TIMEKEEPER_STATE_POLL_MS = 4_000;
+/** The two-athlete own-weight face-off (plan 5.3): the opponent's ready, re-weigh and flag. */
+export const OWN_WEIGHT_FACEOFF_POLL_MS = 2_000;
+/** Live, two-athlete own-weight, until the countdown's length is known (CONTRACT.md part 2 section 7). */
+export const COUNTDOWN_VALUE_POLL_MS = 1_000;
+/** How long after a server deadline the client asks the server to apply it (`tick_timekeeper_match`). */
+export const TICK_GRACE_MS = 500;
 
 /**
  * The state poll for a step: every step polls but an athlete's verdict
@@ -21,18 +28,35 @@ export function timekeeperStatePollMs(
   step: MatchStep | null,
   viewer: ViewerRole | null,
   doneSettled = false,
+  rules?: { mode: MatchMode; weightRules: WeightRules; countdownKnown: boolean },
 ): number | null {
   if (!step) return null;
+  // A two-athlete match on the own-weight rules: the face-off, then live until the countdown's length lands.
+  if (rules && rules.mode === "self_run") {
+    if (rules.weightRules !== "own_only") return null;
+    if (step === "ready") return OWN_WEIGHT_FACEOFF_POLL_MS;
+    if (step === "live" && !rules.countdownKnown) return COUNTDOWN_VALUE_POLL_MS;
+    return null;
+  }
   if (step === "summary" && (viewer !== "timekeeper" || doneSettled)) return null;
   return TIMEKEEPER_STATE_POLL_MS;
 }
 
-/** The timekeeper-mode tables whose rows change the state (all realtime-published, jr_be 024 2.3). */
-const TABLES = ["match_ready", "match_timekeeper_requests", "match_timekeeper_weight_checks"] as const;
+/**
+ * The tables whose rows change the state (all realtime-published, jr_be 024
+ * 2.3; the queue and the weight flags from timekeeper mode, simplified).
+ */
+const TABLES = [
+  "match_ready",
+  "match_timekeeper_requests",
+  "match_timekeeper_weight_checks",
+  "match_timekeeper_queue",
+  "match_weight_flags",
+] as const;
 
-interface UseTimekeeperStateParams {
+export interface UseTimekeeperStateParams {
   matchId: string;
-  /** True only for a timekeeper-mode match (`roles.mode`); false reads nothing. */
+  /** ready && (timekeeper mode || weightRules "own_only"); false reads, subscribes and ticks nothing. */
   enabled: boolean;
   /** Poll cadence; null stops the poll (the realtime rows and the foreground still re-read). */
   pollMs: number | null;
@@ -54,9 +78,41 @@ export interface TimekeeperStateHandle {
 let channelSeq = 0;
 
 /**
- * `get_timekeeper_match_state` for a timekeeper-mode match (ARCHITECTURE
- * 2.4): ready rows, checks, the open request, presence, timeouts, the edit
- * window and the Start blockers. Re-read on mount, on a row INSERT or UPDATE
+ * The earliest deadline in this state that the server applies only through
+ * `tick_timekeeper_match` (CONTRACT.md part 2 section 6.9): the asking row's
+ * answer-by, the standby, the seat's fail-at, the finder's deadline and
+ * decision deadline, the flag's answer-by and decide-by, the face-off or
+ * pause timeout and the no-contest instant. Null when there is none.
+ */
+export function nextTickDeadline(s: TimekeeperMatchState): string | null {
+  // Read field by field (the new fields are optional on the shared type until the F-final cleanup).
+  const asking = s.queue?.find((q) => q.status === "asking")?.expiresAt ?? null;
+  const candidates = [
+    asking,
+    s.standby?.until ?? null,
+    s.seat?.seatFailAt ?? null,
+    s.find?.deadlineAt ?? null,
+    s.find?.decisionDeadlineAt ?? null,
+    s.flag?.answerBy ?? null,
+    s.flag?.decideBy ?? null,
+    s.timeoutAt ?? null,
+    s.noContestAt ?? null,
+  ];
+  let best: { at: string; t: number } | null = null;
+  for (const at of candidates) {
+    const t = at ? Date.parse(at) : NaN;
+    if (Number.isFinite(t) && (!best || t < best.t)) best = { at: at!, t };
+  }
+  return best?.at ?? null;
+}
+
+/**
+ * `get_timekeeper_match_state` for a timekeeper-mode match and, from
+ * timekeeper mode, simplified, a two-athlete own-weight match (ARCHITECTURE
+ * 2.4; CONTRACT.md part 2 section 6.9): ready rows, the queue and seat, the
+ * weight flag, timeouts, the edit window, the Start blockers and the
+ * countdown's length. Every read feeds the server clock estimate, and the
+ * hook ticks the server at the earliest deadline it enforces. Re-read on mount, on a row INSERT or UPDATE
  * in the timekeeper-mode tables (one supervised channel, jits-fa9x), on a
  * poll while in the foreground, on the return to the foreground, and on
  * demand. Supabase Realtime does not deliver a DELETE through a column
@@ -103,7 +159,10 @@ export function useTimekeeperState({ matchId, enabled, pollMs }: UseTimekeeperSt
     const id = matchIdRef.current;
     void (async () => {
       try {
+        const sentAt = Date.now();
         const res = await getTimekeeperMatchState(supabase, id);
+        // Every read is a clock sample: the chips count down on the server's clock (section 6.2).
+        if (res.ok) noteStateServerNow(res.data?.serverNow ?? null, sentAt, Date.now());
         if (!r.mounted || seq <= r.applied || id !== matchIdRef.current) return;
         if (res.ok) {
           r.applied = seq;
@@ -186,5 +245,46 @@ export function useTimekeeperState({ matchId, enabled, pollMs }: UseTimekeeperSt
     return () => clearInterval(id);
   }, [enabled, appActive, pollMs, refresh]);
 
-  return { state: enabled ? state : null, lostAccess: enabled && lostAccess, refresh };
+  // The client tick (section 6.9): ask the server to apply a deadline it
+  // enforces only through `tick_timekeeper_match`, then re-read. Once per
+  // distinct deadline per mount, in the foreground only; a refusal
+  // (RATE_LIMITED included) is ignored, the server's own cron still runs.
+  const tickedRef = React.useRef<{ matchId: string; at: Set<string>; seeded: boolean }>({
+    matchId,
+    at: new Set(),
+    seeded: false,
+  });
+  if (tickedRef.current.matchId !== matchId) tickedRef.current = { matchId, at: new Set(), seeded: false };
+  const tick = React.useCallback(() => {
+    if (!run.current.mounted || !enabledRef.current) return;
+    const id = matchIdRef.current;
+    void (async () => {
+      try {
+        await tickTimekeeperMatch(supabase, id);
+      } catch (err) {
+        console.warn("[match-flow] timekeeper tick failed", err);
+      }
+      if (run.current.mounted && id === matchIdRef.current) refresh();
+    })();
+  }, [refresh]);
+  const current = enabled ? state : null;
+  React.useEffect(() => {
+    if (!current || !appActive) return;
+    const ticked = tickedRef.current;
+    if (!ticked.seeded) {
+      ticked.seeded = true;
+      // PM-TKS-30: the first read of a pending timekeeper-mode match with a finder seeds the pre-picks at once.
+      if (current.mode === "timekeeper" && current.status === "pending" && current.find != null) tick();
+    }
+    const at = nextTickDeadline(current);
+    if (!at || ticked.at.has(at)) return;
+    const wait = Math.max(0, Date.parse(at) - serverNow() + TICK_GRACE_MS);
+    const timer = setTimeout(() => {
+      ticked.at.add(at);
+      tick();
+    }, wait);
+    return () => clearTimeout(timer);
+  }, [current, appActive, tick]);
+
+  return { state: current, lostAccess: enabled && lostAccess, refresh };
 }

@@ -89,6 +89,13 @@ export interface VerdictStepInputs {
   submissionName: string | null;
   finishTimeSeconds: number | null;
   resultType: BroadcastResult["result"] | null;
+  /**
+   * When the verdict plays its payoff (CONTRACT.md part 2 section 6.6, X-07):
+   * "first_view" in timekeeper mode, where the verdict is reached without a
+   * confirm and may be reopened, so it plays once per match; "fresh" (the
+   * shipped rule) otherwise. Slice D's `VerdictStep` consumes it.
+   */
+  payoffRule: "first_view" | "fresh";
 }
 
 /**
@@ -104,18 +111,20 @@ export interface VerdictStepInputs {
  * timekeeper's done screen).
  */
 export function verdictStepInputs(
-  roles: Pick<MatchRoles, "me" | "opponent" | "athletes" | "caps">,
+  roles: Pick<MatchRoles, "me" | "opponent" | "athletes" | "caps"> & Partial<Pick<MatchRoles, "mode">>,
   resultData: BroadcastResult | null,
   extras: Pick<MatchExtras, "submissionName" | "finishTimeSeconds">,
   submissionName: string | null,
 ): VerdictStepInputs {
+  const payoffRule = roles.mode === "timekeeper" ? "first_view" : "fresh";
   const fromMatch = roles.caps.resultEntry === "wait" ? resultFromRoles(roles) : null;
   if (fromMatch) {
-    return { submissionName: extras.submissionName, finishTimeSeconds: extras.finishTimeSeconds, resultType: fromMatch.result };
+    return { submissionName: extras.submissionName, finishTimeSeconds: extras.finishTimeSeconds, resultType: fromMatch.result, payoffRule };
   }
   return {
     submissionName,
     finishTimeSeconds: extras.finishTimeSeconds ?? resultData?.finishTimeSeconds ?? null,
     resultType: resultData?.result ?? null,
+    payoffRule,
   };
 }

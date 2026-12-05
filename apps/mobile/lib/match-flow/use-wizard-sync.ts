@@ -11,6 +11,7 @@ import { isAllowedBackward } from "./step-transitions";
 import { useMatchReconciler, type ReconcileSnapshot } from "./use-match-reconciler";
 import { timekeeperStatePollMs, useTimekeeperState } from "./use-timekeeper-state";
 import { noContestExit, type NoContestExitReason } from "./no-contest-exit";
+import type { SeatEndReason } from "@jits/shared/api/timekeeper";
 
 /**
  * TK-E1: how long the timekeeper's exit for an athlete's Leave waits for the
@@ -128,14 +129,27 @@ export function useWizardSync({
   const doneSettled =
     match != null && roles != null && timekeeperDoneSettled({ status: match.status, confirmedAthleteIds }, roles);
 
-  // Timekeeper mode only: the fast-changing state (ready, checks, request,
-  // presence, timeouts, edit window, Start blockers). A two-athlete match
-  // never reads it.
+  // Timekeeper mode and the own-weight rules (D-9) only: the fast-changing
+  // state (ready, the queue and seat, the weight flag, timeouts, the edit
+  // window, Start blockers, the countdown's length). A legacy two-athlete
+  // match never reads it.
+  const stateEnabled = ready && (roles?.mode === "timekeeper" || roles?.caps.weightRules === "own_only");
+  // Live on a two-athlete own-weight match polls fast until the countdown's length is in (section 7).
+  const [countdownKnown, setCountdownKnown] = React.useState(false);
   const timekeeper = useTimekeeperState({
     matchId,
-    enabled: ready && roles?.mode === "timekeeper",
-    pollMs: timekeeperStatePollMs(step, roles?.viewer ?? null, doneSettled),
+    enabled: stateEnabled,
+    pollMs: timekeeperStatePollMs(
+      step,
+      roles?.viewer ?? null,
+      doneSettled,
+      roles ? { mode: roles.mode, weightRules: roles.caps.weightRules, countdownKnown } : undefined,
+    ),
   });
+  const stateCountdown = timekeeper.state?.countdownSeconds ?? null;
+  React.useEffect(() => {
+    if (stateCountdown != null) setCountdownKnown(true);
+  }, [stateCountdown]);
 
   // Mount-time step from the match; the first snapshot may refine it.
   React.useEffect(() => {
@@ -207,8 +221,8 @@ export function useWizardSync({
    * remove guard (`exitMatchTo`'s `pastGuard`).
    */
   const exitNoContest = React.useCallback(
-    (reason: NoContestExitReason | null, r: MatchRoles) => {
-      const exit = noContestExit({ reason, roles: r, actorId: cancelActorRef.current });
+    (reason: NoContestExitReason | null, r: MatchRoles, seatEndReason: SeatEndReason | null = null) => {
+      const exit = noContestExit({ reason, roles: r, actorId: cancelActorRef.current, seatEndReason });
       exitCancelled(exit?.description, exit?.title, true);
     },
     [exitCancelled],
@@ -249,13 +263,19 @@ export function useWizardSync({
     [],
   );
 
-  // The timekeeper lost the seat (their own pre-start Leave): the match is
-  // not readable for them any more (spec 6.2, TK-K17).
+  // The timekeeper lost the seat (their own pre-start Leave, or the server
+  // ended it): the match is not readable for them any more (spec 6.2,
+  // TK-K17). The reason comes from their own queue row in the last state
+  // read, when that read already carried it (C11); else the one-line toast.
   const lostAccess = timekeeper.lostAccess;
+  const lastStateRef = React.useRef(timekeeper.state);
+  if (timekeeper.state) lastStateRef.current = timekeeper.state;
   React.useEffect(() => {
     const r = rolesRef.current;
-    if (lostAccess && r?.viewer === "timekeeper") exitNoContest("no_longer_timekeeper", r);
-  }, [lostAccess, exitNoContest]);
+    if (!lostAccess || r?.viewer !== "timekeeper") return;
+    const own = lastStateRef.current?.queue?.find((q) => q.athleteId === currentAthleteId && q.seatEndReason);
+    exitNoContest("no_longer_timekeeper", r, own?.seatEndReason ?? null);
+  }, [lostAccess, exitNoContest, currentAthleteId]);
 
   const markExiting = React.useCallback(() => {
     exitingRef.current = true;
@@ -322,9 +342,9 @@ export function useWizardSync({
       // Summary reads the stamped ELO; take the same refresh path the
       // confirm step's own completion takes.
       if (action.step === "summary") refresh();
-      // A new step in timekeeper mode reads the state at once (a seat, the
-      // start, the end), rather than at the next poll.
-      if (snapshotRoles.mode === "timekeeper") refreshTimekeeperState();
+      // A new step in timekeeper mode (or on the own-weight rules) reads the
+      // state at once (a seat, the start, the end), rather than at the next poll.
+      if (snapshotRoles.mode === "timekeeper" || snapshotRoles.caps.weightRules === "own_only") refreshTimekeeperState();
       // planReconcile already guaranteed the direction, including the
       // allowed backward moves, so this bypasses the monotonic setter.
       trackSummary(current, action.step);

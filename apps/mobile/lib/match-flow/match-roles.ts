@@ -3,7 +3,8 @@
  * ARCHITECTURE 2.1). Every hook, step and control reads `MatchRoles`, never
  * `requires_timekeeper` or the participant array (clean-code rules M-R1 and
  * M-R2): this module is the only place that pairs "me" with "the other one",
- * and the only place that reads the mode.
+ * and the only place that reads the mode and the weight rules
+ * (`own_weight_only`, X-09).
  *
  * Two first-class modes, decided by the backend at match creation:
  *  - self_run (`requires_timekeeper` missing or false): today's two-athlete
@@ -24,6 +25,14 @@ import { shortName } from "./short-name";
 
 /** Decided by the backend at match creation (`matches.requires_timekeeper`). */
 export type MatchMode = "self_run" | "timekeeper";
+/**
+ * The weight rules of a match (D-9; timekeeper mode, simplified): "own_only",
+ * each athlete states their own weight and the opponent may flag it once (a
+ * timekeeper-mode match, and a two-athlete match the server snapshot as
+ * `own_weight_only`); "legacy_check", the shipped two-athlete weigh-in and
+ * opponent check. Read once, here (`weightRulesOf`).
+ */
+export type WeightRules = "own_only" | "legacy_check";
 export type ViewerRole = "challenger" | "opponent" | "timekeeper";
 export type AthleteOutcome = "win" | "loss" | "draw";
 
@@ -72,10 +81,18 @@ export interface MatchCaps {
   readonly canEditResult: boolean;
   readonly leave: "cancel_for_all" | "timekeeper_seat" | "none";
   readonly recordingRequired: boolean;
-  readonly readyPolicy: "broadcast" | "server_merged";
+  /**
+   * "broadcast": the legacy two-athlete ready. "server": ready is a match_ready
+   * row (own-weight, both modes). "server_merged" is the shipped
+   * timekeeper-athlete value, kept until the F-final cleanup; new code treats
+   * it exactly as "server" (readyPolicy !== "broadcast").
+   */
+  readonly readyPolicy: "broadcast" | "server" | "server_merged";
   readonly weightVerdicts: "opponent" | "both_athletes" | "none";
   readonly showsRatingOnConfirm: boolean;
   readonly submissionLayout: "chips" | "list";
+  /** D-9: the weight rules of this match. The one source; only this module reads `own_weight_only`. */
+  readonly weightRules: WeightRules;
 }
 
 export interface MatchRoles {
@@ -109,6 +126,19 @@ const SELF_RUN_CAPS: MatchCaps = {
   // Owner decision A25 (slice M5): the confirm step shows no rating in either mode.
   showsRatingOnConfirm: false,
   submissionLayout: "chips",
+  weightRules: "legacy_check",
+};
+
+/**
+ * A two-athlete match on the own-weight rules (D-9): the shipped flow with
+ * auto-start and the confirm step, but ready is a server row and no athlete
+ * checks the other's weight on a plate (the flag replaces it).
+ */
+const OWN_WEIGHT_ATHLETE_CAPS: MatchCaps = {
+  ...SELF_RUN_CAPS,
+  readyPolicy: "server",
+  weightVerdicts: "none",
+  weightRules: "own_only",
 };
 
 /** Timekeeper mode, either athlete: the timekeeper starts, runs the clock and records. */
@@ -119,14 +149,17 @@ const TIMEKEEPER_MODE_ATHLETE_CAPS: MatchCaps = {
   endVia: null,
   resultEntry: "wait",
   recorderAutoConfirmed: false,
-  canConfirm: true,
+  // D-8: the timekeeper's result stands; an athlete has no confirm step (a dispute is the verdict's).
+  canConfirm: false,
   canEditResult: false,
   leave: "cancel_for_all",
   recordingRequired: false,
+  // "server" and "none" at the F-final cleanup, once slice B's merged ready and face-off stop reading these.
   readyPolicy: "server_merged",
   weightVerdicts: "opponent",
   showsRatingOnConfirm: false,
   submissionLayout: "chips",
+  weightRules: "own_only",
 };
 
 /** Timekeeper mode, the seated timekeeper. */
@@ -147,6 +180,7 @@ const TIMEKEEPER_CAPS: MatchCaps = {
   weightVerdicts: "both_athletes",
   showsRatingOnConfirm: false,
   submissionLayout: "list",
+  weightRules: "own_only",
 };
 
 const TIMEKEEPER_NO_WEIGHT_CHECK_CAPS: MatchCaps = { ...TIMEKEEPER_CAPS, weightVerdicts: "none" };
@@ -177,6 +211,11 @@ function modeOf(match: MatchDetails): MatchMode {
   return match.requires_timekeeper === true ? "timekeeper" : "self_run";
 }
 
+/** The one read of the weight rules (X-09): synchronous, from the snapshot in hand; a missing key is legacy. */
+function weightRulesOf(match: MatchDetails, mode: MatchMode): WeightRules {
+  return mode === "timekeeper" || match.own_weight_only === true ? "own_only" : "legacy_check";
+}
+
 /**
  * Which of the two athletes challenged: `challenger_id` when the backend
  * names one of them (BE-G), else the first participant stands in (an older
@@ -205,7 +244,12 @@ function athleteRoles(match: MatchDetails, mode: MatchMode, mine: MatchParticipa
     opponent,
     athletes: me.isChallenger ? [me, opponent] : [opponent, me],
     timekeeper: mode === "timekeeper" ? seatedTimekeeper(match) : null,
-    caps: mode === "timekeeper" ? TIMEKEEPER_MODE_ATHLETE_CAPS : SELF_RUN_CAPS,
+    caps:
+      mode === "timekeeper"
+        ? TIMEKEEPER_MODE_ATHLETE_CAPS
+        : weightRulesOf(match, mode) === "own_only"
+          ? OWN_WEIGHT_ATHLETE_CAPS
+          : SELF_RUN_CAPS,
   };
 }
 

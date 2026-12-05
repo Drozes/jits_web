@@ -98,3 +98,26 @@ describe("isAllowedBackward", () => {
     });
   });
 });
+
+describe("isAllowedBackward: the own-weight rules (D-8, D-9)", () => {
+  const OWN: ReconcileRoles = { ...TK_ATHLETE, caps: { weightRules: "own_only" } };
+  const OWN_TWO_ATHLETE: ReconcileRoles = { ...SELF_RUN, caps: { weightRules: "own_only" } };
+
+  it("a timekeeper-mode athlete on the own-weight rules never goes back to confirm (no athlete confirm)", () => {
+    expect(isAllowedBackward("summary", "confirm", EDITED, OWN)).toBe(false);
+    // Roles without caps (the harness's) keep the shipped A8 move.
+    expect(isAllowedBackward("summary", "confirm", EDITED, TK_ATHLETE)).toBe(true);
+  });
+
+  it("keeps the pre-start drop-out back to crew", () => {
+    expect(isAllowedBackward("ready", "crew", DROPPED, OWN)).toBe(true);
+    expect(isAllowedBackward("weight", "crew", DROPPED, OWN)).toBe(true);
+  });
+
+  it("a two-athlete own-weight match moves back nowhere", () => {
+    for (const [from, to] of pairs) {
+      expect(isAllowedBackward(from, to, EDITED, OWN_TWO_ATHLETE)).toBe(false);
+      expect(isAllowedBackward(from, to, DROPPED, OWN_TWO_ATHLETE)).toBe(false);
+    }
+  });
+});

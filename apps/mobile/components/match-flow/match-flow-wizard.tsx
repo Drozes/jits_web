@@ -23,6 +23,8 @@ import { MatchRecorderCamera } from "./match-recorder-surface";
 import { MatchOrientationController, orientationModeFor } from "./match-orientation-controller";
 import { FaceoffProvider } from "./faceoff/faceoff-context";
 import { FaceoffTop } from "./faceoff/faceoff-top";
+import { OwnWeightFaceoffAboveCamera, OwnWeightFaceoffTop, type OwnWeightFaceoffProps } from "./faceoff/own-weight-faceoff";
+import { useOwnWeightFilming } from "@/lib/match-flow/own-weight-filming";
 import { FaceoffTimekeeperTop } from "./faceoff/faceoff-timekeeper";
 import { usePalette } from "@/lib/theme/palette";
 import { BROADCAST } from "./live/broadcast-tokens";
@@ -112,7 +114,9 @@ export function MatchFlowWizard({
   // consent (5.1.2(i)) to the timekeeper text: without it the timekeeper's
   // camera gate asks first.
   const consented = consentedIn(aiConsent, currentAthleteId, "timekeeper");
-  const recording = recordingOptIn || (roles?.caps.recordingRequired === true && consented);
+  const shippedRecording = recordingOptIn || (roles?.caps.recordingRequired === true && consented);
+  // An athlete on the own-weight rules (D-9): the face-off's film card decides, per match (slice B).
+  const ownWeightAthlete = roles?.me != null && roles.caps.weightRules === "own_only";
   // Step state + the DB reconciler that keeps it honest when a broadcast is
   // missed (jits-wfpo, -bh2v, -vh7m, -bmei, -mzfu). See use-wizard-sync.ts.
   const {
@@ -136,6 +140,19 @@ export function MatchFlowWizard({
     applyMatch,
     refresh,
   });
+  // Section 6.5: the film card's inputs. Enabled only for an own-weight
+  // athlete while the match can still be filmed; disabled, it does nothing.
+  const filming = useOwnWeightFilming({
+    matchId,
+    athleteId: currentAthleteId,
+    enabled: ownWeightAthlete && (match?.status === "pending" || match?.status === "in_progress"),
+    mode: roles?.mode === "timekeeper" ? "timekeeper" : "two_athlete",
+    durationSeconds: match?.duration_seconds ?? 0,
+    myReady: tkState?.ready.some((r) => r.athleteId === currentAthleteId) ?? false,
+  });
+  const recording = ownWeightAthlete ? filming.recording : shippedRecording;
+  // Section 7: the countdown's length this phone's own start returned (own-weight two-athlete).
+  const [starterCountdownSeconds, setStarterCountdownSeconds] = React.useState<number | null>(null);
   // The step on screen: a timekeeper-mode athlete's ended plate stays up for
   // a moment after the DB moves them to the result (spec 4.2 End,
   // `useLiveEndHold`); every other phone shows the wizard's step as it is.
@@ -155,7 +172,13 @@ export function MatchFlowWizard({
     challengeId: roles != null && roles.me == null ? null : match?.challenge_id,
     viewerId: currentAthleteId,
     roles,
-    checksEnabled: roles?.me != null && !error && !!match?.challenge_id && (step === "weight" || step === "ready"),
+    // The legacy weigh-in checks only: an own-weight match never reads them (D-9).
+    checksEnabled:
+      roles?.me != null &&
+      roles.caps.weightRules === "legacy_check" &&
+      !error &&
+      !!match?.challenge_id &&
+      (step === "weight" || step === "ready"),
   });
 
   // The step the camera follows. The timekeeper's one face-off screen is the
@@ -291,6 +314,17 @@ export function MatchFlowWizard({
   // The athletes' face-off (its channel, ready handshake and auto-start);
   // the timekeeper's face-off is its own screen.
   const athleteFaceoff = faceoff && me != null && opponent != null;
+  // The own-weight face-off's pieces (slice B, section 6.4), around the camera slot.
+  const ownWeightProps: OwnWeightFaceoffProps | null =
+    athleteFaceoff && ownWeightAthlete && me && opponent
+      ? {
+          matchId,
+          mode: roles.mode === "timekeeper" ? "timekeeper" : "two_athlete",
+          me,
+          opponent,
+          durationSeconds: match.duration_seconds,
+        }
+      : null;
 
   return (
     <MatchFlowProvider match={match} roles={roles} tkState={tkState}>
@@ -334,7 +368,9 @@ export function MatchFlowWizard({
                 weightsRated={weights.rated}
                 weightChecks={weightChecks}
                 onWeighedIn={() => setStep("ready")}
-                onStarted={(s) => {
+                onStarted={(s: string, countdownSeconds?: number) => {
+                  // An own-weight two-athlete start returns the countdown's length (section 7).
+                  if (countdownSeconds != null) setStarterCountdownSeconds(countdownSeconds);
                   setStartedAt(s);
                   setStep("live");
                 }}
@@ -350,12 +386,15 @@ export function MatchFlowWizard({
                 <StepMarker step={step} />
                 {live ? null : <QueueStatusBanner />}
                 {faceoff ? (
-                  me && opponent ? (
+                  ownWeightProps ? (
+                    <OwnWeightFaceoffTop {...ownWeightProps} />
+                  ) : me && opponent ? (
                     <FaceoffTop phase={step} me={me} opponent={opponent} />
                   ) : (
                     <FaceoffTimekeeperTop />
                   )
                 ) : null}
+                {ownWeightProps ? <OwnWeightFaceoffAboveCamera {...ownWeightProps} /> : null}
                 <MatchRecorderCamera step={cameraStep} optedIn={recording} capture={capture} matchId={matchId} />
                 <MatchStepRenderer
                   step={step}
@@ -380,6 +419,7 @@ export function MatchFlowWizard({
                   initialFinishSeconds={initialFinishSeconds}
                   setFinishSeconds={setFinishSeconds}
                   refresh={refresh}
+                  starterCountdownSeconds={starterCountdownSeconds}
                 />
               </FaceoffProvider>
             </MatchSyncProvider>

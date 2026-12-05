@@ -12,6 +12,8 @@ import { ResultStep } from "./steps/result-step";
 import { ConfirmStep } from "./steps/confirm-step";
 import { TimekeeperDone } from "./steps/timekeeper-done";
 import { FaceoffBody } from "./faceoff/faceoff-body";
+import { OwnWeightFaceoffBody } from "./faceoff/own-weight-faceoff";
+import { WeightDisputeNoContest } from "./faceoff/weight-dispute-no-contest";
 import { FaceoffTimekeeper } from "./faceoff/faceoff-timekeeper";
 import { CrewStep } from "./crew/crew-step";
 import { LiveStage } from "./countdown/live-stage";
@@ -56,6 +58,12 @@ interface MatchStepRendererProps {
   /** Records the match clock reading taken when the live step ended. */
   setFinishSeconds: (seconds: number) => void;
   refresh: () => void;
+  /**
+   * The countdown's length this phone's own `start_match` returned (an
+   * own-weight two-athlete match, CONTRACT.md part 2 section 7); null or
+   * undefined when this phone did not start it.
+   */
+  starterCountdownSeconds?: number | null;
 }
 
 /**
@@ -100,6 +108,7 @@ export function MatchStepRenderer(props: MatchStepRendererProps) {
     initialFinishSeconds,
     setFinishSeconds,
     refresh,
+    starterCountdownSeconds = null,
   } = props;
   // One recorder for the whole wizard, owned by MatchRecorderProvider above
   // this component. The verdict reads the match-keyed upload store, which
@@ -115,7 +124,10 @@ export function MatchStepRenderer(props: MatchStepRendererProps) {
   // An athlete sees themselves and their opponent (`pair`); the timekeeper
   // sees the two athletes, challenger first.
   const athleteViewer = me != null && opponent != null;
-  const seams = React.useMemo(() => stepSeams(roles, tkState), [roles, tkState]);
+  const seams = React.useMemo(
+    () => stepSeams(roles, tkState, starterCountdownSeconds),
+    [roles, tkState, starterCountdownSeconds],
+  );
   const [left, right] = seams.pair;
   // The countdown chip's weights: an athlete's match weights as before; the
   // timekeeper's pair already holds the rated ones (PM26, no fallback).
@@ -137,6 +149,18 @@ export function MatchStepRenderer(props: MatchStepRendererProps) {
           durationSeconds={durationSeconds}
           exitHref={exitHref}
           ratedWeights={seams.ratedWeights ?? []}
+        />
+      );
+    }
+    if (seams.faceoff.variant === "own_weight") {
+      // The own-weight face-off (slice B, section 6.4): one screen for the weigh-in and the ready check.
+      return (
+        <OwnWeightFaceoffBody
+          matchId={matchId}
+          mode={roles.mode === "timekeeper" ? "timekeeper" : "two_athlete"}
+          me={me}
+          opponent={opponent}
+          durationSeconds={durationSeconds}
         />
       );
     }
@@ -242,6 +266,19 @@ export function MatchStepRenderer(props: MatchStepRendererProps) {
         />
         <MatchUploadLine matchId={matchId} />
       </View>
+    );
+  }
+  if (step === "summary" && matchStatus === "cancelled") {
+    // Only a weight-dispute no contest routes an athlete to `summary` on a cancelled match (section 5).
+    return (
+      <WeightDisputeNoContest
+        matchId={matchId}
+        me={me}
+        opponent={opponent}
+        flag={tkState?.flag ?? null}
+        exitHref={exitHref}
+        exitLabel={exitLabel}
+      />
     );
   }
   if (step === "summary") {

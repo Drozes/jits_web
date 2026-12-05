@@ -11,7 +11,8 @@
  *     1. `weight` or `ready` back to `crew` when the match is pending with no
  *        seated timekeeper: a pre-start drop-out returned the athletes to the
  *        picker (A5);
- *     2. `summary` back to `confirm` when the result was edited after the
+ *     2. `summary` back to `confirm` (not on the own-weight rules, where an
+ *        athlete has no confirm, D-8) when the result was edited after the
  *        verdict was reached (`result_edit_count` is above
  *        `summaryEditCount`, the count the wizard entered `summary` on) and
  *        this athlete's confirmation is gone (A8: an edit resets both
@@ -23,7 +24,7 @@
  * Nothing else ever moves back, and nothing in the two-athlete flow moves back
  * through this rule. Pure, so the match-loop harness can import it.
  */
-import type { MatchStep } from "./step-router";
+import { ownWeightRules, type MatchStep } from "./step-router";
 import type { MatchSnapshot, ReconcileRoles } from "./reconcile";
 
 export function isAllowedBackward(
@@ -37,6 +38,8 @@ export function isAllowedBackward(
     return snapshot.status === "pending" && !snapshot.timekeeperId;
   }
   if (from === "summary" && to === "confirm") {
+    // D-8: on the own-weight rules an athlete never confirms, so an edit never sends them back.
+    if (ownWeightRules(roles)) return false;
     const ids = snapshot.confirmedAthleteIds;
     const baseline = snapshot.summaryEditCount;
     if (baseline == null || snapshot.status !== "completed" || ids == null) return false;

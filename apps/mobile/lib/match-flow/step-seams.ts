@@ -51,6 +51,14 @@ export interface LiveTimekeeperSeam {
   timeoutAt: string | null;
 }
 
+/**
+ * The countdown of a legacy and a timekeeper-mode match, in seconds: the
+ * shipped `COUNTDOWN_MS` (`components/match-flow/countdown/countdown.tsx`,
+ * 3_000) over 1000, pinned equal by `step-seams.test.ts`. Kept here so this
+ * pure module imports no component.
+ */
+export const LEGACY_COUNTDOWN_SECONDS = 3;
+
 export interface StepSeams {
   /**
    * The pair the live and result screens show: an athlete sees themselves
@@ -69,6 +77,13 @@ export interface StepSeams {
     endVia: MatchCaps["endVia"];
     /** A timekeeper-mode match with a seated timekeeper; absent in a two-athlete match. */
     timekeeper?: LiveTimekeeperSeam;
+    /**
+     * The countdown's length (CONTRACT.md part 2 section 7): 3 for a legacy
+     * and a timekeeper-mode match; for an own-weight two-athlete match the
+     * state's value, else the starter's own `start_match` result, else null
+     * (the stage holds its frame and never guesses).
+     */
+    countdownSeconds: number | null;
   };
   /**
    * Where the live step's end goes: straight to the result waiting view for
@@ -89,7 +104,16 @@ export interface StepSeams {
    * its own there: the face-off's TK-D9 already counts down, so the athlete
    * face-off renders `<TimekeeperOfflineBanner name={...} />` without `chip`.
    */
-  faceoff: { timekeeperOfflineName: string | null };
+  faceoff: {
+    timekeeperOfflineName: string | null;
+    /**
+     * Which athlete face-off mounts: "own_weight" (slice B's
+     * `OwnWeightFaceoff*`) for an athlete on the own-weight rules, else
+     * "legacy" (the shipped `FaceoffTop` and `FaceoffBody`). The timekeeper's
+     * face-off is its own screen and reads "legacy".
+     */
+    variant: "legacy" | "own_weight";
+  };
   /**
    * The timekeeper's weights, in `pair` order (challenger first): each
    * athlete's rated weight from the timekeeper-mode state (BE-G3, PM26), null
@@ -103,7 +127,11 @@ export interface StepSeams {
   ratedWeights?: readonly [RatedWeight, RatedWeight];
 }
 
-export function stepSeams(roles: MatchRoles, tkState: TimekeeperMatchState | null = null): StepSeams {
+export function stepSeams(
+  roles: MatchRoles,
+  tkState: TimekeeperMatchState | null = null,
+  starterCountdownSeconds: number | null = null,
+): StepSeams {
   const { me, opponent, caps } = roles;
   const timekeeperName = roles.timekeeper?.name ?? "";
   const seated = roles.timekeeper;
@@ -117,6 +145,12 @@ export function stepSeams(roles: MatchRoles, tkState: TimekeeperMatchState | nul
   const rated = (a: MatchAthleteView): RatedWeight => ({ athleteId: a.athleteId, lbs: a.weightLbs });
   // An athlete's read of the seated timekeeper's heartbeat (TK-D7); the timekeeper never sees themselves offline.
   const timekeeperOffline = athleteViewer && seated != null && tkState?.presence === "offline";
+  const ownWeight = caps.weightRules === "own_only";
+  // Section 7: the two-athlete own-weight countdown comes from the server (3 or 10); every other match keeps 3.
+  const countdownSeconds =
+    roles.mode === "self_run" && ownWeight
+      ? (tkState?.countdownSeconds ?? starterCountdownSeconds ?? null)
+      : LEGACY_COUNTDOWN_SECONDS;
   return {
     pair,
     live: {
@@ -134,11 +168,15 @@ export function stepSeams(roles: MatchRoles, tkState: TimekeeperMatchState | nul
             timeoutAt: tkState?.timeoutAt ?? null,
           }
         : undefined,
+      countdownSeconds,
     },
     afterLive: waits ? "result" : "end",
     resultEntry: waits ? { entryPolicy: "wait", recorderName: timekeeperName } : { entryPolicy: caps.resultEntry },
     confirmRecorderName: waits ? timekeeperName : undefined,
-    faceoff: { timekeeperOfflineName: timekeeperOffline && seated ? seated.shortName : null },
+    faceoff: {
+      timekeeperOfflineName: timekeeperOffline && seated ? seated.shortName : null,
+      variant: athleteViewer && ownWeight ? "own_weight" : "legacy",
+    },
     ratedWeights: athleteViewer ? undefined : [rated(pair[0]), rated(pair[1])],
   };
 }

@@ -7,6 +7,9 @@
  *  - M-R2: no "me / the other one" pair derived from the participant array
  *    under `components/match-flow/` or `lib/match-flow/`, again outside
  *    `match-roles.ts`. Everything reads `MatchRoles` instead;
+ *  - X-09 (timekeeper mode, simplified): no read of `own_weight_only` outside
+ *    `match-roles.ts` (it becomes `caps.weightRules`), and the capability
+ *    tokens are declared in `lib/supabase/client.ts` only;
  *  - M-R4 (spec 14.9 X1): no timekeeper-mode surface renders a DomainError's
  *    `message`. Those messages are the copy deck's words only where the deck
  *    has words for the refusal on its own (`api/timekeeper.ts`
@@ -18,6 +21,7 @@
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { SUB_FLAG_EXCEPTIONS } from "../../support/timekeeper-mode-guard-exceptions";
 
 const APP = join(__dirname, "..", "..", "..");
 const ROLES_FILE = "lib/match-flow/match-roles.ts";
@@ -68,7 +72,12 @@ const MODE_IN_BRACES = /\{[^{}]*\brequires_timekeeper\b[^{}]*\}/;
  * fails here, so the sub-flag cannot spread the way the mode key could.
  */
 const SUB_FLAG_READ = /\.tk_weight_check_required\b|\btk_weight_check_required\s*[,}:=]|["'`]tk_weight_check_required["'`]/;
-const SUB_FLAG_EXCEPTIONS = ["lib/match-flow/use-merged-ready.ts"];
+// The exception list lives in slice B's module (`__tests__/support/timekeeper-mode-guard-exceptions.ts`).
+
+/** X-09: any read of the weight rules' key, the same shape as `MODE_READ`; `match-roles.ts` alone turns it into `caps.weightRules`. */
+const OWN_WEIGHT_READ = /\.own_weight_only\b|\bown_weight_only\s*[,}:=]|["'`]own_weight_only["'`]/;
+/** X-09 across lines, the same shape as `MODE_IN_BRACES`. */
+const OWN_WEIGHT_IN_BRACES = /\{[^{}]*\bown_weight_only\b[^{}]*\}/;
 const fileOf = (offender: string) => offender.slice(0, offender.indexOf(":"));
 
 /**
@@ -105,7 +114,7 @@ function fileOffenders(dirs: string[], pattern: RegExp): string[] {
  */
 const TK_SURFACE_IMPORT = /from\s+["'](?:@jits\/shared\/api\/timekeeper|[^"']*timekeeper-copy)["']/;
 const TK_SURFACE_PATH =
-  /(^|\/)(crew\/|timekeep\.tsx$|faceoff-timekeeper\.tsx$|timekeeper-[\w-]+\.tsx?$|use-timekeeper-[\w-]+\.ts$|use-crew-[\w-]+\.ts$)/;
+  /(^|\/)(crew\/|timekeep\.tsx$|faceoff-timekeeper\.tsx$|timekeeper-[\w-]+\.tsx?$|use-timekeeper-[\w-]+\.ts$|use-crew-[\w-]+\.ts$|own-weight-[\w-]+\.tsx?$|weight-flag[\w-]*\.tsx?$|vs-plate\.tsx$|weight-dispute-[\w-]+\.tsx?$)/;
 /** M-R4: a read of an error's `message` (`res.error.message`, `err?.message`, `(e as Error).message`). */
 const ERROR_MESSAGE = /\b(?:error|err|e)\??\.message\b|\)\??\.message\b/;
 
@@ -134,6 +143,26 @@ describe("timekeeper mode guard", () => {
       expect([line, SUB_FLAG_READ.test(line)]).toEqual([line, true]);
     }
     expect(SUB_FLAG_READ.test("const checksWeights = roles.caps.weightVerdicts === \"both_athletes\";")).toBe(false);
+  });
+
+  it("X-09: only match-roles.ts reads own_weight_only (no exceptions)", () => {
+    expect(offenders(["app", "components", "lib"], OWN_WEIGHT_READ)).toEqual([]);
+    expect(fileOffenders(["app", "components", "lib"], OWN_WEIGHT_IN_BRACES)).toEqual([]);
+    expect(OWN_WEIGHT_READ.test(readFileSync(join(APP, ROLES_FILE), "utf8"))).toBe(true);
+    for (const line of [
+      "if (match.own_weight_only) {",
+      "const own = match.own_weight_only === true;",
+      "const { own_weight_only } = match;",
+      "const { own_weight_only: own } = match;",
+      'const own = match["own_weight_only"];',
+      'if ("own_weight_only" in match) {',
+    ]) {
+      expect([line, OWN_WEIGHT_READ.test(line)]).toEqual([line, true]);
+    }
+    expect(OWN_WEIGHT_IN_BRACES.test("const {\n  status,\n  own_weight_only\n} = match;")).toBe(true);
+    for (const line of ['if (roles.caps.weightRules === "own_only") {', "// the own-weight rules (D-9)"]) {
+      expect([line, OWN_WEIGHT_READ.test(line)]).toEqual([line, false]);
+    }
   });
 
   it("M-R2: no participant pair is derived outside match-roles.ts", () => {
@@ -216,6 +245,11 @@ describe("timekeeper mode guard", () => {
       "lib/match-flow/use-timekeeper-state.ts",
       "lib/match-flow/use-crew-leave.ts",
       "lib/match-flow/step-seams.ts",
+      // Timekeeper mode, simplified: the own-weight surfaces, by path (section 4, guard item 4).
+      join("components/match-flow/faceoff", "own-weight-faceoff.tsx"),
+      join("components/match-flow/faceoff", "own-weight-edit-sheet.tsx"),
+      join("components/match-flow/faceoff", "weight-dispute-no-contest.tsx"),
+      "lib/match-flow/own-weight-filming.ts",
     ]) {
       expect([rel, surfaces.includes(rel)]).toEqual([rel, true]);
     }
@@ -240,12 +274,16 @@ describe("timekeeper mode guard", () => {
     expect(TK_SURFACE_IMPORT.test('import { getTimekeeperMatchState } from "@jits/shared/api/timekeeper";')).toBe(true);
     expect(TK_SURFACE_IMPORT.test('import { TIMEKEEPER_COPY } from "@/lib/match-flow/timekeeper-copy";')).toBe(true);
     expect(TK_SURFACE_IMPORT.test('import { getMatchDetails } from "@jits/shared/api/queries";')).toBe(false);
+    for (const path of ["components/match-flow/faceoff/vs-plate.tsx", "components/match-flow/faceoff/weight-flag-sheet.tsx"]) {
+      expect([path, TK_SURFACE_PATH.test(path)]).toEqual([path, true]);
+    }
   });
 
   it("X-09: the capability tokens are declared in lib/supabase/client.ts only", () => {
     const CAP_TOKEN = /["'`](?:timekeeper_v2|own_weight_v1)["'`]|x-elo-client-caps/;
-    const found = ["app", "components", "lib"]
+    const found = ["app", "components", "lib", join("..", "..", "packages", "shared", "src")]
       .flatMap(sources)
+      .filter((rel) => !/\.test\.tsx?$/.test(rel))
       .filter((rel) => rel !== "lib/supabase/client.ts" && CAP_TOKEN.test(readFileSync(join(APP, rel), "utf8")));
     expect(found).toEqual([]);
     expect(CAP_TOKEN.test(readFileSync(join(APP, "lib/supabase/client.ts"), "utf8"))).toBe(true);

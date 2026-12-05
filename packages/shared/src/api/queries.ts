@@ -547,7 +547,7 @@ export interface MatchDetails {
   tk_weight_check_required?: boolean;
   /**
    * D-9: the own-weight rules snapshot (`match_weight_rules`, CONTRACT.md part 1
-   * 3.7). True in a two-athlete match whose two phones sent `own_weight_v1`;
+   * 3.7). True in a two-athlete match whose two phones both declared the own-weight capability;
    * missing reads false, the legacy check rules. Only
    * `lib/match-flow/match-roles.ts` reads it (X-09).
    */

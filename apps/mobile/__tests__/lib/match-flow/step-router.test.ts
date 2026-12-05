@@ -121,3 +121,47 @@ describe("getCurrentStep: timekeeper mode, one row per (server state, viewer)", 
     expect(getCurrentStep(match, TIMEKEEPER, tkState)).toBe(timekeeperStep);
   });
 });
+
+// ---- the own-weight rules (D-9; CONTRACT.md part 2 sections 5.1 to 5.3) ----
+
+describe("getCurrentStep: the own-weight rules", () => {
+  const OWN = { weightRules: "own_only" as const };
+  const LEGACY = { weightRules: "legacy_check" as const };
+  const TK_ATHLETE = { mode: "timekeeper" as const, viewer: "opponent" as const, me: { athleteId: "me-1" }, caps: OWN };
+  const TK_TIMEKEEPER = { mode: "timekeeper" as const, viewer: "timekeeper" as const, me: null, caps: OWN };
+  const TWO_ATHLETE_OWN = { mode: "self_run" as const, viewer: "challenger" as const, me: { athleteId: "me-1" }, caps: OWN };
+  const TWO_ATHLETE_LEGACY = { ...TWO_ATHLETE_OWN, caps: LEGACY };
+  const WD = { status: "cancelled", timekeeper_id: null, cancel_reason: "weight_dispute" };
+
+  it("a seated timekeeper-mode athlete is on the merged face-off (ready) whatever the state says", () => {
+    for (const tkState of [null, { ready: [] }, { ready: [{ athleteId: "opp-1" }] }, { ready: [{ athleteId: "me-1" }] }]) {
+      expect(getCurrentStep({ status: "pending", timekeeper_id: "tk-1" }, TK_ATHLETE, tkState)).toBe("ready");
+    }
+    expect(getCurrentStep({ status: "pending", timekeeper_id: null }, TK_ATHLETE)).toBe("crew");
+    expect(getCurrentStep({ status: "pending", timekeeper_id: "tk-1" }, TK_TIMEKEEPER)).toBe("weight");
+  });
+
+  it("a two-athlete own-weight match: pending is the one face-off (ready), every later status as shipped", () => {
+    expect(getCurrentStep({ status: "pending" }, TWO_ATHLETE_OWN)).toBe("ready");
+    for (const status of ["in_progress", "completed", "disputed", "voided", "weird"]) {
+      expect(getCurrentStep({ status }, TWO_ATHLETE_OWN)).toBe(getCurrentStep({ status }));
+    }
+  });
+
+  it("a weight-dispute cancel mounts an own-weight athlete on the NO CONTEST screen (summary), first", () => {
+    expect(getCurrentStep(WD, TK_ATHLETE)).toBe("summary");
+    expect(getCurrentStep(WD, TWO_ATHLETE_OWN)).toBe("summary");
+    // The timekeeper exits with its toast (the first snapshot), from the shipped mount step.
+    expect(getCurrentStep(WD, TK_TIMEKEEPER)).toBe("weight");
+  });
+
+  it("5.3: a legacy match maps exactly as shipped for every status, a weight_dispute reason included", () => {
+    for (const status of ["pending", "in_progress", "completed", "disputed", "voided", "cancelled", "weird", ""]) {
+      for (const cancel_reason of [null, "weight_dispute"]) {
+        const m = { status, cancel_reason };
+        expect(getCurrentStep(m, TWO_ATHLETE_LEGACY)).toBe(getCurrentStep({ status }));
+        expect(getCurrentStep(m, { mode: "self_run", viewer: "challenger", me: { athleteId: "me-1" } })).toBe(getCurrentStep({ status }));
+      }
+    }
+  });
+});
