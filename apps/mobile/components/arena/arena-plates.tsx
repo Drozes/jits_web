@@ -61,6 +61,14 @@ export function SectionLabel({
   );
 }
 
+/** "Waiting for {name}": the sent challenge's title (this plate, and the timekeeper-mode sent screen, P-TKS-01 frame 1). */
+export function waitingForText(name: string): string {
+  return `Waiting for ${name}`;
+}
+
+/** The challenger's cancel, as every sent-challenge surface words it. */
+export const CANCEL_CHALLENGE = "Cancel challenge";
+
 /** Shown to the challenger while the opponent decides. */
 export function WaitingPlate({
   name,
@@ -76,7 +84,7 @@ export function WaitingPlate({
       <View className="flex-row items-start justify-between gap-3">
         <View className="flex-1">
           <Text className="font-heading text-subhead text-ink">
-            Waiting for {name}
+            {waitingForText(name)}
           </Text>
           <Text className="mt-1 font-body text-body text-ink-2">
             You&apos;ll both drop into the match the moment they accept.
@@ -88,7 +96,7 @@ export function WaitingPlate({
         label="Cancel"
         onPress={onCancel}
         disabled={disabled}
-        accessibilityLabel="Cancel challenge"
+        accessibilityLabel={CANCEL_CHALLENGE}
       />
     </Plate>
   );

@@ -186,16 +186,11 @@ jest.mock("@/lib/match-flow/use-timekeeper-enabled", () => ({
 }));
 
 jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
-// The pre-pick list under the waiting strip (P-TKS-01 frame 1) reads the
-// server itself; its own suite covers it. Here: a marker with its props.
-jest.mock("@/components/arena/pre-pick-list", () => {
-  const { Text } = require("react-native");
-  return {
-    PrePickList: ({ challengeId, opponentName }: { challengeId: string; opponentName: string }) => (
-      <Text testID="mock-pre-pick-list">{`${challengeId}|${opponentName}`}</Text>
-    ),
-  };
-});
+// The timekeeper-mode sent challenge is its own pushed screen (P-TKS-01
+// frame 1, PM-TKS-64; `challenge-sent-screen.test.tsx`). Here: the Arena
+// pushes it once and the strip links back to it, only with the flag known ON.
+import { __resetArenaTimekeeperForTests } from "@/lib/arena/use-arena-timekeeper";
+import { TIMEKEEPER_COPY } from "@/lib/match-flow/timekeeper-copy";
 // Invites + friends (jr_be spec 016): controllable stand-ins for the realtime
 // and RPC-backed hooks the Arena reads.
 // eslint-disable-next-line no-var
@@ -1271,29 +1266,46 @@ describe("Arena screen", () => {
       expect(mockCancelOutgoing).toHaveBeenCalled();
     });
 
-    it("waiting: the pre-pick list under the strip only while the timekeeper flag is known ON (P-TKS-01 frame 1)", () => {
+    it("waiting, timekeeper mode: the Arena pushes the sent-challenge screen once, and the strip links back (P-TKS-01 frame 1, PM-TKS-64)", () => {
+      __resetArenaTimekeeperForTests();
+      mockIsLive = true;
+      mockChallenge.outgoing = { challengeId: "ch-1", opponentId: "a-1", opponentName: "Alpha" };
+      mockTimekeeperFlag = { enabled: true, known: true };
+      const on = render(<ArenaScreen />);
+      expect(mockPush).toHaveBeenCalledWith("/challenge/ch-1");
+      expect(mockPush.mock.calls.filter((c) => c[0] === "/challenge/ch-1")).toHaveLength(1);
+      expect(on.getByTestId("arena-strip-waiting-helper")).toBeTruthy();
+      expect(on.getByTestId("arena-sent-open")).toHaveTextContent(TIMEKEEPER_COPY["TKS-009"]);
+      // TK-AR2 is retired here.
+      expect(on.queryByText("You'll both pick a timekeeper the moment they accept.")).toBeNull();
+      // The harness contract is untouched.
+      expect(on.getByLabelText("Waiting for Alpha")).toBeTruthy();
+      expect(on.getByLabelText("Cancel challenge")).toBeTruthy();
+      fireEvent.press(on.getByTestId("arena-sent-open"));
+      expect(mockPush.mock.calls.filter((c) => c[0] === "/challenge/ch-1")).toHaveLength(2);
+      on.unmount();
+      // Back on the Arena later: never pushed by itself again for the same challenge.
+      render(<ArenaScreen />);
+      expect(mockPush.mock.calls.filter((c) => c[0] === "/challenge/ch-1")).toHaveLength(2);
+      mockTimekeeperFlag = { enabled: false, known: false };
+    });
+
+    it("waiting, flag off or unknown: the shipped strip as it was, nothing pushed (the legacy sent state)", () => {
+      __resetArenaTimekeeperForTests();
       mockIsLive = true;
       mockChallenge.outgoing = { challengeId: "ch-1", opponentId: "a-1", opponentName: "Alpha" };
       const unknown = render(<ArenaScreen />);
       expect(unknown.queryByTestId("arena-strip-waiting-helper")).toBeNull();
-      expect(unknown.queryByTestId("mock-pre-pick-list")).toBeNull();
+      expect(unknown.queryByTestId("arena-sent-open")).toBeNull();
       unknown.unmount();
 
       mockTimekeeperFlag = { enabled: false, known: true };
       const off = render(<ArenaScreen />);
       expect(off.queryByTestId("arena-strip-waiting-helper")).toBeNull();
-      expect(off.queryByTestId("mock-pre-pick-list")).toBeNull();
-      off.unmount();
-
-      mockTimekeeperFlag = { enabled: true, known: true };
-      const on = render(<ArenaScreen />);
-      expect(on.getByTestId("arena-strip-waiting-helper")).toBeTruthy();
-      expect(on.getByTestId("mock-pre-pick-list")).toHaveTextContent("ch-1|Alpha");
-      // TK-AR2 is retired here (its successor TKS-009 is the list's title).
-      expect(on.queryByText("You'll both pick a timekeeper the moment they accept.")).toBeNull();
-      // The harness contract is untouched.
-      expect(on.getByLabelText("Waiting for Alpha")).toBeTruthy();
-      expect(on.getByLabelText("Cancel challenge")).toBeTruthy();
+      expect(off.queryByTestId("arena-sent-open")).toBeNull();
+      expect(off.getByLabelText("Waiting for Alpha")).toBeTruthy();
+      expect(mockPush.mock.calls.filter((c) => String(c[0]).startsWith("/challenge/"))).toHaveLength(0);
+      mockTimekeeperFlag = { enabled: false, known: false };
     });
 
     it("incoming: a red rail, the challenger and OPEN, which reopens the prompt", () => {

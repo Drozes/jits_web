@@ -31,6 +31,7 @@ jest.mock("@jits/shared/api/timekeeper", () => ({
 
 import { PrePickList } from "@/components/arena/pre-pick-list";
 import { PRE_PICK_POLL_MS } from "@/lib/arena/use-pre-picks";
+import { SEND_CEILING_MS } from "@/lib/match-flow/send-timing";
 import { TIMEKEEPER_COPY as C } from "@/lib/match-flow/timekeeper-copy";
 
 function card(id: string, name: string, over: Partial<TimekeeperCandidateCard> = {}): TimekeeperCandidateCard {
@@ -70,13 +71,19 @@ async function flush() {
   });
 }
 
+/** What the server holds: a successful save writes it, the stored read returns it. */
+let server: string[] = [];
+const NAMES = { cruz: "Jorge Cruz", patel: "Sana Patel", lima: "Rafael Lima" };
+
 beforeEach(() => {
   jest.useRealTimers();
+  server = [];
   mockCandidates.mockReset().mockResolvedValue({ ok: true, data: FRAME_1 });
-  mockPicks.mockReset().mockResolvedValue({ ok: true, data: [] });
-  mockSetPicks.mockReset().mockImplementation((_s: unknown, _c: string, ids: string[]) =>
-    Promise.resolve({ ok: true, data: picksOf(ids, { cruz: "Jorge Cruz", patel: "Sana Patel", lima: "Rafael Lima" }) }),
-  );
+  mockPicks.mockReset().mockImplementation(() => Promise.resolve({ ok: true, data: picksOf(server, NAMES) }));
+  mockSetPicks.mockReset().mockImplementation((_s: unknown, _c: string, ids: string[]) => {
+    server = [...ids];
+    return Promise.resolve({ ok: true, data: picksOf(ids, NAMES) });
+  });
 });
 
 describe("frame 1: pre-pick while the opponent decides", () => {
@@ -90,11 +97,14 @@ describe("frame 1: pre-pick while the opponent decides", () => {
     expect(s.getByText(C["TKS-020"])).toBeTruthy();
     // Rows: where they are and how often they timed for me.
     expect(s.getAllByText(C["TKS-013"]).length).toBe(2);
-    expect(s.getByText(C["TKS-018"])).toBeTruthy();
+    // R. Lima and the friend P. Shah are offline.
+    expect(s.getAllByText(C["TKS-018"]).length).toBe(2);
     expect(s.getByText(C["TKS-014"]({ n: "4" }))).toBeTruthy();
     expect(s.getByText(C["TKS-014"]({ n: "1" }))).toBeTruthy();
-    // Friends are not offered before the match (frame 1 draws two sections).
-    expect(s.queryByText("P. Shah")).toBeNull();
+    // FRIENDS too (PM-TKS-65), and no search before the match exists.
+    expect(s.getByTestId("arena-pre-pick-friends")).toBeTruthy();
+    expect(s.getByText("P. Shah")).toBeTruthy();
+    expect(s.queryByPlaceholderText(C["TKS-A003"])).toBeNull();
     // REVIEW-3 #12: J. Cruz (live) is ticked as pick 1, R. Lima (offline) is not.
     expect(mockSetPicks).toHaveBeenCalledWith({ tag: "client" }, "ch-1", ["cruz"]);
     expect(s.getByTestId("arena-pre-pick-row-cruz").props.accessibilityState).toMatchObject({ checked: true });
@@ -112,7 +122,7 @@ describe("frame 1: pre-pick while the opponent decides", () => {
   });
 
   it("keeps stored picks as they are (no default ticks over them)", async () => {
-    mockPicks.mockResolvedValue({ ok: true, data: picksOf(["patel"], { patel: "Sana Patel" }) });
+    server = ["patel"];
     const s = render(<PrePickList challengeId="ch-1" opponentName="Daniel Okafor" />);
     await flush();
     expect(mockSetPicks).not.toHaveBeenCalled();
@@ -125,6 +135,59 @@ describe("frame 1: pre-pick while the opponent decides", () => {
     render(<PrePickList challengeId="ch-1" opponentName="Daniel Okafor" />);
     await flush();
     expect(mockSetPicks).not.toHaveBeenCalled();
+  });
+
+  it("a failed first read of the stored picks is read again on the next poll, and shows what the server holds (review m-1)", async () => {
+    jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
+    server = ["patel"];
+    mockPicks.mockResolvedValueOnce({ ok: false, error: { code: "UNKNOWN", message: "" } });
+    const s = render(<PrePickList challengeId="ch-1" opponentName="Daniel Okafor" />);
+    await flush();
+    expect(s.getByTestId("arena-pre-pick-row-patel").props.accessibilityState).toMatchObject({ checked: false });
+    await act(async () => {
+      jest.advanceTimersByTime(PRE_PICK_POLL_MS);
+    });
+    await flush();
+    expect(s.getByTestId("arena-pre-pick-tick-patel")).toHaveTextContent("1");
+    expect(mockSetPicks).not.toHaveBeenCalled();
+    jest.useRealTimers();
+  });
+
+  it("a default save that lands after SEND_CEILING_MS shows on the next read: the screen follows the server (review m-1 scratch case)", async () => {
+    jest.useFakeTimers({ doNotFake: ["nextTick", "setImmediate"] });
+    let land: () => void = () => undefined;
+    mockSetPicks.mockImplementationOnce(
+      (_s: unknown, _c: string, ids: string[]) =>
+        new Promise((resolve) => {
+          land = () => {
+            server = [...ids];
+            resolve({ ok: true, data: picksOf(ids, NAMES) });
+          };
+        }),
+    );
+    const s = render(<PrePickList challengeId="ch-1" opponentName="Daniel Okafor" />);
+    await flush();
+    expect(mockSetPicks).toHaveBeenCalledWith({ tag: "client" }, "ch-1", ["cruz"]);
+    // No reply within the ceiling: the ticks roll back and the stored picks are read at once.
+    await act(async () => {
+      jest.advanceTimersByTime(SEND_CEILING_MS);
+    });
+    await flush();
+    expect(s.getByTestId("arena-pre-pick-row-cruz").props.accessibilityState).toMatchObject({ checked: false });
+    // The save lands late; the next two polls show what the server holds.
+    await act(async () => {
+      land();
+    });
+    for (let i = 0; i < 2; i++) {
+      await act(async () => {
+        jest.advanceTimersByTime(PRE_PICK_POLL_MS);
+      });
+      await flush();
+    }
+    expect(s.getByTestId("arena-pre-pick-row-cruz").props.accessibilityState).toMatchObject({ checked: true });
+    expect(s.getByTestId("arena-pre-pick-footer")).toHaveTextContent(C["TKS-022"]({ timekeeper: "J. Cruz", athleteB: "D. Okafor" }));
+    expect(mockPicks.mock.calls.length).toBeGreaterThanOrEqual(3);
+    jest.useRealTimers();
   });
 
   it("nobody live among the recent: nothing is pre-ticked and no footer", async () => {
@@ -180,7 +243,7 @@ describe("frame 1: pre-pick while the opponent decides", () => {
     expect(s.getByTestId("arena-pre-pick-row-lima").props.accessibilityState).toMatchObject({ disabled: false });
   });
 
-  it("draws nothing once the challenge is no longer pending, and nothing with nobody to pick", async () => {
+  it("draws nothing once the challenge is no longer pending; with nobody to pick, only the title and lead", async () => {
     mockCandidates.mockResolvedValue({ ok: false, error: { code: "CHALLENGE_NOT_PENDING", message: "" } });
     const gone = render(<PrePickList challengeId="ch-1" opponentName="Daniel Okafor" />);
     await flush();
@@ -190,7 +253,11 @@ describe("frame 1: pre-pick while the opponent decides", () => {
     mockCandidates.mockResolvedValue({ ok: true, data: { recent: [], hereNow: [], friends: [] } });
     const empty = render(<PrePickList challengeId="ch-2" opponentName="Daniel Okafor" />);
     await flush();
-    expect(empty.queryByTestId("arena-pre-pick")).toBeNull();
+    expect(empty.getByTestId("arena-pre-pick-title")).toHaveTextContent(C["TKS-009"]);
+    expect(empty.queryByTestId("arena-pre-pick-recent")).toBeNull();
+    expect(empty.queryByTestId("arena-pre-pick-here-now")).toBeNull();
+    expect(empty.queryByTestId("arena-pre-pick-friends")).toBeNull();
+    expect(empty.queryByTestId("arena-pre-pick-footer")).toBeNull();
   });
 
   it("updates live: the candidates are read again on the poll", async () => {

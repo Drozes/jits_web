@@ -20,20 +20,19 @@ export interface PrePickListProps {
 }
 
 /**
- * The pre-pick list under the Arena's waiting strip (P-TKS-01 frame 1,
- * D-15): "Pick your timekeeper now.", RECENT TIMEKEEPERS and HERE NOW
- * (UPDATES LIVE), each row a tick box with its pick order, and the footer
- * naming who is asked first. The shipped strip above it ("Waiting for
- * {Opp}", the countdown, Cancel) is unchanged. No rating anywhere (X-02);
- * the ticks are the selected surface, never red. Nothing draws until the
- * first read lands, or once the challenge is no longer pending.
+ * The pre-pick list on the sent-challenge screen (P-TKS-01 frame 1, D-15,
+ * PM-TKS-64): "Pick your timekeeper now.", RECENT TIMEKEEPERS, HERE NOW
+ * (UPDATES LIVE) and FRIENDS (PM-TKS-65; no search before the match
+ * exists), each row a tick box with its pick order, and the footer naming
+ * who is asked first. No rating anywhere (X-02); the ticks are the selected
+ * surface, never red. Nothing draws until the first read lands, or once the
+ * challenge is no longer pending; an empty section hides.
  */
 export function PrePickList({ challengeId, opponentName }: PrePickListProps) {
   const focused = useScreenFocused();
   const pre = usePrePicks(challengeId, focused);
   if (pre.gone || !pre.sections) return null;
-  const { recent, hereNow } = pre.sections;
-  if (recent.length === 0 && hereNow.length === 0) return null;
+  const { recent, hereNow, friends } = pre.sections;
   const opp = shortName(opponentName);
   const first = pre.picks[0] ? pre.nameOf(pre.picks[0]) : "";
   const row = (c: TimekeeperCandidateCard) => (
@@ -65,6 +64,12 @@ export function PrePickList({ challengeId, opponentName }: PrePickListProps) {
         <View testID="arena-pre-pick-here-now" className="gap-2">
           <SectionHeader label={C["TKS-019"]} right={C["TKS-020"]} />
           {hereNow.map(row)}
+        </View>
+      ) : null}
+      {friends.length > 0 ? (
+        <View testID="arena-pre-pick-friends" className="gap-2">
+          <SectionHeader label={C["TK-P5"]} />
+          {friends.map(row)}
         </View>
       ) : null}
       {first ? (
