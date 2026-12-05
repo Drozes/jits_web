@@ -479,6 +479,7 @@ export type Database = {
           rating_volatility: number
           role: Database["public"]["Enums"]["athlete_role"]
           status: string
+          timekeeper_credit_opt_out: boolean
         }
         Insert: {
           activated_at?: string | null
@@ -516,6 +517,7 @@ export type Database = {
           rating_volatility?: number
           role?: Database["public"]["Enums"]["athlete_role"]
           status?: string
+          timekeeper_credit_opt_out?: boolean
         }
         Update: {
           activated_at?: string | null
@@ -553,6 +555,7 @@ export type Database = {
           rating_volatility?: number
           role?: Database["public"]["Enums"]["athlete_role"]
           status?: string
+          timekeeper_credit_opt_out?: boolean
         }
         Relationships: [
           {
@@ -3695,6 +3698,7 @@ export type Database = {
           enable_chat: boolean
           enable_friends: boolean
           enable_matches: boolean
+          enable_timekeeper_first_look: boolean
           updated_at: string
         }
         Insert: {
@@ -3703,6 +3707,7 @@ export type Database = {
           enable_chat?: boolean
           enable_friends?: boolean
           enable_matches?: boolean
+          enable_timekeeper_first_look?: boolean
           updated_at?: string
         }
         Update: {
@@ -3711,6 +3716,7 @@ export type Database = {
           enable_chat?: boolean
           enable_friends?: boolean
           enable_matches?: boolean
+          enable_timekeeper_first_look?: boolean
           updated_at?: string
         }
         Relationships: [
@@ -5524,6 +5530,7 @@ export type Database = {
         Args: { p_lat1: number; p_lat2: number; p_lng1: number; p_lng2: number }
         Returns: number
       }
+      _highlight_filmed_by: { Args: { p_match_id: string }; Returns: Json }
       _highlight_flag_changed_at: { Args: never; Returns: string }
       _highlight_list_item: { Args: { p_highlight_id: string }; Returns: Json }
       _highlight_match_facts: {

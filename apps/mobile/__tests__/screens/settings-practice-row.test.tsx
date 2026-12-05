@@ -22,6 +22,8 @@ jest.mock("lucide-react-native", () => {
   return new Proxy({}, { get: (_t, p) => (p === "__esModule" ? true : stub) });
 });
 
+// The TIMEKEEPING plate (slice E) imports the client; it reads nothing without an athlete.
+jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 jest.mock("@/components/layout/app-header", () => ({ AppHeader: () => null }));
 jest.mock("@/components/layout/page-container", () => ({
   PageContainer: ({ children }: { children: React.ReactNode }) => children,
@@ -49,6 +51,14 @@ describe("Settings practice match row", () => {
     const s = render(<SettingsScreen />);
     expect(s.getByText("PRACTICE MATCH")).toBeTruthy();
     expect(s.getByTestId("link-/practice")).toBeTruthy();
+  });
+});
+
+describe("Settings with timekeeper_role off or unknown (PM-TKS-83)", () => {
+  it("draws no TIMEKEEPING section: the legacy Settings screen is unchanged", () => {
+    const s = render(<SettingsScreen />);
+    expect(s.queryByTestId("settings-timekeeping")).toBeNull();
+    expect(s.queryByText("TIMEKEEPING")).toBeNull();
   });
 });
 
