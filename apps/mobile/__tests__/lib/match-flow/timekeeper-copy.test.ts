@@ -435,12 +435,11 @@ describe("SHIPPED_COPY: shipped strings a timekeeper-mode surface reuses (deck '
     expect(matchup).not.toMatch(/>\s*VS\s*</);
   });
 
-  it("A2-ELO: the Friends row's rating, the same as the shipped Friends row; every picker row takes it from here", () => {
+  it("A2-ELO: the Friends row's rating, the same as the shipped Friends row; the finder's rows draw no rating (X-02, slice A)", () => {
     expect(S.elo(1301)).toBe("1301 ELO");
     expect(src("app", "(app)", "friends.tsx")).toContain("{item.current_elo} ELO</Text>");
     const row = src("components", "match-flow", "crew", "candidate-row.tsx");
-    expect(row).toContain("SHIPPED_COPY.elo(");
-    expect(row).not.toMatch(/\$\{[^}]+\} ELO|\} ELO</);
+    expect(row).not.toMatch(/SHIPPED_COPY\.elo\(|currentElo|\bELO\b/);
   });
 
   it.each([
