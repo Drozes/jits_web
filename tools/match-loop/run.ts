@@ -426,8 +426,8 @@ async function main(): Promise<number> {
           const tag = args.repeat > 1 ? `${id}-r${rep + 1}` : id;
           const pending = notRunReason(s, have);
           if (pending) {
-            const res = pendingResult(s, pending, failPending);
-            res.id = id;
+            // Tagged before the fingerprint, as runOne's results are: X@challenger is not X@timekeeper.
+            const res = pendingResult({ ...s, id }, pending, failPending);
             log(`== ${id}: ${res.status.toUpperCase()} (${res.error})`);
             results.push(res);
             continue;
@@ -465,9 +465,12 @@ async function main(): Promise<number> {
     }
   }
 
-  // Nothing ran (every selected scenario needed another cast): never a green run.
+  // Nothing ran (every selected scenario needed another cast): never a green run, and recorded.
   if (results.length === 0) {
-    log(`no scenario ran: each of ${selected.map((x) => x.id).join(", ")} needs another cast (--sim-role, --three-sims)`);
+    const why = `no scenario ran: each of ${selected.map((x) => x.id).join(", ")} needs another cast (--sim-role, --three-sims)`;
+    writeFileSync(join(runDir, "result.json"), redactJson({ runId, gitSha, args, finishedAt: new Date().toISOString(), summary: {}, nothingRan: why, scenarios: [] }, 2));
+    appendFileSync(join(RUNS_DIR, "history.jsonl"), redactJson({ type: "run", runId, gitSha, ts: new Date().toISOString(), summary: {}, nothingRan: why, results: [] }) + "\n");
+    log(why);
     return 1;
   }
 

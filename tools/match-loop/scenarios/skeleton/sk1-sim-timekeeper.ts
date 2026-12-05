@@ -61,25 +61,24 @@ const scenario: Scenario = {
         await armAtLaunch(sim.udid, ctx.cfg.bundleId, DevSim.cameraReady);
         await sim.simctl.terminate();
       });
-      // prepare relaunches the closed app: it reads the default at launch.
-      await prepare(ctx, { blueLive: false, tab: "Home" });
-      await ctx.expect("logs:dev-sim-armed-at-launch", true, async () =>
-        pollUntil("the app's [dev-sim] config line with camera ready", () => (/\[dev-sim\] config \{"camera":"ready"/.test(ctx.metro.slice(ctx.metroStart)) ? true : undefined), {
-          timeoutMs: 10_000,
-        }),
-      );
-
       // The timekeeper's AI consent is cleared for the scenario (and put back after), so the
       // accept must show the consent sheet and the consent row is the simulator's own write.
-      // The app was relaunched above, so it holds no cached consent (spike trap 4).
       await withAthleteColumns(
         [tkId],
         CONSENT_COLUMNS,
-        () =>
-          withFriendships(
+        async () => {
+          // prepare relaunches the closed app AFTER the clear: it reads the launch default and
+          // holds no cached consent (spike trap 4).
+          await prepare(ctx, { blueLive: false, tab: "Home" });
+          await ctx.expect("logs:dev-sim-armed-at-launch", true, async () =>
+            pollUntil("the app's [dev-sim] config line with camera ready", () => (/\[dev-sim\] config \{"camera":"ready"/.test(ctx.metro.slice(ctx.metroStart)) ? true : undefined), {
+              timeoutMs: 10_000,
+            }),
+          );
+          return withFriendships(
             [ctx.ids.blue, ctx.ids.red, ctx.ids.green],
             async () => {
-              ctx.eq("db:no-consent-before-the-ask", false, await tkDb.consented(tkId));
+              ctx.eq("env:no-consent-before-the-ask", false, await tkDb.consented(tkId), "the harness's own fixture: a precondition, not a proof");
               const challenger = await ctx.bot(challengerKey, { capabilities: [TIMEKEEPER_CAP] });
               const challenged = await ctx.bot(challengedKey, { capabilities: [TIMEKEEPER_CAP] });
               control = challenger.client;
@@ -102,7 +101,7 @@ const scenario: Scenario = {
               await ctx.step("the asked person's sheet opens by itself on the simulator", () => ui.waitSheet(TK.request));
               const accepted = await ctx.step("the simulator accepts (and allows filming on the consent sheet)", () => ui.accept());
               ctx.eq("ui:accept-one-press-reaches-the-face-off", "faceoff", accepted.reached, `consent sheet shown: ${accepted.consent}`);
-              ctx.eq("ui:consent-sheet-shown-after-reset", true, accepted.consent, "consent cleared for the scenario and the app relaunched");
+              ctx.eq("ui:consent-sheet-shown-after-reset", true, accepted.consent, "consent cleared for the scenario, then the app relaunched");
               const seated = await tkDb.waitMatch(mid, "the simulator seated", (m) => m.timekeeper_id === tkId, TK.db).catch(() => tkDb.match(mid));
               ctx.eq("db:simulator-seated-as-timekeeper", tkId, seated?.timekeeper_id ?? null);
               ctx.eq("db:consent-recorded-by-simulator", true, await tkDb.consented(tkId));
@@ -161,7 +160,8 @@ const scenario: Scenario = {
               });
             },
             note,
-          ),
+          );
+        },
         { ai_processing_consent_at: null, ai_processing_consent_version: null },
         undefined,
         note,

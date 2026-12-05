@@ -82,7 +82,8 @@ export default scenario;
  * cleared, and every app but Blue's (the legacy simulator, which the next
  * scenario normalises) closed, so Red and Green (bot accounts in the legacy
  * tiers) leave `app:online` and their persisted live intent cannot re-assert
- * live; Blue and Green are set offline in the database as well.
+ * live; `resetFixtures` clears Red's and Green's `looking_for_ranked` in the
+ * database (Blue's simulator is normalised by the next scenario).
  */
 async function cleanUp(ctx: ScenarioCtx, drivers: SimDriver[], tk: SimDriver): Promise<void> {
   await clearAtLaunch(tk.udid, ctx.cfg.bundleId).catch(() => undefined);

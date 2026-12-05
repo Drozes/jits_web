@@ -2,7 +2,6 @@ import type { Scenario } from "../context";
 import { checkSummary, exitToArena } from "../flows";
 import { db } from "../../oracle/db";
 import { recipientsOf, tkDb } from "../../oracle/tk-db";
-import { TK_UI } from "../../sim/timekeeper-screens";
 import { pollUntil } from "../../lib/util";
 import {
   blueAsks,
@@ -15,7 +14,6 @@ import {
   tkFaceoffToLive,
   tkRecord,
   tkScenario,
-  TK,
 } from "./tk-flows";
 
 /**

@@ -93,7 +93,7 @@ export class TimekeeperRoleScreens {
     return { consent: true, reached: after ? "faceoff" : "nothing" };
   }
 
-  /** Start once it is enabled; returns the reason line seen while it was not (null when it never was disabled). */
+  /** Start, once it is enabled (closing a LogBox first). */
   async startWhenEnabled(timeoutMs: number): Promise<void> {
     await this.tapFresh({ ...TK_ROLE_UI.start, enabled: true }, timeoutMs);
   }

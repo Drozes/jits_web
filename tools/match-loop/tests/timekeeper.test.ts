@@ -1675,7 +1675,7 @@ test("a pending scenario fails the run on a build with M8, or with --no-pending"
   assert.equal(pendingFails(new Set<MobileSlice>(), true), true, "--no-pending (the Wave 3 gate)");
   // The runner's wiring (the rules themselves are exercised below).
   const run = src("tools/match-loop/run.ts");
-  assert.match(run, /pendingResult\(s, pending, failPending\)/);
+  assert.match(run, /pendingResult\((?:s|\{ \.\.\.s, id \}), pending, failPending\)/);
   assert.match(run, /const failPending = pendingFails\(present, args\.noPending\)/);
   assert.match(run, /return exitCodeFor\(results\);/);
 });
@@ -2102,4 +2102,18 @@ test("every deck id the harness reads is in the consumed list (a new read must b
   const listed = new Set(CONSUMED_IDS.map((c) => c.id));
   assert.deepEqual([...read].filter((id) => !listed.has(id)).sort(), []);
   assert.deepEqual([...listed].filter((id) => !read.has(id)).sort(), [], "the list holds no id the harness no longer reads");
+});
+
+// --- the runner's cast wiring (role rotation, three simulators) -------------------------
+
+test("the runner's cast wiring: nothing-ran exits 1 with a record, cast flags only for tks, skeleton or --only, a stub recorded once, the dev-hook repair on every simulator", () => {
+  const run = src("tools/match-loop/run.ts");
+  assert.match(run, /if \(results\.length === 0\) \{[^]*?writeFileSync\(join\(runDir, "result\.json"\)[^]*?return 1;\n\s+\}/, "a run in which nothing ran is recorded and fails");
+  assert.match(run, /if \(\(a\.simRole \|\| a\.threeSims\) && !a\.only && a\.tier !== "tks" && a\.tier !== "skeleton"\) \{\n\s+throw new Error/, "cast flags are refused for the legacy and T tiers");
+  assert.match(run, /if \(a\.simRole && a\.threeSims\) throw new Error/);
+  assert.match(run, /const runs: \(CastMode \| null\)\[\] = s\.stub \? \[null\] : \(castRunsFor\(s, \{ simRole: args\.simRole, threeSims: args\.threeSims \}\) \?\? \[null\]\);/, "a stub is recorded once, whatever the cast");
+  assert.match(run, /for \(const u of new Set\(\[cfg\.udid, \.\.\.Object\.values\(cfg\.sims\)\]\)\) \{\n\s+const was = await clearAtLaunch\(u, cfg\.bundleId\)[^]*?await new Simctl\(u, cfg\.bundleId\)\.terminate\(\);/, "the repair clears every simulator's launch default and closes the app there");
+  const repair = run.indexOf("for (const u of new Set([cfg.udid");
+  assert.ok(repair > run.indexOf("await recoverFixtures()") && repair < run.indexOf("for (const s of selected)"), "repaired at every start, before any scenario");
+  assert.match(run, /const cs = mode \? \{ \.\.\.s, id \} : s;\n\s+let res = await runOne\(env, cs,/, "a cast run carries its tagged id into its fingerprints");
 });

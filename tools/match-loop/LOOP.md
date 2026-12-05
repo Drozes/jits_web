@@ -355,6 +355,12 @@ Rules every timekeeper scenario follows:
   when a scenario asks (`ctx.bot(key, { capabilities: [TIMEKEEPER_CAP] })`,
   `ctx.timekeeperBot`). Every flag-OFF scenario's bot is the shipped client
   with no header.
+- Since D-8 (Timekeeper mode, simplified, Foundation's routing) no
+  timekeeper-mode athlete confirms: the record puts both athletes on the
+  verdict (`tkRecord`, `tkBothOnVerdict`), so no T scenario presses Confirm
+  and every one leaves its timekeeper's 30-minute edit window open (only
+  T0's bots still confirm, and `checkTkDone` is told so). What follows on
+  the confirm step is kept for the record and for a two-athlete flow.
 - Blue's Confirm on a timekeeper-mode confirm step is pressed exactly once,
   and only once `confirm-result` is offered and enabled
   (`TimekeeperScreens.confirmOnce`, oracle `ui:tk-confirm-one-press`; PM29
@@ -484,8 +490,8 @@ put-back fails, its error is the scenario's, as before:
   seat history of their cancelled matches, pending requests, `tk_*` windows
   where `server_settings` exists, harness friendships). It is a no-op on a
   clean stack. It leaves completed
-  matches alone, so a timekeeper scenario that failed between the record
-  and both confirms leaves a match in its 30-minute edit window, which
+  matches alone, so a timekeeper scenario leaves a match in its 30-minute
+  edit window (since D-8 every one does: nobody confirms), which
   `get_my_timekeeping_match` keeps offering its timekeeper bot; each
   timekeeper scenario notes such matches in its trace
   (`open_timekeeper_results_left_by_earlier_runs`), and the done oracle
@@ -608,9 +614,10 @@ npm run match-loop -- --only TS-01 --sim-role all              # once per role i
   Metro) or live with a realtime broadcast on `dev-sim:<athleteId>`
   (`sendLive`, from any bot client). Configs come from `DevSim` builders and
   are refused when the app would ignore a token. Every run clears a launch
-  default left on any configured simulator at its start (a killed run), and
-  scenarios clear it at their end, so a legacy run never launches on a
-  simulated camera.
+  default left on any configured simulator at its start (a killed run) and
+  closes the app there (a running app keeps the config it read, and any
+  fault armed live, until it is relaunched); scenarios clear it at their end
+  and close the app, so a legacy run never launches on a simulated camera.
 - Skeleton proofs (`--tier skeleton`): SK1 runs the shipped timekeeper flow
   with the simulator as the timekeeper (sheet, consent, face-off with the
   simulated camera, live with one pause dropped by the interceptor and the

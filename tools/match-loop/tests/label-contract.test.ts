@@ -527,6 +527,9 @@ class OneScreenIdb extends Idb {
   override async waitFor(q: Query): Promise<AXElement> {
     return super.waitFor(q, 100, 10);
   }
+  override async waitAny(qs: Query[]): Promise<{ index: number; el: AXElement }> {
+    return super.waitAny(qs, 100);
+  }
   override async dismissLogBox(): Promise<boolean> {
     return false;
   }

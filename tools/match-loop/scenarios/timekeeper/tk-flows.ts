@@ -480,6 +480,13 @@ export async function checkTkDone(
   tk: TimekeeperBot,
   side: TimekeeperSide,
   x: { winner: string; loser: string; code: string; finish: number } | { draw: true },
+  /**
+   * Whether both athletes confirmed in this scenario. Only T0's bots still
+   * do (the bot-only protocol); on this backend both confirms close the edit
+   * window. Every UI scenario follows D-8 (nobody confirms), so the window
+   * stays open for its 30 minutes.
+   */
+  opts: { athletesConfirmed?: boolean } = {},
 ): Promise<void> {
   ctx.eq("db:one-match-per-challenge", 1, (await db.matchesForChallenge(m.challengeId)).length);
   if ("draw" in x) {
@@ -509,7 +516,11 @@ export async function checkTkDone(
     mine.ok ? { offersThisMatch: mine.data?.matchId === m.matchId, offered: mine.data?.matchId ?? null } : { code: mine.error.code },
   );
   const st = await side.state();
-  ctx.eq("bot:timekeeper-edit-open-after-record", true, st?.editOpen ?? null, "D-8: the window is not closed by athlete confirms; it closes 30 minutes after the record");
+  if (opts.athletesConfirmed) {
+    ctx.eq("bot:timekeeper-edit-closed", false, st?.editOpen ?? null, "both athletes confirmed (T0's bots): the edit window is closed (A24)");
+  } else {
+    ctx.eq("bot:timekeeper-edit-open-after-record", true, st?.editOpen ?? null, "D-8: no athlete confirm closes the window; it closes 30 minutes after the record");
+  }
 }
 
 /**

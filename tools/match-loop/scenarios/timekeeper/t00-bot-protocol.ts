@@ -182,7 +182,7 @@ const scenario: Scenario = {
       ctx.eq("db:confirmations-athletes-only", [...m.athletes].sort(), conf.map((c) => c.athlete_id).sort());
       await bothRouted(ctx, "bot:athletes-on-the-verdict", "summary", sides);
       const [winner, loser] = edited ? [green.me.id, red.me.id] : [red.me.id, green.me.id];
-      await checkTkDone(ctx, m, tk, side, { winner, loser, code: "armbar", finish });
+      await checkTkDone(ctx, m, tk, side, { winner, loser, code: "armbar", finish }, { athletesConfirmed: true });
     });
   },
 };
