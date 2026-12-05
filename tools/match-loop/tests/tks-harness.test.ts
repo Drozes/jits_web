@@ -208,10 +208,13 @@ test("the ten negative controls of plan 7.5 each sit on their scenario", () => {
   assert.match(nc("TS-27"), /camera-denied release/);
 });
 
-test("every TS stub is a stub (never runs), registered in tier tks only, never in the flag-OFF guard", () => {
+test("every TS scenario not written yet is a stub (never runs); all are in tier tks only, never in the flag-OFF guard", () => {
+  const written = new Set(["TS-00"]);
   for (const s of TKS_SCENARIOS) {
-    assert.equal(s.stub, true, s.id);
+    assert.equal(s.stub === true, !written.has(s.id), s.id);
     assert.equal(s.tier, "tks", s.id);
+    const row = TKS_STUBS.find((x) => x.id === s.id)!;
+    assert.deepEqual(s.needs, row.needs, `${s.id} keeps its table needs`);
   }
   const all = scenariosForTier("all").map((s) => s.id);
   assert.ok(!all.some((id) => id.startsWith("TS-") || id.startsWith("SK")), "--tier all is core plus extended only");
@@ -239,4 +242,15 @@ test("every timekeeper control the simulator taps is a shipped testID", () => {
     if (!("id" in q) || !q.id) continue;
     assert.ok(all.includes(`"${q.id}"`), `${k}: testID ${q.id} is drawn by the app`);
   }
+});
+
+test("TS-00 makes every call raw through the bot's own PostgREST client and proves steps with the database or another actor's view", () => {
+  const src = readFileSync(resolve(__dirname, "../scenarios/tks/ts00-bot-protocol.ts"), "utf8");
+  assert.doesNotMatch(src, /from "@jits\/shared\/api\/timekeeper"/, "no wrapper mapping between the server and the oracle");
+  // Every db: oracle reads postgres (queryJson / tkDb / db), never a bot reply variable.
+  const dbOracles = [...src.matchAll(/ctx\.eq\("db:[^"]+",[^;]*;/g)].map((m) => m[0]);
+  assert.ok(dbOracles.length >= 12, `db oracles: ${dbOracles.length}`);
+  for (const o of dbOracles) assert.doesNotMatch(o, /\.code\b|\.data\b/, `a db: oracle reads a bot reply: ${o.slice(0, 80)}`);
+  // The bots send the new client's capabilities.
+  assert.match(src, /V2_CAPS = \["timekeeper_v1", "timekeeper_v2", "own_weight_v1"\]/);
 });

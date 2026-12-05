@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { activeEnvValue, assertSafe, type Config } from "../config";
 import { connInfo, psqlEnv, useLocalDbPort } from "../lib/psql";
 import { dbPortFor, defaultDbUrl, LOCAL_STACKS, SHARED_STACK, stackForApi } from "../lib/stacks";
+import { RESTORE_FILE, restoreFile } from "../fixtures/timekeeper";
 import { EnvError } from "../lib/util";
 import { redact, registerSecret } from "../lib/redact";
 
@@ -174,4 +175,11 @@ test("the shared stack stays the default: no URL configured means 54321, 54322 a
   const src = readFileSync(join(__dirname, "../config.ts"), "utf8");
   assert.match(src, /pick\("MATCH_LOOP_SUPABASE_URL", f\.supabaseUrl, `http:\/\/127\.0\.0\.1:\$\{SHARED_STACK\.apiPort\}`\)/);
   assert.match(src, /pick\("MATCH_LOOP_DB_URL", f\.dbUrl, defaultDbUrl\(stack\)\)/);
+});
+
+test("each stack has its own fixture restore record: a run on one stack never puts another stack's fixtures back", () => {
+  assert.equal(restoreFile(54322), RESTORE_FILE, "the shared stack keeps the shipped path");
+  assert.notEqual(restoreFile(55822), RESTORE_FILE);
+  assert.match(restoreFile(55822), /fixture-restore-55822\.json$/);
+  assert.equal(restoreFile(), RESTORE_FILE, "psql drives the shared stack by default");
 });

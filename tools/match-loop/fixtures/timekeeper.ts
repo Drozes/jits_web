@@ -60,7 +60,8 @@ import { FOURTH_ACCOUNT, type Config } from "../config";
 import { makeClient } from "../bot/opponent";
 import { onInterrupt } from "../lib/cleanup";
 import { holderAlive, selfStarted, type ProcessRef } from "../lib/run-lock";
-import { lit, psql, queryJson } from "../lib/psql";
+import { currentDbPort, lit, psql, queryJson } from "../lib/psql";
+import { SHARED_STACK } from "../lib/stacks";
 import { EnvError, HarnessError, log, pollUntil } from "../lib/util";
 
 export const TK_ROLE_FLAG = "timekeeper_role";
@@ -86,6 +87,15 @@ export type TkWindow = (typeof TK_WINDOW_KEYS)[number];
  * next run in any other.
  */
 export const RESTORE_FILE = join(homedir(), ".cache", "elorated-match-loop", "fixture-restore.json");
+
+/**
+ * The restore record of the stack psql drives now: the shared stack keeps
+ * `RESTORE_FILE`; another allowed stack (the integration stack) has its own
+ * file, so a run on one stack never puts another stack's fixtures back.
+ */
+export function restoreFile(port = currentDbPort()): string {
+  return port === SHARED_STACK.dbPort ? RESTORE_FILE : join(homedir(), ".cache", "elorated-match-loop", `fixture-restore-${port}.json`);
+}
 
 /** The athlete columns a timekeeper fixture may change (and so restore). */
 export const ATHLETE_RESTORE_COLUMNS = ["date_of_birth", "ai_processing_consent_at", "ai_processing_consent_version", "platform_role"] as const;
@@ -128,11 +138,11 @@ export interface RestoreRecord extends ProcessRef {
 }
 
 /** The restore record as it is now (null when there is none), for the scenarios' fixture oracles. */
-export function readRestoreRecord(path = RESTORE_FILE): RestoreRecord | null {
+export function readRestoreRecord(path = restoreFile()): RestoreRecord | null {
   return readRestore(path);
 }
 
-function readRestore(path = RESTORE_FILE): RestoreRecord | null {
+function readRestore(path = restoreFile()): RestoreRecord | null {
   if (!existsSync(path)) return null;
   try {
     return JSON.parse(readFileSync(path, "utf8")) as RestoreRecord;
@@ -141,7 +151,7 @@ function readRestore(path = RESTORE_FILE): RestoreRecord | null {
   }
 }
 
-function writeRestore(r: RestoreRecord, path = RESTORE_FILE): void {
+function writeRestore(r: RestoreRecord, path = restoreFile()): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify(r, null, 2));
 }
@@ -151,7 +161,7 @@ function isEmpty(r: RestoreRecord): boolean {
 }
 
 /** Drop what was just restored from the record; remove the file once nothing is left. */
-function settleRestore(drop: (r: RestoreRecord) => void, path = RESTORE_FILE): void {
+function settleRestore(drop: (r: RestoreRecord) => void, path = restoreFile()): void {
   const rec = readRestore(path);
   if (!rec) return;
   drop(rec);
@@ -193,7 +203,12 @@ export interface SqlIo {
   restorePath: string;
 }
 
-export const LOCAL_SQL_IO: SqlIo = { exec: (sql) => psql(sql), restorePath: RESTORE_FILE };
+export const LOCAL_SQL_IO: SqlIo = {
+  exec: (sql) => psql(sql),
+  get restorePath() {
+    return restoreFile();
+  },
+};
 
 /**
  * Whether the run that wrote a restore record is still running (so its
@@ -294,7 +309,13 @@ export interface FlagIo {
   restorePath: string;
 }
 
-export const LOCAL_FLAG_IO: FlagIo = { read: readFlags, write: setFlags, restorePath: RESTORE_FILE };
+export const LOCAL_FLAG_IO: FlagIo = {
+  read: readFlags,
+  write: setFlags,
+  get restorePath() {
+    return restoreFile();
+  },
+};
 
 /** Flags this process holds on (a scenario window or the run-level `--tk-flag-on`). */
 const held = new Map<string, boolean>();
@@ -436,7 +457,7 @@ export async function timekeeperFlagState(io: Pick<FlagIo, "read"> = LOCAL_FLAG_
  */
 export function roleOffProblem(enabled: boolean | null, heldByThisRun: boolean): string | null {
   if (enabled !== true || heldByThisRun) return null;
-  return `${TK_ROLE_FLAG} is ON on the shared local stack and no match-loop run set it (nothing to restore in ${RESTORE_FILE}); turn it off before running`;
+  return `${TK_ROLE_FLAG} is ON on the shared local stack and no match-loop run set it (nothing to restore in ${restoreFile()}); turn it off before running`;
 }
 
 /**
@@ -741,7 +762,7 @@ export async function withInviteCleanup<T>(
  * pass their own `exec` and `alive`.
  */
 export async function recoverFixtures(
-  path = RESTORE_FILE,
+  path = restoreFile(),
   opts: { exec?: SqlIo["exec"]; alive?: (ref: ProcessRef) => boolean } = {},
 ): Promise<string[]> {
   const { exec = psql, alive = (ref: ProcessRef) => holderAlive(ref) } = opts;

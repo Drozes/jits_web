@@ -28,6 +28,11 @@ export function useLocalDbPort(port: number): void {
   dbPort = port;
 }
 
+/** The database port psql drives now (the configured stack's). */
+export function currentDbPort(): number {
+  return dbPort;
+}
+
 /** The connection string psql gets (pure but for the current port, for tests). */
 export function connInfo(): string {
   return (
