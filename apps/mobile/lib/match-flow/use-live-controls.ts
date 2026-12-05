@@ -12,6 +12,7 @@ import type { MatchCaps } from "./match-roles";
 import { PRESS_COPY } from "./press-copy";
 import { useSendCeiling } from "./send-timing";
 import { clockMovedOn, endClockAsTimekeeper } from "./timekeeper-actions";
+import { toastClockEndFailed, useTimekeeperPause } from "./use-timekeeper-pause";
 import { useTimekeeperLiveLeave } from "./use-timekeeper-live-leave";
 import type { useSessionMatchTimer } from "@jits/shared/hooks/use-session-match-timer";
 
@@ -47,7 +48,13 @@ interface UseLiveControlsParams {
   endVia?: EndVia;
   /** The timekeeper left while the clock ran (a no contest): stop what the live step runs (the recorder). */
   onLeftSeat?: () => void;
+  /**
+   * The clock a timekeeper's pause tap is stamped on, epoch ms (the live
+   * step's server clock estimate in timekeeper mode). Default `Date.now`.
+   */
+  now?: () => number;
 }
+
 
 /**
  * Encapsulates the live-match buttons (pause, resume, end and, for a
@@ -77,6 +84,7 @@ export function useLiveControls({
   onEnded,
   endVia = "broadcast",
   onLeftSeat,
+  now = Date.now,
 }: UseLiveControlsParams) {
   const { reconcileNow, timekeeperModeSelfId: actorId } = useMatchSyncContext();
   const ceiling = useSendCeiling();
@@ -113,7 +121,8 @@ export function useLiveControls({
         return;
       }
       if (outcome === "failed") {
-        // Nothing changed on the server: offer the hold again.
+        // Nothing changed on the server: say so (jits-o47s.30) and offer the hold again.
+        toastClockEndFailed();
         endedRef.current = false;
         setEnded(false);
         setEndFailures((n) => n + 1);
@@ -185,9 +194,18 @@ export function useLiveControls({
     [ceiling, endVia],
   );
 
+  // The timekeeper's pause at the tap (B-16), its own module so this shared hook stays mode-neutral.
+  const tkPause = useTimekeeperPause({ matchId, timer, sync, actorId: actorId ?? null, endedRef, now });
+
   const handlePauseResume = React.useCallback(async () => {
     if (busy || endedRef.current) return;
+    if (endVia === "end_match_clock" && !timer.paused) {
+      tkPause.tap();
+      return;
+    }
+    if (tkPause.syncing()) return;
     if (timer.paused) {
+      tkPause.clear();
       setBusy("resume");
       const res = await send(resumeMatch(supabase, matchId));
       setBusy(null);
@@ -246,13 +264,22 @@ export function useLiveControls({
       if (actorId) sync.broadcastTimerPaused(res.data.paused_at, actorId);
       else sync.broadcastTimerPaused(res.data.paused_at);
     }
-  }, [actorId, busy, endedRef, failed, matchId, send, setBusy, sync, timer]);
+  }, [actorId, busy, endVia, endedRef, failed, matchId, send, setBusy, sync, timer, tkPause]);
 
   const setLeaving = React.useCallback((leaving: boolean) => setBusy(leaving ? "leave" : null), [setBusy]);
+  // Leave waits while a control is in flight, the timekeeper's syncing pause included.
+  const leaveBusyRef = React.useMemo(
+    () => ({
+      get current(): string | null {
+        return busyRef.current ?? (tkPause.syncing() ? "pause" : null);
+      },
+    }),
+    [tkPause],
+  );
   const handleLeave = useTimekeeperLiveLeave({
     matchId,
     endedRef,
-    busyRef,
+    busyRef: leaveBusyRef,
     setLeaving,
     broadcastMatchCancelled: sync.broadcastMatchCancelled,
     onLeftSeat,
@@ -267,5 +294,7 @@ export function useLiveControls({
     endFailures,
     /** This phone may auto-end at 00:00: it ends the clock, and a failing server end has tries left. */
     canAutoEnd: endVia !== null && endFailures < MAX_AUTO_END_ATTEMPTS,
+    /** The timekeeper's pause as the band and strip show it (board P-TKS-06); "running" or "paused" elsewhere. */
+    pauseView: tkPause.view,
   };
 }

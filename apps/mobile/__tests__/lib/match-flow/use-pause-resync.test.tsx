@@ -127,6 +127,7 @@ describe("usePauseResync", () => {
       paused: false,
       formatted: "05:00",
       percentComplete: 0,
+      totalPausedDuration: 0,
       syncFromBroadcast: inner,
     };
     const hook = renderHook(() => usePauseResync(baseTimer, initial.pausedAt, initial.total), {

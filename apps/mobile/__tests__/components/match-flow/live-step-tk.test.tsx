@@ -33,9 +33,11 @@ jest.mock("@jits/shared/api/mutations", () => ({
 jest.mock("@jits/shared/api/queries", () => ({ getMatchDetails: jest.fn() }));
 const mockEndMatchClock = jest.fn();
 const mockLeave = jest.fn();
+const mockPauseAt = jest.fn();
 jest.mock("@jits/shared/api/timekeeper", () => ({
   endMatchClock: (...a: unknown[]) => mockEndMatchClock(...a),
   leaveMatchAsTimekeeper: (...a: unknown[]) => mockLeave(...a),
+  pauseMatchAt: (...a: unknown[]) => mockPauseAt(...a),
 }));
 
 /** Every RPC and send, in order, to prove the end goes to the server before the broadcast. */
@@ -220,6 +222,8 @@ beforeEach(() => {
     return { ok: true, data: { endedAt: new Date(NOW).toISOString(), finalElapsedS: a[2] } };
   });
   mockLeave.mockResolvedValue({ ok: true, data: { status: "cancelled" } });
+  // The server accepts the tap's own instant (B-16).
+  mockPauseAt.mockImplementation(async (_c: unknown, _m: unknown, tappedAt: string) => ({ ok: true, data: { pausedAt: tappedAt } }));
 });
 
 afterEach(() => {
@@ -335,13 +339,14 @@ describe("the timekeeper runs the clock", () => {
     expect(s.onEnded).not.toHaveBeenCalled();
   });
 
-  it("pauses and resumes on the server and names itself on the broadcasts", async () => {
+  it("pauses at the tap's server-clock instant (pause_match_at) and resumes on the server, naming itself on the broadcasts", async () => {
     const PAUSED_AT = new Date(NOW).toISOString();
-    mockPauseMatch.mockResolvedValue({ ok: true, data: { paused_at: PAUSED_AT } });
     mockResumeMatch.mockResolvedValue({ ok: true, data: { total_paused_duration: 4 } });
     const s = asTimekeeper();
     await act(async () => fireEvent.press(s.getByTestId("live-pause-toggle")));
     await flush();
+    expect(mockPauseAt).toHaveBeenCalledWith({ tag: "client" }, "M1", PAUSED_AT);
+    expect(mockPauseMatch).not.toHaveBeenCalled();
     expect(mockSends.broadcastTimerPaused).toHaveBeenCalledWith(PAUSED_AT, "tk-1");
     await act(async () => fireEvent.press(s.getByTestId("live-pause-toggle")));
     await flush();
@@ -373,7 +378,6 @@ describe("a stray match_ended on the timekeeper's phone while the DB clock still
     ["the timekeeper's own id", "tk-1"],
   ])("from %s: only re-reads; no ended plate, no haptic, the controls stay", async (_name, actor) => {
     const PAUSED_AT = new Date(NOW).toISOString();
-    mockPauseMatch.mockResolvedValue({ ok: true, data: { paused_at: PAUSED_AT } });
     const s = asTimekeeper();
     act(() => mockSyncParams.current?.onMatchEnded?.(actor));
     expect(mockReconcile).toHaveBeenCalledTimes(1);
@@ -383,7 +387,7 @@ describe("a stray match_ended on the timekeeper's phone while the DB clock still
     // Pause still reaches the server.
     await act(async () => fireEvent.press(s.getByTestId("live-pause-toggle")));
     await flush();
-    expect(mockPauseMatch).toHaveBeenCalledTimes(1);
+    expect(mockPauseAt).toHaveBeenCalledTimes(1);
     expect(mockSends.broadcastTimerPaused).toHaveBeenCalledWith(PAUSED_AT, "tk-1");
   });
 
@@ -495,14 +499,14 @@ describe("the timekeeper's Leave while the clock runs (A4, TK-K16)", () => {
   it("dimmed while a pause is in flight, and a tap then asks nothing; enabled again once it settles", async () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
     let answer!: (v: unknown) => void;
-    mockPauseMatch.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    mockPauseAt.mockImplementationOnce(() => new Promise((r) => (answer = r)));
     const s = asTimekeeper();
     expect(s.getByTestId("live-timekeeper-leave").props.accessibilityState).toEqual({ disabled: false });
     await act(async () => fireEvent.press(s.getByTestId("live-pause-toggle")));
     expect(s.getByTestId("live-timekeeper-leave").props.accessibilityState).toEqual({ disabled: true });
     fireEvent.press(s.getByTestId("live-timekeeper-leave"));
     expect(alert).not.toHaveBeenCalled();
-    await act(async () => answer({ ok: true, data: { paused_at: new Date(NOW).toISOString() } }));
+    await act(async () => answer({ ok: true, data: { pausedAt: new Date(NOW).toISOString() } }));
     await flush();
     expect(s.getByTestId("live-timekeeper-leave").props.accessibilityState).toEqual({ disabled: false });
     fireEvent.press(s.getByTestId("live-timekeeper-leave"));
@@ -532,22 +536,23 @@ describe("the timekeeper's Leave while the clock runs (A4, TK-K16)", () => {
     expect(mockLeave).not.toHaveBeenCalled();
     expect(mockSends.broadcastMatchCancelled).not.toHaveBeenCalled();
     expect(s.recorder.stop).toHaveBeenCalledTimes(1);
-    // The end's state stands: ENDING, and no Leave offered.
-    expect(s.getByTestId("live-end")).toHaveTextContent("ENDING");
+    // The end's state stands: at time up the bar reads OPENING THE RESULT (P-TKS-06 frame 5), and no Leave offered.
+    s.getByTestId("live-opening-result");
+    expect(s.queryByTestId("live-end")).toBeNull();
     expect(s.queryByTestId("live-timekeeper-leave")).toBeNull();
   });
 
   it("a confirm while a pause is in flight (started with the alert up) leaves nothing", async () => {
     const alert = holdAlertOpen();
     let answer!: (v: unknown) => void;
-    mockPauseMatch.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    mockPauseAt.mockImplementationOnce(() => new Promise((r) => (answer = r)));
     const s = asTimekeeper();
     fireEvent.press(s.getByTestId("live-timekeeper-leave"));
     await act(async () => fireEvent.press(s.getByTestId("live-pause-toggle")));
     await act(async () => alert.confirm());
     await flush();
     expect(mockLeave).not.toHaveBeenCalled();
-    await act(async () => answer({ ok: true, data: { paused_at: new Date(NOW).toISOString() } }));
+    await act(async () => answer({ ok: true, data: { pausedAt: new Date(NOW).toISOString() } }));
     await flush();
     // The pause landed as the pause left it; Leave is offered again.
     s.getByTestId("live-strip-paused");
@@ -607,7 +612,10 @@ describe("an athlete watches the clock", () => {
     expect(mockEndMatchClock).not.toHaveBeenCalled();
     expect(mockSends.broadcastMatchEnded).not.toHaveBeenCalled();
     expect(s.onEnded).not.toHaveBeenCalled();
-    s.getByTestId("live-strip-timeup");
+    // The TIME moment in the clock's place; the athlete's bar stays the clock-runner line.
+    s.getByTestId("live-time-moment");
+    s.getByTestId("live-clock-runner");
+    expect(s.queryByTestId("live-opening-result")).toBeNull();
   });
 
   it("a received pause only re-reads (the read applies it)", () => {
@@ -949,5 +957,202 @@ describe("a two-athlete match is unchanged", () => {
     await flush();
     expect(mockMatchEnd).toHaveBeenCalledTimes(1);
     expect(s.onEnded).not.toHaveBeenCalled();
+  });
+});
+
+// ---- Board P-TKS-06, one state per frame (slice C) ---------------------------------------------
+
+describe("P-TKS-06: the timekeeper-mode live screen, frame by frame", () => {
+  const flat = (style: unknown) => Object.assign({}, ...[style].flat(5).filter(Boolean)) as Record<string, unknown>;
+  const allText = (s: ReturnType<typeof render>) => {
+    const out: string[] = [];
+    const walk = (n: unknown) => {
+      if (n == null) return;
+      if (typeof n === "string") return void out.push(n);
+      if (Array.isArray(n)) return void n.forEach(walk);
+      const node = n as { children?: unknown[] | null; props?: { accessibilityLabel?: string } };
+      if (node.props?.accessibilityLabel) out.push(node.props.accessibilityLabel);
+      (node.children ?? []).forEach(walk);
+    };
+    walk(s.toJSON());
+    return out.join(" | ");
+  };
+  /** A weight or a rating as text: "170 LBS", "168.5", "1512", "ELO". */
+  const WEIGHT_OR_RATING = /\b\d{2,3}(?:\.\d)?\s*(?:LBS|lbs)\b|\b\d{2,3}\.\d\b|\bELO\b|\b1[0-9]{3}\b/;
+  /** Every backgroundColor drawn on the screen. */
+  const fills = (s: ReturnType<typeof render>) => {
+    const out: unknown[] = [];
+    const walk = (n: unknown) => {
+      if (n == null || typeof n === "string") return;
+      if (Array.isArray(n)) return void n.forEach(walk);
+      const node = n as { children?: unknown[] | null; props?: { style?: unknown } };
+      const bg = flat(node.props?.style).backgroundColor;
+      if (bg) out.push(bg);
+      (node.children ?? []).forEach(walk);
+    };
+    walk(s.toJSON());
+    return out;
+  };
+  const { BROADCAST } = require("@/components/match-flow/live/broadcast-tokens") as typeof import("@/components/match-flow/live/broadcast-tokens");
+
+  it("frame 1: the band (REC, LIVE, the clock at 88 px counting up, the names, OF {mm:ss}), PAUSE under the right thumb, HOLD TO END opposite", () => {
+    const s = asTimekeeper({ remaining: 200, recorderState: "recording" });
+    s.getByTestId("live-timekeeper-screen");
+    expect(s.queryByTestId("live-broadcast")).toBeNull();
+    s.getByTestId("live-band-state-running");
+    const clock = s.getByTestId("live-timer");
+    expect(clock).toHaveTextContent("01:40");
+    expect(flat(clock.props.style).fontSize).toBe(88);
+    expect(s.getByTestId("live-name-left")).toHaveTextContent("Marcus Reyes");
+    expect(s.getByTestId("live-name-right")).toHaveTextContent("Dana Okafor");
+    s.getByText("OF 05:00");
+    const bar = s.getByTestId("live-thumb-bar");
+    const ids = within(bar).getAllByTestId(/^live-(end|pause-toggle)$/).map((n) => n.props.testID);
+    expect(ids).toEqual(["live-end", "live-pause-toggle"]);
+    // The clean middle takes no touch.
+    expect(s.getByTestId("live-clean-middle").props.pointerEvents).toBe("none");
+  });
+
+  it("REC equals the clock while live (N-1)", () => {
+    const s = asTimekeeper({ remaining: 200, recorderState: "recording" });
+    expect(s.getByTestId("live-tally")).toHaveTextContent("REC 01:40");
+    expect(s.getByTestId("live-timer")).toHaveTextContent("01:40");
+  });
+
+  it("the left-hand mirror puts PAUSE under the left thumb", () => {
+    const s = asTimekeeper({ props: { mirrored: true } });
+    const bar = s.getByTestId("live-thumb-bar-left");
+    const ids = within(bar).getAllByTestId(/^live-(end|pause-toggle)$/).map((n) => n.props.testID);
+    expect(ids).toEqual(["live-pause-toggle", "live-end"]);
+  });
+
+  it("no weight and no rating on the timekeeper's or an athlete's live screen (MI-3, D-11, X-02; a text scan)", () => {
+    for (const s of [asTimekeeper({ recorderState: "recording" }), asAthlete({ recorderState: "recording" })]) {
+      const text = allText(s);
+      expect([text, WEIGHT_OR_RATING.test(text)]).toEqual([text, false]);
+      s.unmount();
+    }
+  });
+
+  it("negative: a two-athlete match keeps the shipped screen, ratings and weights included", () => {
+    const s = renderLive({ selfId: null });
+    s.getByTestId("live-broadcast");
+    expect(s.queryByTestId("live-timekeeper-screen")).toBeNull();
+    expect(allText(s)).toMatch(/1512/);
+  });
+
+  it("frame 2: PAUSED · SYNCING at once on the tap, the clock frozen, RESUME waits, an amber rule under the band", async () => {
+    mockPauseAt.mockImplementationOnce(() => new Promise(() => undefined));
+    const s = asTimekeeper({ remaining: 200 });
+    await act(async () => fireEvent.press(s.getByTestId("live-pause-toggle")));
+    s.getByTestId("live-band-state-syncing");
+    s.getByText("PAUSED · SYNCING");
+    expect(s.getByTestId("live-pause-toggle").props.accessibilityState).toMatchObject({ disabled: true });
+    expect(flat(s.getByTestId("live-band").props.style).borderBottomColor).toBe(BROADCAST.amber);
+    await advance(3_000);
+    expect(s.getByTestId("live-timer")).toHaveTextContent("01:40");
+  });
+
+  it("frame 3: synced PAUSED with CAMERA STILL RECORDING, amber text and rules, never a solid amber fill (C10)", async () => {
+    const s = asTimekeeper({ remaining: 200 });
+    await act(async () => fireEvent.press(s.getByTestId("live-pause-toggle")));
+    await flush();
+    s.getByTestId("live-band-state-paused");
+    s.getByTestId("live-strip-paused");
+    s.getByText("CAMERA STILL RECORDING");
+    expect(fills(s)).not.toContain(BROADCAST.amber);
+  });
+
+  it("frame 4: NOT SYNCED after 5 s without an answer, and the clock rolls back to server time", async () => {
+    mockPauseAt.mockImplementationOnce(() => new Promise(() => undefined));
+    const s = asTimekeeper({ remaining: 200 });
+    await act(async () => fireEvent.press(s.getByTestId("live-pause-toggle")));
+    await advance(5_000);
+    s.getByTestId("live-strip-not-synced");
+    s.getByText("NOT SYNCED · CHECK YOUR CONNECTION");
+    s.getByText("The pause didn't reach the server. The clock is back on server time.");
+    s.getByTestId("live-band-state-not_synced");
+    expect(s.getByTestId("live-timer")).toHaveTextContent("01:45");
+    expect(s.getByTestId("live-pause-toggle").props.accessibilityState).toMatchObject({ disabled: false });
+  });
+
+  it("frame 5: time up: TIME UP, the TIME moment in the clock's place, OPENING THE RESULT", () => {
+    const s = asTimekeeper({ remaining: 0, recorderState: "recording" });
+    s.getByText("TIME UP");
+    const moment = s.getByTestId("live-time-moment");
+    expect(within(moment).getByTestId("live-timer")).toHaveTextContent("TIME");
+    expect(flat(within(moment).getByTestId("live-timer").props.style).fontSize).toBe(88);
+    s.getByText("OPENING THE RESULT");
+    expect(s.queryByTestId("live-pause-toggle")).toBeNull();
+    expect(fills(s)).not.toContain(BROADCAST.amber);
+  });
+
+  it("frame 6: a pause refused after time up: not counted, the result next", async () => {
+    mockPauseAt.mockResolvedValueOnce({ ok: false, error: { code: "MATCH_NOT_LIVE", message: "x" } });
+    const s = asTimekeeper({ remaining: 3 });
+    await act(async () => fireEvent.press(s.getByTestId("live-pause-toggle")));
+    await flush();
+    s.getByTestId("live-strip-pause-refused");
+    s.getByText("PAUSE CAME AFTER TIME UP · NOT COUNTED");
+    s.getByText("Time was already up on the server. Record the result next.");
+    s.getByTestId("live-time-moment");
+    s.getByText("OPENING THE RESULT");
+  });
+
+  it("frame 7: an athlete whose phone films: read-only, the REC tally and {TK} RUNS THE CLOCK", () => {
+    const s = asAthlete({ remaining: 200, recorderState: "recording" });
+    expect(s.getByTestId("live-tally")).toHaveTextContent("REC 01:40");
+    expect(s.getByTestId("live-clock-runner")).toHaveTextContent("J. CRUZ RUNS THE CLOCK");
+    expect(s.queryByTestId("live-pause-toggle")).toBeNull();
+    expect(s.queryByTestId("live-end")).toBeNull();
+  });
+
+  it("frame 7b: filming off: the same view with no REC tally", () => {
+    const s = asAthlete({ remaining: 200, props: { recordingEnabled: false } });
+    expect(s.queryByTestId("live-tally")).toBeNull();
+    s.getByTestId("live-clock-runner");
+  });
+
+  it("no speaker toggle while the match sounds are not in this build (the audio capability is off)", () => {
+    const s = asTimekeeper();
+    expect(s.queryByLabelText("Match sounds on")).toBeNull();
+    expect(s.queryByLabelText("Match sounds off")).toBeNull();
+  });
+
+  it("the live step notes the started seat and its camera for the heartbeat (B-14)", () => {
+    const { timekeeperSeatNote } = require("@/lib/match-flow/use-timekeeper-presence") as typeof import("@/lib/match-flow/use-timekeeper-presence");
+    asTimekeeper();
+    expect(timekeeperSeatNote("M1").phase).toBe("after_start");
+  });
+});
+
+describe("the live clock's source: the server clock in timekeeper mode, the device clock otherwise (finding 5, opt-in)", () => {
+  const clock = require("@/lib/arena/incoming-challenges") as typeof import("@/lib/arena/incoming-challenges");
+  // This device's clock runs 5 s ahead of the server's.
+  beforeEach(() => clock.noteServerTime(new Date(NOW - 5_000).toISOString(), NOW, "roundtrip"));
+  afterEach(() => clock.__resetServerClockForTests());
+
+  it("the timekeeper's clock reads the server's match time", () => {
+    expect(clock.getServerClockOffsetMs()).toBe(5_000);
+    const s = asTimekeeper({ remaining: 200 });
+    // 100 s since GO on the device clock is 95 s on the server's.
+    expect(s.getByTestId("live-timer")).toHaveTextContent("01:35");
+  });
+
+  it("an athlete's clock in timekeeper mode reads it too, so the three phones agree", () => {
+    const s = asAthlete({ remaining: 200 });
+    expect(s.getByTestId("live-timer")).toHaveTextContent("01:35");
+  });
+
+  it("a pause tap is stamped in server-clock terms (B-16)", async () => {
+    const s = asTimekeeper({ remaining: 200 });
+    await act(async () => fireEvent.press(s.getByTestId("live-pause-toggle")));
+    expect(mockPauseAt).toHaveBeenCalledWith({ tag: "client" }, "M1", new Date(NOW - 5_000).toISOString());
+  });
+
+  it("negative: a two-athlete match keeps the device clock, whatever the offset", () => {
+    const s = renderLive({ selfId: null, remaining: 200 });
+    // The shipped slab counts down on the device clock: 200 s left.
+    expect(s.getByTestId("live-timer")).toHaveTextContent("03:20");
   });
 });

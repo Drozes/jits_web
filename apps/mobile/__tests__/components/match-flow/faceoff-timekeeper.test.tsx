@@ -415,6 +415,7 @@ describe("camera denied: the seat ends at once, with the reason (frame 5; B-43, 
     for (const rel of [
       "components/match-flow/faceoff/timekeeper-consent-gate.tsx",
       "components/match-flow/faceoff/faceoff-athlete-row.tsx",
+      "components/match-flow/live/timekeeper-live-screen.tsx",
       "components/match-flow/live/timekeeper-live-plates.tsx",
       "components/match-flow/steps/live-step.tsx",
     ]) {
