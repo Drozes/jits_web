@@ -35,6 +35,21 @@ describe("doneUploadView", () => {
   });
 });
 
+describe("doneUploadView while the recorder is still finishing the clip (review r1 m-3)", () => {
+  it.each<[string, Entry, boolean, DoneUploadView]>([
+    ["pending, recorder finishing: film coming at 0%", { status: "pending", progress: null }, false, { kind: "uploading", pct: 0, background: false }],
+    ["pending, recorder finishing, background binary", { status: "pending", progress: null }, true, { kind: "uploading", pct: 0, background: true }],
+    ["uploading, recorder finishing: unchanged", { status: "uploading", progress: 0.3 }, false, { kind: "uploading", pct: 30, background: false }],
+    ["no entry, recorder finishing: nothing (no upload attempt here)", null, false, { kind: "none" }],
+  ])("%s", (_name, entry, background, expected) => {
+    expect(doneUploadView(entry, background, true)).toEqual(expected);
+  });
+
+  it("negative: the same pending entry once the recorder is done is no film (spike question 3)", () => {
+    expect(doneUploadView({ status: "pending", progress: null }, false, false)).toEqual({ kind: "none" });
+  });
+});
+
 describe("Done: primary, and whether it asks first (frame 8)", () => {
   it.each<[string, DoneUploadView, boolean, boolean]>([
     ["nothing on its way", { kind: "none" }, true, false],

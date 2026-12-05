@@ -24,6 +24,7 @@ import { usePalette } from "@/lib/theme/palette";
 import { TRACKING, typeStep } from "@/lib/typography";
 import { FightButton, Mono } from "../fight/fight-ui";
 import { RiseIn } from "../verdict/celebration";
+import { useMatchRecorder } from "../match-recorder-context";
 import { RecordedResultPlate, type RecordedResultView } from "./confirm-step";
 import { ResultEditEntry, ResultEditForm, recordedResultOf, useEditEntry } from "./result-edit-entry";
 import { DoneFilmPlate, GoLiveOffer, StillUploadingSheet, TimedRow } from "./timekeeper-done-upload";
@@ -115,7 +116,9 @@ export function TimekeeperDone({ matchId, exitHref, durationSeconds, submissionT
     tkState,
     athletes: roles.athletes,
   });
-  const film = doneUploadView(useMatchUpload(matchId), isBackgroundUploadSupported());
+  // A clip the recorder is still finishing reads as film coming, not as no film (review r1 m-3).
+  const recorderState = useMatchRecorder().state;
+  const film = doneUploadView(useMatchUpload(matchId), isBackgroundUploadSupported(), recorderState === "recording" || recorderState === "stopping");
   const filmUp = film.kind === "up";
   // The Profile row's read (`get_my_timekeeping_stats`): null while unread, on a failed read and at 0.
   const timed = useTimedMatches();
@@ -138,7 +141,6 @@ export function TimekeeperDone({ matchId, exitHref, durationSeconds, submissionT
           athletes={editAthletes}
           clock={{ durationSeconds, finalElapsedS }}
           submissionTypes={submissionTypes}
-          submissionLayout={roles.caps.submissionLayout}
           recorded={{ initial: recordedResultOf(match, roles.athletes), editCount }}
           closesAt={entry.closesAt}
           onSaved={setSavedCount}
@@ -157,7 +159,7 @@ export function TimekeeperDone({ matchId, exitHref, durationSeconds, submissionT
     <View testID="timekeeper-done" style={frame}>
       <View style={{ gap: 10 }}>
         <Mono>{TIMEKEEPER_COPY["TK-H2"]({ a: a.shortName, b: b.shortName })}</Mono>
-        <RiseIn play={rise} delay={0}>
+        <RiseIn key={rise ? "rise" : "still"} play={rise} delay={0}>
           <Text testID="timekeeper-done-title" accessibilityRole="header" className="font-heading" style={[typeStep("headline-2xl"), { letterSpacing: TRACKING.loose, color: p.text }]}>
             {TIMEKEEPER_COPY["TKS-320"]}
           </Text>
@@ -224,21 +226,35 @@ export const THANKS_RISE_FRESH_MS = 2 * 60_000;
 /** Matches whose thanks already rose in this run: never again on a remount, an edit or a refetch. */
 const thanksRisen = new Set<string>();
 
+/** Claims the rise for a completion just recorded, once per match per run. */
+function claimThanksRise(matchId: string, completedAt: string | null, now: number): boolean {
+  const t = completedAt ? Date.parse(completedAt) : NaN;
+  if (!Number.isFinite(t) || now - t > THANKS_RISE_FRESH_MS || thanksRisen.has(matchId)) return false;
+  thanksRisen.add(matchId);
+  return true;
+}
+
 /**
  * The thanks rise (REVIEW-3 #15, a registered Moment): the heading rises in
- * once, on the real state change of a result just recorded. Decided once
- * per mount and claimed once per match per run: a completion older than
- * `THANKS_RISE_FRESH_MS` (reopening the done screen from Home later) or a
- * match whose thanks already rose shows the heading still. `RiseIn` holds it
+ * once, on the real state change of a result just recorded. Decided when the
+ * completion is first known, not at mount: on the normal path the done
+ * screen mounts with the pre-record match in hand (`completed_at` null) and
+ * the completion arrives with the refresh that follows the record, so the
+ * first non-null `completed_at` decides. Claimed once per match per run: a
+ * completion older than `THANKS_RISE_FRESH_MS` (reopening the done screen
+ * from Home later) or a match whose thanks already rose shows the heading
+ * still, and a later refetch or edit never re-decides. `RiseIn` holds it
  * still under Reduce Motion.
  */
-export function useThanksRise(matchId: string, completedAt: string | null, now = Date.now()): boolean {
-  const [play] = React.useState(() => {
-    const t = completedAt ? Date.parse(completedAt) : NaN;
-    if (!Number.isFinite(t) || now - t > THANKS_RISE_FRESH_MS || thanksRisen.has(matchId)) return false;
-    thanksRisen.add(matchId);
-    return true;
-  });
+export function useThanksRise(matchId: string, completedAt: string | null, now?: number): boolean {
+  const [play, setPlay] = React.useState(() => claimThanksRise(matchId, completedAt, now ?? Date.now()));
+  // Decided once a completion has been seen (at mount or later); never again after that.
+  const decided = React.useRef(completedAt != null);
+  React.useEffect(() => {
+    if (decided.current || completedAt == null) return;
+    decided.current = true;
+    if (claimThanksRise(matchId, completedAt, Date.now())) setPlay(true);
+  }, [matchId, completedAt]);
   return play;
 }
 

@@ -136,7 +136,7 @@ export function VerdictTimekeeperMode(props: VerdictTimekeeperModeProps) {
   return (
     <View testID="verdict-timekeeper-mode" style={[frame, { minHeight: height }]}>
       <ThemedStatusBar overMedia={false} />
-      <View style={{ gap: 12 }}>
+      <View testID="verdict-top" style={{ gap: 12 }}>
         <View style={{ gap: 6 }}>
           {kicker ? <Mono testID="verdict-kicker">{kicker}</Mono> : null}
           <SlamIn animate={win && play}>
@@ -167,9 +167,9 @@ export function VerdictTimekeeperMode(props: VerdictTimekeeperModeProps) {
         {props.shareSlot}
       </View>
 
-      <View style={{ flexGrow: 1, minHeight: 16 }} />
+      <View testID="verdict-spacer" style={{ flexGrow: 1, minHeight: 16 }} />
 
-      <View style={{ gap: 12 }}>
+      <View testID="verdict-bottom" style={{ gap: 12 }}>
         {parts ? (
           <View testID="verdict-dispute-group" style={{ alignItems: "center", gap: 4 }}>
             <Text

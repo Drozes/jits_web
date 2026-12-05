@@ -11,12 +11,13 @@ import { SHIPPED_COPY, TIMEKEEPER_COPY } from "@/lib/match-flow/timekeeper-copy"
 import { parseFinishTime } from "@/lib/match-flow/parse-finish-time";
 import { useSendCeiling } from "@/lib/match-flow/send-timing";
 import type { MatchAthleteView } from "@/lib/match-flow/match-roles";
-import type { ResultFormInitial, ResultSubmission } from "@/lib/match-flow/use-result-form";
+import { useResultForm, type ResultFormInitial, type ResultSubmission } from "@/lib/match-flow/use-result-form";
 import { usePalette } from "@/lib/theme/palette";
-import { typeStep } from "@/lib/typography";
+import { TRACKING, typeStep } from "@/lib/typography";
 import { formatLocalTime } from "@/lib/video/film-status";
 import { FightButton, Mono } from "../fight/fight-ui";
-import { ResultForm, type SubmissionLayout } from "./result-form";
+import { FinishTimeField } from "./result-form";
+import { OutcomeTiles, TkFinishPicker } from "./result-form-tk";
 
 /**
  * Where the timekeeper's result edit stands on the done screen (timekeeper
@@ -211,7 +212,6 @@ export interface ResultEditFormProps {
   athletes: readonly [MatchAthleteView, MatchAthleteView];
   clock: { durationSeconds: number; finalElapsedS: number | null };
   submissionTypes: SubmissionType[];
-  submissionLayout?: SubmissionLayout;
   /**
    * The result on record and its `result_edit_count` (the edit must carry
    * it). Read once, when the form opens: a later value is ignored.
@@ -232,8 +232,10 @@ export interface ResultEditFormProps {
  * · 30 MIN FROM YOUR FIRST RECORD" (TKS-339) from the server's
  * `edit_closes_at` (anchored on the first record, never restarted by an
  * edit, D-10), saved with `edit_match_result` at the edit count it opened
- * on. The tiles are the shipped result form's until the new result tiles
- * (WINNER, NO WINNER, SELECT IF WON) replace them. Save changes stays off
+ * on. The outcome is the result form's three tiles (`OutcomeTiles`: WINNER,
+ * NO WINNER, SELECT IF WON; F07.10-b), prefilled with the result on record,
+ * then, for a win, the finish chips and the finish time; the EDITS CLOSE line
+ * sits above Save changes, as drawn. Save changes stays off
  * until the result differs from the one on record: the server would take an
  * unchanged save as an edit (a new count, both athletes told) with nothing
  * changed. Saved: TK-ED4's title with TKS-N14 ("{A} and {B} are told and
@@ -253,7 +255,7 @@ export interface ResultEditFormProps {
  * at a newer count would overwrite that newer result unseen. The server's
  * `result_changed` refusal (R17) is what catches it.
  */
-export function ResultEditForm({ matchId, athletes, clock, submissionTypes, submissionLayout, recorded, closesAt = null, onSaved, onClose }: ResultEditFormProps) {
+export function ResultEditForm({ matchId, athletes, clock, submissionTypes, recorded, closesAt = null, onSaved, onClose }: ResultEditFormProps) {
   const p = usePalette();
   const { reconcileNow } = useMatchSyncContext();
   const [openedOn] = React.useState(recorded);
@@ -261,6 +263,8 @@ export function ResultEditForm({ matchId, athletes, clock, submissionTypes, subm
   const ceiling = useSendCeiling();
   const pair = { a: athletes[0].shortName, b: athletes[1].shortName };
   const deadline = editDeadline(closesAt);
+  const boundSeconds = clock.finalElapsedS ?? clock.durationSeconds;
+  const form = useResultForm({ prefillSeconds: clock.finalElapsedS ?? undefined, boundSeconds, initial: openedOn.initial, requireChange: true });
 
   async function save(v: ResultSubmission) {
     if (busy) return;
@@ -297,26 +301,46 @@ export function ResultEditForm({ matchId, athletes, clock, submissionTypes, subm
   }
 
   return (
-    <>
-      <ResultForm
-        athletes={athletes}
-        durationSeconds={clock.durationSeconds}
-        finalElapsedS={clock.finalElapsedS}
-        submissionTypes={submissionTypes}
-        submissionLayout={submissionLayout}
-        initial={openedOn.initial}
-        requireChange
-        busy={busy}
-        onSubmit={(v) => void save(v)}
-        kicker={TIMEKEEPER_COPY["TKS-338"]({ athleteA: pair.a, athleteB: pair.b })}
-        copy={{ title: TIMEKEEPER_COPY["TK-ED1"], submit: TIMEKEEPER_COPY["TK-ED3"] }}
-      />
-      {deadline ? (
-        <Mono testID="result-edit-closes" color={p.text3} spacing="caps-l">
-          {TIMEKEEPER_COPY["TKS-339"]({ deadline }).toUpperCase()}
-        </Mono>
+    <View testID="result-edit-form" style={{ gap: 20 }}>
+      <View style={{ gap: 10 }}>
+        <Text accessibilityRole="header" className="font-heading uppercase" style={[typeStep("headline-2xl"), { letterSpacing: TRACKING.loose, color: p.text }]}>
+          {TIMEKEEPER_COPY["TK-ED1"]}
+        </Text>
+        <Text testID="result-edit-told" className="font-body" style={[typeStep("body"), { color: p.text2 }]}>
+          {TIMEKEEPER_COPY["TKS-338"]({ athleteA: pair.a, athleteB: pair.b })}
+        </Text>
+      </View>
+      <OutcomeTiles athletes={athletes} outcome={form.outcome} winnerId={form.winnerId} onPickWinner={form.pickWinner} onPickDraw={form.pickDraw} />
+      {form.outcome === "submission" ? (
+        <>
+          <TkFinishPicker submissionTypes={submissionTypes} value={form.submissionCode} onChange={form.setSubmissionCode} />
+          <FinishTimeField
+            value={form.finishTimeStr}
+            onChange={form.onFinishChange}
+            fromClock={form.finishFromClock}
+            invalid={form.finishInvalid}
+            durationSeconds={boundSeconds}
+          />
+        </>
       ) : null}
-      <FightButton testID="result-edit-back" variant="ghost" label={SHIPPED_COPY.back} onPress={onClose} disabled={busy} />
-    </>
+      <View style={{ gap: 12 }}>
+        {deadline ? (
+          <Mono testID="result-edit-closes" color={p.text3} spacing="caps-l">
+            {TIMEKEEPER_COPY["TKS-339"]({ deadline }).toUpperCase()}
+          </Mono>
+        ) : null}
+        <FightButton
+          testID="result-record"
+          label={busy ? TIMEKEEPER_COPY["TK-ED3"].busy : TIMEKEEPER_COPY["TK-ED3"].text}
+          onPress={() => {
+            const v = form.value();
+            if (v) void save(v);
+          }}
+          disabled={!form.canSubmit}
+          busy={busy}
+        />
+        <FightButton testID="result-edit-back" variant="ghost" label={SHIPPED_COPY.back} onPress={onClose} disabled={busy} />
+      </View>
+    </View>
   );
 }

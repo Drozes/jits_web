@@ -12,7 +12,7 @@
 import * as React from "react";
 import * as fs from "fs";
 import * as path from "path";
-import { act, fireEvent, render, within } from "@testing-library/react-native";
+import { act, fireEvent, render, renderHook, within } from "@testing-library/react-native";
 import { StyleSheet, type StyleProp, type TextStyle } from "react-native";
 import type { MatchDetails } from "@jits/shared/api/queries";
 import type { TimekeeperMatchState } from "@jits/shared/api/timekeeper";
@@ -21,6 +21,9 @@ jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
+// The wizard's recorder (review r1 m-3): idle unless a test says it is still finishing the clip.
+let mockRecorderState = "idle";
+jest.mock("@/components/match-flow/match-recorder-context", () => ({ useMatchRecorder: () => ({ state: mockRecorderState }) }));
 jest.mock("@/components/ui/toast", () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
 jest.mock("@/lib/theme/use-theme", () => ({
   useThemedTokens: () => ({ textTertiary: "#8D929D", textOnAccent: "#0D0F14", textPrimary: "#fff" }),
@@ -87,7 +90,7 @@ jest.mock("@/components/match-flow/verdict/celebration", () => {
   };
 });
 
-import { TimekeeperDone, doneResultView, __resetThanksRiseForTests } from "@/components/match-flow/steps/timekeeper-done";
+import { TimekeeperDone, doneResultView, useThanksRise, __resetThanksRiseForTests } from "@/components/match-flow/steps/timekeeper-done";
 import { editEntryFor, type EditEntryInput } from "@/components/match-flow/steps/result-edit-entry";
 import { Button } from "@/components/ui/elo-system/button";
 import { MatchFlowProvider } from "@/lib/match-flow/match-flow-context";
@@ -204,6 +207,7 @@ function variantOf(s: ReturnType<typeof render>, testID: string): string {
 }
 
 beforeEach(() => {
+  mockRecorderState = "idle";
   jest.clearAllMocks();
   mockUpload.entry = null;
   mockBackground.on = false;
@@ -315,9 +319,35 @@ describe("the thanks rise (F07.7-a, a registered Moment)", () => {
     s.getByTestId("thanks-rise-still");
   });
 
-  it("negative: no completion time read, no rise", () => {
+  it("negative: no completion time read yet, no rise yet", () => {
     const s = render(screenFor(matchOf({ completed_at: null }), tkStateOf()));
     s.getByTestId("thanks-rise-still");
+  });
+
+  it("m-1: the normal path, mounted before the completion read lands (completed_at null), then a fresh completion arrives: it plays, once", () => {
+    const s = render(screenFor(matchOf({ completed_at: null }), tkStateOf()));
+    s.getByTestId("thanks-rise-still");
+    const fresh = matchOf({ completed_at: iso(-5_000) });
+    s.rerender(screenFor(fresh, tkStateOf()));
+    s.getByTestId("thanks-rise-play");
+    // A later refetch or an edit's re-read never re-decides.
+    s.rerender(screenFor(matchOf({ completed_at: iso(-5_000), result_edit_count: 3 }), tkStateOf()));
+    s.getByTestId("thanks-rise-play");
+    s.unmount();
+    render(screenFor(fresh, tkStateOf())).getByTestId("thanks-rise-still");
+  });
+
+  it("m-1 negative: mounted with no completion, then an old completion arrives (a stale cache): no rise", () => {
+    const s = render(screenFor(matchOf({ completed_at: null }), tkStateOf()));
+    s.rerender(screenFor(matchOf({ completed_at: iso(-5 * 60_000) }), tkStateOf()));
+    s.getByTestId("thanks-rise-still");
+  });
+
+  it("m-1, the reviewer's probe: useThanksRise(null) then a completion 5 s old turns on", () => {
+    const { result, rerender } = renderHook(({ at }: { at: string | null }) => useThanksRise("probe-M1", at), { initialProps: { at: null as string | null } });
+    expect(result.current).toBe(false);
+    rerender({ at: new Date(Date.now() - 5_000).toISOString() });
+    expect(result.current).toBe(true);
   });
 
   it("goes through the shared RiseIn (lib/motion tokens and its Reduce Motion state), never RN Animated", () => {
@@ -546,6 +576,21 @@ describe("a recording that produced no file (spike open question 3)", () => {
     fireEvent.press(s.getByTestId("timekeeper-done-exit"));
     expect(s.queryByTestId("timekeeper-done-still-uploading")).toBeNull();
     expect(mockDismissTo).toHaveBeenCalledWith("/");
+  });
+
+  it("m-3: a clip the recorder is still finishing (a one-tap Record draw at the buzzer) reads as film coming: the plate at 0%, Done secondary and asking, and Done does not flip when the upload starts", () => {
+    mockRecorderState = "stopping";
+    mockUpload.entry = { status: "pending", progress: null };
+    const s = render(screenFor(matchOf(), tkStateOf()));
+    s.getByTestId("timekeeper-done-keep-open");
+    expect(s.getByText(C["TKS-324"]({ pct: "0" }))).toBeTruthy();
+    expect(variantOf(s, "timekeeper-done-exit")).not.toBe("primary");
+    mockRecorderState = "uploading";
+    mockUpload.entry = { status: "uploading", progress: 0.1 };
+    s.rerender(screenFor(matchOf(), tkStateOf()));
+    expect(variantOf(s, "timekeeper-done-exit")).not.toBe("primary");
+    fireEvent.press(s.getByTestId("timekeeper-done-exit"));
+    s.getByTestId("timekeeper-done-still-uploading");
   });
 
   it("negative: a paused or failed upload keeps the shipped upload line (Try again)", () => {

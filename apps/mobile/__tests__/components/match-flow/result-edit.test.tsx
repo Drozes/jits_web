@@ -26,6 +26,9 @@ jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 const mockToast = { success: jest.fn(), error: jest.fn(), info: jest.fn() };
+// The wizard's recorder (review r1 m-3): idle unless a test says it is still finishing the clip.
+let mockRecorderState = "idle";
+jest.mock("@/components/match-flow/match-recorder-context", () => ({ useMatchRecorder: () => ({ state: mockRecorderState }) }));
 jest.mock("@/components/ui/toast", () => ({
   toast: {
     success: (...a: unknown[]) => mockToast.success(...a),
@@ -66,7 +69,6 @@ jest.mock("@/lib/arena/arena-store", () => ({
 
 import { TimekeeperDone } from "@/components/match-flow/steps/timekeeper-done";
 import { recordedResultOf } from "@/components/match-flow/steps/result-edit-entry";
-import { ResultForm } from "@/components/match-flow/steps/result-form";
 import { MatchFlowProvider } from "@/lib/match-flow/match-flow-context";
 import { deriveMatchRoles } from "@/lib/match-flow/match-roles";
 import { readMatchExtras } from "@/lib/match-flow/match-extras";
@@ -177,14 +179,30 @@ function changeFinish(s: ReturnType<typeof render>) {
 }
 
 beforeEach(() => {
+  mockRecorderState = "idle";
   jest.clearAllMocks();
   jest.useFakeTimers({ now: NOW });
   mockEdit.mockResolvedValue({ ok: true, data: { resultEditCount: 3 } });
 });
 afterEach(() => jest.useRealTimers());
 
+/** The testIDs in render order (depth first). */
+function testIdOrder(s: ReturnType<typeof render>, ids: string[]): string[] {
+  const seen: string[] = [];
+  const walk = (node: unknown) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) return node.forEach(walk);
+    const n = node as { props?: { testID?: string }; children?: unknown[] };
+    const id = n.props?.testID;
+    if (id && ids.includes(id) && !seen.includes(id)) seen.push(id);
+    (n.children ?? []).forEach(walk);
+  };
+  walk(s.toJSON());
+  return seen;
+}
+
 describe("the edit form", () => {
-  it("F07.10-a, F07.10-c: opens prefilled with the result on record, on the full list, TKS-338 and the anchored EDITS CLOSE line", () => {
+  it("F07.10-a, F07.10-c: opens prefilled with the result on record, TKS-338 under the title, and the anchored EDITS CLOSE line above Save changes", () => {
     const s = openEdit();
     s.getByTestId("timekeeper-done-edit");
     s.getByText(C["TK-ED1"]);
@@ -192,12 +210,40 @@ describe("the edit form", () => {
     expect(s.queryByText(C["TK-ED2"]({ a: PAIR.athleteA, b: PAIR.athleteB }))).toBeNull();
     const closes = s.getByTestId("result-edit-closes");
     expect(closes).toHaveTextContent(C["TKS-339"]({ deadline: formatLocalTime(Date.parse(CLOSES), NOW) }).toUpperCase());
-    expect(s.getByTestId("result-winner-chip")).toHaveTextContent(/M\. Reyes/);
-    s.getByTestId("result-submission-list");
-    expect(s.getByTestId("result-submission-armbar").props.accessibilityState).toEqual({ selected: true });
+    expect(s.getByTestId("result-submission-armbar").props.accessibilityState).toEqual(expect.objectContaining({ selected: true }));
     expect(s.getByTestId("result-finish-time").props.value).toBe("01:35");
-    s.getByText(C["TK-ED3"].text);
-    s.getByText("ENDED AT 03:48");
+    expect(s.getByTestId("result-record")).toHaveTextContent(C["TK-ED3"].text);
+    // As drawn: the tiles, then the EDITS CLOSE line, then Save changes, then Back.
+    expect(testIdOrder(s, ["result-winner-ch", "result-edit-closes", "result-record", "result-edit-back"])).toEqual([
+      "result-winner-ch",
+      "result-edit-closes",
+      "result-record",
+      "result-edit-back",
+    ]);
+    // The shipped winner chip and its Change are gone from the edit (F07.10-b).
+    expect(s.queryByTestId("result-winner-chip")).toBeNull();
+    expect(s.queryByTestId("result-change")).toBeNull();
+  });
+
+  it("F07.10-b: the three tiles read WINNER on the recorded winner, SELECT IF WON on the other athlete, NO WINNER on Draw", () => {
+    const s = openEdit();
+    expect(s.getByTestId("result-winner-ch")).toHaveTextContent(SHIPPED_COPY.winner, { exact: false });
+    expect(s.getByTestId("result-winner-op")).toHaveTextContent(C["TKS-256"], { exact: false });
+    expect(s.getByTestId("result-outcome-draw")).toHaveTextContent(C["TKS-258"], { exact: false });
+    // Negative: choosing the other athlete moves WINNER; the recorded winner reads SELECT IF WON.
+    fireEvent.press(s.getByTestId("result-winner-op"));
+    expect(s.getByTestId("result-winner-op")).toHaveTextContent(SHIPPED_COPY.winner, { exact: false });
+    expect(s.getByTestId("result-winner-ch")).toHaveTextContent(C["TKS-256"], { exact: false });
+    expect(s.getByTestId("result-winner-ch")).not.toHaveTextContent(SHIPPED_COPY.winner, { exact: false });
+  });
+
+  it("F07.10-b: a draw on record selects the Draw tile and both athletes read SELECT IF WON; Save stays off until it changes", () => {
+    const s = render(screenFor(matchOf({ result: "draw", winner_id: null, submission_type_code: null, submission_name: null, finish_time_seconds: null }), STATE));
+    fireEvent.press(s.getByTestId("result-edit-open"));
+    expect(s.getByTestId("result-winner-ch")).toHaveTextContent(C["TKS-256"], { exact: false });
+    expect(s.getByTestId("result-winner-op")).toHaveTextContent(C["TKS-256"], { exact: false });
+    expect(s.getByTestId("result-outcome-draw").props.accessibilityState).toEqual(expect.objectContaining({ selected: true }));
+    expect(s.getByTestId("result-record").props.accessibilityState).toEqual(expect.objectContaining({ disabled: true }));
   });
 
   it("F07.10-c: the EDITS CLOSE line keeps the first record's close time after an edit (the server never restarts it, D-10)", async () => {
@@ -224,7 +270,6 @@ describe("the edit form", () => {
     const rated = { ...STATE, weights: [{ athleteId: "ch", weight: 181.5 }, { athleteId: "op", weight: 176.2 }] };
     const s = render(screenFor(matchOf(), rated));
     fireEvent.press(s.getByTestId("result-edit-open"));
-    fireEvent.press(s.getByTestId("result-change"));
     expect(s.getByTestId("result-winner-ch")).not.toHaveTextContent(/LBS|1500/);
     expect(s.getByTestId("result-winner-op")).not.toHaveTextContent(/LBS|1500/);
     expect(s.queryByText(/LBS/)).toBeNull();
@@ -232,7 +277,6 @@ describe("the edit form", () => {
 
   it("frame 10 negative: before the state lands the tiles still show no rating and no weight", () => {
     const s = openEdit();
-    fireEvent.press(s.getByTestId("result-change"));
     expect(s.getByTestId("result-winner-ch")).not.toHaveTextContent(/1500/);
     expect(s.queryByText(/LBS/)).toBeNull();
   });
@@ -289,7 +333,6 @@ describe("the edit form", () => {
 
   it("a change to a draw sends no winner, finish or time", async () => {
     const s = openEdit();
-    fireEvent.press(s.getByTestId("result-change"));
     fireEvent.press(s.getByTestId("result-outcome-draw"));
     await act(async () => {
       fireEvent.press(s.getByTestId("result-record"));
@@ -418,9 +461,10 @@ describe("the edit form", () => {
     s.getByText(C["TK-ED3"].busy);
     expect(s.queryByText("Recording...")).toBeNull();
     expect(s.queryByText(C["TK-ED3"].text)).toBeNull();
-    // The form is busy; a submit that reaches it anyway (the form's own button is disabled) is ignored.
+    // The form is busy; a second press that reaches it anyway (the button is busy) sends nothing.
     await act(async () => {
-      s.UNSAFE_getByType(ResultForm).props.onSubmit({ outcome: "draw", winnerId: "", submissionCode: "", finishTimeStr: "" });
+      s.getByTestId("result-record").props.onPress?.();
+      fireEvent.press(s.getByTestId("result-record"));
     });
     expect(mockEdit).toHaveBeenCalledTimes(1);
     await act(async () => {

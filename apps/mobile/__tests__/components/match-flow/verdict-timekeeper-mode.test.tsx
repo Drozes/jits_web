@@ -30,6 +30,11 @@ jest.mock("@/lib/theme/use-theme", () => ({
   useResolvedColorScheme: () => "dark",
 }));
 jest.mock("expo-status-bar", () => ({ StatusBar: () => null }));
+// The 390 by 844 window (iPhone 13 and 14) for every case in this suite (F07.4-h).
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true,
+  default: () => ({ width: 390, height: 844, scale: 3, fontScale: 1 }),
+}));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock("expo-image", () => {
   const R = require("react");
@@ -272,11 +277,70 @@ describe("frame 4: the winner (F07.4-a to F07.4-g)", () => {
     expect(mockDismissTo).toHaveBeenCalledWith(ARENA_HREF);
   });
 
-  it("the column is one window tall, so the dispute group sits low above Back to Arena (F07.4-h; the 390 by 844 fit is visual)", async () => {
+  it("F07.4-h structure at 390 by 844: the column is the window's height, a growing spacer, then the dispute group and Back to Arena last (the fit itself is H's screenshot)", async () => {
+    {
+      // The worst drawn case: frame 5 (the loser sentence) with the three-angle fusion plate.
+      setMockFilmStatus(threeAngles(true));
+      const s = renderTk({ props: LOSER });
+      await flush();
+      const column = s.getByTestId("verdict-timekeeper-mode");
+      expect(StyleSheet.flatten(column.props.style).minHeight).toBe(844);
+      const kids = (column.children as Array<{ props: { testID?: string } }>).filter((c) => typeof c === "object" && c.props?.testID);
+      expect(kids.map((c) => c.props.testID)).toEqual(["verdict-top", "verdict-spacer", "verdict-bottom"]);
+      expect(StyleSheet.flatten(s.getByTestId("verdict-spacer").props.style).flexGrow).toBe(1);
+      const bottom = s.getByTestId("verdict-bottom").children as Array<{ props: { testID?: string } }>;
+      expect(bottom.map((c) => c.props.testID)).toEqual(["verdict-dispute-group", "summary-exit"]);
+      expect(within(s.getByTestId("verdict-top")).getByTestId("verdict-film")).toBeTruthy();
+    }
+  });
+});
+
+describe("P-TKS-07 removals in timekeeper mode (deviation 1, review r1 m-4)", () => {
+  it("no opening still: even with a signed poster, neither the still nor its fallback plate renders", async () => {
+    mockDetailView.mockResolvedValue({
+      ok: true,
+      data: { videos: [{ id: "v1", poster_url: "https://signed/poster.jpg", playability: "playable" }] },
+    });
     const s = renderTk();
     await flush();
-    const col = StyleSheet.flatten(s.getByTestId("verdict-timekeeper-mode").props.style);
-    expect(col.minHeight).toBeGreaterThan(0);
+    await flush();
+    expect(mockDetailView).toHaveBeenCalled();
+    expect(s.queryByTestId("verdict-still")).toBeNull();
+    expect(s.queryByTestId("verdict-still-fallback")).toBeNull();
+    expect(s.queryByTestId("still-image")).toBeNull();
+  });
+
+  it("no weight-gap line (TK-WG2) with a division gap of 1", async () => {
+    const s = renderTk({ props: { me: { athleteId: ME, displayName: "Maria Reyes", eloBefore: 1512, eloAfter: 1526, eloDelta: 14, weightDivisionGap: 1 } } });
+    await flush();
+    expect(s.queryByText(TIMEKEEPER_COPY["TK-WG2"](1))).toBeNull();
+  });
+
+  it("negative (two-athlete): the same gap and poster keep the line and the still", async () => {
+    mockDetailView.mockResolvedValue({
+      ok: true,
+      data: { videos: [{ id: "v1", poster_url: "https://signed/poster.jpg", playability: "playable" }] },
+    });
+    const s = render(
+      <VerdictStep
+        matchId="M3"
+        exitHref={ARENA_HREF}
+        exitLabel={ARENA_EXIT_LABEL}
+        matchStatus="completed"
+        outcome="win"
+        me={{ athleteId: ME, displayName: "Maria Reyes", eloBefore: 1512, eloAfter: 1526, eloDelta: 14, weightDivisionGap: 1 }}
+        opponent={{ athleteId: OPP, displayName: "Dan Okafor" }}
+        submissionName="Armbar"
+        finishTimeSeconds={100}
+        upload={HIDDEN}
+        uploadedVideoId={null}
+        payoffRule="fresh"
+      />,
+    );
+    await flush();
+    await flush();
+    expect(s.getByText(TIMEKEEPER_COPY["TK-WG2"](1))).toBeTruthy();
+    expect(s.getByTestId("verdict-still")).toBeTruthy();
   });
 });
 

@@ -105,7 +105,8 @@ function OutcomeTile(props: { testID: string; name: string; a11y: string; kind: 
 }
 
 /** HOW DID IT END?: the eight chips, then Other finish, which opens the full list. */
-function TkFinishPicker({ submissionTypes, value, onChange }: { submissionTypes: SubmissionType[]; value: string; onChange: (code: string) => void }) {
+/** The 8 common finish chips plus "Other finish" and its sheet (frames 1 and 3); the timekeeper's edit form reuses it. */
+export function TkFinishPicker({ submissionTypes, value, onChange }: { submissionTypes: SubmissionType[]; value: string; onChange: (code: string) => void }) {
   const [sheetOpen, setSheetOpen] = React.useState(false);
   const common = React.useMemo(() => tkCommonFinishes(submissionTypes), [submissionTypes]);
   const inGrid = common.some((t) => t.code === value);
