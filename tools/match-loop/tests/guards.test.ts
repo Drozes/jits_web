@@ -138,7 +138,22 @@ test("one stack's API is never paired with another stack's database, container o
 });
 
 test("only the allowed local stacks: another local port (a reviewer's throwaway stack) and every non-local or disguised URL are refused", () => {
-  for (const url of ["http://127.0.0.1:55621", "http://127.0.0.1:54421", "https://127.0.0.1:55821", "http://127.0.0.1:55821/rest", "http://evil.example:55821", "http://127.0.0.1:55821/?x=1"]) {
+  for (const url of [
+    "http://127.0.0.1:55621",
+    "http://127.0.0.1:54421",
+    "https://127.0.0.1:55821",
+    "http://127.0.0.1:55821/rest",
+    "http://evil.example:55821",
+    "http://127.0.0.1:55821/?x=1",
+    // REVIEW-H-r1 m5 (a): the forms the reviewer tried.
+    "http://[::1]:54321",
+    "http://[::ffff:127.0.0.1]:54321",
+    "http://0.0.0.0:54321",
+    "http://127.0.0.1:54321@evil.com",
+    "http://localhost.:54321",
+    "http://user:pw@127.0.0.1:54321",
+    "http://127.0.0.1:54321#x",
+  ]) {
     assert.throws(() => stackForApi(url), EnvError, url);
   }
   for (const db of [
@@ -151,6 +166,8 @@ test("only the allowed local stacks: another local port (a reviewer's throwaway 
     assert.throws(() => dbPortFor(db, LOCAL_STACKS[1]), EnvError, db);
   }
   assert.equal(stackForApi("http://localhost:55821").name, "integ");
+  // WHATWG normalises these to 127.0.0.1 (genuinely local), as fetch does.
+  for (const url of ["http://127.1:54321", "http://2130706433:54321", "http://0x7f000001:54321"]) assert.equal(stackForApi(url).name, "shared", url);
   assert.equal(stackForApi("http://127.0.0.1:54321").name, "shared");
   assert.equal(dbPortFor(defaultDbUrl(LOCAL_STACKS[1]), LOCAL_STACKS[1]), 55822);
 });

@@ -1,0 +1,364 @@
+import type { Scenario, ScenarioCtx } from "../context";
+import type { Client, MobileOpponent } from "../../bot/opponent";
+import { markReady } from "@jits/shared/api/timekeeper";
+import { cancelSessionMatch } from "@jits/shared/api/mutations";
+import { withAthleteColumns, withFlags, withFriendships, CONSENT_COLUMNS } from "../../fixtures/timekeeper";
+import { lit, queryJson } from "../../lib/psql";
+import { HarnessError, pace, pollUntil } from "../../lib/util";
+import { onInterrupt } from "../../lib/cleanup";
+import { tkDb } from "../../oracle/tk-db";
+import { db } from "../../oracle/db";
+import { armAtLaunch, clearAtLaunch, DevSim } from "../../sim/dev-sim";
+import { TimekeeperRoleScreens } from "../../sim/timekeeper-role-screens";
+import { TimekeeperBot } from "../../bot/timekeeper";
+import { AI_PROCESSING_CONSENT_VERSION } from "@jits/shared/api/moderation";
+import { prepare } from "../flows";
+import { tkCreationFlags, TK } from "../timekeeper/tk-flows";
+import { TKS_STUBS } from "./stubs";
+import { V2_CAPS } from "./ts00-bot-protocol";
+
+/**
+ * TS-01 (plan 7.5): the happy path with a pre-pick, played once per role.
+ *
+ * Written so far: the TIMEKEEPER role (`--sim-role timekeeper`): Red
+ * challenges Green (bots sending the new client's capabilities), Red
+ * pre-picks the simulator's account, Green accepts (timekeeper mode from the
+ * v2 stamps), the tick asks the pick; on the simulator the asked person's
+ * sheet opens by itself, the accept seats it, Start starts the clock, Hold
+ * to end and Draw then Record finish the match. The challenger and
+ * challenged roles and the three-simulator run are not written yet: they
+ * fail as harness errors (never a pass, never silently skipped).
+ *
+ * Oracle rule: every proof is a write the SIMULATOR made, read as postgres
+ * (the seat, `started_at`, the result) or the server's effect of it (the
+ * queue row seated); the bots' writes (the challenge, the picks, the
+ * readies) are preconditions. The interaction count of the plan (14) needs
+ * the counter of REVIEW-H-r1 m7, not built: it is recorded as skipped.
+ */
+const stub = TKS_STUBS.find((s) => s.id === "TS-01")!;
+
+/** The opponent's rated weight as this athlete's state document shows it (what "Ready at" sends). */
+async function opponentWeightSeen(client: Client, matchId: string, opponentId: string): Promise<number | null> {
+  const { data } = await (client as unknown as { rpc: (n: string, a: unknown) => Promise<{ data: unknown }> }).rpc("get_timekeeper_match_state", { p_match_id: matchId });
+  const weights = (data as { weights?: { athlete_id: string; weight: number | null }[] } | null)?.weights ?? [];
+  return weights.find((w) => w.athlete_id === opponentId)?.weight ?? null;
+}
+
+const scenario: Scenario = {
+  id: "TS-01",
+  tier: "tks",
+  title: `${stub.covers} [one-simulator roles written; the three-simulator run is a harness_error until written]`,
+  needs: stub.needs,
+  simRoles: stub.simRoles,
+  threeSims: stub.threeSims ?? false,
+  async run(ctx) {
+    const cast = ctx.requireCast();
+    if (ctx.castMode?.kind !== "single") throw new HarnessError("TS-01 on three simulators is not written yet");
+    if (ctx.castMode.role === "timekeeper") await timekeeperRole(ctx, cast.challenger.account as "red", cast.challenged.account as "green");
+    else await athleteRole(ctx, ctx.castMode.role);
+  },
+};
+export default scenario;
+
+async function timekeeperRole(ctx: ScenarioCtx, challengerKey: "red" | "green", challengedKey: "red" | "green"): Promise<void> {
+  const tkAcct = ctx.requireCast().timekeeper.account;
+  const sim = ctx.sim(tkAcct);
+  const ui = new TimekeeperRoleScreens(sim.idb);
+  const note = (what: string, payload: unknown) => ctx.trace.note("harness", what, payload);
+  const tkId = ctx.ids[tkAcct];
+
+  const unhook = onInterrupt("ts01-clear-dev-sim", async () => {
+    await clearAtLaunch(sim.udid, ctx.cfg.bundleId);
+    await sim.simctl.terminate();
+  });
+  let matchId = null as string | null;
+  let finished = false as boolean;
+  let control = null as Client | null;
+  try {
+    await ctx.step("arm the simulated camera at launch (devSim), then close the app", async () => {
+      await armAtLaunch(sim.udid, ctx.cfg.bundleId, DevSim.cameraReady);
+      await sim.simctl.terminate();
+    });
+    await withAthleteColumns(
+      [tkId],
+      CONSENT_COLUMNS,
+      async () => {
+        await prepare(ctx, { blueLive: false, tab: "Home" });
+        return withFriendships(
+          [ctx.ids.blue, ctx.ids.red, ctx.ids.green],
+          async () => {
+            const challenger = await ctx.bot(challengerKey, { capabilities: [...V2_CAPS] });
+            const challenged = await ctx.bot(challengedKey, { capabilities: [...V2_CAPS] });
+            control = challenger.client;
+            await ctx.step("both athlete bots go live", async () => {
+              await challenged.goLive();
+              await challenger.goLive();
+            });
+            const challengeId = await ctx.step(`${challenger.me.displayName} challenges ${challenged.me.displayName}`, () => challenger.challenge(challenged.me.id));
+            await ctx.step(`${challenged.me.displayName} receives it`, () => challenged.waitForIncoming(TK.prompt, challenger.me.id));
+            await ctx.step(`${challenger.me.displayName} pre-picks the simulator's account`, async () => {
+              const { error } = await (challenger.client as unknown as { rpc: (n: string, a: unknown) => Promise<{ error: { message: string } | null }> }).rpc("set_challenge_timekeeper_picks", {
+                p_challenge_id: challengeId,
+                p_invitee_ids: [tkId],
+              });
+              if (error) throw new Error(`set_challenge_timekeeper_picks: ${error.message}`);
+            });
+            matchId = await ctx.step("the challenged bot accepts (timekeeper_role on for the match's creation only)", () =>
+              withFlags(tkCreationFlags(false), () => challenged.accept(challengeId), note),
+            );
+            const mid = matchId;
+            const created = await tkDb.match(mid);
+            ctx.eq("env:timekeeper-mode-match", true, created?.requires_timekeeper ?? null, "the v2 stamps on both sides (a precondition)");
+            await ctx.step("the tick asks the pick (a bot drives the tick, as the athletes' finder does)", async () => {
+              await (challenger.client as unknown as { rpc: (n: string, a: unknown) => Promise<unknown> }).rpc("tick_timekeeper_match", { p_match_id: mid });
+            });
+
+            const sheet = await ctx.step("the asked person's sheet opens by itself on the simulator", () => ui.waitSheet(TK.request));
+            // Slice A: consent is inline; with no current timekeeper consent the one button reads
+            // "Accept and film" (TKS-106) and records it, then accepts (one tap).
+            ctx.eq("ui:accept-and-film-when-consent-is-not-current", "Accept and film", sheet.AXLabel ?? null, "consent cleared for the scenario");
+            const accepted = await ctx.step("the simulator accepts (one tap)", () => ui.accept());
+            ctx.eq("ui:accept-reaches-the-face-off", "faceoff", accepted.reached, `consent shown: ${accepted.consent}`);
+            const seated = await tkDb.waitMatch(mid, "the simulator seated", (m) => m.timekeeper_id === tkId, TK.db).catch(() => tkDb.match(mid));
+            ctx.eq("db:simulator-seated-as-timekeeper", tkId, seated?.timekeeper_id ?? null);
+            const q = await queryJson<{ status: string; source: string }>(
+              `select status, source from public.match_timekeeper_queue where match_id = ${lit(mid)} and invitee_id = ${lit(tkId)}`,
+            );
+            ctx.eq("db:the-pick-is-the-seat", [{ status: "seated", source: "prepick" }], q);
+
+            await ctx.step("both athlete bots tap Ready at the opponent's weight (precondition)", async () => {
+              for (const [side, opp] of [
+                [challenger, challenged],
+                [challenged, challenger],
+              ] as [MobileOpponent, MobileOpponent][]) {
+                const seen = await opponentWeightSeen(side.client, mid, opp.me.id);
+                const r = await ctx.trace.rpc(`bot:${side.me.displayName}`, "markReady", { matchId: mid, seen }, () => markReady(side.client, mid, seen));
+                if (!r.ok) throw new Error(`markReady ${side.me.displayName}: ${r.error.code} ${r.error.message}`);
+              }
+            });
+            await ctx.step("Start is enabled on the simulator's face-off", () => sim.idb.waitFor({ id: "faceoff-start", enabled: true }, TK.start));
+            const state = await ui.startState();
+            ctx.eq("ui:simulated-camera-ready", true, /READY/i.test(state.simulatedPreview ?? "") && !/NOT READY/i.test(state.simulatedPreview ?? ""), state.simulatedPreview ?? "no simulated preview on screen");
+            await ctx.step("the simulator taps Start", () => ui.startWhenEnabled(5_000));
+            const started = await tkDb.waitMatch(mid, "in progress", (m) => m.status === "in_progress" && !!m.started_at, TK.db).catch(() => tkDb.match(mid));
+            ctx.eq("db:started-by-simulator", "in_progress", started?.status ?? null);
+            await ctx.step("the live screen shows", () => ui.waitLive(20_000));
+            await pace(4_000);
+            const holds = await ctx.step("the simulator holds to end", () => ui.holdToEnd(2));
+            ctx.info("ui:end-holds", "Hold to end presses made", holds);
+            await ctx.step("the simulator records a draw", () => ui.recordDraw());
+            const done = await tkDb.waitMatch(mid, "completed", (m) => m.status === "completed", TK.db).catch(() => tkDb.match(mid));
+            ctx.eq("db:result-recorded-by-simulator", { status: "completed", result: "draw" }, { status: done?.status ?? null, result: done?.result ?? null });
+            ctx.eq("db:no-athlete-confirmation", [], (await db.confirmations(mid)).map((c) => c.athlete_id), "D-8");
+            finished = true;
+            ctx.skip("ui:interaction-count-14", "the interaction counter (REVIEW-H-r1 m7) is not built");
+            await pace(1_500);
+            await ctx.step("the simulator leaves the done screen", () => ui.exitDone());
+            await ctx.step("both athlete bots go offline", async () => {
+              await challenger.goOffline();
+              await challenged.goOffline();
+            });
+          },
+          note,
+        );
+      },
+      { ai_processing_consent_at: null, ai_processing_consent_version: null },
+      undefined,
+      note,
+    );
+  } finally {
+    const removed = await clearAtLaunch(sim.udid, ctx.cfg.bundleId).catch(() => "clear failed");
+    note("dev_sim_default_cleared", { removed });
+    unhook();
+    if (matchId && !finished && control) {
+      const row = await tkDb.match(matchId).catch(() => null);
+      if (row && row.status === "pending") {
+        const r = await cancelSessionMatch(control, matchId).catch(() => null);
+        note("cleanup_cancel", { matchId, ok: r?.ok ?? false });
+      }
+    }
+    await sim.simctl.terminate();
+  }
+}
+
+/** The own-weight face-off's Ready (slice B, TKS-142): "Ready at {w.d} lbs". */
+const READY_AT = { id: "ready-button", label: /^Ready at \d+\.\d lbs$/ };
+/** The film card's switch when ON (TKS-A041). */
+const FILM_ON = { id: "own-weight-film-switch", label: "Film from your phone too, on" };
+
+/**
+ * The athlete roles: Blue is the challenger (Blue challenges Red from the
+ * Arena and pre-picks Green on the challenge-sent screen) or the challenged
+ * athlete (Red challenges Blue with Green pre-picked; Blue accepts the
+ * prompt). Green, a timekeeper bot, is asked by the tick, seated, starts,
+ * ends and records a draw. Proof is the simulator's writes as postgres (the
+ * pick or the accept, Blue's ready row) and Blue's own screens (the film card
+ * ON with no tap, the verdict with no confirm step).
+ */
+async function athleteRole(ctx: ScenarioCtx, role: "challenger" | "challenged"): Promise<void> {
+  const cast = ctx.requireCast();
+  const otherKey = (role === "challenger" ? cast.challenged.account : cast.challenger.account) as "red";
+  const tkKey = cast.timekeeper.account as "green";
+  const sim = ctx.sim("blue");
+  const note = (what: string, payload: unknown) => ctx.trace.note("harness", what, payload);
+  const blueId = ctx.ids.blue;
+  const unhook = onInterrupt("ts01-clear-dev-sim", async () => {
+    await clearAtLaunch(sim.udid, ctx.cfg.bundleId);
+    await sim.simctl.terminate();
+  });
+  let matchId = null as string | null;
+  let finished = false as boolean;
+  let control = null as Client | null;
+  const made: { close(): Promise<void> }[] = [];
+  try {
+    // The flag is held ON for the whole run: the app reads it at launch and on foreground.
+    await withFlags(
+      tkCreationFlags(false),
+      async () => {
+        await ctx.step("arm the simulated camera at launch (devSim), then close the app", async () => {
+          await armAtLaunch(sim.udid, ctx.cfg.bundleId, DevSim.cameraReady);
+          await sim.simctl.terminate();
+        });
+        // Blue's athlete consent is seeded current, so the film card can arrive ON with no tap.
+        await withAthleteColumns(
+          [blueId],
+          CONSENT_COLUMNS,
+          async () => {
+            await prepare(ctx, { blueLive: true, tab: "Arena" });
+            await withFriendships(
+              [ctx.ids.blue, ctx.ids.red, ctx.ids.green],
+              async () => {
+                const other = await ctx.bot(otherKey, { capabilities: [...V2_CAPS] });
+                const tkBase = await ctx.bot(tkKey, { capabilities: [...V2_CAPS] });
+                const tk = new TimekeeperBot(ctx.cfg, tkBase, ctx.trace);
+                made.push(tk);
+                await tk.listen();
+                control = other.client;
+                await ctx.step(`${other.me.displayName} and ${tkBase.me.displayName} go live`, async () => {
+                  await other.goLive();
+                  await tkBase.goLive();
+                });
+                const since = new Date(Date.now() - 2_000).toISOString();
+                let challengeId: string;
+                if (role === "challenger") {
+                  await ctx.step(`Blue challenges ${other.me.displayName} from the Arena`, () => ctx.ui.challenge(other.me.displayName));
+                  const row = await ctx.step(`${other.me.displayName} receives it`, () => other.waitForIncoming(TK.prompt, blueId));
+                  challengeId = row.id;
+                  const pickRow = { id: `arena-pre-pick-row-${tkBase.me.id}` };
+                  await ctx.step(`the challenge-sent screen lists ${tkBase.me.displayName} to pre-pick`, () => sim.idb.waitFor(pickRow, 25_000));
+                  // What idb exposes on the sent screen (core --tk-flag-on lost challenge-sent-title on b877ae55).
+                  note("sent_screen_elements", (await sim.idb.describe()).map((e) => `${e.type}|${e.AXUniqueId ?? ""}|${e.AXLabel ?? ""}`));
+                  const tick = await sim.idb.find({ id: `arena-pre-pick-tick-${tkBase.me.id}` });
+                  note("pre_pick_tick_before_tap", tick?.AXLabel ?? null);
+                  if (!/^[12]$/.test(tick?.AXLabel ?? "")) await ctx.step(`Blue ticks ${tkBase.me.displayName}`, () => sim.idb.tapQ(pickRow, 5_000));
+                  const picks = await pollUntil(
+                    "Blue's pick saved",
+                    async () => {
+                      const r = await queryJson<{ invitee_id: string }>(`select invitee_id from public.challenge_timekeeper_picks where challenge_id = ${lit(challengeId)} order by position`);
+                      return r.length > 0 ? r.map((x) => x.invitee_id) : undefined;
+                    },
+                    { timeoutMs: TK.db },
+                  ).catch(() => [] as string[]);
+                  ctx.eq("db:the-pick-the-simulator-saved", [tkBase.me.id], picks);
+                  matchId = await ctx.step(`${other.me.displayName} accepts`, () => other.accept(challengeId));
+                } else {
+                  challengeId = await ctx.step(`${other.me.displayName} challenges Blue`, () => other.challenge(blueId));
+                  await ctx.step(`${other.me.displayName} pre-picks ${tkBase.me.displayName} (precondition)`, async () => {
+                    const { error } = await (other.client as unknown as { rpc: (n: string, a: unknown) => Promise<{ error: { message: string } | null }> }).rpc("set_challenge_timekeeper_picks", {
+                      p_challenge_id: challengeId,
+                      p_invitee_ids: [tkBase.me.id],
+                    });
+                    if (error) throw new Error(`set_challenge_timekeeper_picks: ${error.message}`);
+                  });
+                  await ctx.step("Blue sees the incoming prompt", () => ctx.ui.waitPrompt(TK.prompt));
+                  await ctx.step("Blue accepts", () => ctx.ui.acceptPrompt());
+                  const ms = await pollUntil("the match Blue's accept created", async () => {
+                    const r = await db.matchesForChallenge(challengeId);
+                    return r.length > 0 ? r : undefined;
+                  }, { timeoutMs: TK.db }).catch(() => []);
+                  ctx.eq("db:the-accept-the-simulator-made-created-the-match", 1, ms.length);
+                  matchId = ms[0]?.id ?? null;
+                  if (!matchId) throw new HarnessError("no match after Blue's accept");
+                }
+                note("challenge", { challengeId, since });
+                const mid = matchId;
+                const created = await tkDb.match(mid);
+                ctx.eq("env:timekeeper-mode-match", true, created?.requires_timekeeper ?? null, "the v2 stamps on both sides (a precondition)");
+                await ctx.step("the tick asks the pick", async () => {
+                  await (other.client as unknown as { rpc: (n: string, a: unknown) => Promise<unknown> }).rpc("tick_timekeeper_match", { p_match_id: mid });
+                });
+                const requestId = await pollUntil("the pick's request", async () => {
+                  const r = await queryJson<{ request_id: string | null }>(`select request_id from public.match_timekeeper_queue where match_id = ${lit(mid)} and invitee_id = ${lit(tkBase.me.id)}`);
+                  return r[0]?.request_id ?? undefined;
+                }, { timeoutMs: TK.db });
+                const side = await ctx.step(`${tkBase.me.displayName} accepts and is seated (precondition)`, () => tk.acceptAndSeat(requestId, [blueId, other.me.id]));
+
+                // Blue's face-off: Ready at the rated weight, the film card ON with no tap.
+                await ctx.step("Blue reaches the own-weight face-off (Ready at)", () => sim.idb.waitFor(READY_AT, 45_000));
+                const film = await pollUntil("the film card settled", async () => {
+                  const els = await sim.idb.describe();
+                  if (els.some((e) => e.AXUniqueId === "own-weight-film-settling")) return undefined;
+                  return els.find((e) => e.AXUniqueId === FILM_ON.id)?.AXLabel ?? els.find((e) => e.AXUniqueId === "own-weight-film-locked")?.AXLabel ?? "no film card";
+                }, { timeoutMs: 15_000 }).catch(() => "still settling");
+                ctx.eq("ui:film-card-on-with-no-tap", FILM_ON.label, film, "simulated camera, consent seeded current");
+                ctx.eq("ui:no-weight-check-plate", false, !!(await sim.idb.find({ id: "faceoff-weight-check-plate" })));
+                await ctx.step("Blue taps Ready at", () => sim.idb.tapQ({ ...READY_AT, enabled: true }, 10_000));
+                const blueReady = await pollUntil("Blue's ready row", async () => ((await tkDb.ready(mid)).includes(blueId) ? true : undefined), { timeoutMs: TK.db }).catch(() => false);
+                ctx.eq("db:the-ready-the-simulator-made", true, blueReady);
+                await ctx.step(`${other.me.displayName} taps Ready at (precondition)`, async () => {
+                  const seen = await opponentWeightSeen(other.client, mid, blueId);
+                  const r = await ctx.trace.rpc(`bot:${other.me.displayName}`, "markReady", { matchId: mid, seen }, () => markReady(other.client, mid, seen));
+                  if (!r.ok) throw new Error(`markReady: ${r.error.code} ${r.error.message}`);
+                });
+                await ctx.step(`${tkBase.me.displayName} starts the match`, async () => {
+                  await (tkBase.client as unknown as { rpc: (n: string, a: unknown) => Promise<unknown> }).rpc("touch_match_timekeeper", { p_match_id: mid, p_camera_ready: true, p_backgrounded: false });
+                  const r = await pollUntil("start accepted", async () => {
+                    const x = await side.startMatch();
+                    return x.ok ? x : undefined;
+                  }, { timeoutMs: 15_000 });
+                  note("started", r);
+                });
+                await ctx.step("Blue goes live", () => ctx.ui.waitStep("live", 20_000));
+                await pace(4_000);
+                await ctx.step(`${tkBase.me.displayName} ends and records a draw`, async () => {
+                  await side.endClock();
+                  const rec = await side.record({ result: "draw" });
+                  if (!rec.ok) throw new Error(`record: ${rec.code} ${rec.error}`);
+                });
+                await ctx.step("Blue reaches the verdict with no confirm step", () => ctx.ui.waitStep("summary", 30_000));
+                const view = await ctx.ui.readSummary();
+                ctx.eq("ui:verdict-draw", "DRAW", view.verdict);
+                ctx.eq("db:no-athlete-confirmation", [], (await db.confirmations(mid)).map((c) => c.athlete_id), "D-8");
+                finished = true;
+                ctx.skip("ui:interaction-count-14", "the interaction counter (REVIEW-H-r1 m7) is not built");
+                await ctx.step("Blue leaves the verdict", () => ctx.ui.exitSummary());
+                await ctx.step("the bots go offline", async () => {
+                  await other.goOffline();
+                  await tkBase.goOffline();
+                });
+              },
+              note,
+            );
+          },
+          { ai_processing_consent_at: new Date().toISOString(), ai_processing_consent_version: AI_PROCESSING_CONSENT_VERSION },
+          undefined,
+          note,
+        );
+      },
+      note,
+    );
+  } finally {
+    for (const m of made.reverse()) await m.close().catch(() => undefined);
+    const removed = await clearAtLaunch(sim.udid, ctx.cfg.bundleId).catch(() => "clear failed");
+    note("dev_sim_default_cleared", { removed });
+    unhook();
+    if (matchId && !finished && control) {
+      const row = await tkDb.match(matchId).catch(() => null);
+      if (row && row.status === "pending") {
+        const r = await cancelSessionMatch(control, matchId).catch(() => null);
+        note("cleanup_cancel", { matchId, ok: r?.ok ?? false });
+      }
+    }
+    await sim.simctl.terminate();
+  }
+}

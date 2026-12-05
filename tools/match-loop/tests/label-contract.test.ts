@@ -600,18 +600,29 @@ test("nothing in the harness taps or waits on a bare Go live / Go offline label 
   for (const f of files) {
     const text = readFileSync(resolve(HARNESS, f), "utf8");
     // Any line that spells the label as a query value, whatever the key order.
-    const lines = text.split("\n").filter((l) => /label:\s*"Go (?:live|offline)"/.test(l));
+    // REVIEW-H-r1 m4: any string, regex or template literal spelling the label, and slice D's
+    // deck id for the done screen's Go live (TKS-114), whatever the helper around it.
+    const lines = text
+      .split("\n")
+      .filter((l) => !/^\s*(?:\/\/|\/?\*)/.test(l))
+      .filter((l) => /["'`/]\^?go (?:live|offline)\$?["'`/]/i.test(l) || /\bTKS-114\b/.test(l));
     if (lines.length === 0) continue;
     // Only the two scoped constants may spell it in screens.ts, each on the line with its testID.
     if (f === "sim/screens.ts") {
       if (lines.some((l) => !/id:\s*"arena-segment-(?:live|offline)"/.test(l))) offenders.push(f);
       continue;
     }
+    // A page object may name slice D's done-screen Go live only with its own testID.
+    if (lines.every((l) => /timekeeper-done-go-live/.test(l))) continue;
     if (!allowed.has(f)) offenders.push(f);
     // The two legacy scenarios may wait on the label, never tap it.
     if (f !== "sim/capture-screens.ts" && lines.some((l) => /\btap\w*\(/.test(l))) offenders.push(`${f} (taps)`);
   }
   assert.deepEqual(offenders, []);
+  // The scan itself sees every form (its own negative control).
+  const scan = (l: string) => /["'`/]\^?go (?:live|offline)\$?["'`/]/i.test(l) || /\bTKS-114\b/.test(l);
+  for (const l of [`label: /^go live$/i`, `label: 'Go live'`, "label: `Go offline`", `waitLabel("Go live")`, `label: C["TKS-114"]`]) assert.ok(scan(l), l);
+  assert.ok(!scan(`label: "Go live with a friend"`), "a longer label is not the segment");
 });
 
 // --- the challenge-sent screen (slice A, PM-TKS-64) ------------------------------------

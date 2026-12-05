@@ -7,6 +7,7 @@
  * timekeeper's decisions, the selectors built from the app's own copy deck,
  * the pending rule and the scenario registry.
  */
+import { selfRunRoles } from "../bot/match-side";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -914,7 +915,11 @@ test("the legacy two-athlete bot keeps the shipped routing (caps legacy_check): 
   assert.equal(t({ status: "in_progress" }), "live");
   assert.equal(t({ status: "completed", confirmedAthleteIds: ["me"] }), "confirm");
   assert.equal(t({ status: "completed", confirmedAthleteIds: ["me", "opp"] }), "summary");
-  assert.match(src("tools/match-loop/bot/match-side.ts"), /caps: \{ weightRules: "legacy_check" \}/, "the legacy bot states the legacy rules");
+  // REVIEW-H-r1 m6: the bot derives the rules from the match row as weightRulesOf does.
+  assert.deepEqual(selfRunRoles("me", "opp").caps, { weightRules: "legacy_check" }, "a legacy match (own_weight_only false) keeps the legacy rules");
+  assert.deepEqual(selfRunRoles("me", "opp", true).caps, { weightRules: "own_only" }, "an own-weight match gets own_only");
+  assert.match(src("tools/match-loop/bot/match-side.ts"), /this\.ownWeightOnly = match\.own_weight_only === true;/);
+  assert.match(src("apps/mobile/lib/match-flow/match-roles.ts"), /return mode === "timekeeper" \|\| match\.own_weight_only === true \? "own_only" : "legacy_check";/, "the app's derivation the bot mirrors");
 });
 
 test("the bot athlete reads its step through the app's own snapshot (no second derivation)", () => {

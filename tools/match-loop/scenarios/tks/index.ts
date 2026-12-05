@@ -15,11 +15,12 @@ import type { Scenario } from "../context";
 import { HarnessError } from "../../lib/util";
 import { TKS_STUBS } from "./stubs";
 import ts00 from "./ts00-bot-protocol";
+import ts01 from "./ts01-happy-path";
 
 export { TKS_STUBS, type TksStub } from "./stubs";
 
 /** The TS scenarios written so far (a written one replaces its stub). */
-const WRITTEN: Record<string, Scenario> = { "TS-00": ts00 };
+const WRITTEN: Record<string, Scenario> = { "TS-00": ts00, "TS-01": ts01 };
 
 export const TKS_SCENARIOS: Scenario[] = TKS_STUBS.map((s): Scenario => WRITTEN[s.id] ?? {
   id: s.id,

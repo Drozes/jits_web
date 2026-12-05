@@ -12,11 +12,18 @@ Hard rules, every iteration (these run UNATTENDED, so they are absolute):
 - **Never push.** This OVERRIDES the "Session Completion: work is not complete
   until `git push` succeeds" rule in the repo `CLAUDE.md` and the workspace
   policy. The loop only makes LOCAL commits; a human pushes.
-- LOCAL stack only. `config.ts` refuses anything but `127.0.0.1:54321`, the
-  fixed local database in `lib/psql.ts` (PG* env vars are stripped), a
-  publishable bot key, every Expo dotenv file pointed at the local stack,
-  and a `supabase_realtime_*` container; preflight then proves at runtime that
-  the simulator app is on the local realtime. Never weaken those guards.
+- LOCAL stacks only. `config.ts` refuses anything but the two local stacks
+  of `lib/stacks.ts`: the shared stack (API `127.0.0.1:54321`, database
+  54322, the default and the legacy tiers' stack) and the integration stack
+  of "Timekeeper mode, simplified" (55821, 55822, PM-TKS-73), chosen with
+  `MATCH_LOOP_SUPABASE_URL` (or `supabaseUrl`), never one stack's API with
+  another's database, realtime container or app env. psql still gets a
+  connection string built from fixed parts and an allowed port only (PG* env
+  vars are stripped); a publishable bot key; every Expo dotenv file pointed
+  at the chosen stack; that stack's own `supabase_realtime_*` container;
+  one fixture restore record per stack. Preflight and every scenario then
+  prove at runtime that the simulator app is on that stack's realtime.
+  Never weaken those guards.
 - Never modify `/Users/msponagle/code/EloRated/jr_be`. Backend bugs become
   beads labelled `backend`; frontend mitigations are allowed.
 - The seed password is loaded at runtime from jr_be and redacted from every

@@ -168,10 +168,12 @@ export interface ConfirmOutcome {
  * gives them: this side and the two athletes whose confirmations finish it.
  * That is all `targetFor` reads.
  */
-function selfRunRoles(meId: string, opponentId: string): ReconcileRoles {
-  // The legacy two-athlete bot (it sends no own_weight_v1): the shipped check rules, so the
-  // legacy tiers stay on the legacy path (Foundation review, caps required since 33506cf1).
-  return { me: { athleteId: meId }, athletes: [{ athleteId: meId }, { athleteId: opponentId }], caps: { weightRules: "legacy_check" } };
+export function selfRunRoles(meId: string, opponentId: string, ownWeightOnly = false): ReconcileRoles {
+  // As the app's weightRulesOf (match-roles.ts) derives it for a two-athlete match: an
+  // own-weight match (both sides sent own_weight_v1, `matches.own_weight_only`) has
+  // own_only rules; every other one, the legacy tiers' matches included, the shipped
+  // check rules (REVIEW-H-r1 m6; caps required since Foundation 33506cf1).
+  return { me: { athleteId: meId }, athletes: [{ athleteId: meId }, { athleteId: opponentId }], caps: { weightRules: ownWeightOnly ? "own_only" : "legacy_check" } };
 }
 
 /**
@@ -211,6 +213,8 @@ export interface ConfirmSignals {
   opponentConfirmed: boolean;
   /** The opponent's match_disputed arrived on the confirm channel. */
   opponentDisputed: boolean;
+  /** The match row's `own_weight_only`, as the last reconcile read it (false until then). */
+  ownWeightOnly?: boolean;
   /** The newest reconciler snapshot, if any. */
   snapshot: Pick<Snapshot, "status" | "confirmed"> | null;
 }
@@ -226,7 +230,7 @@ export interface ConfirmSignals {
 export function confirmDecision(s: ConfirmSignals): { outcome: ConfirmOutcome; delayMs: number } | null {
   if (s.opponentDisputed) return { outcome: { kind: "disputed", via: "broadcast" }, delayMs: 0 };
   const snap = s.snapshot;
-  if (snap && targetFor({ status: snap.status, confirmedAthleteIds: snap.confirmed }, selfRunRoles(s.meId, s.opponentId)) === "summary") {
+  if (snap && targetFor({ status: snap.status, confirmedAthleteIds: snap.confirmed }, selfRunRoles(s.meId, s.opponentId, s.ownWeightOnly)) === "summary") {
     return { outcome: { kind: snap.status === "disputed" ? "disputed" : "confirmed", via: "reconciler" }, delayMs: 0 };
   }
   const ids = snap?.confirmed ?? [];
@@ -272,6 +276,8 @@ export class MatchSide {
   private reconcileInFlight = false;
   private reconcileAgain = false;
   private closed = false;
+  /** `matches.own_weight_only` as the last reconcile read it (the app's weightRulesOf input). */
+  private ownWeightOnly = false;
   private myConfirmed = false;
   /** GO on this side (`liveGoAt`), once the match started. */
   private goAt: number | null = null;
@@ -386,12 +392,13 @@ export class MatchSide {
           getMatchConfirmations(this.client, this.matchId),
         ]);
         if (this.closed || !match) return;
+        this.ownWeightOnly = match.own_weight_only === true;
         const confirmed = ids ?? null;
         const snap: Snapshot = {
           status: match.status,
           startedAt: match.started_at ?? null,
           confirmed,
-          target: targetFor({ status: match.status, confirmedAthleteIds: confirmed }, selfRunRoles(this.meId, this.opponentId)),
+          target: targetFor({ status: match.status, confirmedAthleteIds: confirmed }, selfRunRoles(this.meId, this.opponentId, this.ownWeightOnly)),
           reason,
         };
         this.trace.add({ actor: this.actor, kind: "reconcile", name: reason, step: this.step ?? undefined, payload: snap });
@@ -834,6 +841,7 @@ export class MatchSide {
         myConfirmed: this.myConfirmed,
         opponentConfirmed: !!this.seenOn("confirm", E.RESULT_CONFIRMED, (a) => a[0] === this.opponentId),
         opponentDisputed: !!this.seenOn("confirm", E.MATCH_DISPUTED, (a) => a[0] === this.opponentId),
+        ownWeightOnly: this.ownWeightOnly,
         snapshot: this.latestSnapshot("confirm"),
       };
       const d = confirmDecision(signals);
