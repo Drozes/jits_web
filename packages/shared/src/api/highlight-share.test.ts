@@ -35,12 +35,48 @@ beforeEach(() => {
 });
 
 describe("constants", () => {
-  it("lists the 20 steps of the DB CHECK enum (with B4) and the 7 sources", () => {
-    expect(HIGHLIGHT_SHARE_STEPS).toHaveLength(20);
-    expect(new Set(HIGHLIGHT_SHARE_STEPS).size).toBe(20);
+  it("lists the 23 steps of the DB CHECK enum (with B4 and M11) and the 7 sources", () => {
+    expect(HIGHLIGHT_SHARE_STEPS).toHaveLength(23);
+    expect(new Set(HIGHLIGHT_SHARE_STEPS).size).toBe(23);
     expect(HIGHLIGHT_SHARE_STEPS).toEqual(expect.arrayContaining(["matches_reel_tapped", "viewer_swiped"]));
     expect(HIGHLIGHT_SHARE_SOURCES).toEqual(["push", "bell", "home", "profile", "match_detail", "summary", "matches"]);
     expect(HIGHLIGHT_DOWNLOAD_URL_TTL_S).toBe(300);
+  });
+});
+
+describe("HIGHLIGHT_SHARE_STEPS pins the exact list (PM-TKS-6, B-48)", () => {
+  it("is the 20 shipped steps in order, then the three Instagram sheet steps, and nothing else", () => {
+    expect([...HIGHLIGHT_SHARE_STEPS]).toEqual([
+      "viewer_opened",
+      "share_tapped",
+      "caption_copied",
+      "download_ok",
+      "download_failed",
+      "reels_handoff_ok",
+      "reels_handoff_failed",
+      "returned_from_instagram",
+      "share_sheet_opened",
+      "share_sheet_failed",
+      "saved_to_photos",
+      "save_failed",
+      "save_permission_denied",
+      "improve_tapped",
+      "home_card_tapped",
+      "home_card_dismissed",
+      "notification_opened",
+      "profile_row_tapped",
+      "matches_reel_tapped",
+      "viewer_swiped",
+      "ig_handle_prompt_shown",
+      "ig_handle_saved",
+      "ig_handle_skipped",
+    ]);
+  });
+
+  it("does not add the rejected steps (no share_bar_shown, no bar tap step)", () => {
+    const steps: readonly string[] = HIGHLIGHT_SHARE_STEPS;
+    expect(steps).not.toContain("share_bar_shown");
+    expect(steps).not.toContain("arrival_bar_tapped");
   });
 });
 
@@ -446,6 +482,27 @@ describe("getHighlightDetail", () => {
       technique: null,
       playedAt: "2026-09-27T09:00:00Z",
     });
+  });
+
+  it("keeps the M11 credit as filmedBy, only when the key is present and well formed", async () => {
+    const withKey = (filmed_by: unknown) =>
+      rpcClient({ data: { ...DETAIL, caption: { ...DETAIL.caption, filmed_by } }, error: null }).client;
+    const credited = await getHighlightDetail(withKey("j.cruz"), HL);
+    if (!credited.ok) throw new Error("expected ok");
+    expect(credited.data.caption.filmedBy).toBe("j.cruz");
+    // The server never sends "@", but a stray one is normalised, not shown twice.
+    const stray = await getHighlightDetail(withKey("@J.Cruz"), HL);
+    if (!stray.ok) throw new Error("expected ok");
+    expect(stray.data.caption.filmedBy).toBe("j.cruz");
+    for (const bad of ["", null, 7, "has space", "a..b", ".lead", "x".repeat(31)]) {
+      const r = await getHighlightDetail(withKey(bad), HL);
+      if (!r.ok) throw new Error("expected ok");
+      expect("filmedBy" in r.data.caption).toBe(false);
+    }
+    // Absent key: the document is exactly the pre-M11 caption.
+    const absent = await getHighlightDetail(rpcClient({ data: DETAIL, error: null }).client, HL);
+    if (!absent.ok) throw new Error("expected ok");
+    expect("filmedBy" in absent.data.caption).toBe(false);
   });
 
   it("maps highlight_not_found", async () => {

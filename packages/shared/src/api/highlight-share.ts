@@ -9,6 +9,7 @@ import {
 import { mapPostgrestError, type DomainError, type Result } from "./errors";
 import { isStorageObjectMissing, MATCH_VIDEO_BUCKET } from "./queries";
 import { isMissingRpcError } from "./film-room";
+import { isValidInstagramHandle, normalizeInstagramHandle } from "../utils/instagram-handle";
 
 /**
  * Highlight reels phase 2: discovery and the share funnel (jr_be spec 015
@@ -102,6 +103,8 @@ export interface RawHighlightDetail {
     elo_delta: number | null;
     technique: string | null;
     played_at: string;
+    /** M11: the timekeeper's Instagram handle (no "@"). ABSENT when the reel does not credit one. */
+    filmed_by?: string;
   };
 }
 
@@ -205,6 +208,8 @@ export interface HighlightCaptionContext {
   eloDelta: number | null;
   technique: string | null;
   playedAt: string;
+  /** The timekeeper's Instagram handle without "@"; absent (not null) when the reel credits no one. */
+  filmedBy?: string;
 }
 
 export interface HighlightDetail {
@@ -335,8 +340,16 @@ export function toHighlightDetail(raw: RawHighlightDetail): HighlightDetail {
       eloDelta: numOrNull(c.elo_delta),
       technique: strOrNull(c.technique),
       playedAt: typeof c.played_at === "string" ? c.played_at : "",
+      ...filmedByOf(c.filmed_by),
     },
   };
+}
+
+/** The M11 credit: only a well-formed handle is kept, so a bad value can never reach a caption. */
+function filmedByOf(value: unknown): { filmedBy?: string } {
+  if (typeof value !== "string") return {};
+  const handle = normalizeInstagramHandle(value);
+  return handle !== null && isValidInstagramHandle(handle) ? { filmedBy: handle } : {};
 }
 
 /**
