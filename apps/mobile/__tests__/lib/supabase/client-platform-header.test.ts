@@ -3,10 +3,10 @@
  *
  * - `x-elo-platform` (`ios` / `android`), read by the backend's
  *   `_request_platform()` (live location fixes 4.4);
- * - `x-elo-client-caps: timekeeper_v1` (timekeeper mode slice M8, PM16),
- *   read by `_request_client_caps()`, which stamps the caller's side of a
- *   challenge (or the inviter's invite) as able to run a timekeeper-mode
- *   match (jr_be 024 3.3). Challenge create and accept are direct PostgREST
+ * - `x-elo-client-caps: timekeeper_v1,timekeeper_v2,own_weight_v1` (CONTRACT.md
+ *   part 2 section 3), read by `_request_client_caps()`, which stamps the
+ *   caller's side of a challenge (or the inviter's invite) for each token
+ *   (jr_be 024 3.3; B-25 for timekeeper_v2, D-9 for own_weight_v1). Challenge create and accept are direct PostgREST
  *   table writes and the match flow runs on RPCs, so the capability has to
  *   ride both, which supabase-js `global.headers` does.
  *
@@ -34,10 +34,21 @@ function appClientOptions(): ClientOptions {
 }
 
 describe("mobile Supabase client", () => {
-  it("sends x-elo-platform = Platform.OS and x-elo-client-caps = timekeeper_v1 on every request, and nothing else (global headers)", () => {
+  it("sends x-elo-platform = Platform.OS and the three capability tokens on every request, and nothing else (global headers)", () => {
     const options = appClientOptions();
-    expect(options.global?.headers).toEqual({ "x-elo-platform": Platform.OS, "x-elo-client-caps": "timekeeper_v1" });
+    expect(options.global?.headers).toEqual({
+      "x-elo-platform": Platform.OS,
+      "x-elo-client-caps": "timekeeper_v1,timekeeper_v2,own_weight_v1",
+    });
     expect(["ios", "android"]).toContain(options.global?.headers?.["x-elo-platform"]);
+  });
+
+  it("pins the three capability tokens, in order (X-09; the D-9 rollback removes own_weight_v1 here and in the client)", () => {
+    let tokens: readonly string[] | undefined;
+    jest.isolateModules(() => {
+      tokens = require("@/lib/supabase/client").CLIENT_CAPABILITIES;
+    });
+    expect(tokens).toEqual(["timekeeper_v1", "timekeeper_v2", "own_weight_v1"]);
   });
 
   it("the headers sent are the exported SUPABASE_CLIENT_HEADERS (one place declares the capability)", () => {
@@ -70,7 +81,7 @@ describe("supabase-js carries the client headers on table writes and RPCs (spec 
 
     expect(seen.map((s) => s.path)).toEqual(["/rest/v1/challenges", "/rest/v1/challenges", "/rest/v1/rpc/start_match_from_challenge"]);
     for (const s of seen) {
-      expect([s.path, s.headers.get("x-elo-client-caps")]).toEqual([s.path, "timekeeper_v1"]);
+      expect([s.path, s.headers.get("x-elo-client-caps")]).toEqual([s.path, "timekeeper_v1,timekeeper_v2,own_weight_v1"]);
       expect([s.path, s.headers.get("x-elo-platform")]).toEqual([s.path, Platform.OS]);
     }
   });

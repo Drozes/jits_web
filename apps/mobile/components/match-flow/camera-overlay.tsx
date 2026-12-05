@@ -10,6 +10,7 @@ import type { MatchVideoCaptureQuality } from "@jits/shared/api/match-video-uplo
 import { BROADCAST } from "./live/broadcast-tokens";
 import { onMediaTokens } from "@/lib/tokens";
 import { Button } from "@/components/ui/elo-system/button";
+import { useDevSimCamera } from "@/lib/dev/dev-sim-hooks";
 
 interface CameraOverlayProps {
   cameraRef: React.MutableRefObject<CameraView | null>;
@@ -79,6 +80,16 @@ export function CameraOverlay({
 }: CameraOverlayProps) {
   const window = useWindowDimensions();
   const fullscreen = layout === "fullscreen";
+  // DEV ONLY, a Foundation hook seam (lib/dev/dev-sim-hooks.ts, X-08; pinned
+  // by dev-sim-hooks-inert.test.ts): a simulated camera reports its readiness
+  // here instead of expo-camera's onCameraReady. Null in release.
+  const sim = useDevSimCamera();
+  const simReady = sim?.cameraReady ?? false;
+  const readyRef = React.useRef(onCameraReady);
+  readyRef.current = onCameraReady;
+  React.useEffect(() => {
+    if (simReady && permissionGranted) readyRef.current();
+  }, [simReady, permissionGranted]);
 
   if (!permissionGranted && fullscreen) {
     // The live screen draws the no-video plate and the Allow Camera action.
@@ -127,6 +138,11 @@ export function CameraOverlay({
             : { aspectRatio: card?.aspectRatio }
         }
       >
+        {__DEV__ && sim ? (
+          <View testID="dev-sim-preview" style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+            <Text style={{ color: BROADCAST.white }}>{sim.cameraReady ? "SIMULATED CAMERA: READY" : "SIMULATED CAMERA: NOT READY"}</Text>
+          </View>
+        ) : (
         <CameraView
           ref={cameraRef}
           mode="video"
@@ -137,6 +153,7 @@ export function CameraOverlay({
           selectedLens={viewfinder.selectedLens}
           onCameraReady={onCameraReady}
         />
+        )}
         {viewfinder.wideLens && !fullscreen ? <WideLensTag /> : null}
         {recording && !fullscreen ? (
           // On-media text sits on the badge fill (the on-media contrast rule).

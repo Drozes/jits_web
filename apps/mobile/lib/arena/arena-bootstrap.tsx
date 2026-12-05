@@ -96,6 +96,7 @@ import { useActiveMatchOwner } from "../match-flow/active-match-store";
 import { useIncomingTimekeeperRequests } from "../match-flow/use-incoming-timekeeper-requests";
 import { useIsTimekeepSheetOpen, useTimekeepTapHold } from "../match-flow/timekeep-sheet-store";
 import { useScreenFocused } from "../navigation/use-screen-focused";
+import { useDevControlChannel } from "../dev/dev-control-channel";
 
 const ARENA_KEEP_AWAKE_TAG = "arena-live";
 
@@ -220,6 +221,9 @@ function ArenaOwner({ athlete }: { athlete: AthleteGuardRow }) {
   React.useEffect(() => {
     if (__DEV__) registerGoLiveDevHooks();
   }, []);
+  // DEV ONLY, a Foundation hook seam (lib/dev/dev-control-channel.ts, X-08):
+  // the simulator control channel (simulated camera, request interceptor).
+  useDevControlChannel(athlete.id);
   // The device location store belongs to this athlete (an athlete switch
   // clears the previous one's entry); read it into memory now.
   React.useLayoutEffect(() => {

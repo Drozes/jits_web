@@ -242,6 +242,15 @@ describe("timekeeper mode guard", () => {
     expect(TK_SURFACE_IMPORT.test('import { getMatchDetails } from "@jits/shared/api/queries";')).toBe(false);
   });
 
+  it("X-09: the capability tokens are declared in lib/supabase/client.ts only", () => {
+    const CAP_TOKEN = /["'`](?:timekeeper_v2|own_weight_v1)["'`]|x-elo-client-caps/;
+    const found = ["app", "components", "lib"]
+      .flatMap(sources)
+      .filter((rel) => rel !== "lib/supabase/client.ts" && CAP_TOKEN.test(readFileSync(join(APP, rel), "utf8")));
+    expect(found).toEqual([]);
+    expect(CAP_TOKEN.test(readFileSync(join(APP, "lib/supabase/client.ts"), "utf8"))).toBe(true);
+  });
+
   it("the scan covers the files it guards", () => {
     expect(sources("lib/match-flow")).toContain(ROLES_FILE);
     expect(sources("components/match-flow")).toContain(join("components/match-flow", "match-flow-wizard.tsx"));
