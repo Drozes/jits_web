@@ -55,7 +55,7 @@ export const REEL_LANE_COPY = {
     next_highlight: "Record your next match to get a highlight",
   } satisfies Record<GhostVariant, string>,
   /** C-L6, under the C-L5 ghost on the Matches carousel. */
-  recordingHelper: "Turn on Record from my phone at face-off.",
+  recordingHelper: "Turn on filming at the face-off.",
   cta: {
     first_highlight: "Get your first highlight",
     find_match: "Find a match",

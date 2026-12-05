@@ -61,6 +61,7 @@ import {
   useFreshCountdown,
 } from "@/lib/arena/fresh-countdown";
 import { useTimekeeperEnabled } from "@/lib/match-flow/use-timekeeper-enabled";
+import { useChallengePrePicked } from "@/lib/arena/use-challenge-pre-picked";
 import { TIMEKEEPER_COPY } from "@/lib/match-flow/timekeeper-copy";
 import { useModalPresentWatchdog } from "@/lib/updates/use-modal-present-watchdog";
 import { FIGHT_RADIUS } from "@/components/match-flow/fight/fight-tokens";
@@ -218,15 +219,19 @@ export function ChallengePromptSheet({
   const p = usePalette();
   // "Sheet / modal present": fades in, appears in place under Reduce Motion.
   const animationType = useModalAnimation("fade");
-  const { height: windowHeight } = useWindowDimensions();
+  const { height: windowHeight, fontScale } = useWindowDimensions();
   // Read the context directly rather than useSafeAreaInsets(), which throws
   // without a provider; the app mounts one, so this is only a safety net.
   const insets = React.useContext(SafeAreaInsetsContext) ?? NO_INSETS;
   const cardHeight = promptCardHeight(windowHeight, insets);
 
-  // The helper line is timekeeper mode's TK-AR1 only once the flag is known
-  // ON; unknown or off keeps the shipped line (spec 4.2 Arena).
+  // The helper line is timekeeper mode's only once the flag is known ON;
+  // unknown or off keeps the shipped line (spec 4.2 Arena). In timekeeper
+  // mode (P-TKS-02 frame 5, D-15) it names the challenger's pre-pick when
+  // there is one (TKS-127), else the corrected TK-AR1 (TKS-V01), and adds
+  // TKS-128; the meta drops the rating (D-11, X-02).
   const timekeeper = useTimekeeperEnabled();
+  const prePicked = useChallengePrePicked(challenge?.challengeId ?? null, timekeeper.enabled);
 
   // React Native keeps rendering a Modal's children while it fades out after
   // visible turns false. The last committed content is kept for that fade so
@@ -434,7 +439,7 @@ export function ChallengePromptSheet({
                 accessibilityViewIsModal
               >
                 <PromptHeader challenge={shown.challenge} />
-                <PromptChallenger challenge={shown.challenge} />
+                <PromptChallenger challenge={shown.challenge} hideRating={timekeeper.enabled} />
 
                 {/* No rating stakes before a match, in either mode (A11,
                     O1). The testID predates the stakes removal: the line was
@@ -444,12 +449,33 @@ export function ChallengePromptSheet({
                   numberOfLines={2}
                   maxFontSizeMultiplier={MAX_FONT_SCALE}
                   className="font-body"
-                  style={[typeStep("body"), { color: timekeeper.enabled ? p.text : p.text2 }]}
+                  style={[
+                    typeStep("body"),
+                    { color: timekeeper.enabled ? p.text : p.text2 },
+                    // Two lines reserved while the pick read runs, so the
+                    // buttons never move under a thumb when it lands.
+                    timekeeper.enabled
+                      ? { minHeight: typeStep("body").lineHeight * 2 * Math.min(fontScale || 1, MAX_FONT_SCALE) }
+                      : null,
+                  ]}
                 >
                   {timekeeper.enabled
-                    ? TIMEKEEPER_COPY["TK-AR1"]
+                    ? prePicked
+                      ? TIMEKEEPER_COPY["TKS-127"]({ athleteA: shortName(shown.challenge.challengerName) })
+                      : TIMEKEEPER_COPY["TKS-V01"]
                     : "Accept and you both drop straight into the match."}
                 </Text>
+                {timekeeper.enabled ? (
+                  <Text
+                    testID="challenge-prompt-leave-line"
+                    numberOfLines={2}
+                    maxFontSizeMultiplier={MAX_FONT_SCALE}
+                    className="font-body"
+                    style={[typeStep("body"), { color: p.text2 }]}
+                  >
+                    {TIMEKEEPER_COPY["TKS-128"]}
+                  </Text>
+                ) : null}
 
                 {shown.closeBand ? (
                   <DifferentMatPlate
@@ -529,10 +555,11 @@ function PromptHeader({ challenge }: { challenge: IncomingChallenge }) {
   );
 }
 
-function PromptChallenger({ challenge }: { challenge: IncomingChallenge }) {
+function PromptChallenger({ challenge, hideRating }: { challenge: IncomingChallenge; hideRating: boolean }) {
   const p = usePalette();
+  // Timekeeper mode shows no rating before the match (D-11, X-02): name and stated weight only.
   const meta = [
-    challenge.challengerElo != null ? `ELO ${challenge.challengerElo}` : null,
+    challenge.challengerElo != null && !hideRating ? `ELO ${challenge.challengerElo}` : null,
     challenge.challengerWeight != null ? `${challenge.challengerWeight} LBS` : null,
   ]
     .filter(Boolean)

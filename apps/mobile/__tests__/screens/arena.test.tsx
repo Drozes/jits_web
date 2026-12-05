@@ -186,6 +186,16 @@ jest.mock("@/lib/match-flow/use-timekeeper-enabled", () => ({
 }));
 
 jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
+// The pre-pick list under the waiting strip (P-TKS-01 frame 1) reads the
+// server itself; its own suite covers it. Here: a marker with its props.
+jest.mock("@/components/arena/pre-pick-list", () => {
+  const { Text } = require("react-native");
+  return {
+    PrePickList: ({ challengeId, opponentName }: { challengeId: string; opponentName: string }) => (
+      <Text testID="mock-pre-pick-list">{`${challengeId}|${opponentName}`}</Text>
+    ),
+  };
+});
 // Invites + friends (jr_be spec 016): controllable stand-ins for the realtime
 // and RPC-backed hooks the Arena reads.
 // eslint-disable-next-line no-var
@@ -1261,23 +1271,26 @@ describe("Arena screen", () => {
       expect(mockCancelOutgoing).toHaveBeenCalled();
     });
 
-    it("waiting: TK-AR2 under the strip only while the timekeeper flag is known ON", () => {
+    it("waiting: the pre-pick list under the strip only while the timekeeper flag is known ON (P-TKS-01 frame 1)", () => {
       mockIsLive = true;
       mockChallenge.outgoing = { challengeId: "ch-1", opponentId: "a-1", opponentName: "Alpha" };
       const unknown = render(<ArenaScreen />);
       expect(unknown.queryByTestId("arena-strip-waiting-helper")).toBeNull();
+      expect(unknown.queryByTestId("mock-pre-pick-list")).toBeNull();
       unknown.unmount();
 
       mockTimekeeperFlag = { enabled: false, known: true };
       const off = render(<ArenaScreen />);
       expect(off.queryByTestId("arena-strip-waiting-helper")).toBeNull();
+      expect(off.queryByTestId("mock-pre-pick-list")).toBeNull();
       off.unmount();
 
       mockTimekeeperFlag = { enabled: true, known: true };
       const on = render(<ArenaScreen />);
-      expect(on.getByTestId("arena-strip-waiting-helper")).toHaveTextContent(
-        "You'll both pick a timekeeper the moment they accept.",
-      );
+      expect(on.getByTestId("arena-strip-waiting-helper")).toBeTruthy();
+      expect(on.getByTestId("mock-pre-pick-list")).toHaveTextContent("ch-1|Alpha");
+      // TK-AR2 is retired here (its successor TKS-009 is the list's title).
+      expect(on.queryByText("You'll both pick a timekeeper the moment they accept.")).toBeNull();
       // The harness contract is untouched.
       expect(on.getByLabelText("Waiting for Alpha")).toBeTruthy();
       expect(on.getByLabelText("Cancel challenge")).toBeTruthy();

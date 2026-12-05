@@ -16,6 +16,7 @@ import { usePullToRefresh, useRefetchOnRefocus } from "@/lib/cache/use-refocus-r
 import { useMatchExitCount } from "@/lib/arena/arena-store";
 import { matchDetailHref } from "@/lib/match-detail/href";
 import { HomeResumeCards } from "@/components/dashboard/home-resume-cards";
+import { TimekeeperBanners } from "@/components/dashboard/timekeeper-banners";
 import { isTimekeepingActive, useMyTimekeepingMatch } from "@/lib/match-flow/timekeeping-match-store";
 import { PracticeOfferCard } from "@/components/dashboard/practice-offer-card";
 import { InviteHomeCard } from "@/components/invite/invite-home-card";
@@ -164,6 +165,9 @@ export default function DashboardScreen() {
       >
         {/* A match the app lost comes first and takes Home's one red CTA
             (spec matches-tab PM7); one this athlete timekeeps sits below. */}
+        {/* Timekeeper mode, the asked person (P-TKS-02 frames 2b to 4):
+            standby, a request to reopen, a released or ended seat. */}
+        <TimekeeperBanners athleteId={athlete.id} refreshKey={matchExits} />
         <HomeResumeCards activeMatch={activeMatch} timekeepingMatch={timekeepingMatch} />
 
         {/* The ONE Highlights carousel (spec matches-tab 7, C-HM3): own reels

@@ -84,6 +84,53 @@ function parseRow(raw: unknown): IncomingRequestRow | null {
   return { id: r.id, matchId: r.match_id, status: r.status, expiresAt: ok(r.expires_at) ? r.expires_at : "" };
 }
 
+// ---------------------------------------------------------------------------
+// The newest pending request sent to this athlete (Home's reopen banner)
+// ---------------------------------------------------------------------------
+
+/**
+ * The newest pending request the listener has seen for the signed-in
+ * athlete, shown or not (P-TKS-02 frame 4: a dismissed sheet or a missed
+ * push can be reopened from Home until the ask lapses). Set by an INSERT row
+ * and by the catch-up read, cleared by that request's own non-pending row.
+ * Home re-reads it on focus too, and checks the lapse on the server's clock.
+ */
+let pendingRequest: IncomingRequestRow | null = null;
+const pendingListeners = new Set<() => void>();
+
+function setPendingRequest(next: IncomingRequestRow | null): void {
+  if (next?.id === pendingRequest?.id && next?.expiresAt === pendingRequest?.expiresAt) return;
+  pendingRequest = next;
+  for (const l of [...pendingListeners]) l();
+}
+
+/** Note a request row (or a read) addressed to this athlete: pending sets it, a closed one clears its own. */
+export function notePendingTimekeeperRequest(row: IncomingRequestRow): void {
+  if (row.status === "pending") setPendingRequest(row);
+  else if (pendingRequest?.id === row.id) setPendingRequest(null);
+}
+
+/** Forget it (Home read none pending). */
+export function clearPendingTimekeeperRequest(): void {
+  setPendingRequest(null);
+}
+
+function subscribePending(cb: () => void): () => void {
+  pendingListeners.add(cb);
+  return () => {
+    pendingListeners.delete(cb);
+  };
+}
+
+function getPending(): IncomingRequestRow | null {
+  return pendingRequest;
+}
+
+/** The newest pending request sent to me that the app has seen, or null. */
+export function usePendingTimekeeperRequest(): IncomingRequestRow | null {
+  return React.useSyncExternalStore(subscribePending, getPending, getPending);
+}
+
 /** Past `expires_at` on the server's clock (the offset the Arena learned), so a skewed phone clock drops nothing early. */
 const lapsed = (row: IncomingRequestRow) => Date.parse(row.expiresAt) <= Date.now() - getServerClockOffsetMs();
 
@@ -170,7 +217,9 @@ export function useIncomingTimekeeperRequests({ athleteId, held, live }: Params)
           status: "pending",
           expiresAt: res.data.expiresAt,
         };
-        if (wasTimekeepRequestShown(row.id) || lapsed(row)) return;
+        if (lapsed(row)) return;
+        notePendingTimekeeperRequest(row);
+        if (wasTimekeepRequestShown(row.id)) return;
         queued.current = row;
         tryOpen(false);
       })
@@ -193,6 +242,7 @@ export function useIncomingTimekeeperRequests({ athleteId, held, live }: Params)
             (payload: { eventType?: string; new?: unknown }) => {
               const row = parseRow(payload.new);
               if (!row) return;
+              notePendingTimekeeperRequest(row);
               for (const l of [...rowListeners]) l(row);
               if (payload.eventType === "INSERT" && row.status === "pending") {
                 queued.current = row;
@@ -249,5 +299,7 @@ export function useIncomingTimekeeperRequests({ athleteId, held, live }: Params)
 /** Test-only: forget every row listener, and the sheet store. */
 export function __resetIncomingTimekeeperRequestsForTests(): void {
   rowListeners.clear();
+  pendingRequest = null;
+  pendingListeners.clear();
   __resetTimekeepSheetStoreForTests();
 }

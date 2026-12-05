@@ -949,7 +949,7 @@ describe("DashboardScreen Highlights carousel (specs/matches-tab 7)", () => {
     expect(utils.getByLabelText("Record your next match to get a highlight")).toBeTruthy();
     fireEvent.press(cta);
     expect(mockCapture).toHaveBeenCalledWith("matches.empty_cta", { level: "info", tags: { surface: "home", state: "no_reels", cta: "arena" } });
-    expect(utils.getByText("Turn on Record from my phone at face-off.")).toBeTruthy();
+    expect(utils.getByText("Turn on filming at the face-off.")).toBeTruthy();
   });
 
   it("hides the carousel with clips off", async () => {
@@ -1105,5 +1105,29 @@ describe("DashboardScreen practice match offer", () => {
     expect(markPracticeMatch).toHaveBeenCalledWith({}, "skipped");
     await waitFor(() => expect(mockRefreshSoft).toHaveBeenCalled());
     expect(queryByTestId("practice-offer-card")).toBeNull();
+  });
+});
+
+describe("DashboardScreen timekeeper banners (P-TKS-02 frames 2b to 4)", () => {
+  const notices = require("@/lib/match-flow/timekeeper-notices") as typeof import("@/lib/match-flow/timekeeper-notices");
+
+  afterEach(() => {
+    notices.__resetTimekeeperNoticesForTests();
+  });
+
+  it("draws a released timekeeper's notice above the resume cards, with no red CTA of its own", async () => {
+    notices.postTimekeeperNotice({ kind: "seat_ended", matchId: "99999999-9999-4999-8999-999999999999", reason: "swapped" });
+    const utils = render(React.createElement(DashboardScreen));
+    await utils.findByText(LOADED);
+    expect(utils.getByTestId("home-tk-notice-title")).toHaveTextContent("Not needed this time");
+    expect(redCtas(utils)).toHaveLength(0);
+  });
+
+  it("draws no timekeeper banner when there is nothing to say", async () => {
+    const utils = render(React.createElement(DashboardScreen));
+    await utils.findByText(LOADED);
+    expect(utils.queryByTestId("home-tk-notice")).toBeNull();
+    expect(utils.queryByTestId("home-tk-standby")).toBeNull();
+    expect(utils.queryByTestId("home-tk-request")).toBeNull();
   });
 });
