@@ -251,8 +251,8 @@ describe("the timekeeper offline before the start (TK-D7, spec 4.3)", () => {
     mockGetTkState.mockResolvedValue(offline());
     const screen = await mount(TK, tkMatch());
     screen.getByTestId("faceoff-timekeeper");
-    // The state that reads them offline has landed (its timeout counts down).
-    expect(screen.getByTestId("timeout-chip-text").props.children).toBe("NO CONTEST IN 5:00");
+    // The state that reads them offline has landed (slice C, P-TKS-05: the chip shows from 3:00, before it START WITHIN 10 MIN).
+    expect(screen.getByTestId("faceoff-start-within").props.children).toBe("START WITHIN 10 MIN");
     expect(screen.queryByTestId("live-timekeeper-offline")).toBeNull();
     expect(screen.queryByText("J. CRUZ IS OFFLINE")).toBeNull();
   });

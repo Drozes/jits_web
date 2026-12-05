@@ -1,30 +1,42 @@
 import * as React from "react";
-import { ActivityIndicator, Linking, Text, View } from "react-native";
-import { Lock } from "lucide-react-native";
+import { ActivityIndicator, Linking, Modal, Text, View } from "react-native";
+import { useRouter, type Href } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Lock, Video } from "lucide-react-native";
+import { HOME_HREF } from "@/lib/deep-links/retired-routes";
+import { exitMatchTo } from "@/lib/match-flow/exit-to";
 import { useStepMatchSync } from "@/lib/match-flow/match-sync-context";
 import { useMatchFlow } from "@/lib/match-flow/match-flow-context";
 import type { RatedWeight } from "@/lib/match-flow/step-seams";
 import { SHIPPED_COPY, TIMEKEEPER_COPY } from "@/lib/match-flow/timekeeper-copy";
-import { deriveTimekeeperRows, timekeeperOwesVerdict } from "@/lib/match-flow/weight-check-view";
-import { useTimekeeperChecks } from "@/lib/match-flow/use-timekeeper-checks";
 import {
+  MATCH_SOUNDS_AVAILABLE,
   cameraGateOf,
   deriveStartGate,
-  useTimekeeperStart,
-  type StartBlockedReason,
+  showsNoContestChip,
+  startReasonIsAttention,
+  startReasonText,
+  startedLine,
+  timekeeperFaceoffRows,
+  type CameraGate,
   type StartGate,
-} from "@/lib/match-flow/use-timekeeper-start";
+} from "@/lib/match-flow/timekeeper-faceoff-view";
+import { logTimekeeperPermission } from "@/lib/match-flow/timekeeper-telemetry";
+import { useTimekeeperSeatRelease } from "@/lib/match-flow/use-timekeeper-seat-release";
+import { noteTimekeeperSeat } from "@/lib/match-flow/use-timekeeper-presence";
+import { useTimekeeperStart } from "@/lib/match-flow/use-timekeeper-start";
 import { consentedIn, useAiConsent } from "@/lib/moderation/ai-consent";
 import { usePalette } from "@/lib/theme/palette";
-import { TRACKING, typeStep } from "@/lib/typography";
-import { FIGHT_RADIUS } from "../fight/fight-tokens";
+import { TABULAR, TRACKING, typeStep } from "@/lib/typography";
+import { useSecondsLeft } from "../crew/use-seconds-left";
 import { FightButton, Mono } from "../fight/fight-ui";
 import { useMatchRecorder } from "../match-recorder-context";
+import { CountdownChip } from "./countdown-chip";
 import { FaceoffAthleteRow } from "./faceoff-athlete-row";
 import { useFaceoffContext } from "./faceoff-context";
-import { FaceoffTopBar, LeaveButton, useLeaveOnBack } from "./faceoff-top";
+import { FaceoffTopBar, LeaveButton, useLeaveOnBack } from "./faceoff-top-bar";
 import { TimekeeperConsentGate } from "./timekeeper-consent-gate";
-import { TimeoutChip } from "./timeout-chip";
+import { VsPlate } from "./vs-plate";
 
 export interface FaceoffTimekeeperProps {
   matchId: string;
@@ -32,32 +44,31 @@ export interface FaceoffTimekeeperProps {
   /** Where the timekeeper's own exits go (their Leave is a drop-out back to the picker). */
   exitHref: string;
   /**
-   * The athletes' rated weights, challenger first (`roles.athletes` order;
-   * BE-G3, PM26, `seams.ratedWeights`): what each row shows and what a
-   * verdict quotes as `weightSeen` (`checkAthleteWeightAsTimekeeper`). A null
-   * weight (the state not read yet, or none on the challenge) offers no
-   * verdict, since the server refuses one that does not quote the rated
-   * weight. Never the profile weight.
+   * The athletes, challenger first (`seams.ratedWeights` order). Only the ids
+   * are read: the timekeeper's phone shows no weight anywhere (B-19, MI-3),
+   * and the server sends the timekeeper none.
    */
   ratedWeights: readonly RatedWeight[];
 }
 
 /**
- * The header of the timekeeper's face-off, above the camera (the wizard
- * places it where an athlete's `FaceoffTop` goes): the top bar with Leave,
- * TK-K0 `FACE-OFF · TIMEKEEPER`, and the face-off timeout TK-D9 from the seat
- * (A26). Leave is the face-off's (`useFaceoff`, whose provider the wizard
- * mounts for the timekeeper too, inactive): the seat's drop-out before the
- * start (A5, R21; `roles.caps.leave` "timekeeper_seat", alert TK-K14, slice
- * M4's `useFaceoffLeave`), also on Android back. It is gone while Start is in
- * flight and after it went through, where a Leave would be a no contest.
- * Screen readers call it by its word, `Leave`: unlike the athletes' Leave it
- * cancels nothing.
+ * The header of the timekeeper's face-off, above the camera (board P-TKS-05):
+ * the top bar with Leave and TK-K0 `FACE-OFF · TIMEKEEPER`; under it the
+ * quiet `START WITHIN 10 MIN` (C7), which the TK-D9 `NO CONTEST IN {m:ss}`
+ * chip replaces from 3:00 (frame 2); then the two athletes on the plate, names
+ * only (no weight, no rating). Leave is the face-off's (the seat's drop-out
+ * before the start, TK-K14), also on Android back, and is gone while Start is
+ * in flight and after it went through.
  */
 export function FaceoffTimekeeperTop() {
-  const { tkState } = useMatchFlow();
+  const { roles, tkState } = useMatchFlow();
   const { canLeave, cancelling, leave } = useFaceoffContext();
+  const p = usePalette();
   useLeaveOnBack(canLeave, leave);
+  const timeoutAt = tkState?.timeoutAt ?? null;
+  const left = useSecondsLeft(timeoutAt);
+  const chip = showsNoContestChip(left);
+  const [a, b] = roles.athletes;
   return (
     <View style={{ gap: 12 }}>
       <FaceoffTopBar
@@ -75,134 +86,186 @@ export function FaceoffTimekeeperTop() {
         }
         labelTestID="faceoff-timekeeper-top-label"
       />
-      <TimeoutChip timeoutAt={tkState?.timeoutAt ?? null} />
-    </View>
-  );
-}
-
-/**
- * The timekeeper's one combined face-off screen, below the camera (spec 4.2
- * Weigh-in, Ready and Start; COPY-DECK B6, TK-K1 to TK-K12): one row per
- * athlete (challenger first) with the weight verdicts when the match has the
- * timekeeper weight check (A19), the locked record row (TK-K9, D12), the
- * camera gate (TK-K10 to TK-K12) and Start with its reason, in the server's
- * blocker order (`deriveStartGate`). No auto-start: only this Start, never
- * retried by itself (A29), and never while the header's Leave is in flight
- * (the face-off's `timekeeperStart` claim). After a successful Start the
- * wizard's reconciler moves to `live`. The capture itself (portrait, the ultrawide lens, the
- * quality) is the wizard's camera (slice M9), not this screen's.
- *
- * It holds the timekeeper's one match channel on the face-off: an athlete's
- * Leave reaches this phone with their name (TK-E1, `useStepMatchSync`), and
- * Start's `timer_started` leaves through it.
- */
-export function FaceoffTimekeeper({ matchId, ratedWeights }: FaceoffTimekeeperProps) {
-  const { roles, tkState } = useMatchFlow();
-  const { timekeeperStart } = useFaceoffContext();
-  const sync = useStepMatchSync({ matchId });
-  const weightVerdicts = roles.caps.weightVerdicts;
-  const rows = deriveTimekeeperRows({ athletes: roles.athletes, ratedWeights, state: tkState, weightVerdicts });
-  const checks = useTimekeeperChecks({ matchId, state: tkState });
-  const camera = useCameraGate(roles.timekeeper?.id ?? null);
-  const gate = deriveStartGate({
-    blockers: tkState?.startBlockers ?? null,
-    timekeeperOwesVerdict: timekeeperOwesVerdict(rows, weightVerdicts),
-    camera,
-  });
-  const { starting, start } = useTimekeeperStart({
-    matchId,
-    timekeeperId: roles.timekeeper?.id ?? null,
-    gate,
-    claim: timekeeperStart,
-    broadcastTimerStarted: sync.broadcastTimerStarted,
-  });
-  return (
-    <View testID="faceoff-timekeeper" style={{ gap: 16 }}>
-      {rows.map((row) => (
-        <FaceoffAthleteRow
-          key={row.athleteId}
-          row={row}
-          busy={checks.busy(row.athleteId)}
-          onCheck={(verdict) => checks.check(row.athleteId, verdict, row.weightLbs)}
-        />
-      ))}
-      <LockedRecordRow />
-      <TimekeeperConsentGate timekeeperId={roles.timekeeper?.id ?? null} />
-      {camera === "denied" ? <CameraDenied /> : null}
-      <StartControl gate={gate} starting={starting} onStart={start} />
-    </View>
-  );
-}
-
-/**
- * The timekeeper's camera (D12): permission from the recorder, consent to
- * the timekeeper text from the cache (asked by `TimekeeperConsentGate`).
- */
-function useCameraGate(timekeeperId: string | null) {
-  const recorder = useMatchRecorder();
-  const consent = useAiConsent();
-  const consented = consentedIn(consent, timekeeperId, "timekeeper");
-  return cameraGateOf(recorder.permission, consented);
-}
-
-/** "Record from my phone", locked on (TK-K9): the timekeeper always records. */
-function LockedRecordRow() {
-  const p = usePalette();
-  return (
-    <View
-      testID="faceoff-record-locked"
-      accessible
-      accessibilityLabel={`${SHIPPED_COPY.recordFromMyPhone}. ${TIMEKEEPER_COPY["TK-K9"]}`}
-      style={{ minHeight: 56, paddingHorizontal: 14, paddingVertical: 10, flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: p.plate, borderWidth: 1, borderColor: p.hairline, borderRadius: FIGHT_RADIUS.button }}
-    >
-      <View style={{ flex: 1, gap: 4 }}>
-        <Text className="font-heading uppercase" style={[typeStep("body"), { letterSpacing: TRACKING.caps, color: p.text }]}>
-          {SHIPPED_COPY.recordFromMyPhone}
-        </Text>
-        <Text className="font-body" style={[typeStep("small"), { color: p.text2 }]}>
-          {TIMEKEEPER_COPY["TK-K9"]}
-        </Text>
+      <View style={{ alignItems: "center", minHeight: 28, justifyContent: "center" }}>
+        {chip ? (
+          <CountdownChip
+            at={timeoutAt}
+            text={TIMEKEEPER_COPY["TK-D9"].text}
+            a11y={TIMEKEEPER_COPY["TK-D9"].a11y}
+            icon="timer"
+            testID="timeout-chip"
+          />
+        ) : (
+          <Mono testID="faceoff-start-within" color={p.text3}>
+            {TIMEKEEPER_COPY["TKS-205"]}
+          </Mono>
+        )}
       </View>
-      <Lock size={18} color={p.text2} />
-    </View>
-  );
-}
-
-/** Camera permission denied for good (TK-K11, TK-K12): Start waits on Settings. */
-function CameraDenied() {
-  const p = usePalette();
-  return (
-    <View
-      testID="faceoff-camera-denied"
-      accessibilityRole="alert"
-      style={{ padding: 12, gap: 12, borderWidth: 1, borderStyle: "dashed", borderColor: p.amber, borderRadius: FIGHT_RADIUS.button }}
-    >
-      <Text className="font-body" style={[typeStep("body"), { color: p.amber }]}>
-        {TIMEKEEPER_COPY["TK-K11"]}
-      </Text>
-      <FightButton
-        testID="faceoff-open-settings"
-        label={TIMEKEEPER_COPY["TK-K12"]}
-        variant="secondary"
-        height={44}
-        onPress={() => void Linking.openSettings()}
+      <VsPlate
+        size="compact"
+        testID="faceoff-timekeeper-plate"
+        left={{ athleteId: a.athleteId, displayName: a.displayName }}
+        right={{ athleteId: b.athleteId, displayName: b.displayName }}
       />
     </View>
   );
 }
 
-function reasonText(reason: StartBlockedReason): string {
-  return reason === "hold" ? SHIPPED_COPY.hold : TIMEKEEPER_COPY[reason];
+/**
+ * The timekeeper's face-off below the camera (board P-TKS-05): the locked
+ * record line (`You always record`, `Recording starts with the match.`), one
+ * row per athlete with READY or NOT READY, the consent fallback (frame 6),
+ * Start with the reason it waits for, naming the athlete (frames 1, 2), the
+ * hold naming nobody, and the stay-in-the-app line. No weight anywhere on
+ * this phone (B-19), no weight verdict (B-27), one Start and no auto-start
+ * (A29). Camera denied with no re-ask releases the seat at once
+ * (`release_timekeeper_seat` with `camera_denied`) and then shows the
+ * reasoned exit (frame 5); Settings is offered only there, once the seat is
+ * gone (X-11). After a successful Start the wizard's reconciler moves all
+ * three phones to live.
+ *
+ * It holds the timekeeper's one match channel on the face-off: an athlete's
+ * Leave reaches this phone with their name (TK-E1, `useStepMatchSync`), and
+ * Start's `timer_started` leaves through it.
+ */
+export function FaceoffTimekeeper({ matchId }: FaceoffTimekeeperProps) {
+  const { roles, tkState } = useMatchFlow();
+  const { timekeeperStart } = useFaceoffContext();
+  const sync = useStepMatchSync({ matchId });
+  const recorder = useMatchRecorder();
+  const timekeeperId = roles.timekeeper?.id ?? null;
+  const rows = timekeeperFaceoffRows(roles.athletes, tkState);
+  const camera = useCameraGate(timekeeperId);
+  const seat = useTimekeeperSeatRelease(matchId);
+  useCameraDeniedRelease(matchId, camera, seat.release);
+  usePermissionTelemetry(matchId, recorder.permission, recorder.micPermission ?? null);
+  // The heartbeat carries the camera (B-14): READY on the athletes' seat footer once it is up.
+  const cameraReady = recorder.cameraReady ?? null;
+  React.useEffect(() => {
+    noteTimekeeperSeat(matchId, { phase: "before_start", cameraReady });
+  }, [matchId, cameraReady]);
+  const gate: StartGate =
+    seat.status === "idle" ? deriveStartGate({ state: tkState, rows, camera }) : { canStart: false, reason: { kind: "camera" } };
+  const { starting, start } = useTimekeeperStart({
+    matchId,
+    timekeeperId,
+    gate,
+    claim: timekeeperStart,
+    broadcastTimerStarted: sync.broadcastTimerStarted,
+  });
+  const [a, b] = roles.athletes;
+  return (
+    <View testID="faceoff-timekeeper" style={{ gap: 16 }}>
+      <LockedRecordLine />
+      <View>
+        {rows.map((row) => (
+          <FaceoffAthleteRow key={row.athleteId} row={row} />
+        ))}
+      </View>
+      <TimekeeperConsentGate timekeeperId={timekeeperId} onRefuse={() => seat.release("consent_refused")} />
+      <StartControl gate={gate} starting={starting} onStart={start} />
+      <CameraDeniedExit
+        visible={seat.status === "released" && seat.reason === "camera_denied"}
+        athleteA={a.shortName}
+        athleteB={b.shortName}
+      />
+    </View>
+  );
 }
 
-/** Start (TK-K6), the screen's one primary, with the reason it is disabled. */
+/** The timekeeper's camera gate: permission from the recorder, consent to the timekeeper text from the cache (frame 6). */
+function useCameraGate(timekeeperId: string | null): CameraGate {
+  const recorder = useMatchRecorder();
+  const consent = useAiConsent();
+  const known = timekeeperId != null && consent.athleteId === timekeeperId && consent.known;
+  return cameraGateOf(recorder.permission, { known, given: consentedIn(consent, timekeeperId, "timekeeper") });
+}
+
+/** Camera denied with no re-ask (B-43): the seat is released at once, once. */
+function useCameraDeniedRelease(matchId: string, camera: CameraGate, release: (reason: "camera_denied") => void) {
+  const sentRef = React.useRef(false);
+  React.useEffect(() => {
+    if (camera !== "denied" || sentRef.current) return;
+    sentRef.current = true;
+    release("camera_denied");
+  }, [camera, matchId, release]);
+}
+
+type PermissionResult = "granted" | "denied" | "blocked";
+
+function resultOf(perm: { granted: boolean; canAskAgain?: boolean } | null): PermissionResult | null {
+  if (!perm) return null;
+  if (perm.granted) return "granted";
+  return perm.canAskAgain === false ? "blocked" : "denied";
+}
+
+/**
+ * Section 13: the timekeeper's camera and microphone answers seen on the
+ * face-off. A change of answer while seated is one event; so is a camera
+ * already blocked when the face-off opens (the seat is then released).
+ */
+function usePermissionTelemetry(
+  matchId: string,
+  camera: { granted: boolean; canAskAgain?: boolean } | null,
+  mic: { granted: boolean; canAskAgain?: boolean } | null,
+) {
+  const cameraResult = resultOf(camera);
+  const micResult = resultOf(mic);
+  const lastRef = React.useRef<{ camera: PermissionResult | null; microphone: PermissionResult | null } | null>(null);
+  React.useEffect(() => {
+    const was = lastRef.current;
+    lastRef.current = { camera: cameraResult, microphone: micResult };
+    const log = (permission: "camera" | "microphone", result: PermissionResult | null, before: PermissionResult | null | undefined) => {
+      if (result == null || result === before) return;
+      // On open, only a blocked camera is news (the post-accept step logged the first answers).
+      if (before === undefined && !(permission === "camera" && result === "blocked")) return;
+      logTimekeeperPermission({ matchId, permission, result, surface: "faceoff" });
+    };
+    log("camera", cameraResult, was ? was.camera : undefined);
+    log("microphone", micResult, was ? was.microphone : undefined);
+  }, [matchId, cameraResult, micResult]);
+}
+
+/** The locked record line (TKS-208, TKS-150): the timekeeper always records; recording starts with the match. */
+function LockedRecordLine() {
+  const p = usePalette();
+  return (
+    <View
+      testID="faceoff-record-locked"
+      accessible
+      accessibilityLabel={`${TIMEKEEPER_COPY["TKS-208"]}. ${TIMEKEEPER_COPY["TKS-150"]}`}
+      style={{ gap: 4 }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <Lock size={12} color={p.text2} />
+        <Mono bold color={p.text2}>
+          {TIMEKEEPER_COPY["TKS-208"].toUpperCase()}
+        </Mono>
+      </View>
+      <Mono spacing="caps" color={p.text3}>
+        {TIMEKEEPER_COPY["TKS-150"]}
+      </Mono>
+    </View>
+  );
+}
+
+/**
+ * Start (TK-K6), the screen's one primary, with the reason it is disabled
+ * at 13 px (C6), naming the athlete, in amber when it asks for an action or
+ * holds the match; then the stay-in-the-app line (TKS-228, D-17). Pressed:
+ * the shipped `STARTING MATCH...` and the line about the sounds (frame 3,
+ * C7: `LISTEN FOR THE BEEPS` only with the match sounds on).
+ */
 function StartControl({ gate, starting, onStart }: { gate: StartGate; starting: boolean; onStart: () => void }) {
   const p = usePalette();
   if (starting) {
     return (
       <View style={{ alignItems: "center", gap: 8, paddingVertical: 12 }}>
         <ActivityIndicator color={p.text2} />
-        <Mono>{SHIPPED_COPY.starting}</Mono>
+        <Mono testID="faceoff-starting">{SHIPPED_COPY.starting}</Mono>
+        <Mono testID="faceoff-started-line" color={p.text3}>
+          {startedLine({ available: MATCH_SOUNDS_AVAILABLE, muted: false })}
+        </Mono>
       </View>
     );
   }
@@ -210,12 +273,77 @@ function StartControl({ gate, starting, onStart }: { gate: StartGate; starting: 
     <View style={{ gap: 10 }}>
       {gate.reason ? (
         <View style={{ alignItems: "center" }}>
-          <Mono testID="faceoff-start-reason" bold color={gate.reason === "hold" ? p.amber : p.text2}>
-            {reasonText(gate.reason)}
-          </Mono>
+          <Text
+            testID="faceoff-start-reason"
+            className="font-mono-bold"
+            style={[typeStep("body"), { textAlign: "center", letterSpacing: TRACKING.caps, color: startReasonIsAttention(gate.reason) ? p.amber : p.text2 }, TABULAR]}
+          >
+            {startReasonText(gate.reason)}
+          </Text>
         </View>
       ) : null}
       <FightButton testID="faceoff-start" label={TIMEKEEPER_COPY["TK-K6"]} height={72} disabled={!gate.canStart} onPress={onStart} />
+      <Text testID="faceoff-stay-in-app" className="font-body" style={[typeStep("small"), { textAlign: "center", color: p.text2 }]}>
+        {TIMEKEEPER_COPY["TKS-228"]}
+      </Text>
     </View>
+  );
+}
+
+/**
+ * Frame 5, the camera exit: shown once `release_timekeeper_seat` released the
+ * seat for `camera_denied`. The seat is gone, so Settings is offered here
+ * for next time (X-11); Back to Home is the one primary. A full-screen sheet
+ * over the face-off; the wizard's exit for the lost seat replaces it.
+ */
+function CameraDeniedExit({ visible, athleteA, athleteB }: { visible: boolean; athleteA: string; athleteB: string }) {
+  return visible ? <CameraDeniedExitBody athleteA={athleteA} athleteB={athleteB} /> : null;
+}
+
+function CameraDeniedExitBody({ athleteA, athleteB }: { athleteA: string; athleteB: string }) {
+  const p = usePalette();
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  return (
+    <Modal visible animationType="none" presentationStyle="fullScreen" onRequestClose={() => undefined}>
+      <View
+        testID="faceoff-camera-denied-exit"
+        style={{ flex: 1, backgroundColor: p.bg, paddingTop: insets.top + 16, paddingBottom: Math.max(insets.bottom, 16) + 8, paddingHorizontal: 16 }}
+      >
+        <View style={{ alignItems: "center" }}>
+          <Mono spacing="caps-xl" color={p.text3}>
+            {TIMEKEEPER_COPY["TK-F1"]}
+          </Mono>
+        </View>
+        <View style={{ marginTop: 40, gap: 12 }}>
+          <View style={{ width: 52, height: 52, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: p.amber, borderRadius: 4 }}>
+            <Video size={22} color={p.amber} />
+          </View>
+          <Mono bold color={p.text2}>
+            {TIMEKEEPER_COPY["TKS-231"]}
+          </Mono>
+          <Text accessibilityRole="header" className="font-heading" style={[typeStep("headline"), { color: p.text }]}>
+            {TIMEKEEPER_COPY["TKS-232"]}
+          </Text>
+          <Text className="font-body" style={[typeStep("callout"), { color: p.text2 }]}>
+            {TIMEKEEPER_COPY["TKS-233"]({ athleteA, athleteB })}
+          </Text>
+        </View>
+        <View style={{ flex: 1 }} />
+        <View style={{ gap: 12 }}>
+          <Text className="font-body" style={[typeStep("small"), { color: p.text2 }]}>
+            {TIMEKEEPER_COPY["TKS-234"]}
+          </Text>
+          <FightButton
+            testID="faceoff-open-settings"
+            label={TIMEKEEPER_COPY["TK-K12"]}
+            variant="secondary"
+            height={44}
+            onPress={() => void Linking.openSettings()}
+          />
+          <FightButton testID="faceoff-back-home" label={TIMEKEEPER_COPY["TKS-236"]} height={56} onPress={() => exitMatchTo(router, HOME_HREF as Href)} />
+        </View>
+      </View>
+    </Modal>
   );
 }

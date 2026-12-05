@@ -135,7 +135,9 @@ describe("on the face-off, all three roles, from the seat", () => {
         </FaceoffProvider>
       </MatchFlowProvider>,
     );
-    expect(s.getByTestId("timeout-chip-text").props.children).toBe("NO CONTEST IN 8:30");
+    // Slice C (P-TKS-05, C7): the timekeeper's header says START WITHIN 10 MIN until 3:00, then the chip.
+    expect(s.queryByTestId("timeout-chip-text")).toBeNull();
+    expect(s.getByTestId("faceoff-start-within").props.children).toBe("START WITHIN 10 MIN");
   });
 
   it("an athlete before the state names the timeout sees no chip", async () => {

@@ -13,8 +13,22 @@ const mockTouch = jest.fn();
 jest.mock("@jits/shared/api/timekeeper", () => ({
   touchMatchTimekeeper: (...a: unknown[]) => mockTouch(...a),
 }));
+const mockBackgrounded = jest.fn();
+jest.mock("@/lib/match-flow/timekeeper-telemetry", () => ({
+  logTimekeeperBackgrounded: (...a: unknown[]) => mockBackgrounded(...a),
+}));
 
-import { LOST_BEAT_MS, TIMEKEEPER_HEARTBEAT_MS, useTimekeeperPresence } from "@/lib/match-flow/use-timekeeper-presence";
+import {
+  LOST_BEAT_MS,
+  TIMEKEEPER_HEARTBEAT_MS,
+  clearTimekeeperSeat,
+  noteTimekeeperSeat,
+  timekeeperSeatNote,
+  useTimekeeperPresence,
+} from "@/lib/match-flow/use-timekeeper-presence";
+
+/** A normal beat: the camera as last noted (null leaves the server's value). */
+const BEAT = (cameraReady: boolean | null = null) => ({ cameraReady });
 
 const OK = { ok: true, data: { seenAt: "2026-10-20T12:00:00Z" } };
 let appStateHandlers: ((s: string) => void)[] = [];
@@ -52,6 +66,7 @@ beforeEach(() => {
     };
   }) as never);
   Object.defineProperty(AppState, "currentState", { value: "active", configurable: true });
+  clearTimekeeperSeat();
 });
 
 afterEach(() => {
@@ -64,7 +79,7 @@ describe("while seated and in the foreground", () => {
     renderHook(() => useTimekeeperPresence("M1", true));
     await flush();
     expect(mockTouch).toHaveBeenCalledTimes(1);
-    expect(mockTouch).toHaveBeenCalledWith({ tag: "client" }, "M1");
+    expect(mockTouch).toHaveBeenCalledWith({ tag: "client" }, "M1", BEAT());
     await advance(TIMEKEEPER_HEARTBEAT_MS - 1);
     expect(mockTouch).toHaveBeenCalledTimes(1);
     await advance(1);
@@ -191,22 +206,57 @@ describe("only while seated", () => {
     await flush();
     rerender({ id: "M2" });
     await flush();
-    expect(mockTouch).toHaveBeenLastCalledWith({ tag: "client" }, "M2");
+    expect(mockTouch).toHaveBeenLastCalledWith({ tag: "client" }, "M2", BEAT());
   });
 });
 
 describe("the foreground and exit", () => {
-  it("stops in the background and beats again at once on the return", async () => {
+  it("sends one background beat, stops in the background, and beats again at once on the return (B-15)", async () => {
     renderHook(() => useTimekeeperPresence("M1", true));
     await flush();
     setAppState("background");
     await advance(TIMEKEEPER_HEARTBEAT_MS * 3);
-    expect(mockTouch).toHaveBeenCalledTimes(1);
+    // The beat at mount, then the one background beat, and nothing while away.
+    expect(mockTouch).toHaveBeenCalledTimes(2);
+    expect(mockTouch).toHaveBeenLastCalledWith({ tag: "client" }, "M1", { cameraReady: null, backgrounded: true });
     setAppState("active");
     await flush();
-    expect(mockTouch).toHaveBeenCalledTimes(2);
-    await advance(TIMEKEEPER_HEARTBEAT_MS);
     expect(mockTouch).toHaveBeenCalledTimes(3);
+    // The return is a normal beat, which clears `backgrounded_at` on the server.
+    expect(mockTouch).toHaveBeenLastCalledWith({ tag: "client" }, "M1", BEAT());
+    await advance(TIMEKEEPER_HEARTBEAT_MS);
+    expect(mockTouch).toHaveBeenCalledTimes(4);
+  });
+
+  it("negative: iOS inactive sends no background beat", async () => {
+    renderHook(() => useTimekeeperPresence("M1", true));
+    await flush();
+    setAppState("inactive");
+    await flush();
+    expect(mockTouch.mock.calls.some((c) => (c[2] as { backgrounded?: boolean }).backgrounded)).toBe(false);
+  });
+
+  it("logs the time away on the return, with the seat's phase (section 13)", async () => {
+    noteTimekeeperSeat("M1", { phase: "after_start" });
+    renderHook(() => useTimekeeperPresence("M1", true));
+    await flush();
+    setAppState("background");
+    await advance(42_000);
+    expect(mockBackgrounded).not.toHaveBeenCalled();
+    setAppState("active");
+    await flush();
+    expect(mockBackgrounded).toHaveBeenCalledTimes(1);
+    expect(mockBackgrounded).toHaveBeenCalledWith({ matchId: "M1", phase: "after_start", secondsAway: 42 });
+  });
+
+  it("before the start by default (the face-off notes it)", async () => {
+    renderHook(() => useTimekeeperPresence("M1", true));
+    await flush();
+    setAppState("background");
+    await advance(5_000);
+    setAppState("active");
+    await flush();
+    expect(mockBackgrounded).toHaveBeenCalledWith({ matchId: "M1", phase: "before_start", secondsAway: 5 });
   });
 
   it("keeps beating while iOS is inactive (notification shade, app switcher)", async () => {
@@ -231,5 +281,52 @@ describe("the foreground and exit", () => {
     await advance(TIMEKEEPER_HEARTBEAT_MS * 3);
     expect(mockTouch).toHaveBeenCalledTimes(1);
     expect(appStateHandlers).toHaveLength(0);
+  });
+});
+
+describe("the camera on the seat (B-14)", () => {
+  it("a camera note beats at once with camera_ready, and every later beat carries it", async () => {
+    renderHook(() => useTimekeeperPresence("M1", true));
+    await flush();
+    expect(mockTouch).toHaveBeenCalledTimes(1);
+    act(() => noteTimekeeperSeat("M1", { cameraReady: true }));
+    await flush();
+    expect(mockTouch).toHaveBeenCalledTimes(2);
+    expect(mockTouch).toHaveBeenLastCalledWith({ tag: "client" }, "M1", BEAT(true));
+    await advance(TIMEKEEPER_HEARTBEAT_MS);
+    expect(mockTouch).toHaveBeenLastCalledWith({ tag: "client" }, "M1", BEAT(true));
+  });
+
+  it("negative: the same note again sends nothing; another match's note sends nothing", async () => {
+    noteTimekeeperSeat("M1", { cameraReady: true });
+    renderHook(() => useTimekeeperPresence("M1", true));
+    await flush();
+    expect(mockTouch).toHaveBeenCalledTimes(1);
+    act(() => noteTimekeeperSeat("M1", { cameraReady: true }));
+    act(() => noteTimekeeperSeat("M2", { cameraReady: false }));
+    await flush();
+    expect(mockTouch).toHaveBeenCalledTimes(1);
+  });
+
+  it("a note while a beat is out goes once that beat settles", async () => {
+    let settle: (v: unknown) => void = () => undefined;
+    mockTouch.mockImplementationOnce(() => new Promise((r) => (settle = r)));
+    renderHook(() => useTimekeeperPresence("M1", true));
+    await flush();
+    act(() => noteTimekeeperSeat("M1", { cameraReady: false }));
+    await flush();
+    expect(mockTouch).toHaveBeenCalledTimes(1);
+    await act(async () => settle(OK));
+    await flush();
+    expect(mockTouch).toHaveBeenCalledTimes(2);
+    expect(mockTouch).toHaveBeenLastCalledWith({ tag: "client" }, "M1", BEAT(false));
+  });
+
+  it("the notes go with the seat", async () => {
+    noteTimekeeperSeat("M1", { cameraReady: true, phase: "after_start" });
+    const { unmount } = renderHook(() => useTimekeeperPresence("M1", true));
+    await flush();
+    unmount();
+    expect(timekeeperSeatNote("M1")).toEqual({ cameraReady: null, phase: "before_start" });
   });
 });
