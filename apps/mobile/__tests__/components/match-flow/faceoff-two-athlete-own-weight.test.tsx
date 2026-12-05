@@ -624,10 +624,8 @@ describe("REVIEW-B-r1 fixes", () => {
     jest.useFakeTimers();
     try {
       let buttons: { text?: string; onPress?: () => void }[] = [];
-      let options: { onDismiss?: () => void } | undefined;
-      const alert = jest.spyOn(Alert, "alert").mockImplementation((_t, _m, b, o) => {
+      const alert = jest.spyOn(Alert, "alert").mockImplementation((_t, _m, b) => {
         buttons = (b ?? []) as typeof buttons;
-        options = o as typeof options;
       });
       mockStart.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "x" } });
       mockGetMatchDetails.mockResolvedValue(match(true));
@@ -635,7 +633,6 @@ describe("REVIEW-B-r1 fixes", () => {
       expect(mockStart).toHaveBeenCalledTimes(1);
       fireEvent.press(s.getByTestId("faceoff-leave"));
       expect(alert).toHaveBeenCalledTimes(1);
-      expect(options?.onDismiss).toEqual(expect.any(Function));
       // The alert stays open past every backoff, and the state changes: no start under it.
       mockStart.mockResolvedValue({ ok: true, data: { started_at: "2026-12-05T12:01:00.000Z", countdown_seconds: 3 } });
       await act(async () => {

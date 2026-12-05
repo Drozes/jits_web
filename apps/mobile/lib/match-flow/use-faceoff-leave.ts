@@ -29,7 +29,11 @@ interface FaceoffLeaveBase {
    * without it the alert is the shipped one, unchanged.
    */
   onAlertOpen?: () => void;
-  /** The athlete stays (Keep Waiting, the alert dismissed, or a cancel that failed): the held run may go on. */
+  /**
+   * The athlete stays (Keep Waiting, or a cancel that failed): the held run
+   * may go on. The alert is not cancelable (the shipped one), so Keep Waiting
+   * is the only way to close it without confirming (review note n-2).
+   */
   onKeepWaiting?: () => void;
 }
 
@@ -159,23 +163,11 @@ export function useFaceoffLeave(p: FaceoffLeaveParams): { cancelling: boolean; l
     const act = policy === "timekeeper_seat" ? doLeaveSeat : doCancel;
     const keepWaiting = pRef.current.onKeepWaiting;
     pRef.current.onAlertOpen?.();
-    if (!keepWaiting) {
-      // The shipped alert, unchanged (every caller without the hold).
-      Alert.alert(a.title, a.body, [
-        { text: a.cancel, style: "cancel" },
-        { text: a.confirm, style: "destructive", onPress: () => void act() },
-      ]);
-      return;
-    }
-    Alert.alert(
-      a.title,
-      a.body,
-      [
-        { text: a.cancel, style: "cancel", onPress: keepWaiting },
-        { text: a.confirm, style: "destructive", onPress: () => void act() },
-      ],
-      { onDismiss: keepWaiting },
-    );
+    // Without the hold, the shipped alert unchanged.
+    Alert.alert(a.title, a.body, [
+      keepWaiting ? { text: a.cancel, style: "cancel", onPress: keepWaiting } : { text: a.cancel, style: "cancel" },
+      { text: a.confirm, style: "destructive", onPress: () => void act() },
+    ]);
   }, [policy, startedRef, cancelledRef, doCancel, doLeaveSeat]);
 
   return { cancelling, leave };
