@@ -21,7 +21,7 @@
  */
 import * as React from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { AppState } from "react-native";
+import { Alert, AppState } from "react-native";
 import { act, fireEvent, render, within } from "@testing-library/react-native";
 
 jest.mock("lucide-react-native", () => {
@@ -618,6 +618,38 @@ describe("REVIEW-B-r1 fixes", () => {
     mockStart.mockResolvedValue({ ok: true, data: { started_at: "2026-12-05T12:01:00.000Z", countdown_seconds: 3 } });
     await serverSays(state({ readyIds: [ME, OPP], weights: [{ athleteId: ME, weight: 172.5 }, { athleteId: OPP, weight: 171.4 }] }));
     expect(mockStart).toHaveBeenCalledTimes(2);
+  });
+
+  it("r2-1 (integration): a failed run is held while Leave's alert is open; Keep Waiting lets it go on", async () => {
+    jest.useFakeTimers();
+    try {
+      let buttons: { text?: string; onPress?: () => void }[] = [];
+      let options: { onDismiss?: () => void } | undefined;
+      const alert = jest.spyOn(Alert, "alert").mockImplementation((_t, _m, b, o) => {
+        buttons = (b ?? []) as typeof buttons;
+        options = o as typeof options;
+      });
+      mockStart.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "x" } });
+      mockGetMatchDetails.mockResolvedValue(match(true));
+      const s = await mount(true, state({ readyIds: [ME, OPP] }));
+      expect(mockStart).toHaveBeenCalledTimes(1);
+      fireEvent.press(s.getByTestId("faceoff-leave"));
+      expect(alert).toHaveBeenCalledTimes(1);
+      expect(options?.onDismiss).toEqual(expect.any(Function));
+      // The alert stays open past every backoff, and the state changes: no start under it.
+      mockStart.mockResolvedValue({ ok: true, data: { started_at: "2026-12-05T12:01:00.000Z", countdown_seconds: 3 } });
+      await act(async () => {
+        jest.advanceTimersByTime(20_000);
+      });
+      await serverSays(state({ readyIds: [ME, OPP], weights: [{ athleteId: ME, weight: 172.5 }, { athleteId: OPP, weight: 171.4 }] }));
+      expect(mockStart).toHaveBeenCalledTimes(1);
+      // Keep Waiting: the run goes on.
+      await act(async () => buttons[0].onPress?.());
+      await flush();
+      expect(mockStart).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("m-7: a weight_flagged start refusal re-reads the state and never the legacy weight checks", async () => {

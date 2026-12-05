@@ -23,6 +23,14 @@ interface FaceoffLeaveBase {
   /** Set here while the cancel (or the timekeeper's leave) is in flight; the start never runs then. */
   cancelledRef: React.MutableRefObject<boolean>;
   broadcastMatchCancelled: () => Promise<unknown>;
+  /**
+   * The Leave alert opened (REVIEW-B-r1 r2-1): the own-weight face-off holds
+   * its auto-start run until the athlete is back (`onKeepWaiting`). Optional:
+   * without it the alert is the shipped one, unchanged.
+   */
+  onAlertOpen?: () => void;
+  /** The athlete stays (Keep Waiting, the alert dismissed, or a cancel that failed): the held run may go on. */
+  onKeepWaiting?: () => void;
 }
 
 /**
@@ -96,6 +104,7 @@ export function useFaceoffLeave(p: FaceoffLeaveParams): { cancelling: boolean; l
     if (!result.ok) {
       cancelledRef.current = false;
       setCancelling(false);
+      pRef.current.onKeepWaiting?.();
       if (!timekeeperMode) {
         toast.error({ text1: "Could not cancel", description: result.error.message });
         return;
@@ -148,10 +157,25 @@ export function useFaceoffLeave(p: FaceoffLeaveParams): { cancelling: boolean; l
     if (policy === "none" || cancelledRef.current || startedRef.current) return;
     const a = leaveAlert(pRef.current);
     const act = policy === "timekeeper_seat" ? doLeaveSeat : doCancel;
-    Alert.alert(a.title, a.body, [
-      { text: a.cancel, style: "cancel" },
-      { text: a.confirm, style: "destructive", onPress: () => void act() },
-    ]);
+    const keepWaiting = pRef.current.onKeepWaiting;
+    pRef.current.onAlertOpen?.();
+    if (!keepWaiting) {
+      // The shipped alert, unchanged (every caller without the hold).
+      Alert.alert(a.title, a.body, [
+        { text: a.cancel, style: "cancel" },
+        { text: a.confirm, style: "destructive", onPress: () => void act() },
+      ]);
+      return;
+    }
+    Alert.alert(
+      a.title,
+      a.body,
+      [
+        { text: a.cancel, style: "cancel", onPress: keepWaiting },
+        { text: a.confirm, style: "destructive", onPress: () => void act() },
+      ],
+      { onDismiss: keepWaiting },
+    );
   }, [policy, startedRef, cancelledRef, doCancel, doLeaveSeat]);
 
   return { cancelling, leave };

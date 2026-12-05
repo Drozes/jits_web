@@ -307,7 +307,7 @@ export function useFaceoff(p: FaceoffParams): Faceoff {
     broadcastReady: sync.broadcastReady,
   });
 
-  const { starting, stop: stopStartRun } = useDualAutoStart({
+  const { starting, stop: stopStartRun, hold: holdStartRun } = useDualAutoStart({
     matchId: p.matchId,
     // Timekeeper mode: no auto-start; only the timekeeper starts the match.
     enabled: policy.autoStart,
@@ -386,6 +386,8 @@ export function useFaceoff(p: FaceoffParams): Faceoff {
     startedRef,
     cancelledRef,
     broadcastMatchCancelled: sync.broadcastMatchCancelled,
+    // Own-weight rules with the auto-start (a persistent run; never timekeeper mode): hold the run while Leave's alert is open (REVIEW-B-r1 r2-1).
+    ...(ownWeight && policy.autoStart ? { onAlertOpen: () => holdStartRun(true), onKeepWaiting: () => holdStartRun(false) } : {}),
   };
   const { cancelling, leave: askToLeave } = useFaceoffLeave(
     p.flow ? { ...leaveBase, leave: p.flow.roles.caps.leave, roles: p.flow.roles } : leaveBase,

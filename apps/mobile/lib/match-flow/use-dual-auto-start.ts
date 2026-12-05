@@ -104,9 +104,14 @@ type Run = "ready" | "waiting" | "stopped";
  * no-op. It clears ready (`onGaveUp`), so Keep Waiting needs a fresh tap of
  * ready, a new run. A run with no failure is left alone: the shipped Leave.
  */
-export function useDualAutoStart(p: DualAutoStartParams): { starting: boolean; stop: () => void } {
+export function useDualAutoStart(p: DualAutoStartParams): { starting: boolean; stop: () => void; hold: (on: boolean) => void } {
   const [starting, setStarting] = React.useState(false);
   const [run, setRun] = React.useState<Run>("ready");
+  // Leave's alert is open (REVIEW-B-r1 r2-1, integration): no attempt starts
+  // until it is dismissed, so a persistent run's retry can never claim the
+  // face-off under the alert and turn Cancel match into a no-op.
+  const [held, setHeld] = React.useState(false);
+  const hold = React.useCallback((on: boolean) => setHeld(on), []);
   const failuresRef = React.useRef(0);
   const retryTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const pRef = React.useRef(p);
@@ -260,10 +265,10 @@ export function useDualAutoStart(p: DualAutoStartParams): { starting: boolean; s
   }, [rearmKey, clearRetry]);
 
   React.useEffect(() => {
-    if (enabled && run === "ready" && myReady && opponentReady && canStart && !startedRef.current && !starting) {
+    if (enabled && !held && run === "ready" && myReady && opponentReady && canStart && !startedRef.current && !starting) {
       void handleStart();
     }
-  }, [enabled, run, myReady, opponentReady, canStart, starting, handleStart, startedRef]);
+  }, [enabled, held, run, myReady, opponentReady, canStart, starting, handleStart, startedRef]);
 
-  return { starting, stop };
+  return { starting, stop, hold };
 }

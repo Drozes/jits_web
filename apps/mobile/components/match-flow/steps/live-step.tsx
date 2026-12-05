@@ -14,6 +14,9 @@ import { noteTimekeeperSeat } from "@/lib/match-flow/use-timekeeper-presence";
 import { LiveBroadcast, type LiveControls } from "../live/live-broadcast";
 import { timekeeperLiveSlots } from "../live/timekeeper-live-plates";
 import { TimekeeperLiveScreen } from "../live/timekeeper-live-screen";
+import { OwnWeightRaceStrip } from "../faceoff/own-weight-race-strip";
+import { useMatchFlowOptional } from "@/lib/match-flow/match-flow-context";
+import { shortName } from "@/lib/match-flow/short-name";
 import { liveTimeoutChip } from "../faceoff/timeout-chip";
 import { serverNow } from "../crew/use-seconds-left";
 
@@ -308,6 +311,22 @@ export function LiveStep(props: LiveStepProps) {
     noteTimekeeperSeat(matchId, { phase: "after_start", cameraReady: seatCameraReady ?? null });
   }, [matchId, timekeeper, runsClock, seatCameraReady]);
   const sinceGo = useSecondsSince(startedAt, clockNow ?? Date.now, timekeeper != null && !ended);
+  // P-TKS-03 frame 6 (R-B5, PM-TKS-74): slice B's race strip, on an athlete's
+  // phone only (it names this phone's weight, X-02), in timekeeper mode and in
+  // a two-athlete match on the own-weight rules. The element is created only
+  // then: a legacy match never mounts it.
+  const flow = useMatchFlowOptional();
+  const raceStripHere = timekeeper
+    ? !runsClock
+    : flow?.roles.mode === "self_run" && flow.roles.caps.weightRules === "own_only";
+  const banner = raceStripHere ? (
+    <>
+      <OwnWeightRaceStrip matchId={matchId} opponentShortName={shortName(opponent.displayName)} />
+      {tk.banner}
+    </>
+  ) : (
+    tk.banner
+  );
 
   if (timekeeper) {
     return (
@@ -328,7 +347,7 @@ export function LiveStep(props: LiveStepProps) {
           onEnd={onHoldEnd}
           holdKey={endFailures}
           controlsStrip={controlsStrip ?? tk.controlsStrip}
-          banner={tk.banner}
+          banner={banner}
           hudExtra={tk.hudExtra}
           hideNoVideoPlate={tk.hideNoVideoPlate}
           recordingOff={!recordingEnabled}
@@ -358,7 +377,7 @@ export function LiveStep(props: LiveStepProps) {
         controls={controls}
         controlsStrip={controlsStrip ?? tk.controlsStrip}
         hudExtra={tk.hudExtra}
-        banner={tk.banner}
+        banner={banner}
         hideNoVideoPlate={tk.hideNoVideoPlate}
         holdKey={endFailures}
       />

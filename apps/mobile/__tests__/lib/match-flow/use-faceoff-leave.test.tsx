@@ -282,3 +282,44 @@ describe("no Leave (none)", () => {
     expect(mockLeaveSeat).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * REVIEW-B-r1 r2-1 (integration): the own-weight face-off holds its auto-start
+ * run while the Leave alert is open. The hook reports the alert opening and
+ * every way the athlete stays (Keep Waiting, the alert dismissed, a cancel
+ * that failed); without the callbacks the alert is the shipped one.
+ */
+describe("the hold around the Leave alert (r2-1)", () => {
+  it("reports the alert opening, then Keep Waiting and a dismiss as staying", async () => {
+    const onAlertOpen = jest.fn();
+    const onKeepWaiting = jest.fn();
+    const { result } = setup({ onAlertOpen, onKeepWaiting } as never);
+    let buttons: { onPress?: () => void }[] = [];
+    let options: { onDismiss?: () => void } | undefined;
+    jest.spyOn(Alert, "alert").mockImplementation((_t, _m, b, o) => {
+      buttons = (b ?? []) as typeof buttons;
+      options = o as typeof options;
+    });
+    act(() => result.current.leave());
+    expect(onAlertOpen).toHaveBeenCalledTimes(1);
+    expect(onKeepWaiting).not.toHaveBeenCalled();
+    buttons[0].onPress?.();
+    options?.onDismiss?.();
+    expect(onKeepWaiting).toHaveBeenCalledTimes(2);
+    expect(mockCancel).not.toHaveBeenCalled();
+  });
+
+  it("a cancel that fails counts as staying", async () => {
+    mockCancel.mockResolvedValueOnce({ ok: false, error: { code: "UNKNOWN", message: "boom" } });
+    const onKeepWaiting = jest.fn();
+    const { result } = setup({ onAlertOpen: jest.fn(), onKeepWaiting } as never);
+    await leaveAndAnswer(result);
+    expect(onKeepWaiting).toHaveBeenCalledTimes(1);
+  });
+
+  it("without the callbacks the alert is the shipped one (no options argument)", async () => {
+    const { result } = setup();
+    const alert = await leaveAndAnswer(result, false);
+    expect(alert.mock.calls[0]).toHaveLength(3);
+  });
+});

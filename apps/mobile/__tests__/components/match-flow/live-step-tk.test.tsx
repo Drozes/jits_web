@@ -94,6 +94,9 @@ import { LiveStage } from "@/components/match-flow/countdown/live-stage";
 import { COUNTDOWN_MS } from "@/components/match-flow/countdown/countdown";
 import { MAX_AUTO_END_ATTEMPTS } from "@/lib/match-flow/use-live-controls";
 import { MatchSyncProvider } from "@/lib/match-flow/match-sync-context";
+import { MatchFlowProvider } from "@/lib/match-flow/match-flow-context";
+import { deriveMatchRoles } from "@/lib/match-flow/match-roles";
+import { __resetRaceLostForTests, noteRaceLost } from "@/lib/match-flow/own-weight-race";
 import { OPPONENT_ENDED_INTERSTITIAL_MS } from "@/lib/match-flow/live-view-state";
 import { AUTO_END_DELAY_MS } from "@/lib/video/recording-limits";
 import type { LiveTimekeeperSeam } from "@/lib/match-flow/step-seams";
@@ -138,6 +141,8 @@ interface Opts {
   recorderState?: string;
   permission?: { granted: boolean; canAskAgain: boolean };
   props?: Partial<LiveStepProps>;
+  /** The wizard's match flow (integration, R-B5): absent in most cases, as before. */
+  flow?: { match: MatchDetails; viewerId: string };
 }
 
 /** The wizard's sync context; `selfId` null for a two-athlete match. */
@@ -180,8 +185,17 @@ function renderLive(o: Opts = {}) {
       />
     </MatchSyncProvider>
   );
-  const utils = render(element());
-  return { ...utils, recorder, onEnded, rerenderWith: (extra: Partial<LiveStepProps>) => utils.rerender(element(extra)) };
+  const flow = o.flow;
+  const wrapped = (extra: Partial<LiveStepProps> = {}) =>
+    flow ? (
+      <MatchFlowProvider match={flow.match} roles={deriveMatchRoles(flow.match, flow.viewerId)!}>
+        {element(extra)}
+      </MatchFlowProvider>
+    ) : (
+      element(extra)
+    );
+  const utils = render(wrapped());
+  return { ...utils, recorder, onEnded, rerenderWith: (extra: Partial<LiveStepProps>) => utils.rerender(wrapped(extra)) };
 }
 
 /** The timekeeper's live screen, as the renderer mounts it. */
@@ -1229,5 +1243,49 @@ describe("the thumb bar's split: PAUSE the big target (review C-r1 m-6)", () => 
     const s = renderLive({ selfId: null });
     expect(s.queryByTestId("live-thumb-pause")).toBeNull();
     s.getByTestId("live-pause-toggle");
+  });
+});
+
+/**
+ * Slice B's race strip (P-TKS-03 frame 6; R-B5, PM-TKS-74), mounted in the
+ * integration: on a timekeeper-mode athlete's live screen, and over the
+ * two-athlete live screen in an own-weight match only. Never on the
+ * timekeeper's phone, never in a legacy match.
+ */
+describe("the own-weight race strip on the live screen (R-B5)", () => {
+  const part = (id: string, name: string) => ({ athlete_id: id, display_name: name, current_elo: null, current_weight: null, profile_photo_url: null, role: "competitor", outcome: null, elo_before: null, elo_after: null, elo_delta: null, weight_division_gap: null });
+  const twoAthlete = (ownWeight: boolean) =>
+    ({ id: "M1", status: "in_progress", participants: [part("a-1", "Marcus Reyes"), part("a-2", "Dana Okafor")], challenger_id: "a-1", own_weight_only: ownWeight }) as unknown as MatchDetails;
+
+  beforeEach(() => __resetRaceLostForTests());
+
+  it("shows on a timekeeper-mode athlete's live screen once Start won the race, naming this phone's weight", () => {
+    const s = asAthlete();
+    expect(s.queryByTestId("own-weight-race-strip")).toBeNull();
+    act(() => noteRaceLost("M1", { myWeight: 172.5 }));
+    const strip = s.getByTestId("own-weight-race-strip");
+    expect(within(strip).getByText(/172\.5/)).toBeTruthy();
+    expect(within(strip).getByText(/D\. Okafor/)).toBeTruthy();
+  });
+
+  it("never shows on the timekeeper's phone", () => {
+    const s = asTimekeeper();
+    act(() => noteRaceLost("M1", { myWeight: 172.5 }));
+    expect(s.queryByTestId("own-weight-race-strip")).toBeNull();
+  });
+
+  it("shows over the two-athlete live screen in an own-weight match", () => {
+    const s = renderLive({ selfId: null, flow: { match: twoAthlete(true), viewerId: "a-1" } });
+    act(() => noteRaceLost("M1", { myWeight: 172.5 }));
+    s.getByTestId("own-weight-race-strip");
+  });
+
+  it("never mounts in a legacy two-athlete match, inside or outside the wizard's flow (no throw)", () => {
+    act(() => noteRaceLost("M1", { myWeight: 172.5 }));
+    const legacy = renderLive({ selfId: null, flow: { match: twoAthlete(false), viewerId: "a-1" } });
+    expect(legacy.queryByTestId("own-weight-race-strip")).toBeNull();
+    legacy.unmount();
+    const bare = renderLive({ selfId: null });
+    expect(bare.queryByTestId("own-weight-race-strip")).toBeNull();
   });
 });
