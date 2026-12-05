@@ -779,6 +779,41 @@ describe("Leave: the seat's drop-out before the start (A5, R21; TK-K14)", () => 
  * Foundation's permission source.
  */
 describe("the post-accept camera and microphone step on the face-off", () => {
+  it("M-1 (integration review): the recorder reads the refusal while the step's release is in flight; one release, then frame 5", async () => {
+    mockRecorder.permission = { granted: false, canAskAgain: true };
+    mockSource.camera = { granted: false, canAskAgain: true };
+    mockSource.requestCamera = async () => ({ granted: false, canAskAgain: false });
+    let resolveRelease: (v: unknown) => void = () => undefined;
+    mockRelease.mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          resolveRelease = r;
+        }),
+    );
+    mockRelease.mockResolvedValue({ ok: false, error: { code: "NOT_PARTICIPANT", message: "x" } });
+    const s = render(<Screen state={tkState({ ready: [CH, OP] })} />);
+    await flush();
+    await flush();
+    expect(mockRelease).toHaveBeenCalledTimes(1);
+    // The OS prompt closed: AppState inactive then active, the recorder re-reads the camera (refused, no re-ask).
+    mockRecorder.permission = { granted: false, canAskAgain: false };
+    s.rerender(<Screen state={tkState({ ready: [CH, OP] })} />);
+    await flush();
+    // The step stays up through its own release: no Start for a timekeeper being released.
+    s.getByTestId("post-accept-permissions");
+    expect(s.queryByTestId("faceoff-start")).toBeNull();
+    await act(async () => {
+      resolveRelease({ ok: true, data: { status: "pending", reason: "camera_denied" } });
+    });
+    await flush();
+    await flush();
+    expect(mockRelease).toHaveBeenCalledTimes(1);
+    s.getByTestId("faceoff-camera-denied-exit");
+    expect(s.queryByTestId("post-accept-permissions")).toBeNull();
+    // Under frame 5 the face-off behind it can never start the match.
+    expect(s.getByTestId("faceoff-start").props.accessibilityState.disabled).toBe(true);
+  });
+
   it("both granted: no step, the face-off at once", async () => {
     const s = render(<Screen />);
     await flush();
@@ -841,6 +876,30 @@ describe("the post-accept camera and microphone step on the face-off", () => {
     await flush();
     expect(asks).toBe(1);
     second.getByTestId("faceoff-start");
+  });
+
+  it("n-3: a step finished before the state read named the seat counts for that seat once named", async () => {
+    mockRecorder.micPermission = { granted: false, canAskAgain: true };
+    mockSource.mic = { granted: false, canAskAgain: true };
+    let asks = 0;
+    mockSource.requestMicrophone = async () => {
+      asks += 1;
+      return GRANTED;
+    };
+    const seated: TimekeeperMatchState = {
+      ...tkState(),
+      seat: { timekeeper: { id: TK, displayName: "J. Cruz", avatarUrl: null }, state: "ready", seatedAt: "2026-10-21T12:01:00.000Z", awaySince: null, seatFailAt: null, cantFilmSince: null },
+    };
+    const first = render(<Screen state={null} />);
+    await flush();
+    expect(asks).toBe(1);
+    first.rerender(<Screen state={seated} />);
+    await flush();
+    first.unmount();
+    const second = render(<Screen state={seated} />);
+    await flush();
+    expect(asks).toBe(1);
+    expect(second.queryByTestId("post-accept-permissions")).toBeNull();
   });
 
   it("a camera already refused with no re-ask stays the face-off's own release (no step)", async () => {
