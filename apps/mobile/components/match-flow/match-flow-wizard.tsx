@@ -24,6 +24,7 @@ import { MatchOrientationController, orientationModeFor } from "./match-orientat
 import { FaceoffProvider } from "./faceoff/faceoff-context";
 import { refreshCrew, useCrewRefreshing } from "./crew/crew-refresh";
 import { FaceoffTop } from "./faceoff/faceoff-top";
+import { SeatEndedExit } from "./faceoff/seat-ended-exit";
 import { OwnWeightFaceoffAboveCamera, OwnWeightFaceoffTop, type OwnWeightFaceoffProps } from "./faceoff/own-weight-faceoff";
 import { useOwnWeightFilming } from "@/lib/match-flow/own-weight-filming";
 import { FaceoffTimekeeperTop } from "./faceoff/faceoff-timekeeper";
@@ -132,6 +133,7 @@ export function MatchFlowWizard({
     stopRecorderRef,
     syncContext,
     tkState,
+    seatEndedExit,
   } = useWizardSync({
     matchId,
     currentAthleteId,
@@ -283,6 +285,19 @@ export function MatchFlowWizard({
   // outranked the render below, because the loading guard fell through.
   // And `error` cannot be set while revalidating: the hook clears it
   // (`setError(null)`) synchronously as each fetch begins.
+  // A timekeeper whose seat was released for a refused camera or consent
+  // stays on the reasoned exit until Back to Home (P-TKS-05 frame 5,
+  // REVIEW-C-r1 M-2): first, because the match may no longer read for them.
+  if (seatEndedExit) {
+    return (
+      <SeatEndedExit
+        reason={seatEndedExit.reason}
+        athleteA={seatEndedExit.athleteA}
+        athleteB={seatEndedExit.athleteB}
+        onBackHome={seatEndedExit.onBackHome}
+      />
+    );
+  }
   if (error) {
     return (
       <WizardError

@@ -204,10 +204,12 @@ jest.mock("@jits/shared/api/match-rank-change", () => ({
 }));
 const mockGetTimekeeperState = jest.fn();
 const mockTickTimekeeper = jest.fn(async () => ({ ok: true, data: { applied: [] } }));
+const mockMyTimekeeping = jest.fn(async (..._a: unknown[]): Promise<unknown> => ({ ok: true, data: { match: null, endedSeat: null } }));
 jest.mock("@jits/shared/api/timekeeper", () => ({
   ...jest.requireActual("@jits/shared/api/timekeeper"),
   getTimekeeperMatchState: (...a: unknown[]) => mockGetTimekeeperState(...a),
   tickTimekeeperMatch: (...a: unknown[]) => mockTickTimekeeper(...(a as [])),
+  getMyTimekeeping: (...a: unknown[]) => mockMyTimekeeping(...a),
 }));
 
 // The done screen is M5's; the M1 stub's props are what the wizard hands it.
@@ -427,6 +429,7 @@ beforeEach(() => {
   mockDetailsConfirmations.mockReturnValue([]);
   mockFilming.recording = false;
   mockFilming.params.length = 0;
+  mockMyTimekeeping.mockResolvedValue({ ok: true, data: { match: null, endedSeat: null } });
   mockGetMatchDetailsWithConfirmations.mockImplementation(async (...a: unknown[]) => {
     const match = await mockGetMatchDetails(...a);
     return match ? { match, confirmations: mockDetailsConfirmations() } : null;
@@ -845,6 +848,27 @@ describe("timekeeper mode: the timekeeper", () => {
     expect(mockKeepAwake).not.toHaveBeenCalledWith(true);
     expect(mockRouterDismissTo).toHaveBeenCalledWith(EXIT);
   });
+
+  it.each(["camera_denied", "consent_refused"] as const)(
+    "a seat released for %s stays on the reasoned exit (P-TKS-05 frame 5) until Back to Home (REVIEW-C-r1 M-2)",
+    async (reason) => {
+      mockMyTimekeeping.mockResolvedValue({
+        ok: true,
+        data: { match: null, endedSeat: { matchId: "M1", reason, endedAt: "T", athletes: [] } },
+      });
+      mockGetTimekeeperState.mockResolvedValue({ ok: false, error: { code: "NOT_PARTICIPANT", message: "x" } });
+      const screen = await mount(TK, tkRow("pending"));
+      screen.getByTestId("faceoff-camera-denied-exit");
+      // Later reads and polls do not take it down, and nothing toasts.
+      await tick(12_000);
+      screen.getByTestId("faceoff-camera-denied-exit");
+      expect(mockRouterDismissTo).not.toHaveBeenCalled();
+      expect(toast.info).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("faceoff-open-settings") != null).toBe(reason === "camera_denied");
+      fireEvent.press(screen.getByTestId("faceoff-back-home"));
+      expect(mockRouterDismissTo).toHaveBeenCalledWith("/");
+    },
+  );
 
   it("exits when the seat is gone (the state read refuses them, TK-K17)", async () => {
     mockGetTimekeeperState.mockResolvedValue({ ok: false, error: { code: "NOT_PARTICIPANT", message: "x" } });
