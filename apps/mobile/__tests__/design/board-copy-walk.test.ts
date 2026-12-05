@@ -83,6 +83,9 @@ const PLACEHOLDER: Record<string, string> = {
   "MON DD": String.raw`[A-Z]{3} \d{1,2}`,
   handle: HANDLE,
   timekeeper_handle: HANDLE,
+  // Admin strings (no board draws them): a relative date and a short local date.
+  when: String.raw`[\w ,.:/-]+`,
+  date: String.raw`[\w ,./-]+`,
 };
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

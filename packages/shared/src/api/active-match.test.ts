@@ -135,7 +135,8 @@ describe("getMyActiveMatch", () => {
     const { client, rpc } = mockClient({ rows: [{ id: "m1", status: "in_progress" }], details });
     expect(await getMyActiveMatch(client, ME, NOW)).toEqual({
       ok: true,
-      data: { matchId: "m1", status: "in_progress", opponentName: "Demo Red" },
+      // The mode comes from the same details read (slice D request 7): no extra request.
+      data: { matchId: "m1", status: "in_progress", opponentName: "Demo Red", mode: "self_run" },
     });
     expect(rpc).toHaveBeenCalledWith("get_match_details", { p_match_id: "m1" });
   });
@@ -153,7 +154,7 @@ describe("getMyActiveMatch", () => {
     });
     expect(await getMyActiveMatch(client, ME, NOW)).toEqual({
       ok: true,
-      data: { matchId: "m1", status: "in_progress", opponentName: null },
+      data: { matchId: "m1", status: "in_progress", opponentName: null, mode: null },
     });
   });
 
@@ -196,10 +197,11 @@ describe("getMyActiveMatch: a timekeeper-mode pending match (spec 9.1, M1)", () 
   });
 
   it("returns that match, older than the 10-minute window, as pending with the opponent's name", async () => {
-    const { client, rpc } = mockClient({ rows: [], tkRows: [{ id: "m-tk", status: "pending" }], details });
+    const tkDetails = { ...details, match: { ...details.match, id: "m-tk", requires_timekeeper: true } };
+    const { client, rpc } = mockClient({ rows: [], tkRows: [{ id: "m-tk", status: "pending" }], details: tkDetails });
     expect(await getMyActiveMatch(client, ME, NOW)).toEqual({
       ok: true,
-      data: { matchId: "m-tk", status: "pending", opponentName: "Demo Red" },
+      data: { matchId: "m-tk", status: "pending", opponentName: "Demo Red", mode: "timekeeper" },
     });
     expect(rpc).toHaveBeenCalledWith("get_match_details", { p_match_id: "m-tk" });
   });

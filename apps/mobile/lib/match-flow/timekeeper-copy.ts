@@ -351,4 +351,16 @@ export const SHIPPED_COPY = {
    * `app/(app)/friends.tsx` and `components/invite/booked-strip.tsx`.
    */
   checkConnection: "Check your connection and try again.",
+  /**
+   * The shipped generic Cancel (`components/arena/arena-plates.tsx`, deck
+   * S279): the timekeeper's finish sheet and edit form (P-TKS-07 frames 3 and
+   * 10; slice D request 9, Foundation merge window).
+   */
+  cancel: "Cancel",
+  /**
+   * The verdict's "how it ended" line (`verdict/verdict-step.tsx`, deck S302):
+   * `by {finish} · {mm:ss}`, the finish's catalogue name and the formatted
+   * clock (slice D request 9, Foundation merge window).
+   */
+  byFinish: (finish: string, mmss: string) => `by ${finish} · ${mmss}`,
 } as const;

@@ -9,49 +9,6 @@ import {
 
 type Client = SupabaseClient<Database>;
 
-// ---------------------------------------------------------------------------
-// HAND-WRITTEN RPC TYPES (timekeeper mode, simplified; CONTRACT.md part 1
-// Revision 3, frozen 2026-12-05). The backend is built in parallel, so
-// `types/database.ts` does not know these functions or their new arguments
-// yet. When the orchestrator regenerates the types from a stack holding M1
-// to M10b, delete this whole block, the `TksDatabase` cast and `tks()`, and
-// call `supabase.rpc` directly: the generated types then carry the same
-// names and arguments.
-// ---------------------------------------------------------------------------
-
-type TksFn<A, R = Json> = { Args: A; Returns: R };
-type TksFunctions = {
-  mark_match_ready: TksFn<{ p_match_id: string; p_confirm_opponent_weight?: boolean; p_opponent_weight_seen?: number | null }>;
-  reweigh_for_match: TksFn<{ p_match_id: string; p_weight: number }>;
-  flag_opponent_weight: TksFn<{ p_match_id: string }>;
-  answer_weight_flag: TksFn<{ p_match_id: string; p_new_weight?: number | null }>;
-  decide_weight_flag: TksFn<{ p_match_id: string; p_decision: string }>;
-  admin_list_repeat_flaggers: TksFn<{ p_days?: number }>;
-  add_timekeeper_to_queue: TksFn<{ p_match_id: string; p_invitee_id: string }>;
-  remove_from_timekeeper_queue: TksFn<{ p_match_id: string; p_invitee_id: string }>;
-  set_challenge_timekeeper_picks: TksFn<{ p_challenge_id: string; p_invitee_ids: string[] }>;
-  get_challenge_timekeeper_candidates: TksFn<{ p_challenge_id: string }>;
-  mark_timekeeper_request_opened: TksFn<{ p_request_id: string }>;
-  get_my_timekeeper_standby: TksFn<Record<string, never>>;
-  decline_timekeeper_standby: TksFn<{ p_match_id: string }>;
-  swap_match_timekeeper: TksFn<{ p_match_id: string }>;
-  extend_timekeeper_search: TksFn<{ p_match_id: string }>;
-  cancel_timekeeper_search: TksFn<{ p_match_id: string }>;
-  release_timekeeper_seat: TksFn<{ p_match_id: string; p_reason: string }>;
-  touch_match_timekeeper: TksFn<{ p_match_id: string; p_camera_ready?: boolean | null; p_backgrounded?: boolean }>;
-  pause_match_at: TksFn<{ p_match_id: string; p_tapped_at: string }>;
-  tick_timekeeper_match: TksFn<{ p_match_id: string }>;
-  search_timekeeper_candidates: TksFn<{ p_match_id: string; p_query: string }>;
-  get_my_timekeeping_stats: TksFn<Record<string, never>>;
-};
-type TksDatabase = Omit<Database, "public"> & {
-  public: Omit<Database["public"], "Functions"> & {
-    Functions: Omit<Database["public"]["Functions"], keyof TksFunctions> & TksFunctions;
-  };
-};
-/** The client typed with the hand-written functions above (delete with the block). */
-const tks = (supabase: Client) => supabase as unknown as SupabaseClient<TksDatabase>;
-
 /**
  * Typed wrappers for the timekeeper-mode RPCs (jits_web specs/timekeeper-mode
  * ARCHITECTURE 2.4; backend contract jr_be specs/024-timekeeper-mode sections
@@ -820,34 +777,36 @@ export function getTimekeeperCandidates(supabase: Client, matchId: string): Prom
 }
 
 /**
+ * The answer of a wrapper whose RPC the server no longer has (CONTRACT.md
+ * part 2 section 2.6): no request is made, and the caller gets the code a
+ * backend without the function gives.
+ */
+function rpcRemoved<T>(): Promise<TkResult<T>> {
+  return Promise.resolve({ ok: false, error: { code: "RPC_MISSING", message: "This needs the latest backend." } });
+}
+
+/**
  * Ask someone to timekeep (R4).
- * @deprecated The RPC is removed by the build (PM-TKS-35); the queue
- * (`addTimekeeperToQueue`) replaces it. Kept, unchanged, until the types are
- * regenerated and its last caller (slice A, the harness bot) is gone.
+ * @deprecated The server dropped `request_match_timekeeper` (PM-TKS-35; the
+ * generated types of backend 1b42227 have no such function); the queue
+ * (`addTimekeeperToQueue`) replaces it. A stub that makes no request and
+ * returns `RPC_MISSING` (Part 2 2.6) until the cleanup commit deletes it.
  */
 export function requestMatchTimekeeper(
-  supabase: Client,
-  matchId: string,
-  inviteeId: string,
+  _supabase: Client,
+  _matchId: string,
+  _inviteeId: string,
 ): Promise<TkResult<{ requestId: string; expiresAt: string }>> {
-  return call(
-    () => supabase.rpc("request_match_timekeeper", { p_match_id: matchId, p_invitee_id: inviteeId }),
-    (d) => {
-      if (!isRow(d) || d.ok !== true || !str(d.request_id)) return null;
-      return { requestId: str(d.request_id) as string, expiresAt: str(d.expires_at) ?? "" };
-    },
-  );
+  return rpcRemoved();
 }
 
 /**
  * Withdraw an open request (R5).
- * @deprecated Removed by the build (PM-TKS-35); kept until its last caller is gone.
+ * @deprecated The server dropped `cancel_timekeeper_request` (PM-TKS-35); a
+ * stub returning `RPC_MISSING` until the cleanup commit.
  */
-export function cancelTimekeeperRequest(supabase: Client, requestId: string): Promise<TkResult<void>> {
-  return call(
-    () => supabase.rpc("cancel_timekeeper_request", { p_request_id: requestId }),
-    (d) => (isRow(d) && d.ok === true ? undefined : null),
-  );
+export function cancelTimekeeperRequest(_supabase: Client, _requestId: string): Promise<TkResult<void>> {
+  return rpcRemoved();
 }
 
 /** The asked person accepts (seats them) or declines (R6). */
@@ -1054,18 +1013,16 @@ export type TimekeeperWeightVerdict = "confirm" | "flag" | "withdraw";
  * refused WEIGHT_CHANGED when it is no longer that athlete's rated weight,
  * and always when it is left out.
  */
-/** @deprecated The timekeeper weight verdict is retired (B-27, PM-TKS-35). */
+/**
+ * @deprecated The timekeeper weight verdict is retired (B-27, PM-TKS-35) and
+ * the server dropped `check_athlete_weight_as_timekeeper`; a stub returning
+ * `RPC_MISSING` until the cleanup commit.
+ */
 export function checkAthleteWeightAsTimekeeper(
-  supabase: Client,
-  params: { matchId: string; subjectId: string; verdict: TimekeeperWeightVerdict; weightSeen?: number | null },
+  _supabase: Client,
+  _params: { matchId: string; subjectId: string; verdict: TimekeeperWeightVerdict; weightSeen?: number | null },
 ): Promise<TkResult<TimekeeperMatchState>> {
-  const args: { p_match_id: string; p_subject_id: string; p_verdict: string; p_weight_seen?: number } = {
-    p_match_id: params.matchId,
-    p_subject_id: params.subjectId,
-    p_verdict: params.verdict,
-  };
-  if (params.weightSeen != null) args.p_weight_seen = params.weightSeen;
-  return call(() => supabase.rpc("check_athlete_weight_as_timekeeper", args), parseTimekeeperMatchState);
+  return rpcRemoved();
 }
 
 /**
@@ -1112,11 +1069,12 @@ export function touchMatchTimekeeper(
   matchId: string,
   opts: { cameraReady?: boolean | null; backgrounded?: boolean } = {},
 ): Promise<TkResult<{ seenAt: string; seatState: SeatState | null }>> {
-  const args: { p_match_id: string; p_camera_ready?: boolean | null; p_backgrounded?: boolean } = { p_match_id: matchId };
-  if (opts.cameraReady !== undefined) args.p_camera_ready = opts.cameraReady;
+  // A null camera answer is sent as no argument: the SQL default is NULL ("leave the stored value").
+  const args: { p_match_id: string; p_camera_ready?: boolean; p_backgrounded?: boolean } = { p_match_id: matchId };
+  if (opts.cameraReady != null) args.p_camera_ready = opts.cameraReady;
   if (opts.backgrounded !== undefined) args.p_backgrounded = opts.backgrounded;
   return call(
-    () => tks(supabase).rpc("touch_match_timekeeper", args),
+    () => supabase.rpc("touch_match_timekeeper", args),
     (d) =>
       isRow(d) && d.ok === true
         ? { seenAt: str(d.seen_at) ?? "", seatState: oneOf(d.seat_state, ["ready", "not_ready", "away"] as const) }
@@ -1320,28 +1278,50 @@ export function markReady(
   opponentWeightSeen: number | null,
 ): Promise<TkResult<TimekeeperMatchState>> {
   return call(
-    () => tks(supabase).rpc("mark_match_ready", { p_match_id: matchId, p_opponent_weight_seen: opponentWeightSeen }),
+    // A null weight seen is sent as no argument (the SQL default is NULL, Part 1 2.1).
+    () =>
+      supabase.rpc(
+        "mark_match_ready",
+        opponentWeightSeen == null ? { p_match_id: matchId } : { p_match_id: matchId, p_opponent_weight_seen: opponentWeightSeen },
+      ),
     stateOf,
   );
 }
 
 /** "Not my weight? Edit" in an own-weight match (B-03, B-34, B-40): this match's rated weight, never the profile. */
 export function reweighOwnWeight(supabase: Client, matchId: string, weightLbs: number): Promise<TkResult<TimekeeperMatchState>> {
-  return call(() => tks(supabase).rpc("reweigh_for_match", { p_match_id: matchId, p_weight: weightLbs }), stateOf);
+  return call(() => supabase.rpc("reweigh_for_match", { p_match_id: matchId, p_weight: weightLbs }), stateOf);
 }
 
 /** "Opponent's weight looks off?" (B-18, B-35). */
 export function flagOpponentWeight(supabase: Client, matchId: string): Promise<TkResult<TimekeeperMatchState>> {
-  return call(() => tks(supabase).rpc("flag_opponent_weight", { p_match_id: matchId }), stateOf);
+  return call(() => supabase.rpc("flag_opponent_weight", { p_match_id: matchId }), stateOf);
 }
 
-/** The flagged athlete's answer: a new weight, or null for "My weight is right". */
+/**
+ * The flagged athlete's answer: a new weight, or null for "My weight is
+ * right". The answer also marks this athlete ready, so it carries the
+ * flagger's rated weight as this phone shows it, raw (two decimals,
+ * PM-TKS-38), exactly as `markReady` does (PM-TKS-56, Part 1 Revision 4): the
+ * server refuses it with `weight_changed` when the flagger's weight moved,
+ * and with `weight_seen_required` when it is null in an own-weight match.
+ */
 export function answerWeightFlag(
   supabase: Client,
   matchId: string,
   newWeightLbs: number | null,
+  opponentWeightSeen: number | null,
 ): Promise<TkResult<TimekeeperMatchState>> {
-  return call(() => tks(supabase).rpc("answer_weight_flag", { p_match_id: matchId, p_new_weight: newWeightLbs }), stateOf);
+  return call(
+    () => {
+      // Null arguments are sent as no argument: both SQL defaults are NULL (Part 1 2.1, Revision 4).
+      const args: { p_match_id: string; p_new_weight?: number; p_opponent_weight_seen?: number } = { p_match_id: matchId };
+      if (newWeightLbs != null) args.p_new_weight = newWeightLbs;
+      if (opponentWeightSeen != null) args.p_opponent_weight_seen = opponentWeightSeen;
+      return supabase.rpc("answer_weight_flag", args);
+    },
+    stateOf,
+  );
 }
 
 /** The flagger's decision after an answer or a lapse; a cancel returns the cancelled match's state. */
@@ -1350,7 +1330,7 @@ export function decideWeightFlag(
   matchId: string,
   decision: "continue" | "cancel",
 ): Promise<TkResult<TimekeeperMatchState>> {
-  return call(() => tks(supabase).rpc("decide_weight_flag", { p_match_id: matchId, p_decision: decision }), stateOf);
+  return call(() => supabase.rpc("decide_weight_flag", { p_match_id: matchId, p_decision: decision }), stateOf);
 }
 
 export interface RepeatFlagger {
@@ -1364,7 +1344,7 @@ export interface RepeatFlagger {
 /** Athletes with 2 or more flag-then-cancels in the window (B-42); admins only. */
 export function adminListRepeatFlaggers(supabase: Client, days = 7): Promise<TkResult<RepeatFlagger[]>> {
   return call(
-    () => tks(supabase).rpc("admin_list_repeat_flaggers", { p_days: days }),
+    () => supabase.rpc("admin_list_repeat_flaggers", { p_days: days }),
     (d) =>
       Array.isArray(d)
         ? rows(d).flatMap((r) =>
@@ -1393,14 +1373,14 @@ export function addTimekeeperToQueue(
   inviteeId: string,
 ): Promise<TkResult<{ entryId: number; asked: boolean }>> {
   return call(
-    () => tks(supabase).rpc("add_timekeeper_to_queue", { p_match_id: matchId, p_invitee_id: inviteeId }),
+    () => supabase.rpc("add_timekeeper_to_queue", { p_match_id: matchId, p_invitee_id: inviteeId }),
     (d) => (isRow(d) && d.ok === true ? { entryId: num(d.entry_id) ?? 0, asked: d.asked === true } : null),
   );
 }
 
 /** Remove a queued entry this athlete added. */
 export function removeFromTimekeeperQueue(supabase: Client, matchId: string, inviteeId: string): Promise<TkResult<void>> {
-  return call(() => tks(supabase).rpc("remove_from_timekeeper_queue", { p_match_id: matchId, p_invitee_id: inviteeId }), okVoid);
+  return call(() => supabase.rpc("remove_from_timekeeper_queue", { p_match_id: matchId, p_invitee_id: inviteeId }), okVoid);
 }
 
 export interface ChallengePick {
@@ -1426,7 +1406,7 @@ export function setChallengeTimekeeperPicks(
   inviteeIds: readonly string[],
 ): Promise<TkResult<ChallengePick[]>> {
   return call(
-    () => tks(supabase).rpc("set_challenge_timekeeper_picks", { p_challenge_id: challengeId, p_invitee_ids: [...inviteeIds] }),
+    () => supabase.rpc("set_challenge_timekeeper_picks", { p_challenge_id: challengeId, p_invitee_ids: [...inviteeIds] }),
     (d) => (isRow(d) && d.ok === true ? parsePicks(d.picks) : null),
   );
 }
@@ -1460,7 +1440,7 @@ export async function getChallengeTimekeeperPicks(supabase: Client, challengeId:
 /** Stamp `opened_at` once when the asked person opens the sheet (B-13; SEEN). */
 export function markTimekeeperRequestOpened(supabase: Client, requestId: string): Promise<TkResult<{ openedAt: string }>> {
   return call(
-    () => tks(supabase).rpc("mark_timekeeper_request_opened", { p_request_id: requestId }),
+    () => supabase.rpc("mark_timekeeper_request_opened", { p_request_id: requestId }),
     (d) => (isRow(d) && d.ok === true ? { openedAt: str(d.opened_at) ?? "" } : null),
   );
 }
@@ -1477,7 +1457,7 @@ export interface TimekeeperStandby {
 
 /** The caller's standby entry (B-09), or null. */
 export async function getMyTimekeeperStandby(supabase: Client): Promise<TkResult<TimekeeperStandby | null>> {
-  const { data, error } = await tks(supabase).rpc("get_my_timekeeper_standby", {});
+  const { data, error } = await supabase.rpc("get_my_timekeeper_standby");
   if (error) return { ok: false, error: mapTimekeeperError(error) };
   if (data == null) return { ok: true, data: null };
   if (!isRow(data) || !str(data.match_id)) return { ok: false, error: { ...UNEXPECTED } };
@@ -1500,25 +1480,25 @@ export async function getMyTimekeeperStandby(supabase: Client): Promise<TkResult
 
 /** "Not now" from the standby banner. */
 export function declineTimekeeperStandby(supabase: Client, matchId: string): Promise<TkResult<void>> {
-  return call(() => tks(supabase).rpc("decline_timekeeper_standby", { p_match_id: matchId }), okVoid);
+  return call(() => supabase.rpc("decline_timekeeper_standby", { p_match_id: matchId }), okVoid);
 }
 
 /** "Ask someone else instead": once per match, before the start (B-11). */
 export function swapMatchTimekeeper(supabase: Client, matchId: string): Promise<TkResult<void>> {
-  return call(() => tks(supabase).rpc("swap_match_timekeeper", { p_match_id: matchId }), okVoid);
+  return call(() => supabase.rpc("swap_match_timekeeper", { p_match_id: matchId }), okVoid);
 }
 
 /** "Keep looking (+5:00)" once per match (B-12). */
 export function extendTimekeeperSearch(supabase: Client, matchId: string): Promise<TkResult<{ deadlineAt: string | null }>> {
   return call(
-    () => tks(supabase).rpc("extend_timekeeper_search", { p_match_id: matchId }),
+    () => supabase.rpc("extend_timekeeper_search", { p_match_id: matchId }),
     (d) => (isRow(d) && d.ok !== false ? { deadlineAt: str(d.deadline_at) } : null),
   );
 }
 
 /** "Cancel match" on the 0:00 sheet: cancels as `no_timekeeper`. */
 export function cancelTimekeeperSearch(supabase: Client, matchId: string): Promise<TkResult<void>> {
-  return call(() => tks(supabase).rpc("cancel_timekeeper_search", { p_match_id: matchId }), okVoid);
+  return call(() => supabase.rpc("cancel_timekeeper_search", { p_match_id: matchId }), okVoid);
 }
 
 export type SeatReleaseReason = "camera_denied" | "consent_refused";
@@ -1534,7 +1514,7 @@ export function releaseTimekeeperSeat(
   reason: SeatReleaseReason,
 ): Promise<TkResult<{ status: "pending"; reason: SeatReleaseReason }>> {
   return call(
-    () => tks(supabase).rpc("release_timekeeper_seat", { p_match_id: matchId, p_reason: reason }),
+    () => supabase.rpc("release_timekeeper_seat", { p_match_id: matchId, p_reason: reason }),
     (d) =>
       isRow(d) && d.ok !== false && oneOf(d.status, ["pending"] as const)
         ? { status: "pending" as const, reason: oneOf(d.reason, ["camera_denied", "consent_refused"] as const) ?? reason }
@@ -1547,7 +1527,7 @@ export function releaseTimekeeperSeat(
 /** The timekeeper's pause at the tap's server-clock instant (B-16). */
 export function pauseMatchAt(supabase: Client, matchId: string, tappedAt: string): Promise<TkResult<{ pausedAt: string }>> {
   return call(
-    () => tks(supabase).rpc("pause_match_at", { p_match_id: matchId, p_tapped_at: tappedAt }),
+    () => supabase.rpc("pause_match_at", { p_match_id: matchId, p_tapped_at: tappedAt }),
     (d) => (isRow(d) && d.ok !== false && str(d.paused_at) ? { pausedAt: str(d.paused_at) as string } : null),
   );
 }
@@ -1555,7 +1535,7 @@ export function pauseMatchAt(supabase: Client, matchId: string, tappedAt: string
 /** Apply whatever per-match rule is due (plan 4.5); calling early or twice changes nothing. */
 export function tickTimekeeperMatch(supabase: Client, matchId: string): Promise<TkResult<{ applied: string[] }>> {
   return call(
-    () => tks(supabase).rpc("tick_timekeeper_match", { p_match_id: matchId }),
+    () => supabase.rpc("tick_timekeeper_match", { p_match_id: matchId }),
     (d) =>
       isRow(d) && d.ok === true
         ? { applied: Array.isArray(d.applied) ? d.applied.filter((x): x is string => typeof x === "string") : [] }
@@ -1626,7 +1606,7 @@ export function getTimekeeperCandidateSections(supabase: Client, matchId: string
 /** The same sections for a pending challenge, before the match exists (the pre-pick list, P-TKS-01 frame 1). */
 export function getChallengeTimekeeperCandidates(supabase: Client, challengeId: string): Promise<TkResult<CandidateSections>> {
   return call(
-    () => tks(supabase).rpc("get_challenge_timekeeper_candidates", { p_challenge_id: challengeId }),
+    () => supabase.rpc("get_challenge_timekeeper_candidates", { p_challenge_id: challengeId }),
     parseCandidateSections,
   );
 }
@@ -1638,7 +1618,7 @@ export function searchTimekeeperCandidates(
   query: string,
 ): Promise<TkResult<TimekeeperCandidateCard[]>> {
   return call(
-    () => tks(supabase).rpc("search_timekeeper_candidates", { p_match_id: matchId, p_query: query }),
+    () => supabase.rpc("search_timekeeper_candidates", { p_match_id: matchId, p_query: query }),
     (d) => (isRow(d) && d.ok === true ? cards(d.results) : null),
   );
 }
@@ -1686,7 +1666,7 @@ export async function getMyTimekeeping(supabase: Client): Promise<TkResult<MyTim
 /** "Timed N matches" (B-46): completed timekeeper-mode matches the caller timed. */
 export function getMyTimekeepingStats(supabase: Client): Promise<TkResult<{ timedMatches: number }>> {
   return call(
-    () => tks(supabase).rpc("get_my_timekeeping_stats", {}),
+    () => supabase.rpc("get_my_timekeeping_stats"),
     (d) => (isRow(d) ? { timedMatches: num(d.timed_matches) ?? 0 } : null),
   );
 }

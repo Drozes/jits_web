@@ -190,8 +190,43 @@ describe("dev-sim hook seams and module shape (X-08)", () => {
         "components/match-flow/camera-overlay.tsx",
         "lib/dev/dev-control-channel.ts",
         "lib/supabase/client.ts",
+        "lib/video/capture-permissions.ts",
         "lib/video/use-video-recorder.ts",
       ].sort(),
     );
+  });
+});
+
+/**
+ * The dev-sim-aware permission source (slice A request 5): the post-accept
+ * step and the camera card read and ask through it, so a simulator can refuse
+ * the camera or the microphone (TS-27, TS-T1); a release bundle gets plain
+ * expo-camera.
+ */
+describe("capturePermissionSource (X-08, inert in release)", () => {
+  // jest-expo's expo-camera mock may not answer; the real source is checked by identity only.
+  const { capturePermissionSource, EXPO_CAPTURE_PERMISSIONS } =
+    jest.requireActual<typeof import("@/lib/video/capture-permissions")>("@/lib/video/capture-permissions");
+
+  it("a release build gets the plain expo-camera source, armed or not", () => {
+    devSimApply("camera=denied,mic=denied");
+    withDev(false, () => expect(capturePermissionSource()).toBe(EXPO_CAPTURE_PERMISSIONS));
+  });
+
+  it("control: armed in a dev build, the camera is refused with no re-ask and the microphone too", async () => {
+    devSimApply("camera=denied,mic=denied");
+    const src = capturePermissionSource();
+    expect(src).not.toBe(EXPO_CAPTURE_PERMISSIONS);
+    await expect(src.getCamera()).resolves.toEqual({ granted: false, canAskAgain: false });
+    await expect(src.requestCamera()).resolves.toEqual({ granted: false, canAskAgain: false });
+    await expect(src.getMicrophone()).resolves.toEqual({ granted: false, canAskAgain: false });
+    await expect(src.requestMicrophone()).resolves.toEqual({ granted: false, canAskAgain: false });
+  });
+
+  it("armed ready with the microphone denied: camera granted, microphone refused", async () => {
+    devSimApply("camera=ready,mic=denied");
+    const src = capturePermissionSource();
+    await expect(src.requestCamera()).resolves.toEqual({ granted: true, canAskAgain: true });
+    await expect(src.requestMicrophone()).resolves.toEqual({ granted: false, canAskAgain: false });
   });
 });

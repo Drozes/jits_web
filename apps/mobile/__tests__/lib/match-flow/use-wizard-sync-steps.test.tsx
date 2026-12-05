@@ -495,14 +495,25 @@ describe("the own-weight rules (D-9; CONTRACT.md part 2 sections 5 and 6.9)", ()
 });
 
 describe("the timekeeper loses the seat (TK-K17, C11)", () => {
-  it("exits with the reasoned line when the state hook has the seat-end reason", () => {
+  it("exits with the reasoned line when the state hook has a seat-end reason other than camera or consent", () => {
     mockTk.lostAccess = true;
-    mockTk.seatEndReason = "camera_denied";
+    mockTk.seatEndReason = "seat_failed";
     mount(TK, row("pending"));
     expect(mockToastInfo).toHaveBeenCalledWith({
       text1: "You're no longer timekeeping this match.",
-      description: "Camera access is off for ELO RATED, so we asked the next person.",
+      description: "Your camera wasn't ready in time, so we asked the next person.",
     });
+  });
+
+  it.each(["camera_denied", "consent_refused"])("%s: no exit and no toast; the reasoned exit state instead (REVIEW-C-r1 M-2)", (reason) => {
+    mockTk.lostAccess = true;
+    mockTk.seatEndReason = reason;
+    const hook = mount(TK, row("pending"));
+    expect(mockToastInfo).not.toHaveBeenCalled();
+    expect(hook.result.current.seatEndedExit).toMatchObject({ reason, athleteA: "M. Park", athleteB: "D. Okafor" });
+    // A later cancelled snapshot does not exit over it either.
+    snapshot(row("cancelled"));
+    expect(mockToastInfo).not.toHaveBeenCalled();
   });
 
   it("exits with the one-line toast without a reason", () => {

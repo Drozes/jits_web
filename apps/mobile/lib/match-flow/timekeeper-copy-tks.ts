@@ -508,6 +508,10 @@ export const TKS_COPY = {
   "TKS-V16": "Match sounds on",
   /** variant 17 NEW; P-TKS-06/1; speaker toggle accessibility label, audio capability only */
   "TKS-V17": "Match sounds off",
+  /** variant 23 NEW; P-TKS-04/7; flagged athlete phone, the flagged athlete kept the weight */
+  "TKS-V23": (p: { athleteA: string }) => `${p.athleteA} cancelled after you kept your weight. This doesn't count against you.`,
+  /** variant 24 NEW; P-TKS-04/7; flagger phone, the flagged athlete kept the weight */
+  "TKS-V24": (p: { athleteB: string }) => `You cancelled after ${p.athleteB} kept their weight. No rating change.`,
   /** no-source 1 (PM-TKS-2 TA-S27; NOSRC); two-athlete at cap */
   "TKS-N01": "You've hit today's upload limit. The match still counts without your film.",
   /** no-source 2 (PM-TKS-2 TA-S30; NOSRC); flagged athlete after the lapse */
@@ -538,6 +542,60 @@ export const TKS_COPY = {
   "TKS-N16": (p: { athleteB: string }) => `You cancelled after ${p.athleteB} didn't answer. No rating change.`,
   /** no-source 17 (PM-TKS-40 (flagged); NOSRC); the flagged athlete, same case; layout as P-TKS-04/7 */
   "TKS-N17": (p: { athleteA: string }) => `${p.athleteA} cancelled after you didn't answer the weight check. This doesn't count against you.`,
+  /** no-source 18 (SLICE-A request 3; Foundation merge window 2026-12-05 (copy owner); NOSRC); the asked person's Decline confirm within 2 s (P-TKS-02 frame 2 note, BRIEF line 40) */
+  "TKS-N18": "Decline?",
+  /** no-source 19 (SLICE-A request 3; Foundation merge window 2026-12-05 (copy owner); NOSRC); a released or ended seat when the person was not live going in */
+  "TKS-N19": "Nothing counts against you.",
+  /** no-source 20 (SLICE-A request 3; Foundation merge window 2026-12-05 (copy owner); NOSRC); TK-K17 second line, seat end reason away_prestart */
+  "TKS-N20": "You were away from ELO RATED for more than 30 s before the start, so we asked the next person.",
+  /** no-source 21 (SLICE-A request 3; Foundation merge window 2026-12-05 (copy owner); NOSRC); released standby toast body, swapped or reask without a name */
+  "TKS-N21": "The athletes went with someone else. Thanks for being up for it.",
+  /** no-source 22 (SLICE-A request 3; Foundation merge window 2026-12-05 (copy owner); NOSRC); released standby toast body when the seated timekeeper's name is unknown (fallback of variant 3) */
+  "TKS-N22": "Someone else is timing this one. Thanks for being up for it.",
+  /** no-source 23 (SLICE-A request 3; Foundation merge window 2026-12-05 (copy owner); NOSRC); accessibility label of any finder row's queue button */
+  "TKS-N23": (p: { name: string }) => `Queue ${p.name}`,
+  /** no-source 24 (SLICE-A request 3; Foundation merge window 2026-12-05 (copy owner); NOSRC); finder row pick tag without the same-gym part */
+  "TKS-N24": "YOUR PICK",
+  /** no-source 25 (SLICE-A request 3; Foundation merge window 2026-12-05 (copy owner); NOSRC); finder row pick tag without the same-gym part */
+  "TKS-N25": (p: { athleteB: string }) => `${up(p.athleteB)}'S PICK`,
+  /** no-source 26 (SLICE-A request 3; Foundation merge window 2026-12-05 (copy owner); NOSRC); variant of TKS-060 when only a no came back */
+  "TKS-N26": (p: { a: string; n: string }) => `${p.a} said no. ${p.n} places free.`,
+  /** no-source 27 (SLICE-A request 3; Foundation merge window 2026-12-05 (copy owner); NOSRC); variant of TKS-060 when only a lapse came back */
+  "TKS-N27": (p: { b: string; n: string }) => `${p.b} didn't answer. ${p.n} places free.`,
+  /** no-source 28 (SLICE-A request 3; Foundation merge window 2026-12-05 (copy owner); NOSRC); accessibility label of Home's Go live button, distinct from the Arena toggle's "Go live" the harness taps */
+  "TKS-N28": "Go live from Home",
+  /** no-source 29 (SLICE-D request 9; Foundation merge window 2026-12-05 (copy owner); NOSRC); accessibility label of Profile's TIMED / {n} MATCHES row */
+  "TKS-N29": (p: { n: string }) => `Timed ${p.n} matches`,
+  /** no-source 30 (SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner); NOSRC); Admin hub row */
+  "TKS-N30": "REPEAT FLAGGERS",
+  /** no-source 31 (SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner); NOSRC); Admin > Repeat flaggers title */
+  "TKS-N31": "Repeat flaggers",
+  /** no-source 32 (SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner); NOSRC); Admin > Repeat flaggers intro */
+  "TKS-N32": "Athletes who cancelled a match after a weight flag 2 or more times in the last 7 days. Their flag cancels are limited for 7 days after the second; nothing else changes.",
+  /** no-source 33 (SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner); NOSRC); Admin > Repeat flaggers empty state */
+  "TKS-N33": "No repeat flaggers in the last 7 days.",
+  /** no-source 34 (SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner); NOSRC); Admin > Repeat flaggers failed read */
+  "TKS-N34": "Couldn't load repeat flaggers. Try again.",
+  /** no-source 35 (SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner); NOSRC); Admin > Repeat flaggers on a backend without the RPC */
+  "TKS-N35": "This needs the latest backend. The repeat-flagger list isn't available on this server yet.",
+  /** no-source 36 (SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner); NOSRC); Admin > Repeat flaggers row with no display name */
+  "TKS-N36": "Unknown athlete",
+  /** no-source 37 (SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner); NOSRC); Admin > Repeat flaggers row accessibility label */
+  "TKS-N37": (p: { name: string }) => `Open ${p.name}'s profile`,
+  /** no-source 38 (SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner); NOSRC); Admin > Repeat flaggers row count line */
+  "TKS-N38": (p: { n: string }) => `${p.n} FLAG CANCELS · 7D`,
+  /** no-source 39 (SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner); NOSRC); Admin > Repeat flaggers row, the last cancel (relative date) */
+  "TKS-N39": (p: { when: string }) => `Last cancel ${p.when}`,
+  /** no-source 40 (SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner); NOSRC); Admin > Repeat flaggers row while the soft limit holds (short local date) */
+  "TKS-N40": (p: { date: string }) => `LIMITED UNTIL ${p.date}`,
+  /** no-source 41 (SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner); NOSRC); Admin > Repeat flaggers retry button (the shipped admin list's word) */
+  "TKS-N41": "Retry",
+  /** no-source 42 (SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner); NOSRC); Admin > Repeat flaggers refresh button (the shipped admin list's word) */
+  "TKS-N42": "Refresh",
+  /** no-source 43 (SLICE-B R-B4 (slice B D-8); Foundation merge window 2026-12-05 (copy owner); NOSRC); failure toast title of an own-weight press the screen cannot explain (ready, re-weigh, flag, answer, decide), over SHIPPED_COPY.checkConnection */
+  "TKS-N43": "Couldn't save that",
+  /** no-source 44 (SLICE-B R-B4 (TA-S28); Foundation merge window 2026-12-05 (copy owner); NOSRC); the own-weight edit sheet's button from the face-off (P-TKS-03 frame 1 note) */
+  "TKS-N44": "Save and ready",
   /** aria-label first on P-TKS-01/1 */
   "TKS-A001": "Back to the Arena",
   /** aria-label first on P-TKS-01/1 */

@@ -865,6 +865,14 @@ export interface MyActiveMatch {
   status: "pending" | "in_progress";
   /** Opponent's display name, or null when the details read failed. */
   opponentName: string | null;
+  /**
+   * The match's mode, from the same details read (no extra request): a
+   * timekeeper-mode athlete has no result to confirm (D-8), so readers of
+   * "result to confirm" check it (slice D request 7, Foundation merge
+   * window). Null when the details read failed. Optional only so values
+   * built by hand elsewhere still compile; `getMyActiveMatch` always sets it.
+   */
+  mode?: "timekeeper" | "self_run" | null;
 }
 
 /**
@@ -930,6 +938,7 @@ export async function getMyActiveMatch(
       matchId: row.id,
       status: row.status === "in_progress" ? "in_progress" : "pending",
       opponentName: opponent?.display_name ?? null,
+      mode: details ? (details.requires_timekeeper === true ? "timekeeper" : "self_run") : null,
     },
   };
 }

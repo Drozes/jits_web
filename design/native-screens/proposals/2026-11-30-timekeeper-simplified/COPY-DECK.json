@@ -60,7 +60,9 @@
    "next": "S. Patel",
    "deadline_dispute": "7:12 PM",
    "m:ss": "0:52",
-   "mm:ss": "04:12"
+   "mm:ss": "04:12",
+   "when": "2 days ago",
+   "date": "DEC 12"
   },
   "rules": "Rule constants stay literal (1:00 each, 2:00, +5:00, 5 more minutes, 30 s, 10 MIN, 0:00 TO FIND A TIMEKEEPER). Every other m:ss value is a sample and is templated.",
   "counts": {
@@ -106,7 +108,7 @@
     "TK-RC4",
     "TK-T7"
    ],
-   "noSourceItems": 17,
+   "noSourceItems": 44,
    "mixedUpper": 9,
    "entriesWithoutDerivedSamples": []
   },
@@ -4914,7 +4916,8 @@
     "P-TKS-07/3"
    ],
    "upper": true,
-   "source": "components/arena/arena-plates.tsx:88 (label \"Cancel\"; the shipped generic Cancel)"
+   "source": "components/arena/arena-plates.tsx:88 (label \"Cancel\"; the shipped generic Cancel)",
+   "shippedCopyKey": "SHIPPED_COPY.cancel"
   },
   "S280": {
    "id": "S280",
@@ -5182,7 +5185,8 @@
    "samples": {
     "finish": "Rear Naked Choke",
     "mm": "04:12"
-   }
+   },
+   "shippedCopyKey": "SHIPPED_COPY.byFinish"
   },
   "S303": {
    "id": "S303",
@@ -12543,6 +12547,22 @@
     "template": "Mute",
     "status": "UNCHANGED_SHIPPED",
     "source": "viewer rail icon label"
+   },
+   {
+    "frame": "P-TKS-04/7",
+    "template": "{athlete_a} cancelled after you kept your weight. This doesn't count against you.",
+    "status": "NEW",
+    "flag": "NOSRC",
+    "ruling": "PM-TKS-47",
+    "when": "flagged athlete phone, the flagged athlete kept the weight"
+   },
+   {
+    "frame": "P-TKS-04/7",
+    "template": "You cancelled after {athlete_b} kept their weight. No rating change.",
+    "status": "NEW",
+    "flag": "NOSRC",
+    "ruling": "PM-TKS-47",
+    "when": "flagger phone, the flagged athlete kept the weight"
    }
   ]
  },
@@ -12696,6 +12716,195 @@
     "flag": "NOSRC",
     "template": "{athlete_a} cancelled after you didn't answer the weight check. This doesn't count against you.",
     "when": "the flagged athlete, same case; layout as P-TKS-04/7"
+   },
+   {
+    "ref": "SLICE-A request 3; Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "Decline?",
+    "when": "the asked person's Decline confirm within 2 s (P-TKS-02 frame 2 note, BRIEF line 40)"
+   },
+   {
+    "ref": "SLICE-A request 3; Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "Nothing counts against you.",
+    "when": "a released or ended seat when the person was not live going in"
+   },
+   {
+    "ref": "SLICE-A request 3; Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "You were away from ELO RATED for more than 30 s before the start, so we asked the next person.",
+    "when": "TK-K17 second line, seat end reason away_prestart"
+   },
+   {
+    "ref": "SLICE-A request 3; Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "The athletes went with someone else. Thanks for being up for it.",
+    "when": "released standby toast body, swapped or reask without a name"
+   },
+   {
+    "ref": "SLICE-A request 3; Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "Someone else is timing this one. Thanks for being up for it.",
+    "when": "released standby toast body when the seated timekeeper's name is unknown (fallback of variant 3)"
+   },
+   {
+    "ref": "SLICE-A request 3; Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "Queue {name}",
+    "when": "accessibility label of any finder row's queue button"
+   },
+   {
+    "ref": "SLICE-A request 3; Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "YOUR PICK",
+    "when": "finder row pick tag without the same-gym part"
+   },
+   {
+    "ref": "SLICE-A request 3; Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "{athlete_b:upper}'S PICK",
+    "when": "finder row pick tag without the same-gym part"
+   },
+   {
+    "ref": "SLICE-A request 3; Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "{a} said no. {n} places free.",
+    "when": "variant of TKS-060 when only a no came back"
+   },
+   {
+    "ref": "SLICE-A request 3; Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "{b} didn't answer. {n} places free.",
+    "when": "variant of TKS-060 when only a lapse came back"
+   },
+   {
+    "ref": "SLICE-A request 3; Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "Go live from Home",
+    "when": "accessibility label of Home's Go live button, distinct from the Arena toggle's \"Go live\" the harness taps"
+   },
+   {
+    "ref": "SLICE-D request 9; Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "Timed {n} matches",
+    "when": "accessibility label of Profile's TIMED / {n} MATCHES row"
+   },
+   {
+    "ref": "SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "REPEAT FLAGGERS",
+    "when": "Admin hub row"
+   },
+   {
+    "ref": "SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "Repeat flaggers",
+    "when": "Admin > Repeat flaggers title"
+   },
+   {
+    "ref": "SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "Athletes who cancelled a match after a weight flag 2 or more times in the last 7 days. Their flag cancels are limited for 7 days after the second; nothing else changes.",
+    "when": "Admin > Repeat flaggers intro"
+   },
+   {
+    "ref": "SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "No repeat flaggers in the last 7 days.",
+    "when": "Admin > Repeat flaggers empty state"
+   },
+   {
+    "ref": "SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "Couldn't load repeat flaggers. Try again.",
+    "when": "Admin > Repeat flaggers failed read"
+   },
+   {
+    "ref": "SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "This needs the latest backend. The repeat-flagger list isn't available on this server yet.",
+    "when": "Admin > Repeat flaggers on a backend without the RPC"
+   },
+   {
+    "ref": "SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "Unknown athlete",
+    "when": "Admin > Repeat flaggers row with no display name"
+   },
+   {
+    "ref": "SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "Open {name}'s profile",
+    "when": "Admin > Repeat flaggers row accessibility label"
+   },
+   {
+    "ref": "SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "{n} FLAG CANCELS · 7D",
+    "when": "Admin > Repeat flaggers row count line"
+   },
+   {
+    "ref": "SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "Last cancel {when}",
+    "when": "Admin > Repeat flaggers row, the last cancel (relative date)"
+   },
+   {
+    "ref": "SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "LIMITED UNTIL {date}",
+    "when": "Admin > Repeat flaggers row while the soft limit holds (short local date)"
+   },
+   {
+    "ref": "SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "Retry",
+    "when": "Admin > Repeat flaggers retry button (the shipped admin list's word)"
+   },
+   {
+    "ref": "SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "Refresh",
+    "when": "Admin > Repeat flaggers refresh button (the shipped admin list's word)"
+   },
+   {
+    "ref": "SLICE-B R-B4 (slice B D-8); Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "Couldn't save that",
+    "when": "failure toast title of an own-weight press the screen cannot explain (ready, re-weigh, flag, answer, decide), over SHIPPED_COPY.checkConnection"
+   },
+   {
+    "ref": "SLICE-B R-B4 (TA-S28); Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "Save and ready",
+    "when": "the own-weight edit sheet's button from the face-off (P-TKS-03 frame 1 note)"
    }
   ]
  },
@@ -14383,11 +14592,11 @@
     "recipient": "an athlete",
     "push": "yes",
     "title": "Match cancelled",
-    "body": "{person} cancelled after your re-weigh. This doesn't count against you.",
+    "body": "{person} cancelled after the weight check. This doesn't count against you.",
     "variants": {
      "neutral (face-off timeout with a hold, or no_answer; subject = recipient)": "No one decided after the weight check. This doesn't count against either of you."
     },
-    "source": "P-TKS-04/7 (chosen cancel, literal); neutral variant PM-TKS-2 TA-S31",
+    "source": "PM-TKS-45 (P-TKS-04/7 says \"after your re-weigh\", false when the flagged athlete kept the weight); neutral variant PM-TKS-2 TA-S31",
     "flag": "NOSRC (neutral variant)"
    },
    {

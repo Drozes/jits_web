@@ -7,6 +7,7 @@
  */
 import { describe, it, expect, vi } from "vitest";
 import {
+  addTimekeeperToQueue,
   adminListTimekeeperReviews,
   adminResolveTimekeeperReview,
   cancelTimekeeperRequest,
@@ -251,8 +252,9 @@ describe("error mapping", () => {
       ["timekeeper", TIMEKEEPER_DECK_MESSAGES.busyTimekeeping],
       ["competitor", TIMEKEEPER_DECK_MESSAGES.busyCompeting],
     ] as const) {
+      // Through the queue (the request RPC is gone, PM-TKS-35); the mapping is the shared one.
       const { client } = rpcClient({ data: { ok: false, code: "timekeeper_busy", busy_as: busyAs } });
-      const res = await requestMatchTimekeeper(client, "M1", "c");
+      const res = await addTimekeeperToQueue(client, "M1", "c");
       expect(!res.ok && [res.error.code, res.error.busyAs, res.error.message]).toEqual(["TIMEKEEPER_BUSY", busyAs, message]);
     }
   });
@@ -298,10 +300,13 @@ describe("picker and seat (BE-B)", () => {
     expect(!res.ok && res.error.code).toBe("TIMEKEEPER_ALREADY_SEATED");
   });
 
-  it("requestMatchTimekeeper returns the request and its lapse time", async () => {
+  it("the RPCs the server dropped are stubs: no request, RPC_MISSING (Part 2 2.6; generated types of backend 1b42227)", async () => {
     const { client, rpc } = rpcClient({ data: { ok: true, request_id: "q1", expires_at: "E" } });
-    expect(await requestMatchTimekeeper(client, "M1", "c")).toEqual({ ok: true, data: { requestId: "q1", expiresAt: "E" } });
-    expect(rpc).toHaveBeenCalledWith("request_match_timekeeper", { p_match_id: "M1", p_invitee_id: "c" });
+    const missing = { ok: false, error: { code: "RPC_MISSING", message: "This needs the latest backend." } };
+    expect(await requestMatchTimekeeper(client, "M1", "c")).toEqual(missing);
+    expect(await cancelTimekeeperRequest(client, "q1")).toEqual(missing);
+    expect(await checkAthleteWeightAsTimekeeper(client, { matchId: "M1", subjectId: "a", verdict: "confirm", weightSeen: 170.2 })).toEqual(missing);
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -311,19 +316,11 @@ describe("picker and seat (BE-B)", () => {
     [{ ok: false, code: "match_cancelled" }, "MATCH_CANCELLED", {}],
     [{ ok: false, code: "timekeeper_unavailable" }, "TIMEKEEPER_UNAVAILABLE", {}],
     [{ ok: false, code: "timekeeper_is_competitor" }, "TIMEKEEPER_IS_COMPETITOR", {}],
-  ])("requestMatchTimekeeper refusal %j", async (data, code, extra) => {
+  ])("an {ok:false, code} refusal maps with its detail: %j", async (data, code, extra) => {
     const { client } = rpcClient({ data });
-    const res = await requestMatchTimekeeper(client, "M1", "c");
+    const res = await addTimekeeperToQueue(client, "M1", "c");
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error).toMatchObject({ code, ...extra });
-  });
-
-  it("cancelTimekeeperRequest", async () => {
-    const { client, rpc } = rpcClient({ data: { ok: true, request_id: "q1", status: "cancelled" } });
-    expect(await cancelTimekeeperRequest(client, "q1")).toEqual({ ok: true, data: undefined });
-    expect(rpc).toHaveBeenCalledWith("cancel_timekeeper_request", { p_request_id: "q1" });
-    const closed = await cancelTimekeeperRequest(rpcClient({ data: { ok: false, code: "request_closed", status: "expired" } }).client, "q1");
-    expect(!closed.ok && closed.error.code).toBe("REQUEST_CLOSED");
   });
 
   it("respondTimekeeperRequest accepts and declines; consent and busy refusals map", async () => {
@@ -399,23 +396,6 @@ describe("face-off and start (BE-C)", () => {
     expect(res.ok && res.data.ready).toEqual([{ athleteId: "a", readyAt: "2026-10-20T10:00:00Z" }]);
     await markMatchReady(client, "M1", false);
     expect(rpc).toHaveBeenLastCalledWith("mark_match_ready", { p_match_id: "M1", p_confirm_opponent_weight: false });
-  });
-
-  it("checkAthleteWeightAsTimekeeper sends the weight seen only when given", async () => {
-    const { client, rpc } = rpcClient({ data: STATE });
-    await checkAthleteWeightAsTimekeeper(client, { matchId: "M1", subjectId: "a", verdict: "confirm", weightSeen: 170.2 });
-    expect(rpc).toHaveBeenLastCalledWith("check_athlete_weight_as_timekeeper", {
-      p_match_id: "M1",
-      p_subject_id: "a",
-      p_verdict: "confirm",
-      p_weight_seen: 170.2,
-    });
-    await checkAthleteWeightAsTimekeeper(client, { matchId: "M1", subjectId: "a", verdict: "withdraw" });
-    expect(rpc).toHaveBeenLastCalledWith("check_athlete_weight_as_timekeeper", {
-      p_match_id: "M1",
-      p_subject_id: "a",
-      p_verdict: "withdraw",
-    });
   });
 
   it("startMatchAsTimekeeper calls start_match and names the first blocker on refusal", async () => {

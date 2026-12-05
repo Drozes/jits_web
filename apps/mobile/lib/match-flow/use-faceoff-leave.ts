@@ -8,7 +8,7 @@ import { settleWithin } from "@jits/shared/hooks/session-match-channel";
 import { exitMatchTo } from "./exit-to";
 import { SEND_GRACE_MS, useMatchSyncContext } from "./match-sync-context";
 import type { MatchRoles } from "./match-roles";
-import { athleteLeaveAlert, leaveSeat, prestartLeaveAlert, UNSEATED_TOAST } from "./timekeeper-actions";
+import { athleteLeaveAlert, leaveSeat, prestartLeaveAlert, SEAT_LEAVE_FAILED_TOAST, UNSEATED_TOAST } from "./timekeeper-actions";
 import { PRESS_COPY } from "./press-copy";
 
 /** The names a timekeeper-mode Leave alert gives (`MatchRoles` satisfies it). */
@@ -132,6 +132,12 @@ export function useFaceoffLeave(p: FaceoffLeaveParams): { cancelling: boolean; l
     if (outcome === "no_contest") {
       reconcileNow();
       return;
+    }
+    // A Leave that changed nothing (a network error, an unknown refusal) says
+    // so (jits-o47s.30; slice C request 1); a refusal because the match moved
+    // on only re-reads, and the DB moves the screen.
+    if (outcome === "failed") {
+      toast.error({ text1: SEAT_LEAVE_FAILED_TOAST.title, description: SEAT_LEAVE_FAILED_TOAST.description });
     }
     cancelledRef.current = false;
     setCancelling(false);

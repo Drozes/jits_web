@@ -245,13 +245,21 @@ describe("the timekeeper's Leave before the start (timekeeper_seat, A5)", () => 
     expect(mockToast.error).not.toHaveBeenCalled();
   });
 
-  it("a network failure re-arms and re-reads, with no raw message shown (M-R4)", async () => {
+  it("a network failure re-arms and re-reads, and says Couldn't leave, with no raw message shown (M-R4; slice C request 1)", async () => {
     mockLeaveSeat.mockRejectedValue(new Error("offline"));
     const { result } = setup({ leave: "timekeeper_seat", roles: timekeeperRoles });
     await leaveAndAnswer(result);
     expect(reconcileNow).toHaveBeenCalled();
     expect(result.current.cancelling).toBe(false);
-    expect(mockToast.error).not.toHaveBeenCalled();
+    expect(mockToast.error).toHaveBeenCalledTimes(1);
+    expect(mockToast.error).toHaveBeenCalledWith({ text1: "Couldn't leave", description: "Check your connection and try again." });
+  });
+
+  it("an unknown refusal is a failure too: the same toast, never the server's text", async () => {
+    mockLeaveSeat.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "raw server text" } });
+    const { result } = setup({ leave: "timekeeper_seat", roles: timekeeperRoles });
+    await leaveAndAnswer(result);
+    expect(mockToast.error).toHaveBeenCalledWith({ text1: "Couldn't leave", description: "Check your connection and try again." });
   });
 
   it("the clock was running after all (a no contest): the wizard's exit shows it (TK-NC3)", async () => {

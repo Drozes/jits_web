@@ -262,7 +262,8 @@ describe("face-off and weights (part 1 2.1)", () => {
     expect(r.ok && r.data.mode).toBe("timekeeper");
     expect(rpc).toHaveBeenCalledWith("mark_match_ready", { p_match_id: "M1", p_opponent_weight_seen: 171.38 });
     await markReady(client, "M1", null);
-    expect(rpc).toHaveBeenLastCalledWith("mark_match_ready", { p_match_id: "M1", p_opponent_weight_seen: null });
+    // A null weight seen is sent as no argument (the SQL default is NULL; the generated types have no null there).
+    expect(rpc).toHaveBeenLastCalledWith("mark_match_ready", { p_match_id: "M1" });
   });
 
   it("the face-off writes call their RPCs and return the state", async () => {
@@ -271,8 +272,11 @@ describe("face-off and weights (part 1 2.1)", () => {
     expect(rpc).toHaveBeenLastCalledWith("reweigh_for_match", { p_match_id: "M1", p_weight: 170.2 });
     expect((await flagOpponentWeight(client, "M1")).ok).toBe(true);
     expect(rpc).toHaveBeenLastCalledWith("flag_opponent_weight", { p_match_id: "M1" });
-    expect((await answerWeightFlag(client, "M1", null)).ok).toBe(true);
-    expect(rpc).toHaveBeenLastCalledWith("answer_weight_flag", { p_match_id: "M1", p_new_weight: null });
+    expect((await answerWeightFlag(client, "M1", null, 171.44)).ok).toBe(true);
+    // PM-TKS-56: the answer carries the flagger's raw rated weight as seen.
+    expect(rpc).toHaveBeenLastCalledWith("answer_weight_flag", { p_match_id: "M1", p_opponent_weight_seen: 171.44 });
+    expect((await answerWeightFlag(client, "M1", 168.5, null)).ok).toBe(true);
+    expect(rpc).toHaveBeenLastCalledWith("answer_weight_flag", { p_match_id: "M1", p_new_weight: 168.5 });
     expect((await decideWeightFlag(client, "M1", "cancel")).ok).toBe(true);
     expect(rpc).toHaveBeenLastCalledWith("decide_weight_flag", { p_match_id: "M1", p_decision: "cancel" });
   });
@@ -465,7 +469,7 @@ describe("candidates, search, own match, stats (part 1 2.5, 3.3, 3.5)", () => {
   it("getMyTimekeepingStats", async () => {
     const { client, rpc } = rpcClient({ data: { timed_matches: 3 } });
     expect(await getMyTimekeepingStats(client)).toEqual({ ok: true, data: { timedMatches: 3 } });
-    expect(rpc).toHaveBeenCalledWith("get_my_timekeeping_stats", {});
+    expect(rpc).toHaveBeenCalledWith("get_my_timekeeping_stats");
   });
 });
 
