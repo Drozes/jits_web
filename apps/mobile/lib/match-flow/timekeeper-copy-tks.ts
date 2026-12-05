@@ -592,6 +592,10 @@ export const TKS_COPY = {
   "TKS-N41": "Retry",
   /** no-source 42 (SLICE-D request 9 (admin); Foundation merge window 2026-12-05 (copy owner); NOSRC); Admin > Repeat flaggers refresh button (the shipped admin list's word) */
   "TKS-N42": "Refresh",
+  /** no-source 43 (SLICE-B R-B4 (slice B D-8); Foundation merge window 2026-12-05 (copy owner); NOSRC); failure toast title of an own-weight press the screen cannot explain (ready, re-weigh, flag, answer, decide), over SHIPPED_COPY.checkConnection */
+  "TKS-N43": "Couldn't save that",
+  /** no-source 44 (SLICE-B R-B4 (TA-S28); Foundation merge window 2026-12-05 (copy owner); NOSRC); the own-weight edit sheet's button from the face-off (P-TKS-03 frame 1 note) */
+  "TKS-N44": "Save and ready",
   /** aria-label first on P-TKS-01/1 */
   "TKS-A001": "Back to the Arena",
   /** aria-label first on P-TKS-01/1 */

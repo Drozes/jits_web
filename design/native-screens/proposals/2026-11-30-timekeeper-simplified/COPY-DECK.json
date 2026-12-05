@@ -108,7 +108,7 @@
     "TK-RC4",
     "TK-T7"
    ],
-   "noSourceItems": 42,
+   "noSourceItems": 44,
    "mixedUpper": 9,
    "entriesWithoutDerivedSamples": []
   },
@@ -12891,6 +12891,20 @@
     "flag": "NOSRC",
     "template": "Refresh",
     "when": "Admin > Repeat flaggers refresh button (the shipped admin list's word)"
+   },
+   {
+    "ref": "SLICE-B R-B4 (slice B D-8); Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "Couldn't save that",
+    "when": "failure toast title of an own-weight press the screen cannot explain (ready, re-weigh, flag, answer, decide), over SHIPPED_COPY.checkConnection"
+   },
+   {
+    "ref": "SLICE-B R-B4 (TA-S28); Foundation merge window 2026-12-05 (copy owner)",
+    "status": "ADDED_MERGE_WINDOW",
+    "flag": "NOSRC",
+    "template": "Save and ready",
+    "when": "the own-weight edit sheet's button from the face-off (P-TKS-03 frame 1 note)"
    }
   ]
  },

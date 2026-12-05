@@ -166,3 +166,6 @@ export function athleteLeaveAlert(opponent: string): TimekeeperAlert {
 
 /** The toast of a timekeeper who left the seat before the start (TK-K17, one line). */
 export const UNSEATED_TOAST: TimekeeperToast = { title: TIMEKEEPER_COPY["TK-K17"], description: "" };
+
+/** A pre-start seat Leave that changed nothing: "Couldn't leave" with the shipped failure line (TKS-N11, PM-TKS-11 item 4). */
+export const SEAT_LEAVE_FAILED_TOAST: TimekeeperToast = TIMEKEEPER_COPY["TKS-N11"].leaveFailed;
