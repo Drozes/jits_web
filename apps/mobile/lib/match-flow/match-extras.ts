@@ -68,6 +68,44 @@ export function disputeLockNote(locksAt: string | null, now = Date.now()): strin
   return `Locks automatically in ${when}.`;
 }
 
+/** PM-TKS-1: the `{day}` word of the verdict's dispute line (`TKS-313`). */
+export const DISPUTE_DAY = { today: "TODAY", tomorrow: "TOMORROW" } as const;
+export type DisputeDay = (typeof DISPUTE_DAY)[keyof typeof DISPUTE_DAY];
+
+/**
+ * "7:12 PM": an instant in the phone's local time, in the format the shipped
+ * "You can fix it until {time}." line uses (hour without a leading zero,
+ * two-digit minutes, AM or PM). Deterministic: no Intl, so tests and devices
+ * agree.
+ */
+export function formatClockTime(instantMs: number): string {
+  const d = new Date(instantMs);
+  const h = d.getHours();
+  const m = d.getMinutes();
+  return `${h % 12 === 0 ? 12 : h % 12}:${m < 10 ? `0${m}` : m} ${h < 12 ? "AM" : "PM"}`;
+}
+
+/**
+ * The `{time}` and `{day}` of "COUNTS NOW · OPEN TO DISPUTE UNTIL {time}
+ * {day}" (PM-TKS-1, `TKS-313`), from the 24 h lock (`dispute_locks_at`, never
+ * `completed_at` plus 30 minutes, never the edit time: an edit does not
+ * restart the window, B-20). `{day}` is TODAY when the lock falls on the
+ * phone's current local date and TOMORROW otherwise; the window is 24 hours
+ * from the record and the line shows only while it is open, so no other day
+ * can occur. Null when the lock is unknown or has passed: the line and the
+ * "Dispute result" link are hidden then.
+ */
+export function disputeLineParts(locksAt: string | null, now = Date.now()): { time: string; day: DisputeDay } | null {
+  if (!locksAt) return null;
+  const t = Date.parse(locksAt);
+  if (!Number.isFinite(t) || now >= t) return null;
+  const lock = new Date(t);
+  const today = new Date(now);
+  const sameDay =
+    lock.getFullYear() === today.getFullYear() && lock.getMonth() === today.getMonth() && lock.getDate() === today.getDate();
+  return { time: formatClockTime(t), day: sameDay ? DISPUTE_DAY.today : DISPUTE_DAY.tomorrow };
+}
+
 /** True once an undisputed result can no longer be disputed. */
 export function isDisputeWindowClosed(locksAt: string | null, now = Date.now()): boolean {
   if (!locksAt) return false;
