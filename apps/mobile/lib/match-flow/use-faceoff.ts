@@ -282,8 +282,10 @@ export function useFaceoff(p: FaceoffParams): Faceoff {
     active: p.active,
     meId: p.meId,
     recording,
-    myWeighed,
-    myReady,
+    // Own-weight rules: only the filming choice is announced on a repeat; the
+    // weigh-in and ready broadcasts are one-off hints after an own write.
+    myWeighed: ownWeight ? false : myWeighed,
+    myReady: ownWeight ? false : myReady,
     myWeight: p.myWeight,
     startedRef,
     cancelledRef,

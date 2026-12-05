@@ -580,3 +580,16 @@ describe("the forced plate is gone (plan 5.3 regression)", () => {
     expect(mockGetState).not.toHaveBeenCalled();
   });
 });
+
+describe("the announce (plan 5.3 Freshness)", () => {
+  it("repeats only the filming choice; weigh-in and ready go out once, as hints after an own write", async () => {
+    mockMarkReady.mockImplementation(async () => ({ ok: true, data: state({ readyIds: [ME] }) }));
+    const s = await mount();
+    expect(mockBroadcast.broadcastWeighedIn).not.toHaveBeenCalled();
+    expect(mockBroadcast.broadcastReady).not.toHaveBeenCalled();
+    expect(mockBroadcast.broadcastRecordingOptIn).toHaveBeenCalledWith(ME, true);
+    fireEvent.press(s.getByTestId("ready-button"));
+    await flush();
+    expect(mockBroadcast.broadcastReady).toHaveBeenCalledTimes(1);
+  });
+});
