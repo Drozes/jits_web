@@ -142,7 +142,10 @@ export function OwnWeightFaceoffBody({ matchId, mode, opponent }: OwnWeightFaceo
   const swapBelow = line.swap && !ow.meReady;
   const status = <OwnWeightStatus line={swapBelow ? { ...line, swap: false } : line} onSwap={() => void ow.swap()} swapBusy={ow.busy != null} />;
   const flagger = opponent.shortName;
-  const showReady = !ow.meReady && !ow.hold && !f.starting;
+  // PM-TKS-89: after the opponent's edit cleared my ready, Ready shows at once, even while an earlier start
+  // call is still in flight (that call can only be refused athletes_not_ready, re-read silently, plan 5.3).
+  const clearedNow = ow.cleared && !ow.meReady;
+  const showReady = !ow.meReady && !ow.hold && (!f.starting || clearedNow);
   // Never while a flag holds the match: the server refuses the edit then (`weight_flagged`; m-9).
   const showEdit = ow.panel === "none" && !ow.hold;
   // Until the first state read lands there is no opponent weight to be ready at (m-5), and a stale tap waits for its re-read (n-6).

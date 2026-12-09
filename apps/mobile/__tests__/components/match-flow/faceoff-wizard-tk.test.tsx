@@ -131,7 +131,14 @@ const mockBroadcast = Object.fromEntries(
     "broadcastResultClaimed",
   ].map((name) => [name, jest.fn((..._a: unknown[]) => Promise.resolve("ok"))]),
 );
-jest.mock("@jits/shared/hooks/use-session-match-sync", () => ({ useSessionMatchSync: () => mockBroadcast }));
+/** The face-off's sync handlers (the one that listens for the timekeeper's timer_started). */
+let mockSyncHandlers: { onTimerStarted?: (startedAt: string, actorId?: string) => void } = {};
+jest.mock("@jits/shared/hooks/use-session-match-sync", () => ({
+  useSessionMatchSync: (p: { onTimerStarted?: (startedAt: string, actorId?: string) => void }) => {
+    if (p?.onTimerStarted) mockSyncHandlers = p;
+    return mockBroadcast;
+  },
+}));
 
 import { MatchFlowWizard } from "@/components/match-flow/match-flow-wizard";
 import { __resetPostAcceptSeatsForTests } from "@/components/match-flow/faceoff/faceoff-timekeeper";
@@ -179,6 +186,7 @@ beforeEach(() => {
   mockGetTkState.mockResolvedValue({ ok: true, data: tkState({ ready: [CH] }) });
   mockRecorderPermission.current = { granted: true, canAskAgain: true };
   mockMyTimekeeping.mockResolvedValue({ ok: true, data: { match: null, endedSeat: null } });
+  mockSyncHandlers = {};
 });
 afterEach(() => {
   jest.useRealTimers();
@@ -250,7 +258,8 @@ describe("the timekeeper", () => {
     expect(leave.props.accessibilityLabel).toBe("Leave");
     fireEvent.press(leave);
     const want = C["TK-K14"]({ a: "M. Reyes", b: "D. Okafor" });
-    expect(alert.mock.calls[0].slice(0, 2)).toEqual([want.title, want.body]);
+    // PM-TKS-88 M-1: the body is TKS-N13.
+    expect(alert.mock.calls[0].slice(0, 2)).toEqual([want.title, C["TKS-N13"]({ athleteA: "M. Reyes", athleteB: "D. Okafor" })]);
   });
 });
 
@@ -381,6 +390,39 @@ describe("the timekeeper's camera refused inside the post-accept step (integrati
     expect(mockDismissTo).not.toHaveBeenCalled();
     fireEvent.press(screen.getByTestId("faceoff-back-home"));
     expect(mockDismissTo).toHaveBeenCalledWith("/");
+  });
+});
+
+/**
+ * Moved from the retired merged-ready suite (F-final, R-B9): a
+ * timekeeper-mode athlete never starts the match, and the timekeeper's
+ * timer_started is only a hint to re-read (M-R8); the reconciler moves the
+ * screen on the DB's status.
+ */
+describe("a timekeeper-mode athlete's start (M-R8, spec 4.2 Start)", () => {
+  it("both athletes ready on the server: this phone never calls start_match", async () => {
+    __resetAiConsentForTests({ athleteId: OP, consentAt: "2026-10-14T12:00:00Z", known: true });
+    mockGetTkState.mockResolvedValue({ ok: true, data: tkState({ ready: [CH, OP] }) });
+    const screen = await mount(OP, tkMatch());
+    screen.getByTestId("match-step-ready");
+    for (let i = 0; i < 3; i++) {
+      await act(async () => {
+        jest.advanceTimersByTime(4_000);
+      });
+      await flush();
+    }
+    expect(mockStart).not.toHaveBeenCalled();
+  });
+
+  it("the timekeeper's timer_started only re-reads; this phone stays on the face-off until the match reads in progress", async () => {
+    __resetAiConsentForTests({ athleteId: OP, consentAt: "2026-10-14T12:00:00Z", known: true });
+    const screen = await mount(OP, tkMatch());
+    const reads = mockGetMatchDetails.mock.calls.length;
+    act(() => mockSyncHandlers.onTimerStarted?.("2026-10-21T12:06:00.000Z", TK));
+    await flush();
+    expect(mockGetMatchDetails.mock.calls.length).toBeGreaterThan(reads);
+    screen.getByTestId("match-step-ready");
+    expect(mockStart).not.toHaveBeenCalled();
   });
 });
 

@@ -76,9 +76,9 @@
    },
    "shippedIds": {
     "CHANGED": 21,
-    "RETIRED": 24,
+    "RETIRED": 23,
     "UNCHANGED": 26,
-    "KEPT": 38
+    "KEPT": 39
    },
    "framesKept": 72,
    "ignoredStrings": 176,
@@ -103,12 +103,11 @@
     "TK-P22",
     "TK-P3",
     "TK-R3",
-    "TK-R8",
     "TK-RC2",
     "TK-RC4",
     "TK-T7"
    ],
-   "noSourceItems": 44,
+   "noSourceItems": 48,
    "mixedUpper": 9,
    "entriesWithoutDerivedSamples": []
   },
@@ -12905,6 +12904,52 @@
     "flag": "NOSRC",
     "template": "Save and ready",
     "when": "the own-weight edit sheet's button from the face-off (P-TKS-03 frame 1 note)"
+   },
+   {
+    "ref": "PM-TKS-88 (edit toast, no name)",
+    "status": "RULED_INTERIM",
+    "ruling": "PM-TKS-88",
+    "flag": "NOSRC",
+    "template": "Result changed / The result was corrected. You can still dispute it.",
+    "parts": [
+     "Result changed",
+     "The result was corrected. You can still dispute it."
+    ],
+    "when": "athletes' toast after a timekeeper edit when the timekeeper name is unknown (replaces the retired TK-RC2 fallback; with a name, TKS-N15)"
+   },
+   {
+    "ref": "PM-TKS-88 (finder chip spoken label)",
+    "status": "RULED_INTERIM",
+    "ruling": "PM-TKS-88",
+    "flag": "NOSRC",
+    "template": "{spoken} to find a timekeeper",
+    "samples": {
+     "spoken": "9 minutes 58 seconds"
+    },
+    "when": "accessibility label of the finder deadline chip (TKS-029); {spoken} uses the shipped duration formatter that TK-W1.a11y uses"
+   },
+   {
+    "ref": "PM-TKS-88 (own-weight, seat ready, me not ready)",
+    "status": "RULED_INTERIM",
+    "ruling": "PM-TKS-88",
+    "flag": "NOSRC",
+    "template": "READY WHEN YOU ARE · {timekeeper:upper} IS READY",
+    "samples": {
+     "timekeeper": "J. Cruz"
+    },
+    "when": "athlete status line in timekeeper mode when the seat is READY and I am not ready (replaces retired TK-F6); mirrors P-TKS-03/1 \"READY WHEN YOU ARE · J. CRUZ IS GETTING THE CAMERA UP\""
+   },
+   {
+    "ref": "PM-TKS-88 (dispute met an edit)",
+    "status": "RULED_INTERIM",
+    "ruling": "PM-TKS-88",
+    "flag": "NOSRC",
+    "template": "The result just changed / Check the new result before you dispute it.",
+    "parts": [
+     "The result just changed",
+     "Check the new result before you dispute it."
+    ],
+    "when": "timekeeper-mode dispute refused RESULT_CHANGED (use-dispute-submit); TK-RC4 asked to confirm, which D-8 removed"
    }
   ]
  },
@@ -12918,7 +12963,7 @@
   ]
  },
  "accessibility": {
-  "note": "aria-label and placeholder strings per frame (PM-TKS-17): the accessibility label source for the slices; not part of conformance check 2. template replaces the sample names.",
+  "note": "aria-label and placeholder strings per frame (PM-TKS-17): the accessibility label source for the slices; not part of conformance check 2. template replaces the sample names. PM-TKS-88: an item with `placeholderTemplate` is rendered from it (the frozen board sample is its sample); `notALabel` items need no id.",
   "frames": {
    "P-TKS-01/1": [
     {
@@ -12996,7 +13041,8 @@
     {
      "attr": "aria-label",
      "text": "Queue P. Shah",
-     "template": "Queue P. Shah"
+     "template": "Queue P. Shah",
+     "placeholderTemplate": "Queue {name}"
     }
    ],
    "P-TKS-01/2b": [
@@ -13013,7 +13059,9 @@
     {
      "attr": "value",
      "text": "127.5",
-     "template": "127.5"
+     "template": "127.5",
+     "notALabel": true,
+     "note": "An input value drawn on the board (field text), not an accessibility label; no id is needed (PM-TKS-88)."
     }
    ],
    "P-TKS-01/3": [
@@ -13175,12 +13223,15 @@
     {
      "attr": "value",
      "text": "Sil",
-     "template": "Sil"
+     "template": "Sil",
+     "notALabel": true,
+     "note": "An input value drawn on the board (field text), not an accessibility label; no id is needed (PM-TKS-88)."
     },
     {
      "attr": "aria-label",
      "text": "Queue A. Silva",
-     "template": "Queue A. Silva"
+     "template": "Queue A. Silva",
+     "placeholderTemplate": "Queue {name}"
     }
    ],
    "P-TKS-01/7": [
@@ -13199,7 +13250,8 @@
     {
      "attr": "aria-label",
      "text": "0 minute 52 seconds to answer",
-     "template": "0 minute 52 seconds to answer"
+     "template": "0 minute 52 seconds to answer",
+     "placeholderTemplate": "{spoken} to answer"
     },
     {
      "attr": "aria-label",
@@ -13221,7 +13273,8 @@
     {
      "attr": "aria-label",
      "text": "0 minute 41 seconds to answer",
-     "template": "0 minute 41 seconds to answer"
+     "template": "0 minute 41 seconds to answer",
+     "placeholderTemplate": "{spoken} to answer"
     },
     {
      "attr": "aria-label",
@@ -13238,7 +13291,9 @@
     {
      "attr": "aria-label",
      "text": "Your rating 1482",
-     "template": "Your rating 1482"
+     "template": "Your rating 1482",
+     "placeholderTemplate": "Your rating {n}",
+     "note": "shipped header label (BrandHeader rating button)"
     },
     {
      "attr": "aria-label",
@@ -13260,7 +13315,9 @@
     {
      "attr": "aria-label",
      "text": "Your rating 1482",
-     "template": "Your rating 1482"
+     "template": "Your rating 1482",
+     "placeholderTemplate": "Your rating {n}",
+     "note": "shipped header label (BrandHeader rating button)"
     },
     {
      "attr": "aria-label",
@@ -13272,7 +13329,9 @@
     {
      "attr": "aria-label",
      "text": "Your rating 1482",
-     "template": "Your rating 1482"
+     "template": "Your rating 1482",
+     "placeholderTemplate": "Your rating {n}",
+     "note": "shipped header label (BrandHeader rating button)"
     },
     {
      "attr": "aria-label",
@@ -13303,7 +13362,9 @@
     {
      "attr": "aria-label",
      "text": "Your rating 1482",
-     "template": "Your rating 1482"
+     "template": "Your rating 1482",
+     "placeholderTemplate": "Your rating {n}",
+     "note": "shipped header label (BrandHeader rating button)"
     },
     {
      "attr": "aria-label",
@@ -13732,14 +13793,17 @@
     {
      "attr": "aria-label",
      "text": "Recording, 00:03",
-     "template": "Recording, 00:03"
+     "template": "Recording, 00:03",
+     "placeholderTemplate": "Recording, {mm:ss}"
     }
    ],
    "P-TKS-03/7": [
     {
      "attr": "aria-label",
      "text": "Match starts in 7 seconds",
-     "template": "Match starts in 7 seconds"
+     "template": "Match starts in 7 seconds",
+     "placeholderTemplate": "Match starts in {n}",
+     "note": "PM-TKS-88: the shipped countdown label (countdown.tsx:227, shared with legacy matches) wins over the board sample"
     }
    ],
    "P-TKS-04/1": [
@@ -13865,7 +13929,9 @@
     {
      "attr": "value",
      "text": "173.0",
-     "template": "173.0"
+     "template": "173.0",
+     "notALabel": true,
+     "note": "An input value drawn on the board (field text), not an accessibility label; no id is needed (PM-TKS-88)."
     }
    ],
    "P-TKS-04/4": [
@@ -14107,7 +14173,8 @@
     {
      "attr": "aria-label",
      "text": "Recording, 02:46",
-     "template": "Recording, 02:46"
+     "template": "Recording, 02:46",
+     "placeholderTemplate": "Recording, {mm:ss}"
     },
     {
      "attr": "aria-label",
@@ -14124,7 +14191,8 @@
     {
      "attr": "aria-label",
      "text": "Recording, 02:47",
-     "template": "Recording, 02:47"
+     "template": "Recording, 02:47",
+     "placeholderTemplate": "Recording, {mm:ss}"
     },
     {
      "attr": "aria-label",
@@ -14141,7 +14209,8 @@
     {
      "attr": "aria-label",
      "text": "Recording, 02:58",
-     "template": "Recording, 02:58"
+     "template": "Recording, 02:58",
+     "placeholderTemplate": "Recording, {mm:ss}"
     },
     {
      "attr": "aria-label",
@@ -14158,7 +14227,8 @@
     {
      "attr": "aria-label",
      "text": "Recording, 02:52",
-     "template": "Recording, 02:52"
+     "template": "Recording, 02:52",
+     "placeholderTemplate": "Recording, {mm:ss}"
     },
     {
      "attr": "aria-label",
@@ -14175,7 +14245,8 @@
     {
      "attr": "aria-label",
      "text": "Recording, 06:00",
-     "template": "Recording, 06:00"
+     "template": "Recording, 06:00",
+     "placeholderTemplate": "Recording, {mm:ss}"
     },
     {
      "attr": "aria-label",
@@ -14192,7 +14263,8 @@
     {
      "attr": "aria-label",
      "text": "Recording, 06:00",
-     "template": "Recording, 06:00"
+     "template": "Recording, 06:00",
+     "placeholderTemplate": "Recording, {mm:ss}"
     },
     {
      "attr": "aria-label",
@@ -14209,7 +14281,8 @@
     {
      "attr": "aria-label",
      "text": "Recording, 02:46",
-     "template": "Recording, 02:46"
+     "template": "Recording, 02:46",
+     "placeholderTemplate": "Recording, {mm:ss}"
     }
    ],
    "P-TKS-07/1": [
@@ -14250,7 +14323,8 @@
     {
      "attr": "aria-label",
      "text": "Rating 1526",
-     "template": "Rating 1526"
+     "template": "Rating 1526",
+     "placeholderTemplate": "Rating {n}"
     },
     {
      "attr": "aria-label",
@@ -14287,7 +14361,8 @@
     {
      "attr": "aria-label",
      "text": "Rating 1478",
-     "template": "Rating 1478"
+     "template": "Rating 1478",
+     "placeholderTemplate": "Rating {n}"
     },
     {
      "attr": "aria-label",
@@ -14324,7 +14399,8 @@
     {
      "attr": "aria-label",
      "text": "Rating 1505",
-     "template": "Rating 1505"
+     "template": "Rating 1505",
+     "placeholderTemplate": "Rating {n}"
     },
     {
      "attr": "aria-label",
@@ -14422,7 +14498,8 @@
     {
      "attr": "value",
      "text": "@mreyes.bjj",
-     "template": "@mreyes.bjj"
+     "template": "@mreyes.bjj",
+     "placeholderTemplate": "@{handle}"
     }
    ],
    "P-TKS-08/4": [
@@ -14873,7 +14950,7 @@
    },
    "TK-F6": {
     "status": "RETIRED",
-    "note": "status line names the blocker instead (P-TKS-03/1)"
+    "note": "PM-TKS-88: retire in code; the own-weight line uses TKS-N47; merged-ready.tsx references go in F-final."
    },
    "TK-F7": {
     "status": "RETIRED",
@@ -14949,7 +15026,7 @@
    },
    "TK-L1": {
     "status": "RETIRED",
-    "note": "not on the new live band (P-TKS-06/1)"
+    "note": "PM-TKS-88: retire in code now (M-4); nothing replaces it on the live HUD (P-TKS-06/1)."
    },
    "TK-L2": {
     "status": "UNCHANGED",
@@ -14996,8 +15073,8 @@
     "note": ""
    },
    "TK-R8": {
-    "status": "RETIRED",
-    "note": "D-8: no confirm step in timekeeper mode"
+    "status": "KEPT",
+    "note": "PM-TKS-88: the legacy two-athlete confirm step shows it as shipped (confirm-step.tsx:162-163 at 98311dc3); not retired. Moves to SHIPPED_COPY in F-final if the TK deck drops it."
    },
    "TK-D1": {
     "status": "KEPT",
@@ -15065,7 +15142,7 @@
    },
    "TK-ED4": {
     "status": "CHANGED",
-    "note": "title \"Result updated\" unchanged; description \"{athlete_a} and {athlete_b} are told and can still dispute it.\" (PM-TKS-23)"
+    "note": "title \"Result updated\" unchanged; description \"{athlete_a} and {athlete_b} are told and can still dispute it.\" (PM-TKS-23) PM-TKS-88: title still used (result-edit-entry.tsx:287) with the TKS-N14 description: conforms."
    },
    "TK-ED5": {
     "status": "KEPT",
@@ -15089,7 +15166,7 @@
    },
    "TK-RC2": {
     "status": "RETIRED",
-    "note": "\"Check it and confirm again.\" (D-8)"
+    "note": "PM-TKS-88: retire in code; the edit toast fallback uses TKS-N45; the confirm-header line goes with the dead confirm branch in F-final."
    },
    "TK-RC3": {
     "status": "CHANGED",
@@ -15097,7 +15174,7 @@
    },
    "TK-RC4": {
     "status": "RETIRED",
-    "note": "confirm-step race; no confirm step in timekeeper mode"
+    "note": "PM-TKS-88: the confirm path is dead in timekeeper mode (D-8) and unreachable in legacy matches (no edits); the dispute path uses TKS-N48. Removed in F-final."
    },
    "TK-H1": {
     "status": "UNCHANGED",

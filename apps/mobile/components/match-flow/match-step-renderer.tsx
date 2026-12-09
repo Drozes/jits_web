@@ -80,9 +80,9 @@ interface MatchStepRendererProps {
  * face-off and done screen and sees the two athletes challenger first on the
  * live and result screens. Every weight the timekeeper sees is a rated
  * weight from the timekeeper-mode state (PM26), never a profile weight: the
- * face-off gets `seams.ratedWeights`, and the live screen (countdown chip
- * and athlete bars) and the result form get `seams.pair`, whose `weightLbs`
- * is the rated weight.
+ * live screen (countdown chip and athlete bars) and the result form get
+ * `seams.pair`, whose `weightLbs` is the rated weight. The face-off shows the
+ * timekeeper no weight (B-19); its `ratedWeights` left in the F-final cleanup.
  */
 export function MatchStepRenderer(props: MatchStepRendererProps) {
   const {
@@ -148,7 +148,6 @@ export function MatchStepRenderer(props: MatchStepRendererProps) {
           matchId={matchId}
           durationSeconds={durationSeconds}
           exitHref={exitHref}
-          ratedWeights={seams.ratedWeights ?? []}
         />
       );
     }
@@ -257,8 +256,7 @@ export function MatchStepRenderer(props: MatchStepRendererProps) {
           finishTimeSeconds={extras.finishTimeSeconds ?? resultData?.finishTimeSeconds ?? null}
           disputeLocksAt={extras.disputeLocksAt}
           completedAt={extras.completedAt}
-          recorderName={seams.confirmRecorderName}
-          {...confirmStepInputs(match, roles, initialFinishSeconds)}
+          {...confirmStepInputs(match, initialFinishSeconds)}
           onCompleted={() => {
             refresh();
             setStep("summary");

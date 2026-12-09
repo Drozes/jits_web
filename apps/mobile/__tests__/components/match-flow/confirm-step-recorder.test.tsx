@@ -1,9 +1,8 @@
 /**
- * The confirm step's recorder seam (timekeeper mode ARCHITECTURE 2.3, PR3).
- * Omitted, the kicker reads as today: "RESULT RECORDED" until the opponent's
+ * The confirm step's kicker: "RESULT RECORDED" until the opponent's
  * confirmation shows, then "RESULT RECORDED BY {OPP}" (the recorder is
- * auto-confirmed server-side). Given, it names `recorderName` from the start,
- * whatever the opponent's confirmation says.
+ * auto-confirmed server-side). The timekeeper-mode recorder seam
+ * (`recorderName`) left in the F-final cleanup (D-11).
  */
 import * as React from "react";
 import { render } from "@testing-library/react-native";
@@ -61,11 +60,4 @@ beforeEach(() => resetLockSecondsCache());
 it("omitted: no name until the opponent's confirmation shows, then the opponent", () => {
   renderStep().getByText("RESULT RECORDED");
   renderStep({ confirmedAthleteIds: ["opp-1"] }).getByText("RESULT RECORDED BY D. RED");
-});
-
-it("given: names the recorder from the start, whatever the opponent's confirmation says", () => {
-  const before = renderStep({ recorderName: "Jamal Cruz" });
-  before.getByText("RESULT RECORDED BY J. CRUZ");
-  expect(before.queryByText("RESULT RECORDED")).toBeNull();
-  renderStep({ recorderName: "Jamal Cruz", confirmedAthleteIds: ["opp-1"] }).getByText("RESULT RECORDED BY J. CRUZ");
 });

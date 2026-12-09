@@ -8,10 +8,10 @@
  *    the match length (TK-R7) and no rating; its helper is TK-R8. The result
  *    plate's shipped words (A4) are `SHIPPED_COPY`'s; the timekeeper's done
  *    screen shows the same plate.
- *  - Timekeeper mode: the header names who recorded the result (TK-R5, or
- *    TK-R5b when an admin did) and, once the timekeeper has edited it, says
- *    so (TK-RC1) with TK-RC2 in place of the helper; a confirm that met a
- *    newer result says TK-RC4.
+ *  - Timekeeper mode (the athlete verdict's dispute): a dispute that met a
+ *    newer result says TKS-N48 (PM-TKS-88; the retired TK-RC4 asked the
+ *    athlete to confirm, which D-8 removed). The confirm step's timekeeper
+ *    header (TK-R5, TK-R5b, TK-RC1, TK-RC2) left in the F-final cleanup (D-11).
  *  - Timekeeper mode, PM29 (COPY-DECK Round 9): a press that failed for a
  *    reason the screen cannot show (a network error, an unknown refusal, no
  *    reply within `SEND_CEILING_MS`) adds `checkConnection` under its shipped
@@ -31,14 +31,13 @@
  * `useRecordResult`, the dispute form and `useDisputeSubmit`.
  */
 import { SHIPPED_COPY, TIMEKEEPER_COPY, type TimekeeperToast } from "./timekeeper-copy";
-import { shortName } from "./short-name";
 
 export const CONFIRM_COPY = {
   howItEnded: TIMEKEEPER_COPY["TK-R6"],
   matchLength: TIMEKEEPER_COPY["TK-R7"],
   helper: TIMEKEEPER_COPY["TK-R8"],
-  /** The toast when a confirm met a result the timekeeper had since edited. */
-  resultChanged: TIMEKEEPER_COPY["TK-RC4"] as TimekeeperToast,
+  /** The toast when a timekeeper-mode dispute met a result the timekeeper had since edited (TKS-N48). */
+  resultChanged: { title: TIMEKEEPER_COPY["TKS-N48"].title, description: TIMEKEEPER_COPY["TKS-N48"].body } as TimekeeperToast,
   /** The toast title when a confirm failed, both modes (the two-athlete toast adds the error's message). */
   couldNotConfirm: SHIPPED_COPY.couldNotConfirm,
   /** PM29: the description under a timekeeper-mode press's failure title (the two-athlete toasts keep the error's message). */
@@ -55,32 +54,3 @@ export const CONFIRM_COPY = {
     noClock: SHIPPED_COPY.noClock,
   },
 } as const;
-
-export interface TimekeeperConfirmHeader {
-  kicker: string;
-  /** Replaces the helper (TK-R8) after an edit; null keeps it. */
-  line: string | null;
-}
-
-/**
- * The confirm header in timekeeper mode: who recorded the result, from the
- * start (not once a confirmation shows, as in the two-athlete flow). A blank
- * name names nobody (the shipped `RESULT RECORDED`), never the opponent
- * (jits-o47s.27).
- */
-export function timekeeperConfirmHeader({
-  recorderName,
-  recordedByAdmin,
-  editCount,
-}: {
-  recorderName: string;
-  recordedByAdmin: boolean;
-  editCount: number;
-}): TimekeeperConfirmHeader {
-  if (recordedByAdmin) return { kicker: TIMEKEEPER_COPY["TK-R5b"], line: null };
-  const name = recorderName.trim() ? shortName(recorderName) : null;
-  if (editCount > 0) {
-    return { kicker: name ? TIMEKEEPER_COPY["TK-RC1"](name) : SHIPPED_COPY.resultRecorded, line: TIMEKEEPER_COPY["TK-RC2"] };
-  }
-  return { kicker: name ? TIMEKEEPER_COPY["TK-R5"](name) : SHIPPED_COPY.resultRecorded, line: null };
-}

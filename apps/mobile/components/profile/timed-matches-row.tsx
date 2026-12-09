@@ -28,7 +28,7 @@ export function TimedMatchesRow() {
     <View
       testID={TIMED_MATCHES_ROW_TEST_ID}
       accessible
-      accessibilityLabel={`${copy.title} ${value}`}
+      accessibilityLabel={TIMEKEEPER_COPY["TKS-N29"]({ n: String(n) })}
       className="flex-row items-center justify-between bg-surface-3 border border-hairline rounded-md px-4 py-3"
     >
       <Text className="font-mono-bold tabular-nums text-micro text-ink-3 uppercase tracking-caps-xl">{copy.title}</Text>

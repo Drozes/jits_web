@@ -216,8 +216,11 @@ export function relationLines(r: RelationInput, ctx: Pick<ViewerCtx, "side" | "o
   if (r.distanceBand === "on_the_mat") location = C["TKS-013"];
   else if (known && r.isLive === false && context !== "search") location = C["TKS-018"];
   let relation = timedTag(r, ctx, context);
-  if (!relation && r.sameGym && r.pickedBy) {
-    relation = r.pickedBy === ctx.side ? C["TKS-065"] : C["TKS-055"]({ athleteB: ctx.otherShort });
+  if (!relation && r.pickedBy) {
+    // A pick from the same gym says so (TKS-065, TKS-055); any other pick still says whose (TKS-N24, TKS-N25; PM-TKS-88 m-8).
+    const mine = r.pickedBy === ctx.side;
+    if (r.sameGym) relation = mine ? C["TKS-065"] : C["TKS-055"]({ athleteB: ctx.otherShort });
+    else relation = mine ? C["TKS-N24"] : C["TKS-N25"]({ athleteB: ctx.otherShort });
   }
   if (!relation && r.friendOf) {
     const mineToo = r.friendOf === "both" || r.friendOf === ctx.side;

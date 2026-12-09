@@ -21,8 +21,10 @@ type Client = SupabaseClient<Database>;
  * so a screen branches on `error.code` and shows the copy deck string for it
  * (spec 14.9 X1, ARCHITECTURE M-R4). The `message` is the deck's own string
  * where the deck has one for that refusal on its own (TK-T6, TK-T8, TK-ED7,
- * TK-P8, TK-P9, TK-K9, TK-RC4; pinned to `timekeeper-copy.ts` by the mobile
- * test `timekeeper-copy.test.ts`), else a plain fallback that no
+ * TK-P8, TK-P9 and TKS-N48's title, pinned to `timekeeper-copy.ts` by the
+ * mobile test `timekeeper-copy.test.ts`; `mustRecord` keeps the shipped
+ * TK-K9 words, which that test pins as a literal since the F-final cleanup
+ * deleted TK-K9), else a plain fallback that no
  * timekeeper-mode screen renders (the mobile guard
  * `timekeeper-mode-guard.test.ts`, "M-R4").
  */
@@ -57,7 +59,7 @@ export const TIMEKEEPER_DECK_MESSAGES = {
   busyCompeting: "Running their own match",
   /** TK-K9: the timekeeper always records. */
   mustRecord: "Timekeepers always record this match.",
-  /** TK-RC4 (title): the result changed under a confirm. */
+  /** TKS-N48 (title; the retired TK-RC4 had the same words): the result changed under a dispute. */
   resultChanged: "The result just changed",
 } as const;
 
@@ -726,56 +728,6 @@ export async function getTimekeeperMatchState(
 // Picker and seat (BE-B, jr_be 024 4.3)
 // ---------------------------------------------------------------------------
 
-export interface TimekeeperCandidate {
-  athleteId: string;
-  displayName: string;
-  avatarUrl: string | null;
-  currentElo: number | null;
-  isLive: boolean;
-  /** Whose friend they are; null for a nearby athlete who is nobody's friend. */
-  friendOf: "challenger" | "opponent" | "both" | null;
-  /** The arena band (`on_the_mat` or a band id); never a distance. Null for a friend who is not nearby. */
-  distanceBand: string | null;
-}
-
-export interface TimekeeperCandidates {
-  friends: TimekeeperCandidate[];
-  nearby: TimekeeperCandidate[];
-}
-
-function parseCandidate(r: Row): TimekeeperCandidate | null {
-  const athleteId = str(r.athlete_id);
-  if (!athleteId) return null;
-  return {
-    athleteId,
-    displayName: str(r.display_name) ?? "",
-    avatarUrl: str(r.avatar_url),
-    currentElo: num(r.current_elo),
-    isLive: r.is_live === true,
-    friendOf: oneOf(r.friend_of, ["challenger", "opponent", "both"] as const),
-    distanceBand: str(r.distance_band),
-  };
-}
-
-export function parseTimekeeperCandidates(data: unknown): TimekeeperCandidates | null {
-  if (!isRow(data) || data.ok !== true) return null;
-  const list = (v: unknown) =>
-    rows(v).flatMap((r) => {
-      const c = parseCandidate(r);
-      return c ? [c] : [];
-    });
-  return { friends: list(data.friends), nearby: list(data.nearby) };
-}
-
-/**
- * Who either athlete of a pending timekeeper-mode match may ask (R3).
- * @deprecated The shipped shape (`friends`, `nearby`, `current_elo`); use
- * `getTimekeeperCandidateSections`. Deleted in Foundation's cleanup commit.
- */
-export function getTimekeeperCandidates(supabase: Client, matchId: string): Promise<TkResult<TimekeeperCandidates>> {
-  return call(() => supabase.rpc("get_timekeeper_candidates", { p_match_id: matchId }), parseTimekeeperCandidates);
-}
-
 /**
  * The answer of a wrapper whose RPC the server no longer has (CONTRACT.md
  * part 2 section 2.6): no request is made, and the caller gets the code a
@@ -790,22 +742,15 @@ function rpcRemoved<T>(): Promise<TkResult<T>> {
  * @deprecated The server dropped `request_match_timekeeper` (PM-TKS-35; the
  * generated types of backend 1b42227 have no such function); the queue
  * (`addTimekeeperToQueue`) replaces it. A stub that makes no request and
- * returns `RPC_MISSING` (Part 2 2.6) until the cleanup commit deletes it.
+ * returns `RPC_MISSING` (Part 2 2.6). No app code calls it; the F-final
+ * cleanup keeps it only for the harness bot (`tools/match-loop/bot/timekeeper.ts`
+ * on `tks/harness`), and it goes once H moves the bot to the queue.
  */
 export function requestMatchTimekeeper(
   _supabase: Client,
   _matchId: string,
   _inviteeId: string,
 ): Promise<TkResult<{ requestId: string; expiresAt: string }>> {
-  return rpcRemoved();
-}
-
-/**
- * Withdraw an open request (R5).
- * @deprecated The server dropped `cancel_timekeeper_request` (PM-TKS-35); a
- * stub returning `RPC_MISSING` until the cleanup commit.
- */
-export function cancelTimekeeperRequest(_supabase: Client, _requestId: string): Promise<TkResult<void>> {
   return rpcRemoved();
 }
 
@@ -992,6 +937,9 @@ export function leaveMatchAsTimekeeper(
  * the opponent's weigh-in (the merged "Weight looks right, I'm ready").
  * @deprecated The shipped two-argument ready; an own-weight match refuses it
  * with WEIGHT_SEEN_REQUIRED once the opponent has a weight. Use `markReady`.
+ * No app code calls it since the F-final cleanup retired the merged ready
+ * (R-B9); it stays only for the harness bot (`markReady()` in
+ * `tools/match-loop/bot/timekeeper.ts` on `tks/harness`) until H moves off it.
  */
 export function markMatchReady(
   supabase: Client,
@@ -1007,16 +955,11 @@ export function markMatchReady(
 export type TimekeeperWeightVerdict = "confirm" | "flag" | "withdraw";
 
 /**
- * The timekeeper's verdict on one athlete's weigh-in (R11). `weightSeen` is
- * the weight on screen, which is that athlete's rated weight from the state
- * (`ratedWeightOf`, PM26), never the profile weight: confirm and flag are
- * refused WEIGHT_CHANGED when it is no longer that athlete's rated weight,
- * and always when it is left out.
- */
-/**
  * @deprecated The timekeeper weight verdict is retired (B-27, PM-TKS-35) and
  * the server dropped `check_athlete_weight_as_timekeeper`; a stub returning
- * `RPC_MISSING` until the cleanup commit.
+ * `RPC_MISSING`. No app code calls it; the F-final cleanup keeps it only for
+ * the harness bot (`verdict()` in `tools/match-loop/bot/timekeeper.ts` on
+ * `tks/harness`), and it goes once H drops the verdicts.
  */
 export function checkAthleteWeightAsTimekeeper(
   _supabase: Client,

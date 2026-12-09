@@ -120,7 +120,6 @@ const mockReconcile = jest.fn();
 function Screen({ state = tkState(), subFlag = true }: { state?: TimekeeperMatchState | null; subFlag?: boolean }) {
   const flow = tkFlow(TK, { subFlag, state });
   // The step renderer's input, exactly as it builds it (PM26).
-  const ratedWeights = stepSeams(flow.roles, flow.tkState).ratedWeights ?? [];
   return (
     <MatchFlowProvider match={flow.match} roles={flow.roles} tkState={flow.tkState}>
       <MatchSyncProvider
@@ -134,7 +133,7 @@ function Screen({ state = tkState(), subFlag = true }: { state?: TimekeeperMatch
       >
         <FaceoffProvider {...timekeeperFaceoffProps(flow)}>
           <FaceoffTimekeeperTop />
-          <FaceoffTimekeeper matchId="M1" durationSeconds={300} exitHref="/arena" ratedWeights={ratedWeights} />
+          <FaceoffTimekeeper matchId="M1" durationSeconds={300} exitHref="/arena" />
         </FaceoffProvider>
       </MatchSyncProvider>
     </MatchFlowProvider>
@@ -308,6 +307,19 @@ describe("Start (TK-K6) and its reason (frames 1, 2, 3, 6; P-TKS-04 frame 6)", (
 
   it("a weight hold names nobody", async () => {
     expect(await reasonFor(tkState({ ready: [CH, OP], startBlockers: ["weight_flagged"] }))).toEqual({ reason: "ON HOLD · WEIGHT CHECK", disabled: true });
+  });
+
+  it("PM-TKS-88 M-3: during a weight hold the line under Start is TKS-211 (P-TKS-04 frame 6), not the stay-in-the-app line", async () => {
+    const held = render(<Screen state={tkState({ ready: [CH, OP], startBlockers: ["weight_flagged"] })} />);
+    await flush();
+    expect(textOf(held, "faceoff-hold-line")).toBe(C["TKS-211"]);
+    expect(held.queryByTestId("faceoff-stay-in-app")).toBeNull();
+    held.unmount();
+    // Negative: with no hold the stay-in-the-app line is back and TKS-211 is gone.
+    const open = render(<Screen state={tkState({ ready: [CH, OP], startBlockers: [] })} />);
+    await flush();
+    expect(textOf(open, "faceoff-stay-in-app")).toBe(C["TKS-228"]);
+    expect(open.queryByTestId("faceoff-hold-line")).toBeNull();
   });
 
   it("before the first state read: WAITING FOR BOTH ATHLETES", async () => {
@@ -673,7 +685,10 @@ describe("Leave: the seat's drop-out before the start (A5, R21; TK-K14)", () => 
     const want = C["TK-K14"]({ a: "M. Reyes", b: "D. Okafor" });
     expect(alert).toHaveBeenCalledTimes(1);
     const [title, body, buttons] = alert.mock.calls[0];
-    expect({ title, body, buttons: buttons?.map((b) => b.text) }).toEqual({ title: want.title, body: want.body, buttons: [want.cancel, want.confirm] });
+    // PM-TKS-88 M-1: TK-K14's title and buttons, the body TKS-N13; never TK-K14's false body.
+    const n13 = C["TKS-N13"]({ athleteA: "M. Reyes", athleteB: "D. Okafor" });
+    expect({ title, body, buttons: buttons?.map((b) => b.text) }).toEqual({ title: want.title, body: n13, buttons: [want.cancel, want.confirm] });
+    expect(body).not.toBe(want.body);
   });
 
   it("confirmed: leave_match_as_timekeeper, then TK-K17 and the exit, with no cancel for the athletes", async () => {
@@ -876,6 +891,23 @@ describe("the post-accept camera and microphone step on the face-off", () => {
     await flush();
     expect(asks).toBe(1);
     second.getByTestId("faceoff-start");
+  });
+
+  it("r2-n1: a seat the step released keeps Start off even while the recorder still reads the camera as granted", async () => {
+    // A stale recorder read: the camera granted, the microphone missing, so the step opens for the microphone;
+    // the step's own read finds the camera refused and releases the seat for it.
+    mockRecorder.permission = { granted: true, canAskAgain: true };
+    mockRecorder.micPermission = { granted: false, canAskAgain: true };
+    mockSource.camera = { granted: false, canAskAgain: true };
+    mockSource.mic = { granted: false, canAskAgain: true };
+    mockSource.requestCamera = async () => ({ granted: false, canAskAgain: false });
+    mockSource.requestMicrophone = async () => GRANTED;
+    const s = render(<Screen state={tkState(OPEN)} />);
+    await flush();
+    await flush();
+    expect(mockRelease).toHaveBeenCalledTimes(1);
+    s.getByTestId("faceoff-camera-denied-exit");
+    expect(s.getByTestId("faceoff-start").props.accessibilityState.disabled).toBe(true);
   });
 
   it("n-3: a step finished before the state read named the seat counts for that seat once named", async () => {

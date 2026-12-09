@@ -246,11 +246,12 @@ afterEach(() => {
 });
 
 describe("the timekeeper runs the clock", () => {
-  it("has the controls, the TK-L1 kicker and Leave; no TK-L2 strip", () => {
+  it("has the controls and Leave; no kicker (the retired TK-L1, PM-TKS-88 M-4) and no TK-L2 strip", () => {
     const s = asTimekeeper();
     s.getByTestId("live-pause-toggle");
     s.getByTestId("live-end");
-    expect(s.getByTestId("live-timekeeper-kicker")).toHaveTextContent("YOU RUN THE CLOCK");
+    expect(s.queryByTestId("live-timekeeper-kicker")).toBeNull();
+    expect(s.queryByText("YOU RUN THE CLOCK")).toBeNull();
     expect(s.getByTestId("live-timekeeper-leave").props.accessibilityLabel).toBe("Leave");
     expect(s.queryByTestId("live-clock-runner")).toBeNull();
   });
@@ -342,7 +343,8 @@ describe("the timekeeper runs the clock", () => {
     const s = asTimekeeper();
     emitSnapshot({ status: "in_progress", ended_at: ENDED_AT, final_elapsed_s: 228 });
     expect(s.queryByText(/ENDED THE MATCH/)).toBeNull();
-    s.getByTestId("live-timekeeper-kicker");
+    // The timekeeper's live screen is up (its TK-L1 kicker left with PM-TKS-88 M-4).
+    s.getByTestId("live-timekeeper-screen");
   });
 
   it("stops auto-retrying a failing server end after a bounded number of attempts", async () => {
@@ -491,7 +493,8 @@ describe("the timekeeper's Leave while the clock runs (A4, TK-K16)", () => {
     await flush();
     expect(s.getByTestId("live-end")).toHaveTextContent("ENDING");
     expect(s.queryByTestId("live-timekeeper-leave")).toBeNull();
-    s.getByTestId("live-timekeeper-kicker");
+    // The timekeeper's live screen is up (its TK-L1 kicker left with PM-TKS-88 M-4).
+    s.getByTestId("live-timekeeper-screen");
   });
 
   it("no Leave once the server ended the clock", async () => {
@@ -845,7 +848,8 @@ describe("through LiveStage, as the renderer mounts it (past GO)", () => {
       },
       "tk-1",
     );
-    s.getByTestId("live-timekeeper-kicker");
+    // The timekeeper's live screen is up (its TK-L1 kicker left with PM-TKS-88 M-4).
+    s.getByTestId("live-timekeeper-screen");
     expect(s.getByTestId("tk-d9")).toHaveTextContent(`chip ${TIMEOUT_AT}`);
   });
 

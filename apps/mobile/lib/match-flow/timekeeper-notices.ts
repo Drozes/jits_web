@@ -209,7 +209,8 @@ export interface NoticeCopy {
 /**
  * The words of a notice (P-TKS-02 frames 2b, 2c, 2d; PM-TKS-11 item 1):
  *  - standby released: "Not needed this time." and "{TK} is timing this
- *    one. Thanks for being up for it." (when the name is known), then
+ *    one. Thanks for being up for it." (when the name is known; else
+ *    TKS-N22 "Someone else is timing this one. ...", PM-TKS-88 m-7), then
  *    "You're still live, ..." when live, else Go live;
  *  - swapped: "Not needed this time" and TKS-111 when live, else its first
  *    two sentences and Go live;
@@ -220,7 +221,7 @@ export interface NoticeCopy {
 export function noticeCopy(n: Pick<TimekeeperNotice, "kind" | "reason" | "timekeeperName" | "live">, short: (name: string) => string): NoticeCopy {
   if (n.kind === "standby_released") {
     const parts: string[] = [];
-    if (n.timekeeperName) parts.push(C["TKS-V03"]({ timekeeper: short(n.timekeeperName) }));
+    parts.push(n.timekeeperName ? C["TKS-V03"]({ timekeeper: short(n.timekeeperName) }) : C["TKS-N22"]);
     if (n.live) parts.push(C["TKS-V04"]);
     return { title: C["TKS-V02"], body: parts.join(" "), goLive: !n.live };
   }

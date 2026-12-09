@@ -238,8 +238,9 @@ describe("frame 7: KEEP ELO RATED OPEN (today's binary)", () => {
 
   it("F07.7-a: the shipped TK-R2 and TK-R3 are gone, and so are the confirm progress rows (D-8)", () => {
     const s = render(screenFor(matchOf(), tkStateOf(), ["op"]));
-    expect(s.queryByText(C["TK-R2"])).toBeNull();
-    expect(s.queryByText(C["TK-R3"](PAIR))).toBeNull();
+    // The retired ids' words (TK-R2 and TK-R3 left in the F-final cleanup).
+    expect(s.queryByText("Result recorded")).toBeNull();
+    expect(s.queryByText(`${PAIR.a} and ${PAIR.b} confirm it next. Your rating isn't affected.`)).toBeNull();
     expect(s.queryByText(SHIPPED_COPY.waiting)).toBeNull();
     expect(s.queryByText(SHIPPED_COPY.athleteConfirmed("D. OKAFOR"))).toBeNull();
     expect(s.queryByTestId(/timekeeper-done-athlete-/)).toBeNull();
@@ -628,7 +629,7 @@ describe("Edit result (A8, A24, D-10)", () => {
   it("D-8: confirmations no longer close it (TK-ED6 is gone)", () => {
     const s = render(screenFor(matchOf(), tkStateOf(), ["ch", "op"]));
     s.getByTestId("result-edit-open");
-    expect(s.queryByText(C["TK-ED6"])).toBeNull();
+    expect(s.queryByText("Editing is closed. Both athletes confirmed.")).toBeNull();
   });
 
   it("closed by a dispute: DISPUTED, then TK-ED5 once the broadcast names the athlete", () => {

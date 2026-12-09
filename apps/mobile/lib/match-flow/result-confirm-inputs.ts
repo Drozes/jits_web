@@ -37,27 +37,12 @@ export function resultStepInputs(
 }
 
 /**
- * Timekeeper mode (A8, R18): the timekeeper recorded this result and can
- * still edit it. The confirm carries the edit count it confirms at, and the
- * header follows who recorded it and whether it was edited.
+ * The confirm step's inputs beyond the seams (`ConfirmStep`'s
+ * `matchLengthSeconds`). Two-athlete only: the timekeeper-mode result
+ * (`timekeeperResult`) left in the F-final cleanup (D-11; D-8 gave a
+ * timekeeper-mode athlete no confirm step).
  */
-export interface TimekeeperResult {
-  /** `matches.result_edit_count` of the result on screen. */
-  editCount: number;
-  /** An admin recorded the stalled result (TK-R5b, PM19). */
-  recordedByAdmin: boolean;
-  /**
-   * The result as the match in hand has it now (an edit changes it, A8);
-   * null or omitted before the result is read, when this phone's own copy
-   * stands in.
-   */
-  result?: BroadcastResult | null;
-}
-
-/** The confirm step's inputs beyond the seams (`ConfirmStep`'s `timekeeperResult`, `matchLengthSeconds`). */
 export interface ConfirmStepInputs {
-  /** Only for an athlete whose result the timekeeper records; undefined, the two-athlete confirm. */
-  timekeeperResult: TimekeeperResult | undefined;
   /**
    * The clock when the match ended: the server's (timekeeper mode), else this
    * phone's reading at the end (a draw rebuilt from the DB has no other).
@@ -65,23 +50,8 @@ export interface ConfirmStepInputs {
   matchLengthSeconds: number | null;
 }
 
-export function confirmStepInputs(
-  match: Pick<MatchDetails, "final_elapsed_s" | "result_edit_count" | "result_recorded_by_admin">,
-  roles: Pick<MatchRoles, "me" | "opponent" | "athletes" | "caps">,
-  initialFinishSeconds?: number,
-): ConfirmStepInputs {
-  // Someone else (the timekeeper) records this athlete's result: it can be edited under them.
-  const recordedByTimekeeper = roles.caps.resultEntry === "wait";
-  return {
-    timekeeperResult: recordedByTimekeeper
-      ? {
-          editCount: match.result_edit_count ?? 0,
-          recordedByAdmin: match.result_recorded_by_admin === true,
-          result: resultFromRoles(roles),
-        }
-      : undefined,
-    matchLengthSeconds: match.final_elapsed_s ?? initialFinishSeconds ?? null,
-  };
+export function confirmStepInputs(match: Pick<MatchDetails, "final_elapsed_s">, initialFinishSeconds?: number): ConfirmStepInputs {
+  return { matchLengthSeconds: match.final_elapsed_s ?? initialFinishSeconds ?? null };
 }
 
 /** The verdict's result inputs (`VerdictStep`'s `submissionName`, `finishTimeSeconds`, `resultType`). */

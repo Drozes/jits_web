@@ -7,7 +7,7 @@ import { clockRunnerName } from "@/lib/match-flow/clock-runner-name";
 import { TRACKING, typeStep } from "@/lib/typography";
 import { Button } from "@/components/ui/elo-system/button";
 import { BROADCAST, BROADCAST_RADIUS, BROADCAST_SIZE, TABULAR } from "./broadcast-tokens";
-import { HudTag, HudTagButton } from "./hud-tag";
+import { HudTagButton } from "./hud-tag";
 import { TimekeeperOfflineBanner } from "./timekeeper-offline-banner";
 
 /**
@@ -18,26 +18,24 @@ import { TimekeeperOfflineBanner } from "./timekeeper-offline-banner";
  */
 
 /**
- * The timekeeper's HUD: the TK-L1 kicker and, while the clock runs, Leave
- * (absent `onLeave`: no Leave, as after the end, TK-K14). `onLeave` opens the
- * TK-K16 alert; `leaveDisabled` dims it while another live control is in
- * flight, as the pause and end controls are.
+ * The timekeeper's HUD: Leave while the clock runs (absent `onLeave`: no
+ * Leave, as after the end). `onLeave` opens the TK-K16 alert; `leaveDisabled`
+ * dims it while another live control is in flight, as the pause and end
+ * controls are. No kicker: P-TKS-06 frame 1 draws none, and the retired TK-L1
+ * ("YOU RUN THE CLOCK") left with PM-TKS-88 M-4; the Leave tag stays (PM-TKS-88
+ * item 1, PM-TKS-68).
  */
 export function TimekeeperHud({ onLeave, leaveDisabled = false }: { onLeave?: () => void; leaveDisabled?: boolean }) {
   const leave = TIMEKEEPER_COPY["TK-K16"].confirm;
+  if (!onLeave) return null;
   return (
-    <>
-      <HudTag label={TIMEKEEPER_COPY["TK-L1"]} testID="live-timekeeper-kicker" />
-      {onLeave ? (
-        <HudTagButton
-          testID="live-timekeeper-leave"
-          label={leave.toUpperCase()}
-          accessibilityLabel={leave}
-          onPress={onLeave}
-          disabled={leaveDisabled}
-        />
-      ) : null}
-    </>
+    <HudTagButton
+      testID="live-timekeeper-leave"
+      label={leave.toUpperCase()}
+      accessibilityLabel={leave}
+      onPress={onLeave}
+      disabled={leaveDisabled}
+    />
   );
 }
 
@@ -144,7 +142,7 @@ export interface TimekeeperLiveSlotsInput {
 /**
  * What the live screen's shared slots show in timekeeper mode, from the live
  * seam alone (no mode or role read here, M-R3): on the phone that runs the
- * clock, the TK-L1 kicker and Leave in the HUD (until the clock ends) and the
+ * clock, Leave in the HUD (until the clock ends; no kicker, PM-TKS-88 M-4) and the
  * camera banner, which replaces the shipped centred no-video plate
  * (`hideNoVideoPlate`; board P-TK-B7 frame 2b keeps only the NO VIDEO tally);
  * on a phone that watches it, TK-L2 in the controls' place and TK-D7 while

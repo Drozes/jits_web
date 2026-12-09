@@ -29,7 +29,7 @@ jest.mock("@jits/shared/api/timekeeper", () => ({
 import { toast } from "@/components/ui/toast";
 import { deriveMatchRoles } from "@/lib/match-flow/match-roles";
 import { INTENT_WAIT_MS, useOwnWeightFaceoff, type OwnWeightFaceoffParams } from "@/lib/match-flow/use-own-weight-faceoff";
-import { SHIPPED_COPY } from "@/lib/match-flow/timekeeper-copy";
+import { SHIPPED_COPY, TIMEKEEPER_COPY } from "@/lib/match-flow/timekeeper-copy";
 import { TK_STATE_ADDITIONS } from "../../support/timekeeper-state-additions";
 
 const p = (id: string) => ({ athlete_id: id, display_name: id, current_elo: null, current_weight: null, profile_photo_url: null, role: "competitor", outcome: null, elo_before: null, elo_after: null, elo_delta: null, weight_division_gap: null });
@@ -151,14 +151,16 @@ describe("Ready", () => {
     await act(async () => resolve({ ok: true, data: st(["me"]) }));
   });
 
-  it("an unexplained refusal: the shipped title and the guidance, never the server's text (M-R4)", async () => {
+  it("an unexplained refusal: TKS-N43 and the guidance, never the server's text (M-R4; PM-TKS-88 m-3)", async () => {
     mockMarkReady.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "server words" } });
     const h = mount(st([]));
     await flush();
     await act(async () => {
       await h.result.current.ready();
     });
-    expect(toast.error).toHaveBeenCalledWith({ text1: SHIPPED_COPY.couldNotSaveCheck, description: SHIPPED_COPY.checkConnection });
+    expect(toast.error).toHaveBeenCalledWith({ text1: TIMEKEEPER_COPY["TKS-N43"], description: SHIPPED_COPY.checkConnection });
+    // Negative: never the legacy check plate's title, never the server's text.
+    expect(JSON.stringify((toast.error as jest.Mock).mock.calls)).not.toContain(SHIPPED_COPY.couldNotSaveCheck);
     expect(JSON.stringify((toast.error as jest.Mock).mock.calls)).not.toMatch(/server words/);
   });
 });

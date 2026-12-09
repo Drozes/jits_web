@@ -92,7 +92,7 @@ export interface LiveStepProps {
    * to this phone's end, or the read that shows it.
    */
   endVia?: EndVia;
-  /** Timekeeper mode with a seated timekeeper (`stepSeams`): TK-L1, TK-L2, TK-D7, TK-D9, TK-L3, TK-K16. */
+  /** Timekeeper mode with a seated timekeeper (`stepSeams`): TK-L2, TK-D7, TK-D9, TK-L3, TK-K16. */
   timekeeper?: LiveTimekeeperSeam;
   /**
    * The left-hand mirror of the timekeeper's thumb bar (PAUSE under the left
@@ -133,7 +133,7 @@ const TIME_WARNING_SECONDS = 10;
  * OPPONENT_ENDED_INTERSTITIAL_MS before the END step.
  *
  * Timekeeper mode (spec 4.2 Live and End, 4.3; the `endVia` and
- * `timekeeper` seams): the timekeeper's phone runs the clock (TK-L1, Leave
+ * `timekeeper` seams): the timekeeper's phone runs the clock (Leave
  * with TK-K16, the server end, TK-L3 when its camera fails); an athlete's
  * phone watches it (TK-L2, TK-D7 while the timekeeper is offline) and never
  * ends it; every phone shows TK-D9 while paused. The DB moves every phone

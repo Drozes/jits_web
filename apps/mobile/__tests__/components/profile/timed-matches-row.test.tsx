@@ -32,7 +32,9 @@ describe("TimedMatchesRow (F07.x-b)", () => {
     expect(s.getByText(COPY.title)).toBeTruthy();
     expect(s.getByTestId(`${TIMED_MATCHES_ROW_TEST_ID}-value`)).toHaveTextContent(COPY.body({ n: String(n) }));
     expect(row.props.accessible).toBe(true);
-    expect(row.props.accessibilityLabel).toBe(`${COPY.title} ${COPY.body({ n: String(n) })}`);
+    // PM-TKS-88 m-12: spoken as TKS-N29 ("Timed {n} matches"), never the upper-case title read out.
+    expect(row.props.accessibilityLabel).toBe(TIMEKEEPER_COPY["TKS-N29"]({ n: String(n) }));
+    expect(row.props.accessibilityLabel).not.toBe(`${COPY.title} ${COPY.body({ n: String(n) })}`);
     // Mono tabular numerals for the count; never red or green (data is ink).
     const value = s.getByTestId(`${TIMED_MATCHES_ROW_TEST_ID}-value`);
     expect(value.props.className).toMatch(/\bfont-mono-bold\b/);

@@ -97,6 +97,14 @@ describe("statusLine, two-athlete (TA-08: the shipped strings plus the D-12 line
     }
   });
 
+  it("PM-TKS-89: a cleared ready wins over a start call in flight; not cleared, STARTING MATCH... stays", () => {
+    const cleared = statusLine(base({ cleared: true, meReady: false, oppReady: true, starting: true }));
+    expect([cleared.kind, cleared.text, cleared.spinner]).toEqual(["cleared", C["TKS-162"], false]);
+    // Negative: with my ready not cleared, the start in flight keeps its spinner line.
+    const starting = statusLine(base({ cleared: false, meReady: true, oppReady: true, starting: true }));
+    expect([starting.kind, starting.text, starting.spinner]).toEqual(["starting", SHIPPED_COPY.starting, true]);
+  });
+
   it("the cleared line shows only while my ready is cleared (negative: ready again)", () => {
     expect(statusLine(base({ cleared: true, meReady: true })).kind).toBe("waiting_opponent");
   });
@@ -110,7 +118,7 @@ describe("statusLine, two-athlete (TA-08: the shipped strings plus the D-12 line
 describe("statusLine, timekeeper mode (F03.1-m: the real blocker, the hold once)", () => {
   it.each([
     ["not ready, camera coming up", tk({ seat: { state: "not_ready", name: "J. Cruz" } }), "not_ready", C["TKS-141"]({ timekeeper: "J. Cruz" })],
-    ["not ready, seat ready", tk(), "not_ready", C["TK-F6"]("J. Cruz")],
+    ["not ready, seat ready", tk(), "not_ready", C["TKS-N47"]({ timekeeper: "J. Cruz" })],
     ["ready, waiting for the opponent", tk({ meReady: true }), "waiting_opponent", C["TKS-151"]({ athleteB: "D. Okafor" })],
     ["both ready, seat ready", tk({ meReady: true, oppReady: true }), "both_ready", C["TK-F5"]("J. Cruz")],
     ["both ready, seat not ready", tk({ meReady: true, oppReady: true, seat: { state: "not_ready", name: "J. Cruz" } }), "waiting_timekeeper", C["TKS-151"]({ athleteB: "J. Cruz" })],
@@ -121,6 +129,14 @@ describe("statusLine, timekeeper mode (F03.1-m: the real blocker, the hold once)
   ])("%s", (_n, facts, kind, text) => {
     const l = statusLine(facts);
     expect([l.kind, l.text]).toEqual([kind, text]);
+  });
+
+  it("PM-TKS-88: not ready with the seat ready is TKS-N47 in frame 1's caps pattern, never the retired TK-F6 prose", () => {
+    const l = statusLine(tk());
+    expect(l).toMatchObject({ kind: "not_ready", text: "READY WHEN YOU ARE · J. CRUZ IS READY", prose: false });
+    expect(l.text).not.toMatch(/starts the match once you're both ready/i);
+    // Negative: with the seat not ready the camera line stays.
+    expect(statusLine(tk({ seat: { state: "not_ready", name: "J. Cruz" } })).text).toBe(C["TKS-141"]({ timekeeper: "J. Cruz" }));
   });
 
   it("frame 3: the countdown line under it; the beeps only with the audio capability (C7)", () => {
@@ -233,18 +249,18 @@ describe("the weight flag", () => {
 describe("the NO CONTEST line (P-TKS-04 frame 7, PM-TKS-47, PM-TKS-40, TA-S31)", () => {
   const names = { me: "M. Reyes", opponent: "D. Okafor" };
   it.each([
-    ["flagger, re-weighed", { flaggerId: ME, subjectId: OPP, outcome: "cancelled", answer: "reweighed" }, "TKS-V11", null],
-    ["flagged, re-weighed", { flaggerId: OPP, subjectId: ME, outcome: "cancelled", answer: "reweighed" }, "TKS-215", null],
-    ["flagger, kept", { flaggerId: ME, subjectId: OPP, outcome: "cancelled", answer: "kept" }, "TKS-V24", "TKS-V11"],
-    ["flagged, kept", { flaggerId: OPP, subjectId: ME, outcome: "cancelled", answer: "kept" }, "TKS-V23", "TKS-215"],
-    ["flagger, no-answer card", { flaggerId: ME, subjectId: OPP, outcome: "cancelled_no_answer" }, "TKS-N16", null],
-    ["flagged, no-answer card", { flaggerId: OPP, subjectId: ME, outcome: "cancelled_no_answer" }, "TKS-N17", null],
-    ["neutral lapse", { flaggerId: ME, subjectId: OPP, outcome: "no_answer" }, "TKS-N03", null],
-    ["face-off timeout", { flaggerId: OPP, subjectId: ME, outcome: "faceoff_timeout" }, "TKS-N03", null],
-  ] as const)("%s", (_n, o, id, fallback) => {
+    ["flagger, re-weighed", { flaggerId: ME, subjectId: OPP, outcome: "cancelled", answer: "reweighed" }, "TKS-V11"],
+    ["flagged, re-weighed", { flaggerId: OPP, subjectId: ME, outcome: "cancelled", answer: "reweighed" }, "TKS-215"],
+    ["flagger, kept", { flaggerId: ME, subjectId: OPP, outcome: "cancelled", answer: "kept" }, "TKS-V24"],
+    ["flagged, kept", { flaggerId: OPP, subjectId: ME, outcome: "cancelled", answer: "kept" }, "TKS-V23"],
+    ["flagger, no-answer card", { flaggerId: ME, subjectId: OPP, outcome: "cancelled_no_answer" }, "TKS-N16"],
+    ["flagged, no-answer card", { flaggerId: OPP, subjectId: ME, outcome: "cancelled_no_answer" }, "TKS-N17"],
+    ["neutral lapse", { flaggerId: ME, subjectId: OPP, outcome: "no_answer" }, "TKS-N03"],
+    ["face-off timeout", { flaggerId: OPP, subjectId: ME, outcome: "faceoff_timeout" }, "TKS-N03"],
+  ] as const)("%s", (_n, o, id) => {
     const r = noContestLine(flag({ status: "closed", ...(o as Partial<WeightFlagView>) }), ME, names);
     expect(r.line.id).toBe(id);
-    expect(r.fallback?.id ?? null).toBe(fallback);
+    expect(r).not.toHaveProperty("fallback");
   });
 
   it("the flagged athlete is never blamed; the opponent's name fills the line", () => {

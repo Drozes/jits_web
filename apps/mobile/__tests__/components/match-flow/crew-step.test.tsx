@@ -245,6 +245,9 @@ describe("frame 2: Who's timing? (challenger, nobody queued)", () => {
     expect(s.getByTestId("crew-lead-0")).toHaveTextContent(C["TKS-027"]);
     expect(s.getByTestId("crew-lead-1")).toHaveTextContent(C["TKS-028"]({ athleteB: "D. Okafor" }));
     expect(s.getByTestId("crew-deadline-text")).toHaveTextContent(C["TKS-029"]({ m: "9:58" }));
+    // PM-TKS-88 m-10: spoken as TKS-N46, never TK-W1's "Match cancels in" (false on the first window, which extends).
+    expect(s.getByTestId("crew-deadline").props.accessibilityLabel).toBe(C["TKS-N46"]({ spoken: "9 minutes 58 seconds" }));
+    expect(s.getByTestId("crew-deadline").props.accessibilityLabel).not.toMatch(/cancels/i);
     s.getByText(C["TKS-030"]);
     expect(s.getByTestId("crew-weight-value")).toHaveTextContent("172.5 LBS");
     s.getByText(C["TKS-032"]);

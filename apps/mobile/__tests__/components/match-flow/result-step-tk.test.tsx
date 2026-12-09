@@ -89,7 +89,8 @@ describe("the timekeeper records (sole)", () => {
     const s = renderSole();
     s.getByTestId("result-form-tk");
     expect(s.getByTestId("result-recording-for")).toHaveTextContent(C["TKS-273"]({ athleteA: "M. Reyes", athleteB: "D. Okafor" }));
-    expect(s.queryByText(C["TK-R1"]({ a: "M. Reyes", b: "D. Okafor" }))).toBeNull();
+    // The replaced TK-R1's words (the id left in the F-final cleanup).
+    expect(s.queryByText("You're recording for M. Reyes and D. Okafor. They confirm it next.")).toBeNull();
     expect(s.queryByText("YOU")).toBeNull();
     expect(s.queryByText("OPPONENT")).toBeNull();
     fireEvent.press(s.getByTestId("result-winner-op"));

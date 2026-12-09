@@ -160,6 +160,9 @@ describe("timekeep sheet", () => {
     expect(s.getByTestId("timekeep-asked-by")).toHaveTextContent(C["TKS-097"]({ athleteA: "M. Reyes" }));
     expect(s.getByTestId("timekeep-asked-by")).toHaveTextContent("M. REYES ASKED YOU");
     expect(s.getByTestId("timekeep-answer-in")).toHaveTextContent(C["TK-T5"](102));
+    // PM-TKS-88 m-11: spoken with TKS-A023's template, not read out as "ANSWER IN 1:42".
+    expect(s.getByTestId("timekeep-answer-in").props.accessibilityLabel).toBe(C["TKS-A023"]({ spoken: "1 minutes 42 seconds" }));
+    expect(s.getByTestId("timekeep-answer-in").props.accessibilityLabel).not.toBe(C["TK-T5"](102));
     s.getByText(C["TK-T1"]);
     s.getByLabelText(C["TKS-A022"]);
     // Challenger first, on the compact VS plate, read as one element.
@@ -181,7 +184,14 @@ describe("timekeep sheet", () => {
 
   it("the shipped lines the board dropped (TK-T2, TK-T7, TK-T8) are gone, and no weight or rating number shows", async () => {
     const s = await open();
-    for (const id of ["TK-T2", "TK-T7", "TK-T8"] as const) expect(s.queryByText(C[id])).toBeNull();
+    // TK-T2 and TK-T7 left the deck module in the F-final cleanup: their shipped words.
+    for (const words of [
+      "You start the match, run the clock and record the result. Your rating isn't affected.",
+      "Timekeepers record the match on video. ELO RATED analyses the film with AI.",
+      C["TK-T8"],
+    ]) {
+      expect(s.queryByText(words)).toBeNull();
+    }
     expect(s.queryByText(/LBS|ELO|\d+\.\d/)).toBeNull();
     expect(s.queryByTestId("vs-plate-left-weight")).toBeNull();
     expect(s.queryByTestId("vs-plate-left-rating")).toBeNull();
@@ -411,7 +421,9 @@ describe("timekeep sheet", () => {
       expect(alert).toHaveBeenCalledTimes(1);
       expect(mockRespond).not.toHaveBeenCalled();
       const [title, , buttons] = alert.mock.calls[0];
-      expect(title).toBe(C["TK-T4"]);
+      // PM-TKS-88 m-6: the board's "Decline?" (TKS-N18), never the button's TK-T4 as the title.
+      expect(title).toBe(C["TKS-N18"]);
+      expect(title).not.toBe(C["TK-T4"]);
       expect(buttons?.map((b) => b.text)).toEqual([SHIPPED_COPY.back, C["TK-T4"]]);
       act(() => buttons?.[1].onPress?.());
       await flush();

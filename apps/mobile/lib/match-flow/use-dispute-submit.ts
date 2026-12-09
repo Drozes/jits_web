@@ -37,11 +37,11 @@ interface UseDisputeSubmitParams {
  *  - a refusal that means the match moved on (ALREADY_DISPUTED: the opponent
  *    disputed first; MATCH_NOT_PENDING: it was voided) closes the form with
  *    no toast and re-reads, so the DISPUTED verdict follows;
- *  - an edit the timekeeper saves while the form is open says TK-RC4 once
+ *  - an edit the timekeeper saves while the form is open says TKS-N48 once
  *    per edit (the form stays with the typed reason; Back shows the new
  *    result). One that lands while the dispute is out waits for the reply:
  *    a success leaves (the verdict shows the result), and a failure shows
- *    TK-RC4 alone, in place of the failure toast (one toast at a time): the
+ *    TKS-N48 alone, in place of the failure toast (one toast at a time): the
  *    athlete checks the new result before disputing again, since a dispute
  *    carries no edit count (R19) and closes the edit window (R17), and the
  *    form staying open with Submit back says it did not go through.
@@ -55,7 +55,7 @@ export function useDisputeSubmit({ matchId, timekeeperMode, onCancel, onSubmitte
   /** The count on screen now, read when the reply lands. */
   const countRef = React.useRef(editCount);
   countRef.current = editCount;
-  /** The count TK-RC4 last spoke for (or the form opened on). */
+  /** The count TKS-N48 last spoke for (or the form opened on). */
   const seenCountRef = React.useRef(editCount);
   React.useEffect(() => {
     if (editCount == null || submitting) return;
@@ -81,7 +81,7 @@ export function useDisputeSubmit({ matchId, timekeeperMode, onCancel, onSubmitte
         return;
       }
       if (code === "DISPUTE_WINDOW_CLOSED") {
-        // No dispute is possible any more: this toast, not TK-RC4, has the last word.
+        // No dispute is possible any more: this toast, not TKS-N48, has the last word.
         seenCountRef.current = countRef.current;
         void matchHaptics.error();
         toast.error(timekeeperMode ? { text1: "Dispute window closed" } : { text1: "Dispute window closed", description: res.error.message });
@@ -89,7 +89,7 @@ export function useDisputeSubmit({ matchId, timekeeperMode, onCancel, onSubmitte
         return;
       }
       if (timekeeperMode && countRef.current != null && seenCountRef.current != null && countRef.current > seenCountRef.current) {
-        // An edit landed while the dispute was out: TK-RC4 alone says it (the
+        // An edit landed while the dispute was out: TKS-N48 alone says it (the
         // effect, once nothing is in flight), so the athlete checks the new
         // result before disputing again.
         timekeeperMode.reread();

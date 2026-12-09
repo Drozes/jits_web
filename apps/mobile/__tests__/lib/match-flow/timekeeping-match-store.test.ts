@@ -9,7 +9,12 @@ import type { MyTimekeepingMatch } from "@jits/shared/api/timekeeper";
 
 const mockGetMyTimekeepingMatch = jest.fn();
 jest.mock("@jits/shared/api/timekeeper", () => ({
-  getMyTimekeepingMatch: (...a: unknown[]) => mockGetMyTimekeepingMatch(...a),
+  // The slot reads get_my_timekeeping_match through getMyTimekeeping since the F-final cleanup (one read for
+  // the match and the ended seat); this suite drives the match half and reads no ended seat.
+  getMyTimekeeping: async (...a: unknown[]) => {
+    const r = (await mockGetMyTimekeepingMatch(...a)) as { ok: boolean; data?: unknown; endedSeat?: unknown } | undefined;
+    return r?.ok ? { ok: true, data: { match: r.data ?? null, endedSeat: r.endedSeat ?? null } } : r;
+  },
 }));
 
 import {
@@ -17,6 +22,7 @@ import {
   isTimekeepingActive,
   isTimekeepingMatchOffered,
   refreshMyTimekeepingMatch,
+  useMyEndedSeat,
   useMyTimekeepingMatch,
 } from "@/lib/match-flow/timekeeping-match-store";
 
@@ -73,6 +79,25 @@ describe("isTimekeepingMatchOffered", () => {
     expect(isTimekeepingMatchOffered(recorded({ editOpen: false }), closes - 1)).toBe(false);
     expect(isTimekeepingMatchOffered(recorded({ editClosesAt: null }), closes - 1)).toBe(false);
     expect(isTimekeepingMatchOffered(recorded({ editClosesAt: "not a time" }), closes - 1)).toBe(false);
+  });
+});
+
+describe("the ended seat (F-final, slice A deviation 14)", () => {
+  it("the slot's one read also publishes the ended seat, for this athlete only, and a later read clears it", async () => {
+    __resetTimekeepingMatchStoreForTests();
+    const seat = { matchId: "tk-9", reason: "camera_denied", endedAt: "T", athletes: [] };
+    mockGetMyTimekeepingMatch.mockResolvedValueOnce({ ok: true, data: null, endedSeat: seat });
+    const mine = renderHook(() => useMyEndedSeat(ME));
+    const other = renderHook(() => useMyEndedSeat("someone-else"));
+    act(() => refreshMyTimekeepingMatch(CLIENT, ME));
+    await flush();
+    expect(mine.result.current).toEqual(seat);
+    expect(other.result.current).toBeNull();
+    expect(mockGetMyTimekeepingMatch).toHaveBeenCalledTimes(1);
+    mockGetMyTimekeepingMatch.mockResolvedValueOnce({ ok: true, data: null });
+    act(() => refreshMyTimekeepingMatch(CLIENT, ME));
+    await flush();
+    expect(mine.result.current).toBeNull();
   });
 });
 

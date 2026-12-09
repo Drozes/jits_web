@@ -7,7 +7,6 @@ import { HOME_HREF } from "@/lib/deep-links/retired-routes";
 import { exitMatchTo } from "@/lib/match-flow/exit-to";
 import { useMatchSyncContext, useStepMatchSync } from "@/lib/match-flow/match-sync-context";
 import { useMatchFlow } from "@/lib/match-flow/match-flow-context";
-import type { RatedWeight } from "@/lib/match-flow/step-seams";
 import { SHIPPED_COPY, TIMEKEEPER_COPY } from "@/lib/match-flow/timekeeper-copy";
 import {
   MATCH_SOUNDS_AVAILABLE,
@@ -58,12 +57,6 @@ export interface FaceoffTimekeeperProps {
   durationSeconds: number;
   /** Where the timekeeper's own exits go (their Leave is a drop-out back to the picker). */
   exitHref: string;
-  /**
-   * The athletes, challenger first (`seams.ratedWeights` order). Only the ids
-   * are read: the timekeeper's phone shows no weight anywhere (B-19, MI-3),
-   * and the server sends the timekeeper none.
-   */
-  ratedWeights: readonly RatedWeight[];
 }
 
 /**
@@ -336,7 +329,8 @@ function LockedRecordLine() {
 /**
  * Start (TK-K6), the screen's one primary, with the reason it is disabled
  * at 13 px (C6), naming the athlete, in amber when it asks for an action or
- * holds the match; then the stay-in-the-app line (TKS-228, D-17). Pressed:
+ * holds the match; then the stay-in-the-app line (TKS-228, D-17), or during
+ * a weight hold the line P-TKS-04 frame 6 draws instead (TKS-211). Pressed:
  * the shipped `STARTING MATCH...` and the line about the sounds (frame 3,
  * C7: `LISTEN FOR THE BEEPS` only with the match sounds on).
  */
@@ -367,9 +361,16 @@ function StartControl({ gate, starting, onStart }: { gate: StartGate; starting: 
         </View>
       ) : null}
       <FightButton testID="faceoff-start" label={TIMEKEEPER_COPY["TK-K6"]} height={72} disabled={!gate.canStart} onPress={onStart} />
-      <Text testID="faceoff-stay-in-app" className="font-body" style={[typeStep("small"), { textAlign: "center", color: p.text2 }]}>
-        {TIMEKEEPER_COPY["TKS-228"]}
-      </Text>
+      {gate.reason?.kind === "hold" ? (
+        // P-TKS-04 frame 6 draws only this line under Start during a weight hold (PM-TKS-88 M-3).
+        <Text testID="faceoff-hold-line" className="font-body" style={[typeStep("small"), { textAlign: "center", color: p.text2 }]}>
+          {TIMEKEEPER_COPY["TKS-211"]}
+        </Text>
+      ) : (
+        <Text testID="faceoff-stay-in-app" className="font-body" style={[typeStep("small"), { textAlign: "center", color: p.text2 }]}>
+          {TIMEKEEPER_COPY["TKS-228"]}
+        </Text>
+      )}
     </View>
   );
 }

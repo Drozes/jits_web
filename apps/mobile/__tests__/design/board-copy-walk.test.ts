@@ -83,6 +83,8 @@ const PLACEHOLDER: Record<string, string> = {
   "MON DD": String.raw`[A-Z]{3} \d{1,2}`,
   handle: HANDLE,
   timekeeper_handle: HANDLE,
+  // PM-TKS-88: a spoken duration ("9 minutes 58 seconds", the shipped formatter TK-W1.a11y uses).
+  spoken: String.raw`\d+ minutes? \d+ seconds?`,
   // Admin strings (no board draws them): a relative date and a short local date.
   when: String.raw`[\w ,.:/-]+`,
   date: String.raw`[\w ,./-]+`,
