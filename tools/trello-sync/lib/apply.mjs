@@ -11,7 +11,7 @@
 
 import { DESC_MAX, findBlock, keptPlacement, placementState, readPlacement, removeBlock, renderBlock, upsertBlock, verifiedMoveId } from "./block.mjs";
 import { repoForBeadId, TRELLO_CLOSE_REASON } from "./beads.mjs";
-import { buildPlan, isUpdateId } from "./plan.mjs";
+import { buildPlan, isUpdateId, summaryFor } from "./plan.mjs";
 
 const ORDER = ["link", "create", "status", "move", "block", "label"];
 const kindOf = (id) => String(id).split(":")[0];
@@ -131,7 +131,8 @@ export class Executor {
     if (findBlock(desc).state === "malformed") return { skip: `card ${card.shortLink} has a malformed synced section` };
     const existing = readPlacement(desc);
     const placement = placedIn ?? keptPlacement(existing, placementState(existing, card, this.listName(card), this.state.board.toolMemberId ?? null));
-    const next = bs.length ? upsertBlock(desc, renderBlock(bs, { placedIn: placement })) : removeBlock(desc);
+    const summary = bs.length ? summaryFor(bs, this.state.beads, this.config) : null;
+    const next = bs.length ? upsertBlock(desc, renderBlock(bs, { placedIn: placement, summary })) : removeBlock(desc);
     if (next !== desc && next.length > DESC_MAX) {
       return { skip: `card ${card.shortLink}: description would exceed Trello's ${DESC_MAX} characters` };
     }
@@ -223,6 +224,7 @@ export class Executor {
       id: newId,
       repo: p.repo,
       title: p.title,
+      description: p.description ?? "",
       status: "open",
       priority: p.priority,
       issue_type: p.type,

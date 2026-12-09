@@ -12,41 +12,32 @@
 //   link:<card>:<beadId>    Trello->beads: link an unlinked card to an existing bead
 //   create:<card>           Trello->beads: create a bead for an unlinked card and link it
 //   status:<card>:<status>  Trello->beads: a person put a linked card in a list that disagrees
-//                           with its beads (Done, Blocked, Ideas, or a working list for a
-//                           deferred bead); set the linked beads' status
+//                           with its beads (Done, Blocked, In Progress, Ideas, or a working
+//                           list for a deferred bead); set the linked beads' status
 //
 // Status rule: beads win only where the bead side is unambiguous engineering news (a bead
-// closed, or blocked while a Blocked list exists): the card is moved. Every other
-// disagreement is a person's planning decision on the board and becomes a status proposal;
-// the card is never moved back out of a list someone put it in.
+// closed, blocked while a Blocked list exists, or work started while an In Progress list
+// exists): the card is moved. Every other disagreement is a person's planning decision on
+// the board and becomes a status proposal; the card is never moved back out of a list
+// someone put it in (closed and blocked excepted, as before; for in progress a person who
+// took the card out of In Progress wins).
 
 import { DESC_MAX, findBlock, keptPlacement, placementState, readPlacement, renderBlock, upsertBlock, userText } from "./block.mjs";
 import { rankBeads } from "./similarity.mjs";
+import { aggregateStatus, normalizeStatus } from "./status.mjs";
+import { cardSummary } from "./summary.mjs";
+
+export { aggregateStatus, normalizeStatus };
 
 const ACTIVE = new Set(["open", "in_progress", "blocked"]);
 const UPDATE_KINDS = new Set(["move", "block", "label"]);
 const CLOSED_PENALTY = 0.8;
-const KNOWN = new Set(["open", "in_progress", "blocked", "deferred", "closed"]);
-// bd workflow statuses that are not part of the five core ones.
-const STATUS_ALIASES = { hooked: "in_progress", pinned: "open" };
 
 export const isUpdateId = (id) => UPDATE_KINDS.has(String(id).split(":")[0]);
 
-/** Map a bead status onto the five core statuses; null when unknown. */
-export function normalizeStatus(status) {
-  const s = STATUS_ALIASES[status] ?? status;
-  return KNOWN.has(s) ? s : null;
-}
-
-/** Collapse several linked beads into one status for list placement; null if any is unknown. */
-export function aggregateStatus(beads) {
-  const s = beads.map((b) => normalizeStatus(b.status));
-  if (s.includes(null)) return null;
-  if (s.every((x) => x === "closed")) return "closed";
-  if (s.includes("blocked")) return "blocked";
-  if (s.includes("in_progress")) return "in_progress";
-  if (s.includes("open")) return "open";
-  return "deferred";
+/** The card summary for a set of linked beads (summary.mjs), with this config's preferences. */
+export function summaryFor(bs, allBeads, config) {
+  return cardSummary(bs, allBeads, { closed: aggregateStatus(bs) === "closed", preferRepo: config.defaultRepo, prefixes: config.prefixes });
 }
 
 const cardRef = (card, list, role) => ({
@@ -67,6 +58,9 @@ const beadRef = (b) => ({ id: b.id, repo: b.repo, title: b.title, status: b.stat
 export function buildPlan({ board, beads, config, beadErrors = [] }) {
   const warnings = [];
   const warn = (kind, message, extra = {}) => warnings.push({ kind, message, ...extra });
+  // Informational notes (not problems): cards whose plain-language summary still has to be
+  // written in the anchor bead (kind "summary-missing").
+  const info = [];
   for (const e of beadErrors) warn("beads-error", `Could not read beads in ${e.repo}: ${e.message}`);
 
   // ---- lists and labels --------------------------------------------------------------
@@ -132,26 +126,40 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
 
   const listFor = (role) => listForRoleMap.get(role) ?? null;
   const WORKING = ["sprint", "bug", "marketing"];
+  const hasInProgress = () => Boolean(listFor("in_progress"));
   const acceptable = (status) => {
     if (status === "closed") return ["done"];
     if (status === "deferred") return ["idea"];
-    if (status === "blocked") return listFor("blocked") ? ["blocked"] : [...WORKING, "blocked"];
+    if (status === "blocked") return listFor("blocked") ? ["blocked"] : [...WORKING, "blocked", "in_progress"];
+    // Started work belongs in In Progress; Critical Bug Fixes and Marketing are categories
+    // a person curates, so their cards stay put (only Current Sprint cards move on).
+    if (status === "in_progress") return hasInProgress() ? ["in_progress", "bug", "marketing"] : WORKING;
     return WORKING;
   };
   /**
    * Decide how to resolve a card whose list disagrees with its beads:
-   *   { move: role }                      beads win (bead closed, or blocked with a Blocked list)
+   *   { move: role }                      beads win (bead closed, blocked with a Blocked list, or a
+   *                                       Current Sprint card whose work started, with an In
+   *                                       Progress list)
+   *   { keep: true }                      a person took the card out of In Progress while the
+   *                                       work goes on: left where they put it, nothing proposed
    *   { to: status, affected: beads[] }   propose the bead status the card's list implies
    */
-  const resolve = (role, agg, bs) => {
+  const resolve = (role, agg, bs, movedOutOfInProgress = false) => {
     if (agg === "closed") return { move: "done" };
     if (agg === "blocked" && role !== "done" && role !== "idea") return { move: "blocked" };
-    const to = { done: "closed", blocked: "blocked", idea: "deferred" }[role] ?? (agg === "deferred" ? "open" : null);
+    if (agg === "in_progress" && role === "sprint" && hasInProgress()) {
+      // A person took the card out of In Progress while the work is still going: their
+      // choice stands (no move, no bead change). Otherwise the card follows the work.
+      return movedOutOfInProgress ? { keep: true } : { move: "in_progress" };
+    }
+    const to = { done: "closed", blocked: "blocked", idea: "deferred", in_progress: "in_progress" }[role] ?? (agg === "deferred" ? "open" : null);
     if (!to) return {};
     const affected = bs.filter((b) => {
       const s = normalizeStatus(b.status);
       if (to === "open") return s === "deferred";
       if (to === "deferred") return ACTIVE.has(s);
+      if (to === "in_progress") return s === "open" || s === "deferred";
       return s !== to && s !== "closed";
     });
     return affected.length ? { to, affected } : {};
@@ -161,8 +169,10 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
     if (agg === "closed") return "done";
     if (agg === "deferred") return "idea";
     if (agg === "blocked" && listFor("blocked")) return "blocked";
+    if (agg === "in_progress" && hasInProgress()) return "in_progress";
     return config.reopenRole;
   };
+  const inProgressName = () => listFor("in_progress")?.name.trim().toLowerCase() ?? null;
 
   const updates = [];
   const proposals = [];
@@ -208,8 +218,18 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
         // The tool put the card in this list (its placement line says so) and the beads have
         // since moved on (reopened, unblocked, ...): beads win, the card follows them.
         // Otherwise a person chose this list and the bead change is only proposed.
-        const r = toolPlaced ? { move: impliedRole(agg) } : resolve(role, agg, bs);
-        if (r.to) {
+        // The list the tool had placed the card in, if a person has since moved it out.
+        const leftList = pstate === "person" ? (placement.personMoved ? placement.from : placement.list) : null;
+        const outOfInProgress = Boolean(leftList) && leftList.trim().toLowerCase() === inProgressName();
+        const r = toolPlaced ? { move: impliedRole(agg) } : resolve(role, agg, bs, outOfInProgress);
+        if (r.keep) {
+          drift.push({
+            card: ref,
+            beadStatus: agg,
+            resolution: "kept",
+            note: `card moved out of "${listFor("in_progress").name}" by a person; beads still ${agg}; left where the person put it`,
+          });
+        } else if (r.to) {
           const id = `status:${card.shortLink}:${r.to}`;
           // Recommended only on evidence that a person chose this list (the marker says so,
           // names another list, or a newer move than the tool's exists). No placement line, or
@@ -255,7 +275,23 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
       } else {
         // Keep the placement line while it holds or cannot be checked; once a person evidently
         // moved the card it becomes the "moved by a person" line. A move rewrites it (apply.mjs).
-        const desired = renderBlock(bs, { placedIn: keptPlacement(placement, pstate) });
+        const summary = summaryFor(bs, beads, config);
+        const desired = renderBlock(bs, { placedIn: keptPlacement(placement, pstate), summary });
+        if (summary?.missing.length) {
+          const what = summary.missing.includes("what");
+          const how = summary.missing.includes("how");
+          const parts = [what && '"## What it is"', how && '"## How it works"'].filter(Boolean).join(" and ");
+          info.push({
+            kind: "summary-missing",
+            card: ref,
+            anchor: summary.anchor,
+            anchorRepo: summary.anchorRepo,
+            anchorReason: summary.anchorReason,
+            missing: summary.missing,
+            fallback: summary.whatSource === "fallback",
+            message: `Card ${card.shortLink} "${card.name}": anchor ${summary.anchor} (${summary.anchorReason}) has no ${parts}${what && summary.whatSource === "fallback" ? "; the card shows the first sentence of its description meanwhile" : ""}. Write it with: trello-sync summary ${summary.anchor}${what ? ' --what "..."' : ""}${how ? ' --how "..."' : ""}`,
+          });
+        }
         const current = found.state === "ok" ? card.desc.slice(found.start, found.end) : null;
         if (current !== desired) {
           if (upsertBlock(card.desc ?? "", desired).length > DESC_MAX) {
@@ -360,8 +396,10 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
       overlaps: overlaps.length,
       drift: drift.length,
       warnings: warnings.length,
+      info: info.length,
     },
     warnings,
+    info,
     updates,
     proposals,
     overlaps,

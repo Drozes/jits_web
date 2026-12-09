@@ -221,8 +221,9 @@ export class TrelloClient {
   removeLabel(cardId, labelId) {
     return this.write("DELETE", `/cards/${cardId}/idLabels/${labelId}`);
   }
-  createList(boardLongId, name) {
-    return this.write("POST", `/lists`, { body: { name, idBoard: boardLongId, pos: "bottom" } });
+  /** `pos`: a number (Trello list position) or "top" / "bottom" (default). */
+  createList(boardLongId, name, pos = "bottom") {
+    return this.write("POST", `/lists`, { body: { name, idBoard: boardLongId, pos } });
   }
   createLabel(boardLongId, name, color) {
     return this.write("POST", `/labels`, { body: { name, color: color ?? null, idBoard: boardLongId } });

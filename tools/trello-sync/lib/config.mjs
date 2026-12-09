@@ -4,10 +4,11 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 
-export const ROLES = ["sprint", "bug", "idea", "marketing", "blocked", "done"];
+export const ROLES = ["sprint", "in_progress", "bug", "idea", "marketing", "blocked", "done"];
 
 const ROLE_DEFAULTS = {
   sprint: { type: "task", priority: 1, status: "open", labels: [] },
+  in_progress: { type: "task", priority: 1, status: "in_progress", labels: [] },
   bug: { type: "bug", priority: 1, status: "open", labels: [] },
   idea: { type: "feature", priority: 3, status: "deferred", labels: ["idea"] },
   marketing: { type: "task", priority: 2, status: "open", labels: ["marketing"] },
@@ -36,7 +37,12 @@ export function normalizeConfig(raw, { repoOverrides = {} } = {}) {
   const lists = {};
   for (const [name, spec] of Object.entries(raw.lists ?? {})) {
     if (!ROLES.includes(spec.role)) errors.push(`lists["${name}"].role must be one of ${ROLES.join(", ")}`);
-    lists[name] = { role: spec.role, create: spec.create !== false };
+    lists[name] = { role: spec.role, create: spec.create !== false, after: spec.after ?? null };
+  }
+  for (const [name, spec] of Object.entries(lists)) {
+    if (spec.after && !Object.keys(lists).some((n) => n.trim().toLowerCase() === spec.after.trim().toLowerCase())) {
+      errors.push(`lists["${name}"].after "${spec.after}" is not a configured list`);
+    }
   }
   const labels = {};
   for (const [name, spec] of Object.entries(raw.labels ?? {})) {

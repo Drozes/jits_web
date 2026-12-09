@@ -133,7 +133,8 @@ export function mockTrello(board, { failFirst = [], failWrite = () => false, act
 }
 
 /**
- * In-memory bd. Supports list, update (--external-ref/--status), close and create.
+ * In-memory bd. Supports list, show, update (--external-ref/--status/--description=), close
+ * and create.
  * `failStatusUpdate: true` makes every `update --status` fail (exit 1).
  */
 export function mockBd(db = loadBeads(), { failStatusUpdate = false } = {}) {
@@ -152,12 +153,18 @@ export function mockBd(db = loadBeads(), { failStatusUpdate = false } = {}) {
     const [cmd] = args;
     const find = (id) => issues.find((i) => i.id === id);
     if (cmd === "list") return { status: 0, stdout: JSON.stringify(issues), stderr: "" };
+    if (cmd === "show") {
+      const b = find(args[1]);
+      return b ? { status: 0, stdout: JSON.stringify([b]), stderr: "" } : { status: 1, stdout: "", stderr: `issue ${args[1]} not found` };
+    }
     if (cmd === "update") {
       const b = find(args[1]);
       if (!b) return { status: 1, stdout: "", stderr: `issue ${args[1]} not found` };
       if (failStatusUpdate && flag("--status")) return { status: 1, stdout: "", stderr: "database is locked" };
       if (flag("--external-ref") !== undefined) b.external_ref = flag("--external-ref");
       if (flag("--status")) b.status = flag("--status");
+      const desc = args.find((a) => a.startsWith("--description="));
+      if (desc !== undefined) b.description = desc.slice("--description=".length);
       return { status: 0, stdout: JSON.stringify([b]), stderr: "" };
     }
     if (cmd === "close") {
@@ -183,7 +190,7 @@ export function mockBd(db = loadBeads(), { failStatusUpdate = false } = {}) {
     }
     return { status: 1, stdout: "", stderr: `mock bd: unsupported ${cmd}` };
   };
-  const writes = () => calls.filter((c) => c.args[0] !== "list");
+  const writes = () => calls.filter((c) => c.args[0] !== "list" && c.args[0] !== "show");
   return { runner, calls, writes, db };
 }
 
@@ -206,6 +213,7 @@ export function linkedScenario() {
   const db = loadBeads();
   const done = addList(board, "Done");
   const blocked = addList(board, "Blocked");
+  addList(board, "In Progress").pos = 20000; // between Current Sprint and Critical Bug Fixes
   for (const n of ["Mobile", "Web", "Backend", "Marketing", "Launch blocker", "Needs decision"]) addLabel(board, n);
   addLabel(board, "Linked to beads");
   const link = (cardPrefix, beadId) => {
