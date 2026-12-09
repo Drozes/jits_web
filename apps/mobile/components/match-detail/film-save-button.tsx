@@ -1,5 +1,5 @@
 import * as React from "react";
-import { ActivityIndicator, Pressable, Text } from "react-native";
+import { ActivityIndicator, Linking, Pressable, Text } from "react-native";
 import { Download } from "lucide-react-native";
 import { toast } from "@/components/ui/toast";
 import { FILM_DOWNLOAD_ENABLED, FILM_SAVE_COPY, filmSaveProgressLabel, useFilmSave } from "@/lib/highlight-share";
@@ -36,6 +36,9 @@ function SaveControl({ videoId, variant, testID }: { videoId: string; variant: "
   const color = variant === "media" ? ON_MEDIA.white : p.text2;
   const { saving, progress, save } = useFilmSave(videoId, (outcome) => {
     if (outcome === "saved") toast.success(FILM_SAVE_COPY.saved);
+    // Photos access denied: the share sheet had the film; a tap on this opens Settings for next time.
+    else if (outcome === "shared")
+      toast.info({ text1: FILM_SAVE_COPY.settingsTitle, description: FILM_SAVE_COPY.settingsHint, onPress: () => void Linking.openSettings().catch(() => undefined) });
     else if (outcome === "permission") toast.error(FILM_SAVE_COPY.permission);
     else toast.error(FILM_SAVE_COPY.failed);
   });

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Mobile: film save with Photos access denied (owner demo 2026-12-09)
+
+**Fixed**
+- With Photos add access denied (iOS asks no more), Save to Photos no longer stops at the Settings toast: the film still downloads, then opens the system share sheet on the file ("Save Video" needs no app permission, or AirDrop), the cached file is deleted when the sheet closes on iOS, and a toast "Save straight to Photos next time" opens Settings on a tap. Both entry points (the film player and match detail's angle rows); the granted path is unchanged (`lib/highlight-share/film-save.ts`, `components/match-detail/film-save-button.tsx`).
+
 ### Mobile: save match film to Photos from match detail (owner request 2026-12-09)
 
 **Added**
