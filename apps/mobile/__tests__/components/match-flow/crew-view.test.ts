@@ -189,7 +189,10 @@ describe("relation tags from each side (D-13, R-2)", () => {
     ["my pick at my gym", { sameGym: true, pickedBy: "challenger" }, AS_REYES, C["TKS-065"]],
     ["their pick at my gym", { sameGym: true, pickedBy: "opponent" }, AS_REYES, C["TKS-055"]({ athleteB: "D. Okafor" })],
     ["their pick at my gym, other side", { sameGym: true, pickedBy: "challenger" }, AS_OKAFOR, "M. REYES'S PICK · SAME GYM"],
-    ["a pick, not same gym: no pick tag", { sameGym: false, pickedBy: "opponent" }, AS_REYES, null],
+    // PM-TKS-88 m-8: a pick from another gym still says whose (TKS-N24, TKS-N25); never the SAME GYM wording.
+    ["their pick, not same gym", { sameGym: false, pickedBy: "opponent" }, AS_REYES, C["TKS-N25"]({ athleteB: "D. Okafor" })],
+    ["my pick, not same gym", { sameGym: false, pickedBy: "challenger" }, AS_REYES, C["TKS-N24"]],
+    ["no pick, not same gym: no pick tag", { sameGym: false }, AS_REYES, null],
     ["my friend", { friendOf: "challenger" }, AS_REYES, C["TKS-037"]],
     ["friend of both", { friendOf: "both" }, AS_OKAFOR, C["TKS-037"]],
     ["the other's friend", { friendOf: "challenger" }, AS_OKAFOR, C["TK-P5b"]("M. Reyes")],

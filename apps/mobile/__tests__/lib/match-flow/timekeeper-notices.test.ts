@@ -97,6 +97,15 @@ describe("noticeCopy: every kind, reason and live state", () => {
     expect(c.body).not.toMatch(/still live/);
   });
 
+  it("2b standby released with no timekeeper name: TKS-N22, never an empty body (PM-TKS-88 m-7)", () => {
+    const live = noticeCopy({ kind: "standby_released", reason: null, timekeeperName: null, live: true }, shortName);
+    expect(live).toEqual({ title: C["TKS-V02"], body: `${C["TKS-N22"]} ${C["TKS-V04"]}`, goLive: false });
+    const notLive = noticeCopy({ kind: "standby_released", reason: null, timekeeperName: null, live: false }, shortName);
+    expect(notLive).toEqual({ title: C["TKS-V02"], body: C["TKS-N22"], goLive: true });
+    // Negative: with a name, the named line, not TKS-N22.
+    expect(noticeCopy({ kind: "standby_released", reason: null, timekeeperName: "Jorge Cruz", live: false }, shortName).body).not.toContain(C["TKS-N22"]);
+  });
+
   it("2b standby released, live: TKS-V02, TKS-V03 with the short name, TKS-V04", () => {
     const c = noticeCopy({ kind: "standby_released", reason: null, timekeeperName: "Jorge Cruz", live: true }, shortName);
     expect(c).toEqual({ title: C["TKS-V02"], body: `${C["TKS-V03"]({ timekeeper: "J. Cruz" })} ${C["TKS-V04"]}`, goLive: false });
@@ -105,7 +114,7 @@ describe("noticeCopy: every kind, reason and live state", () => {
     );
   });
 
-  it("2b standby released, not live: no live line, Go live; without a name, no TKS-V03", () => {
+  it("2b standby released, not live: no live line, Go live; without a name, TKS-N22 in place of TKS-V03", () => {
     expect(noticeCopy({ kind: "standby_released", reason: null, timekeeperName: "Jorge Cruz", live: false }, shortName)).toEqual({
       title: "Not needed this time.",
       body: C["TKS-V03"]({ timekeeper: "J. Cruz" }),
@@ -113,7 +122,7 @@ describe("noticeCopy: every kind, reason and live state", () => {
     });
     expect(noticeCopy({ kind: "standby_released", reason: null, timekeeperName: null, live: false }, shortName)).toEqual({
       title: C["TKS-V02"],
-      body: "",
+      body: C["TKS-N22"],
       goLive: true,
     });
   });

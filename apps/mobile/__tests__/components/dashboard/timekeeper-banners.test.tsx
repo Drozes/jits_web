@@ -198,6 +198,9 @@ describe("frames 2c and 2d: the released timekeeper", () => {
     expect(s.getByTestId("home-tk-notice-body")).toHaveTextContent(swappedNotLiveBody());
     expect(s.queryByText(/still live/)).toBeNull();
     expect(s.getByTestId("home-tk-notice-go-live")).toHaveTextContent(C["TKS-114"]);
+    // PM-TKS-88 m-9: spoken as TKS-N28, never the Arena toggle's "Go live" that the harness taps by label.
+    expect(s.getByTestId("home-tk-notice-go-live").props.accessibilityLabel).toBe(C["TKS-N28"]);
+    expect(s.getByTestId("home-tk-notice-go-live").props.accessibilityLabel).not.toBe(C["TKS-114"]);
   });
 
   it("2d away, not live going in (the drawn frame): TK-K17, TKS-113, Go live, which goes live and dismisses", async () => {

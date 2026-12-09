@@ -327,6 +327,8 @@ function NoticeCard({ notice }: { notice: TimekeeperNotice }) {
           variant="secondary"
           height={44}
           label={C["TKS-114"]}
+          // PM-TKS-88 m-9: spoken apart from the Arena toggle's "Go live", which the harness taps by label.
+          accessibilityLabel={C["TKS-N28"]}
           busy={busy}
           onPress={() =>
             press(async () => {

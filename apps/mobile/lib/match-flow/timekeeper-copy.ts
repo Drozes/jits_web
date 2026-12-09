@@ -62,8 +62,8 @@ export function formatCountdown(seconds: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
-/** "{m} minutes {s} seconds", the spoken form of `formatCountdown`. */
-function spokenCountdown(seconds: number): string {
+/** "{m} minutes {s} seconds", the spoken form of `formatCountdown` (the `{spoken}` value of TKS-N46 and TKS-A023, PM-TKS-88). */
+export function spokenCountdown(seconds: number): string {
   const total = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
   return `${Math.floor(total / 60)} minutes ${total % 60} seconds`;
 }

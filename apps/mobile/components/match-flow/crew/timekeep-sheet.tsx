@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/elo-system/button";
 import { usePalette } from "@/lib/theme/palette";
 import { TRACKING, typeStep } from "@/lib/typography";
 import { shortName } from "@/lib/match-flow/short-name";
-import { TIMEKEEPER_COPY as C } from "@/lib/match-flow/timekeeper-copy";
+import { spokenCountdown, TIMEKEEPER_COPY as C } from "@/lib/match-flow/timekeeper-copy";
 import { AI_CONSENT_COPY } from "@/lib/moderation/moderation-copy";
 import { useTimekeepSheetScreen } from "@/lib/match-flow/timekeep-sheet-store";
 import { FIGHT_RADIUS } from "../fight/fight-tokens";
@@ -62,7 +62,17 @@ export function TimekeepSheet({ matchId, requestId, athleteId }: TimekeepSheetPr
               ) : null}
             </View>
             {s.secondsLeft != null ? (
-              <Mono testID="timekeep-answer-in" bold size="small" spacing="caps" color={p.text} numberOfLines={1} maxFontSizeMultiplier={1.3}>
+              <Mono
+                testID="timekeep-answer-in"
+                bold
+                size="small"
+                spacing="caps"
+                color={p.text}
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.3}
+                // PM-TKS-88 m-11: spoken "{m} minutes {s} seconds to answer" (TKS-A023), not "ANSWER IN 0:52".
+                accessibilityLabel={C["TKS-A023"]({ spoken: spokenCountdown(s.secondsLeft) })}
+              >
                 {C["TK-T5"](s.secondsLeft)}
               </Mono>
             ) : null}
