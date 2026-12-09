@@ -27,7 +27,7 @@ export function formatPlan(plan) {
         ? `move "${u.from}" -> "${u.to}" (beads: ${u.beadStatus})`
         : u.kind === "block"
           ? `${u.replaces ? "refresh" : "add"} synced section (${u.beads.join(", ")})`
-          : `add label "${u.label}"`;
+          : `add label "${u.label}"${u.beadType ? ` (${u.beadType} bead: ${(u.beads ?? []).join(", ")})` : ""}`;
     p(`  [${u.id}] ${trunc(u.card.name, 50)}: ${what}`);
   }
 
@@ -54,7 +54,7 @@ export function formatPlan(plan) {
       if (pr.kind === "link") {
         p(`      ${star} [${pr.id}] LINK ${pr.score.toFixed(2)} ${pr.bead.id} (${pr.bead.status}) ${trunc(pr.bead.title, 60)}${pr.note ? `  [${pr.note}]` : ""}`);
       } else if (pr.kind === "create") {
-        p(`      ${star} [${pr.id}] CREATE in ${pr.repo} (${pr.repoReason}): ${pr.type} P${pr.priority}, status ${pr.status}, labels ${pr.labels.join(",")}`);
+        p(`      ${star} [${pr.id}] CREATE in ${pr.repo} (${pr.repoReason}): ${pr.type}${pr.typeReason ? ` (${pr.typeReason})` : ""} P${pr.priority}, status ${pr.status}, labels ${pr.labels.join(",")}`);
       }
     }
   }

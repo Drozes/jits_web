@@ -28,7 +28,8 @@
     "Backend": { "beadLabel": "backend", "repo": "jr_be", "color": "purple" },
     "Marketing": { "beadLabel": "marketing", "color": "pink" },
     "Launch blocker": { "beadLabel": "launch-blocker", "color": "red" },
-    "Needs decision": { "beadLabel": "needs-decision", "color": "orange" }
+    "Needs decision": { "beadLabel": "needs-decision", "color": "orange" },
+    "Bug": { "beadType": "bug", "color": "yellow" }
   },
   "roleDefaults": {
     "sprint": { "type": "task", "priority": 1, "status": "open" },

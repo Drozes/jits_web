@@ -47,7 +47,12 @@ export function normalizeConfig(raw, { repoOverrides = {} } = {}) {
   const labels = {};
   for (const [name, spec] of Object.entries(raw.labels ?? {})) {
     if (spec.repo && !repos[spec.repo]) errors.push(`labels["${name}"].repo "${spec.repo}" is not in beadsRepos`);
-    labels[name] = { beadLabel: spec.beadLabel ?? null, repo: spec.repo ?? null, color: spec.color ?? null };
+    if (spec.beadType != null && (typeof spec.beadType !== "string" || !spec.beadType.trim())) {
+      errors.push(`labels["${name}"].beadType must be a non-empty string (a bead type such as "bug")`);
+    }
+    // beadType: a card carrying this label gets a CREATE proposal of that bead type, and a
+    // linked card whose beads include that type gets this label (added, never removed).
+    labels[name] = { beadLabel: spec.beadLabel ?? null, repo: spec.repo ?? null, color: spec.color ?? null, beadType: typeof spec.beadType === "string" ? spec.beadType.trim() || null : null };
   }
   const roleDefaults = {};
   for (const role of ROLES) roleDefaults[role] = { ...ROLE_DEFAULTS[role], ...(raw.roleDefaults?.[role] ?? {}) };
