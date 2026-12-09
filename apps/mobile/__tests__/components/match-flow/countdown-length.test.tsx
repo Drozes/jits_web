@@ -37,6 +37,7 @@ import { calcElapsed } from "@jits/shared/hooks/use-session-match-timer";
 import { COUNTDOWN_MS, countdownNumeral } from "@/components/match-flow/countdown/countdown";
 import { LiveStage, clockStartFor, goInstant } from "@/components/match-flow/countdown/live-stage";
 import { LEGACY_COUNTDOWN_SECONDS } from "@/lib/match-flow/step-seams";
+import { __resetServerClockForTests, noteServerTime } from "@/lib/arena/incoming-challenges";
 
 const NOW = Date.parse("2026-12-05T12:00:00.000Z");
 const who = (name: string) => ({ displayName: name, currentElo: 1500, weightLbs: 170 });
@@ -209,5 +210,38 @@ describe("timekeeper mode: the countdown names the athletes only (X-02, B-19)", 
     const s = stage(NOW);
     s.getByTestId("faceoff-chip");
     expect(s.queryByTestId("countdown-plate")).toBeNull();
+  });
+});
+
+describe("the countdown's clock (holistic review NOTE-1)", () => {
+  const seam = { id: "tk-1", name: "J. Cruz", canLeave: true, offline: false, timeoutAt: null };
+  // This phone runs 2 s ahead of the server; the server stamped started_at just now on its own clock.
+  const SERVER_NOW = NOW - 2_000;
+  beforeEach(() => noteServerTime(new Date(SERVER_NOW).toISOString(), NOW, "roundtrip"));
+  afterEach(() => __resetServerClockForTests());
+
+  it("timekeeper mode, a phone 2 s ahead: the numerals and GO run on the server's clock, so GO lands as the match clock reads 0:00", async () => {
+    const s = stage(SERVER_NOW, { timekeeper: { ...seam } });
+    expect(s.getByTestId("countdown-numeral")).toHaveTextContent("3");
+    await advance(1_000);
+    expect(s.getByTestId("countdown-numeral")).toHaveTextContent("2");
+    await advance(1_999);
+    s.getByTestId("match-countdown");
+    expect(mockGo).not.toHaveBeenCalled();
+    await advance(1);
+    s.getByTestId("live-step");
+    expect(mockGo).toHaveBeenCalledTimes(1);
+    // The live step's clock starts at the server's GO, which this phone just reached on the server estimate.
+    expect(mockLiveProps).toHaveBeenLastCalledWith(expect.objectContaining({ startedAt: new Date(SERVER_NOW + 3_000).toISOString() }));
+  });
+
+  it("negative: a two-athlete match keeps the device clock, as shipped (GO 1 s from now on this phone)", async () => {
+    const s = stage(SERVER_NOW);
+    expect(s.getByTestId("countdown-numeral")).toHaveTextContent("1");
+    await advance(999);
+    s.getByTestId("match-countdown");
+    await advance(1);
+    s.getByTestId("live-step");
+    expect(mockGo).toHaveBeenCalledTimes(1);
   });
 });
