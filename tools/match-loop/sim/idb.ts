@@ -125,15 +125,48 @@ export class Idb {
     await this.idb(["ui", "tap", "--udid", this.udid, String(Math.round(x)), String(Math.round(y))]);
   }
 
+  /**
+   * Told what the tap guard did (`logbox_dismissed`); a scenario context sets
+   * it to write into the scenario's trace.
+   */
+  onGuard: ((event: string, payload: unknown) => void) | null = null;
+
+  /**
+   * The tap guard (PM-TKS-87, INVESTIGATE-OW-TAP-BROADCAST.md): before any
+   * press on an app control, a dev-build LogBox toast ("Open debugger to
+   * view warnings.") or an open LogBox inspector is closed through its own
+   * close control (never a tap on its body, which opens the debugger), and
+   * the press fails loudly if the point is still covered. TS-19@challenged's
+   * first Ready tap landed on that toast (raised by the shipped broadcast()
+   * REST-fallback warning) and opened the debugger instead. The accessibility
+   * tree has no z-order, so "covered" is judged for the overlays that are
+   * known to lie over the app: the LogBox toast and the LogBox inspector.
+   * Never applied to a press on a LogBox control itself.
+   */
+  async guardTap(el: AXElement, p: { x: number; y: number }): Promise<void> {
+    if (isLogBox(el) || el.AXLabel === "Minimize") return;
+    let els = await this.describe();
+    if (logBoxInspectorMinimize(els) || els.some(isLogBox)) {
+      await this.dismissLogBox(els);
+      this.onGuard?.("logbox_dismissed", { target: `${el.type}:${el.AXLabel ?? ""}${el.AXUniqueId ? `#${el.AXUniqueId}` : ""}`, at: p });
+      await new Promise((r) => setTimeout(r, 400));
+      els = await this.describe();
+    }
+    const over = logBoxOver(els, p) ?? (logBoxInspectorMinimize(els) ? { AXLabel: "the LogBox inspector" } : undefined);
+    if (over) throw new HarnessError(`tap target ${el.AXLabel ?? el.AXUniqueId ?? "?"} at (${Math.round(p.x)},${Math.round(p.y)}) is covered by ${over.AXLabel}`);
+  }
+
   async tap(el: AXElement): Promise<void> {
     const p = tapPoint(el);
+    await this.guardTap(el, p);
     await this.tapXY(p.x, p.y);
   }
 
-  /** Press and hold an element's frame centre for `seconds` (idb `ui tap --duration`). */
+  /** Press and hold an element's frame centre for `seconds` (idb `ui tap --duration`), behind the tap guard. */
   async longPress(el: AXElement, seconds: number): Promise<void> {
     const x = el.frame.x + el.frame.width / 2;
     const y = el.frame.y + el.frame.height / 2;
+    await this.guardTap(el, { x, y });
     await this.idb(["ui", "tap", "--duration", String(seconds), "--udid", this.udid, String(Math.round(x)), String(Math.round(y))]);
   }
 

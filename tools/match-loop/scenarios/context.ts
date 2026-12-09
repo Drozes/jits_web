@@ -128,6 +128,10 @@ export class ScenarioCtx {
     this.cast = roles?.cast ?? null;
     this.castMode = roles?.mode ?? null;
     this.fleet = roles?.fleet ?? new Map();
+    // The tap guard's dismissals go into this scenario's trace (PM-TKS-87).
+    for (const d of [idb, ...[...this.fleet.values()].map((f) => f.idb)]) {
+      d.onGuard = (event, payload) => this.trace.note("idb", event, payload);
+    }
   }
 
   /** The cast; a scenario that has roles runs only under `--sim-role` or `--three-sims`. */

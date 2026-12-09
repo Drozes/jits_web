@@ -2,7 +2,7 @@ import type { Scenario, ScenarioCtx } from "../context";
 import type { Client, MobileOpponent } from "../../bot/opponent";
 import { markReady } from "@jits/shared/api/timekeeper";
 import { cancelSessionMatch } from "@jits/shared/api/mutations";
-import { withAthleteColumns, withFlags, withFriendships, CONSENT_COLUMNS } from "../../fixtures/timekeeper";
+import { ensureFourthAccount, withAthleteColumns, withFlags, withFriendships, CONSENT_COLUMNS } from "../../fixtures/timekeeper";
 import { lit, queryJson } from "../../lib/psql";
 import { HarnessError, pace, pollUntil } from "../../lib/util";
 import { onInterrupt } from "../../lib/cleanup";
@@ -38,6 +38,80 @@ import { V2_CAPS } from "./ts00-bot-protocol";
  */
 const stub = TKS_STUBS.find((s) => s.id === "TS-01")!;
 
+/**
+ * A queue in front of the timekeeper (TS-02, TS-03): Demo Gold, a v2
+ * timekeeper bot, is the FIRST pick and is asked first; it declines
+ * (`decline`) or never answers until its ask lapses (`lapse`, 1:00, then the
+ * harness runs the tick as the athletes' finder does); the queue must then
+ * ask the next pick by itself. Absent (TS-01): the one pick is asked first.
+ */
+export interface QueuePlan {
+  first: "decline" | "lapse";
+}
+
+/** How long an ask waits for its answer before it lapses (plan 5.2, 1:00), plus margin. */
+const ASK_LAPSE_MS = 62_000;
+
+/** The queue as postgres has it, as `position:name:status:source`. */
+async function queueShape(matchId: string, name: (id: string) => string): Promise<string[]> {
+  const rows = await queryJson<{ position: number; invitee_id: string; status: string; source: string }>(
+    `select position, invitee_id, status, source from public.match_timekeeper_queue where match_id = ${lit(matchId)} order by position`,
+  );
+  return rows.map((r) => `${r.position}:${name(r.invitee_id)}:${r.status}:${r.source}`);
+}
+
+async function requestOf(matchId: string, inviteeId: string): Promise<string> {
+  return pollUntil(
+    "the ask's request",
+    async () => {
+      const r = await queryJson<{ request_id: string | null; status: string }>(
+        `select request_id, status from public.match_timekeeper_queue where match_id = ${lit(matchId)} and invitee_id = ${lit(inviteeId)}`,
+      );
+      return r[0]?.status === "asking" && r[0].request_id ? r[0].request_id : undefined;
+    },
+    { timeoutMs: TK.db },
+  );
+}
+
+/**
+ * Gold, asked first, declines or lets the ask lapse; then the queue must ask
+ * `nextId` by itself. Records the plan's advance oracle (the control's
+ * named one, plan 7.5) as postgres. `tick` runs the tick as an athlete bot.
+ */
+async function firstPickFalls(
+  ctx: ScenarioCtx,
+  plan: QueuePlan,
+  matchId: string,
+  gold: TimekeeperBot,
+  goldId: string,
+  nextId: string,
+  name: (id: string) => string,
+  tick: () => Promise<unknown>,
+): Promise<void> {
+  const goldReq = await ctx.step("Gold, the first pick, is asked first", () => requestOf(matchId, goldId));
+  ctx.eq("db:the-first-pick-is-asked-first", [`1:${name(goldId)}:asking:prepick`, `2:${name(nextId)}:queued:prepick`], await queueShape(matchId, name));
+  if (plan.first === "decline") {
+    const r = await ctx.step("Gold declines (precondition)", () => gold.respond(goldReq, false));
+    ctx.eq("bot:gold-declined", true, r.ok, r.ok ? undefined : `${r.error.code} ${r.error.message}`);
+  } else {
+    await ctx.step("Gold never answers: the ask lapses after 1:00, then the tick runs", async () => {
+      await pace(ASK_LAPSE_MS);
+      await tick();
+    });
+  }
+  const want = [`1:${name(goldId)}:${plan.first === "decline" ? "declined" : "no_answer"}:prepick`, `2:${name(nextId)}:asking:prepick`];
+  const got = await pollUntil(
+    "the advance",
+    async () => {
+      const q = await queueShape(matchId, name);
+      return q[1]?.includes(":asking:") ? q : undefined;
+    },
+    { timeoutMs: TK.db },
+  ).catch(() => queueShape(matchId, name));
+  ctx.eq(plan.first === "decline" ? "db:decline-advances-to-the-next-name" : "db:lapse-advances-to-the-next-name", want, got);
+  ctx.skip("db:refill-of-a-freed-place", "the refill needs a fifth account (the four seeded accounts are all cast): not written yet");
+}
+
 /** The opponent's rated weight as this athlete's state document shows it (what "Ready at" sends). */
 async function opponentWeightSeen(client: Client, matchId: string, opponentId: string): Promise<number | null> {
   const { data } = await (client as unknown as { rpc: (n: string, a: unknown) => Promise<{ data: unknown }> }).rpc("get_timekeeper_match_state", { p_match_id: matchId });
@@ -61,7 +135,26 @@ const scenario: Scenario = {
 };
 export default scenario;
 
-async function timekeeperRole(ctx: ScenarioCtx, challengerKey: "red" | "green", challengedKey: "red" | "green"): Promise<void> {
+/** A TS scenario that plays TS-01's path per role with a queue plan in front (TS-02, TS-03). */
+export function queuedHappyPath(id: string, plan: QueuePlan): Scenario {
+  const row = TKS_STUBS.find((s) => s.id === id)!;
+  return {
+    id,
+    tier: "tks",
+    title: `${row.covers} [per one-simulator role; the refill and the three-simulator run not written yet]`,
+    needs: row.needs,
+    simRoles: row.simRoles,
+    negativeControl: row.negativeControl,
+    async run(ctx) {
+      const cast = ctx.requireCast();
+      if (ctx.castMode?.kind !== "single") throw new HarnessError(`${id} on three simulators is not written yet`);
+      if (ctx.castMode.role === "timekeeper") await timekeeperRole(ctx, cast.challenger.account as "red", cast.challenged.account as "green", plan);
+      else await athleteRole(ctx, ctx.castMode.role, plan);
+    },
+  };
+}
+
+async function timekeeperRole(ctx: ScenarioCtx, challengerKey: "red" | "green", challengedKey: "red" | "green", plan?: QueuePlan): Promise<void> {
   const tkAcct = ctx.requireCast().timekeeper.account;
   const sim = ctx.sim(tkAcct);
   const ui = new TimekeeperRoleScreens(sim.idb);
@@ -85,9 +178,15 @@ async function timekeeperRole(ctx: ScenarioCtx, challengerKey: "red" | "green", 
       CONSENT_COLUMNS,
       async () => {
         await prepare(ctx, { blueLive: false, tab: "Home" });
+        const goldId = plan ? await ctx.step("the fourth account exists (Demo Gold)", () => ensureFourthAccount(ctx.cfg, ctx.password)) : null;
+        if (goldId) ctx.fourthId = goldId;
+        const names: Record<string, string> = { [ctx.ids.blue]: "blue", [ctx.ids.red]: "red", [ctx.ids.green]: "green", ...(goldId ? { [goldId]: "gold" } : {}) };
+        const name = (id: string) => names[id] ?? id.slice(0, 8);
         return withFriendships(
-          [ctx.ids.blue, ctx.ids.red, ctx.ids.green],
+          [ctx.ids.blue, ctx.ids.red, ctx.ids.green, ...(goldId ? [goldId] : [])],
           async () => {
+            const gold = goldId ? new TimekeeperBot(ctx.cfg, await ctx.bot("gold" as "red", { capabilities: [...V2_CAPS] }), ctx.trace) : null;
+            if (gold) await gold.listen();
             const challenger = await ctx.bot(challengerKey, { capabilities: [...V2_CAPS] });
             const challenged = await ctx.bot(challengedKey, { capabilities: [...V2_CAPS] });
             control = challenger.client;
@@ -97,10 +196,10 @@ async function timekeeperRole(ctx: ScenarioCtx, challengerKey: "red" | "green", 
             });
             const challengeId = await ctx.step(`${challenger.me.displayName} challenges ${challenged.me.displayName}`, () => challenger.challenge(challenged.me.id));
             await ctx.step(`${challenged.me.displayName} receives it`, () => challenged.waitForIncoming(TK.prompt, challenger.me.id));
-            await ctx.step(`${challenger.me.displayName} pre-picks the simulator's account`, async () => {
+            await ctx.step(`${challenger.me.displayName} pre-picks ${goldId ? "Demo Gold, then the simulator's account" : "the simulator's account"}`, async () => {
               const { error } = await (challenger.client as unknown as { rpc: (n: string, a: unknown) => Promise<{ error: { message: string } | null }> }).rpc("set_challenge_timekeeper_picks", {
                 p_challenge_id: challengeId,
-                p_invitee_ids: [tkId],
+                p_invitee_ids: goldId ? [goldId, tkId] : [tkId],
               });
               if (error) throw new Error(`set_challenge_timekeeper_picks: ${error.message}`);
             });
@@ -110,9 +209,9 @@ async function timekeeperRole(ctx: ScenarioCtx, challengerKey: "red" | "green", 
             const mid = matchId;
             const created = await tkDb.match(mid);
             ctx.eq("env:timekeeper-mode-match", true, created?.requires_timekeeper ?? null, "the v2 stamps on both sides (a precondition)");
-            await ctx.step("the tick asks the pick (a bot drives the tick, as the athletes' finder does)", async () => {
-              await (challenger.client as unknown as { rpc: (n: string, a: unknown) => Promise<unknown> }).rpc("tick_timekeeper_match", { p_match_id: mid });
-            });
+            const tick = () => (challenger.client as unknown as { rpc: (n: string, a: unknown) => Promise<unknown> }).rpc("tick_timekeeper_match", { p_match_id: mid });
+            await ctx.step("the tick asks the pick (a bot drives the tick, as the athletes' finder does)", tick);
+            if (plan && gold && goldId) await firstPickFalls(ctx, plan, mid, gold, goldId, tkId, name, tick);
 
             const sheet = await ctx.step("the asked person's sheet opens by itself on the simulator", () => ui.waitSheet(TK.request));
             // Slice A: consent is inline; with no current timekeeper consent the one button reads
@@ -209,7 +308,7 @@ export async function filmCardSettled(idb: Idb): Promise<string> {
  * pick or the accept, Blue's ready row) and Blue's own screens (the film card
  * ON with no tap, the verdict with no confirm step).
  */
-async function athleteRole(ctx: ScenarioCtx, role: "challenger" | "challenged"): Promise<void> {
+async function athleteRole(ctx: ScenarioCtx, role: "challenger" | "challenged", plan?: QueuePlan): Promise<void> {
   const cast = ctx.requireCast();
   const otherKey = (role === "challenger" ? cast.challenged.account : cast.challenger.account) as "red";
   const tkKey = cast.timekeeper.account as "green";
@@ -239,9 +338,18 @@ async function athleteRole(ctx: ScenarioCtx, role: "challenger" | "challenged"):
           CONSENT_COLUMNS,
           async () => {
             await prepare(ctx, { blueLive: true, tab: "Arena" });
+            const goldId = plan ? await ctx.step("the fourth account exists (Demo Gold)", () => ensureFourthAccount(ctx.cfg, ctx.password)) : null;
+            if (goldId) ctx.fourthId = goldId;
+            const names: Record<string, string> = { [ctx.ids.blue]: "blue", [ctx.ids.red]: "red", [ctx.ids.green]: "green", ...(goldId ? { [goldId]: "gold" } : {}) };
+            const name = (id: string) => names[id] ?? id.slice(0, 8);
             await withFriendships(
-              [ctx.ids.blue, ctx.ids.red, ctx.ids.green],
+              [ctx.ids.blue, ctx.ids.red, ctx.ids.green, ...(goldId ? [goldId] : [])],
               async () => {
+                const gold = goldId ? new TimekeeperBot(ctx.cfg, await ctx.bot("gold" as "red", { capabilities: [...V2_CAPS] }), ctx.trace) : null;
+                if (gold) {
+                  made.push(gold);
+                  await gold.listen();
+                }
                 const other = await ctx.bot(otherKey, { capabilities: [...V2_CAPS] });
                 const tkBase = await ctx.bot(tkKey, { capabilities: [...V2_CAPS] });
                 const tk = new TimekeeperBot(ctx.cfg, tkBase, ctx.trace);
@@ -258,29 +366,32 @@ async function athleteRole(ctx: ScenarioCtx, role: "challenger" | "challenged"):
                   await ctx.step(`Blue challenges ${other.me.displayName} from the Arena`, () => ctx.ui.challenge(other.me.displayName));
                   const row = await ctx.step(`${other.me.displayName} receives it`, () => other.waitForIncoming(TK.prompt, blueId));
                   challengeId = row.id;
-                  const pickRow = { id: `arena-pre-pick-row-${tkBase.me.id}` };
-                  await ctx.step(`the challenge-sent screen lists ${tkBase.me.displayName} to pre-pick`, () => sim.idb.waitFor(pickRow, 25_000));
-                  // What idb exposes on the sent screen (core --tk-flag-on lost challenge-sent-title on b877ae55).
-                  note("sent_screen_elements", (await sim.idb.describe()).map((e) => `${e.type}|${e.AXUniqueId ?? ""}|${e.AXLabel ?? ""}`));
-                  const tick = await sim.idb.find({ id: `arena-pre-pick-tick-${tkBase.me.id}` });
-                  note("pre_pick_tick_before_tap", tick?.AXLabel ?? null);
-                  if (!/^[12]$/.test(tick?.AXLabel ?? "")) await ctx.step(`Blue ticks ${tkBase.me.displayName}`, () => sim.idb.tapQ(pickRow, 5_000));
+                  // Blue ticks the picks in order (Gold first when a queue plan puts it in front).
+                  const wanted = goldId ? [goldId, tkBase.me.id] : [tkBase.me.id];
+                  for (const id of wanted) {
+                    const pickRow = { id: `arena-pre-pick-row-${id}` };
+                    await ctx.step(`the challenge-sent screen lists ${name(id)} to pre-pick`, () => sim.idb.waitFor(pickRow, 25_000));
+                    const tick = await sim.idb.find({ id: `arena-pre-pick-tick-${id}` });
+                    note("pre_pick_tick_before_tap", { who: name(id), tick: tick?.AXLabel ?? null });
+                    if (!/^[12]$/.test(tick?.AXLabel ?? "")) await ctx.step(`Blue ticks ${name(id)}`, () => sim.idb.tapQ(pickRow, 5_000));
+                    await pollUntil(`${name(id)} ticked`, async () => (/^[12]$/.test((await sim.idb.find({ id: `arena-pre-pick-tick-${id}` }))?.AXLabel ?? "") ? true : undefined), { timeoutMs: 8_000 }).catch(() => false);
+                  }
                   const picks = await pollUntil(
                     "Blue's pick saved",
                     async () => {
                       const r = await queryJson<{ invitee_id: string }>(`select invitee_id from public.challenge_timekeeper_picks where challenge_id = ${lit(challengeId)} order by position`);
-                      return r.length > 0 ? r.map((x) => x.invitee_id) : undefined;
+                      return r.length >= (goldId ? 2 : 1) ? r.map((x) => x.invitee_id) : undefined;
                     },
                     { timeoutMs: TK.db },
                   ).catch(() => [] as string[]);
-                  ctx.eq("db:the-pick-the-simulator-saved", [tkBase.me.id], picks);
+                  ctx.eq("db:the-pick-the-simulator-saved", (goldId ? [goldId, tkBase.me.id] : [tkBase.me.id]).map(name), picks.map(name));
                   matchId = await ctx.step(`${other.me.displayName} accepts`, () => other.accept(challengeId));
                 } else {
                   challengeId = await ctx.step(`${other.me.displayName} challenges Blue`, () => other.challenge(blueId));
                   await ctx.step(`${other.me.displayName} pre-picks ${tkBase.me.displayName} (precondition)`, async () => {
                     const { error } = await (other.client as unknown as { rpc: (n: string, a: unknown) => Promise<{ error: { message: string } | null }> }).rpc("set_challenge_timekeeper_picks", {
                       p_challenge_id: challengeId,
-                      p_invitee_ids: [tkBase.me.id],
+                      p_invitee_ids: goldId ? [goldId, tkBase.me.id] : [tkBase.me.id],
                     });
                     if (error) throw new Error(`set_challenge_timekeeper_picks: ${error.message}`);
                   });
@@ -298,9 +409,15 @@ async function athleteRole(ctx: ScenarioCtx, role: "challenger" | "challenged"):
                 const mid = matchId;
                 const created = await tkDb.match(mid);
                 ctx.eq("env:timekeeper-mode-match", true, created?.requires_timekeeper ?? null, "the v2 stamps on both sides (a precondition)");
-                await ctx.step("the tick asks the pick", async () => {
-                  await (other.client as unknown as { rpc: (n: string, a: unknown) => Promise<unknown> }).rpc("tick_timekeeper_match", { p_match_id: mid });
-                });
+                const tickNow = () => (other.client as unknown as { rpc: (n: string, a: unknown) => Promise<unknown> }).rpc("tick_timekeeper_match", { p_match_id: mid });
+                await ctx.step("the tick asks the pick", tickNow);
+                if (plan && gold && goldId) {
+                  await firstPickFalls(ctx, plan, mid, gold, goldId, tkBase.me.id, name, tickNow);
+                  // Blue's crew card shows what happened to the first ask (TKS-062 SAID NO, NO ANSWER).
+                  const mark = plan.first === "decline" ? "SAID NO" : "NO ANSWER";
+                  const seen = await pollUntil(`Blue's crew card marks Gold ${mark}`, async () => ((await sim.idb.describe()).some((e) => (e.AXLabel ?? "").toUpperCase() === mark) ? true : undefined), { timeoutMs: 15_000 }).catch(() => false);
+                  ctx.eq(plan.first === "decline" ? "ui:crew-marks-the-first-pick-said-no" : "ui:crew-marks-the-first-pick-no-answer", true, seen);
+                }
                 const requestId = await pollUntil("the pick's request", async () => {
                   const r = await queryJson<{ request_id: string | null }>(`select request_id from public.match_timekeeper_queue where match_id = ${lit(mid)} and invitee_id = ${lit(tkBase.me.id)}`);
                   return r[0]?.request_id ?? undefined;

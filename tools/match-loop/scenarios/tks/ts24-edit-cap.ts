@@ -4,10 +4,10 @@ import type { MobileOpponent } from "../../bot/opponent";
 import { HarnessError, pace, pollUntil } from "../../lib/util";
 import { tkDb } from "../../oracle/tk-db";
 import { DevSim, sendLive } from "../../sim/dev-sim";
-import { blueEnds, blueRecordsDraw, bothConfirm, checkSummary, exitToArena, T } from "../flows";
+import { T } from "../flows";
 import { TKS_STUBS } from "./stubs";
 import { READY_AT } from "./ts01-happy-path";
-import { expectOwnWeightMatch, ownWeightMatch } from "./ts19-own-weight-happy";
+import { finishWithADraw, bothLive, blueTapsReadyAt, expectOwnWeightMatch, ownWeightMatch } from "./ts19-own-weight-happy";
 
 /**
  * TS-24 (plan 7.5): the own-weight edit cap after Ready, two-athlete mode,
@@ -50,7 +50,7 @@ async function editCap(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: 
   await ctx.step("Blue reaches the own-weight face-off (Ready at)", () => sim.idb.waitFor(READY_AT, T.step));
   const bothReady = async (label: string) => {
     ctx.eq(`bot:red-ready-${label}`, null, await side.markReadyOwnWeight());
-    await ctx.step(`Blue taps Ready at (${label})`, () => sim.idb.tapQ({ ...READY_AT, enabled: true }, 15_000));
+    await blueTapsReadyAt(ctx, label, true);
     const r = await pollUntil("both ready rows", async () => {
       const x = await tkDb.ready(matchId);
       return x.length >= 2 ? x : undefined;
@@ -81,16 +81,6 @@ async function editCap(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: 
   // Both are ready: the start follows (Blue's next attempt, no longer held, or the bot's).
   const botRun = side.readyOwnWeight(T.handshake, { tapReady: false });
   botRun.catch(() => undefined);
-  await Promise.all([
-    ctx.step("the bot follows or wins the start race", () => botRun),
-    ctx.step("Blue reaches the live step", async () => {
-      await ctx.ui.waitStep("live", T.handshake);
-      await ctx.ui.waitLiveScreen(T.step + 10_000);
-    }),
-  ]);
-  await blueEnds(ctx, side);
-  await blueRecordsDraw(ctx, side);
-  await bothConfirm(ctx, side);
-  await checkSummary(ctx, "DRAW", null);
-  await exitToArena(ctx);
+  await bothLive(ctx, botRun);
+  await finishWithADraw(ctx, side);
 }

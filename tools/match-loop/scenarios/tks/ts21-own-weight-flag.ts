@@ -6,10 +6,10 @@ import { HarnessError, pace, pollUntil } from "../../lib/util";
 import { tkDb } from "../../oracle/tk-db";
 import { ARENA_GO_LIVE, ARENA_GO_OFFLINE } from "../../sim/screens";
 import { DevSim, sendLive } from "../../sim/dev-sim";
-import { blueEnds, blueRecordsDraw, bothConfirm, checkSummary, exitToArena, T } from "../flows";
+import { T } from "../flows";
 import { TKS_STUBS } from "./stubs";
 import { READY_AT } from "./ts01-happy-path";
-import { expectOwnWeightMatch, ownWeightMatch } from "./ts19-own-weight-happy";
+import { finishWithADraw, bothLive, blueTapsReadyAt, expectOwnWeightMatch, ownWeightMatch } from "./ts19-own-weight-happy";
 
 /**
  * TS-21 (plan 7.5): the two-athlete weight flag, Blue on the simulator.
@@ -69,7 +69,7 @@ async function blueKeeps(ctx: ScenarioCtx, side: MatchSide, matchId: string, red
     await ctx.step(`arm the interceptor live: hold Blue's start_match ${HOLD_MS} ms`, () => sendLive(red.client, ctx.ids.blue, DevSim.delay("start_match", HOLD_MS, true)));
     await pace(800);
     ctx.eq("bot:red-ready", null, await side.markReadyOwnWeight());
-    await ctx.step("Blue taps Ready at", () => sim.idb.tapQ({ ...READY_AT, enabled: true }, 10_000));
+    await blueTapsReadyAt(ctx, "before the flag", true);
     await pollUntil("both ready rows", async () => ((await tkDb.ready(matchId)).length >= 2 ? true : undefined), { timeoutMs: T.db }).catch(() => false);
     const heldAt = Date.now();
     const flagged = await ctx.step("Red flags Blue's weight (precondition)", () => raw(red.client, "flag_opponent_weight", { p_match_id: matchId }));
@@ -96,20 +96,10 @@ async function blueKeeps(ctx: ScenarioCtx, side: MatchSide, matchId: string, red
   const again = await pollUntil("Ready at offered again", async () => ((await sim.idb.find({ ...READY_AT, enabled: true })) ? true : undefined), { timeoutMs: 5_000 }).catch(() => false);
   if (again) await ctx.step("Blue taps Ready at again", () => sim.idb.tapQ({ ...READY_AT, enabled: true }, 5_000));
   ctx.info("ui:blue-ready-again-needed", "whether Blue had to tap Ready again after the flag", again);
-  await Promise.all([
-    ctx.step("the bot follows or wins the start race", () => botRun),
-    ctx.step("Blue reaches the live step", async () => {
-      await ctx.ui.waitStep("live", T.handshake);
-      await ctx.ui.waitLiveScreen(T.step + 10_000);
-    }),
-  ]);
+  await bothLive(ctx, botRun);
   const closed = await flagRow(matchId);
   ctx.eq("db:flag-closed-continued", { status: "closed", outcome: "continued" }, { status: closed?.status ?? null, outcome: closed?.outcome ?? null });
-  await blueEnds(ctx, side);
-  await blueRecordsDraw(ctx, side);
-  await bothConfirm(ctx, side);
-  await checkSummary(ctx, "DRAW", null);
-  await exitToArena(ctx);
+  await finishWithADraw(ctx, side);
 }
 
 async function blueCancels(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: MobileOpponent): Promise<void> {

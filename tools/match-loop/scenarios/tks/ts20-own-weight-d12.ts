@@ -5,10 +5,10 @@ import { lit, queryJson } from "../../lib/psql";
 import { HarnessError, pace, pollUntil } from "../../lib/util";
 import { tkDb } from "../../oracle/tk-db";
 import { DevSim, sendLive } from "../../sim/dev-sim";
-import { blueEnds, blueRecordsDraw, bothConfirm, checkSummary, exitToArena, T } from "../flows";
+import { T } from "../flows";
 import { TKS_STUBS } from "./stubs";
 import { READY_AT } from "./ts01-happy-path";
-import { expectOwnWeightMatch, ownWeightMatch } from "./ts19-own-weight-happy";
+import { finishWithADraw, bothLive, blueTapsReadyAt, expectOwnWeightMatch, ownWeightMatch } from "./ts19-own-weight-happy";
 
 /**
  * TS-20 (plan 7.5): two-athlete D-12. Both athletes are ready, Blue's start
@@ -65,7 +65,7 @@ async function d12(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: Mobi
     await ctx.step(`arm the interceptor live: hold Blue's start_match ${HOLD_MS} ms`, () => sendLive(red.client, blueId, DevSim.delay("start_match", HOLD_MS, true)));
     await pace(800);
     ctx.eq("bot:red-ready", null, await ctx.step("Red taps Ready at (precondition)", () => side.markReadyOwnWeight()));
-    await ctx.step("Blue taps Ready at", () => sim.idb.tapQ({ ...READY_AT, enabled: true }, 10_000));
+    await blueTapsReadyAt(ctx, "first", true);
     const both = await pollUntil("both ready rows", async () => {
       const r = await tkDb.ready(matchId);
       return r.length >= 2 ? r : undefined;
@@ -94,8 +94,9 @@ async function d12(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: Mobi
       { timeoutMs: 10_000 },
     ).catch(() => null);
     ctx.eq("ui:updated-tag-and-line-shown", true, !!updated && updated.includes(`${RED_NEW_LBS.toFixed(1)} lbs`), updated ?? "no UPDATED tag and line");
-    const again = await pollUntil("Ready at offered again", async () => (await sim.idb.find(READY_AT))?.AXLabel ?? undefined, { timeoutMs: 10_000 }).catch(() => null);
-    ctx.eq("ui:ready-offered-again-at-the-new-weight", true, !!again && again.includes(RED_NEW_LBS.toFixed(1)), again ?? "no Ready at");
+    // "Ready at" names MY weight (TKS-142, readyLabel(myWeight)); the UPDATED line above names Red's new one.
+    const again = await pollUntil("Ready at offered again", async () => (await sim.idb.find({ ...READY_AT, enabled: true }))?.AXLabel ?? undefined, { timeoutMs: 10_000 }).catch(() => null);
+    ctx.eq("ui:ready-offered-again", true, !!again, again ?? "no enabled Ready at");
 
     // The held call lands after the edit and must start nothing.
     await pace(Math.max(0, heldAt + HOLD_MS + 3_000 - Date.now()));
@@ -111,23 +112,13 @@ async function d12(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: Mobi
   // A second ready from both starts the match.
   const botRun = side.readyOwnWeight(T.handshake, { tapReady: true });
   botRun.catch(() => undefined);
-  await ctx.step("Blue taps Ready at again", () => sim.idb.tapQ({ ...READY_AT, enabled: true }, 10_000));
-  await Promise.all([
-    ctx.step("the bot follows or wins the start race", () => botRun),
-    ctx.step("Blue reaches the live step", async () => {
-      await ctx.ui.waitStep("live", T.handshake);
-      await ctx.ui.waitLiveScreen(T.step + 10_000);
-    }),
-  ]);
+  await blueTapsReadyAt(ctx, "again", false);
+  await bothLive(ctx, botRun);
   const live = await tkDb.match(matchId);
   ctx.eq("db:started-after-the-second-ready", "in_progress", live?.status ?? null);
   const trace = await queryJson<{ source: string; after_ready: boolean }>(
     `select source, after_ready from public.match_weight_trace where match_id = ${lit(matchId)} and athlete_id = ${lit(red.me.id)} order by created_at`,
   );
   ctx.info("db:red-weight-trace", "Red's weight trace rows", trace);
-  await blueEnds(ctx, side);
-  await blueRecordsDraw(ctx, side);
-  await bothConfirm(ctx, side);
-  await checkSummary(ctx, "DRAW", null);
-  await exitToArena(ctx);
+  await finishWithADraw(ctx, side);
 }

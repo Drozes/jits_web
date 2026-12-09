@@ -6,9 +6,11 @@ import { lit, queryJson } from "../../lib/psql";
 import { HarnessError, pollUntil } from "../../lib/util";
 import { onInterrupt } from "../../lib/cleanup";
 import { tkDb } from "../../oracle/tk-db";
+import { db } from "../../oracle/db";
 import { armAtLaunch, clearAtLaunch, DevSim } from "../../sim/dev-sim";
+import { matches } from "../../sim/idb";
 import { AI_PROCESSING_CONSENT_VERSION } from "@jits/shared/api/moderation";
-import { blueAccepts, blueChallengesRed, blueEnds, blueRecordsDraw, bothConfirm, checkSummary, exitToArena, prepare, redChallengesBlue, T } from "../flows";
+import { blueChallengesRed, blueEnds, blueRecordsDraw, bothConfirm, checkSummary, exitToArena, prepare, redChallengesBlue, T } from "../flows";
 import { TKS_STUBS } from "./stubs";
 import { V2_CAPS } from "./ts00-bot-protocol";
 import { FILM_ON, filmCardSettled, READY_AT } from "./ts01-happy-path";
@@ -93,12 +95,24 @@ export async function ownWeightMatch(
           matchId = (await blueChallengesRed(ctx, red)).matchId;
         } else {
           const id = await redChallengesBlue(ctx, red);
-          matchId = (await blueAccepts(ctx, red, id)).matchId;
+          await ctx.step("Blue accepts", () => ctx.ui.acceptPrompt());
+          const outcome = await ctx.step("Red is told the match started", () => red.waitOutgoingOutcome(T.prompt));
+          if (outcome.kind !== "match_started") throw new HarnessError(`the challenger bot was not told the match started (${outcome.kind})`);
+          matchId = outcome.matchId;
+          const ms = await db.matchesForChallenge(id);
+          ctx.eq("db:the-accept-the-simulator-made-created-the-match", [matchId], ms.map((m) => m.id));
+          // PM-TKS-87: the accepter's arena broadcast is judged only when the bot entered by it (a bot
+          // that entered by the started UPDATE closes its channel at once); else its path is recorded.
+          if (outcome.via === "broadcast") {
+            await ctx.expect("bot:match_started-broadcast-received", matchId, async () => {
+              const ev = await red.events.waitFor("match_started broadcast", (e) => e.kind === "match_started" && e.challengeId === id, 8_000, 0);
+              return (ev as { matchId: string }).matchId;
+            });
+          } else {
+            ctx.info("bot:match_started-entry-path", "how the challenger bot entered the match", outcome.via);
+          }
         }
-        const m = (await queryJson<{ own_weight_only: boolean; requires_timekeeper: boolean }>(
-          `select own_weight_only, requires_timekeeper from public.matches where id = ${lit(matchId)}`,
-        ))[0];
-        note("match_rules", m ?? null);
+        note("match_rules", (await matchRules(matchId)) ?? null);
         const side = await ctx.matchSide(red, matchId);
         await body(side, matchId, red);
       },
@@ -113,12 +127,91 @@ export async function ownWeightMatch(
   }
 }
 
+/**
+ * The match's weight rules as the server snapshotted them: `match_weight_rules`
+ * (CONTRACT part 1 3.7; no row reads as the legacy rules) joined to the match.
+ */
+export async function matchRules(matchId: string): Promise<{ own_weight_only: boolean; requires_timekeeper: boolean; countdown_seconds: number | null } | null> {
+  return (
+    (await queryJson<{ own_weight_only: boolean; requires_timekeeper: boolean; countdown_seconds: number | null }>(
+      `select coalesce(r.own_weight_only, false) as own_weight_only, m.requires_timekeeper, r.countdown_seconds
+         from public.matches m left join public.match_weight_rules r on r.match_id = m.id where m.id = ${lit(matchId)}`,
+    ))[0] ?? null
+  );
+}
+
+/**
+ * The shipped two-athlete finish: Blue ends, records a draw, both confirm,
+ * Blue reads DRAW and goes back to the Arena. A dev-build LogBox toast (the
+ * interceptor warns when it holds or drops a call) lies over End: it is
+ * closed first, as the timekeeper page objects do (SK1's lesson).
+ */
+export async function finishWithADraw(ctx: ScenarioCtx, side: MatchSide): Promise<void> {
+  await ctx.idb.dismissLogBox();
+  await blueEnds(ctx, side);
+  await blueRecordsDraw(ctx, side);
+  await bothConfirm(ctx, side);
+  await checkSummary(ctx, "DRAW", null);
+  await exitToArena(ctx);
+}
+
+/**
+ * The start, both sides: the bot follows or wins the race while Blue reaches
+ * the live screen. Both are awaited to the end (never a bare Promise.all,
+ * whose loser keeps running and records its failure into the NEXT scenario:
+ * seen when TS-19@challenged's leftover "Blue reaches the live step" failed
+ * inside TS-20's result).
+ */
+export async function bothLive<R>(ctx: ScenarioCtx, botRun: Promise<R>, label = ""): Promise<R> {
+  const sfx = label ? `${label}: ` : "";
+  const bot = ctx.step(`${sfx}the bot follows or wins the start race`, () => botRun);
+  const blue = ctx.step(`${sfx}Blue reaches the live step`, async () => {
+    await ctx.ui.waitStep("live", T.handshake);
+    await ctx.ui.waitLiveScreen(T.step + 10_000);
+  });
+  const [a, b] = await Promise.allSettled([bot, blue]);
+  if (a.status === "rejected") throw a.reason;
+  if (b.status === "rejected") throw b.reason;
+  return a.value;
+}
+
+/**
+ * Blue taps "Ready at" once the face-off shows it has taken in Red's ready:
+ * one screen read in which Red's READY mark is on Blue's plate AND "Ready
+ * at" is enabled. A visible state, never a sleep. (Ready is disabled while
+ * the face-off has no state yet, while a stale refusal's re-read runs, and
+ * while a press is busy: `readyBlocked`, own-weight-faceoff.tsx; a hint's
+ * ordinary re-read does not disable it.)
+ *
+ * TS-19@challenged's first Ready taps were lost: the investigator found
+ * them landing on the dev-build LogBox toast, not dropped by the app
+ * (PM-TKS-87, tks-handoff/INVESTIGATE-OW-TAP-BROADCAST.md). Every tap now
+ * goes through the tap guard (`Idb.guardTap`), which closes that toast and
+ * fails loudly if the point stays covered; `db:blue-ready-row-from-the-simulator`
+ * still fails if a tap made here does not reach the server.
+ */
+export async function blueTapsReadyAt(ctx: ScenarioCtx, label: string, opponentReady: boolean): Promise<void> {
+  const sim = ctx.sim("blue");
+  const button = await ctx.step(`Blue's face-off shows ${opponentReady ? "the opponent READY and " : ""}Ready at enabled (${label})`, () =>
+    pollUntil(
+      "the face-off settled",
+      async () => {
+        const els = await sim.idb.describe();
+        if (opponentReady && !els.some((e) => e.AXLabel === "READY")) return undefined;
+        return els.find((e) => matches(e, { ...READY_AT, enabled: true }));
+      },
+      { timeoutMs: 15_000 },
+    ),
+  );
+  // The tree at the tap, for the investigation of dropped taps (INVESTIGATE-OW-TAP-BROADCAST.md).
+  ctx.trace.note("harness", "ready_tap_tree", (await sim.idb.describe()).map((e) => `${e.type}|${e.AXUniqueId ?? ""}|${e.AXLabel ?? ""}|${JSON.stringify(e.frame ?? null)}`));
+  await ctx.step(`Blue taps Ready at (${label})`, () => sim.idb.tap(button));
+}
+
 /** The own-weight stamp on the match row (both phones sent `own_weight_v1`): the server's effect, read as postgres. */
 export async function expectOwnWeightMatch(ctx: ScenarioCtx, matchId: string, want: boolean): Promise<void> {
-  const m = (await queryJson<{ own_weight_only: boolean; requires_timekeeper: boolean }>(
-    `select own_weight_only, requires_timekeeper from public.matches where id = ${lit(matchId)}`,
-  ))[0];
-  ctx.eq(want ? "db:own-weight-rules-from-both-capabilities" : "db:legacy-rules", { own_weight_only: want, requires_timekeeper: false }, m ?? null);
+  const m = await matchRules(matchId);
+  ctx.eq(want ? "db:own-weight-rules-from-both-capabilities" : "db:legacy-rules", { own_weight_only: want, requires_timekeeper: false }, m ? { own_weight_only: m.own_weight_only, requires_timekeeper: m.requires_timekeeper } : null);
 }
 
 async function happyPath(ctx: ScenarioCtx, side: MatchSide, matchId: string): Promise<void> {
@@ -133,7 +226,7 @@ async function happyPath(ctx: ScenarioCtx, side: MatchSide, matchId: string): Pr
   ctx.eq("bot:red-ready", null, redReady);
   const botRun = side.readyOwnWeight(T.handshake, { tapReady: false });
   botRun.catch(() => undefined);
-  await ctx.step("Blue taps Ready at (one tap)", () => sim.idb.tapQ({ ...READY_AT, enabled: true }, 10_000));
+  await blueTapsReadyAt(ctx, "one tap", true);
   const rows = await pollUntil(
     "both ready rows",
     async () => {
@@ -143,13 +236,7 @@ async function happyPath(ctx: ScenarioCtx, side: MatchSide, matchId: string): Pr
     { timeoutMs: T.db },
   ).catch(() => [] as { athlete_id: string; ready_at: string }[]);
   ctx.eq("db:blue-ready-row-from-the-simulator", true, rows.some((r) => r.athlete_id === ctx.ids.blue));
-  const [outcome] = await Promise.all([
-    ctx.step("the bot follows or wins the start race", () => botRun),
-    ctx.step("Blue reaches the live step", async () => {
-      await ctx.ui.waitStep("live", T.handshake);
-      await ctx.ui.waitLiveScreen(T.step + 10_000);
-    }),
-  ]);
+  const outcome = await bothLive(ctx, botRun);
   ctx.info("bot:start-outcome", "who started and the countdown's length", { via: outcome.kind === "started" ? outcome.via : outcome.kind, countdownSeconds: outcome.countdownSeconds ?? null, refusals: outcome.refusals });
   const live = await tkDb.match(matchId);
   const second = Math.max(...rows.map((r) => Date.parse(r.ready_at)));
@@ -160,9 +247,5 @@ async function happyPath(ctx: ScenarioCtx, side: MatchSide, matchId: string): Pr
   ctx.eq("trace:no-check-opponent-weight-call", 0, ctx.trace.entries.filter((i) => i.name === "checkOpponentWeight" || i.name === "raw:check_opponent_weight").length);
   ctx.skip("ui:interaction-count", "the interaction counter (REVIEW-H-r1 m7) is not built");
 
-  await blueEnds(ctx, side);
-  await blueRecordsDraw(ctx, side);
-  await bothConfirm(ctx, side);
-  await checkSummary(ctx, "DRAW", null);
-  await exitToArena(ctx);
+  await finishWithADraw(ctx, side);
 }

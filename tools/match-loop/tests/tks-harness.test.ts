@@ -22,7 +22,7 @@ import type { Need } from "../scenarios/context";
 import { TKS_SCENARIOS, TKS_STUBS } from "../scenarios/tks";
 import { SCENARIOS, scenariosForTier } from "../scenarios";
 import { HarnessError, EnvError } from "../lib/util";
-import { matches, type AXElement } from "../sim/idb";
+import { Idb, matches, type AXElement } from "../sim/idb";
 import { TK_ROLE_UI } from "../sim/timekeeper-role-screens";
 
 const el = (p: Partial<AXElement>): AXElement => ({ AXLabel: null, AXUniqueId: null, AXValue: null, type: "Button", frame: { x: 0, y: 0, width: 10, height: 10 }, ...p });
@@ -210,7 +210,7 @@ test("the ten negative controls of plan 7.5 each sit on their scenario", () => {
 });
 
 test("every TS scenario not written yet is a stub (never runs); all are in tier tks only, never in the flag-OFF guard", () => {
-  const written = new Set(["TS-00", "TS-01", "TS-19", "TS-20", "TS-21", "TS-22", "TS-24"]);
+  const written = new Set(["TS-00", "TS-01", "TS-02", "TS-03", "TS-19", "TS-20", "TS-21", "TS-22", "TS-24", "TS-28"]);
   for (const s of TKS_SCENARIOS) {
     assert.equal(s.stub === true, !written.has(s.id), s.id);
     assert.equal(s.tier, "tks", s.id);
@@ -315,8 +315,50 @@ test("every written scenario with a negative control records the oracle its cont
   for (const s of TKS_STUBS.filter((x) => x.control)) {
     const w = TKS_SCENARIOS.find((x) => x.id === s.id)!;
     if (w.stub) continue;
-    const file = readdirSync(resolve(__dirname, "../scenarios/tks")).map((f) => readFileSync(resolve(__dirname, "../scenarios/tks", f), "utf8")).find((t) => t.includes(`id: "${s.id}"`) && !t.includes("covers:"));
-    assert.ok(file, `${s.id}: its scenario file`);
-    assert.ok(file!.includes(`"${s.control!.mustFail}"`), `${s.id} records ${s.control!.mustFail}`);
+    // The scenario sources (never the stub table) must record the named oracle.
+    const sources = readdirSync(resolve(__dirname, "../scenarios/tks"))
+      .filter((f) => f.endsWith(".ts") && f !== "stubs.ts" && f !== "index.ts")
+      .map((f) => readFileSync(resolve(__dirname, "../scenarios/tks", f), "utf8"));
+    assert.ok(sources.some((t) => t.includes(`"${s.control!.mustFail}"`)), `${s.id} records ${s.control!.mustFail}`);
   }
+});
+
+// --- the tap guard (PM-TKS-87) -----------------------------------------------------------
+
+/** An Idb whose screens are scripted and whose presses are recorded (no simulator). */
+class ScriptedIdb extends Idb {
+  readonly presses: string[] = [];
+  constructor(private readonly screens: AXElement[][]) {
+    super("udid", "python");
+  }
+  override async describe(): Promise<AXElement[]> {
+    return this.screens.length > 1 ? this.screens.shift()! : this.screens[0];
+  }
+  override async tapXY(x: number, y: number): Promise<void> {
+    this.presses.push(`${Math.round(x)},${Math.round(y)}`);
+  }
+}
+
+test("the tap guard closes a LogBox toast by its close control before the press, records it, and refuses a covered point", async () => {
+  const ready: AXElement = { type: "Button", AXLabel: "Ready at 170.0 lbs", AXUniqueId: "ready-button", frame: { x: 16, y: 790, width: 370, height: 60 } } as AXElement;
+  const toast: AXElement = { type: "Button", AXLabel: "! Open debugger to view warnings.", frame: { x: 10, y: 780, width: 382, height: 48 } } as AXElement;
+  // The toast over Ready, then gone after the guard closes it.
+  const idb = new ScriptedIdb([[ready, toast], [ready]]);
+  const events: string[] = [];
+  idb.onGuard = (e) => events.push(e);
+  await idb.tap(ready);
+  assert.deepEqual(events, ["logbox_dismissed"]);
+  assert.equal(idb.presses.length, 2, "the close glyph, then the target");
+  assert.equal(idb.presses[0], `${Math.round(toast.frame.x + toast.frame.width - 24)},${Math.round(toast.frame.y + toast.frame.height / 2)}`, "the toast's close control, never its body");
+  assert.equal(idb.presses[1], "201,820");
+  // The toast stays: the press fails loudly and nothing lands on the app.
+  const stuck = new ScriptedIdb([[ready, toast]]);
+  await assert.rejects(stuck.tap(ready), /is covered by/);
+  assert.equal(stuck.presses.length, 1, "only the close attempt, never the covered press");
+  // A clean screen: one describe, the press, no event.
+  const clean = new ScriptedIdb([[ready]]);
+  const none: string[] = [];
+  clean.onGuard = (e) => none.push(e);
+  await clean.tap(ready);
+  assert.deepEqual([clean.presses, none], [["201,820"], []]);
 });

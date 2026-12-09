@@ -281,15 +281,22 @@ export async function blueAccepts(ctx: ScenarioCtx, red: MobileOpponent, challen
   const ms = await db.matchesForChallenge(challengeId);
   ctx.eq("bot:challenger-lands-in-the-db-match", [outcome.matchId], ms.map((m) => m.id));
   ctx.trace.note("harness", "challenger_path", outcome.via);
-  await ctx.expect("bot:match_started-broadcast-received", outcome.matchId, async () => {
-    const ev = await red.events.waitFor(
-      "match_started broadcast",
-      (e) => e.kind === "match_started" && e.challengeId === challengeId,
-      8_000,
-      0, // filtered by challenge id
-    );
-    return (ev as { matchId: string }).matchId;
-  });
+  // PM-TKS-87: the broadcast is judged only when the bot entered by it. A bot that entered by the
+  // started UPDATE closes its arena channel at once, so a broadcast that lands after that is
+  // never seen (the investigator's finding); then the path it entered by is recorded instead.
+  if (outcome.via === "broadcast") {
+    await ctx.expect("bot:match_started-broadcast-received", outcome.matchId, async () => {
+      const ev = await red.events.waitFor(
+        "match_started broadcast",
+        (e) => e.kind === "match_started" && e.challengeId === challengeId,
+        8_000,
+        0, // filtered by challenge id
+      );
+      return (ev as { matchId: string }).matchId;
+    });
+  } else {
+    ctx.info("bot:match_started-entry-path", "how the challenger bot entered the match (the broadcast is judged only on the broadcast path)", outcome.via);
+  }
   return { challengeId, matchId: outcome.matchId };
 }
 
