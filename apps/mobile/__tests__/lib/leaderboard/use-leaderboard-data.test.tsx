@@ -56,9 +56,9 @@ beforeEach(() => {
 it("reads get_leaderboard and uses the server rank, not the row position", async () => {
   mockRpc = {
     data: [
-      { id: "a", rank: 1, display_name: "Ana", current_elo: 1700, primary_gym_id: "g1", gym_name: "Alliance", profile_photo_url: null, gender: "F" },
+      { id: "a", rank: 1, display_name: "Ana", current_elo: 1700, primary_gym_id: "g1", gyms: { name: "Alliance" }, profile_photo_url: null, gender: "F" },
       // Rank 3 after a gap: a hidden athlete sat at 2 for someone else's view; never renumber.
-      { id: "viewer-1", rank: 3, display_name: "Me", current_elo: 1650, primary_gym_id: "g1", gym_name: "Alliance", profile_photo_url: null, gender: "M" },
+      { id: "viewer-1", rank: 3, display_name: "Me", current_elo: 1650, primary_gym_id: "g1", gyms: { name: "Alliance" }, profile_photo_url: null, gender: "M" },
     ],
     error: null,
   };

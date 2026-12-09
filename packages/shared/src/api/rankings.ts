@@ -47,7 +47,11 @@ function unknownFailure(err: unknown): { ok: false; error: { code: "UNKNOWN"; me
 // Ladder
 // ---------------------------------------------------------------------------
 
-/** One ladder row: the old direct-select columns plus the server-computed rank. */
+/**
+ * One ladder row: the old direct-select columns plus the server-computed rank.
+ * get_leaderboard returns id, display_name, current_elo, primary_gym_id,
+ * profile_photo_url, gender, gyms jsonb ({ name } or null) and rank int.
+ */
 export interface LeaderboardRow {
   id: string;
   rank: number;
@@ -62,12 +66,10 @@ export interface LeaderboardRow {
 export const LEADERBOARD_LIMIT = 50;
 
 /**
- * The gym name arrives either as a flat `gym_name` column or as the embedded
- * `gyms` relation (`{ name }` or `[{ name }]`) the old direct select returned.
+ * The gym name rides in `gyms`: jsonb `{ name }` or null from get_leaderboard,
+ * or the embedded relation (`{ name }` or `[{ name }]`) of the fallback select.
  */
 function gymNameOf(raw: Record<string, unknown>): string | null {
-  const flat = str(raw.gym_name);
-  if (flat) return flat;
   const gyms = raw.gyms as { name?: unknown } | { name?: unknown }[] | null | undefined;
   if (!gyms) return null;
   return str(Array.isArray(gyms) ? gyms[0]?.name : gyms.name);
@@ -136,11 +138,15 @@ export async function getLeaderboard(
 // Admin: hide from rankings
 // ---------------------------------------------------------------------------
 
-/** An athlete an admin has hidden from the ladder (admin_list_ranking_hidden). */
+/**
+ * An athlete an admin has hidden from the ladder (admin_list_ranking_hidden:
+ * id, display_name, first_name, last_name, profile_photo_url, avatar_url,
+ * current_elo, rated_match_count, status).
+ */
 export interface RankingHiddenAthlete {
   id: string;
   display_name: string;
-  /** Optional: only if the backend returns a photo column (`profile_photo_url` or `avatar_url`). */
+  /** `profile_photo_url`, else `avatar_url`, else null (the avatar shows initials). */
   profile_photo_url: string | null;
   current_elo: number | null;
   rated_match_count: number | null;
@@ -154,9 +160,11 @@ export function parseRankingHidden(data: unknown): RankingHiddenAthlete[] {
     const raw = (value ?? {}) as Record<string, unknown>;
     const id = str(raw.id) ?? str(raw.athlete_id);
     if (!id) continue;
+    const fullName = [str(raw.first_name), str(raw.last_name)].filter(Boolean).join(" ");
     out.push({
       id,
-      display_name: typeof raw.display_name === "string" ? raw.display_name : "",
+      // display_name first; the legal name only when an athlete has none.
+      display_name: str(raw.display_name) ?? fullName,
       profile_photo_url: str(raw.profile_photo_url) ?? str(raw.avatar_url),
       current_elo: num(raw.current_elo),
       rated_match_count: num(raw.rated_match_count),
