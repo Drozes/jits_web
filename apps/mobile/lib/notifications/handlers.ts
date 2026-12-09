@@ -9,8 +9,9 @@
  *   `arenaHref`). A
  *   route into a family mobile no longer has (sessions, gyms, gym-manager;
  *   jits-gewv) goes Home instead of to an unmatched screen. A
- *   `highlight_ready` push (jr_be spec 015 section 16.4) without a usable
- *   `route` is sent to its viewer, `/highlight/<id>?source=push`.
+ *   `highlight_ready` push (jr_be spec 015 section 16.4), or a timekeeper's
+ *   `timekeeper_reel_ready` first-look push (home feed contract D4, O6),
+ *   without a usable `route` is sent to its viewer, `/highlight/<id>?source=push`.
  * - Cold start (spec 16.6.4): a tap that LAUNCHED the app is read once with
  *   `getLastNotificationResponseAsync()` when `markNotificationRouterReady()`
  *   is called (by Home, the first signed-in screen a launch lands on, so the
@@ -25,8 +26,8 @@
  * - During a match: a highlight tap (a reel is never urgent) is HELD while any
  *   match screen is mounted and routed when the athlete leaves the match, so
  *   it never pushes the viewer over a live match. The foreground banner for a
- *   `highlight_ready` push is suppressed while in a match (it still lands in
- *   the notification list).
+ *   `highlight_ready` or `timekeeper_reel_ready` push is suppressed while in
+ *   a match (it still lands in the notification list).
  * - Tab roots: a tap whose route is a tab root (`/`, `/arena?challenge=<id>`,
  *   ...) is opened in place with `openHref` (lib/deep-links/tab-root-route.ts)
  *   instead of pushed, so it never mounts a second Arena or tab bar. During a
@@ -259,6 +260,22 @@ function arenaHref(v: unknown): string | null {
 export const HIGHLIGHT_READY_PUSH_TYPE = "highlight_ready";
 
 /**
+ * The timekeeper's first look (home feed contract D4, O6): a reel of a match
+ * they filmed went live. `data = { type, id: <highlight_id>, route:
+ * '/highlight/<id>?source=push' }`. It opens the viewer like
+ * `highlight_ready` (the page plays it through the public detail, since the
+ * reel is not the timekeeper's own). Not in the in-app bell.
+ */
+export const TIMEKEEPER_REEL_READY_PUSH_TYPE = "timekeeper_reel_ready";
+
+/** Every push that opens a reel by `data.id`. */
+const HIGHLIGHT_PUSH_TYPES: ReadonlySet<string> = new Set([HIGHLIGHT_READY_PUSH_TYPE, TIMEKEEPER_REEL_READY_PUSH_TYPE]);
+
+function isHighlightPushType(type: unknown): boolean {
+  return typeof type === "string" && HIGHLIGHT_PUSH_TYPES.has(type);
+}
+
+/**
  * The match video pushes (jr_be-1qz.16, INTEGRATION 11.3: one per athlete
  * per match). Each carries `data.route = "/match-detail/<match_id>"`, which
  * opens the match page on its Film status plate (jits-n2im.13).
@@ -282,7 +299,7 @@ export function notificationTarget(data: unknown): string | null {
   if (!route) route = timekeeperHref(d);
   if (!route) route = arenaHref(d.arena_href);
   if (!route && timekeeperHomeKind(d)) route = HOME_HREF;
-  if (!route && d.type === HIGHLIGHT_READY_PUSH_TYPE && typeof d.id === "string" && d.id) {
+  if (!route && isHighlightPushType(d.type) && typeof d.id === "string" && d.id) {
     route = `/highlight/${encodeURIComponent(d.id)}?source=push`;
   }
   // A video push without a usable route still knows its match (`data.id`).
@@ -297,7 +314,7 @@ export function notificationTarget(data: unknown): string | null {
 /** A notification that opens a highlight reel (never urgent enough to interrupt a match). */
 export function isHighlightNotification(data: unknown): boolean {
   const d = (data ?? {}) as NotificationData;
-  if (d.type === HIGHLIGHT_READY_PUSH_TYPE) return true;
+  if (isHighlightPushType(d.type)) return true;
   const target = notificationTarget(data);
   return target !== null && target.startsWith("/highlight/");
 }
