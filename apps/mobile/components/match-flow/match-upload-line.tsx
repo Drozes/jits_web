@@ -6,6 +6,7 @@ import { CONTROL_HEIGHT, ProgressTrack } from "@/components/video-status/film-st
 import { usePalette } from "@/lib/theme/palette";
 import { TABULAR, TRACKING, typeStep } from "@/lib/typography";
 import { useMatchUpload } from "@/lib/video/match-upload-store";
+import { useMatchRecorder } from "./match-recorder-context";
 import { deriveCompactLine, type CompactLineModel } from "@/lib/video/upload-strip";
 import { TRY_AGAIN_LABEL, useUploadActions } from "@/lib/video/use-upload-actions";
 import { COMPACT_COPY } from "@/lib/video/video-status-copy";
@@ -26,12 +27,21 @@ const ICONS: Record<CompactLineModel["kind"], typeof Upload> = {
  * athlete never loses sight of it between the final whistle and the
  * verdict (which shows the full Film block). Paused and retryable failures
  * make the whole line a 44 px Try again.
+ *
+ * A `pending` entry is the recorder's reservation, written before the camera
+ * starts and never rewritten when a recording ends with no clip (SLICE-D
+ * request 5, spike question 3). Once the recorder is idle or in error it is a
+ * film that will never upload, so the line shows nothing instead of
+ * "preparing" for the rest of the run. While the recorder is recording,
+ * stopping or uploading, `pending` is still a clip on its way.
  */
 export function MatchUploadLine({ matchId }: { matchId: string }) {
   const p = usePalette();
   const entry = useMatchUpload(matchId);
+  const recorderState = useMatchRecorder().state;
   const { retry } = useUploadActions(matchId);
-  const model = deriveCompactLine(entry, COMPACT_COPY);
+  const noClip = entry?.status === "pending" && (recorderState === "idle" || recorderState === "error");
+  const model = noClip ? null : deriveCompactLine(entry, COMPACT_COPY);
   if (!model) return null;
   const color = model.tone === "progress" ? p.text2 : toneColor(model.tone, p);
   const Icon = ICONS[model.kind];

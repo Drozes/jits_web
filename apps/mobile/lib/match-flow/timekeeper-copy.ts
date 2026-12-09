@@ -11,7 +11,28 @@
  * push function), and the retired or deferred ids (TK-D2 to TK-D6, TK-P10,
  * TK-P11, TK-P24 to TK-P28, TK-U1, TK-U2, TK-X*).
  *
- * Placeholders, as the deck names them: `a` and `b` are the athletes' short
+ * Timekeeper mode, simplified (2026-11-30 deck,
+ * `design/native-screens/proposals/2026-11-30-timekeeper-simplified/COPY-DECK.json`;
+ * CONTRACT.md part 2 section 9): its NEW and CHANGED strings are the
+ * generated `TKS-*` ids of `timekeeper-copy-tks.ts`, spread in at the end of
+ * `TIMEKEEPER_COPY` and pinned against the deck by
+ * `copy-deck-conformance.test.ts`. They take one object argument keyed by the
+ * deck's placeholder names. Only TK-W2's description changed in place
+ * (PM-TKS-9). The F-final cleanup (PM-TKS-37) deleted the 26 retired and
+ * replaced shipped ids no code used any more (TK-P1 to TK-P4, TK-P6, TK-P12
+ * to TK-P14, TK-P18, TK-P19, TK-P23, TK-T2, TK-T7, TK-K1, TK-K2, TK-K5,
+ * TK-K8, TK-K9, TK-K11, TK-R1 to TK-R3, TK-ED2, TK-ED6, TK-RC2, TK-RC3).
+ * PM-TKS-88 retired TK-L1, TK-F6 and TK-RC4 once their screens moved to the
+ * deck's lines. PM-TKS-90 deleted TK-AR1, TK-AR2, TK-P17, TK-F2 and TK-F3 once
+ * the harness read them from its own frozen copy (R-FF1, H b12927e5). Still
+ * here though the deck retires or replaces them: the ids the harness's tests
+ * still read from this module (TK-W1, TK-P7, TK-P20 to TK-P22, TK-F4, TK-F7),
+ * until H moves those reads to its frozen copy too (TK-W1 also draws
+ * `crew/deadline-chip.tsx`), and the
+ * shipped ids whose other parts a screen still uses (TK-K14's title and
+ * buttons, TK-ED4's title; TK-R8 is KEPT, PM-TKS-88 item 5).
+ *
+ * Placeholders of the shipped ids, as the 2026-10-15 deck names them: `a` and `b` are the athletes' short
  * names (challenger first), `name` the timekeeper's short name (upper-cased
  * here where the deck writes `{NAME}`), `athlete` the athlete who acted,
  * `opponent` the other athlete. Countdowns take whole seconds and print
@@ -44,11 +65,13 @@ export function formatCountdown(seconds: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
-/** "{m} minutes {s} seconds", the spoken form of `formatCountdown`. */
-function spokenCountdown(seconds: number): string {
+/** "{m} minutes {s} seconds", the spoken form of `formatCountdown` (the `{spoken}` value of TKS-N46 and TKS-A023, PM-TKS-88). */
+export function spokenCountdown(seconds: number): string {
   const total = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
   return `${Math.floor(total / 60)} minutes ${total % 60} seconds`;
 }
+
+import { TKS_COPY } from "./timekeeper-copy-tks";
 
 const up = (s: string) => s.toUpperCase();
 
@@ -58,71 +81,48 @@ const COULD_NOT_START = "Couldn't start match";
 const NO_CONTEST = "No contest";
 
 export const TIMEKEEPER_COPY = {
-  // Arena (B1), shown only while the flag is known ON.
-  "TK-AR1": "Accept, then pick a timekeeper together.",
-  "TK-AR2": "You'll both pick a timekeeper the moment they accept.",
-
   // Picker (B2, B3).
-  "TK-P1": "FACE-OFF · TIMEKEEPER",
-  "TK-P2": "Pick a timekeeper",
-  "TK-P3": "They start the match, run the clock and record the result. They can't be either of you.",
   "TK-W1": {
     text: (seconds: number) => `CANCELS IN ${formatCountdown(seconds)}`,
     a11y: (seconds: number) => `Match cancels in ${spokenCountdown(seconds)}`,
   },
-  "TK-P4": "Search friends and nearby",
   "TK-P5": "Friends",
   "TK-P5b": (athlete: string) => `${athlete}'s friend`,
-  "TK-P6": "Nearby",
   "TK-P7": { text: "Ask", a11y: (name: string) => `Ask ${name} to timekeep` },
   "TK-P8": "Timekeeping another match",
   "TK-P9": "Running their own match",
-  "TK-P12": "No friends yet. Nearby athletes can timekeep too.",
-  "TK-P13": "Nobody else on the mat right now.",
-  "TK-P14": "Nobody to ask yet. Ask someone at your gym to open ELO RATED and go live.",
   "TK-P15": "No one by that name.",
   "TK-P16": { text: "Couldn't load people to ask.", action: "Try again" },
-  "TK-P17": (name: string) => `Asked ${name}`,
-  "TK-P18": "Waiting for them to accept.",
-  "TK-P19": "Ask someone else",
   "TK-P20": (p: { athlete: string; name: string }) => `${p.athlete} asked ${p.name}`,
   "TK-P21": (name: string) => `${name} can't timekeep. Pick someone else.`,
   "TK-P22": (name: string) => `${name} didn't answer. Pick someone else.`,
-  "TK-P23": (name: string) => `${name} is your timekeeper`,
-  "TK-W2": { title: MATCH_CANCELLED, description: "No timekeeper joined in 10 minutes." } as TimekeeperToast,
+  /** The description is PM-TKS-9's (timekeeper mode, simplified, no-source item 4), changed in place. */
+  "TK-W2": {
+    title: MATCH_CANCELLED,
+    description: "No timekeeper joined in time. Nothing counts for either of you.",
+  } as TimekeeperToast,
 
   // The asked person (B4).
   "TK-T1": "Timekeep this match?",
-  "TK-T2": "You start the match, run the clock and record the result. Your rating isn't affected.",
   "TK-T3": "Accept",
   "TK-T4": "Decline",
   "TK-T5": (seconds: number) => `ANSWER IN ${formatCountdown(seconds)}`,
   "TK-T6": "This request is no longer open.",
-  "TK-T7": "Timekeepers record the match on video. ELO RATED analyses the film with AI.",
   "TK-T8": "You need to allow recording to timekeep.",
 
   // Athlete face-off (B5).
   "TK-F1": "TIMEKEEPER",
-  "TK-F2": "CHECKING WEIGHTS",
-  "TK-F3": "WEIGHTS CONFIRMED",
   "TK-F4": "Weight looks right, I'm ready",
   "TK-F5": (name: string) => `${up(name)} STARTS THE MATCH`,
-  "TK-F6": (name: string) => `${name} starts the match once you're both ready.`,
   "TK-F7": (name: string) => `${name} says your weight doesn't look right. Re-weigh to continue.`,
 
   // Timekeeper face-off (B6).
   "TK-K0": "FACE-OFF · TIMEKEEPER",
-  "TK-K1": "WEIGHING IN",
-  "TK-K2": "WEIGHED IN",
   "TK-K3": "NOT READY",
   "TK-K4": "READY",
-  "TK-K5": "CONFIRMED",
   "TK-K6": "Start match",
   "TK-K7": "WAITING FOR BOTH ATHLETES",
-  "TK-K8": "CONFIRM BOTH WEIGHTS",
-  "TK-K9": "Timekeepers always record this match.",
   "TK-K10": "WAITING FOR YOUR CAMERA",
-  "TK-K11": "Allow camera access to timekeep. Your camera records the match.",
   "TK-K12": "Open Settings",
   /** Before the start only (Round 4). */
   "TK-K14": (p: AthletePair): TimekeeperAlert => ({
@@ -142,15 +142,11 @@ export const TIMEKEEPER_COPY = {
   "TK-L0": "SYNCED TO SERVER CLOCK · ALL PHONES",
 
   // Live (B7).
-  "TK-L1": "YOU RUN THE CLOCK",
   "TK-L2": (name: string) => `${up(name)} RUNS THE CLOCK`,
   "TK-L3": "CAMERA STOPPED · KEEP RUNNING THE CLOCK",
   "TK-L4": "Restart camera",
 
   // Result, confirm, done (B8; Rounds 4, 6, 7).
-  "TK-R1": (p: AthletePair) => `You're recording for ${p.a} and ${p.b}. They confirm it next.`,
-  "TK-R2": "Result recorded",
-  "TK-R3": (p: AthletePair) => `${p.a} and ${p.b} confirm it next. Your rating isn't affected.`,
   "TK-R4": "Done",
   "TK-R5": (name: string) => `RESULT RECORDED BY ${up(name)}`,
   "TK-R5b": "RESULT RECORDED BY AN ADMIN",
@@ -199,25 +195,17 @@ export const TIMEKEEPER_COPY = {
 
   // Result edit, timekeeper (Rounds 4, 5).
   "TK-ED1": "Edit result",
-  "TK-ED2": (p: AthletePair) => `Fix the result. ${p.a} and ${p.b} confirm it again.`,
   "TK-ED3": { text: "Save changes", busy: "Saving..." },
   "TK-ED4": (p: AthletePair): TimekeeperToast => ({
     title: "Result updated",
     description: `${p.a} and ${p.b} confirm it again.`,
   }),
   "TK-ED5": (athlete: string) => `Editing is closed. ${athlete} disputed the result.`,
-  "TK-ED6": "Editing is closed. Both athletes confirmed.",
   "TK-ED7": "Couldn't change the result",
   "TK-ED8": "Editing closed 30 minutes after the result. Athletes can still dispute.",
 
   // Re-confirm, athletes (Round 4).
   "TK-RC1": (name: string) => `${up(name)} CHANGED THE RESULT`,
-  "TK-RC2": "Check it and confirm again.",
-  "TK-RC3": (name: string): TimekeeperToast => ({
-    title: "Result changed",
-    description: `${name} corrected the result. Confirm it again.`,
-  }),
-  "TK-RC4": { title: "The result just changed", description: "Check the new result, then confirm." } as TimekeeperToast,
 
   // The timekeeper on Home and the header (A20, A24).
   "TK-H1": "TIMEKEEPER",
@@ -248,9 +236,16 @@ export const TIMEKEEPER_COPY = {
   "TK-WG1": "Weight gap: the heavier athlete is favoured.",
   "TK-WG2": (classes: number) =>
     `${classes} weight class${classes === 1 ? "" : "es"} apart. The heavier athlete was favoured.`,
+
+  // Timekeeper mode, simplified: the generated TKS-* ids (timekeeper-copy-tks.ts).
+  ...TKS_COPY,
 } as const;
 
 export type TimekeeperCopyId = keyof typeof TIMEKEEPER_COPY;
+/** The generated ids of the 2026-11-30 deck (`TKS-nnn`, `TKS-Vnn`, `TKS-Nnn`, `TKS-Annn`). */
+export type TksCopyId = keyof typeof TKS_COPY;
+/** The ids the 2026-10-15 deck shipped (pinned word for word by `timekeeper-copy.test.ts`). */
+export type ShippedTimekeeperCopyId = Exclude<TimekeeperCopyId, TksCopyId>;
 
 /**
  * Shipped strings a timekeeper-mode surface reuses unchanged, as the deck's
@@ -328,4 +323,16 @@ export const SHIPPED_COPY = {
    * `app/(app)/friends.tsx` and `components/invite/booked-strip.tsx`.
    */
   checkConnection: "Check your connection and try again.",
+  /**
+   * The shipped generic Cancel (`components/arena/arena-plates.tsx`, deck
+   * S279): the timekeeper's finish sheet and edit form (P-TKS-07 frames 3 and
+   * 10; slice D request 9, Foundation merge window).
+   */
+  cancel: "Cancel",
+  /**
+   * The verdict's "how it ended" line (`verdict/verdict-step.tsx`, deck S302):
+   * `by {finish} · {mm:ss}`, the finish's catalogue name and the formatted
+   * clock (slice D request 9, Foundation merge window).
+   */
+  byFinish: (finish: string, mmss: string) => `by ${finish} · ${mmss}`,
 } as const;

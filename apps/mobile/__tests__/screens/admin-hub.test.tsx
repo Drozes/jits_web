@@ -1,6 +1,7 @@
 /**
  * Admin hub (settings/admin): lists the admin sub-screens, including REPEAT
- * DISPUTERS (jits-02vo.11), and redirects a non-admin.
+ * DISPUTERS (jits-02vo.11) and REPEAT FLAGGERS (B-42, R4-03), and redirects a
+ * non-admin.
  */
 import * as React from "react";
 import { render } from "@testing-library/react-native";
@@ -31,6 +32,7 @@ jest.mock("expo-router", () => ({
 }));
 
 import AdminScreen from "@/app/(app)/settings/admin";
+import { REPEAT_FLAGGERS_COPY } from "@/lib/admin/repeat-flaggers-copy";
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -46,10 +48,20 @@ describe("AdminScreen hub", () => {
     expect(mockLinkHrefs).toContain("/settings/admin/disputers");
   });
 
+  it("shows the REPEAT FLAGGERS row (R4-03) right after REPEAT DISPUTERS, linking to the flaggers screen", () => {
+    const r = render(<AdminScreen />);
+    expect(r.getByText(REPEAT_FLAGGERS_COPY.hubLabel)).toBeTruthy();
+    expect(mockLinkHrefs).toContain("/settings/admin/flaggers");
+    const at = mockLinkHrefs.indexOf("/settings/admin/disputers");
+    expect(mockLinkHrefs[at + 1]).toBe("/settings/admin/flaggers");
+  });
+
   it("redirects a non-admin and renders no rows", () => {
     mockIsAdmin = false;
     const r = render(<AdminScreen />);
     expect(mockRedirect).toHaveBeenCalledWith("/");
     expect(r.queryByText("REPEAT DISPUTERS")).toBeNull();
+    expect(r.queryByText(REPEAT_FLAGGERS_COPY.hubLabel)).toBeNull();
+    expect(mockLinkHrefs).not.toContain("/settings/admin/flaggers");
   });
 });

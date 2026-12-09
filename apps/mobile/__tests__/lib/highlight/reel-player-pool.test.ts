@@ -6,6 +6,7 @@
  */
 import { isReelAspect, ReelPoolController } from "@/lib/highlight/reel-player-pool";
 import type { HighlightSource } from "@/lib/highlight/use-my-highlight";
+import { PUBLIC_SIGN_REUSE_MS, signReuseMs } from "@/lib/highlight/reel-pager-math";
 
 type Fake = {
   url: string | null;
@@ -327,6 +328,24 @@ describe("ReelPoolController", () => {
     expect(pool.hasFreshOffer(1)).toBe(false);
   });
 
+  it("m2: a public offer (900 s signature) carries its own shorter max age: stale after 12 minutes, not 45", async () => {
+    let t = 1_000_000;
+    const players = [fakePlayer(), fakePlayer(), fakePlayer()];
+    const pool = new ReelPoolController(players as never, {}, () => t);
+    pool.offer(1, "p1:3", src(1), t, PUBLIC_SIGN_REUSE_MS);
+    expect(PUBLIC_SIGN_REUSE_MS).toBe(12 * 60_000);
+    expect(pool.hasFreshOffer(1)).toBe(true);
+    t += 12 * 60_000;
+    expect(pool.hasFreshOffer(1)).toBe(false);
+    // An expired public offer is never loaded into a slot (the page re-signs).
+    pool.offer(2, "p2:3", src(2), t - 13 * 60_000, PUBLIC_SIGN_REUSE_MS);
+    pool.setActive(1, 3);
+    expect(players[2].replaceAsync).not.toHaveBeenCalled();
+    // An own offer of the same age is still fresh.
+    pool.offer(0, "h0:1", src(0), t - 13 * 60_000);
+    expect(pool.hasFreshOffer(0)).toBe(true);
+  });
+
   it("a swipe resets the progress bar of the page left", async () => {
     const { pool } = setup(3, 0);
     await flush();
@@ -343,5 +362,13 @@ describe("ReelPoolController", () => {
     await flush();
     pool.setActive(3, 3);
     expect(players.every((p) => !p.playing)).toBe(true);
+  });
+});
+
+describe("signReuseMs (m3: the reuse window follows the TTL)", () => {
+  it("is 45 minutes for the own hour and 12 minutes for the public 15", () => {
+    expect(signReuseMs(3600)).toBe(45 * 60_000);
+    expect(signReuseMs(900)).toBe(12 * 60_000);
+    expect(signReuseMs(60)).toBe(0);
   });
 });

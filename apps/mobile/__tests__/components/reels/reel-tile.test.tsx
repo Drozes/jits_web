@@ -78,6 +78,7 @@ describe("ready tile", () => {
     ["friend", "FRIEND", ", from a friend"],
     ["local", "NEARBY", ", nearby"],
     ["elo", "ELO RATED", ", from ELO RATED"],
+    ["timed", "YOU TIMED", ", from a match you timed"],
   ] as const)("a %s item shows the %s chip, the subject's name and the chip in its label", (source, chip, a11y) => {
     const item = reelItem("x", { source, isOwn: false, opponentName: "S. Whitfield" });
     const { getByText, getByTestId, getByLabelText, queryByText } = renderTile({ kind: "ready", key: "x", item });
@@ -86,6 +87,28 @@ describe("ready tile", () => {
     expect(getByText("S. Whitfield")).toBeTruthy();
     expect(queryByText("vs S. Whitfield")).toBeNull();
     expect(getByLabelText(`Watch S. Whitfield's highlight${a11y}`)).toBeTruthy();
+  });
+
+  it("D2: another athlete's public reel shows no chip, no ring, and the plain label", () => {
+    const item = reelItem("p", { source: "public", isOwn: false, unseen: false, opponentName: "Dana Okafor" });
+    const { queryByTestId, getByLabelText, getByText } = renderTile({ kind: "ready", key: "p", item });
+    expect(queryByTestId("reel-source-chip", hidden)).toBeNull();
+    expect(queryByTestId("reel-tile-ring", hidden)).toBeNull();
+    expect(getByText("Dana Okafor")).toBeTruthy();
+    expect(getByLabelText("Watch Dana Okafor's highlight")).toBeTruthy();
+  });
+
+  it("D2: an own tile chips YOU in the neutral chip style only when the tile says ownChip", () => {
+    const item = reelItem("o");
+    const mixed = renderTile({ kind: "ready", key: "o", item, ownChip: true });
+    const chip = mixed.getByTestId("reel-source-chip", hidden);
+    expect(chip).toHaveTextContent("YOU");
+    expect(chip.findByType(require("react-native").Text).props.className).toContain("text-ink-2");
+    expect(JSON.stringify(chip.props.style)).not.toMatch(/#E63946|#22C55E/i);
+    expect(mixed.getByLabelText("Watch your highlight vs D. Okafor")).toBeTruthy();
+    mixed.unmount();
+    const plain = renderTile({ kind: "ready", key: "o", item });
+    expect(plain.queryByTestId("reel-source-chip", hidden)).toBeNull();
   });
 
   it("falls back to an icon without a signed poster", () => {
@@ -206,12 +229,12 @@ describe("ghost, CTA, See all and skeleton tiles", () => {
     const ghost = first.getByLabelText("Your first highlight lands here");
     expect(ghost.props.accessibilityRole).toBeUndefined();
     expect(ghost.props.onPress).toBeUndefined();
-    expect(first.queryByText("Turn on Record from my phone at face-off.")).toBeNull();
+    expect(first.queryByText("Turn on filming at the face-off.")).toBeNull();
     first.unmount();
 
     const next = renderTile({ kind: "ghost", key: "g", variant: "next_highlight", faint: false });
     expect(next.getByLabelText("Record your next match to get a highlight")).toBeTruthy();
-    expect(next.getByText("Turn on Record from my phone at face-off.")).toBeTruthy();
+    expect(next.getByText("Turn on filming at the face-off.")).toBeTruthy();
   });
 
   it("a faint ghost is outline only and hidden from VoiceOver", () => {

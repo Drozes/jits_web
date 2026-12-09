@@ -13,7 +13,7 @@ import { proveAppOnLocalStack } from "../bot/app-on-local";
 import { APP_TIMING } from "../bot/protocol";
 import { ExpectationTimeout, HarnessError, pollUntil } from "../lib/util";
 import { matches, summarise } from "../sim/idb";
-import { GO_BACK } from "../sim/screens";
+import { ARENA_GO_LIVE, ARENA_GO_OFFLINE, GO_BACK } from "../sim/screens";
 import type { ScenarioCtx } from "./context";
 
 export const T = {
@@ -281,6 +281,10 @@ export async function blueAccepts(ctx: ScenarioCtx, red: MobileOpponent, challen
   const ms = await db.matchesForChallenge(challengeId);
   ctx.eq("bot:challenger-lands-in-the-db-match", [outcome.matchId], ms.map((m) => m.id));
   ctx.trace.note("harness", "challenger_path", outcome.via);
+  // REVIEW-H-r3 m6 (after PM-TKS-87): the bot keeps the challenge topic open for a 2 s grace
+  // window after it enters (MATCH_STARTED_GRACE_MS), so the accepter's broadcast is always judged
+  // and an app that stops sending it goes red; the entry path is recorded alongside.
+  ctx.info("bot:match_started-entry-path", "how the challenger bot entered the match", outcome.via);
   await ctx.expect("bot:match_started-broadcast-received", outcome.matchId, async () => {
     const ev = await red.events.waitFor(
       "match_started broadcast",
@@ -706,7 +710,7 @@ export async function checkSummary(ctx: ScenarioCtx, verdict: string, delta: Sum
 export async function exitToArena(ctx: ScenarioCtx): Promise<void> {
   const exit = await ctx.step("Blue taps Back to Arena", async () => {
     const r = await ctx.ui.exitSummary();
-    await ctx.idb.waitAny([{ label: "Go live", type: "Button" }, { label: "Go offline", type: "Button" }], T.step);
+    await ctx.idb.waitAny([ARENA_GO_LIVE, ARENA_GO_OFFLINE], T.step);
     return r;
   });
   if (exit.logBoxRetap) ctx.trace.note("harness", "logbox_retap", exit);

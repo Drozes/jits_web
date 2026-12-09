@@ -21,7 +21,8 @@ export function withAlpha(hex: string | undefined, alpha: number): string | unde
 
 /**
  * A ready reel (spec 5): signed poster (cover, centred), duration chip, the
- * source chip on a reel that is not the athlete's own, the unseen ring, and
+ * source chip (`FRIEND`, `YOU TIMED`; `YOU` on an own reel only with
+ * `ownChip`, a mixed Home carousel; none on anyone else's), the unseen ring, and
  * the caption (`vs {opp}` for an own reel, else the subject's name). `pulse`
  * runs one ring pulse; `reveal` fades the tile in (a building tile that just
  * landed). Neither moves under Reduce Motion.
@@ -31,6 +32,7 @@ export function ReadyTile({
   size,
   pulse,
   reveal,
+  ownChip,
   onPress,
   testID,
 }: {
@@ -38,6 +40,8 @@ export function ReadyTile({
   size: ReelTileSize;
   pulse?: boolean;
   reveal?: boolean;
+  /** Own reels chip `YOU` (a Home carousel that also shows other athletes' reels). */
+  ownChip?: boolean;
   onPress: () => void;
   testID?: string;
 }) {
@@ -46,7 +50,7 @@ export function ReadyTile({
   const scale = useSharedValue(1);
   // A tile mounted to be revealed starts hidden, so it never blinks in before the fade.
   const opacity = useSharedValue(reveal && !reduceMotion ? 0 : 1);
-  const chip = sourceChip(item);
+  const chip = sourceChip(item, { ownChip });
   const { width, height } = REEL_TILE_SIZE[size];
 
   // Layout effects: the animation starts before the frame that shows the tile is painted.

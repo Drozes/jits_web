@@ -6,7 +6,9 @@ import { TIMEKEEPER_COPY } from "@/lib/match-flow/timekeeper-copy";
 import type { BroadcastResult } from "@jits/shared/hooks/use-session-match-sync";
 import type { SubmissionType } from "@jits/shared/types/submission-type";
 import { shortName } from "../fight/fight-ui";
+import { isTimeUp } from "@/lib/match-flow/result-tk-rules";
 import { ResultFormView, type ResultAthlete, type SubmissionLayout } from "./result-form";
+import { ResultFormTk } from "./result-form-tk";
 import { ResultWaiting } from "./result-waiting";
 
 interface ResultStepBaseProps {
@@ -19,7 +21,11 @@ interface ResultStepBaseProps {
   opponent: ResultAthlete;
   submissionTypes: SubmissionType[];
   onRecorded: (result: BroadcastResult, meta: RecordedMeta) => void;
-  /** How the finishes are offered (`SubmissionPicker`). Default "chips". */
+  /**
+   * How the finishes are offered on the two-athlete form (`SubmissionPicker`).
+   * Default "chips". The timekeeper's form ("sole") always offers its eight
+   * chips with Other finish (P-TKS-07), whatever this says.
+   */
   submissionLayout?: SubmissionLayout;
   /**
    * Timekeeper mode: the clock the timekeeper ended the match on
@@ -42,8 +48,8 @@ interface ResultStepBaseProps {
  * mode ARCHITECTURE 2.3):
  *  - "claim" (the default, today): either athlete may record, claim-first;
  *  - "sole": only this viewer records (the timekeeper), so nothing is
- *    claimed or waited on, and the tiles name the athletes without YOU /
- *    OPPONENT (TK-R1 under the form);
+ *    claimed or waited on; it records on its own form (`ResultFormTk`,
+ *    board P-TKS-07 frames 1 to 3: the athletes by name, TKS-273 under it);
  *  - "wait": `recorderName` records; this phone waits, with no take-over.
  *    A blank name is no name (jits-o47s.27): the role (TK-F1), never the
  *    two-athlete "Opponent" fallback.
@@ -84,8 +90,11 @@ export function ResultStep(props: ResultStepProps) {
   });
   const claim = useResultClaim({ meId: me.athleteId, broadcast: broadcastResultClaimed });
   remoteClaimRef.current = claims ? claim.onRemoteClaim : null;
+  const sole = policy === "sole";
+  // The timekeeper's form opens on Draw when time ran out (P-TKS-07 frame 2).
+  const startOutcome = sole && isTimeUp(endedAtSeconds, durationSeconds) ? "draw" : null;
   // Held here, not in the form, so a half-filled form survives a waiting view.
-  const form = useResultForm({ prefillSeconds: endedAtSeconds, boundSeconds, beforePick: claims ? claim.claimNow : undefined });
+  const form = useResultForm({ prefillSeconds: endedAtSeconds, boundSeconds, beforePick: claims ? claim.claimNow : undefined, startOutcome });
 
   if (props.entryPolicy === "wait") {
     const recorder = props.recorderName.trim() || TIMEKEEPER_COPY["TK-F1"];
@@ -115,25 +124,38 @@ export function ResultStep(props: ResultStepProps) {
     );
   }
 
-  const sole = policy === "sole";
-  const kicker = sole
-    ? TIMEKEEPER_COPY["TK-R1"]({ a: shortName(me.displayName), b: shortName(opponent.displayName) })
-    : claim.state === "mine"
-      ? `You're recording for both of you. ${shortName(opponent.displayName)} sees this live.`
-      : null;
+  if (sole) {
+    // The timekeeper's own form (P-TKS-07 frames 1 to 3): names only, the
+    // eight chips with Other finish, a primary that names the outcome.
+    return (
+      <ResultFormTk
+        form={form}
+        athletes={[me, opponent]}
+        boundSeconds={boundSeconds}
+        endedAtSeconds={endedAtSeconds}
+        durationSeconds={durationSeconds}
+        submissionTypes={submissionTypes}
+        busy={loading}
+        onSubmit={(value) => void submit(value)}
+        notice={reviewPending ? TIMEKEEPER_COPY["TK-D10"] : null}
+      />
+    );
+  }
+
+  const kicker = claim.state === "mine" ? `You're recording for both of you. ${shortName(opponent.displayName)} sees this live.` : null;
 
   return (
     <ResultFormView
       form={form}
       athletes={[me, opponent]}
-      roleTags={!sole}
+      roleTags
       boundSeconds={boundSeconds}
       endedAtSeconds={endedAtSeconds}
       submissionTypes={submissionTypes}
       submissionLayout={submissionLayout}
       busy={loading}
       onSubmit={(value) => void submit(value)}
-      copy={{ kicker, notice: sole && reviewPending ? TIMEKEEPER_COPY["TK-D10"] : null }}
+      copy={{ kicker, notice: null }}
     />
   );
 }

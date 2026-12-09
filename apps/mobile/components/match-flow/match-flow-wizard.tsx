@@ -1,5 +1,5 @@
 import * as React from "react";
-import { ScrollView, Text, View } from "react-native";
+import { RefreshControl, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useMatchDetails } from "@/lib/match-flow/use-match-details";
 import { MATCH_STEPS, type MatchStep } from "@/lib/match-flow/step-router";
@@ -22,7 +22,12 @@ import { MatchRecorderProvider, useMatchRecorder } from "./match-recorder-contex
 import { MatchRecorderCamera } from "./match-recorder-surface";
 import { MatchOrientationController, orientationModeFor } from "./match-orientation-controller";
 import { FaceoffProvider } from "./faceoff/faceoff-context";
+import { refreshCrew, useCrewRefreshing } from "./crew/crew-refresh";
 import { FaceoffTop } from "./faceoff/faceoff-top";
+import { SeatEndedExit } from "./faceoff/seat-ended-exit";
+import { CrewPinnedFooter } from "./crew/crew-step";
+import { OwnWeightFaceoffAboveCamera, OwnWeightFaceoffActions, OwnWeightFaceoffTop, type OwnWeightFaceoffProps } from "./faceoff/own-weight-faceoff";
+import { useOwnWeightFilming } from "@/lib/match-flow/own-weight-filming";
 import { FaceoffTimekeeperTop } from "./faceoff/faceoff-timekeeper";
 import { usePalette } from "@/lib/theme/palette";
 import { BROADCAST } from "./live/broadcast-tokens";
@@ -93,7 +98,7 @@ export function MatchFlowWizard({
   const palette = usePalette();
   // The verdict turns its status bar back to the theme once its hero scrolls away.
   const wizardScroll = useWizardScrollSource();
-  // "Record from my phone" only counts with AI processing consent (5.1.2(i)).
+  // The device's filming opt-in (the legacy face-off row) only counts with AI processing consent (5.1.2(i)).
   const recordingOptIn = useEffectiveRecordingOptIn(currentAthleteId);
   const aiConsent = useAiConsent();
   const { match, submissionTypes, isLoading, error, refresh, applyMatch } =
@@ -106,13 +111,15 @@ export function MatchFlowWizard({
     [match, currentAthleteId],
   );
   // Whether this phone records the match: the camera warms on it and the
-  // live step arms the recorder. An athlete's own "Record from my phone", as
-  // always. The timekeeper always records (D12, `caps.recordingRequired`),
+  // live step arms the recorder. A legacy athlete's own filming opt-in, as
+  // always (an own-weight athlete's comes from the film card, below). The timekeeper always records (D12, `caps.recordingRequired`),
   // whatever the device toggle says, but still only with AI processing
   // consent (5.1.2(i)) to the timekeeper text: without it the timekeeper's
   // camera gate asks first.
   const consented = consentedIn(aiConsent, currentAthleteId, "timekeeper");
-  const recording = recordingOptIn || (roles?.caps.recordingRequired === true && consented);
+  const shippedRecording = recordingOptIn || (roles?.caps.recordingRequired === true && consented);
+  // An athlete on the own-weight rules (D-9): the face-off's film card decides, per match (slice B).
+  const ownWeightAthlete = roles?.me != null && roles.caps.weightRules === "own_only";
   // Step state + the DB reconciler that keeps it honest when a broadcast is
   // missed (jits-wfpo, -bh2v, -vh7m, -bmei, -mzfu). See use-wizard-sync.ts.
   const {
@@ -127,6 +134,7 @@ export function MatchFlowWizard({
     stopRecorderRef,
     syncContext,
     tkState,
+    seatEndedExit,
   } = useWizardSync({
     matchId,
     currentAthleteId,
@@ -136,6 +144,19 @@ export function MatchFlowWizard({
     applyMatch,
     refresh,
   });
+  // Section 6.5: the film card's inputs. Enabled only for an own-weight
+  // athlete while the match can still be filmed; disabled, it does nothing.
+  const filming = useOwnWeightFilming({
+    matchId,
+    athleteId: currentAthleteId,
+    enabled: ownWeightAthlete && (match?.status === "pending" || match?.status === "in_progress"),
+    mode: roles?.mode === "timekeeper" ? "timekeeper" : "two_athlete",
+    durationSeconds: match?.duration_seconds ?? 0,
+    myReady: tkState?.ready.some((r) => r.athleteId === currentAthleteId) ?? false,
+  });
+  const recording = ownWeightAthlete ? filming.recording : shippedRecording;
+  // Section 7: the countdown's length this phone's own start returned (own-weight two-athlete).
+  const [starterCountdownSeconds, setStarterCountdownSeconds] = React.useState<number | null>(null);
   // The step on screen: a timekeeper-mode athlete's ended plate stays up for
   // a moment after the DB moves them to the result (spec 4.2 End,
   // `useLiveEndHold`); every other phone shows the wizard's step as it is.
@@ -155,7 +176,13 @@ export function MatchFlowWizard({
     challengeId: roles != null && roles.me == null ? null : match?.challenge_id,
     viewerId: currentAthleteId,
     roles,
-    checksEnabled: roles?.me != null && !error && !!match?.challenge_id && (step === "weight" || step === "ready"),
+    // The legacy weigh-in checks only: an own-weight match never reads them (D-9).
+    checksEnabled:
+      roles?.me != null &&
+      roles.caps.weightRules === "legacy_check" &&
+      !error &&
+      !!match?.challenge_id &&
+      (step === "weight" || step === "ready"),
   });
 
   // The step the camera follows. The timekeeper's one face-off screen is the
@@ -202,6 +229,10 @@ export function MatchFlowWizard({
   }, [step]);
 
   const advanceToResult = React.useCallback(() => setStep("result"), [setStep]);
+  // The finder's pull to refresh (P-TKS-01 frame 6; slice A request 2): the
+  // crew step registers its re-read in crew-refresh.ts, and this ScrollView,
+  // the one the step sits in, carries the control while the step is crew.
+  const crewRefreshing = useCrewRefreshing();
 
   // The match clock when the live step ended, keyed to its match so a later
   // match never inherits it. Only set by ending live on this device: a cold
@@ -255,6 +286,19 @@ export function MatchFlowWizard({
   // outranked the render below, because the loading guard fell through.
   // And `error` cannot be set while revalidating: the hook clears it
   // (`setError(null)`) synchronously as each fetch begins.
+  // A timekeeper whose seat was released for a refused camera or consent
+  // stays on the reasoned exit until Back to Home (P-TKS-05 frame 5,
+  // REVIEW-C-r1 M-2): first, because the match may no longer read for them.
+  if (seatEndedExit) {
+    return (
+      <SeatEndedExit
+        reason={seatEndedExit.reason}
+        athleteA={seatEndedExit.athleteA}
+        athleteB={seatEndedExit.athleteB}
+        onBackHome={seatEndedExit.onBackHome}
+      />
+    );
+  }
   if (error) {
     return (
       <WizardError
@@ -291,31 +335,21 @@ export function MatchFlowWizard({
   // The athletes' face-off (its channel, ready handshake and auto-start);
   // the timekeeper's face-off is its own screen.
   const athleteFaceoff = faceoff && me != null && opponent != null;
+  // The own-weight face-off's pieces (slice B, section 6.4), around the camera slot.
+  const ownWeightProps: OwnWeightFaceoffProps | null =
+    athleteFaceoff && ownWeightAthlete && me && opponent
+      ? {
+          matchId,
+          mode: roles.mode === "timekeeper" ? "timekeeper" : "two_athlete",
+          me,
+          opponent,
+          durationSeconds: match.duration_seconds,
+        }
+      : null;
 
   return (
     <MatchFlowProvider match={match} roles={roles} tkState={tkState}>
       <WizardScrollContext.Provider value={wizardScroll.value}>
-        <ScrollView
-          ref={scrollRef}
-          onScroll={step === "summary" ? wizardScroll.onScroll : undefined}
-          scrollEventThrottle={32}
-          style={{ flex: 1, backgroundColor: live ? BROADCAST.black : palette.bg }}
-          scrollEnabled={!live}
-          contentContainerStyle={
-            fullBleed
-              ? { flexGrow: 1 }
-              : {
-                  padding: 16,
-                  paddingTop: insets.top + 8,
-                  // Landscape ready check: clear the sensor housing and corners.
-                  paddingLeft: Math.max(16, insets.left),
-                  paddingRight: Math.max(16, insets.right),
-                  paddingBottom: 32 + insets.bottom,
-                  gap: 16,
-                }
-          }
-          keyboardShouldPersistTaps="handled"
-        >
           <MatchRecorderProvider
             matchId={matchId}
             uploaderAthleteId={me?.athleteId ?? currentAthleteId}
@@ -334,13 +368,43 @@ export function MatchFlowWizard({
                 weightsRated={weights.rated}
                 weightChecks={weightChecks}
                 onWeighedIn={() => setStep("ready")}
-                onStarted={(s) => {
+                onStarted={(s: string, countdownSeconds?: number) => {
+                  // An own-weight two-athlete start returns the countdown's length (section 7).
+                  if (countdownSeconds != null) setStarterCountdownSeconds(countdownSeconds);
                   setStartedAt(s);
                   setStep("live");
                 }}
                 onCancelledRemotely={exitCancelled}
                 flow={{ match, roles, tkState }}
               >
+        <ScrollView
+          ref={scrollRef}
+          onScroll={step === "summary" ? wizardScroll.onScroll : undefined}
+          scrollEventThrottle={32}
+          style={{ flex: 1, backgroundColor: live ? BROADCAST.black : palette.bg }}
+          scrollEnabled={!live}
+          refreshControl={
+            step === "crew" ? (
+              <RefreshControl testID="crew-refresh" refreshing={crewRefreshing} onRefresh={refreshCrew} tintColor={palette.text3} />
+            ) : undefined
+          }
+          contentContainerStyle={
+            fullBleed
+              ? { flexGrow: 1 }
+              : {
+                  padding: 16,
+                  paddingTop: insets.top + 8,
+                  // Landscape ready check: clear the sensor housing and corners.
+                  paddingLeft: Math.max(16, insets.left),
+                  paddingRight: Math.max(16, insets.right),
+                  paddingBottom: 32 + insets.bottom,
+                  gap: 16,
+                  // The timekeeper's result form is bottom-anchored (VISUAL-CONFORMANCE m-9): a late Draw preselect never moves Record.
+                  ...(step === "result" && roles.viewer === "timekeeper" ? { flexGrow: 1 } : {}),
+                }
+          }
+          keyboardShouldPersistTaps="handled"
+        >
                 <RecorderStopBridge stopRef={stopRecorderRef} />
                 {/* Before the step renderer so the live lock lands before recording starts. */}
                 <MatchOrientationController
@@ -350,13 +414,23 @@ export function MatchFlowWizard({
                 <StepMarker step={step} />
                 {live ? null : <QueueStatusBanner />}
                 {faceoff ? (
-                  me && opponent ? (
+                  ownWeightProps ? (
+                    <OwnWeightFaceoffTop {...ownWeightProps} />
+                  ) : me && opponent ? (
                     <FaceoffTop phase={step} me={me} opponent={opponent} />
                   ) : (
                     <FaceoffTimekeeperTop />
                   )
                 ) : null}
-                <MatchRecorderCamera step={cameraStep} optedIn={recording} capture={capture} matchId={matchId} />
+                {ownWeightProps ? <OwnWeightFaceoffAboveCamera {...ownWeightProps} /> : null}
+                <MatchRecorderCamera
+                  step={cameraStep}
+                  optedIn={recording}
+                  capture={capture}
+                  matchId={matchId}
+                  // The timekeeper's face-off: the locked record line sits beside the preview (VISUAL-CONFORMANCE m-2).
+                  recordLock={faceoff && roles.viewer === "timekeeper"}
+                />
                 <MatchStepRenderer
                   step={step}
                   exitHref={exitHref}
@@ -380,11 +454,30 @@ export function MatchFlowWizard({
                   initialFinishSeconds={initialFinishSeconds}
                   setFinishSeconds={setFinishSeconds}
                   refresh={refresh}
+                  starterCountdownSeconds={starterCountdownSeconds}
                 />
+        </ScrollView>
+        {/* The finder's picks footer, pinned under the scroll (VISUAL-CONFORMANCE m-8); null unless the finder publishes picks. */}
+        {step === "crew" ? <CrewPinnedFooter /> : null}
+        {ownWeightProps ? (
+          // The own-weight face-off's action block, pinned under the scroll (VISUAL-CONFORMANCE M-2, m-7, m-10;
+          // PM-TKS-91): nothing in the scroll can move Ready. Every other step and the legacy face-off: nothing here.
+          <View
+            testID="own-weight-actions-dock"
+            style={{
+              paddingTop: 12,
+              paddingLeft: Math.max(16, insets.left),
+              paddingRight: Math.max(16, insets.right),
+              paddingBottom: 16 + insets.bottom,
+              backgroundColor: palette.bg,
+            }}
+          >
+            <OwnWeightFaceoffActions {...ownWeightProps} />
+          </View>
+        ) : null}
               </FaceoffProvider>
             </MatchSyncProvider>
           </MatchRecorderProvider>
-        </ScrollView>
       </WizardScrollContext.Provider>
     </MatchFlowProvider>
   );

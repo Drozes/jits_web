@@ -11,6 +11,15 @@ interface UseSessionMatchTimerParams {
   startedAt: string | null;
   pausedAt: string | null;
   totalPausedDuration: number;
+  /**
+   * The clock this timer reads "now" from, in epoch ms. Default `Date.now`,
+   * the device clock, which every two-athlete match and practice keep. A
+   * timekeeper-mode live screen passes a server clock estimate (the device
+   * clock minus a learned offset), so a phone whose clock runs ahead or
+   * behind still shows the server's match time and a pause carries the tap
+   * in server-clock terms (opt-in; finding 5 of the timekeeper plan).
+   */
+  now?: () => number;
 }
 
 interface UseSessionMatchTimerReturn {
@@ -20,16 +29,19 @@ interface UseSessionMatchTimerReturn {
   paused: boolean;
   formatted: string;
   percentComplete: number;
+  /** Seconds paused so far, as last applied (the start value, then each `resumed`). */
+  totalPausedDuration: number;
   syncFromBroadcast: (event: TimerSyncEvent) => void;
 }
 
-function calcElapsed(
+export function calcElapsed(
   startedAt: string | null,
   pausedAt: string | null,
   totalPaused: number,
+  now: () => number = Date.now,
 ): number {
   if (!startedAt) return 0;
-  const anchor = pausedAt ? new Date(pausedAt).getTime() : Date.now();
+  const anchor = pausedAt ? new Date(pausedAt).getTime() : now();
   return Math.max(0, Math.floor((anchor - new Date(startedAt).getTime()) / 1000) - totalPaused);
 }
 
@@ -52,7 +64,7 @@ export function useSessionMatchTimer(params: UseSessionMatchTimerParams): UseSes
   const [tick, setTick] = useState(0);
 
   const paused = running && !!pausedAt;
-  const elapsed = calcElapsed(startedAt, pausedAt, totalPaused);
+  const elapsed = calcElapsed(startedAt, pausedAt, totalPaused, params.now);
   const remaining = Math.max(0, params.durationSeconds - elapsed);
   void tick; // consumed to trigger re-render
 
@@ -89,6 +101,7 @@ export function useSessionMatchTimer(params: UseSessionMatchTimerParams): UseSes
     running,
     paused,
     formatted: formatTime(remaining),
+    totalPausedDuration: totalPaused,
     percentComplete: params.durationSeconds > 0 ? Math.min(100, Math.round((elapsed / params.durationSeconds) * 100)) : 0,
     syncFromBroadcast,
   };

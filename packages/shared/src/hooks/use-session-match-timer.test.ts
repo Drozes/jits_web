@@ -468,4 +468,44 @@ describe("useSessionMatchTimer", () => {
       expect(result.current.percentComplete).toBe(0);
     });
   });
+
+  describe("the clock source (opt-in server clock, timekeeper mode)", () => {
+    it("reads the device clock by default: a legacy match is unchanged", () => {
+      vi.setSystemTime(STARTED_AT_MS + 30_000);
+      const { result } = renderHook(() =>
+        useSessionMatchTimer({ durationSeconds: DURATION, startedAt: STARTED_AT, pausedAt: null, totalPausedDuration: 0 }),
+      );
+      expect(result.current.elapsed).toBe(30);
+    });
+
+    it("reads `now` when given: a device clock 5 s ahead of the server still shows the server's time", () => {
+      vi.setSystemTime(STARTED_AT_MS + 35_000);
+      const offsetMs = 5_000;
+      const { result } = renderHook(() =>
+        useSessionMatchTimer({
+          durationSeconds: DURATION,
+          startedAt: STARTED_AT,
+          pausedAt: null,
+          totalPausedDuration: 0,
+          now: () => Date.now() - offsetMs,
+        }),
+      );
+      expect(result.current.elapsed).toBe(30);
+      expect(result.current.remaining).toBe(DURATION - 30);
+    });
+
+    it("a pause anchors on the pause instant, whichever clock is in use", () => {
+      vi.setSystemTime(STARTED_AT_MS + 90_000);
+      const { result } = renderHook(() =>
+        useSessionMatchTimer({
+          durationSeconds: DURATION,
+          startedAt: STARTED_AT,
+          pausedAt: new Date(STARTED_AT_MS + 40_000).toISOString(),
+          totalPausedDuration: 0,
+          now: () => 0,
+        }),
+      );
+      expect(result.current.elapsed).toBe(40);
+    });
+  });
 });

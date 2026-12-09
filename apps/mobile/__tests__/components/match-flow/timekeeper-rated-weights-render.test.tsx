@@ -309,30 +309,37 @@ afterEach(() => {
 });
 
 describe("the timekeeper sees the rated weights, never the profile ones (PM26)", () => {
-  it("countdown chip", async () => {
+  // Slice C (P-TKS-05, P-TKS-06, B-19, X-02): the countdown and the live
+  // screen of a timekeeper-mode match show the names only, no weight and no
+  // rating, on every phone.
+  it("countdown: the plate names both athletes, with no weight and no rating", async () => {
     const s = await mountTimekeeper(ONE_SECOND_AGO);
     s.getByTestId("match-countdown");
-    expect(lbsTexts(s)).toEqual(["1487 · 168 LBS", "1512 · 170.2 LBS"]);
+    s.getByTestId("countdown-plate");
+    expect(lbsTexts(s)).toEqual([]);
+    expect(JSON.stringify(s.toJSON())).not.toMatch(/1487|1512/);
     s.unmount();
   });
 
-  it("live screen after GO: both athlete bars, challenger on the left", async () => {
+  it("live screen after GO: the band names both athletes, challenger on the left, no weight and no rating", async () => {
     const s = await mountTimekeeper("2026-09-25T12:00:00.000Z");
     s.getByTestId("match-step-live");
     expect(s.queryByTestId("match-countdown")).toBeNull();
-    expect(s.getByTestId("live-me-meta")).toHaveTextContent("1487 · 168 LBS");
-    expect(s.getByTestId("live-opponent-meta")).toHaveTextContent("1512 · 170.2 LBS");
-    expect(lbsTexts(s).join(" ")).not.toMatch(/171\.4|172\.5/);
+    expect(s.getByTestId("live-name-left")).toHaveTextContent(/okafor/i);
+    expect(lbsTexts(s)).toEqual([]);
+    expect(JSON.stringify(s.toJSON())).not.toMatch(/1487|1512/);
     s.unmount();
   });
 
+  // B-19, X-02 (PM-TKS-58, slice D): P-TKS-07 frame 1 draws the timekeeper's winner
+  // tiles with the name only; no weight and no rating, rated or profile, anywhere on the form.
   it("result form: both winner tiles", async () => {
     const s = await mountTimekeeper("2026-09-25T12:00:00.000Z");
     await toResult();
     s.getByTestId("match-step-result");
-    expect(s.getByTestId("result-winner-opp-1")).toHaveTextContent(/1487 · 168 LBS/);
-    expect(s.getByTestId("result-winner-me-1")).toHaveTextContent(/1512 · 170\.2 LBS/);
-    expect(lbsTexts(s).join(" ")).not.toMatch(/171\.4|172\.5/);
+    expect(s.getByTestId("result-winner-opp-1")).not.toHaveTextContent(/LBS|1487/);
+    expect(s.getByTestId("result-winner-me-1")).not.toHaveTextContent(/LBS|1512/);
+    expect(lbsTexts(s)).toEqual([]);
     s.unmount();
   });
 
@@ -341,9 +348,8 @@ describe("the timekeeper sees the rated weights, never the profile ones (PM26)",
       { athlete_id: "opp-1", weight: null },
       { athlete_id: "me-1", weight: 170.2 },
     ]);
-    expect(s.getByTestId("live-me-meta")).toHaveTextContent("1487");
-    expect(s.getByTestId("live-opponent-meta")).toHaveTextContent("1512 · 170.2 LBS");
-    expect(lbsTexts(s).join(" ")).not.toMatch(/171\.4|172\.5/);
+    // Slice C: the live screen shows no weight at all in timekeeper mode.
+    expect(lbsTexts(s)).toEqual([]);
     s.unmount();
   });
 

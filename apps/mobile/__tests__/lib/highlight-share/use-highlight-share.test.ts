@@ -834,6 +834,19 @@ describe("telemetry dedupe (m4)", () => {
     expect(third.retry).toBeUndefined();
   });
 
+  it("start({ surface }) puts the surface on share_tapped (P-TKS-08: arrival_bar or rail), and a bare start() has none", async () => {
+    const { result } = renderHook(() => useHighlightShare(params()));
+    await waitFor(() => expect(result.current.capabilities).not.toBeNull());
+    act(() => result.current.start({ surface: "arrival_bar" }));
+    await waitFor(() => expect(result.current.stage).toBe("ready"));
+    act(() => result.current.reset());
+    act(() => result.current.start());
+    await waitFor(() => expect(result.current.stage).toBe("ready"));
+    const tapped = mockLog.mock.calls.filter((c) => c[2] === "share_tapped").map((c) => c[3]);
+    expect(tapped[0]).toMatchObject({ source: "home", surface: "arrival_bar" });
+    expect(tapped[1].surface).toBeUndefined();
+  });
+
   it("caption_copied (press_and_hold) at most once per sheet session", async () => {
     const { result } = await renderReady();
     await act(async () => {

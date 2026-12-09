@@ -60,7 +60,8 @@ import { FOURTH_ACCOUNT, type Config } from "../config";
 import { makeClient } from "../bot/opponent";
 import { onInterrupt } from "../lib/cleanup";
 import { holderAlive, selfStarted, type ProcessRef } from "../lib/run-lock";
-import { lit, psql, queryJson } from "../lib/psql";
+import { currentDbPort, lit, psql, queryJson } from "../lib/psql";
+import { SHARED_STACK } from "../lib/stacks";
 import { EnvError, HarnessError, log, pollUntil } from "../lib/util";
 
 export const TK_ROLE_FLAG = "timekeeper_role";
@@ -86,6 +87,15 @@ export type TkWindow = (typeof TK_WINDOW_KEYS)[number];
  * next run in any other.
  */
 export const RESTORE_FILE = join(homedir(), ".cache", "elorated-match-loop", "fixture-restore.json");
+
+/**
+ * The restore record of the stack psql drives now: the shared stack keeps
+ * `RESTORE_FILE`; another allowed stack (the integration stack) has its own
+ * file, so a run on one stack never puts another stack's fixtures back.
+ */
+export function restoreFile(port = currentDbPort()): string {
+  return port === SHARED_STACK.dbPort ? RESTORE_FILE : join(homedir(), ".cache", "elorated-match-loop", `fixture-restore-${port}.json`);
+}
 
 /** The athlete columns a timekeeper fixture may change (and so restore). */
 export const ATHLETE_RESTORE_COLUMNS = ["date_of_birth", "ai_processing_consent_at", "ai_processing_consent_version", "platform_role"] as const;
@@ -115,6 +125,13 @@ export interface InviteRestore {
   since: string;
 }
 
+/** A weight flag (keyed by match and flagger: the table has no id) whose `closed_at` a fixture moved, with the value to put back. */
+export interface FlagRestore {
+  matchId: string;
+  flaggerId: string;
+  closedAt: string;
+}
+
 export interface RestoreRecord extends ProcessRef {
   /** Flags this process changed, with the value to put back. */
   flags: Record<string, boolean>;
@@ -124,15 +141,17 @@ export interface RestoreRecord extends ProcessRef {
   athletes?: AthleteRestore[];
   /** Challenge invites this process may have created (deleted on restore). */
   invites?: InviteRestore[];
+  /** Weight flags whose closed_at this process moved (put back on restore). */
+  weightFlags?: FlagRestore[];
   at: string;
 }
 
 /** The restore record as it is now (null when there is none), for the scenarios' fixture oracles. */
-export function readRestoreRecord(path = RESTORE_FILE): RestoreRecord | null {
+export function readRestoreRecord(path = restoreFile()): RestoreRecord | null {
   return readRestore(path);
 }
 
-function readRestore(path = RESTORE_FILE): RestoreRecord | null {
+function readRestore(path = restoreFile()): RestoreRecord | null {
   if (!existsSync(path)) return null;
   try {
     return JSON.parse(readFileSync(path, "utf8")) as RestoreRecord;
@@ -141,17 +160,17 @@ function readRestore(path = RESTORE_FILE): RestoreRecord | null {
   }
 }
 
-function writeRestore(r: RestoreRecord, path = RESTORE_FILE): void {
+function writeRestore(r: RestoreRecord, path = restoreFile()): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify(r, null, 2));
 }
 
 function isEmpty(r: RestoreRecord): boolean {
-  return Object.keys(r.flags).length === 0 && r.windows.length === 0 && (r.athletes ?? []).length === 0 && (r.invites ?? []).length === 0;
+  return Object.keys(r.flags).length === 0 && r.windows.length === 0 && (r.athletes ?? []).length === 0 && (r.invites ?? []).length === 0 && (r.weightFlags ?? []).length === 0;
 }
 
 /** Drop what was just restored from the record; remove the file once nothing is left. */
-function settleRestore(drop: (r: RestoreRecord) => void, path = RESTORE_FILE): void {
+function settleRestore(drop: (r: RestoreRecord) => void, path = restoreFile()): void {
   const rec = readRestore(path);
   if (!rec) return;
   drop(rec);
@@ -169,7 +188,7 @@ const sameInvites = (a: InviteRestore, b: InviteRestore) => a.inviter === b.invi
  */
 export function mergeRestore(
   prev: RestoreRecord | null,
-  add: { flags?: Record<string, boolean>; windows?: string[]; athletes?: AthleteRestore[]; invites?: InviteRestore[] },
+  add: { flags?: Record<string, boolean>; windows?: string[]; athletes?: AthleteRestore[]; invites?: InviteRestore[]; weightFlags?: FlagRestore[] },
   self: ProcessRef = { pid: process.pid, started: selfStarted() },
 ): RestoreRecord {
   const flags = { ...(add.flags ?? {}), ...(prev?.flags ?? {}) };
@@ -178,7 +197,9 @@ export function mergeRestore(
   for (const a of add.athletes ?? []) if (!athletes.some((x) => sameCell(x, a))) athletes.push(a);
   const invites = [...(prev?.invites ?? [])];
   for (const i of add.invites ?? []) if (!invites.some((x) => sameInvites(x, i))) invites.push(i);
-  return { flags, windows, athletes, invites, pid: self.pid, started: self.started ?? null, at: new Date().toISOString() };
+  const weightFlags = [...(prev?.weightFlags ?? [])];
+  for (const f of add.weightFlags ?? []) if (!weightFlags.some((x) => x.matchId === f.matchId && x.flaggerId === f.flaggerId)) weightFlags.push(f);
+  return { flags, windows, athletes, invites, weightFlags, pid: self.pid, started: self.started ?? null, at: new Date().toISOString() };
 }
 
 /**
@@ -193,7 +214,12 @@ export interface SqlIo {
   restorePath: string;
 }
 
-export const LOCAL_SQL_IO: SqlIo = { exec: (sql) => psql(sql), restorePath: RESTORE_FILE };
+export const LOCAL_SQL_IO: SqlIo = {
+  exec: (sql) => psql(sql),
+  get restorePath() {
+    return restoreFile();
+  },
+};
 
 /**
  * Whether the run that wrote a restore record is still running (so its
@@ -294,7 +320,13 @@ export interface FlagIo {
   restorePath: string;
 }
 
-export const LOCAL_FLAG_IO: FlagIo = { read: readFlags, write: setFlags, restorePath: RESTORE_FILE };
+export const LOCAL_FLAG_IO: FlagIo = {
+  read: readFlags,
+  write: setFlags,
+  get restorePath() {
+    return restoreFile();
+  },
+};
 
 /** Flags this process holds on (a scenario window or the run-level `--tk-flag-on`). */
 const held = new Map<string, boolean>();
@@ -436,7 +468,7 @@ export async function timekeeperFlagState(io: Pick<FlagIo, "read"> = LOCAL_FLAG_
  */
 export function roleOffProblem(enabled: boolean | null, heldByThisRun: boolean): string | null {
   if (enabled !== true || heldByThisRun) return null;
-  return `${TK_ROLE_FLAG} is ON on the shared local stack and no match-loop run set it (nothing to restore in ${RESTORE_FILE}); turn it off before running`;
+  return `${TK_ROLE_FLAG} is ON on the shared local stack and no match-loop run set it (nothing to restore in ${restoreFile()}); turn it off before running`;
 }
 
 /**
@@ -549,7 +581,7 @@ async function readAthleteColumns(ids: readonly string[], columns: readonly Athl
  * or the write would outlive the scenario (never in the restore record, so
  * neither the finally nor `recoverFixtures` would put it back).
  */
-export function unrestoredSetColumns(columns: readonly AthleteColumn[], set: Partial<Record<AthleteColumn, string>>): string[] {
+export function unrestoredSetColumns(columns: readonly AthleteColumn[], set: Partial<Record<AthleteColumn, string | null>>): string[] {
   return Object.keys(set).filter((c) => !(columns as readonly string[]).includes(c));
 }
 
@@ -563,7 +595,15 @@ export interface AthleteColumnIo extends SqlIo {
   read(ids: readonly string[], columns: readonly AthleteColumn[]): Promise<AthleteRestore[]>;
 }
 
-export const LOCAL_ATHLETE_IO: AthleteColumnIo = { ...LOCAL_SQL_IO, read: readAthleteColumns };
+// Never `...LOCAL_SQL_IO`: a spread reads the restorePath getter once, at load, and would pin
+// the shared stack's record on an integration run (seen 2026-12-05 in TS-01's run).
+export const LOCAL_ATHLETE_IO: AthleteColumnIo = {
+  exec: (sql) => LOCAL_SQL_IO.exec(sql),
+  read: readAthleteColumns,
+  get restorePath() {
+    return restoreFile();
+  },
+};
 
 /**
  * Run `fn`, then put `columns` of each athlete back to the values they had
@@ -581,7 +621,7 @@ export async function withAthleteColumns<T>(
   ids: readonly string[],
   columns: readonly AthleteColumn[],
   fn: () => Promise<T>,
-  set: Partial<Record<AthleteColumn, string>> = {},
+  set: Partial<Record<AthleteColumn, string | null>> = {},
   io: AthleteColumnIo = LOCAL_ATHLETE_IO,
   note?: Note,
 ): Promise<T> {
@@ -741,7 +781,7 @@ export async function withInviteCleanup<T>(
  * pass their own `exec` and `alive`.
  */
 export async function recoverFixtures(
-  path = RESTORE_FILE,
+  path = restoreFile(),
   opts: { exec?: SqlIo["exec"]; alive?: (ref: ProcessRef) => boolean } = {},
 ): Promise<string[]> {
   const { exec = psql, alive = (ref: ProcessRef) => holderAlive(ref) } = opts;
@@ -769,8 +809,56 @@ export async function recoverFixtures(
     const n = (await exec(inviteCleanupSql(rec.invites))).trim();
     done.push(`challenge invites deleted (${n}) ${rec.invites.map((i) => `${i.inviter} since ${i.since}`).join(",")}`);
   }
+  if (rec.weightFlags?.length) {
+    await exec(flagClosedAtSql(rec.weightFlags));
+    done.push(`weight flags' closed_at put back ${rec.weightFlags.map((f) => f.matchId).join(",")}`);
+  }
   rmSync(path, { force: true });
   return done;
+}
+
+// --- the flag soft limit (B-42) ------------------------------------------------------------
+
+/** SQL putting each flag's closed_at back (pure, for tests). */
+export function flagClosedAtSql(rows: readonly FlagRestore[]): string {
+  return rows.map((f) => `update public.match_weight_flags set closed_at = ${lit(f.closedAt)} where match_id = ${lit(f.matchId)} and flagger_id = ${lit(f.flaggerId)};`).join("\n");
+}
+
+/**
+ * Run `fn` with `flagger`'s recent `cancelled` flags (the soft limit's input,
+ * B-42: 2 within 7 days hide Cancel) aged 8 days back, then put each back
+ * (REVIEW-H-r8 m3). Only flags in matches between the harness's own
+ * accounts (`harnessIds`) are touched: rows earlier harness runs created,
+ * listed by id in the restore record first, so an interrupted run's next
+ * start puts them back. Flags `fn` itself creates are its own and stay.
+ */
+export async function withFlagCancelsAged<T>(flagger: string, harnessIds: readonly string[], fn: () => Promise<T>, note?: Note, restorePath = restoreFile()): Promise<T> {
+  const ids = harnessIds.map(lit).join(", ");
+  const rows = await queryJson<{ match_id: string; flagger_id: string; closed_at: string }>(
+    `select f.match_id, f.flagger_id, f.closed_at::text as closed_at from public.match_weight_flags f
+      where f.flagger_id = ${lit(flagger)} and f.outcome = 'cancelled' and f.closed_at > now() - interval '8 days'
+        and not exists (select 1 from public.match_participants p where p.match_id = f.match_id and p.athlete_id not in (${ids}))`,
+  );
+  const original: FlagRestore[] = rows.map((r) => ({ matchId: r.match_id, flaggerId: r.flagger_id, closedAt: r.closed_at }));
+  note?.("flag_cancels_aged", { flagger, matches: original.map((f) => f.matchId) });
+  if (original.length === 0) return fn();
+  writeRestore(mergeRestore(readRestore(restorePath), { weightFlags: original }), restorePath);
+  const restore = async () => {
+    await psql(flagClosedAtSql(original));
+    settleRestore((rec) => {
+      rec.weightFlags = (rec.weightFlags ?? []).filter((f) => !original.some((o) => o.matchId === f.matchId && o.flaggerId === f.flaggerId));
+    }, restorePath);
+  };
+  const unhook = onInterrupt(`restore-flag-cancels-${flagger}`, restore);
+  await psql(
+    `update public.match_weight_flags set closed_at = closed_at - interval '8 days' where (match_id, flagger_id) in (${original.map((f) => `(${lit(f.matchId)}::uuid, ${lit(f.flaggerId)}::uuid)`).join(", ")})`,
+  );
+  try {
+    return await fn();
+  } finally {
+    await restore();
+    unhook();
+  }
 }
 
 // --- the sweep ------------------------------------------------------------------------

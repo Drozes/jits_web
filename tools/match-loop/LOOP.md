@@ -12,11 +12,18 @@ Hard rules, every iteration (these run UNATTENDED, so they are absolute):
 - **Never push.** This OVERRIDES the "Session Completion: work is not complete
   until `git push` succeeds" rule in the repo `CLAUDE.md` and the workspace
   policy. The loop only makes LOCAL commits; a human pushes.
-- LOCAL stack only. `config.ts` refuses anything but `127.0.0.1:54321`, the
-  fixed local database in `lib/psql.ts` (PG* env vars are stripped), a
-  publishable bot key, every Expo dotenv file pointed at the local stack,
-  and a `supabase_realtime_*` container; preflight then proves at runtime that
-  the simulator app is on the local realtime. Never weaken those guards.
+- LOCAL stacks only. `config.ts` refuses anything but the two local stacks
+  of `lib/stacks.ts`: the shared stack (API `127.0.0.1:54321`, database
+  54322, the default and the legacy tiers' stack) and the integration stack
+  of "Timekeeper mode, simplified" (55821, 55822, PM-TKS-73), chosen with
+  `MATCH_LOOP_SUPABASE_URL` (or `supabaseUrl`), never one stack's API with
+  another's database, realtime container or app env. psql still gets a
+  connection string built from fixed parts and an allowed port only (PG* env
+  vars are stripped); a publishable bot key; every Expo dotenv file pointed
+  at the chosen stack; that stack's own `supabase_realtime_*` container;
+  one fixture restore record per stack. Preflight and every scenario then
+  prove at runtime that the simulator app is on that stack's realtime.
+  Never weaken those guards.
 - Never modify `/Users/msponagle/code/EloRated/jr_be`. Backend bugs become
   beads labelled `backend`; frontend mitigations are allowed.
 - The seed password is loaded at runtime from jr_be and redacted from every
@@ -355,6 +362,12 @@ Rules every timekeeper scenario follows:
   when a scenario asks (`ctx.bot(key, { capabilities: [TIMEKEEPER_CAP] })`,
   `ctx.timekeeperBot`). Every flag-OFF scenario's bot is the shipped client
   with no header.
+- Since D-8 (Timekeeper mode, simplified, Foundation's routing) no
+  timekeeper-mode athlete confirms: the record puts both athletes on the
+  verdict (`tkRecord`, `tkBothOnVerdict`), so no T scenario presses Confirm
+  and every one leaves its timekeeper's 30-minute edit window open (only
+  T0's bots still confirm, and `checkTkDone` is told so). What follows on
+  the confirm step is kept for the record and for a two-athlete flow.
 - Blue's Confirm on a timekeeper-mode confirm step is pressed exactly once,
   and only once `confirm-result` is offered and enabled
   (`TimekeeperScreens.confirmOnce`, oracle `ui:tk-confirm-one-press`; PM29
@@ -484,8 +497,8 @@ put-back fails, its error is the scenario's, as before:
   seat history of their cancelled matches, pending requests, `tk_*` windows
   where `server_settings` exists, harness friendships). It is a no-op on a
   clean stack. It leaves completed
-  matches alone, so a timekeeper scenario that failed between the record
-  and both confirms leaves a match in its 30-minute edit window, which
+  matches alone, so a timekeeper scenario leaves a match in its 30-minute
+  edit window (since D-8 every one does: nobody confirms), which
   `get_my_timekeeping_match` keeps offering its timekeeper bot; each
   timekeeper scenario notes such matches in its trace
   (`open_timekeeper_results_left_by_earlier_runs`), and the done oracle
@@ -559,6 +572,65 @@ Target: the core tier takes about 3.5 minutes; the extended tier about
 13 to 16 minutes (E18 to E20 add roughly 1.5 to 2 minutes each: the toast
 control once per run, the 12 s accepted fallback in E20, and the
 accept + 14 s re-count in E18 and E19).
+
+### Timekeeper mode, simplified: roles, three simulators, dev hooks
+
+The build "Timekeeper mode, simplified" (plan 7.5) replaces T0 to T18 with
+TS-00 to TS-32 and TS-T1 (`--tier tks`, `scenarios/tks/`). They are stubs
+until their slices and migrations land: each records `pending` with what it
+still needs, read from the build and the stack (`scenarios/tks/needs.ts`:
+a slice is in once the app quotes the first copy id only that slice draws;
+a migration once its version is in `supabase_migrations`), and a stub never
+runs, so `--tier tks` with `--no-pending` (or on any build that sends the
+timekeeper capability) fails until every stub is written. `--tier all`
+stays core plus extended.
+
+```
+npm run match-loop -- --tier skeleton --sim-role timekeeper    # SK1: the simulator timekeeps the shipped flow
+npm run match-loop -- --tier skeleton --three-sims             # SK3: three simulators, one per role
+npm run match-loop -- --only TS-01 --sim-role all              # once per role it has UI for (TS-01@challenger, ...) once written; a stub is recorded pending once
+```
+
+- `--sim-role challenger|challenged|timekeeper|all`: the one simulator (Blue,
+  as step 3 signs it in) plays that role of every selected scenario that has
+  UI for it; bots play the other two (`scenarios/roles.ts`: Blue an athlete,
+  Red is the other athlete and Green the timekeeper; Blue the timekeeper,
+  Red challenges Green). Legacy scenarios have no roles and are not run
+  under it. Results are tagged `<id>@<role>`.
+- `--three-sims`: all three actors are real UIs, one simulator per account:
+  Blue challenges, Green is challenged, Red timekeeps (the iPhone Air, camera
+  and microphone granted). The simulators come from `sims` in
+  `local.config.json` (`{ "blue": "<udid>", "red": "<udid>", "green": "<udid>" }`,
+  or `MATCH_LOOP_SIMS=red=U2,green=U3`; Blue's is always `udid`, and a
+  different `sims.blue` is refused). `--sim-role` and `--three-sims` run only
+  with `--tier tks`, `--tier skeleton` or `--only`, and a run in which no
+  scenario ran (every one needed another cast) exits 1.
+  A scenario readies each one with `readySim` (`sim/fleet.ts`): boot, point
+  `RCT_jsLocation` at the run's Metro, arm or clear the dev hooks, relaunch,
+  and sign in to its account WITHOUT a deep link (identity from the Profile
+  tab's name, sign-out from its Sign Out row; `simctl openurl` raises
+  SpringBoard's "Open in" alert on a fresh simulator, which is cancelled if
+  found), dismissing the iOS "Save Password?" sheet. Each simulator's
+  `idb-commands-<account>.log` lands in the run folder. All three run the
+  same bundle from one Metro.
+- Dev hooks (Foundation F2, `apps/mobile/lib/dev/`, inert in release; the
+  harness side is `sim/dev-sim.ts`): the simulated camera and microphone,
+  and the request interceptor that drops or delays one named RPC for the
+  simulator's client only. Arm at launch with the `devSim` user default
+  (`armAtLaunch`, then relaunch; the app logs `[dev-sim] config {...}` to
+  Metro) or live with a realtime broadcast on `dev-sim:<athleteId>`
+  (`sendLive`, from any bot client). Configs come from `DevSim` builders and
+  are refused when the app would ignore a token. Every run clears a launch
+  default left on any configured simulator at its start (a killed run) and
+  closes the app there (a running app keeps the config it read, and any
+  fault armed live, until it is relaunched); scenarios clear it at their end
+  and close the app, so a legacy run never launches on a simulated camera.
+- Skeleton proofs (`--tier skeleton`): SK1 runs the shipped timekeeper flow
+  with the simulator as the timekeeper (sheet, consent, face-off with the
+  simulated camera, live with one pause dropped by the interceptor and the
+  same pause sent without it, result, done) and SK3 the same flow with
+  three simulators; both are retired by TS-T1 and the three-simulator TS
+  runs.
 
 ## 5. Triage (per fingerprint)
 

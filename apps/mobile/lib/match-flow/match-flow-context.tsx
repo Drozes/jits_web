@@ -31,6 +31,15 @@ export function MatchFlowProvider({
   return <MatchFlowContext.Provider value={value}>{children}</MatchFlowContext.Provider>;
 }
 
+/**
+ * `useMatchFlow` for a component that may render outside the provider (the
+ * live step in practice and in older suites; PM-TKS-74): null there, never a
+ * throw.
+ */
+export function useMatchFlowOptional(): MatchFlowValue | null {
+  return React.useContext(MatchFlowContext);
+}
+
 export function useMatchFlow(): MatchFlowValue {
   const value = React.useContext(MatchFlowContext);
   if (!value) throw new Error("useMatchFlow must be used inside a MatchFlowProvider");

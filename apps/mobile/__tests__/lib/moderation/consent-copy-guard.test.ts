@@ -12,15 +12,18 @@ const VENDORS = /gemini|openai|chat ?gpt|\bgpt|anthropic|claude|google|vertex|da
 /** Em dash and en dash, built from char codes so this file holds neither. */
 const DASHES = [String.fromCharCode(0x2014), String.fromCharCode(0x2013)];
 
-/** Every string a copy object yields (functions called with a sample argument). */
+/** The argument of a timekeeper mode, simplified `TKS-*` id: one object, every placeholder "Sample". */
+const SAMPLE_ARGS = new Proxy({}, { get: () => "Sample" });
+
+/** Every string a copy object yields (functions called with a sample argument; a `TKS-*` id's with SAMPLE_ARGS). */
 function strings(copy: Record<string, unknown>): string[] {
   const out: string[] = [];
-  const walk = (v: unknown) => {
+  const walk = (v: unknown, tks: boolean) => {
     if (typeof v === "string") out.push(v);
-    else if (typeof v === "function") walk((v as (a: unknown) => unknown)("Sample"));
-    else if (v && typeof v === "object") Object.values(v).forEach(walk);
+    else if (typeof v === "function") walk((v as (a: unknown) => unknown)(tks ? SAMPLE_ARGS : "Sample"), tks);
+    else if (v && typeof v === "object") Object.values(v).forEach((x) => walk(x, tks));
   };
-  walk(copy);
+  for (const [key, v] of Object.entries(copy)) walk(v, key.startsWith("TKS-"));
   return out;
 }
 

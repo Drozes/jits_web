@@ -76,9 +76,10 @@ describe("app.json native config", () => {
     expect(pluginOptions("expo-secure-store").faceIDPermission).toBe(false);
   });
 
-  it("is version 1.0 to match App Store Connect, a new runtime (appVersion policy)", () => {
-    // OTAs for 0.5.0 never reach 1.0 and the other way round.
-    expect(appJson.expo.version).toBe("1.0");
+  it("is version 1.1 to match App Store Connect, a new runtime (appVersion policy)", () => {
+    // 1.0 is live on the App Store; 1.1 is the version in Prepare for Submission.
+    // OTAs for 1.0 never reach 1.1 and the other way round.
+    expect(appJson.expo.version).toBe("1.1");
     expect(appJson.expo.runtimeVersion.policy).toBe("appVersion");
   });
 

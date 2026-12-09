@@ -84,7 +84,7 @@ export const PHASE_COPY = {
   noClearMomentHelper: `We couldn't find a clear ${TERM} of you in this video.`,
   reelFailedHelper: `We couldn't make your ${TERM}.`,
   noFilmLine: "No film for this match.",
-  nobodyRecordedHelper: "No one recorded it. Turn on Record from my phone at the face-off next time.",
+  nobodyRecordedHelper: "No one recorded it. Turn on filming at the face-off next time.",
   noneUsableHelper: "None of the video could be used. Your result and rating aren't affected.",
   windowClosedHelper: "None of the video came in. Your result and rating aren't affected.",
   cancelledHelper: "This match was cancelled. Nothing will upload.",

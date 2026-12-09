@@ -135,6 +135,8 @@ jest.mock("@jits/shared/api/timekeeper", () => ({
   ...jest.requireActual("@jits/shared/api/timekeeper"),
   getTimekeeperMatchState: (...a: unknown[]) => mockGetTimekeeperState(...a),
   touchMatchTimekeeper: (...a: unknown[]) => mockTouchTimekeeper(...a),
+  // The lost seat's reason read answers with no ended seat (a failed read is retried after 1 s, W2).
+  getMyTimekeeping: async () => ({ ok: true, data: { match: null, endedSeat: null } }),
 }));
 jest.mock("@jits/shared/api/match-rank-change", () => ({
   getMatchRankChange: jest.fn(() => Promise.resolve({ ok: false, error: { code: "UNKNOWN", message: "n/a" } })),
@@ -636,7 +638,7 @@ describe("timekeeper-mode exits (spec 6.2; slice M4)", () => {
   });
 
   it.each([
-    ["no_timekeeper", "Match cancelled", "No timekeeper joined in 10 minutes."],
+    ["no_timekeeper", "Match cancelled", "No timekeeper joined in time. Nothing counts for either of you."],
     ["timekeeper_left", "No contest", "J. Cruz left the match. It won't count."],
     ["timekeeper_offline", "No contest", "J. Cruz went offline. The match won't count."],
     ["admin_void", "No contest", "An admin voided M. Park vs D. Okafor. It won't count."],
@@ -701,7 +703,8 @@ describe("timekeeper-mode exits (spec 6.2; slice M4)", () => {
 
   it("the seated timekeeper's wizard sends the heartbeat; an athlete's never does", async () => {
     const tk = await mountTk(TK, tkMatch("pending"));
-    expect(mockTouchTimekeeper).toHaveBeenCalledWith(expect.anything(), "M1");
+    // PM-TKS-58, B-14: every beat carries `camera_ready` as its third argument (slice C).
+    expect(mockTouchTimekeeper).toHaveBeenCalledWith(expect.anything(), "M1", expect.anything());
     tk.unmount();
     mockTouchTimekeeper.mockClear();
     await act(async () => {
@@ -726,7 +729,8 @@ describe("timekeeper-mode exits (spec 6.2; slice M4)", () => {
     ["in progress after the clock's end (the result is owed)", tkMatch("in_progress", { started_at: STARTED, ended_at: STARTED })],
   ])("the seated timekeeper's wizard beats while the match is %s", async (_label, m) => {
     await mountTk(TK, m, m);
-    expect(mockTouchTimekeeper).toHaveBeenCalledWith(expect.anything(), "M1");
+    // PM-TKS-58, B-14: every beat carries `camera_ready` as its third argument (slice C).
+    expect(mockTouchTimekeeper).toHaveBeenCalledWith(expect.anything(), "M1", expect.anything());
     mockTouchTimekeeper.mockClear();
     await act(async () => {
       jest.advanceTimersByTime(15_000);

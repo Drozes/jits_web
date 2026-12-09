@@ -16,6 +16,8 @@ export interface ReelBinding {
    * Improve this reel (owner decision 2026-10-06, not-yours rule).
    */
   canManage: boolean;
+  /** Single-reel viewer only: the link carried `arrival=share` (the timekeeper-mode winner push, PM-TKS-82). */
+  arrivalShare?: boolean;
   /** The page was reached by a swipe (`viewer_opened` detail `swiped: true`). */
   swiped: boolean;
   /** Pager only: reuse the prefetched signature for the first sign. */

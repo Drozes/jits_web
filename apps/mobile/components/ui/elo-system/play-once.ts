@@ -110,6 +110,26 @@ export function isResultFresh(matchId: string, completedAt: string | null, now: 
   return now - t <= RESULT_FRESH_MS;
 }
 
+/**
+ * When a verdict's payoff may play (X-07, D-8), chosen per match by the role
+ * cap (`verdictStepInputs` in `lib/match-flow/result-confirm-inputs.ts`
+ * reads `roles.mode`):
+ *  - "fresh", every two-athlete match: the shipped rule above, unchanged
+ *    (`isResultFresh`: confirmed here in this run, or completed within
+ *    `RESULT_FRESH_MS`).
+ *  - "first_view", timekeeper mode only: the athletes reach the verdict
+ *    without a confirm and may open it hours later (from a push or the Film
+ *    tab), so the payoff plays on the FIRST view of the result whenever that
+ *    is. The played key (`usePlayOnce`, `verdict:<matchId>`) still makes it
+ *    once per result, across remounts and launches.
+ */
+export type PayoffRule = "first_view" | "fresh";
+
+export function isPayoffEligible(rule: PayoffRule, matchId: string, completedAt: string | null, now: number = Date.now()): boolean {
+  if (rule === "first_view") return true;
+  return isResultFresh(matchId, completedAt, now);
+}
+
 /** Tests only. */
 export function __resetFreshForTests(): void {
   confirmedHere.clear();

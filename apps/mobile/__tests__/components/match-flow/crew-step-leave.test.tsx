@@ -23,11 +23,12 @@ const mockCancel = jest.fn();
 jest.mock("@jits/shared/api/mutations", () => ({
   cancelSessionMatch: (...a: unknown[]) => mockCancel(...a),
 }));
-// The picker's reads (M2), not under test here: nobody to ask, no earlier request.
+// The finder's read (slice A), not under test here: nobody to ask.
+// Integration (slice B merge): the real filming setup reads the wizard's recorder (R-B7); this suite mounts the crew step alone.
+jest.mock("@/lib/moderation/use-filming-setup", () => ({ useFilmingSetup: () => ({ needed: false, running: false, run: jest.fn() }) }));
 jest.mock("@jits/shared/api/timekeeper", () => ({
   ...jest.requireActual("@jits/shared/api/timekeeper"),
-  getTimekeeperCandidates: async () => ({ ok: true, data: { friends: [], nearby: [] } }),
-  getLatestTimekeeperRequest: async () => ({ ok: true, data: null }),
+  getTimekeeperCandidateSections: async () => ({ ok: true, data: { recent: [], hereNow: [], friends: [] } }),
 }));
 
 import type { MatchDetails } from "@jits/shared/api/queries";

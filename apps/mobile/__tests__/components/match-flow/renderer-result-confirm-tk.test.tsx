@@ -186,35 +186,15 @@ describe("timekeeper mode", () => {
     expect(mockProps.result).toMatchObject({ entryPolicy: "sole", finalElapsedS: 228, reviewPending: true });
   });
 
-  it("confirm: the edit count and admin flag, the match length, and the result the match has now", () => {
+  it("confirm: no timekeeper inputs reach the step (D-11: no athlete confirm in timekeeper mode, D-8)", () => {
     render(element(matchOf(true), "me", "confirm", [], STATE));
-    // The edit made OPP the winner; this phone's first copy (ME won) no longer stands.
-    expect(mockProps.confirm.timekeeperResult).toEqual({
-      editCount: 1,
-      recordedByAdmin: false,
-      result: { result: "submission", winnerId: "opp" },
-    });
-    expect(mockProps.confirm.recorderName).toBe("Jo Cruz");
-    expect(mockProps.confirm.matchLengthSeconds).toBe(228);
-    // This phone's copy still goes in: the step stands it in until the result is read.
-    expect(mockProps.confirm.resultData).toEqual({ result: "submission", winnerId: "me", submissionCode: "armbar", finishTimeSeconds: 61 });
+    expect(mockProps.confirm.timekeeperResult).toBeUndefined();
+    expect(mockProps.confirm.recorderName).toBeUndefined();
   });
 
   it("confirm: the server's final clock wins over this phone's reading", () => {
     render(element(matchOf(true), "me", "confirm", [], STATE, 230));
     expect(mockProps.confirm.matchLengthSeconds).toBe(228);
-  });
-
-  it("confirm: an admin's record", () => {
-    render(element(matchOf(true, { result_recorded_by_admin: true, result_edit_count: 0 }), "me", "confirm", [], STATE));
-    expect(mockProps.confirm.timekeeperResult).toMatchObject({ editCount: 0, recordedByAdmin: true });
-  });
-
-  it("confirm: before the result is read, this phone's copy stands in", () => {
-    const unread = matchOf(true, { participants: [p("me", "Mina Park", null), p("opp", "Demo Okafor", null)] });
-    render(element(unread, "me", "confirm", [], STATE));
-    expect(mockProps.confirm.timekeeperResult).toMatchObject({ editCount: 1, result: null });
-    expect(mockProps.confirm.resultData).toEqual({ result: "submission", winnerId: "me", submissionCode: "armbar", finishTimeSeconds: 61 });
   });
 
   it("the verdict is the athletes' only: the timekeeper's summary is the done screen, whatever the result's state", () => {
@@ -265,15 +245,15 @@ describe("verdictStepInputs", () => {
   it("a two-athlete match passes the renderer's name and this phone's copy through unchanged", () => {
     const roles = deriveMatchRoles(matchOf(false, { participants: [p("me", "Mina Park", "draw"), p("opp", "Demo Okafor", "draw")] }), "me")!;
     // Even with the match's outcome a draw, flag OFF reads exactly what it read before.
-    expect(verdictStepInputs(roles, FIRST_COPY, extras, "Armbar")).toEqual({ submissionName: "Armbar", finishTimeSeconds: 61, resultType: "submission" });
-    expect(verdictStepInputs(roles, null, extras, null)).toEqual({ submissionName: null, finishTimeSeconds: null, resultType: null });
+    expect(verdictStepInputs(roles, FIRST_COPY, extras, "Armbar")).toEqual({ submissionName: "Armbar", finishTimeSeconds: 61, resultType: "submission", payoffRule: "fresh" });
+    expect(verdictStepInputs(roles, null, extras, null)).toEqual({ submissionName: null, finishTimeSeconds: null, resultType: null, payoffRule: "fresh" });
   });
 
   // The renderer's submissionName is the match's recorded name, else the
   // catalogue's for this phone's code: "Armbar" for FIRST_COPY.
   it("after a submission-to-draw edit: the draw, with no finish name or time from this phone's first copy (A8)", () => {
     const roles = deriveMatchRoles(matchOf(true, { participants: [p("me", "Mina Park", "draw"), p("opp", "Demo Okafor", "draw")] }), "me")!;
-    expect(verdictStepInputs(roles, FIRST_COPY, extras, "Armbar")).toEqual({ submissionName: null, finishTimeSeconds: null, resultType: "draw" });
+    expect(verdictStepInputs(roles, FIRST_COPY, extras, "Armbar")).toEqual({ submissionName: null, finishTimeSeconds: null, resultType: "draw", payoffRule: "first_view" });
   });
 
   it("after a draw-to-submission edit: a submission, named and timed as the match has it (A8)", () => {
@@ -282,17 +262,18 @@ describe("verdictStepInputs", () => {
       submissionName: "Armbar",
       finishTimeSeconds: 95,
       resultType: "submission",
+      payoffRule: "first_view",
     });
   });
 
   it("a timekeeper-mode athlete before the match in hand has a result: this phone's copy stands in", () => {
     const roles = deriveMatchRoles(matchOf(true, { participants: [p("me", "Mina Park", null), p("opp", "Demo Okafor", null)] }), "me")!;
-    expect(verdictStepInputs(roles, FIRST_COPY, extras, "Armbar")).toEqual({ submissionName: "Armbar", finishTimeSeconds: 61, resultType: "submission" });
+    expect(verdictStepInputs(roles, FIRST_COPY, extras, "Armbar")).toEqual({ submissionName: "Armbar", finishTimeSeconds: 61, resultType: "submission", payoffRule: "first_view" });
   });
 
   it("the timekeeper-mode timekeeper is never given the match's result (its summary is the done screen)", () => {
     const roles = deriveMatchRoles(matchOf(true, { participants: [p("me", "Mina Park", "draw"), p("opp", "Demo Okafor", "draw")] }), "tk")!;
-    expect(verdictStepInputs(roles, FIRST_COPY, extras, "Armbar")).toEqual({ submissionName: "Armbar", finishTimeSeconds: 61, resultType: "submission" });
+    expect(verdictStepInputs(roles, FIRST_COPY, extras, "Armbar")).toEqual({ submissionName: "Armbar", finishTimeSeconds: 61, resultType: "submission", payoffRule: "first_view" });
   });
 
   it("a timekeeper-mode athlete reads the match in hand's result once it has one", () => {
@@ -301,6 +282,7 @@ describe("verdictStepInputs", () => {
       submissionName: "Kimura",
       finishTimeSeconds: 120,
       resultType: "submission",
+      payoffRule: "first_view",
     });
   });
 });

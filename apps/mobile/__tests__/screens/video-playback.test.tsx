@@ -796,6 +796,30 @@ describe("MatchVideoScreen Film Room controls", () => {
     expect(other.getByTestId("player-report").props.accessibilityLabel).toBe("Report video");
   });
 
+  it("Save to Photos (owner request 2026-12-09): an athlete of the match sees it on every angle", async () => {
+    const own = await renderLoadedPlayer();
+    const save = own.getByTestId("player-save");
+    expect(save.props.accessibilityLabel).toBe("Save video to Photos");
+    own.unmount();
+    mockId = "vid-2";
+    const other = await renderLoadedPlayer();
+    other.getByTestId("player-save");
+  });
+
+  it.each([
+    ["the timekeeper", "NOT_PARTICIPANT"],
+    ["anyone else", "NOT_PARTICIPANT"],
+    ["a viewer whose match view failed", "UNKNOWN"],
+  ])("negative: no Save to Photos for %s (the match view does not read for them)", async (_who, code) => {
+    queries().getMatchVideoPlaybackResult.mockResolvedValue(playableInMatch());
+    mockUseMatchDetail.mockReturnValue({ state: "error", data: null, error: { code, message: "" }, refreshing: false, refetch: jest.fn() });
+    mockGetVideoAnalysis.mockResolvedValue(ANALYSIS);
+    const utils = render(React.createElement(MatchVideoScreen));
+    await waitFor(() => expect(lastPlayer()?.replaceAsync).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    ready(400);
+    expect(utils.queryByTestId("player-save")).toBeNull();
+  });
+
   it("loads the match from the recording's match id and titles the player", async () => {
     const utils = await renderLoadedPlayer();
     expect(mockUseMatchDetail).toHaveBeenCalledWith(MATCH);

@@ -16,7 +16,15 @@
  *   admin_void           TK-NC4 {A} {B}     TK-NC4 {A} {B}
  *   faceoff_timeout      TK-NC5             TK-NC5
  *   pause_timeout        TK-NC7             TK-NC7
- *   no longer seated     (never)            TK-K17
+ *   weight_dispute       (never: summary)   TKS-V12
+ *   no longer seated     (never)            TK-K17, with the seat-end reason (C11)
+ *
+ * `weight_dispute` (timekeeper mode, simplified): an athlete never exits, the
+ * reconciler routes them to the NO CONTEST screen (`summary`); the
+ * timekeeper's phone exits with "No contest: weight check. No rating
+ * change." TK-K17 carries the seat-end reason when one is known:
+ * camera_denied TKS-V05, seat_failed TKS-V06, consent_refused TKS-V07; any
+ * other reason, or none, keeps the one-line toast.
  *
  * Names are short names (`M. Reyes`): `{A}` and `{B}` the athletes,
  * challenger first, `{name}` the timekeeper, TK-E1's `{athlete}` the athlete
@@ -26,6 +34,7 @@
  * Pure.
  */
 import type { MatchCancelReason } from "@jits/shared/api/queries";
+import type { SeatEndReason } from "@jits/shared/api/timekeeper";
 import type { MatchRoles } from "./match-roles";
 import { TIMEKEEPER_COPY as C, type AthletePair, type TimekeeperToast } from "./timekeeper-copy";
 
@@ -47,10 +56,12 @@ export interface NoContestExitInput {
    * An athlete's exit never waits: the athlete who left is the opponent.
    */
   actorId?: string | null;
+  /** Why the seat ended, when the viewer is no longer the timekeeper and the reason is known (C11). */
+  seatEndReason?: SeatEndReason | null;
 }
 
 /** The deck toast for this exit, or null for the shipped "Match cancelled" toast. */
-export function noContestExit({ reason, roles, actorId = null }: NoContestExitInput): TimekeeperToast | null {
+export function noContestExit({ reason, roles, actorId = null, seatEndReason = null }: NoContestExitInput): TimekeeperToast | null {
   const asTimekeeper = roles.viewer === "timekeeper";
   const pair: AthletePair = { a: roles.athletes[0].shortName, b: roles.athletes[1].shortName };
   const name = roles.timekeeper?.shortName ?? "";
@@ -73,11 +84,28 @@ export function noContestExit({ reason, roles, actorId = null }: NoContestExitIn
       return C["TK-NC5"];
     case "pause_timeout":
       return C["TK-NC7"];
+    case "weight_dispute":
+      // One line, as TK-K17. An athlete is routed to the NO CONTEST screen instead and never gets here.
+      return asTimekeeper ? { title: C["TKS-V12"], description: "" } : null;
     case "no_longer_timekeeper":
-      // TK-K17 is one line: the toast's title, with no description.
-      return asTimekeeper ? { title: C["TK-K17"], description: "" } : null;
+      // TK-K17 is one line: the toast's title, with the seat-end reason when one is known (C11).
+      return asTimekeeper ? { title: C["TK-K17"], description: seatEndLine(seatEndReason) } : null;
     default:
       return null;
+  }
+}
+
+/** The reasoned second line of TK-K17 (P-TKS-02 frame 2d), or "" for the one-line toast. */
+function seatEndLine(reason: SeatEndReason | null): string {
+  switch (reason) {
+    case "camera_denied":
+      return C["TKS-V05"];
+    case "seat_failed":
+      return C["TKS-V06"];
+    case "consent_refused":
+      return C["TKS-V07"];
+    default:
+      return "";
   }
 }
 

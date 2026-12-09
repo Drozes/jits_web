@@ -34,7 +34,7 @@ interface DisputeFormProps {
  * primary cta and underlined back.
  *
  * The submit, and timekeeper mode's honest press (`timekeeperMode`, PM29:
- * bounded, no DomainError message, moved on closes the form, TK-RC4 once per
+ * bounded, no DomainError message, moved on closes the form, TKS-N48 once per
  * edit), live in `useDisputeSubmit`; this file is the view and the typed
  * reason.
  */

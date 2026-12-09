@@ -42,6 +42,12 @@ interface UseResultFormParams {
    * The claim-first entry claims the form here (`useResultClaim().claimNow`).
    */
   beforePick?: () => boolean;
+  /**
+   * The outcome an empty form opens on (ignored with `initial`): the
+   * timekeeper's form opens on Draw when time ran out (board P-TKS-07 frame 2,
+   * REVIEW-3 #13). Omitted, nothing is chosen, as before.
+   */
+  startOutcome?: ResultOutcome | null;
 }
 
 /**
@@ -56,8 +62,8 @@ interface UseResultFormParams {
  * match (components/practice/practice-result.tsx) mirrors it; keep them in
  * step. An edit (`requireChange`) also needs a change from `initial`.
  */
-export function useResultForm({ prefillSeconds, boundSeconds, initial = null, requireChange = false, beforePick }: UseResultFormParams) {
-  const [outcome, setOutcome] = React.useState<ResultOutcome | null>(initial?.outcome ?? null);
+export function useResultForm({ prefillSeconds, boundSeconds, initial = null, requireChange = false, beforePick, startOutcome = null }: UseResultFormParams) {
+  const [outcome, setOutcome] = React.useState<ResultOutcome | null>(initial ? initial.outcome : startOutcome);
   const [winnerId, setWinnerId] = React.useState(initial?.winnerId ?? "");
   const [submissionCode, setSubmissionCode] = React.useState(initial?.submissionCode ?? "");
   const finish = useFinishTimeField(initial ? (initial.finishTimeSeconds ?? undefined) : prefillSeconds);

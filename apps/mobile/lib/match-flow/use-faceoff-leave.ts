@@ -8,8 +8,9 @@ import { settleWithin } from "@jits/shared/hooks/session-match-channel";
 import { exitMatchTo } from "./exit-to";
 import { SEND_GRACE_MS, useMatchSyncContext } from "./match-sync-context";
 import type { MatchRoles } from "./match-roles";
-import { athleteLeaveAlert, leaveSeat, prestartLeaveAlert, UNSEATED_TOAST } from "./timekeeper-actions";
+import { athleteLeaveAlert, leaveSeat, prestartLeaveAlert, SEAT_LEAVE_FAILED_TOAST, UNSEATED_TOAST } from "./timekeeper-actions";
 import { PRESS_COPY } from "./press-copy";
+import { NO_REPLY, useSendCeiling } from "./send-timing";
 
 /** The names a timekeeper-mode Leave alert gives (`MatchRoles` satisfies it). */
 type LeaveRoles = Pick<MatchRoles, "opponent" | "athletes" | "timekeeper">;
@@ -23,6 +24,31 @@ interface FaceoffLeaveBase {
   /** Set here while the cancel (or the timekeeper's leave) is in flight; the start never runs then. */
   cancelledRef: React.MutableRefObject<boolean>;
   broadcastMatchCancelled: () => Promise<unknown>;
+  /**
+   * The Leave alert opened (REVIEW-B-r1 r2-1): the own-weight face-off holds
+   * its auto-start run until the athlete is back (`onKeepWaiting`). Optional:
+   * without it the alert is the shipped one, unchanged.
+   */
+  onAlertOpen?: () => void;
+  /**
+   * The athlete stays (Keep Waiting, or a cancel that failed): the held run
+   * may go on. The alert is not cancelable (the shipped one), so Keep Waiting
+   * is the only way to close it without confirming (review note n-2).
+   */
+  onKeepWaiting?: () => void;
+  /**
+   * A bounded cancel got no reply by the ceiling (MAJOR-1): the athlete stays, as with `onKeepWaiting`, but the
+   * own-weight face-off's run waits its longest backoff before its next try, so Leave stays free in between instead
+   * of hiding again at once under a new start. Absent: `onKeepWaiting`.
+   */
+  onCancelLost?: () => void;
+  /**
+   * The own-weight face-off and timekeeper mode (REVIEW-HOLISTIC-MOBILE MAJOR-1, PM-TKS-93): the cancel and the
+   * seat's leave are bounded by `SEND_CEILING_MS`. A press with no reply by then ends as failed, with the shipped
+   * title, `Check your connection and try again.` and a re-read, so Leave (and Android back) works again. Absent:
+   * the shipped unbounded calls (the legacy two-athlete face-off, unchanged).
+   */
+  bounded?: boolean;
 }
 
 /**
@@ -87,15 +113,25 @@ export function useFaceoffLeave(p: FaceoffLeaveParams): { cancelling: boolean; l
   pRef.current = p;
   const { startedRef, cancelledRef, broadcastMatchCancelled } = p;
   const policy = p.leave ?? "cancel_for_all";
+  const { within } = useSendCeiling();
 
   const doCancel = React.useCallback(async () => {
     if (cancelledRef.current || startedRef.current) return;
     cancelledRef.current = true;
     setCancelling(true);
-    const result = await cancelSessionMatch(supabase, pRef.current.matchId);
+    const call = cancelSessionMatch(supabase, pRef.current.matchId);
+    const result = pRef.current.bounded ? await within(call) : await call;
     if (!result.ok) {
       cancelledRef.current = false;
       setCancelling(false);
+      // No reply by the ceiling (bounded only): the cancel may still land, so say so and re-read; the DB moves the screen.
+      if (result === NO_REPLY) {
+        (pRef.current.onCancelLost ?? pRef.current.onKeepWaiting)?.();
+        toast.error({ text1: "Could not cancel", description: PRESS_COPY.checkConnection });
+        reconcileNow();
+        return;
+      }
+      pRef.current.onKeepWaiting?.();
       if (!timekeeperMode) {
         toast.error({ text1: "Could not cancel", description: result.error.message });
         return;
@@ -114,13 +150,16 @@ export function useFaceoffLeave(p: FaceoffLeaveParams): { cancelling: boolean; l
     markExiting();
     await settleWithin(broadcastMatchCancelled(), SEND_GRACE_MS);
     exitMatchTo(router, pRef.current.exitHref);
-  }, [startedRef, cancelledRef, broadcastMatchCancelled, markExiting, reconcileNow, router, timekeeperMode]);
+  }, [startedRef, cancelledRef, broadcastMatchCancelled, markExiting, reconcileNow, router, timekeeperMode, within]);
 
   const doLeaveSeat = React.useCallback(async () => {
     if (cancelledRef.current || startedRef.current) return;
     cancelledRef.current = true;
     setCancelling(true);
-    const outcome = await leaveSeat(pRef.current.matchId);
+    const call = leaveSeat(pRef.current.matchId);
+    // Bounded: no reply by the ceiling is a Leave that changed nothing yet (`failed`), so it says so and re-arms.
+    const reply = pRef.current.bounded ? await within(call) : await call;
+    const outcome = reply === NO_REPLY ? "failed" : reply;
     if (outcome === "unseated") {
       markExiting();
       toast.info({ text1: UNSEATED_TOAST.title });
@@ -133,17 +172,26 @@ export function useFaceoffLeave(p: FaceoffLeaveParams): { cancelling: boolean; l
       reconcileNow();
       return;
     }
+    // A Leave that changed nothing (a network error, an unknown refusal) says
+    // so (jits-o47s.30; slice C request 1); a refusal because the match moved
+    // on only re-reads, and the DB moves the screen.
+    if (outcome === "failed") {
+      toast.error({ text1: SEAT_LEAVE_FAILED_TOAST.title, description: SEAT_LEAVE_FAILED_TOAST.description });
+    }
     cancelledRef.current = false;
     setCancelling(false);
     reconcileNow();
-  }, [startedRef, cancelledRef, markExiting, reconcileNow, router]);
+  }, [startedRef, cancelledRef, markExiting, reconcileNow, router, within]);
 
   const leave = React.useCallback(() => {
     if (policy === "none" || cancelledRef.current || startedRef.current) return;
     const a = leaveAlert(pRef.current);
     const act = policy === "timekeeper_seat" ? doLeaveSeat : doCancel;
+    const keepWaiting = pRef.current.onKeepWaiting;
+    pRef.current.onAlertOpen?.();
+    // Without the hold, the shipped alert unchanged.
     Alert.alert(a.title, a.body, [
-      { text: a.cancel, style: "cancel" },
+      keepWaiting ? { text: a.cancel, style: "cancel", onPress: keepWaiting } : { text: a.cancel, style: "cancel" },
       { text: a.confirm, style: "destructive", onPress: () => void act() },
     ]);
   }, [policy, startedRef, cancelledRef, doCancel, doLeaveSeat]);

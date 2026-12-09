@@ -6,9 +6,9 @@ import {
   type HighlightPlaybackUrls,
 } from "@jits/shared/api/highlights";
 import type { Result } from "@jits/shared/api/errors";
-import type { ReelItem } from "./reel-types";
+import type { ReelItem, ReelPlayback } from "./reel-types";
 import type { HighlightSource } from "./use-my-highlight";
-import { REEL_PROGRESS_TTL_MS, REEL_SIGN_REUSE_MS } from "./reel-pager-math";
+import { PUBLIC_SIGN_REUSE_MS, PUBLIC_SIGN_TTL_S, REEL_PROGRESS_TTL_MS, REEL_SIGN_REUSE_MS, signReuseMs } from "./reel-pager-math";
 import { onHighlightStoreReset } from "./reset-registry";
 
 export { REEL_SIGN_REUSE_MS };
@@ -22,15 +22,26 @@ export { REEL_SIGN_REUSE_MS };
  * `reel-pager-math.ts`). Prefetch's progress reads are cached per match video
  * for `REEL_PROGRESS_TTL_MS`, so swiping back and forth costs no RPC.
  * Everything is forgotten on sign-out (`onHighlightStoreReset`).
+ *
+ * A public reel (jr_be spec 025 section 14) is signed for `PUBLIC_SIGN_TTL_S` (900 s) and its
+ * entry reused only while younger than `signReuseMs(900)` (12 min); it is
+ * signed straight from the lane item's `playback`, never from a progress read
+ * (`get_highlight_progress` is own-only).
  */
+export { PUBLIC_SIGN_REUSE_MS, PUBLIC_SIGN_TTL_S, signReuseMs };
+
 interface Entry {
   urls: HighlightPlaybackUrls;
   signedAt: number;
+  /** How long this entry may be reused (it depends on the TTL it was signed with). */
+  reuseMs: number;
 }
 
 export interface PrefetchedReel {
   source: HighlightSource;
   signedAt: number;
+  /** How long the pool may still load this signature (it depends on the TTL it was signed with). */
+  maxAgeMs: number;
 }
 
 const signed = new Map<string, Entry>();
@@ -45,15 +56,20 @@ function keyOf(p: Pick<HighlightPlayback, "version" | "storagePath">): string {
 /** A fresh cached signature for this render, or null. */
 export function peekSignedPlayback(p: Pick<HighlightPlayback, "version" | "storagePath">): Entry | null {
   const hit = signed.get(keyOf(p));
-  return hit && Date.now() - hit.signedAt < REEL_SIGN_REUSE_MS ? hit : null;
+  return hit && Date.now() - hit.signedAt < hit.reuseMs ? hit : null;
 }
 
 /**
  * Signs the render, reusing a fresh cached signature unless `force` (a
  * re-sign after a player error or an old URL). Concurrent calls join.
- * `signedAt` is set on every success.
+ * `signedAt` is set on every success. `ttlS` is the signature's life: the
+ * own default (3600 s, reused for `REEL_SIGN_REUSE_MS`) or the public 900 s
+ * (reused for `PUBLIC_SIGN_REUSE_MS`).
  */
-export function signPlaybackCached(playback: HighlightPlayback, { force = false } = {}): Promise<Result<HighlightPlaybackUrls> & { signedAt?: number }> {
+export function signPlaybackCached(
+  playback: HighlightPlayback,
+  { force = false, ttlS = 3600 }: { force?: boolean; ttlS?: number } = {},
+): Promise<Result<HighlightPlaybackUrls> & { signedAt?: number }> {
   const key = keyOf(playback);
   if (!force) {
     const hit = peekSignedPlayback(playback);
@@ -61,10 +77,11 @@ export function signPlaybackCached(playback: HighlightPlayback, { force = false 
     const running = signing.get(key);
     if (running) return running;
   }
-  const run = signHighlightPlayback(supabase, playback).then((res) => {
+  const reuseMs = signReuseMs(ttlS);
+  const run = signHighlightPlayback(supabase, playback, ttlS).then((res) => {
     if (!res.ok) return res;
     const signedAt = Date.now();
-    signed.set(key, { urls: res.data, signedAt });
+    signed.set(key, { urls: res.data, signedAt, reuseMs });
     return { ...res, signedAt };
   });
   const tracked = run.finally(() => {
@@ -83,6 +100,11 @@ async function livePlayback(matchVideoId: string): Promise<HighlightPlayback | n
   return res.data.playback;
 }
 
+/** A lane item's live render as the shared playback shape (no segments: the viewer never reads them). */
+export function toHighlightPlayback(p: ReelPlayback): HighlightPlayback {
+  return { storagePath: p.storagePath, posterPath: p.posterPath, durationS: p.durationS, version: p.version, readyAt: p.readyAt, segments: [] };
+}
+
 /**
  * Warms a page that is not on screen yet: its signed playback URL (one
  * progress read, one sign, both cached). Posters are not prefetched here:
@@ -94,20 +116,31 @@ async function livePlayback(matchVideoId: string): Promise<HighlightPlayback | n
  * mounts, as it would without prefetch).
  */
 export function prefetchReel(item: ReelItem): Promise<PrefetchedReel | null> {
-  const running = prefetching.get(item.matchVideoId);
+  // A non-own page signs its lane item's render directly (900 s), never a
+  // progress read (own-only); without a render there is nothing to warm.
+  const own = item.source === "own";
+  if (!own && !item.playback) return Promise.resolve(null);
+  const key = own ? item.matchVideoId : `${item.source}:${item.highlightId}`;
+  const running = prefetching.get(key);
   if (running) return running;
-  const run = livePlayback(item.matchVideoId)
+  const live = own ? livePlayback(item.matchVideoId) : Promise.resolve(toHighlightPlayback(item.playback as ReelPlayback));
+  const ttlS = own ? 3600 : PUBLIC_SIGN_TTL_S;
+  const run = live
     .then(async (playback): Promise<PrefetchedReel | null> => {
       if (!playback) return null;
-      const res = await signPlaybackCached(playback);
+      const res = await signPlaybackCached(playback, { ttlS });
       if (!res.ok) return null;
-      return { source: { ...res.data, posterPath: playback.posterPath, generation: 0 }, signedAt: res.signedAt ?? Date.now() };
+      return {
+        source: { ...res.data, posterPath: playback.posterPath, generation: 0 },
+        signedAt: res.signedAt ?? Date.now(),
+        maxAgeMs: signReuseMs(ttlS),
+      };
     })
     .catch(() => null)
     .finally(() => {
-      prefetching.delete(item.matchVideoId);
+      prefetching.delete(key);
     });
-  prefetching.set(item.matchVideoId, run);
+  prefetching.set(key, run);
   return run;
 }
 

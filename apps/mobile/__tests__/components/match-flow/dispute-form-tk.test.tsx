@@ -40,9 +40,12 @@ jest.mock("@jits/shared/api/mutations", () => ({ disputeMatchResult: (...a: unkn
 
 import { DisputeForm } from "@/components/match-flow/steps/dispute-form";
 import { SEND_CEILING_MS } from "@/lib/match-flow/send-timing";
+import { TIMEKEEPER_COPY as C } from "@/lib/match-flow/timekeeper-copy";
 
 const GUIDANCE = "Check your connection and try again.";
-const RC4 = { text1: "The result just changed", description: "Check the new result, then confirm." };
+/** PM-TKS-88: the timekeeper-mode dispute that met an edit says TKS-N48 (TK-RC4 asked the athlete to confirm, which D-8 removed). */
+const RC4 = { text1: C["TKS-N48"].title, description: C["TKS-N48"].body };
+const RETIRED_RC4 = "Check the new result, then confirm.";
 const reread = jest.fn();
 
 type FormProps = React.ComponentProps<typeof DisputeForm>;
@@ -156,13 +159,14 @@ describe("timekeeper mode", () => {
     expect(p.onSubmitted).not.toHaveBeenCalled();
   });
 
-  it("an edit while the form is open: TK-RC4 once per edit, the typed reason kept", () => {
+  it("an edit while the form is open: TKS-N48 once per edit (never the retired TK-RC4's confirm words), the typed reason kept", () => {
     const p = form();
     const s = render(<DisputeForm {...p} />);
     fireEvent.changeText(s.getByTestId("dispute-reason"), "Wrong finish");
     s.rerender(<DisputeForm {...p} timekeeperMode={{ editCount: 1, reread }} />);
     expect(mockToast.info).toHaveBeenCalledTimes(1);
     expect(mockToast.info).toHaveBeenCalledWith(RC4);
+    expect(JSON.stringify(mockToast.info.mock.calls)).not.toContain(RETIRED_RC4);
     expect(s.getByTestId("dispute-reason").props.value).toBe("Wrong finish");
     // Another read of the same edit says nothing more.
     s.rerender(<DisputeForm {...p} timekeeperMode={{ editCount: 1, reread }} />);
@@ -254,6 +258,13 @@ describe("timekeeper mode", () => {
 });
 
 describe("without the prop: the shipped form", () => {
+  it("never shows the timekeeper-mode TKS-N48 toast (PM-TKS-88: legacy unchanged)", () => {
+    const p = form({ timekeeperMode: undefined });
+    const s = render(<DisputeForm {...p} />);
+    s.rerender(<DisputeForm {...p} />);
+    expect(mockToast.info).not.toHaveBeenCalled();
+  });
+
   it("a closed window keeps the shipped error haptic, once, with the error's message", async () => {
     mockDispute.mockResolvedValue({ ok: false, error: { code: "DISPUTE_WINDOW_CLOSED", message: "Results lock 24 hours after the match." } });
     const p = form({ timekeeperMode: undefined });

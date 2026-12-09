@@ -29,6 +29,7 @@ import { useShowAnalysisLabels } from "@/lib/video/use-show-analysis-labels";
 import { deriveUploadBannerState, showRecorderBanner } from "@/lib/video/upload-banner-state";
 import { useSuppressUploadStrip } from "@/lib/video/upload-strip-visibility";
 import { FilmStatusPlate } from "@/components/video-status/film-status-plate";
+import { FilmSaveButton } from "@/components/match-detail/film-save-button";
 import { TimekeeperFilm } from "@/components/match-detail/timekeeper-film";
 import { watchLabel } from "@/components/match-detail/film-angles";
 import type { FilmRow } from "@/lib/video/film-status";
@@ -160,7 +161,15 @@ export default function MatchDetailScreen() {
           <View style={{ paddingHorizontal: 16, paddingTop: 14, gap: 20 }}>
             <MatchVerdict view={data} />
             {fsView ? (
-              <FilmStatusPlate matchId={data.match.id} view={fsView} onWatch={(id) => play(id)} watchLabel={rowWatchLabel} />
+              <FilmStatusPlate
+                matchId={data.match.id}
+                view={fsView}
+                onWatch={(id) => play(id)}
+                watchLabel={rowWatchLabel}
+                // Save to Photos on each playable angle (owner request 2026-12-09): this branch renders only for an
+                // athlete of the match (the match view reads); the timekeeper's branch above has none.
+                rowAction={(id) => <FilmSaveButton videoId={id} participant variant="plate" testID={`film-save-${id}`} />}
+              />
             ) : null}
             {/* What the plate has no row for: a landed clip that stops before the end. */}
             {fsView && film.localUpload && showRecorderBanner(deriveUploadBannerState("idle", null, film.localUpload)) ? (

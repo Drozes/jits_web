@@ -18,3 +18,8 @@ export function useFaceoffContext(): Faceoff {
   if (!ctx) throw new Error("useFaceoffContext must be used inside a FaceoffProvider");
   return ctx;
 }
+
+/** The face-off, or null outside a FaceoffProvider (the own-weight edit sheet, opened from the finder too). */
+export function useOptionalFaceoffContext(): Faceoff | null {
+  return React.useContext(FaceoffContext);
+}

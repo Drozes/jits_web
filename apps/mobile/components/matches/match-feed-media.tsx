@@ -18,7 +18,7 @@ import { FeedPoster } from "./feed-poster";
 /** C-L7, only on a card whose match has no video rows at all. */
 export const NO_FILM_CAPTION = "No film for this one";
 /** C-L6, taught once per screen under the first C-L7 card. */
-export const RECORDING_HELPER = "Turn on Record from my phone at face-off.";
+export const RECORDING_HELPER = "Turn on filming at the face-off.";
 
 /** The fallback art's caption (mono caps), or "" for none. */
 export function feedFallbackCaption(item: MatchLibraryItem, status: CardStatus): string {

@@ -12,6 +12,8 @@ jest.mock("expo-router", () => ({ router: { push: jest.fn() } }));
 jest.mock("@/components/ui/toast", () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
 const mockGive = jest.fn();
 jest.mock("@/lib/moderation/ai-consent", () => ({ giveAiConsent: () => mockGive() }));
+// The line reads the recorder state (a pending entry with an idle recorder is no clip, D-5); no recorder here.
+jest.mock("@/components/match-flow/match-recorder-context", () => ({ useMatchRecorder: () => ({ state: "idle", error: null }) }));
 
 import { MatchUploadLine } from "@/components/match-flow/match-upload-line";
 import { resetMatchUploadStore, setMatchUpload } from "@/lib/video/match-upload-store";

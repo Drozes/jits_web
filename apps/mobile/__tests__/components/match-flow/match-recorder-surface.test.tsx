@@ -77,6 +77,8 @@ jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 
 jest.mock("@/lib/theme/use-theme", () => ({
   useThemedTokens: () => ({ textPrimary: "#E8EDF2", textSecondary: "#9AA4AE" }),
+  // The timekeeper's lock line reads the palette (VISUAL-CONFORMANCE m-2).
+  useResolvedColorScheme: () => "dark",
 }));
 jest.mock("lucide-react-native", () => {
   const RN = require("react-native");
@@ -91,6 +93,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import NetInfo from "@react-native-community/netinfo";
 import { Platform } from "react-native";
 import { MatchRecorderCamera, READY_HINT_TEST_ID } from "@/components/match-flow/match-recorder-surface";
+import { CAPTURE_COPY } from "@/lib/video/capture-copy";
 import { __resetCaptureCodecsForTests, primeCaptureCodecCache } from "@/lib/video/capture-codecs";
 import { __resetCaptureBitrateHookForTests } from "@/lib/video/use-capture-bitrate";
 import { __resetCaptureHistoryForTests } from "@/lib/video/capture-bitrate-history";
@@ -216,6 +219,77 @@ describe("the timekeeper (A21)", () => {
     await settle();
     await cameraReady();
     expect(mockRecorder.markCameraReady).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the timekeeper's locked record line beside the preview (VISUAL-CONFORMANCE m-2)", () => {
+  it("with recordLock the notes carry YOU ALWAYS RECORD and TKS-150 in place of the preview line", async () => {
+    const s = render(<MatchRecorderCamera step="ready" capture={TIMEKEEPER} optedIn recordLock />);
+    await settle();
+    expect(s.getByTestId("faceoff-record-locked").props.accessibilityLabel).toBe("You always record. Recording starts with the match.");
+    expect(s.queryByText("Preview only. Recording starts with the match.")).toBeNull();
+  });
+
+  it("negative: without it (every other viewer) the shipped preview line and no lock line", async () => {
+    const s = renderCamera(TIMEKEEPER);
+    await settle();
+    s.getByText("Preview only. Recording starts with the match.");
+    expect(s.queryByTestId("faceoff-record-locked")).toBeNull();
+  });
+});
+
+/**
+ * VISUAL-CONFORMANCE Round 2 r2-4: P-TKS-05 frames 1 to 3 draw the framing hint first, then YOU ALWAYS RECORD. The
+ * hint waits for the lens lookup, so its slot holds the tallest hint that lookup can give from the first frame.
+ */
+describe("r2-4: the timekeeper's framing hint comes before the lock line, in a held slot", () => {
+  type Node = { props?: { testID?: string }; children?: (Node | string)[] | null };
+  /** The notes' testIDs in render order (the hint slot, the hint, the lock line). */
+  const order = (s: ReturnType<typeof render>) => {
+    const ids: string[] = [];
+    const walk = (n: Node | string | null | undefined) => {
+      if (n == null || typeof n === "string") return;
+      const id = n.props?.testID;
+      if (id === "ready-hint-slot" || id === READY_HINT_TEST_ID || id === "faceoff-record-locked") ids.push(id);
+      if (id === "ready-hint-slot-sizer") return;
+      (n.children ?? []).forEach(walk);
+    };
+    const json = s.toJSON() as unknown as Node | Node[];
+    (Array.isArray(json) ? json : [json]).forEach(walk);
+    return ids;
+  };
+  type Instance = ReturnType<ReturnType<typeof render>["getByTestId"]>;
+  const textIn = (n: Instance | string): string => (typeof n === "string" ? n : n.children.map(textIn).join(""));
+  const sizerRows = (s: ReturnType<typeof render>) =>
+    s.getByTestId("ready-hint-slot-sizer", { includeHiddenElements: true }).children.filter((c: Instance | string): c is Instance => typeof c !== "string");
+
+  it("the hint, then the lock line; the slot is there before the lens settles and holds its height when the hint lands", async () => {
+    const s = render(<MatchRecorderCamera step="ready" capture={TIMEKEEPER} optedIn recordLock />);
+    await settle();
+    // Before the lens lookup answers: the held slot, empty, above the lock line.
+    expect(order(s)).toEqual(["ready-hint-slot", "faceoff-record-locked"]);
+    // It lays out every hint the lookup can give (the wide-lens hint and the step-back hint).
+    expect(sizerRows(s).map(textIn).sort()).toEqual([CAPTURE_COPY["TK-REC1"], CAPTURE_COPY["TK-REC1b"]].sort());
+    // The layout pass: the longer hint wraps to two lines.
+    for (const row of sizerRows(s)) {
+      const h = textIn(row) === CAPTURE_COPY["TK-REC1"] ? 30 : 15;
+      act(() => row.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 358, height: h } } }));
+    }
+    expect(s.getByTestId("ready-hint-slot").props.style.minHeight).toBe(30);
+    await cameraReady();
+    expect(order(s)).toEqual(["ready-hint-slot", READY_HINT_TEST_ID, "faceoff-record-locked"]);
+    expect(within(s.getByTestId("ready-hint-slot")).getByTestId(READY_HINT_TEST_ID).props.children).toBe(CAPTURE_COPY["TK-REC1"]);
+    expect(s.getByTestId("ready-hint-slot").props.style.minHeight).toBe(30);
+  });
+
+  it("negative: every other viewer keeps the shipped notes (preview line, then the hint) and no held slot", async () => {
+    const s = renderCamera(TIMEKEEPER);
+    await settle();
+    await cameraReady();
+    expect(s.queryByTestId("ready-hint-slot", { includeHiddenElements: true })).toBeNull();
+    expect(order(s)).toEqual([READY_HINT_TEST_ID]);
+    const texts = s.getAllByText(/./).map((t) => t.props.children);
+    expect(texts.indexOf("Preview only. Recording starts with the match.")).toBeLessThan(texts.indexOf(CAPTURE_COPY["TK-REC1"]));
   });
 });
 
@@ -472,5 +546,21 @@ describe("the capture prep key", () => {
     expect(getCapturePrepSnapshot("M-prep")).not.toBeNull();
     s.unmount();
     expect(getCapturePrepSnapshot("M-prep")).toBeNull();
+  });
+});
+
+describe("the own-weight film card's preview (slice B, REVIEW-B-r1 m-11)", () => {
+  it("drops the shipped 'Preview only' line where the film card already says it; the legacy preview keeps it", async () => {
+    const { patchFilmCard, __resetFilmCardStoreForTests } = jest.requireActual("@/lib/match-flow/own-weight-film-store");
+    __resetFilmCardStoreForTests();
+    const legacy = render(<MatchRecorderCamera step="ready" capture={ATHLETE} matchId="M-legacy" />);
+    await settle();
+    legacy.getByText("Preview only. Recording starts with the match.");
+    legacy.unmount();
+    patchFilmCard("M-own", { hydrated: true });
+    const own = render(<MatchRecorderCamera step="ready" capture={ATHLETE} matchId="M-own" />);
+    await settle();
+    expect(own.queryByText("Preview only. Recording starts with the match.")).toBeNull();
+    __resetFilmCardStoreForTests();
   });
 });

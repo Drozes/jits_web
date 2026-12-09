@@ -1,9 +1,12 @@
 import type { HighlightCaptionContext } from "../api/highlight-share";
+import { formatInstagramHandle, isValidInstagramHandle, normalizeInstagramHandle } from "./instagram-handle";
 
 /**
  * Suggested Instagram caption and collaborator tip for a highlight reel
  * (jr_be spec 015 section 16.5). Pure. Display names only: no handles, no
- * URLs (handle collection is a fast follow).
+ * URLs, with one exception: the timekeeper credit "Filmed by @handle"
+ * (P-TKS-08 frame 4, M11), written only from the server's `filmedBy`, which
+ * is absent when the reel credits no one.
  */
 
 /** Hard cap on the caption. Instagram allows 2,200; ours stays short. */
@@ -123,13 +126,27 @@ function secondLine(ctx: HighlightCaptionContext): string | null {
 }
 
 /**
+ * "Filmed by @handle" (deck TKS-358), or null when the reel credits no one.
+ * Re-checked against the Instagram handle format, so a malformed value is
+ * dropped rather than written into a caption.
+ */
+function creditLine(ctx: HighlightCaptionContext): string | null {
+  if (typeof ctx.filmedBy !== "string") return null;
+  const handle = normalizeInstagramHandle(ctx.filmedBy);
+  if (handle === null || !isValidInstagramHandle(handle)) return null;
+  return `Filmed by ${formatInstagramHandle(handle)}`;
+}
+
+/**
  * Lines joined by `\n`: what happened, the ELO line (see secondLine; left
- * out when no ELO was recorded), "Tracked on ELO RATED.", the hashtags. Never longer than
+ * out when no ELO was recorded), "Tracked on ELO RATED.", the credit line
+ * (only when the reel has one), the hashtags. Never longer than
  * HIGHLIGHT_CAPTION_MAX: an over-long first line (a very long name) is cut with an ellipsis, the other lines are fixed.
  */
 export function buildHighlightCaption(ctx: HighlightCaptionContext): string {
   const line2 = secondLine(ctx);
-  const tail = [...(line2 === null ? [] : [line2]), TRACKED, HASHTAGS].join("\n");
+  const credit = creditLine(ctx);
+  const tail = [...(line2 === null ? [] : [line2]), TRACKED, ...(credit === null ? [] : [credit]), HASHTAGS].join("\n");
   const budget = HIGHLIGHT_CAPTION_MAX - tail.length - 1;
   let line1 = firstLine(ctx);
   if (line1.length > budget) line1 = cutWithEllipsis(line1, budget);

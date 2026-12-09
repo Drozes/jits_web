@@ -21,14 +21,20 @@ import t8 from "./t08-result-stall";
 import t9 from "./t09-result-edit";
 import t10 from "./t10-weight-flag";
 import t11 from "./t11-capability-mixed";
-import t12 from "./t12-subflag-off";
 import t14 from "./t14-capture-policy";
 import t15 from "./t15-faceoff-timeout";
 import t16 from "./t16-pause-timeout";
 import t17 from "./t17-invite-booking";
 import t18 from "./t18-edit-window-closed";
 
-export const TIMEKEEPER_SCENARIOS: Scenario[] = [t0, t0b, t1, t1b, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11, t12, t14, t15, t16, t17, t18];
+/**
+ * RETIRED (REVIEW-H-r5 n-3, R-FF1): the T tier drives the shipped timekeeper
+ * screens that slices A to D replaced; it reads frozen retired copy and is
+ * superseded by the TS set (scenarios/tks). Its scenarios stay registered
+ * for the record and are reported `not_run` (retired), never run.
+ */
+export const T_TIER_RETIRED = "the T tier is superseded by the TS set (slices A to D replaced its screens; R-FF1)";
+export const TIMEKEEPER_SCENARIOS: Scenario[] = [t0, t0b, t1, t1b, t2, t3, t4, t5, t6, t7, t8, t9, t10, t11, t14, t15, t16, t17, t18].map((s) => ({ ...s, retired: T_TIER_RETIRED }));
 
 export const TIMEKEEPER_NOT_IMPLEMENTED: { id: string; reason: string }[] = [
   {

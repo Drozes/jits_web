@@ -9,8 +9,9 @@
  *   `arenaHref`). A
  *   route into a family mobile no longer has (sessions, gyms, gym-manager;
  *   jits-gewv) goes Home instead of to an unmatched screen. A
- *   `highlight_ready` push (jr_be spec 015 section 16.4) without a usable
- *   `route` is sent to its viewer, `/highlight/<id>?source=push`.
+ *   `highlight_ready` push (jr_be spec 015 section 16.4), or a timekeeper's
+ *   `timekeeper_reel_ready` first-look push (home feed contract D4, O6),
+ *   without a usable `route` is sent to its viewer, `/highlight/<id>?source=push`.
  * - Cold start (spec 16.6.4): a tap that LAUNCHED the app is read once with
  *   `getLastNotificationResponseAsync()` when `markNotificationRouterReady()`
  *   is called (by Home, the first signed-in screen a launch lands on, so the
@@ -25,8 +26,8 @@
  * - During a match: a highlight tap (a reel is never urgent) is HELD while any
  *   match screen is mounted and routed when the athlete leaves the match, so
  *   it never pushes the viewer over a live match. The foreground banner for a
- *   `highlight_ready` push is suppressed while in a match (it still lands in
- *   the notification list).
+ *   `highlight_ready` or `timekeeper_reel_ready` push is suppressed while in
+ *   a match (it still lands in the notification list).
  * - Tab roots: a tap whose route is a tab root (`/`, `/arena?challenge=<id>`,
  *   ...) is opened in place with `openHref` (lib/deep-links/tab-root-route.ts)
  *   instead of pushed, so it never mounts a second Arena or tab bar. During a
@@ -71,6 +72,13 @@ import {
   isTimekeepTapHeld,
   subscribeTimekeepTapHold,
 } from "@/lib/match-flow/timekeep-sheet-store";
+import {
+  postTimekeeperNotice,
+  requestTimekeeperStandbyRefresh,
+  SEAT_ENDED_REASONS,
+  standbyTimekeeperName,
+  type SeatEndedReason,
+} from "@/lib/match-flow/timekeeper-notices";
 
 let configured = false;
 let responseSubscription: Notifications.EventSubscription | null = null;
@@ -100,6 +108,8 @@ interface NotificationData {
   timekeep_href?: unknown;
   admin_href?: unknown;
   match_id?: unknown;
+  kind?: unknown;
+  reason?: unknown;
 }
 
 const MATCH_HREF_RE = /^\/match\/[0-9a-f-]{36}$/;
@@ -130,6 +140,47 @@ function timekeeperMatchId(data: unknown): string | null {
   const d = (data ?? {}) as NotificationData;
   if (d.type !== TIMEKEEPER_PUSH_TYPE || typeof d.match_id !== "string") return null;
   return /^[0-9a-f-]{36}$/.test(d.match_id) ? d.match_id : null;
+}
+
+/**
+ * Timekeeper mode, simplified (CONTRACT.md part 1 5.3, PM-TKS-36): the
+ * kinds whose recipient is not a party of the match and carries no link.
+ * The push opens Home, where the standby banner or the notice is drawn
+ * (`timekeeper-notices.ts`); a tab root, so it is dropped during a match.
+ */
+export const TIMEKEEPER_HOME_KINDS: ReadonlySet<string> = new Set([
+  "timekeeper_standby",
+  "timekeeper_standby_released",
+  "timekeeper_seat_ended",
+]);
+
+/** The no-link timekeeper kind of a push, or null. */
+export function timekeeperHomeKind(data: unknown): string | null {
+  const d = (data ?? {}) as NotificationData;
+  if (d.type !== TIMEKEEPER_PUSH_TYPE || typeof d.kind !== "string") return null;
+  return TIMEKEEPER_HOME_KINDS.has(d.kind) ? d.kind : null;
+}
+
+/**
+ * Feed a no-link timekeeper push (received in the foreground, or tapped) to
+ * Home's banners: a standby push asks the standby read to run now; a release
+ * or a seat end posts its notice (each event is shown once, whichever of the
+ * push and Home's own read comes first). A row without a reason reads
+ * `away_prestart`, as the push builder reads it (Part 1 5.3).
+ */
+export function feedTimekeeperNotice(data: unknown): void {
+  const kind = timekeeperHomeKind(data);
+  const matchId = timekeeperMatchId(data);
+  if (!kind || !matchId) return;
+  if (kind === "timekeeper_standby" || kind === "timekeeper_standby_released") requestTimekeeperStandbyRefresh();
+  if (kind === "timekeeper_standby_released") {
+    postTimekeeperNotice({ kind: "standby_released", matchId, timekeeperName: standbyTimekeeperName(matchId) });
+  } else if (kind === "timekeeper_seat_ended") {
+    const raw = ((data ?? {}) as NotificationData).reason;
+    const reason: SeatEndedReason =
+      typeof raw === "string" && (SEAT_ENDED_REASONS as readonly string[]).includes(raw) ? (raw as SeatEndedReason) : "away_prestart";
+    postTimekeeperNotice({ kind: "seat_ended", matchId, reason });
+  }
 }
 
 /**
@@ -209,6 +260,22 @@ function arenaHref(v: unknown): string | null {
 export const HIGHLIGHT_READY_PUSH_TYPE = "highlight_ready";
 
 /**
+ * The timekeeper's first look (home feed contract D4, O6): a reel of a match
+ * they filmed went live. `data = { type, id: <highlight_id>, route:
+ * '/highlight/<id>?source=push' }`. It opens the viewer like
+ * `highlight_ready` (the page plays it through the public detail, since the
+ * reel is not the timekeeper's own). Not in the in-app bell.
+ */
+export const TIMEKEEPER_REEL_READY_PUSH_TYPE = "timekeeper_reel_ready";
+
+/** Every push that opens a reel by `data.id`. */
+const HIGHLIGHT_PUSH_TYPES: ReadonlySet<string> = new Set([HIGHLIGHT_READY_PUSH_TYPE, TIMEKEEPER_REEL_READY_PUSH_TYPE]);
+
+function isHighlightPushType(type: unknown): boolean {
+  return typeof type === "string" && HIGHLIGHT_PUSH_TYPES.has(type);
+}
+
+/**
  * The match video pushes (jr_be-1qz.16, INTEGRATION 11.3: one per athlete
  * per match). Each carries `data.route = "/match-detail/<match_id>"`, which
  * opens the match page on its Film status plate (jits-n2im.13).
@@ -231,7 +298,8 @@ export function notificationTarget(data: unknown): string | null {
   if (!route) route = inviteHref(d);
   if (!route) route = timekeeperHref(d);
   if (!route) route = arenaHref(d.arena_href);
-  if (!route && d.type === HIGHLIGHT_READY_PUSH_TYPE && typeof d.id === "string" && d.id) {
+  if (!route && timekeeperHomeKind(d)) route = HOME_HREF;
+  if (!route && isHighlightPushType(d.type) && typeof d.id === "string" && d.id) {
     route = `/highlight/${encodeURIComponent(d.id)}?source=push`;
   }
   // A video push without a usable route still knows its match (`data.id`).
@@ -246,7 +314,7 @@ export function notificationTarget(data: unknown): string | null {
 /** A notification that opens a highlight reel (never urgent enough to interrupt a match). */
 export function isHighlightNotification(data: unknown): boolean {
   const d = (data ?? {}) as NotificationData;
-  if (d.type === HIGHLIGHT_READY_PUSH_TYPE) return true;
+  if (isHighlightPushType(d.type)) return true;
   const target = notificationTarget(data);
   return target !== null && target.startsWith("/highlight/");
 }
@@ -322,6 +390,8 @@ function handleResponse(response: Notifications.NotificationResponse | null): vo
     return;
   }
   const data = response?.notification?.request?.content?.data;
+  // A no-link timekeeper push: its banner is ready before Home opens.
+  feedTimekeeperNotice(data);
   if (isInArenaMatch() && dropsDuringMatch(data)) {
     if (id) handledIds.add(id);
     return;
@@ -419,6 +489,11 @@ export function setupNotificationHandlers(): void {
       // it, spec 8); both stay in the list. A timekeeper-mode push about
       // another match keeps its banner (only its tap waits for the exit).
       const data = notification?.request?.content?.data;
+      try {
+        feedTimekeeperNotice(data);
+      } catch {
+        // A banner is never worth breaking the notification over.
+      }
       const quiet =
         (isInArenaMatch() && (isHighlightNotification(data) || isMatchVideoNotification(data))) ||
         isAboutCurrentMatch(data);
