@@ -362,7 +362,19 @@ export function useFaceoff(p: FaceoffParams): Faceoff {
     cancelledRef,
     broadcastMatchCancelled: sync.broadcastMatchCancelled,
     // Own-weight rules with the auto-start (a persistent run; never timekeeper mode): hold the run while Leave's alert is open (REVIEW-B-r1 r2-1).
-    ...(ownWeight && policy.autoStart ? { onAlertOpen: () => holdStartRun(true), onKeepWaiting: () => holdStartRun(false) } : {}),
+    ...(ownWeight && policy.autoStart
+      ? {
+          onAlertOpen: () => holdStartRun(true),
+          onKeepWaiting: () => holdStartRun(false),
+          // A cancel with no reply (MAJOR-1): the failed run waits its longest backoff first, so Leave stays free.
+          onCancelLost: () => {
+            stopStartRun();
+            holdStartRun(false);
+          },
+        }
+      : {}),
+    // The own-weight face-off and timekeeper mode: the cancel and the seat's leave are bounded (MAJOR-1). Legacy: unchanged.
+    ...(ownWeight || p.flow?.roles.mode === "timekeeper" ? { bounded: true } : {}),
   };
   const { cancelling, leave: askToLeave } = useFaceoffLeave(
     p.flow ? { ...leaveBase, leave: p.flow.roles.caps.leave, roles: p.flow.roles } : leaveBase,

@@ -22,6 +22,8 @@ const mockGetMatchDetails = jest.fn();
 jest.mock("@jits/shared/api/queries", () => ({ getMatchDetails: (...a: unknown[]) => mockGetMatchDetails(...a) }));
 
 import { toast } from "@/components/ui/toast";
+import { SEND_CEILING_MS } from "@/lib/match-flow/send-timing";
+import { SHIPPED_COPY } from "@/lib/match-flow/timekeeper-copy";
 import {
   MAX_START_ATTEMPTS,
   PERSISTENT_RETRY_CAP_MS,
@@ -368,5 +370,106 @@ describe("own-weight rules: the run never gives up (REVIEW-B-r1 M-2)", () => {
 
   it("the waits: 2 s, 4 s, then 8 s for good", () => {
     expect([1, 2, 3, 4, 9].map(persistentRetryDelayMs)).toEqual([2_000, 4_000, 8_000, 8_000, 8_000]);
+  });
+});
+
+/**
+ * REVIEW-HOLISTIC-MOBILE MAJOR-1 and MINOR-6 (PM-TKS-93): the own-weight run (`persistent`) bounds each call by
+ * SEND_CEILING_MS, so a hung `start_match` ends as a failure of the run and Leave comes back (`starting` false,
+ * `startedRef` free: the face-off's `canLeave`); its toasts are the deck's words. The legacy run is unchanged.
+ */
+describe("MAJOR-1 and MINOR-6: the own-weight run is bounded and speaks the deck", () => {
+  function run(persistent: boolean) {
+    const startedRef = { current: false };
+    const cancelledRef = { current: false };
+    const onWeightGate = jest.fn();
+    const hook = renderHook(() =>
+      useDualAutoStart({
+        matchId: "M1",
+        myReady: true,
+        opponentReady: true,
+        canStart: true,
+        startedRef,
+        cancelledRef,
+        broadcastTimerStarted: jest.fn(() => Promise.resolve("ok")),
+        onStarted: jest.fn(),
+        onWeightGate,
+        onGaveUp: jest.fn(),
+        ...(persistent ? { onStaleView: jest.fn(), persistent: { rearmKey: "k" } } : {}),
+      }),
+    );
+    return { ...hook, startedRef, onWeightGate };
+  }
+  const NEVER = () => new Promise<never>(() => {});
+
+  it("a start_match that never answers: Leave is back at the ceiling (not starting, the face-off free), and the run tries again", async () => {
+    mockStart.mockImplementation(NEVER);
+    const h = run(true);
+    await settle();
+    expect(h.result.current.starting).toBe(true);
+    expect(h.startedRef.current).toBe(true);
+    await advance(SEND_CEILING_MS - 1);
+    expect(h.result.current.starting).toBe(true);
+    await advance(1);
+    expect(h.result.current.starting).toBe(false);
+    expect(h.startedRef.current).toBe(false);
+    // No second wait on the lost-race read after no reply at all; the first failure is silent (the shipped waits).
+    expect(mockGetMatchDetails).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+    // The run goes on after its backoff (a new attempt), Leave free in between.
+    await advance(START_RETRY_BACKOFF_MS[0]);
+    expect(mockStart).toHaveBeenCalledTimes(2);
+  });
+
+  it("negative: the legacy run keeps the shipped unbounded call (still starting long after the ceiling)", async () => {
+    mockStart.mockImplementation(NEVER);
+    const h = run(false);
+    await settle();
+    await advance(SEND_CEILING_MS * 3);
+    expect(h.result.current.starting).toBe(true);
+    expect(h.startedRef.current).toBe(true);
+  });
+
+  it("a lost-race read that never answers after a refusal also ends at the ceiling", async () => {
+    mockStart.mockResolvedValue(REFUSED);
+    mockGetMatchDetails.mockImplementation(NEVER);
+    const h = run(true);
+    await settle();
+    expect(mockGetMatchDetails).toHaveBeenCalledTimes(1);
+    expect(h.result.current.starting).toBe(true);
+    await advance(SEND_CEILING_MS);
+    expect(h.result.current.starting).toBe(false);
+    expect(h.startedRef.current).toBe(false);
+  });
+
+  it("MINOR-6: the weight gate's toast is the deck's title alone; the third failure says check your connection, never the server's text", async () => {
+    mockStart.mockResolvedValue(GATED);
+    run(true);
+    await settle();
+    expect(toast.info).toHaveBeenCalledWith({ text1: SHIPPED_COPY.matchOnHold });
+    jest.clearAllMocks();
+    mockStart.mockResolvedValue(REFUSED);
+    mockGetMatchDetails.mockResolvedValue(NOT_STARTED);
+    run(true);
+    await settle();
+    for (const wait of START_RETRY_BACKOFF_MS) await advance(wait);
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith({ text1: SHIPPED_COPY.couldNotStart, description: SHIPPED_COPY.checkConnection });
+    expect(JSON.stringify((toast.error as jest.Mock).mock.calls)).not.toContain(REFUSED.error.message);
+  });
+
+  it("negative (MINOR-6): the legacy run keeps the shipped toasts with the server's text", async () => {
+    // The shipped composition (`setup`): the weight gate and giving up clear this athlete's ready.
+    mockStart.mockResolvedValue(GATED);
+    const gated = setup(BOTH_READY);
+    await settle();
+    expect(toast.info).toHaveBeenCalledWith({ text1: "Match on hold", description: GATED.error.message });
+    gated.unmount();
+    jest.clearAllMocks();
+    mockStart.mockResolvedValue(REFUSED);
+    mockGetMatchDetails.mockResolvedValue(NOT_STARTED);
+    setup(BOTH_READY);
+    await settle();
+    expect(toast.error).toHaveBeenCalledWith({ text1: "Couldn't start match", description: REFUSED.error.message });
   });
 });

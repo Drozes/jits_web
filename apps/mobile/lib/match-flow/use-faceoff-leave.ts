@@ -10,6 +10,7 @@ import { SEND_GRACE_MS, useMatchSyncContext } from "./match-sync-context";
 import type { MatchRoles } from "./match-roles";
 import { athleteLeaveAlert, leaveSeat, prestartLeaveAlert, SEAT_LEAVE_FAILED_TOAST, UNSEATED_TOAST } from "./timekeeper-actions";
 import { PRESS_COPY } from "./press-copy";
+import { NO_REPLY, useSendCeiling } from "./send-timing";
 
 /** The names a timekeeper-mode Leave alert gives (`MatchRoles` satisfies it). */
 type LeaveRoles = Pick<MatchRoles, "opponent" | "athletes" | "timekeeper">;
@@ -35,6 +36,19 @@ interface FaceoffLeaveBase {
    * is the only way to close it without confirming (review note n-2).
    */
   onKeepWaiting?: () => void;
+  /**
+   * A bounded cancel got no reply by the ceiling (MAJOR-1): the athlete stays, as with `onKeepWaiting`, but the
+   * own-weight face-off's run waits its longest backoff before its next try, so Leave stays free in between instead
+   * of hiding again at once under a new start. Absent: `onKeepWaiting`.
+   */
+  onCancelLost?: () => void;
+  /**
+   * The own-weight face-off and timekeeper mode (REVIEW-HOLISTIC-MOBILE MAJOR-1, PM-TKS-93): the cancel and the
+   * seat's leave are bounded by `SEND_CEILING_MS`. A press with no reply by then ends as failed, with the shipped
+   * title, `Check your connection and try again.` and a re-read, so Leave (and Android back) works again. Absent:
+   * the shipped unbounded calls (the legacy two-athlete face-off, unchanged).
+   */
+  bounded?: boolean;
 }
 
 /**
@@ -99,15 +113,24 @@ export function useFaceoffLeave(p: FaceoffLeaveParams): { cancelling: boolean; l
   pRef.current = p;
   const { startedRef, cancelledRef, broadcastMatchCancelled } = p;
   const policy = p.leave ?? "cancel_for_all";
+  const { within } = useSendCeiling();
 
   const doCancel = React.useCallback(async () => {
     if (cancelledRef.current || startedRef.current) return;
     cancelledRef.current = true;
     setCancelling(true);
-    const result = await cancelSessionMatch(supabase, pRef.current.matchId);
+    const call = cancelSessionMatch(supabase, pRef.current.matchId);
+    const result = pRef.current.bounded ? await within(call) : await call;
     if (!result.ok) {
       cancelledRef.current = false;
       setCancelling(false);
+      // No reply by the ceiling (bounded only): the cancel may still land, so say so and re-read; the DB moves the screen.
+      if (result === NO_REPLY) {
+        (pRef.current.onCancelLost ?? pRef.current.onKeepWaiting)?.();
+        toast.error({ text1: "Could not cancel", description: PRESS_COPY.checkConnection });
+        reconcileNow();
+        return;
+      }
       pRef.current.onKeepWaiting?.();
       if (!timekeeperMode) {
         toast.error({ text1: "Could not cancel", description: result.error.message });
@@ -127,13 +150,16 @@ export function useFaceoffLeave(p: FaceoffLeaveParams): { cancelling: boolean; l
     markExiting();
     await settleWithin(broadcastMatchCancelled(), SEND_GRACE_MS);
     exitMatchTo(router, pRef.current.exitHref);
-  }, [startedRef, cancelledRef, broadcastMatchCancelled, markExiting, reconcileNow, router, timekeeperMode]);
+  }, [startedRef, cancelledRef, broadcastMatchCancelled, markExiting, reconcileNow, router, timekeeperMode, within]);
 
   const doLeaveSeat = React.useCallback(async () => {
     if (cancelledRef.current || startedRef.current) return;
     cancelledRef.current = true;
     setCancelling(true);
-    const outcome = await leaveSeat(pRef.current.matchId);
+    const call = leaveSeat(pRef.current.matchId);
+    // Bounded: no reply by the ceiling is a Leave that changed nothing yet (`failed`), so it says so and re-arms.
+    const reply = pRef.current.bounded ? await within(call) : await call;
+    const outcome = reply === NO_REPLY ? "failed" : reply;
     if (outcome === "unseated") {
       markExiting();
       toast.info({ text1: UNSEATED_TOAST.title });
@@ -155,7 +181,7 @@ export function useFaceoffLeave(p: FaceoffLeaveParams): { cancelling: boolean; l
     cancelledRef.current = false;
     setCancelling(false);
     reconcileNow();
-  }, [startedRef, cancelledRef, markExiting, reconcileNow, router]);
+  }, [startedRef, cancelledRef, markExiting, reconcileNow, router, within]);
 
   const leave = React.useCallback(() => {
     if (policy === "none" || cancelledRef.current || startedRef.current) return;

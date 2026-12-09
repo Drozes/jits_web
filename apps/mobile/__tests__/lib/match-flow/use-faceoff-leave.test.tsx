@@ -32,6 +32,9 @@ jest.mock("@jits/shared/api/timekeeper", () => ({
 import { useFaceoffLeave, type FaceoffLeaveParams } from "@/lib/match-flow/use-faceoff-leave";
 import { MatchSyncProvider } from "@/lib/match-flow/match-sync-context";
 import { toast as mockToast } from "@/components/ui/toast";
+import { SEND_CEILING_MS } from "@/lib/match-flow/send-timing";
+import { SEAT_LEAVE_FAILED_TOAST } from "@/lib/match-flow/timekeeper-actions";
+import { PRESS_COPY } from "@/lib/match-flow/press-copy";
 import type { MatchAthleteView, MatchRoles } from "@/lib/match-flow/match-roles";
 
 function athlete(id: string, short: string, isChallenger: boolean): MatchAthleteView {
@@ -320,5 +323,92 @@ describe("the hold around the Leave alert (r2-1)", () => {
     const { result } = setup();
     const alert = await leaveAndAnswer(result, false);
     expect(alert.mock.calls[0]).toHaveLength(3);
+  });
+});
+
+/**
+ * REVIEW-HOLISTIC-MOBILE MAJOR-1 (PM-TKS-93): on the own-weight face-off and in timekeeper mode (`bounded`), the
+ * cancel and the seat's leave end at SEND_CEILING_MS when no reply comes: Leave is free again (not cancelling, the
+ * face-off not held by `cancelledRef`), the shipped title says check your connection, and the screen re-reads. The
+ * legacy face-off (no `bounded`) keeps the shipped unbounded calls.
+ */
+describe("MAJOR-1: a Leave that never answers ends at the ceiling (bounded only)", () => {
+  const NEVER = () => new Promise<never>(() => {});
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+  const pass = async (ms: number) => {
+    await act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+    await act(async () => {
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+    });
+  };
+
+  it("an athlete's cancel: cancelling until the ceiling, then free, the guidance toast, a re-read, and Leave works again", async () => {
+    mockCancel.mockImplementation(NEVER);
+    const onKeepWaiting = jest.fn();
+    const { result, cancelledRef } = setup({ bounded: true, onKeepWaiting, onAlertOpen: jest.fn() });
+    await leaveAndAnswer(result);
+    expect(result.current.cancelling).toBe(true);
+    expect(cancelledRef.current).toBe(true);
+    await pass(SEND_CEILING_MS - 1);
+    expect(result.current.cancelling).toBe(true);
+    await pass(1);
+    expect(result.current.cancelling).toBe(false);
+    expect(cancelledRef.current).toBe(false);
+    expect(onKeepWaiting).toHaveBeenCalledTimes(1);
+    expect(mockToast.error).toHaveBeenCalledWith({ text1: "Could not cancel", description: PRESS_COPY.checkConnection });
+    expect(reconcileNow).toHaveBeenCalled();
+    expect(mockDismissTo).not.toHaveBeenCalled();
+    // Leave (and so Android back, which calls it) opens the alert again: a second alert on the same spy.
+    const again = await leaveAndAnswer(result, false);
+    expect(again).toHaveBeenCalledTimes(2);
+  });
+
+  it("with onCancelLost (the own-weight run), a lost cancel calls it instead of onKeepWaiting; a refused cancel still calls onKeepWaiting", async () => {
+    mockCancel.mockImplementation(NEVER);
+    const onKeepWaiting = jest.fn();
+    const onCancelLost = jest.fn();
+    const lost = setup({ bounded: true, onKeepWaiting, onCancelLost, onAlertOpen: jest.fn() });
+    await leaveAndAnswer(lost.result);
+    await pass(SEND_CEILING_MS);
+    expect(onCancelLost).toHaveBeenCalledTimes(1);
+    expect(onKeepWaiting).not.toHaveBeenCalled();
+    // Negative: a refusal (the server answered) is the shipped path.
+    mockCancel.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "nope" } });
+    const refused = setup({ bounded: true, onKeepWaiting, onCancelLost, onAlertOpen: jest.fn() });
+    await leaveAndAnswer(refused.result);
+    expect(onKeepWaiting).toHaveBeenCalledTimes(1);
+    expect(onCancelLost).toHaveBeenCalledTimes(1);
+  });
+
+  it("the timekeeper's seat leave: the same, with the seat's failed toast", async () => {
+    mockLeaveSeat.mockImplementation(NEVER);
+    const { result, cancelledRef } = setup({ bounded: true, leave: "timekeeper_seat", roles: timekeeperRoles }, false, "tk-1");
+    await leaveAndAnswer(result);
+    expect(result.current.cancelling).toBe(true);
+    await pass(SEND_CEILING_MS);
+    expect(result.current.cancelling).toBe(false);
+    expect(cancelledRef.current).toBe(false);
+    expect(mockToast.error).toHaveBeenCalledWith({ text1: SEAT_LEAVE_FAILED_TOAST.title, description: SEAT_LEAVE_FAILED_TOAST.description });
+    expect(reconcileNow).toHaveBeenCalled();
+  });
+
+  it("negative: without `bounded` (the legacy face-off) the shipped calls wait, unbounded", async () => {
+    mockCancel.mockImplementation(NEVER);
+    const { result, cancelledRef } = setup();
+    await leaveAndAnswer(result);
+    await pass(SEND_CEILING_MS * 3);
+    expect(result.current.cancelling).toBe(true);
+    expect(cancelledRef.current).toBe(true);
+    expect(mockToast.error).not.toHaveBeenCalled();
+  });
+
+  it("negative: a bounded cancel that answers in time exits as shipped", async () => {
+    const { result } = setup({ bounded: true });
+    await leaveAndAnswer(result);
+    expect(mockDismissTo).toHaveBeenCalledWith("/arena");
+    expect(mockToast.error).not.toHaveBeenCalled();
   });
 });

@@ -21,7 +21,7 @@
  */
 import * as React from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Alert, AppState } from "react-native";
+import { Alert, AppState, BackHandler } from "react-native";
 import { act, fireEvent, render, within } from "@testing-library/react-native";
 
 jest.mock("lucide-react-native", () => {
@@ -152,6 +152,7 @@ import { toast } from "@/components/ui/toast";
 import { TIMEKEEPER_COPY as C, SHIPPED_COPY } from "@/lib/match-flow/timekeeper-copy";
 import { OWN_WEIGHT_SHIPPED } from "@/lib/match-flow/own-weight-copy";
 import { WEIGHT_CHANGED_REPEAT_EVENT } from "@/lib/match-flow/use-own-weight-faceoff";
+import { SEND_CEILING_MS } from "@/lib/match-flow/send-timing";
 import { __resetAiConsentForTests } from "@/lib/moderation/ai-consent";
 import { __resetRecordingOptInForTests } from "@/lib/match-flow/recording-optin";
 import { __resetFilmCardStoreForTests } from "@/lib/match-flow/own-weight-film-store";
@@ -854,3 +855,58 @@ function testIds(s: ReturnType<typeof render>): string[] {
   walk(s.toJSON());
   return out;
 }
+
+/**
+ * REVIEW-HOLISTIC-MOBILE MAJOR-1 (PM-TKS-93), through the real wizard: on the own-weight face-off a `start_match`
+ * or a cancel that never answers ends at SEND_CEILING_MS, so Leave and Android back always work again.
+ */
+describe("MAJOR-1: a hung start or cancel never traps the athlete", () => {
+  it("start_match never answers: Leave hidden and back inert while it runs; at the ceiling Leave is drawn and back opens the alert; a hung cancel frees Leave again", async () => {
+    jest.useFakeTimers();
+    const handlers: (() => boolean | null | undefined)[] = [];
+    const back = jest.spyOn(BackHandler, "addEventListener").mockImplementation((_e, h) => {
+      handlers.push(h);
+      return { remove: jest.fn() };
+    });
+    const pressBack = () => act(() => void handlers[handlers.length - 1]?.());
+    const cancel = jest.requireMock("@jits/shared/api/mutations").cancelSessionMatch as jest.Mock;
+    try {
+      let buttons: { text?: string; onPress?: () => void }[] = [];
+      const alert = jest.spyOn(Alert, "alert").mockImplementation((_t, _m, b) => {
+        buttons = (b ?? []) as typeof buttons;
+      });
+      mockStart.mockImplementation(() => new Promise(() => {}));
+      cancel.mockImplementation(() => new Promise(() => {}));
+      const s = await mount(true, state({ readyIds: [ME, OPP] }));
+      expect(mockStart).toHaveBeenCalledTimes(1);
+      expect(s.queryByTestId("faceoff-leave")).toBeNull();
+      pressBack();
+      expect(alert).not.toHaveBeenCalled();
+      await act(async () => {
+        jest.advanceTimersByTime(SEND_CEILING_MS);
+      });
+      await flush();
+      s.getByTestId("faceoff-leave");
+      pressBack();
+      expect(alert).toHaveBeenCalledTimes(1);
+      // Cancel Match, and the cancel never answers: Leave refuses until the ceiling, then opens the alert again.
+      await act(async () => buttons[1].onPress?.());
+      await flush();
+      expect(cancel).toHaveBeenCalledTimes(1);
+      fireEvent.press(s.getByTestId("faceoff-leave"));
+      expect(alert).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        jest.advanceTimersByTime(SEND_CEILING_MS);
+      });
+      await flush();
+      expect(toast.error).toHaveBeenCalledWith({ text1: "Could not cancel", description: SHIPPED_COPY.checkConnection });
+      // The failed run waits its longest backoff, so Leave stays free: no new start under the athlete's thumb.
+      expect(mockStart).toHaveBeenCalledTimes(1);
+      fireEvent.press(s.getByTestId("faceoff-leave"));
+      expect(alert).toHaveBeenCalledTimes(2);
+    } finally {
+      back.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+});
