@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { END, findBlock, isToolPlaced, readPlacement, removeBlock, renderBlock, shortReason, START, upsertBlock, userText } from "../lib/block.mjs";
+import { END, findBlock, isToolPlaced, keptPlacement, placementState, readPlacement, verifiedMoveId, removeBlock, renderBlock, shortReason, START, upsertBlock, userText } from "../lib/block.mjs";
 
 const beads = [
   { id: "jits-b", title: "Second", status: "closed", priority: 2, close_reason: "Shipped in OTA be389c6c.\nMore detail." },
@@ -89,6 +89,40 @@ test("isToolPlaced needs the same list AND the tool's move to still be the lates
   assert.equal(isToolPlaced(p, {}, "Done"), false, "action not fetched");
   assert.equal(isToolPlaced({ list: "Done", actionId: null }, { latestListMoveId: null }, "Done"), false);
   assert.equal(isToolPlaced(null, { latestListMoveId: "a1" }, "Done"), false);
+});
+
+test("placementState: person only on evidence, unknown keeps the marker", () => {
+  const p = { list: "Done", actionId: "a1" };
+  assert.equal(placementState(p, { latestListMoveId: "a1" }, "Done"), "tool");
+  assert.equal(placementState(p, { latestListMoveId: "a2" }, "Done"), "person", "newer move");
+  assert.equal(placementState(p, { latestListMoveId: "a1" }, "Ideas"), "person", "other list");
+  assert.equal(placementState({ list: "Done", actionId: null }, { latestListMoveId: "a9" }, "Done"), "unknown", "no verified id");
+  assert.equal(placementState({ list: "Done", actionId: null }, {}, "Ideas"), "person", "other list even without an id");
+  assert.equal(placementState(p, { latestListMoveId: null, latestListMoveError: true }, "Done"), "unknown", "read failed");
+  assert.equal(placementState(p, {}, "Done"), "unknown", "never fetched");
+  assert.equal(placementState({ personMoved: true }, {}, "Done"), "person");
+  assert.equal(placementState(null, {}, "Done"), null);
+  assert.deepEqual(keptPlacement(p, "unknown"), p);
+  assert.deepEqual(keptPlacement(p, "person"), { personMoved: true });
+  assert.equal(keptPlacement(null, "person"), null);
+  const unknown = renderBlock([{ id: "jits-1", title: "T", status: "open" }], { placedIn: { list: "Done", actionId: null } });
+  assert.match(unknown, /Placed by sync: Done \(move unknown\)/);
+  assert.deepEqual(readPlacement(upsertBlock("", unknown)), { list: "Done", actionId: null });
+});
+
+test("verifiedMoveId accepts only this move: updateCard into the target list, not before the PUT, by the tool's member", () => {
+  const since = Date.parse("2026-12-09T12:00:00.000Z");
+  const ok = { id: "a1", type: "updateCard", date: "2026-12-09T12:00:01.000Z", idMemberCreator: "me", data: { listAfter: { id: "L" } } };
+  const v = (a, memberId = "me") => verifiedMoveId(a, { toListId: "L", since, memberId });
+  assert.equal(v(ok), "a1");
+  assert.equal(v(null), null, "no action");
+  assert.equal(v({ ...ok, date: "2026-12-09T11:00:00.000Z" }), null, "older move");
+  assert.equal(v({ ...ok, date: "2026-12-09T11:59:57.000Z" }), "a1", "within the clock-skew allowance");
+  assert.equal(v({ ...ok, data: { listAfter: { id: "X" } } }), null, "another list");
+  assert.equal(v({ ...ok, type: "moveCardToBoard" }), null, "not a list move");
+  assert.equal(v({ ...ok, idMemberCreator: "someone" }), null, "another member");
+  assert.equal(v({ ...ok, idMemberCreator: "someone" }, null), "a1", "member unknown: not checked");
+  assert.equal(v({ ...ok, date: "garbage" }), null, "unparseable date");
 });
 
 test("shortReason takes the first non-empty line and truncates", () => {

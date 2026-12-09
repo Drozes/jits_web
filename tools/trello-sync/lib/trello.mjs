@@ -170,10 +170,26 @@ export class TrelloClient {
     return card?.desc ?? "";
   }
 
-  /** Id of the card's most recent list move (an updateCard:idList action), or null. */
+  /**
+   * The card's most recent list move, or null: the newest updateCard:idList or
+   * moveCardToBoard action (so a round trip through another board counts as a move).
+   */
   async getLatestListMove(cardId) {
-    const actions = await this.request("GET", `/cards/${cardId}/actions`, { query: { filter: "updateCard:idList", limit: 1 } });
-    return actions?.[0]?.id ?? null;
+    const actions = await this.request("GET", `/cards/${cardId}/actions`, { query: { filter: "updateCard:idList,moveCardToBoard", limit: 1 } });
+    const newest = [...(actions ?? [])].sort((a, b) => Date.parse(b.date ?? "") - Date.parse(a.date ?? ""))[0];
+    return newest ?? null;
+  }
+
+  /** The id of the member the token belongs to (null if it cannot be read); cached per run. */
+  async getMemberId() {
+    if (this.memberId === undefined) {
+      try {
+        this.memberId = (await this.request("GET", "/members/me", { query: { fields: "id" } }))?.id ?? null;
+      } catch {
+        this.memberId = null;
+      }
+    }
+    return this.memberId;
   }
 
   moveCard(cardId, idList) {
@@ -215,7 +231,11 @@ export class FixtureTrello extends TrelloClient {
     return this.board.cards.find((c) => c.id === cardId)?.desc ?? "";
   }
   async getLatestListMove(cardId) {
-    return this.board.cards.find((c) => c.id === cardId)?.latestListMoveId ?? null;
+    const id = this.board.cards.find((c) => c.id === cardId)?.latestListMoveId;
+    return id ? { id } : null;
+  }
+  async getMemberId() {
+    return null;
   }
   write(method, path) {
     throw new Error(`--board-fixture is read-only; refusing ${method} ${path}`);
@@ -226,15 +246,22 @@ export class FixtureTrello extends TrelloClient {
  * For each card whose placement marker names the list it is in now, fetch the id of its
  * latest list move into `card.latestListMoveId` (one small request per such card; cards
  * without a matching marker never need it). Plan and apply use it to tell a list the tool
- * chose from one a person chose (block.mjs isToolPlaced).
+ * chose from one a person chose (block.mjs placementState). A failed read for one card does
+ * not stop the run: that card gets `latestListMoveError` (placement "unknown", so never
+ * tool-placed) and the plan warns about it.
  */
 export async function attachLatestListMoves(board, client) {
   const listName = new Map((board.lists ?? []).map((l) => [l.id, l.name]));
   for (const card of board.cards ?? []) {
     const p = readPlacement(card.desc);
     const here = listName.get(card.idList);
-    if (!p?.actionId || !here || p.list.trim().toLowerCase() !== here.trim().toLowerCase()) continue;
-    card.latestListMoveId = await client.getLatestListMove(card.id);
+    if (!p?.list || !p.actionId || !here || p.list.trim().toLowerCase() !== here.trim().toLowerCase()) continue;
+    try {
+      card.latestListMoveId = (await client.getLatestListMove(card.id))?.id ?? null;
+    } catch {
+      card.latestListMoveId = null;
+      card.latestListMoveError = true;
+    }
   }
   return board;
 }

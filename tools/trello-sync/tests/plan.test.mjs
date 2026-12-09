@@ -347,14 +347,24 @@ test("placement: a card that left the placed list gets a block update that clear
   assert.match(block.block, /Placed by sync: none \(a person has moved this card since\)/);
 });
 
-test("placement: a marker without an action id (or no fetched action) is never treated as tool-placed", () => {
-  const { board, db } = linkedScenario();
-  const card = cardByName(board, "Erase dummy data");
-  const bs = allBeads(db).filter((b) => b.external_ref === `trello:${card.shortLink}`);
-  card.desc = upsertBlock("", renderBlock(bs, { placedIn: { list: "Done" } }));
-  const plan = buildPlan({ board, beads: allBeads(db), config: testConfig() });
-  assert.equal(byId(plan, `move:${card.shortLink}`), undefined);
-  assert.ok(byId(plan, `status:${card.shortLink}:closed`));
+test("placement: a marker without an action id (or no fetched action) is unknown: no move, unrecommended proposal, marker kept", () => {
+  for (const setup of [
+    (card, bs) => (card.desc = upsertBlock("", renderBlock(bs, { placedIn: { list: "Done" } }))), // "(move unknown)"
+    (card, bs) => (card.desc = upsertBlock("", renderBlock(bs, { placedIn: { list: "Done", actionId: "actTOOL" } }))), // latest never fetched
+  ]) {
+    const { board, db } = linkedScenario();
+    const card = cardByName(board, "Erase dummy data");
+    const bs = allBeads(db).filter((b) => b.external_ref === `trello:${card.shortLink}`);
+    setup(card, bs);
+    const before = card.desc;
+    const plan = buildPlan({ board, beads: allBeads(db), config: testConfig() });
+    assert.equal(byId(plan, `move:${card.shortLink}`), undefined);
+    const p = byId(plan, `status:${card.shortLink}:closed`);
+    assert.equal(p.recommended, false);
+    assert.match(p.note, /could not be confirmed/);
+    assert.equal(byId(plan, `block:${card.shortLink}`), undefined, "the marker is kept as is");
+    assert.equal(card.desc, before);
+  }
 });
 
 test("N2: moving a card back that a person took out of Done while its beads stay closed is flagged in drift", () => {

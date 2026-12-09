@@ -14,9 +14,11 @@ const SECRET_KEY = "keySECRET123abc";
 const SECRET_TOKEN = "tokenSECRET456def";
 const REPOS = ["--repo", "jits_web=/fake/jits_web", "--repo", "jr_be=/fake/jr_be"];
 
-function harness({ board = loadBoard(), db = loadBeads(), failFirst, failWrite, failStatusUpdate, env, wrapFetch = (f) => f } = {}) {
+function harness({ board = loadBoard(), db = loadBeads(), failFirst, failWrite, failStatusUpdate, env, wrapFetch = (f) => f, memberId } = {}) {
+  // Tests set hooks.actions to override /cards/{id}/actions answers mid-sequence.
+  const hooks = { actions: null };
   const dir = mkdtempSync(join(tmpdir(), "trello-sync-test-"));
-  const trello = mockTrello(board, { failFirst, failWrite });
+  const trello = mockTrello(board, { failFirst, failWrite, memberId, actions: (...a) => hooks.actions?.(...a) });
   const bd = mockBd(db, { failStatusUpdate });
   const lines = [];
   const deps = {
@@ -34,7 +36,7 @@ function harness({ board = loadBoard(), db = loadBeads(), failFirst, failWrite, 
   const output = () => lines.join("\n");
   const plan = () => JSON.parse(readFileSync(deps.planFile, "utf8"));
   const log = () => (existsSync(deps.logFile) ? readFileSync(deps.logFile, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
-  return { run, trello, bd, output, plan, log, deps, board, db, lines };
+  return { run, trello, bd, output, plan, log, deps, board, db, lines, hooks };
 }
 
 const writeCount = (h) => h.trello.writes().length + h.bd.writes().length;
@@ -580,6 +582,95 @@ for (const [list, deadStatus, liveStatus, to] of [
     });
   }
 }
+
+// ---- re-review 3: only a verified move action counts -------------------------------------
+
+/** Linked "Android version" (Current Sprint, jits-mafl.4) with a mutable bead and list helper. */
+function moveScenario(opts = {}) {
+  const { board, db } = linkedScenario();
+  const h = harness({ board, db, ...opts });
+  const card = cardByName(h.board, "Android version");
+  const bead = h.db.jits_web.find((b) => b.id === "jits-mafl.4");
+  const listId = (name) => h.board.lists.find((l) => l.name === name).id;
+  return { h, card, bead, listId };
+}
+
+const PERSON_LINE = /Placed by sync: none \(a person has moved this card since\)/;
+
+for (const [name, actions] of [
+  ["empty actions response", () => []],
+  ["an older move into the same list", (_id, newest) => [{ ...newest, id: "actOLD", date: "2020-01-01T00:00:00.000Z" }]],
+  ["the newest move went to another list", (_id, newest) => [{ ...newest, id: "actELSE", data: { listAfter: { id: "someOtherList" } } }]],
+  ["the newest move was made by another member", (_id, newest) => [{ ...newest, id: "actOTHER", idMemberCreator: "memHUMAN" }]],
+  ["a throwing read (HTTP 500)", () => 500],
+]) {
+  test(`unverified move action (${name}): move succeeds, placement unknown, later proposal not recommended, never "person moved"`, async () => {
+    const { h, card, bead, listId } = moveScenario();
+    bead.status = "blocked";
+    await h.run("plan", "--json");
+    h.hooks.actions = actions;
+    assert.equal(await h.run("apply", "--approve", "all-updates", "--apply"), 0, "the move is not a failure");
+    h.hooks.actions = null;
+    assert.equal(card.idList, listId("Blocked"));
+    assert.ok(h.log().some((e) => e.action === "trello.move"), "the move is recorded");
+    assert.match(h.output(), /placement recorded as unknown/);
+    assert.match(card.desc, /Placed by sync: Blocked \(move unknown\)/);
+    // Engineering unblocks the bead: the tool cannot prove it placed the card, so no move,
+    // and the proposal to re-block is not recommended.
+    bead.status = "in_progress";
+    await h.run("plan", "--json");
+    const p = h.plan();
+    assert.ok(!p.updates.some((u) => u.id === `move:${card.shortLink}`));
+    const prop = p.proposals.find((x) => x.id === `status:${card.shortLink}:blocked`);
+    assert.equal(prop.recommended, false);
+    assert.match(prop.note, /could not be confirmed/);
+    for (const u of p.updates.filter((x) => x.kind === "block")) assert.doesNotMatch(u.block, PERSON_LINE);
+    await h.run("apply", "--approve", "all-updates", "--apply");
+    assert.match(card.desc, /Placed by sync: Blocked \(move unknown\)/, "the unknown marker is kept, not rewritten");
+    assert.equal(bead.status, "in_progress");
+  });
+}
+
+test("verified move: the action is checked against /members/me, the target list and the time of the PUT", async () => {
+  const { h, card, bead } = moveScenario();
+  bead.status = "blocked";
+  await h.run("plan", "--json");
+  await h.run("apply", "--approve", "all-updates", "--apply");
+  assert.match(card.desc, /Placed by sync: Blocked \(move act\d+\)/);
+  const q = h.trello.calls.find((c) => c.path.endsWith("/actions")).query;
+  assert.equal(q.filter, "updateCard:idList,moveCardToBoard");
+  assert.equal(q.limit, "1");
+  assert.equal(h.trello.calls.filter((c) => c.path === "/1/members/me").length, 1, "member id read once per run");
+});
+
+test("a round trip through another board (moveCardToBoard) counts as a newer move: recommended proposal", async () => {
+  const { h, card, bead } = moveScenario();
+  bead.status = "blocked";
+  await h.run("plan", "--json");
+  await h.run("apply", "--approve", "all-updates", "--apply");
+  bead.status = "in_progress";
+  h.hooks.actions = () => [{ id: "actBOARD", type: "moveCardToBoard", date: new Date().toISOString(), data: {} }];
+  await h.run("plan", "--json");
+  const p = h.plan();
+  assert.ok(!p.updates.some((u) => u.id === `move:${card.shortLink}`));
+  assert.equal(p.proposals.find((x) => x.id === `status:${card.shortLink}:blocked`).recommended, true);
+});
+
+test("a failed latest-move read during plan warns, treats the placement as unknown and does not abort", async () => {
+  const { h, card, bead } = moveScenario();
+  bead.status = "blocked";
+  await h.run("plan", "--json");
+  await h.run("apply", "--approve", "all-updates", "--apply");
+  bead.status = "in_progress";
+  h.hooks.actions = () => 500;
+  assert.equal(await h.run("plan", "--json"), 0);
+  const p = h.plan();
+  assert.ok(p.warnings.some((w) => w.kind === "move-read-failed" && w.card === card.shortLink));
+  assert.ok(!p.updates.some((u) => u.id === `move:${card.shortLink}`));
+  const prop = p.proposals.find((x) => x.id === `status:${card.shortLink}:blocked`);
+  assert.equal(prop.recommended, false);
+  for (const u of p.updates.filter((x) => x.kind === "block")) assert.doesNotMatch(u.block, PERSON_LINE);
+});
 
 test("N-c: a create whose description changed since the plan was saved is skipped", async () => {
   const h = harness();

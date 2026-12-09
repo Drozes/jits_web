@@ -9,7 +9,7 @@
 // person typed after the board was fetched is kept. One failing action is recorded as
 // `failed` and the rest still run.
 
-import { DESC_MAX, findBlock, isToolPlaced, keptPlacement, readPlacement, removeBlock, renderBlock, upsertBlock } from "./block.mjs";
+import { DESC_MAX, findBlock, keptPlacement, placementState, readPlacement, removeBlock, renderBlock, upsertBlock, verifiedMoveId } from "./block.mjs";
 import { repoForBeadId, TRELLO_CLOSE_REASON } from "./beads.mjs";
 import { buildPlan, isUpdateId } from "./plan.mjs";
 
@@ -22,6 +22,7 @@ export class Executor {
    *           config: any, apply: boolean, log: (entry: object) => void }} ctx
    */
   constructor(ctx) {
+    this.now = () => Date.now();
     Object.assign(this, ctx);
     this.results = [];
   }
@@ -63,13 +64,26 @@ export class Executor {
   // ---- Trello writes ---------------------------------------------------------------
   async moveCard(id, card, toListId, toName) {
     if (card.idList === toListId) return this.skip(id, `card already in "${toName}"`);
+    const since = this.now();
     if (this.apply) await this.trello.moveCard(card.id, toListId);
     card.idList = toListId;
-    // The id of the list-move action this PUT created; a later run compares it with the
-    // card's latest list move to know nobody has moved the card since.
-    const actionId = this.apply ? await this.trello.getLatestListMove(card.id) : null;
-    card.latestListMoveId = actionId;
     this.record("trello.move", id, `move card ${card.shortLink} "${card.name}" to "${toName}"`, { card: card.shortLink });
+    // The id of the list-move action this PUT created, accepted only if the newest action is
+    // provably this move (verifiedMoveId); a later run compares it with the card's latest list
+    // move to know nobody has moved the card since. Anything else, including a failed read,
+    // records the placement as unknown: the move itself still succeeded.
+    let actionId = null;
+    if (this.apply) {
+      try {
+        const memberId = await this.trello.getMemberId();
+        actionId = verifiedMoveId(await this.trello.getLatestListMove(card.id), { toListId, since, memberId });
+      } catch {
+        actionId = null;
+      }
+      if (!actionId) this.skip(`${id}#placement`, `could not confirm the move action for card ${card.shortLink}; placement recorded as unknown`);
+    }
+    card.latestListMoveId = actionId;
+    card.latestListMoveError = false;
     // Record the placement inside the synced section so a later run knows the tool, not a
     // person, chose this list.
     await this.syncCardBlock(`${id}#block`, card, { placedIn: { list: toName, actionId } });
@@ -91,7 +105,7 @@ export class Executor {
     const bs = this.linkedTo(card.shortLink);
     if (findBlock(desc).state === "malformed") return this.skip(id, `card ${card.shortLink} has a malformed synced section`);
     const existing = readPlacement(desc);
-    const placement = placedIn ?? keptPlacement(existing, isToolPlaced(existing, card, this.listName(card)));
+    const placement = placedIn ?? keptPlacement(existing, placementState(existing, card, this.listName(card)));
     const next = bs.length ? upsertBlock(desc, renderBlock(bs, { placedIn: placement })) : removeBlock(desc);
     if (next === desc) return this.skip(id, `card ${card.shortLink} synced section already current`);
     if (next.length > DESC_MAX) {

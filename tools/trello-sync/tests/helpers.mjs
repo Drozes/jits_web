@@ -40,13 +40,21 @@ export function addLabel(board, name, color = "sky") {
  * In-memory Trello. `fetch` serves the board and applies writes to it; `calls` records
  * every request ({method, path, body, authorization}).
  */
-export function mockTrello(board, { failFirst = [], failWrite = () => false } = {}) {
+/**
+ * `actions(cardId, newest)` overrides the /cards/{id}/actions answer (return an array, or a
+ * number for an HTTP error status) to simulate odd Trello responses.
+ */
+export function mockTrello(board, { failFirst = [], failWrite = () => false, actions = null, memberId = "memTOOL" } = {}) {
   const calls = [];
   const fails = [...failFirst];
   let n = 0;
-  // cardId -> list-move action ids, oldest first (Trello's updateCard:idList actions).
+  // cardId -> list-move actions, oldest first (Trello's updateCard:idList actions).
   const moves = new Map();
-  const recordMove = (cardId) => moves.set(cardId, [...(moves.get(cardId) ?? []), `act${String(++n).padStart(6, "0")}`]);
+  const recordMove = (cardId, listAfter, idMemberCreator = memberId) =>
+    moves.set(cardId, [
+      ...(moves.get(cardId) ?? []),
+      { id: `act${String(++n).padStart(6, "0")}`, type: "updateCard", date: new Date().toISOString(), idMemberCreator, data: { listAfter: { id: listAfter } } },
+    ]);
   const json = (status, body, headers = {}) => ({
     status,
     ok: status >= 200 && status < 300,
@@ -71,12 +79,20 @@ export function mockTrello(board, { failFirst = [], failWrite = () => false } = 
       const c = board.cards.find((x) => x.id === m[1]);
       if (!c) return json(404, "card not found");
       Object.assign(c, body);
-      if (body.idList) recordMove(c.id);
+      if (body.idList) recordMove(c.id, body.idList);
       return json(200, c);
     }
     if (method === "GET" && (m = p.match(/^\/cards\/([^/]+)\/actions$/))) {
-      const ids = moves.get(m[1]) ?? [];
-      return json(200, ids.length ? [{ id: ids.at(-1), type: "updateCard" }] : []);
+      const list = moves.get(m[1]) ?? [];
+      if (actions) {
+        const r = actions(m[1], list.at(-1) ?? null, list);
+        if (r !== undefined)
+          return typeof r === "number" ? json(r, "server error") : json(200, r);
+      }
+      return json(200, list.length ? [list.at(-1)] : []);
+    }
+    if (method === "GET" && p === "/members/me") {
+      return memberId ? json(200, { id: memberId }) : json(404, "not found");
     }
     if (method === "GET" && (m = p.match(/^\/cards\/([^/]+)$/))) {
       const c = board.cards.find((x) => x.id === m[1]);
@@ -111,7 +127,7 @@ export function mockTrello(board, { failFirst = [], failWrite = () => false } = 
   /** A person drags a card to another list in the Trello UI (a new list-move action). */
   const humanMove = (cardId, listId) => {
     board.cards.find((c) => c.id === cardId).idList = listId;
-    recordMove(cardId);
+    recordMove(cardId, listId, "memHUMAN");
   };
   return { fetch, calls, writes, board, humanMove, moves };
 }

@@ -20,7 +20,7 @@
 // disagreement is a person's planning decision on the board and becomes a status proposal;
 // the card is never moved back out of a list someone put it in.
 
-import { DESC_MAX, findBlock, isToolPlaced, keptPlacement, readPlacement, renderBlock, upsertBlock, userText } from "./block.mjs";
+import { DESC_MAX, findBlock, keptPlacement, placementState, readPlacement, renderBlock, upsertBlock, userText } from "./block.mjs";
 import { rankBeads } from "./similarity.mjs";
 
 const ACTIVE = new Set(["open", "in_progress", "blocked"]);
@@ -190,9 +190,15 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
     if (bs.length) {
       const agg = aggregateStatus(bs);
       const placement = readPlacement(card.desc);
-      // Tool-placed only if the marker names this list AND nobody has moved the card since
-      // (its latest list-move action is still the one the tool made).
-      const toolPlaced = isToolPlaced(placement, card, list.name);
+      // "tool": the marker names this list, its move action is verified and still the card's
+      // latest list move. "person": a person evidently chose the list. "unknown": cannot tell.
+      const pstate = placementState(placement, card, list.name);
+      const toolPlaced = pstate === "tool";
+      if (card.latestListMoveError) {
+        warn("move-read-failed", `Card ${card.shortLink} "${card.name}": could not read its latest list move; treated as placement unknown.`, {
+          card: card.shortLink,
+        });
+      }
       if (agg === null) {
         const odd = bs.filter((b) => normalizeStatus(b.status) === null).map((b) => `${b.id} (${b.status})`);
         warn("unknown-status", `Card ${card.shortLink} "${card.name}": unknown bead status ${odd.join(", ")}; list left as is.`, {
@@ -205,10 +211,10 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
         const r = toolPlaced ? { move: impliedRole(agg) } : resolve(role, agg, bs);
         if (r.to) {
           const id = `status:${card.shortLink}:${r.to}`;
-          // A placement line that no longer holds (another list, or a newer move) means a
-          // person moved the card after the tool did: a deliberate choice. No placement line:
-          // we cannot tell who moved it.
-          const certain = Boolean(placement);
+          // Recommended only on evidence that a person chose this list (the marker says so,
+          // names another list, or a newer move than the tool's exists). No placement line, or
+          // one that cannot be checked: we cannot tell who moved it.
+          const certain = pstate === "person";
           proposals.push({
             id,
             kind: "status",
@@ -216,7 +222,14 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
             to: r.to,
             beads: r.affected.map(beadRef),
             recommended: certain,
-            ...(certain ? {} : { note: "placement uncertain: no record of the tool moving this card; check whether a person moved it before approving" }),
+            ...(certain
+              ? {}
+              : {
+                  note:
+                    pstate === "unknown"
+                      ? "placement uncertain: the tool's move into this list could not be confirmed; check whether a person moved it before approving"
+                      : "placement uncertain: no record of the tool moving this card; check whether a person moved it before approving",
+                }),
           });
           drift.push({ card: ref, beadStatus: agg, resolution: "proposal", id, note: `card is in "${list.name}" but beads say ${agg}` });
         } else if (r.move) {
@@ -240,9 +253,9 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
       if (found.state === "malformed") {
         warn("malformed-block", `Card ${card.shortLink} "${card.name}": ${found.reason}; fix the description by hand.`, { card: card.shortLink });
       } else {
-        // Keep the placement line only while it still holds; a stale one (the card left the
-        // placed list, or a person moved it since) is cleared. A move rewrites it (apply.mjs).
-        const desired = renderBlock(bs, { placedIn: keptPlacement(placement, toolPlaced) });
+        // Keep the placement line while it holds or cannot be checked; once a person evidently
+        // moved the card it becomes the "moved by a person" line. A move rewrites it (apply.mjs).
+        const desired = renderBlock(bs, { placedIn: keptPlacement(placement, pstate) });
         const current = found.state === "ok" ? card.desc.slice(found.start, found.end) : null;
         if (current !== desired) {
           if (upsertBlock(card.desc ?? "", desired).length > DESC_MAX) {
