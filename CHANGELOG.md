@@ -47,6 +47,7 @@ Contract `tks-handoff/CONTRACT.md` part 2 (frozen 2026-12-05). The Foundation la
 - Timekeeper face-off: the reason above Start keeps a two-line slot and the consent fallback (now under the camera, above the rows) keeps its slot once shown, so Start never moves when it turns red; "YOU ALWAYS RECORD" sits beside the preview (`components/match-flow/faceoff/timekeeper-record-lock.tsx`); the hold line under Start is an accessible element.
 - Own-weight face-off: the status line, Ready, Edit and the swap are pinned under the scroll (`OwnWeightFaceoffActions` in `own-weight-faceoff.tsx`), so the film preview, the "No one is recording this match" alert and the opponent's UPDATED line never move Ready; amber panels draw the 3 pt left rule, kickers are mono caps, the flagged athlete's wait panel and the RE-WEIGHED row follow P-TKS-04.
 - The finder's picks footer is pinned under the scroll (`CrewPinnedFooter`); the timekeep sheet keeps its consent frame while open and draws the stacked matchup; the timekeeper's Record is bottom-anchored.
+- Polish (VISUAL-CONFORMANCE Round 2): the reason slot above Start holds the tallest reason it can show for the two names at the phone's text size (`components/match-flow/faceoff/tallest-line-slot.tsx`), so a long name or a large Dynamic Type size no longer moves Start; the timekeeper's framing hint comes before "YOU ALWAYS RECORD" in a slot held from the first frame; a two-athlete own-weight dock reserves one row under Ready (no swap without a timekeeper), 56 pt shorter; the reason above Start and the challenge-sent title are accessible Views carrying their testIDs.
 
 **Removed** (the F-final cleanup, PM-TKS-37)
 - The shipped merged ready of a timekeeper-mode athlete, unused since the own-weight face-off: `apps/mobile/lib/match-flow/use-merged-ready.ts`, `components/match-flow/faceoff/merged-ready.tsx`, `timekeeper-row.tsx`, the weight-check view's timekeeper derivations, `readyPolicy` "server_merged", `weightVerdicts` "both_athletes" and the `tk_weight_check_required` reads (R-B9). The legacy face-off is unchanged.
@@ -54,6 +55,7 @@ Contract `tks-handoff/CONTRACT.md` part 2 (frozen 2026-12-05). The Foundation la
 - 26 retired or replaced shipped copy ids no code used (`timekeeper-copy.ts`); the ids the harness still reads and the ones a screen still renders stay.
 - `getTimekeeperCandidates` and the `cancelTimekeeperRequest` stub (`packages/shared/src/api/timekeeper.ts`), `components/match-flow/crew/timekeep-matchup.tsx`, and the timekeeper face-off's unused `ratedWeights`.
 - Home's second `get_my_timekeeping_match` read: the released notice takes the ended seat from the open-match store's read (`lib/match-flow/timekeeping-match-store.ts`, `useMyEndedSeat`).
+- PM-TKS-90: the retired deck items TKS-N15 and TKS-N45 (no generated id); the `requestMatchTimekeeper` and `checkAthleteWeightAsTimekeeper` stubs; the face-off header's dead timekeeper branch (`Faceoff.timekeeper`); the copy ids TK-AR1, TK-AR2, TK-P17, TK-F2 and TK-F3, which the harness now reads from its own frozen copy.
 
 ### Mobile: timekeeper mode, simplified (slices)
 
