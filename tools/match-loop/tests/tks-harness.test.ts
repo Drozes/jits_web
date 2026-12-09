@@ -215,7 +215,7 @@ test("the ten negative controls of plan 7.5 each sit on their scenario", () => {
 });
 
 test("every TS scenario not written yet is a stub (never runs); all are in tier tks only, never in the flag-OFF guard", () => {
-  const written = new Set(["TS-00", "TS-01", "TS-02", "TS-03", "TS-05", "TS-06", "TS-10", "TS-11", "TS-12", "TS-14", "TS-15", "TS-16", "TS-19", "TS-20", "TS-21", "TS-22", "TS-24", "TS-25", "TS-26", "TS-27", "TS-28", "TS-32"]);
+  const written = new Set(["TS-00", "TS-01", "TS-02", "TS-03", "TS-05", "TS-06", "TS-10", "TS-11", "TS-12", "TS-14", "TS-15", "TS-16", "TS-19", "TS-20", "TS-21", "TS-22", "TS-24", "TS-25", "TS-26", "TS-27", "TS-28", "TS-31", "TS-32"]);
   for (const s of TKS_SCENARIOS) {
     assert.equal(s.stub === true, !written.has(s.id), s.id);
     assert.equal(s.tier, "tks", s.id);
@@ -549,7 +549,10 @@ const RUNNER_PRE_HOOK_UNAFFECTED: Record<string, string> = {
   "ui:green-film-card-on-with-no-tap": "the film card (three simulators)",
   "db:both-ready-from-the-ui": "the readies, before any flag or pause (three simulators)",
   "db:started-by-the-timekeeper-ui": "the start, before any pause (three simulators)",
-  "ui:both-athletes-live-within-2s-of-start": "the start's cross-screen time, before any pause (three simulators)",
+  "ui:both-athletes-show-the-countdown-within-2s-of-start": "the start's cross-screen time, before any pause (three simulators)",
+  "ui:blue-go-within-1s-of-the-server-go": "the start's GO, before any pause (three simulators)",
+  "ui:green-go-within-1s-of-the-server-go": "the start's GO, before any pause (three simulators)",
+  "ui:the-athletes-go-within-1s-of-each-other": "the start's GO, before any pause (three simulators)",
   "db:simulator-seated-as-timekeeper": "the seat (no control touches the seat itself)",
   "db:the-pick-is-the-seat": "the seat",
   "env:timekeeper-mode-match": "the match's mode",

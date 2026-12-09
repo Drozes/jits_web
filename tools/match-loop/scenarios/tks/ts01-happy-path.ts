@@ -67,6 +67,10 @@ export interface RoleHooks {
   /** Once live (TS-10): "stop" ends the path there (the hook finished the match its own way). */
   duringLiveAsTimekeeper?: (h: { matchId: string; ui: TimekeeperRoleScreens; challenger: MobileOpponent; challenged: MobileOpponent }) => Promise<"stop" | void>;
   duringLiveAsAthlete?: (h: { matchId: string; tkSide: TimekeeperSide; other: MobileOpponent; tkId: string }) => Promise<"stop" | void>;
+  /** Athlete roles: on Blue's finder, once the pick is asked and before it is seated (TS-31). */
+  onCrewAsAthlete?: (h: { matchId: string; other: MobileOpponent }) => Promise<void>;
+  /** Athlete roles: leave Blue's recording consent NOT current (a first-time athlete, TS-31); seeded current otherwise. */
+  blueConsentNotCurrent?: boolean;
 }
 
 /** How long an ask waits for its answer before it lapses (plan 5.2, 1:00), plus margin. */
@@ -497,6 +501,7 @@ export async function athleteRole(ctx: ScenarioCtx, role: "challenger" | "challe
                 const tickNow = () => (other.client as unknown as { rpc: (n: string, a: unknown) => Promise<unknown> }).rpc("tick_timekeeper_match", { p_match_id: mid });
                 await ctx.step("the tick asks the pick", tickNow);
                 await ctx.frameAfter("P-TKS-01/3", 2_000);
+                await hooks.onCrewAsAthlete?.({ matchId: mid, other });
                 if (plan && gold && goldId) {
                   await firstPickFalls(ctx, plan, mid, gold, goldId, tkBase.me.id, name, tickNow, true);
                   // Blue's crew card shows what happened to the first ask (TKS-062 SAID NO, NO ANSWER).
@@ -566,7 +571,9 @@ export async function athleteRole(ctx: ScenarioCtx, role: "challenger" | "challe
               note,
             );
           },
-          { ai_processing_consent_at: new Date().toISOString(), ai_processing_consent_version: AI_PROCESSING_CONSENT_VERSION },
+          hooks.blueConsentNotCurrent
+            ? { ai_processing_consent_at: null, ai_processing_consent_version: null }
+            : { ai_processing_consent_at: new Date().toISOString(), ai_processing_consent_version: AI_PROCESSING_CONSENT_VERSION },
           undefined,
           note,
         );
