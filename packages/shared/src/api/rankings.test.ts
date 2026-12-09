@@ -36,14 +36,14 @@ const SERVER_ROW = {
   display_name: "Ana",
   current_elo: 1662,
   primary_gym_id: "g1",
-  gym_name: "Alliance",
+  gyms: { name: "Alliance" },
   profile_photo_url: "https://x/a.jpg",
   gender: "F",
 };
 
 describe("getLeaderboard (jits-022u)", () => {
   it("calls get_leaderboard with p_limit 50 and keeps the server rank, never renumbering", async () => {
-    const m = client({ data: [SERVER_ROW, { ...SERVER_ROW, id: "b", rank: 5, gym_name: null, primary_gym_id: null, gender: "X" }], error: null });
+    const m = client({ data: [SERVER_ROW, { ...SERVER_ROW, id: "b", rank: 5, gyms: null, primary_gym_id: null, gender: "X" }], error: null });
     const r = await getLeaderboard(m.supabase);
     expect(m.rpc).toHaveBeenCalledWith("get_leaderboard", { p_limit: 50 });
     expect(m.from).not.toHaveBeenCalled();
@@ -60,12 +60,13 @@ describe("getLeaderboard (jits-022u)", () => {
     expect(m.rpc).toHaveBeenCalledWith("get_leaderboard", { p_limit: 10 });
   });
 
-  it("reads the gym name from an embedded gyms relation too (object or array)", () => {
+  it("reads the gym name from gyms as an object, an array or null", () => {
     const rows = parseLeaderboardRows([
-      { ...SERVER_ROW, gym_name: undefined, gyms: { name: "Checkmat" } },
-      { ...SERVER_ROW, id: "b", gym_name: undefined, gyms: [{ name: "Gracie" }] },
+      { ...SERVER_ROW, gyms: { name: "Checkmat" } },
+      { ...SERVER_ROW, id: "b", gyms: [{ name: "Gracie" }] },
+      { ...SERVER_ROW, id: "c", gyms: null },
     ]);
-    expect(rows.map((r) => r.gym_name)).toEqual(["Checkmat", "Gracie"]);
+    expect(rows.map((r) => r.gym_name)).toEqual(["Checkmat", "Gracie", null]);
   });
 
   it("drops rows without an id or a numeric rank, and accepts numeric strings", () => {
@@ -128,6 +129,22 @@ describe("adminListRankingHidden (jits-022u)", () => {
     ]);
   });
 
+  it("reads the final contract row: photo before avatar, legal name only without a display name", async () => {
+    const m = client({
+      data: [
+        { id: "a", display_name: "Rev", first_name: "Ada", last_name: "Lo", profile_photo_url: "https://x/p.jpg", avatar_url: "https://x/a.jpg", current_elo: 1500, rated_match_count: 0, status: "active" },
+        { id: "b", display_name: null, first_name: "Ada", last_name: "Lo", profile_photo_url: null, avatar_url: null, current_elo: 1500, rated_match_count: 0, status: "pending" },
+      ],
+      error: null,
+    });
+    const r = await adminListRankingHidden(m.supabase);
+    if (!r.ok) throw new Error("expected ok");
+    expect(r.data.map((a) => [a.display_name, a.profile_photo_url, a.status])).toEqual([
+      ["Rev", "https://x/p.jpg", "active"],
+      ["Ada Lo", null, "pending"],
+    ]);
+  });
+
   it.each(["PGRST202", "42883"])("maps a missing RPC (%s) to RPC_MISSING", async (code) => {
     const m = client({ data: null, error: { ...MISSING, code } });
     const r = await adminListRankingHidden(m.supabase);
@@ -149,6 +166,17 @@ describe("adminSetRankingHidden (jits-022u)", () => {
     const r = await adminSetRankingHidden(m.supabase, { athleteId: "a", hidden });
     expect(m.rpc).toHaveBeenCalledWith("admin_set_ranking_hidden", { p_athlete_id: "a", p_hidden: hidden });
     expect(r).toEqual({ ok: true, data: null });
+  });
+
+  it("maps athlete_not_found to ATHLETE_NOT_FOUND and invalid_argument to UNKNOWN (never PostgREST text in the UI)", async () => {
+    const notFound = client({ data: null, error: { code: "P0001", message: "Athlete not found", details: "", hint: "athlete_not_found" } });
+    const r1 = await adminSetRankingHidden(notFound.supabase, { athleteId: "a", hidden: true });
+    if (r1.ok) throw new Error("expected error");
+    expect(r1.error.code).toBe("ATHLETE_NOT_FOUND");
+    const invalid = client({ data: null, error: { code: "P0001", message: "p_hidden is required", details: "", hint: "invalid_argument" } });
+    const r2 = await adminSetRankingHidden(invalid.supabase, { athleteId: "a", hidden: true });
+    if (r2.ok) throw new Error("expected error");
+    expect(r2.error.code).toBe("UNKNOWN");
   });
 
   it("maps a missing RPC to RPC_MISSING", async () => {
