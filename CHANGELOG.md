@@ -36,6 +36,13 @@ Contract `tks-handoff/CONTRACT.md` part 2 (frozen 2026-12-05). The Foundation la
 - A failed pre-start Leave of the seat says "Couldn't leave" with "Check your connection and try again."
 - A slow network no longer closes the camera or consent exit (frame 5) with the one-line toast: the lost seat's reason is awaited up to 6 s, and a failed read is asked once more (`apps/mobile/lib/match-flow/use-timekeeper-state.ts`; PM-TKS-75 W2).
 
+**Changed** (copy conformance, PM-TKS-88 and PM-TKS-89)
+- The copy deck follows PM-TKS-88 (`design/native-screens/proposals/2026-11-30-timekeeper-simplified/COPY-DECK.json`, regenerated `apps/mobile/lib/match-flow/timekeeper-copy-tks.ts`): TKS-N45 to TKS-N48, accessibility labels rendered from their placeholder templates.
+- The timekeeper's Leave before the start says the athletes "stay ready while we find someone else" (TKS-N13); during a weight hold the line under Start is TKS-211; the timekeeper live HUD drops "YOU RUN THE CLOCK" (TK-L1 retired).
+- A timekeeper-mode dispute that meets an edit says TKS-N48; the own-weight athlete with the seat ready reads TKS-N47; own-weight press failures say "Couldn't save that" (TKS-N43); "Decline?" (TKS-N18); the nameless released standby notice (TKS-N22); pick tags from another gym (TKS-N24, TKS-N25).
+- Spoken labels: Home's notice Go live (TKS-N28), the finder deadline chip (TKS-N46), the asked person's countdown (TKS-A023), the Profile TIMED row (TKS-N29); the plate's marks and the face-off top bar's Leave read the deck (same words).
+- Own-weight two-athlete face-off: after the opponent's edit clears my ready, Ready and "tap Ready again" show at once, even while an earlier start call is in flight (PM-TKS-89).
+
 **Removed** (the F-final cleanup, PM-TKS-37)
 - The shipped merged ready of a timekeeper-mode athlete, unused since the own-weight face-off: `apps/mobile/lib/match-flow/use-merged-ready.ts`, `components/match-flow/faceoff/merged-ready.tsx`, `timekeeper-row.tsx`, the weight-check view's timekeeper derivations, `readyPolicy` "server_merged", `weightVerdicts` "both_athletes" and the `tk_weight_check_required` reads (R-B9). The legacy face-off is unchanged.
 - The confirm step's timekeeper branch, dead since D-8: `apps/mobile/lib/match-flow/use-result-edit-notice.ts` (TK-RC3), the recorder header and the timekeeper arms of `use-confirm-result.ts` (D-11). The two-athlete confirm is unchanged.
