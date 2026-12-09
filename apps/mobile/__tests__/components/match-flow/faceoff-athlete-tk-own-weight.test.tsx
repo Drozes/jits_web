@@ -71,6 +71,7 @@ import {
   OwnWeightFaceoffActions,
   OwnWeightFaceoffBody,
   OwnWeightFaceoffTop,
+  OWN_WEIGHT_BELOW_READY_MIN_HEIGHT,
   type OwnWeightFaceoffProps,
 } from "@/components/match-flow/faceoff/own-weight-faceoff";
 import { FLAG_LINK_TEST_ID } from "@/components/match-flow/faceoff/own-weight-opponent-card";
@@ -273,6 +274,14 @@ describe("P-TKS-03 frames 5 and 5b: the seat", () => {
 });
 
 describe("layout", () => {
+  it("r2-5: in timekeeper mode the reserve under Ready keeps two rows (Edit and the swap), even with no swap yet", async () => {
+    const s = render(<Screen st={state({ seat: seat({ state: "ready", cantFilmSince: null }) })} />);
+    await flush();
+    expect(s.queryByTestId("own-weight-swap")).toBeNull();
+    expect(s.getByTestId("own-weight-actions-below").props.style.minHeight).toBe(OWN_WEIGHT_BELOW_READY_MIN_HEIGHT);
+    expect(OWN_WEIGHT_BELOW_READY_MIN_HEIGHT).toBe(44 * 2 + 12);
+  });
+
   it("the flag link sits in a card with no button, above the camera slot; every button is below it (24 px rule)", async () => {
     const s = render(<Screen st={state()} />);
     await flush();

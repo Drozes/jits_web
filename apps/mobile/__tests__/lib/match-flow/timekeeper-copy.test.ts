@@ -25,6 +25,8 @@ const F_FINAL_DELETED = [
 ] as const;
 /** Retired by PM-TKS-88 once their last screen stopped rendering them (M-4: TK-L1; the dispute toast: TK-RC4; m-4: TK-F6). */
 const PM88_DELETED = ["TK-L1", "TK-RC4", "TK-F6"] as const;
+/** Retired by PM-TKS-90 once the harness read them from its own frozen copy (R-FF1, H b12927e5). */
+const PM90_DELETED = ["TK-AR1", "TK-AR2", "TK-P17", "TK-F2", "TK-F3"] as const;
 
 const A = "M. Reyes";
 const B = "D. Okafor";
@@ -33,8 +35,6 @@ const AB = { a: A, b: B };
 
 /** Every id, rendered with the deck's sample values. */
 const RENDERED: Record<TimekeeperCopyId, unknown> = {
-  "TK-AR1": C["TK-AR1"],
-  "TK-AR2": C["TK-AR2"],
   "TK-W1": [C["TK-W1"].text(119), C["TK-W1"].a11y(119)],
   "TK-P5": C["TK-P5"],
   "TK-P5b": C["TK-P5b"](A),
@@ -43,7 +43,6 @@ const RENDERED: Record<TimekeeperCopyId, unknown> = {
   "TK-P9": C["TK-P9"],
   "TK-P15": C["TK-P15"],
   "TK-P16": C["TK-P16"],
-  "TK-P17": C["TK-P17"](NAME),
   "TK-P20": C["TK-P20"]({ athlete: A, name: NAME }),
   "TK-P21": C["TK-P21"](NAME),
   "TK-P22": C["TK-P22"](NAME),
@@ -55,8 +54,6 @@ const RENDERED: Record<TimekeeperCopyId, unknown> = {
   "TK-T6": C["TK-T6"],
   "TK-T8": C["TK-T8"],
   "TK-F1": C["TK-F1"],
-  "TK-F2": C["TK-F2"],
-  "TK-F3": C["TK-F3"],
   "TK-F4": C["TK-F4"],
   "TK-F5": C["TK-F5"](NAME),
   "TK-F7": C["TK-F7"](NAME),
@@ -117,8 +114,6 @@ const RENDERED: Record<TimekeeperCopyId, unknown> = {
 
 /** The deck's words (COPY-DECK.md), one entry per id. */
 const DECK: Record<TimekeeperCopyId, unknown> = {
-  "TK-AR1": "Accept, then pick a timekeeper together.",
-  "TK-AR2": "You'll both pick a timekeeper the moment they accept.",
   "TK-W1": ["CANCELS IN 1:59", "Match cancels in 1 minutes 59 seconds"],
   "TK-P5": "Friends",
   "TK-P5b": "M. Reyes's friend",
@@ -127,7 +122,6 @@ const DECK: Record<TimekeeperCopyId, unknown> = {
   "TK-P9": "Running their own match",
   "TK-P15": "No one by that name.",
   "TK-P16": { text: "Couldn't load people to ask.", action: "Try again" },
-  "TK-P17": "Asked J. Cruz",
   "TK-P20": "M. Reyes asked J. Cruz",
   "TK-P21": "J. Cruz can't timekeep. Pick someone else.",
   "TK-P22": "J. Cruz didn't answer. Pick someone else.",
@@ -140,8 +134,6 @@ const DECK: Record<TimekeeperCopyId, unknown> = {
   "TK-T6": "This request is no longer open.",
   "TK-T8": "You need to allow recording to timekeep.",
   "TK-F1": "TIMEKEEPER",
-  "TK-F2": "CHECKING WEIGHTS",
-  "TK-F3": "WEIGHTS CONFIRMED",
   "TK-F4": "Weight looks right, I'm ready",
   "TK-F5": "J. CRUZ STARTS THE MATCH",
   "TK-F7": "J. Cruz says your weight doesn't look right. Re-weigh to continue.",
@@ -268,6 +260,8 @@ describe("TIMEKEEPER_COPY", () => {
     for (const id of F_FINAL_DELETED) expect(Object.keys(C)).not.toContain(id);
     // PM-TKS-88: ids retired once no screen rendered them.
     for (const id of PM88_DELETED) expect(Object.keys(C)).not.toContain(id);
+    // PM-TKS-90: the five frozen ids the harness no longer reads from here.
+    for (const id of PM90_DELETED) expect(Object.keys(C)).not.toContain(id);
   });
 });
 

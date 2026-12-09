@@ -146,7 +146,7 @@ jest.mock("@jits/shared/hooks/use-session-match-sync", () => ({
 
 import type { TimekeeperMatchState, WeightFlagView } from "@jits/shared/api/timekeeper";
 import { MatchFlowWizard } from "@/components/match-flow/match-flow-wizard";
-import { OWN_WEIGHT_BELOW_READY_MIN_HEIGHT } from "@/components/match-flow/faceoff/own-weight-faceoff";
+import { OWN_WEIGHT_BELOW_READY_MIN_HEIGHT, ownWeightBelowReadyMinHeight } from "@/components/match-flow/faceoff/own-weight-faceoff";
 import { OWN_WEIGHT_STATUS_MIN_HEIGHT } from "@/components/match-flow/faceoff/own-weight-status";
 import { toast } from "@/components/ui/toast";
 import { TIMEKEEPER_COPY as C, SHIPPED_COPY } from "@/lib/match-flow/timekeeper-copy";
@@ -694,10 +694,13 @@ describe("Ready never moves with the scroll's content (VISUAL-CONFORMANCE M-2)",
     expect(structure(ids(dock))).toEqual(structure(before));
   });
 
-  it("m-10: the status line keeps two lines' height and the links under Ready keep two rows, so neither moves Ready", async () => {
+  it("m-10 and r2-5: the status line keeps two lines' height and the Edit row under Ready keeps its place, so neither moves Ready", async () => {
     const s = await mount();
     expect(s.getByTestId("own-weight-status").props.style.minHeight).toBe(OWN_WEIGHT_STATUS_MIN_HEIGHT);
-    expect(s.getByTestId("own-weight-actions-below").props.style.minHeight).toBe(OWN_WEIGHT_BELOW_READY_MIN_HEIGHT);
+    // r2-5: a two-athlete match has no seat, so no swap: one 44 pt row, not the timekeeper mode's two.
+    expect(s.getByTestId("own-weight-actions-below").props.style.minHeight).toBe(44);
+    expect(ownWeightBelowReadyMinHeight("two_athlete")).toBe(44);
+    expect(ownWeightBelowReadyMinHeight("timekeeper")).toBe(OWN_WEIGHT_BELOW_READY_MIN_HEIGHT);
   });
 
   it("negative: a legacy two-athlete match has no dock; its Ready stays in the scroll as shipped", async () => {

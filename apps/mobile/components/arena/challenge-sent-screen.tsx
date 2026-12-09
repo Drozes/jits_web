@@ -105,9 +105,12 @@ export function ChallengeSentScreen({ challengeId, me }: ChallengeSentScreenProp
               className="font-mono-bold text-small text-ink tabular-nums"
             />
           </View>
-          <Text testID="challenge-sent-title" accessibilityRole="header" className="font-heading" style={[typeStep("title-l"), { color: p.text }]}>
-            {waitingForText(shortName(opp))}
-          </Text>
+          {/* An accessible View carries the testID and the header role: idb lists no Text's testID, and the harness reads the title. */}
+          <View testID="challenge-sent-title" accessible accessibilityRole="header" accessibilityLabel={waitingForText(shortName(opp))}>
+            <Text testID="challenge-sent-title-text" className="font-heading" style={[typeStep("title-l"), { color: p.text }]}>
+              {waitingForText(shortName(opp))}
+            </Text>
+          </View>
         </View>
         <View accessible accessibilityLabel={C["TKS-A002"]({ athleteA: shortName(me.displayName), athleteB: shortName(opp) })}>
           <VsPlate

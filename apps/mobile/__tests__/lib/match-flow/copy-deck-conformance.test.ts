@@ -267,6 +267,11 @@ describe("copy deck conformance (plan 7.6 check 1)", () => {
         expect(C["TK-W2"].description).toBe(n.template);
         return;
       }
+      if (n.status === "RETIRED") {
+        // PM-TKS-90: retired in the deck (items 15 and 45); the number stays taken and no id exists.
+        expect(`TKS-N${String(num).padStart(2, "0")}` in TKS).toBe(false);
+        return;
+      }
       const shared = variantId.get(n.template) ?? entryId.get(n.template);
       if (shared) {
         expect(call(TKS[shared], args(n.template))).toBe(fill(n.template));
@@ -338,7 +343,7 @@ describe("copy deck conformance (plan 7.6 check 1)", () => {
         byTemplate.set(v.template, ids[ids.length - 1]);
       });
       deck.proposedNoSource.items.forEach((n, i) => {
-        if (/\(TK-W2\)/.test(n.ref ?? "") || byTemplate.has(n.template)) return;
+        if (/\(TK-W2\)/.test(n.ref ?? "") || n.status === "RETIRED" || byTemplate.has(n.template)) return;
         ids.push(`TKS-N${String(i + 1).padStart(2, "0")}`);
       });
       distinctA11y().forEach((l, i) => {

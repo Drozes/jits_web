@@ -23,9 +23,12 @@
  * to TK-P14, TK-P18, TK-P19, TK-P23, TK-T2, TK-T7, TK-K1, TK-K2, TK-K5,
  * TK-K8, TK-K9, TK-K11, TK-R1 to TK-R3, TK-ED2, TK-ED6, TK-RC2, TK-RC3).
  * PM-TKS-88 retired TK-L1, TK-F6 and TK-RC4 once their screens moved to the
- * deck's lines. Still here though the deck retires or replaces them: the ids
- * the harness reads (`CONSUMED_IDS`: TK-AR1, TK-AR2, TK-W1, TK-P7, TK-P17,
- * TK-P20 to TK-P22, TK-F2 to TK-F4, TK-F7), until H moves off them, and the
+ * deck's lines. PM-TKS-90 deleted TK-AR1, TK-AR2, TK-P17, TK-F2 and TK-F3 once
+ * the harness read them from its own frozen copy (R-FF1, H b12927e5). Still
+ * here though the deck retires or replaces them: the ids the harness's tests
+ * still read from this module (TK-W1, TK-P7, TK-P20 to TK-P22, TK-F4, TK-F7),
+ * until H moves those reads to its frozen copy too (TK-W1 also draws
+ * `crew/deadline-chip.tsx`), and the
  * shipped ids whose other parts a screen still uses (TK-K14's title and
  * buttons, TK-ED4's title; TK-R8 is KEPT, PM-TKS-88 item 5).
  *
@@ -78,10 +81,6 @@ const COULD_NOT_START = "Couldn't start match";
 const NO_CONTEST = "No contest";
 
 export const TIMEKEEPER_COPY = {
-  // Arena (B1), shown only while the flag is known ON.
-  "TK-AR1": "Accept, then pick a timekeeper together.",
-  "TK-AR2": "You'll both pick a timekeeper the moment they accept.",
-
   // Picker (B2, B3).
   "TK-W1": {
     text: (seconds: number) => `CANCELS IN ${formatCountdown(seconds)}`,
@@ -94,7 +93,6 @@ export const TIMEKEEPER_COPY = {
   "TK-P9": "Running their own match",
   "TK-P15": "No one by that name.",
   "TK-P16": { text: "Couldn't load people to ask.", action: "Try again" },
-  "TK-P17": (name: string) => `Asked ${name}`,
   "TK-P20": (p: { athlete: string; name: string }) => `${p.athlete} asked ${p.name}`,
   "TK-P21": (name: string) => `${name} can't timekeep. Pick someone else.`,
   "TK-P22": (name: string) => `${name} didn't answer. Pick someone else.`,
@@ -114,8 +112,6 @@ export const TIMEKEEPER_COPY = {
 
   // Athlete face-off (B5).
   "TK-F1": "TIMEKEEPER",
-  "TK-F2": "CHECKING WEIGHTS",
-  "TK-F3": "WEIGHTS CONFIRMED",
   "TK-F4": "Weight looks right, I'm ready",
   "TK-F5": (name: string) => `${up(name)} STARTS THE MATCH`,
   "TK-F7": (name: string) => `${name} says your weight doesn't look right. Re-weigh to continue.`,
