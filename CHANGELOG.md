@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Mobile: save match film to Photos from match detail (owner request 2026-12-09)
+
+**Added**
+- Match detail's Film status plate has a Save to Photos control beside each playable angle's Watch, for an athlete of the match (the timekeeper's plate has none); the same save, states and kill switch as the film player (`FilmSaveButton` `variant="plate"`, a `rowAction` on `FilmStatusPlate` and `FilmStatusRow`; the verdict and the timekeeper's film are unchanged).
+
 ### Mobile: save match film to Photos (owner request 2026-12-09)
 
 **Added**
