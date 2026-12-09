@@ -16,26 +16,30 @@ const LABEL = "font-mono tabular-nums text-micro text-ink-3 uppercase tracking-c
 export function confirmRankingChange(
   athlete: { id: string; display_name: string },
   hidden: boolean,
-  setHidden: UseRankingHidden["setHidden"],
+  ranking: Pick<UseRankingHidden, "setHidden" | "setPendingId">,
 ) {
   const name = athlete.display_name || "This athlete";
+  // Busy from the confirm until the save finishes, so a second tap can't stack a second confirm or save.
+  ranking.setPendingId(athlete.id);
+  const clear = () => ranking.setPendingId(null);
   Alert.alert(
     hidden ? "Hide from rankings?" : "Show in rankings?",
     hidden
       ? `${name} will drop off the Rankings ladder and rank numbers for everyone else. Their rating and matches are unchanged.`
       : `${name} goes back on the Rankings ladder.`,
     [
-      { text: "Cancel", style: "cancel" },
+      { text: "Cancel", style: "cancel", onPress: clear },
       {
         text: hidden ? "Hide" : "Show",
         style: hidden ? "destructive" : "default",
         onPress: async () => {
-          const error = await setHidden(athlete.id, hidden);
+          const error = await ranking.setHidden(athlete.id, hidden);
           if (error) toast.error(error);
           else toast.success(hidden ? `${name} is hidden from rankings` : `${name} is back in rankings`);
         },
       },
     ],
+    { cancelable: true, onDismiss: clear },
   );
 }
 
@@ -61,8 +65,9 @@ export function MemberRankingSection({
         variant="secondary"
         label={hidden ? "Show in rankings" : "Hide from rankings"}
         height={44}
-        disabled={ranking.isLoading || ranking.error != null}
-        onPress={() => confirmRankingChange(member, !hidden, ranking.setHidden)}
+        disabled={ranking.isLoading || ranking.error != null || ranking.pendingId != null}
+        busy={ranking.pendingId === member.id}
+        onPress={() => confirmRankingChange(member, !hidden, ranking)}
       />
     </Plate>
   );
@@ -98,7 +103,12 @@ export function RankingHiddenList({ ranking }: { ranking: UseRankingHidden }) {
           {ranking.rows.map((row, idx) => (
             <View key={row.id}>
               {idx > 0 ? <View className="h-px bg-hairline-faint" /> : null}
-              <HiddenRow row={row} onUnhide={() => confirmRankingChange(row, false, ranking.setHidden)} />
+              <HiddenRow
+                row={row}
+                pending={ranking.pendingId === row.id}
+                disabled={ranking.pendingId != null}
+                onUnhide={() => confirmRankingChange(row, false, ranking)}
+              />
             </View>
           ))}
         </Plate>
@@ -107,7 +117,17 @@ export function RankingHiddenList({ ranking }: { ranking: UseRankingHidden }) {
   );
 }
 
-function HiddenRow({ row, onUnhide }: { row: RankingHiddenAthlete; onUnhide: () => void }) {
+function HiddenRow({
+  row,
+  pending,
+  disabled,
+  onUnhide,
+}: {
+  row: RankingHiddenAthlete;
+  pending: boolean;
+  disabled: boolean;
+  onUnhide: () => void;
+}) {
   const name = row.display_name || "Unknown athlete";
   return (
     <View testID={`ranking-hidden-row-${row.id}`} className="flex-row items-center gap-3 px-4 py-3 min-h-11">
@@ -124,6 +144,8 @@ function HiddenRow({ row, onUnhide }: { row: RankingHiddenAthlete; onUnhide: () 
         label="Unhide"
         height={36}
         accessibilityLabel={`Unhide ${name} from rankings`}
+        disabled={disabled}
+        busy={pending}
         onPress={onUnhide}
       />
     </View>

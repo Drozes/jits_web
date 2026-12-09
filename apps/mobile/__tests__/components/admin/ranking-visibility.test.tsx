@@ -27,7 +27,7 @@ jest.mock("@jits/shared/api/rankings", () => ({
 }));
 
 import { MemberRankingSection, RankingHiddenList } from "@/components/admin/ranking-visibility";
-import { RANKING_HIDDEN_OUTDATED, useRankingHidden } from "@/lib/admin/use-ranking-hidden";
+import { RANKING_HIDDEN_OUTDATED, rankingErrorCopy, useRankingHidden } from "@/lib/admin/use-ranking-hidden";
 
 const HIDDEN = { id: "rev-1", display_name: "App Review", profile_photo_url: null, current_elo: 1512.4, rated_match_count: 1, status: "active" };
 
@@ -59,6 +59,8 @@ async function pressAlert(text: string) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockList.mockReset();
+  mockSet.mockReset();
   jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
   mockSet.mockResolvedValue({ ok: true, data: null });
 });
@@ -89,7 +91,7 @@ describe("RankingHiddenList", () => {
     mockList.mockResolvedValueOnce({ ok: true, data: [HIDDEN] }).mockResolvedValueOnce({ ok: true, data: [] });
     const r = await renderHarness();
     fireEvent.press(await waitFor(() => r.getByTestId("ranking-unhide-rev-1")));
-    expect(Alert.alert).toHaveBeenCalledWith("Show in rankings?", expect.stringContaining("App Review"), expect.any(Array));
+    expect(Alert.alert).toHaveBeenCalledWith("Show in rankings?", expect.stringContaining("App Review"), expect.any(Array), { cancelable: true, onDismiss: expect.any(Function) });
     expect(mockSet).not.toHaveBeenCalled();
     await pressAlert("Show");
     expect(mockSet).toHaveBeenCalledWith({}, { athleteId: "rev-1", hidden: false });
@@ -113,7 +115,7 @@ describe("MemberRankingSection", () => {
     const r = await renderHarness({ id: "m-1", display_name: "Kai" });
     await waitFor(() => expect(r.getByTestId("member-ranking-state")).toHaveTextContent("Shown on the Rankings ladder."));
     fireEvent.press(r.getByText("Hide from rankings"));
-    expect(Alert.alert).toHaveBeenCalledWith("Hide from rankings?", expect.stringContaining("Kai"), expect.any(Array));
+    expect(Alert.alert).toHaveBeenCalledWith("Hide from rankings?", expect.stringContaining("Kai"), expect.any(Array), { cancelable: true, onDismiss: expect.any(Function) });
     await pressAlert("Hide");
     expect(mockSet).toHaveBeenCalledWith({}, { athleteId: "m-1", hidden: true });
     expect(mockToast.success).toHaveBeenCalledWith("Kai is hidden from rankings");
@@ -135,5 +137,71 @@ describe("MemberRankingSection", () => {
     await pressAlert("Hide");
     expect(mockToast.error).toHaveBeenCalledWith("Admins only.");
     expect(mockList).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("rankingErrorCopy", () => {
+  it("shows only the curated NOT_ADMIN and ATHLETE_NOT_FOUND messages, the outdated copy for RPC_MISSING, and the fallback otherwise", () => {
+    expect(rankingErrorCopy("NOT_ADMIN", "You need admin access to do that.", "fb")).toBe("You need admin access to do that.");
+    expect(rankingErrorCopy("ATHLETE_NOT_FOUND", "That athlete could not be found.", "fb")).toBe("That athlete could not be found.");
+    expect(rankingErrorCopy("RPC_MISSING", "x", "fb")).toBe(RANKING_HIDDEN_OUTDATED);
+    expect(rankingErrorCopy("RLS_VIOLATION", "new row violates row-level security policy", "fb")).toBe("fb");
+    expect(rankingErrorCopy("UNKNOWN", "raw", "fb")).toBe("fb");
+  });
+
+  it("never toasts raw PostgREST text for an RLS violation on save", async () => {
+    mockList.mockResolvedValue({ ok: true, data: [] });
+    mockSet.mockResolvedValue({ ok: false, error: { code: "RLS_VIOLATION", message: "new row violates row-level security policy" } });
+    const r = await renderHarness({ id: "m-1", display_name: "Kai" });
+    await waitFor(() => expect(r.getByText("Hide from rankings")).toBeTruthy());
+    fireEvent.press(r.getByText("Hide from rankings"));
+    await pressAlert("Hide");
+    expect(mockToast.error).toHaveBeenCalledWith("Couldn't save. Try again.");
+  });
+});
+
+describe("busy state", () => {
+  it("disables the toggle and every Unhide from the confirm until the save finishes, and Cancel re-enables them", async () => {
+    mockList.mockResolvedValue({ ok: true, data: [HIDDEN] });
+    let finish: (v: unknown) => void = () => undefined;
+    mockSet.mockReturnValue(new Promise((res) => (finish = res)));
+    const r = await renderHarness({ id: "m-1", display_name: "Kai" });
+    const toggle = await waitFor(() => r.getByTestId("member-ranking-toggle"));
+    expect(toggle.props.accessibilityState).toMatchObject({ disabled: false });
+
+    fireEvent.press(toggle);
+    expect(r.getByTestId("member-ranking-toggle").props.accessibilityState).toMatchObject({ disabled: true, busy: true });
+    expect(r.getByTestId("ranking-unhide-rev-1").props.accessibilityState).toMatchObject({ disabled: true });
+    await pressAlert("Cancel");
+    expect(r.getByTestId("member-ranking-toggle").props.accessibilityState).toMatchObject({ disabled: false });
+
+    fireEvent.press(r.getByTestId("member-ranking-toggle"));
+    const buttons = (Alert.alert as jest.Mock).mock.calls.at(-1)?.[2] as { text: string; onPress?: () => unknown }[];
+    let saving: unknown;
+    act(() => {
+      saving = buttons.find((b) => b.text === "Hide")?.onPress?.();
+    });
+    expect(r.getByTestId("member-ranking-toggle").props.accessibilityState).toMatchObject({ disabled: true });
+    await act(async () => {
+      finish({ ok: true, data: null });
+      await saving;
+    });
+    await waitFor(() => expect(r.getByTestId("member-ranking-toggle").props.accessibilityState).toMatchObject({ disabled: false }));
+    expect(mockSet).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the rows and the count on screen during a refresh (no spinner after the first load)", async () => {
+    let finish: (v: unknown) => void = () => undefined;
+    mockList.mockResolvedValueOnce({ ok: true, data: [HIDDEN] }).mockReturnValueOnce(new Promise((res) => (finish = res)));
+    const r = await renderHarness();
+    fireEvent.press(await waitFor(() => r.getByTestId("ranking-unhide-rev-1")));
+    await pressAlert("Show");
+    // The reload is in flight: the old row and count stay.
+    expect(r.getByTestId("ranking-hidden-row-rev-1")).toBeTruthy();
+    expect(r.getByText("HIDDEN FROM RANKINGS (1)")).toBeTruthy();
+    await act(async () => {
+      finish({ ok: true, data: [] });
+    });
+    await waitFor(() => expect(r.getByText("HIDDEN FROM RANKINGS (0)")).toBeTruthy());
   });
 });
