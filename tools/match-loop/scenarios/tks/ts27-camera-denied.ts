@@ -119,12 +119,15 @@ async function cameraDenied(ctx: ScenarioCtx, challengerKey: "red" | "green", ch
             // queue row is seat_ended, and the release must come "at once" (bounded from the seat).
             const seatedAt = Date.now();
             let settingsBeforeRelease = false;
+            // The screen is read FIRST, then the queue row: Settings on screen while the row read after
+            // it is still not seat_ended is Settings before the release (never the other way round).
             const ended = await pollUntil("the simulator's seat released", async () => {
+              const settings = !!(await sim.idb.find({ id: "faceoff-open-settings" }));
               const r = (await queryJson<{ status: string; seat_end_reason: string | null }>(
                 `select status, seat_end_reason from public.match_timekeeper_queue where match_id = ${lit(mid)} and invitee_id = ${lit(tkId)}`,
               ))[0];
               if (r && r.status === "seat_ended") return r;
-              if (await sim.idb.find({ id: "faceoff-open-settings" })) settingsBeforeRelease = true;
+              if (settings) settingsBeforeRelease = true;
               return undefined;
             }, { timeoutMs: 20_000 }).catch(() => null);
             const releaseMs = ended ? Date.now() - seatedAt : null;

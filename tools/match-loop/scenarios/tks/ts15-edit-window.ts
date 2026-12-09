@@ -7,6 +7,7 @@ import { TKS_STUBS } from "./stubs";
 import { recordControlSetting } from "./controls";
 import { V2_CAPS } from "./ts00-bot-protocol";
 import { athleteRole, timekeeperRole } from "./ts01-happy-path";
+import type { Query } from "../../sim/idb";
 
 /**
  * TS-15 (plan 7.5, R17, PM19): the timekeeper's result edit window, per
@@ -73,16 +74,23 @@ const scenario: Scenario = {
       await timekeeperRole(ctx, cast.challenger.account as "red", cast.challenged.account as "green", undefined, {
         afterRecordAsTimekeeper: async ({ matchId, ui, challenger, challenged }) => {
           const before = (await tkDb.match(matchId))?.completed_at ?? null;
-          const code = (await queryJson<{ code: string }>(`select code from public.submission_types where status = 'active' order by category, sort_order limit 1`))[0]?.code;
-          if (!code) throw new HarnessError("no active submission type");
           // REVIEW-H-r4 R4-M2: the UI edit runs outside ctx.step, so a control that closes the window
           // (Edit result gone) cannot record a red before the named DB oracle; its failure is recorded after.
           let uiError: unknown = null;
+          const inView = async (q: Query) => {
+            const el = await ui.idb.waitFor(q, 10_000);
+            await ui.idb.tap(ui.idb.onScreen(el) ? el : await ui.idb.scrollTo(q));
+          };
           try {
-            await ui.idb.tapQ({ id: "result-edit-open" }, 10_000);
-            await ui.idb.tapQ({ id: `result-winner-${challenger.me.id}` }, 10_000);
-            await ui.idb.tapQ({ id: `result-submission-${code}` }, 10_000);
-            await ui.idb.tapQ({ id: "result-record", label: "Save changes", enabled: true }, 10_000);
+            await inView({ id: "result-edit-open" });
+            await inView({ id: `result-winner-${challenger.me.id}` });
+            // A finish chip from the form's own grid (the common finishes), then a finish time inside the match.
+            const chip = (await ui.idb.describe()).find((e) => (e.AXUniqueId ?? "").startsWith("result-submission-"));
+            if (!chip) throw new HarnessError("no finish chip on the edit form");
+            await inView({ id: chip.AXUniqueId! });
+            await ctx.ui.fillField("result-finish-time", "0:01");
+            await ctx.ui.dismissKeyboard();
+            await inView({ id: "result-record", label: "Save changes", enabled: true });
           } catch (e) {
             uiError = e;
           }
@@ -117,10 +125,8 @@ const scenario: Scenario = {
           return v === "YOU WON" ? v : undefined;
         }, { timeoutMs: 20_000 }).catch(async () => (await ctx.ui.readSummary()).verdict);
         ctx.eq("ui:blue-verdict-follows-the-edit", "YOU WON", verdict);
-        await outsideWindow(ctx, matchId, async () => {
-          const late = await tkSide.edit({ result: "draw" }, 1);
-          return late.ok ? null : ((late.error as { code?: string; message?: string }).message ?? late.error.code);
-        });
+        // The server's own refusal code (raw), never the wrapper's mapped message.
+        await outsideWindow(ctx, matchId, () => rawEdit(tkSide.api, matchId, 1));
       },
     });
   },

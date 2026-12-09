@@ -1,6 +1,6 @@
 import type { Scenario, ScenarioCtx } from "../context";
 import { MobileOpponent, type Client } from "../../bot/opponent";
-import { lit, psql } from "../../lib/psql";
+import { lit, psql, queryJson } from "../../lib/psql";
 import { HarnessError, pace, pollUntil } from "../../lib/util";
 import { tkDb } from "../../oracle/tk-db";
 import { DevSim, sendLive } from "../../sim/dev-sim";
@@ -95,11 +95,21 @@ const scenario: Scenario = {
             // Syncing: delayed inside the 3 s tap grace, then lands at the tap.
             await ctx.step("arm the interceptor live: delay pause_match_at 2 s", () => sendLive(challenger.client, blueId, DevSim.delay("pause_match_at", 2_000)));
             await pace(800);
+            // REVIEW-H-r5 R6-m2: the server takes the TAP time (B-16): calibrate the database clock, then
+            // paused_at must sit within 1 s of the tap, although the call arrived about 2 s later.
+            const c0 = Date.now();
+            const dbNow = Number((await queryJson<{ ms: number }>(`select (extract(epoch from clock_timestamp()) * 1000)::float8 as ms`))[0]?.ms);
+            const skew = (c0 + Date.now()) / 2 - dbNow;
             const tapAt = Date.now();
-            await ctx.step("the simulator taps Pause (delayed)", () => ui.tapPause());
+            await ctx.step("the simulator taps Pause (delayed)", async () => {
+              await ui.tapPause();
+            });
+            const syncing = await pollUntil("PAUSED · SYNCING", async () => ((await ui.idb.describe()).some((e) => /PAUSED · SYNCING/.test(e.AXLabel ?? "")) ? true : undefined), { timeoutMs: 1_800 }).catch(() => false);
+            ctx.info("ui:paused-syncing-shown-while-held", "the band's PAUSED · SYNCING (TKS-242) while the call is held (a 2 s window, read at idb's pace)", syncing);
             const late = await tkDb.waitMatch(matchId, "paused", (m) => !!m.paused_at, 15_000).catch(() => tkDb.match(matchId));
             ctx.eq("db:a-delayed-pause-lands", true, !!late?.paused_at);
-            ctx.info("db:delayed-pause-time-vs-the-tap-ms", "paused_at minus the harness's tap time (the server takes the tap time)", late?.paused_at ? Date.parse(late.paused_at) - tapAt : null);
+            const offBy = late?.paused_at ? Date.parse(late.paused_at) + skew - tapAt : null;
+            ctx.eq("db:the-delayed-pause-takes-the-tap-time", true, offBy !== null && Math.abs(offBy) <= 1_000, `paused_at minus the tap on the host clock: ${offBy === null ? null : Math.round(offBy)} ms (skew ${Math.round(skew)} ms)`);
             await pace(1_500);
             await ctx.step("the simulator resumes", () => ui.tapPause());
             await tkDb.waitMatch(matchId, "resumed", (m) => !m.paused_at, 15_000).catch(() => undefined);
@@ -131,11 +141,13 @@ const scenario: Scenario = {
       duringLiveAsAthlete: async ({ matchId, tkSide }) => {
         await pace(2_500);
         await ctx.step("Green's bot pauses (precondition)", () => tkSide.pause());
+        // REVIEW-H-r5 R6-m2: Blue's live screen shows the pause within 2 s (the clock slab's PAUSED, or its "Paused, " label).
         const screen = await pollUntil("Blue's screen paused", async () => {
           const els = await ctx.idb.describe();
-          return els.some((e) => /paused/i.test(e.AXLabel ?? "")) ? els.filter((e) => /paused/i.test(e.AXLabel ?? "")).map((e) => e.AXLabel) : undefined;
-        }, { timeoutMs: 10_000 }).catch(() => null);
-        ctx.info("ui:blue-sees-the-pause", "Blue's labels naming the pause", screen);
+          const hit = els.filter((e) => /^PAUSED$|^Paused, /.test(e.AXLabel ?? "")).map((e) => e.AXLabel);
+          return hit.length > 0 ? hit : undefined;
+        }, { timeoutMs: 2_000 }).catch(() => null);
+        ctx.eq("ui:blue-sees-the-pause-within-2s", true, screen !== null, JSON.stringify(screen));
         await pace(1_500);
         await ctx.step("Green's bot resumes (precondition)", () => tkSide.resume());
         await timeUpRefused(ctx, matchId, tkSide.api, "bot:green");

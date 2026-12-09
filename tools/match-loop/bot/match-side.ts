@@ -702,7 +702,8 @@ export class MatchSide {
     const state = await this.ownWeightState();
     const seen = ratedWeightOf(state, this.opponentId);
     const r = await this.trace.rpc(this.actor, "markReady", { matchId: this.matchId, seen }, () => markReady(this.client, this.matchId, seen));
-    if (!r.ok) return (r.error as { code?: string }).code ?? "error";
+    // The server's HINT, as the wrapper maps it (upper case): compared lower case, as the SQL spells it.
+    if (!r.ok) return ((r.error as { code?: string }).code ?? "error").toLowerCase();
     this.send(E.READY_SIGNAL, { athlete_id: this.meId });
     return null;
   }
@@ -710,7 +711,8 @@ export class MatchSide {
   /** "Not my weight? Edit" (B-03): this match's rated weight. Returns the refusal code, or null. */
   async reweighOwnWeight(lbs: number): Promise<string | null> {
     const r = await this.trace.rpc(this.actor, "reweighOwnWeight", { matchId: this.matchId, lbs }, () => reweighOwnWeight(this.client, this.matchId, lbs));
-    if (!r.ok) return (r.error as { code?: string }).code ?? "error";
+    // The server's HINT, as the wrapper maps it (upper case): compared lower case, as the SQL spells it.
+    if (!r.ok) return ((r.error as { code?: string }).code ?? "error").toLowerCase();
     this.send(E.READY_SIGNAL, { athlete_id: this.meId });
     return null;
   }

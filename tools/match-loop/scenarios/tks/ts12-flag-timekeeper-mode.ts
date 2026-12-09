@@ -3,6 +3,7 @@ import type { Client } from "../../bot/opponent";
 import { lit, queryJson } from "../../lib/psql";
 import { HarnessError, pollUntil } from "../../lib/util";
 import { TKS_STUBS } from "./stubs";
+import { TIMEKEEPER_COPY as C } from "../../../../apps/mobile/lib/match-flow/timekeeper-copy";
 import { recordControlSetting } from "./controls";
 import { athleteRole, timekeeperRole } from "./ts01-happy-path";
 import { tapInView } from "./ts19-own-weight-happy";
@@ -75,8 +76,15 @@ const scenario: Scenario = {
         beforeReadiesAsTimekeeper: async ({ matchId, ui, challenger, challenged }) => {
           const f = await ctx.step(`${challenger.me.displayName} flags ${challenged.me.displayName}'s weight (precondition)`, () => raw(challenger.client, "flag_opponent_weight", { p_match_id: matchId }));
           ctx.eq("bot:flagged", null, f.code);
-          const line = await pollUntil("the hold line under Start", async () => (await ui.idb.describe()).find((e) => e.AXLabel === "Nothing for you to do. Start unlocks when the check ends.")?.AXLabel ?? undefined, { timeoutMs: 15_000 }).catch(() => null);
-          ctx.eq("ui:tks-211-under-start-during-the-hold", "Nothing for you to do. Start unlocks when the check ends.", line);
+          // REVIEW-H-r5 R6-m3: TKS-211 read from the deck, and TKS-228 (the line outside a hold) absent.
+          // `faceoff-hold-line` is a Text's testID, which idb does not list (as challenge-sent-title), so the
+          // line is read by its deck text in the same read as Start's disabled state.
+          const hold = await pollUntil("the hold line under Start", async () => {
+            const els = await ui.idb.describe();
+            const line = els.find((e) => e.AXLabel === C["TKS-211"]);
+            return line ? { line: line.AXLabel, stayInApp: els.some((e) => e.AXLabel === C["TKS-228"]), startDisabled: els.some((e) => e.AXUniqueId === "faceoff-start" && e.enabled === false) } : undefined;
+          }, { timeoutMs: 15_000 }).catch(() => null);
+          ctx.eq("ui:tks-211-under-start-during-the-hold", { line: C["TKS-211"], stayInApp: false, startDisabled: true }, hold);
           const seen = await weightOf(challenged.client, matchId, challenger.me.id);
           const k = await ctx.step(`${challenged.me.displayName} keeps its weight (precondition)`, () => raw(challenged.client, "answer_weight_flag", { p_match_id: matchId, p_new_weight: null, p_opponent_weight_seen: seen }));
           ctx.eq("bot:kept", null, k.code);

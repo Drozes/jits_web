@@ -9,7 +9,7 @@ import { T } from "../flows";
 import { TKS_STUBS } from "./stubs";
 import { appAbsenceIn, appCallsIn, openGatewayWindow, type GatewayWindow } from "../../lib/kong";
 import { READY_AT } from "./ts01-happy-path";
-import { tapInView, finishWithADraw, bothLive, blueTapsReadyAt, expectOwnWeightMatch, ownWeightMatch } from "./ts19-own-weight-happy";
+import { blueLeavesTheCancelVerdict, tapInView, finishWithADraw, bothLive, blueTapsReadyAt, expectOwnWeightMatch, ownWeightMatch } from "./ts19-own-weight-happy";
 
 /**
  * TS-21 (plan 7.5): the two-athlete weight flag, Blue on the simulator.
@@ -83,7 +83,11 @@ async function blueKeeps(ctx: ScenarioCtx, side: MatchSide, matchId: string, red
   // The bot never starts: only the app's auto-start can.
   const botRun = side.readyOwnWeight(T.handshake, { tapReady: true, autoStart: false });
   botRun.catch(() => undefined);
-  await blueTapsReadyAt(ctx, "after the flag", true);
+  // The kept answer readies the subject again (answer_weight_flag writes Blue's match_ready row), so Blue
+  // taps Ready only if its row is not there; Red's ready then lets the app start.
+  const blueRow = (await tkDb.ready(matchId)).includes(ctx.ids.blue);
+  ctx.info("db:blue-ready-after-keeping", "whether the kept answer left Blue ready (no tap needed)", blueRow);
+  if (!blueRow) await blueTapsReadyAt(ctx, "after the flag", true);
   await bothLive(ctx, botRun);
   // Red's own decide wrote this row: a bot: record; the consequence (the start) is the proof.
   const closed = await flagRow(matchId);
@@ -180,5 +184,5 @@ async function blueCancels(ctx: ScenarioCtx, side: MatchSide, matchId: string, r
     `select recipient_athlete_id, subject_athlete_id, reason from public.social_notifications where match_id = ${lit(matchId)} and kind = 'match_weight_dispute'`,
   );
   ctx.eq("db:the-other-athlete-told-of-the-cancel", [{ recipient: red.me.id, subject: ctx.ids.blue }], told.map((t) => ({ recipient: t.recipient_athlete_id, subject: t.subject_athlete_id })));
-  await ctx.step("Blue is back on the Arena", () => ctx.idb.waitAny([ARENA_GO_LIVE, ARENA_GO_OFFLINE], T.step + 10_000));
+  await blueLeavesTheCancelVerdict(ctx, /^You cancelled/);
 }

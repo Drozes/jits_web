@@ -8,6 +8,7 @@ import { tkDb } from "../../oracle/tk-db";
 import { appAbsenceIn, appCallsIn, openGatewayWindow, type GatewayWindow } from "../../lib/kong";
 import { db } from "../../oracle/db";
 import { armAtLaunch, clearAtLaunch, DevSim, sendLive } from "../../sim/dev-sim";
+import { ARENA_GO_LIVE, ARENA_GO_OFFLINE } from "../../sim/screens";
 import { MobileOpponent } from "../../bot/opponent";
 import { matches, type Query } from "../../sim/idb";
 import { AI_PROCESSING_CONSENT_VERSION } from "@jits/shared/api/moderation";
@@ -202,6 +203,23 @@ export async function finishWithADraw(ctx: ScenarioCtx, side: MatchSide): Promis
 }
 
 /**
+ * After a weight-dispute cancel Blue's match ends on the NO CONTEST verdict
+ * ("MATCH CANCELLED", the reason line, Back to Arena), seen on the integ
+ * build: read its verdict, then leave by its exit to the Arena.
+ */
+export async function blueLeavesTheCancelVerdict(ctx: ScenarioCtx, line: RegExp): Promise<void> {
+  const seen = await pollUntil("the NO CONTEST verdict", async () => {
+    const els = await ctx.idb.describe();
+    const verdict = els.some((e) => /^NO CONTEST$/i.test(e.AXLabel ?? ""));
+    const reason = els.find((e) => line.test(e.AXLabel ?? ""))?.AXLabel;
+    return verdict && reason ? reason : undefined;
+  }, { timeoutMs: 20_000 }).catch(() => null);
+  ctx.eq("ui:blue-sees-no-contest-after-cancelling", true, seen !== null, seen ?? JSON.stringify((await ctx.ui.screen()).slice(0, 12)));
+  await ctx.step("Blue leaves the verdict (Back to Arena)", () => ctx.ui.exitSummary());
+  await ctx.step("Blue is back on the Arena", () => ctx.idb.waitAny([ARENA_GO_LIVE, ARENA_GO_OFFLINE], T.step + 10_000));
+}
+
+/**
  * The start, both sides: the bot follows or wins the race while Blue reaches
  * the live screen. Both are awaited to the end (never a bare Promise.all,
  * whose loser keeps running and records its failure into the NEXT scenario:
@@ -268,7 +286,8 @@ export async function tapInView(ctx: ScenarioCtx, q: Query, timeoutMs = 15_000):
 /** The own-weight stamp on the match row (both phones sent `own_weight_v1`): the server's effect, read as postgres. */
 export async function expectOwnWeightMatch(ctx: ScenarioCtx, matchId: string, want: boolean): Promise<void> {
   const m = await matchRules(matchId);
-  ctx.eq(want ? "db:own-weight-rules-from-both-capabilities" : "db:legacy-rules", { own_weight_only: want, requires_timekeeper: false }, m ? { own_weight_only: m.own_weight_only, requires_timekeeper: m.requires_timekeeper } : null);
+  if (want) ctx.eq("db:own-weight-rules-from-both-capabilities", { own_weight_only: want, requires_timekeeper: false }, m ? { own_weight_only: m.own_weight_only, requires_timekeeper: m.requires_timekeeper } : null);
+  else ctx.eq("db:legacy-rules", { own_weight_only: want, requires_timekeeper: false }, m ? { own_weight_only: m.own_weight_only, requires_timekeeper: m.requires_timekeeper } : null);
 }
 
 async function happyPath(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: MobileOpponent, gateway: GatewayWindow): Promise<void> {

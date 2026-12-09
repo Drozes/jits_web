@@ -91,7 +91,8 @@ async function afterFailure(ctx: ScenarioCtx, matchId: string, red: MobileOppone
   const both = [ctx.ids.blue, red.me.id].sort();
   // The server rule first (the control's named oracle on the first failure): the unseat kept both readies.
   const rows = await tkDb.ready(matchId);
-  ctx.eq(label === "first" ? "db:readies-survive-the-seat-failure" : "db:readies-survive-the-second-seat-failure", both, [...rows].sort());
+  if (label === "first") ctx.eq("db:readies-survive-the-seat-failure", both, [...rows].sort());
+  else ctx.eq("db:readies-survive-the-second-seat-failure", both, [...rows].sort());
   const q = await pollUntil("the seat ended", async () => {
     const r = await queueRow(matchId, tkId);
     return r && r.status === "seat_ended" ? r : undefined;

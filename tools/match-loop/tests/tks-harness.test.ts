@@ -211,7 +211,7 @@ test("the ten negative controls of plan 7.5 each sit on their scenario", () => {
 });
 
 test("every TS scenario not written yet is a stub (never runs); all are in tier tks only, never in the flag-OFF guard", () => {
-  const written = new Set(["TS-00", "TS-01", "TS-02", "TS-03", "TS-05", "TS-10", "TS-11", "TS-12", "TS-15", "TS-16", "TS-19", "TS-20", "TS-21", "TS-22", "TS-24", "TS-25", "TS-27", "TS-28"]);
+  const written = new Set(["TS-00", "TS-01", "TS-02", "TS-03", "TS-05", "TS-10", "TS-11", "TS-12", "TS-15", "TS-16", "TS-19", "TS-20", "TS-21", "TS-22", "TS-24", "TS-25", "TS-27", "TS-28", "TS-32"]);
   for (const s of TKS_SCENARIOS) {
     assert.equal(s.stub === true, !written.has(s.id), s.id);
     assert.equal(s.tier, "tks", s.id);
@@ -462,11 +462,46 @@ test("bootedUdids reads simctl's booted list; the gateway windows cut at the mar
  * and none depends on a control's rule (they are listed in SLICE-H).
  */
 const UNAFFECTED_BEFORE_MUSTFAIL: Record<string, Record<string, string>> = {
+  "TS-02": {
+    "db:the-accept-the-simulator-made-created-the-match": "the handshake, before any ask",
+    "db:the-pick-the-simulator-saved": "the picks, before any ask",
+    "env:timekeeper-mode-match": "the match's mode",
+    "db:the-first-pick-is-asked-first": "the seeded first ask still goes out under env:queue-advance-disabled (BE-A's fix: only declined and no_answer stop)",
+    "bot:gold-declined": "the decline itself is accepted; only the advance after it is stopped",
+  },
+  "TS-03": {
+    "db:the-accept-the-simulator-made-created-the-match": "the handshake, before any ask",
+    "db:the-pick-the-simulator-saved": "the picks, before any ask",
+    "env:timekeeper-mode-match": "the match's mode",
+    "db:the-first-pick-is-asked-first": "the seeded first ask still goes out (BE-A's fix)",
+    "bot:gold-declined": "not recorded on the lapse path (shared source with TS-02)",
+    "db:decline-advances-to-the-next-name": "the decline branch of the same if, not run on the lapse path",
+  },
   "TS-05": {
+    "bot:red-picks-green-then-gold": "the picks, before any seat",
+    "bot:green-released-camera-denied": "the release call itself is accepted; the control changes what it does to the readies",
     "env:both-ready-before-the-seat-fails": "the readies are made before any seat fails",
     "bot:red-ready": "Red's ready, before any seat fails",
   },
-  "TS-11": { "env:still-in-progress-at-the-tap": "the precondition of the tap, not the pause rule" },
+  "TS-10": { "db:the-simulator-reported-backgrounded": "the app's own beat, before the limit runs" },
+  "TS-11": {
+    "env:still-in-progress-at-the-tap": "the precondition of the tap, not the pause rule",
+    "db:a-synced-pause-the-simulator-made": "a pause before full time (the control accepts only taps AT or after full time)",
+    "db:the-resume-the-simulator-made": "a resume",
+    "db:a-dropped-pause-never-reached-the-server": "the interceptor's drop",
+    "ui:the-pause-toggle-rolls-back": "the app's rollback",
+    "logs:interceptor-dropped-pause_match_at": "the interceptor's log",
+    "db:a-delayed-pause-lands": "a pause before full time",
+    "db:the-delayed-pause-takes-the-tap-time": "a pause before full time",
+    "ui:blue-sees-the-pause-within-2s": "a pause before full time (athlete roles)",
+  },
+  "TS-12": {
+    "bot:flagged": "the flag opens before the decision time can lapse",
+    "ui:tks-211-under-start-during-the-hold": "the hold line, before the decision time",
+    "bot:kept": "the answer, before the decision time",
+    "db:blue-flagged-red": "the flag opens before the decision time can lapse",
+    "bot:red-kept": "the answer, before the decision time",
+  },
   "TS-20": {
     "bot:red-ready": "Red's ready, before the edit",
     "env:both-ready-before-the-edit": "both readies, before the edit",
@@ -487,25 +522,105 @@ const UNAFFECTED_BEFORE_MUSTFAIL: Record<string, Record<string, string>> = {
 };
 
 /** Controls whose rule also blocks a step before the named oracle: listed for BE-A, never silently passed. */
-const BLOCKED_CONTROLS: Record<string, string> = {
-  "TS-02": "env:queue-advance-disabled also stops the FIRST ask (_tk_queue_seed calls _tk_queue_advance), so no decline can happen: a request to BE-A for a cause-specific patch",
-  "TS-03": "same as TS-02 (no first ask, so no lapse)",
+const BLOCKED_CONTROLS: Record<string, string> = {};
+
+/**
+ * REVIEW-H-r5 R6-m1: the oracles the RUNNERS record before a scenario's hook
+ * (TS-01's path, the own-weight frame). They are the shipped flow up to the
+ * hook: the seat, the readies, the start, the record, the handshake. Each is
+ * judged once here against every control whose scenario runs through it.
+ */
+const RUNNER_PRE_HOOK_UNAFFECTED: Record<string, string> = {
+  "db:simulator-seated-as-timekeeper": "the seat (no control touches the seat itself)",
+  "db:the-pick-is-the-seat": "the seat",
+  "env:timekeeper-mode-match": "the match's mode",
+  "ui:accept-and-film-when-consent-is-not-current": "the asked person's sheet",
+  "ui:accept-reaches-the-face-off": "the accept",
+  "ui:simulated-camera-ready": "the dev camera",
+  "db:started-by-simulator": "the start (TS-10's away limit and TS-11's full time apply after it)",
+  "db:result-recorded-by-simulator": "the record (TS-15's edit window applies after it)",
+  "db:no-athlete-confirmation": "D-8",
+  "db:the-accept-the-simulator-made-created-the-match": "the handshake",
+  "db:the-pick-the-simulator-saved": "the picks",
+  "db:the-ready-the-simulator-made": "Blue's ready (no hook-based control touches a ready)",
+  "ui:crew-marks-the-first-pick-no-answer": "only with a queue plan (TS-02, TS-03: their named oracle comes first)",
+  "ui:crew-marks-the-first-pick-said-no": "only with a queue plan (as above)",
+  "ui:film-card-on-with-no-tap": "the film card",
+  "ui:no-weight-check-plate": "the face-off's controls",
+  "ui:verdict-draw": "the verdict before the edit (TS-15's edit window applies after it)",
+  "bot:match_started-broadcast-received": "the handshake's broadcast",
+  "env:timekeeper-role-off": "the flag",
 };
 
-test("REVIEW-H-r5 R5-M1: in every controlled scenario the named oracle is the first possible red under its control", () => {
+/** Which runner hook each hook-based controlled scenario uses (its runner file and the call). */
+const HOOKS_OF: Record<string, { file: string; calls: string[] }> = {
+  "TS-10": { file: "ts01-happy-path.ts", calls: ["hooks.duringLiveAsTimekeeper?.(", "hooks.duringLiveAsAthlete?.("] },
+  "TS-11": { file: "ts01-happy-path.ts", calls: ["hooks.duringLiveAsTimekeeper?.(", "hooks.duringLiveAsAthlete?.("] },
+  "TS-12": { file: "ts01-happy-path.ts", calls: ["hooks.beforeReadiesAsTimekeeper?.(", "hooks.beforeReadyAsAthlete?.("] },
+  "TS-15": { file: "ts01-happy-path.ts", calls: ["hooks.afterRecordAsTimekeeper?.(", "hooks.afterVerdictAsAthlete?.("] },
+  "TS-20": { file: "ts19-own-weight-happy.ts", calls: ["await body(side, matchId, red, gateway)"] },
+  "TS-24": { file: "ts19-own-weight-happy.ts", calls: ["await body(side, matchId, red, gateway)"] },
+  "TS-25": { file: "ts19-own-weight-happy.ts", calls: ["await body(side, matchId, red, gateway)"] },
+};
+
+test("REVIEW-H-r5 R5-M1 and R6-m1: in every controlled scenario the named oracle is the first possible red under its control (literal ids, callers and runners included)", () => {
   const dir = resolve(__dirname, "../scenarios/tks");
-  const files = readdirSync(dir).filter((f) => f.endsWith(".ts") && f !== "stubs.ts" && f !== "index.ts").map((f) => readFileSync(resolve(dir, f), "utf8"));
-  const ids = /ctx\.(?:eq|expect|oracle)\(\s*[`"]([a-z]+:[^`"$]*)/g;
+  const names = readdirSync(dir).filter((f) => f.endsWith(".ts") && f !== "stubs.ts" && f !== "index.ts");
+  const text = new Map(names.map((f) => [f, readFileSync(resolve(dir, f), "utf8")]));
+  // Every oracle id is a literal or a template at its call site (controls.ts records the stub's own env: id).
+  for (const [f, t] of text) {
+    if (f === "controls.ts") continue;
+    const bad = [...t.matchAll(/ctx\.(?:eq|expect|oracle)\(\s*([^"`\s])/g)].map((m) => m[0]);
+    assert.deepEqual(bad, [], `${f}: an oracle id that is not a literal cannot be ordered`);
+  }
+  const sourceOf = (id: string) =>
+    id === "TS-02" || id === "TS-03" ? "ts01-happy-path.ts" : names.find((f) => text.get(f)!.includes(`TKS_STUBS.find((s) => s.id === "${id}")`))!;
+  const idRe = /ctx\.(?:eq|expect|oracle)\(\s*[`"]([a-z]+:[^`"$]*)/g;
+  const oracleIds = (t: string) => [...t.matchAll(idRe)].map((m) => m[1]);
+  const enclosingStart = (t: string, at: number) => {
+    let best = 0;
+    for (const m of t.slice(0, at).matchAll(/(?:export )?async function \w+\(|async \(\{[^)]*\}\) =>|async run\(ctx\)/g)) best = m.index!;
+    return best;
+  };
   for (const s of TKS_STUBS.filter((x) => x.control)) {
     const w = TKS_SCENARIOS.find((x) => x.id === s.id)!;
-    if (w.stub) continue;
-    if (BLOCKED_CONTROLS[s.id]) continue;
-    const src = files.find((t) => t.includes(`"${s.control!.mustFail}"`))!;
-    const before = [...src.slice(0, src.indexOf(`"${s.control!.mustFail}"`)).matchAll(ids)].map((m) => m[1]);
+    if (w.stub || BLOCKED_CONTROLS[s.id]) continue;
+    const file = sourceOf(s.id);
+    const src = text.get(file)!;
+    const at = src.indexOf(`"${s.control!.mustFail}"`);
+    assert.ok(at >= 0, `${s.id}'s source ${file} records ${s.control!.mustFail}`);
+    // Before it in the file, from the start of the function that holds it...
+    const fnStart = enclosingStart(src, at);
+    const before = new Set(oracleIds(src.slice(fnStart, at)));
+    // ...and, for a helper, in every caller before the call (run order, not source order).
+    const helper = /async function (\w+)\(/.exec(src.slice(fnStart, fnStart + 200))?.[1];
+    if (helper) {
+      // The FIRST call of the helper in each caller is the one that can record the named oracle first.
+      const def = fnStart + src.slice(fnStart).indexOf(`${helper}(`);
+      const seenCallers = new Set<number>();
+      for (const m of src.matchAll(new RegExp(`\\b${helper}\\(`, "g"))) {
+        if (m.index! === def) continue;
+        const caller = enclosingStart(src, m.index!);
+        if (seenCallers.has(caller)) continue;
+        seenCallers.add(caller);
+        for (const id of oracleIds(src.slice(caller, m.index!))) before.add(id);
+      }
+    }
     const allowed = UNAFFECTED_BEFORE_MUSTFAIL[s.id] ?? {};
-    assert.deepEqual(before.filter((id) => !(id in allowed)), [], `${s.id}: oracles before ${s.control!.mustFail} that its control could turn red`);
+    assert.deepEqual([...before].filter((id) => !(id in allowed)).sort(), [], `${s.id}: oracles that run before ${s.control!.mustFail} and that its control could turn red`);
+    // The runner's oracles before the scenario's hook.
+    const hooks = HOOKS_OF[s.id];
+    if (hooks) {
+      const runner = readFileSync(resolve(dir, hooks.file), "utf8");
+      for (const call of hooks.calls) {
+        const c = runner.indexOf(call);
+        assert.ok(c >= 0, `${hooks.file} still calls ${call}`);
+        const pre = oracleIds(runner.slice(enclosingStart(runner, c), c));
+        assert.deepEqual(pre.filter((id) => !(id in RUNNER_PRE_HOOK_UNAFFECTED)).sort(), [], `${s.id}: the runner's oracles before ${call} must be judged`);
+      }
+    }
   }
-  assert.deepEqual(Object.keys(BLOCKED_CONTROLS).sort(), ["TS-02", "TS-03"], "the blocked controls are only the ones reported to BE-A");
+  assert.deepEqual(Object.keys(BLOCKED_CONTROLS), [], "no control is blocked (BE-A made env:queue-advance-disabled cause-specific)");
 });
 
 test("REVIEW-H-r5 n-3, m-4, m-5: the T tier is retired (not_run), Edit result is required on normal runs, the booted-simulator check covers every TS run", () => {

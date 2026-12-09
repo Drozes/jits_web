@@ -4,13 +4,12 @@ import type { MobileOpponent } from "../../bot/opponent";
 import { lit, queryJson } from "../../lib/psql";
 import { HarnessError, pollUntil } from "../../lib/util";
 import { tkDb } from "../../oracle/tk-db";
-import { ARENA_GO_LIVE, ARENA_GO_OFFLINE } from "../../sim/screens";
 import { T } from "../flows";
 import { TKS_STUBS } from "./stubs";
 import { appCallsIn, type GatewayWindow } from "../../lib/kong";
 import { recordControlSetting } from "./controls";
 import { READY_AT } from "./ts01-happy-path";
-import { expectOwnWeightMatch, ownWeightMatch, tapInView } from "./ts19-own-weight-happy";
+import { blueLeavesTheCancelVerdict, expectOwnWeightMatch, ownWeightMatch, tapInView } from "./ts19-own-weight-happy";
 
 /**
  * TS-25 (plan 7.5, B-41, D-9): a two-athlete flag nobody answers. Blue (the
@@ -95,5 +94,5 @@ async function unanswered(ctx: ScenarioCtx, side: MatchSide, matchId: string, re
     `select recipient_athlete_id from public.social_notifications where match_id = ${lit(matchId)} and kind = 'match_weight_dispute'`,
   );
   ctx.eq("db:red-told-of-the-cancel", [red.me.id], told.map((t) => t.recipient_athlete_id));
-  await ctx.step("Blue is back on the Arena", () => ctx.idb.waitAny([ARENA_GO_LIVE, ARENA_GO_OFFLINE], T.step + 10_000));
+  await blueLeavesTheCancelVerdict(ctx, /^You cancelled after D\. Red didn't answer\./);
 }

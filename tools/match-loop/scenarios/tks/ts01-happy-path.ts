@@ -59,6 +59,8 @@ export interface QueuePlan {
 export interface RoleHooks {
   afterRecordAsTimekeeper?: (h: { matchId: string; ui: TimekeeperRoleScreens; challenger: MobileOpponent; challenged: MobileOpponent }) => Promise<void>;
   afterVerdictAsAthlete?: (h: { matchId: string; tkSide: TimekeeperSide; other: MobileOpponent; tkId: string }) => Promise<void>;
+  /** Athlete roles with a queue plan, once the first pick fell and the next is asked (TS-32). */
+  afterFirstPickAsAthlete?: (h: { matchId: string; goldId: string; other: MobileOpponent; nextId: string }) => Promise<void>;
   /** Once seated, before any ready (TS-12): the timekeeper on its face-off, or the athlete on "Ready at". */
   beforeReadiesAsTimekeeper?: (h: { matchId: string; ui: TimekeeperRoleScreens; challenger: MobileOpponent; challenged: MobileOpponent }) => Promise<void>;
   beforeReadyAsAthlete?: (h: { matchId: string; tkSide: TimekeeperSide; other: MobileOpponent; tkId: string }) => Promise<void>;
@@ -129,7 +131,9 @@ async function firstPickFalls(
     },
     { timeoutMs: appTicks ? 90_000 : TK.db },
   ).catch(() => queueShape(matchId, name));
-  ctx.eq(plan.first === "decline" ? "db:decline-advances-to-the-next-name" : "db:lapse-advances-to-the-next-name", want, got);
+  // Literal ids (REVIEW-H-r5 R6-m1: the ordering self-test reads only literal oracle ids).
+  if (plan.first === "decline") ctx.eq("db:decline-advances-to-the-next-name", want, got);
+  else ctx.eq("db:lapse-advances-to-the-next-name", want, got);
   if (appTicks && plan.first === "lapse") {
     const ticks = await appCallsIn(ctx.cfg, gw, "tick_timekeeper_match");
     ctx.info("app:who-ticked-the-lapse", "the app's tick calls at the gateway since the ask (else the cron ticked)", ticks.length);
@@ -469,7 +473,9 @@ export async function athleteRole(ctx: ScenarioCtx, role: "challenger" | "challe
                   // Blue's crew card shows what happened to the first ask (TKS-062 SAID NO, NO ANSWER).
                   const mark = plan.first === "decline" ? "SAID NO" : "NO ANSWER";
                   const seen = await pollUntil(`Blue's crew card marks Gold ${mark}`, async () => ((await sim.idb.describe()).some((e) => (e.AXLabel ?? "").toUpperCase() === mark) ? true : undefined), { timeoutMs: 15_000 }).catch(() => false);
-                  ctx.eq(plan.first === "decline" ? "ui:crew-marks-the-first-pick-said-no" : "ui:crew-marks-the-first-pick-no-answer", true, seen);
+                  if (plan.first === "decline") ctx.eq("ui:crew-marks-the-first-pick-said-no", true, seen);
+                  else ctx.eq("ui:crew-marks-the-first-pick-no-answer", true, seen);
+                  await hooks.afterFirstPickAsAthlete?.({ matchId: mid, goldId, other, nextId: tkBase.me.id });
                 }
                 const requestId = await pollUntil("the pick's request", async () => {
                   const r = await queryJson<{ request_id: string | null }>(`select request_id from public.match_timekeeper_queue where match_id = ${lit(mid)} and invitee_id = ${lit(tkBase.me.id)}`);
