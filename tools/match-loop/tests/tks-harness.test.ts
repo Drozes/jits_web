@@ -211,7 +211,7 @@ test("the ten negative controls of plan 7.5 each sit on their scenario", () => {
 });
 
 test("every TS scenario not written yet is a stub (never runs); all are in tier tks only, never in the flag-OFF guard", () => {
-  const written = new Set(["TS-00", "TS-01", "TS-02", "TS-03", "TS-05", "TS-15", "TS-19", "TS-20", "TS-21", "TS-22", "TS-24", "TS-27", "TS-28"]);
+  const written = new Set(["TS-00", "TS-01", "TS-02", "TS-03", "TS-05", "TS-10", "TS-15", "TS-16", "TS-19", "TS-20", "TS-21", "TS-22", "TS-24", "TS-25", "TS-27", "TS-28"]);
   for (const s of TKS_SCENARIOS) {
     assert.equal(s.stub === true, !written.has(s.id), s.id);
     assert.equal(s.tier, "tks", s.id);
@@ -425,4 +425,28 @@ test("the gateway log is parsed per RPC and status (REVIEW-H-r3 MJ1, MJ3, m1)", 
   const app = rpcCalls(log.replace(/okhttp/g, "ELORATED/1 CFNetwork/3860.400.51 Darwin/24.6.0"), "start_match").filter(isAppCall);
   assert.deepEqual(app.map((c) => c.status), [400, 200], "the app's calls by user agent");
   assert.deepEqual(rpcCalls(log, "mark_match_ready").filter(isAppCall), [], "a bot (node) is never the app");
+});
+
+test("--negative-control: judged per scenario by its stub's control, the armed control must be its own; a normal run refuses an armed stack", async () => {
+  const { controlOutcome } = await import("../scenarios/tks/controls");
+  const o = (id: string, status: "pass" | "fail") => ({ id, ok: status === "pass", status, expected: null, actual: null });
+  const r = (id: string, status: "fail" | "pass", oracles: ReturnType<typeof o>[]) => ({ id, title: "", status, attempts: 1, steps: [], oracles, artifacts: {}, fingerprint: null, fingerprints: [], knownBeads: [], skippedOracles: [], ms: 0 });
+  const good = r("TS-20@challenger", "fail", [o("env:reweigh-keeps-readies", "pass"), o("db:the-edit-cleared-both-readies", "fail")]);
+  assert.equal(controlOutcome(good as never, "env:reweigh-keeps-readies").passed, true);
+  assert.match(controlOutcome(good as never, "env:edit-cap-check-removed").why, /the armed control is/);
+  assert.equal(controlOutcome(r("TS-20@challenger", "pass", [o("env:reweigh-keeps-readies", "pass")]) as never, "env:reweigh-keeps-readies").passed, false, "green under its control is a failed control");
+  assert.match(controlOutcome(r("TS-19@challenger", "fail", []) as never, "env:reweigh-keeps-readies").why, /no negative control/);
+  const src = readFileSync(resolve(__dirname, "../run.ts"), "utf8");
+  assert.match(src, /if \(!args\.negativeControl && armed\) throw new EnvError/);
+  assert.match(src, /if \(args\.negativeControl && !armed\) throw new EnvError/);
+});
+
+test("bootedUdids reads simctl's booted list; the gateway windows cut at the marker line", async () => {
+  const { bootedUdids } = await import("../sim/sims-config");
+  const { afterMarker } = await import("../lib/kong");
+  assert.deepEqual(bootedUdids(JSON.stringify({ devices: { "iOS-26": [{ udid: "A", state: "Booted" }, { udid: "B", state: "Shutdown" }] } })), ["A"]);
+  assert.deepEqual(bootedUdids("not json"), []);
+  const log = 'x "GET /rest/v1/feature_flags?key=eq.tks_window_1 HTTP/1.1" 200\ny "POST /rest/v1/rpc/start_match HTTP/1.1" 200 1 "-" "ELORATED/1"\n';
+  assert.equal(afterMarker(log, "tks_window_1"), 'y "POST /rest/v1/rpc/start_match HTTP/1.1" 200 1 "-" "ELORATED/1"\n');
+  assert.equal(afterMarker(log, "tks_window_2"), null, "a missing marker is refused by the callers");
 });

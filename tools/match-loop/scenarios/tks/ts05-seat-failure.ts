@@ -17,7 +17,7 @@ import { tkCreationFlags, TK } from "../timekeeper/tk-flows";
 import { TKS_STUBS } from "./stubs";
 import { recordControlSetting } from "./controls";
 import { V2_CAPS } from "./ts00-bot-protocol";
-import { READY_AT, requestOf } from "./ts01-happy-path";
+import { READY_AT, requestOf, setPrePicks } from "./ts01-happy-path";
 import { blueTapsReadyAt } from "./ts19-own-weight-happy";
 
 /**
@@ -129,12 +129,15 @@ async function seatFailures(ctx: ScenarioCtx, role: "challenger" | "challenged")
                 await bothReady(ctx, mid, red);
                 const g = await ctx.step("Green gives the seat up: camera denied", () => raw(greenBase.client, "release_timekeeper_seat", { p_match_id: mid, p_reason: "camera_denied" }));
                 ctx.eq("bot:green-released-camera-denied", null, g.code);
-                await afterFailure(ctx, mid, red, greenBase.me.id, "first");
+                await afterFailure(ctx, mid, red, greenBase.me.id, "first", "camera_denied");
                 void side1;
-                const side2: TimekeeperSide = await ctx.step("Gold, the next pick, is asked, accepts and is seated", async () => gold.acceptAndSeat(await requestOf(mid, goldId), [blueId, red.me.id]));
+                const goldReq = await ctx.step("Gold, the next pick, is asked", () => requestOf(mid, goldId));
+                // And once more just before the next pick is seated (REVIEW-H-r4 R4-M3).
+                ctx.eq("db:readies-still-there-before-the-next-seat", [blueId, red.me.id].sort(), [...(await tkDb.ready(mid))].sort());
+                const side2: TimekeeperSide = await ctx.step("Gold accepts and is seated", () => gold.acceptAndSeat(goldReq, [blueId, red.me.id]));
                 const l = await ctx.step("Gold leaves before Start", () => raw(goldBase.client, "leave_match_as_timekeeper", { p_match_id: mid }));
                 ctx.eq("bot:gold-left", null, l.code);
-                await afterFailure(ctx, mid, red, goldId, "second");
+                await afterFailure(ctx, mid, red, goldId, "second", "left_prestart");
                 void side2;
                 const cancel = await ctx.step("Red cancels the match (cleanup)", () => cancelSessionMatch(red.client, mid));
                 ctx.eq("bot:red-cancelled", true, cancel.ok);
@@ -161,22 +164,13 @@ async function seatFailures(ctx: ScenarioCtx, role: "challenger" | "challenged")
     await sim.simctl.terminate();
   }
 
-  /** Blue ticks Green then Gold on the challenge-sent screen (the simulator's write, read back as postgres). */
+  /** Blue picks Green then Gold on the challenge-sent screen (the simulator's write, read back as postgres). */
   async function setPicks(challengeId: string): Promise<void> {
     const gold = ctx.fourthId!;
     const green = ctx.ids.green;
-    for (const id of [green, gold]) {
-      const row = { id: `arena-pre-pick-row-${id}` };
-      await ctx.step(`the challenge-sent screen lists ${id === gold ? "Gold" : "Green"}`, () => sim.idb.waitFor(row, 25_000));
-      const tick = await sim.idb.find({ id: `arena-pre-pick-tick-${id}` });
-      if (!/^[12]$/.test(tick?.AXLabel ?? "")) await ctx.step(`Blue ticks ${id === gold ? "Gold" : "Green"}`, () => sim.idb.tapQ(row, 5_000));
-      await pollUntil("ticked", async () => (/^[12]$/.test((await sim.idb.find({ id: `arena-pre-pick-tick-${id}` }))?.AXLabel ?? "") ? true : undefined), { timeoutMs: 8_000 }).catch(() => false);
-    }
-    const picks = await pollUntil("Blue's picks saved", async () => {
-      const r = await queryJson<{ invitee_id: string }>(`select invitee_id from public.challenge_timekeeper_picks where challenge_id = ${lit(challengeId)} order by position`);
-      return r.length >= 2 ? r.map((x) => x.invitee_id) : undefined;
-    }, { timeoutMs: TK.db }).catch(() => [] as string[]);
-    ctx.eq("db:the-picks-the-simulator-saved", [green, gold], picks);
+    const name = (id: string) => (id === gold ? "gold" : id === green ? "green" : id.slice(0, 8));
+    const picks = await setPrePicks(ctx, challengeId, [green, gold], name);
+    ctx.eq("db:the-picks-the-simulator-saved", ["green", "gold"], picks.map(name));
   }
 }
 
@@ -196,16 +190,27 @@ async function bothReady(ctx: ScenarioCtx, matchId: string, red: MobileOpponent)
   ctx.eq("env:both-ready-before-the-seat-fails", [ctx.ids.blue, red.me.id].sort(), [...rows].sort());
 }
 
-async function afterFailure(ctx: ScenarioCtx, matchId: string, red: MobileOpponent, tkId: string, label: "first" | "second"): Promise<void> {
+async function afterFailure(ctx: ScenarioCtx, matchId: string, red: MobileOpponent, tkId: string, label: "first" | "second", reason: string): Promise<void> {
   const sim = ctx.sim("blue");
+  const both = [ctx.ids.blue, red.me.id].sort();
+  // The server rule first (the control's named oracle on the first failure): the unseat kept both readies.
   const rows = await tkDb.ready(matchId);
-  ctx.eq(label === "first" ? "db:readies-survive-the-seat-failure" : "db:readies-survive-the-second-seat-failure", [ctx.ids.blue, red.me.id].sort(), [...rows].sort());
+  ctx.eq(label === "first" ? "db:readies-survive-the-seat-failure" : "db:readies-survive-the-second-seat-failure", both, [...rows].sort());
   const q = await pollUntil("the seat ended", async () => {
     const r = await queueRow(matchId, tkId);
     return r && r.status === "seat_ended" ? r : undefined;
   }, { timeoutMs: TK.db }).catch(() => queueRow(matchId, tkId));
-  ctx.eq(`db:${label}-seat-ended`, "seat_ended", q?.status ?? null);
-  ctx.info(`db:${label}-seat-end-reason`, "the queue row's seat_end_reason", q?.seat_end_reason ?? null);
-  const line = await pollUntil("Blue's crew line", async () => (await sim.idb.describe()).find((e) => /can't film\. We asked /.test(e.AXLabel ?? ""))?.AXLabel ?? undefined, { timeoutMs: 15_000 }).catch(() => null);
-  ctx.info(`ui:${label}-seat-failed-line`, "Blue's crew screen after the seat failed (TKS-081)", line);
+  // REVIEW-H-r4 R4-M3: the reason the server computed, as a real oracle.
+  ctx.eq(`db:${label}-seat-ended-${reason}`, { status: "seat_ended", seat_end_reason: reason }, q ? { status: q.status, seat_end_reason: q.seat_end_reason } : null);
+  if (label === "first") {
+    // The athletes' finder line (TKS-081): "{timekeeper} can't film. We asked {bench}."
+    const line = await pollUntil("Blue's crew line", async () => (await sim.idb.describe()).find((e) => /can't film\. We asked /.test(e.AXLabel ?? ""))?.AXLabel ?? undefined, { timeoutMs: 15_000 }).catch(() => null);
+    ctx.eq("ui:first-seat-failed-line-tks-081", true, !!line && /We asked D\. Gold\.$/.test(line), line ?? "no TKS-081 line on Blue's crew screen");
+  } else {
+    const screen = (await sim.idb.describe()).map((e) => e.AXLabel ?? "").filter(Boolean).slice(0, 20);
+    ctx.info("ui:second-seat-failed-screen", "Blue's crew screen once the last pick left (no name left to ask)", screen);
+  }
+  // Once Blue's app has reacted (its screen above), the readies are still there: the app did not clear its own.
+  const after = await tkDb.ready(matchId);
+  ctx.eq(`db:${label}-readies-still-there-after-the-app-reacted`, both, [...after].sort());
 }

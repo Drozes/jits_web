@@ -5,7 +5,7 @@ import { lit, queryJson } from "../../lib/psql";
 import { HarnessError, pollUntil } from "../../lib/util";
 import { onInterrupt } from "../../lib/cleanup";
 import { tkDb } from "../../oracle/tk-db";
-import { appCallsSince } from "../../lib/kong";
+import { appAbsenceIn, appCallsIn, openGatewayWindow, type GatewayWindow } from "../../lib/kong";
 import { db } from "../../oracle/db";
 import { armAtLaunch, clearAtLaunch, DevSim, sendLive } from "../../sim/dev-sim";
 import { MobileOpponent } from "../../bot/opponent";
@@ -56,10 +56,13 @@ export function botCalls(ctx: ScenarioCtx, rpc: string): number {
 export function watchLegacyControls(ctx: ScenarioCtx): { stop: () => Promise<string[]> } {
   const seen = new Set<string>();
   let on = true;
+  let reads = 0;
   const loop = (async () => {
     while (on) {
-      for (const e of await ctx.sim("blue").idb.describe().catch(() => [])) {
-        if ((LEGACY_CHECK_IDS as readonly string[]).includes(e.AXUniqueId ?? "")) seen.add(e.AXUniqueId!);
+      const els = await ctx.sim("blue").idb.describe().catch(() => null);
+      if (els) {
+        reads++;
+        for (const e of els) if ((LEGACY_CHECK_IDS as readonly string[]).includes(e.AXUniqueId ?? "")) seen.add(e.AXUniqueId!);
       }
       await new Promise((r) => setTimeout(r, 600));
     }
@@ -68,6 +71,8 @@ export function watchLegacyControls(ctx: ScenarioCtx): { stop: () => Promise<str
     stop: async () => {
       on = false;
       await loop;
+      // REVIEW-H-r4 n-1: a watcher that never read the screen proves nothing.
+      if (reads === 0) throw new HarnessError("the legacy-controls watcher never read the screen");
       return [...seen].sort();
     },
   };
@@ -90,8 +95,8 @@ const scenario: Scenario = {
   async run(ctx) {
     const role = ctx.castMode?.kind === "single" ? ctx.castMode.role : null;
     if (role !== "challenger" && role !== "challenged") throw new HarnessError(`TS-19 runs with Blue as an athlete (this run: ${role ?? "three simulators"})`);
-    await ownWeightMatch(ctx, role, async (side, matchId, red) => {
-      await happyPath(ctx, side, matchId, red);
+    await ownWeightMatch(ctx, role, async (side, matchId, red, gateway) => {
+      await happyPath(ctx, side, matchId, red, gateway);
     });
   },
 };
@@ -107,7 +112,7 @@ export default scenario;
 export async function ownWeightMatch(
   ctx: ScenarioCtx,
   role: "challenger" | "challenged",
-  body: (side: MatchSide, matchId: string, red: MobileOpponent) => Promise<void>,
+  body: (side: MatchSide, matchId: string, red: MobileOpponent, gateway: GatewayWindow) => Promise<void>,
   opts: { redCaps?: string[] } = {},
 ): Promise<void> {
   const sim = ctx.sim("blue");
@@ -128,6 +133,8 @@ export async function ownWeightMatch(
       CONSENT_COLUMNS,
       async () => {
         await prepare(ctx);
+        // The gateway window opens before the handshake, so the face-off's mount is inside it (REVIEW-H-r4 m-K2).
+        const gateway = await openGatewayWindow(ctx.cfg);
         const red = await ctx.bot("red", { capabilities: opts.redCaps ?? [...V2_CAPS] });
         await ctx.step("Red goes live", () => red.goLive());
         let matchId: string;
@@ -151,7 +158,7 @@ export async function ownWeightMatch(
         }
         note("match_rules", (await matchRules(matchId)) ?? null);
         const side = await ctx.matchSide(red, matchId);
-        await body(side, matchId, red);
+        await body(side, matchId, red, gateway);
       },
       { ai_processing_consent_at: new Date().toISOString(), ai_processing_consent_version: AI_PROCESSING_CONSENT_VERSION },
       undefined,
@@ -264,9 +271,8 @@ export async function expectOwnWeightMatch(ctx: ScenarioCtx, matchId: string, wa
   ctx.eq(want ? "db:own-weight-rules-from-both-capabilities" : "db:legacy-rules", { own_weight_only: want, requires_timekeeper: false }, m ? { own_weight_only: m.own_weight_only, requires_timekeeper: m.requires_timekeeper } : null);
 }
 
-async function happyPath(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: MobileOpponent): Promise<void> {
+async function happyPath(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: MobileOpponent, gateway: GatewayWindow): Promise<void> {
   const sim = ctx.sim("blue");
-  const windowStart = new Date(Date.now() - 1_000).toISOString();
   await expectOwnWeightMatch(ctx, matchId, true);
   await ctx.step("Blue reaches the own-weight face-off (Ready at)", () => sim.idb.waitFor(READY_AT, T.step));
   // REVIEW-H-r3 m9: the legacy check controls are watched on every read until live, not once.
@@ -277,7 +283,9 @@ async function happyPath(ctx: ScenarioCtx, side: MatchSide, matchId: string, red
   // differs (an edit while not ready, not counted), so a ready that sends the drawn label instead of
   // the raw weight is refused weight_changed and Blue's ready row never appears.
   ctx.eq("bot:red-weight-on-two-decimals", null, await ctx.step(`Red edits its weight to ${RED_RAW_LBS} (precondition)`, () => side.reweighOwnWeight(RED_RAW_LBS)));
-  await pollUntil("Blue's face-off shows Red's new weight", async () => ((await sim.idb.describe()).some((e) => (e.AXLabel ?? "").includes(RED_RAW_LBS.toFixed(1))) ? true : undefined), { timeoutMs: 15_000 }).catch(() => false);
+  // TA-12 freshness (REVIEW-H-r4 m-5): Blue's face-off shows Red's new weight within 2 s, before Blue's tap.
+  const shown = await pollUntil("Blue's face-off shows Red's new weight", async () => ((await sim.idb.describe()).some((e) => (e.AXLabel ?? "").includes(`${RED_RAW_LBS.toFixed(1)} LBS`) || (e.AXLabel ?? "").includes(`${RED_RAW_LBS.toFixed(1)} lbs`)) ? true : undefined), { timeoutMs: 2_000 }).catch(() => false);
+  ctx.eq("ui:red-new-weight-on-blue-face-off", true, shown, `drawn ${RED_RAW_LBS.toFixed(1)} within 2 s`);
   // The control for that proof, in place: the server refuses a ready carrying the DRAWN label at
   // this weight (asked as Blue through the API, a refusal writes no row), so Blue's accepted ready
   // below can only have carried the raw weight.
@@ -323,13 +331,14 @@ async function happyPath(ctx: ScenarioCtx, side: MatchSide, matchId: string, red
   const second = Math.max(...rows.map((r) => Date.parse(r.ready_at)));
   const gap = live?.started_at ? Date.parse(live.started_at) - second : null;
   ctx.eq("db:start-within-2s-of-the-second-ready", true, gap !== null && gap >= 0 && gap <= 2_000, `started_at minus the second ready_at: ${gap} ms`);
-  const starts = await appCallsSince(ctx.cfg, windowStart, "start_match");
+  const starts = await appCallsIn(ctx.cfg, gateway, "start_match");
   ctx.eq("app:started-the-match", true, starts.includes(200), `the app's start_match statuses at the gateway ${JSON.stringify(starts)}; the bot made ${botCalls(ctx, "start_match")}`);
   ctx.eq("ui:no-check-plate-at-any-point", [], await plate.stop());
   const checks = await tkDb.athleteChecks(matchId);
   ctx.eq("db:zero-weight-check-rows", 0, checks.length);
-  const appChecks = (await appCallsSince(ctx.cfg, windowStart, "check_opponent_weight")).length;
-  ctx.eq("app:no-check-opponent-weight-call", 0, appChecks, "the app's calls at the stack's gateway (user agent ELORATED/...), REVIEW-H-r3 MJ3");
+  const absent = await appAbsenceIn(ctx.cfg, gateway, "check_opponent_weight");
+  ctx.eq("app:no-check-opponent-weight-call", 0, absent.calls.length, "the app's calls at the stack's gateway since before the handshake (user agent ELORATED/...), REVIEW-H-r3 MJ3");
+  ctx.info("app:agents-in-the-window", "the distinct app user agents the window saw (REVIEW-H-r4 m-K3)", absent.agents);
   ctx.skip("ui:interaction-count", "the interaction counter (REVIEW-H-r1 m7) is not built");
 
   await finishWithADraw(ctx, side);

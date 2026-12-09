@@ -115,12 +115,22 @@ async function cameraDenied(ctx: ScenarioCtx, challengerKey: "red" | "green", ch
               const r = await markReady(side.client, mid, seen);
               note("athlete_ready", { who: side.me.displayName, ok: r.ok });
             }
+            // REVIEW-H-r4 m-2: watch the face-off from now: Open Settings must not show before the
+            // queue row is seat_ended, and the release must come "at once" (bounded from the seat).
+            const seatedAt = Date.now();
+            let settingsBeforeRelease = false;
             const ended = await pollUntil("the simulator's seat released", async () => {
               const r = (await queryJson<{ status: string; seat_end_reason: string | null }>(
                 `select status, seat_end_reason from public.match_timekeeper_queue where match_id = ${lit(mid)} and invitee_id = ${lit(tkId)}`,
               ))[0];
-              return r && r.status === "seat_ended" ? r : undefined;
+              if (r && r.status === "seat_ended") return r;
+              if (await sim.idb.find({ id: "faceoff-open-settings" })) settingsBeforeRelease = true;
+              return undefined;
             }, { timeoutMs: 20_000 }).catch(() => null);
+            const releaseMs = ended ? Date.now() - seatedAt : null;
+            ctx.eq("ui:no-open-settings-before-the-release", false, settingsBeforeRelease);
+            ctx.eq("db:released-within-8s-of-the-seat", true, releaseMs !== null && releaseMs <= 8_000, `${releaseMs} ms from the seat read to seat_ended (bound 8 s: the face-off mounts after the accept)`);
+            ctx.skip("app:no-open-settings-call-while-seated", "the app's openSettings call is not observable from the harness (no interceptor or dev log for it): not written yet");
             ctx.eq("db:seat-released-camera-denied", { status: "seat_ended", seat_end_reason: "camera_denied" }, ended ?? null);
             const rows = await tkDb.ready(mid);
             ctx.eq("db:readies-stay-after-camera-denied", [challenger.me.id, challenged.me.id].sort(), [...rows].sort());

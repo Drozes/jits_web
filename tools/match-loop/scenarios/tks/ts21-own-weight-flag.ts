@@ -5,28 +5,27 @@ import { lit, queryJson } from "../../lib/psql";
 import { HarnessError, pace, pollUntil } from "../../lib/util";
 import { tkDb } from "../../oracle/tk-db";
 import { ARENA_GO_LIVE, ARENA_GO_OFFLINE } from "../../sim/screens";
-import { DevSim, sendLive } from "../../sim/dev-sim";
 import { T } from "../flows";
 import { TKS_STUBS } from "./stubs";
+import { appAbsenceIn, appCallsIn, openGatewayWindow, type GatewayWindow } from "../../lib/kong";
 import { READY_AT } from "./ts01-happy-path";
 import { tapInView, finishWithADraw, bothLive, blueTapsReadyAt, expectOwnWeightMatch, ownWeightMatch } from "./ts19-own-weight-happy";
 
 /**
  * TS-21 (plan 7.5): the two-athlete weight flag, Blue on the simulator.
- *  - Case "blue-keeps": Red's bot flags Blue's weight; Blue answers "My
- *    weight is right" on the subject panel (the simulator's write: the flag
- *    row `answered`/`kept`); with both ready rows and the flag still open the
- *    match does not start by itself; Red continues and the match starts.
- *  - Case "blue-cancels": Blue flags Red from the opponent card (the
- *    simulator's write: an open flag, flagger Blue); Red's bot re-weighs in
- *    its answer; Blue taps "Still not right, cancel match": the match is
- *    cancelled with reason `weight_dispute`.
- * Not covered yet (recorded skipped): the 2:00 timeout that continues, the
- * second athlete's flag, Leave during an unanswered flag.
+ *  - "blue-keeps": Red flags Blue; Blue answers "My weight is right" (the
+ *    simulator's write: the flag row `answered`/`kept`); Red continues; Blue
+ *    readies again; the app starts the match.
+ *  - "flag-holds-the-start" (REVIEW-H-r4 R4-M1): both ready rows stand while
+ *    Blue's own flag waits for Blue's decision; over a window longer than the
+ *    app's retry cap the gateway sees no app start_match; Blue continues (the
+ *    simulator's write) and the app starts.
+ *  - "blue-cancels": Blue flags Red; Red re-weighs in its answer; Blue
+ *    cancels: `weight_dispute`, and Red is told.
+ * Not covered yet (recorded skipped): re-weigh then continue, the 2:00
+ * timeout, the second athlete's flag, Leave during an unanswered flag.
  */
 const stub = TKS_STUBS.find((s) => s.id === "TS-21")!;
-/** How long the interceptor holds Blue's start_match while the flag lands. */
-const HOLD_MS = 12_000;
 
 type Raw = { code: string | null };
 async function raw(client: Client, name: string, args: Record<string, unknown>): Promise<Raw> {
@@ -44,13 +43,14 @@ const flagRow = async (matchId: string) =>
 const scenario: Scenario = {
   id: "TS-21",
   tier: "tks",
-  title: `${stub.covers} [keep and continue; flag, re-weigh, cancel; timeout, second flag and Leave not written yet]`,
+  title: `${stub.covers} [keep and continue; the flag holds the start; flag, re-weigh, cancel; timeout, second flag and Leave not written yet]`,
   needs: stub.needs,
   simRoles: stub.simRoles,
   async run(ctx) {
     const role = ctx.castMode?.kind === "single" ? ctx.castMode.role : null;
     if (role !== "challenger" && role !== "challenged") throw new HarnessError(`TS-21 runs with Blue as an athlete (this run: ${role ?? "three simulators"})`);
     await ownWeightMatch(ctx, role, (side, matchId, red) => blueKeeps(ctx, side, matchId, red));
+    await ownWeightMatch(ctx, role, (side, matchId, red, gateway) => flagHoldsTheStart(ctx, side, matchId, red, gateway));
     await ownWeightMatch(ctx, role, (side, matchId, red) => blueCancels(ctx, side, matchId, red));
     ctx.skip("db:re-weigh-then-continue", "the subject re-weighs in the answer and the flagger continues: not written yet (re-weigh is covered by the cancel case)");
     ctx.skip("db:2-00-timeout-continues", "the 2:00 decision lapse: not written yet");
@@ -60,53 +60,99 @@ const scenario: Scenario = {
 };
 export default scenario;
 
+/**
+ * Red flags Blue; Blue answers "My weight is right" on the subject panel
+ * (the simulator's write); Red continues; Blue readies again if the flag
+ * cleared its ready (it does: the flagged athlete's row is deleted); the
+ * app starts the match.
+ */
 async function blueKeeps(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: MobileOpponent): Promise<void> {
   const sim = ctx.sim("blue");
   await expectOwnWeightMatch(ctx, matchId, true);
   await ctx.step("Blue reaches the own-weight face-off (Ready at)", () => sim.idb.waitFor(READY_AT, T.step));
-  // Both ready with Blue's start held (interceptor, the simulator's client only), then the flag lands
-  // before the held start: the start must not happen while the flag is open.
-  try {
-    await ctx.step(`arm the interceptor live: hold Blue's start_match ${HOLD_MS} ms`, () => sendLive(red.client, ctx.ids.blue, DevSim.delay("start_match", HOLD_MS, true)));
-    await pace(800);
-    ctx.eq("bot:red-ready", null, await side.markReadyOwnWeight());
-    await blueTapsReadyAt(ctx, "before the flag", true);
-    await pollUntil("both ready rows", async () => ((await tkDb.ready(matchId)).length >= 2 ? true : undefined), { timeoutMs: T.db }).catch(() => false);
-    const heldAt = Date.now();
-    const flagged = await ctx.step("Red flags Blue's weight (precondition)", () => raw(red.client, "flag_opponent_weight", { p_match_id: matchId }));
-    ctx.eq("bot:red-flagged", null, flagged.code);
-    // REVIEW-H-r3 MJ1: from here until Red decides, the app must make NO start call. The
-    // interceptor stays armed and logs every attempt ("[dev-sim] delaying rpc start_match");
-    // the call held before the flag logged its line before this offset.
-    const flagOffset = ctx.metro.offset();
-    await ctx.step("Blue answers on the subject panel: my weight is right", () => tapInView(ctx, { id: "weight-flag-keep", label: /^My weight is right: \d+\.\d lbs$/ }, T.step));
-    const answered = await pollUntil("the flag answered", async () => {
-      const f = await flagRow(matchId);
-      return f && f.status === "answered" ? f : undefined;
-    }, { timeoutMs: T.db }).catch(() => flagRow(matchId));
-    ctx.eq("db:blue-kept-the-weight", { subject: ctx.ids.blue, status: "answered", answer: "kept" }, { subject: answered?.subject_id ?? null, status: answered?.status ?? null, answer: answered?.answer ?? null });
-    await pace(Math.max(0, heldAt + HOLD_MS + 3_000 - Date.now()));
-    const held = await tkDb.match(matchId);
-    ctx.eq("db:the-match-stays-pending-while-the-flag-is-open", { status: "pending", started: false }, { status: held?.status ?? null, started: !!held?.started_at });
-    const attempts = (ctx.metro.slice(flagOffset).match(/\[dev-sim\] delaying rpc start_match/g) ?? []).length;
-    ctx.eq("app:no-start-call-while-the-flag-is-open", 0, attempts, "the interceptor's log of the app's start_match attempts since the flag opened");
-  } finally {
-    await sendLive(red.client, ctx.ids.blue, DevSim.rpcOff).catch(() => undefined);
-  }
-  ctx.info("db:ready-rows-after-the-flag", "who is still ready once the flag is answered", await tkDb.ready(matchId));
-
-  const botRun = side.readyOwnWeight(T.handshake, { tapReady: true });
-  botRun.catch(() => undefined);
+  const flagged = await ctx.step("Red flags Blue's weight (precondition)", () => raw(red.client, "flag_opponent_weight", { p_match_id: matchId }));
+  ctx.eq("bot:red-flagged", null, flagged.code);
+  await ctx.step("Blue answers on the subject panel: my weight is right", () => tapInView(ctx, { id: "weight-flag-keep", label: /^My weight is right: \d+\.\d lbs$/ }, T.step));
+  const answered = await pollUntil("the flag answered", async () => {
+    const f = await flagRow(matchId);
+    return f && f.status === "answered" ? f : undefined;
+  }, { timeoutMs: T.db }).catch(() => flagRow(matchId));
+  ctx.eq("db:blue-kept-the-weight", { subject: ctx.ids.blue, status: "answered", answer: "kept" }, { subject: answered?.subject_id ?? null, status: answered?.status ?? null, answer: answered?.answer ?? null });
   const decided = await ctx.step("Red continues (precondition)", () => raw(red.client, "decide_weight_flag", { p_match_id: matchId, p_decision: "continue" }));
   ctx.eq("bot:red-continued", null, decided.code);
-  // Blue taps Ready again only if the flag cleared Blue's row (the button is back).
-  const again = await pollUntil("Ready at offered again", async () => ((await sim.idb.find({ ...READY_AT, enabled: true })) ? true : undefined), { timeoutMs: 5_000 }).catch(() => false);
-  if (again) await blueTapsReadyAt(ctx, "after the flag", false);
-  ctx.info("ui:blue-ready-again-needed", "whether Blue had to tap Ready again after the flag", again);
+  // The bot never starts: only the app's auto-start can.
+  const botRun = side.readyOwnWeight(T.handshake, { tapReady: true, autoStart: false });
+  botRun.catch(() => undefined);
+  await blueTapsReadyAt(ctx, "after the flag", true);
   await bothLive(ctx, botRun);
   // Red's own decide wrote this row: a bot: record; the consequence (the start) is the proof.
   const closed = await flagRow(matchId);
   ctx.eq("bot:flag-closed-continued", { status: "closed", outcome: "continued" }, { status: closed?.status ?? null, outcome: closed?.outcome ?? null });
+  await finishWithADraw(ctx, side);
+}
+
+/** Longer than the app's retry cap after a failed start (PERSISTENT_RETRY_CAP_MS, 8 s) with margin. */
+const HOLD_WATCH_MS = 15_000;
+
+/**
+ * REVIEW-H-r4 R4-M1: the automatic start never fires while a flag is open.
+ * Blue readies first (Red not yet ready, so nothing can start), then Blue
+ * flags Red from the opponent card; Red keeps its weight and readies again,
+ * so BOTH ready rows stand while the flag waits for Blue's decision and no
+ * start call is in flight. Over a window longer than the app's retry cap,
+ * the gateway must see NO app `start_match`. Then Blue continues (the
+ * simulator's write) and the app starts the match.
+ * Probe (request only, `MATCH_LOOP_PROBE=fake-app-start`): one start_match
+ * sent with the app's user agent inside the window stands in for a broken
+ * app, and `app:no-start-call-while-the-flag-is-open` must then go red.
+ */
+async function flagHoldsTheStart(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: MobileOpponent, gateway: GatewayWindow): Promise<void> {
+  const sim = ctx.sim("blue");
+  await expectOwnWeightMatch(ctx, matchId, true);
+  await ctx.step("Blue reaches the own-weight face-off (Ready at)", () => sim.idb.waitFor(READY_AT, T.step));
+  await blueTapsReadyAt(ctx, "before the flag (Red not ready)", false);
+  const blueReady = await pollUntil("Blue's ready row", async () => ((await tkDb.ready(matchId)).includes(ctx.ids.blue) ? true : undefined), { timeoutMs: T.db }).catch(() => false);
+  ctx.eq("env:blue-ready-before-the-flag", true, blueReady);
+  await ctx.step("Blue questions Red's weight from the opponent card", () => tapInView(ctx, { id: "own-weight-flag-link" }, T.step));
+  await ctx.step("Blue asks Red to re-weigh", () => tapInView(ctx, { id: "weight-flag-ask", label: "Ask them to re-weigh" }, T.step));
+  const open = await pollUntil("Blue's flag", async () => (await flagRow(matchId)) ?? undefined, { timeoutMs: T.db }).catch(() => null);
+  ctx.eq("db:blue-flagged-red", { flagger: ctx.ids.blue, subject: red.me.id, status: "open" }, { flagger: open?.flagger_id ?? null, subject: open?.subject_id ?? null, status: open?.status ?? null });
+  const blueSeen = (await side.ownWeightState())?.weights.find((w) => w.athleteId === ctx.ids.blue)?.weight ?? null;
+  const kept = await ctx.step("Red keeps its weight (precondition)", () => raw(red.client, "answer_weight_flag", { p_match_id: matchId, p_new_weight: null, p_opponent_weight_seen: blueSeen }));
+  ctx.eq("bot:red-kept-its-weight", null, kept.code);
+  // The window opens before Red's ready: from here until Blue decides, both readies may stand.
+  const watch = await openGatewayWindow(ctx.cfg);
+  const readied = await ctx.step("Red readies while the flag waits for Blue's decision (precondition)", () => raw(red.client, "mark_match_ready", { p_match_id: matchId, p_opponent_weight_seen: blueSeen }));
+  ctx.eq("bot:red-ready-during-the-flag", null, readied.code);
+  const rows = await tkDb.ready(matchId);
+  const f = await flagRow(matchId);
+  ctx.eq("env:both-ready-with-the-flag-open", { ready: [ctx.ids.blue, red.me.id].sort(), flag: "answered" }, { ready: [...rows].sort(), flag: f?.status ?? null });
+  if (process.env.MATCH_LOOP_PROBE === "fake-app-start") {
+    const token = (await red.client.auth.getSession()).data.session?.access_token;
+    await fetch(`${ctx.cfg.supabaseUrl}/rest/v1/rpc/start_match`, {
+      method: "POST",
+      headers: { apikey: ctx.cfg.publishableKey, Authorization: `Bearer ${token}`, "Content-Type": "application/json", "User-Agent": "ELORATED/probe CFNetwork/0 Darwin/0" },
+      body: JSON.stringify({ p_match_id: matchId }),
+    }).catch(() => undefined);
+    ctx.info("env:probe-fake-app-start", "PROBE: one start_match with the app's user agent inside the window; this run must be red", true);
+  }
+  await pace(HOLD_WATCH_MS);
+  const absent = await appAbsenceIn(ctx.cfg, watch, "start_match");
+  ctx.eq("app:no-start-call-while-the-flag-is-open", 0, absent.calls.length, `the app's start_match at the gateway over ${HOLD_WATCH_MS} ms with both readies standing and the flag open`);
+  const still = await tkDb.match(matchId);
+  ctx.eq("db:the-match-stays-pending-while-the-flag-is-open", { status: "pending", started: false }, { status: still?.status ?? null, started: !!still?.started_at });
+
+  const botRun = side.readyOwnWeight(T.handshake, { tapReady: false, autoStart: false });
+  botRun.catch(() => undefined);
+  await ctx.step("Blue decides: weight's fine, continue", () => tapInView(ctx, { id: "weight-flag-continue", label: "Weight's fine, continue" }, T.step));
+  const closed = await pollUntil("the flag closed", async () => {
+    const x = await flagRow(matchId);
+    return x && x.status === "closed" ? x : undefined;
+  }, { timeoutMs: T.db }).catch(() => flagRow(matchId));
+  ctx.eq("db:blue-continued", { status: "closed", outcome: "continued" }, { status: closed?.status ?? null, outcome: closed?.outcome ?? null });
+  await bothLive(ctx, botRun);
+  const starts = await appCallsIn(ctx.cfg, gateway, "start_match");
+  ctx.eq("app:started-after-the-decision", true, starts.includes(200), JSON.stringify(starts));
   await finishWithADraw(ctx, side);
 }
 

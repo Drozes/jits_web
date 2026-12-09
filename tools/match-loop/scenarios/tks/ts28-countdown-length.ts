@@ -3,6 +3,7 @@ import type { MatchSide } from "../../bot/match-side";
 import { HarnessError, pollUntil } from "../../lib/util";
 import { T } from "../flows";
 import { TKS_STUBS } from "./stubs";
+import { queryJson } from "../../lib/psql";
 import { tkDb } from "../../oracle/tk-db";
 import { FILM_ON, filmCardSettled, READY_AT } from "./ts01-happy-path";
 import { finishWithADraw, bothLive, blueTapsReadyAt, expectOwnWeightMatch, matchRules, ownWeightMatch } from "./ts19-own-weight-happy";
@@ -77,7 +78,13 @@ async function countdownCase(ctx: ScenarioCtx, side: MatchSide, matchId: string,
   ctx.eq(`bot:${tag}:followed-the-apps-start`, "reconciler", outcome.kind === "started" ? outcome.via : outcome.kind);
   const started = await tkDb.match(matchId);
   const len = filming ? 10 : 3;
-  const waited = w.liveAt !== null && started?.started_at ? w.liveAt - Date.parse(started.started_at) : null;
+  // REVIEW-H-r4 m-1: started_at is on the database's clock, liveAt on the host's: calibrate once
+  // (the database's clock read halfway through a round trip) and put started_at on the host clock.
+  const t0 = Date.now();
+  const dbNow = Number((await queryJson<{ ms: number }>(`select (extract(epoch from clock_timestamp()) * 1000)::float8 as ms`))[0]?.ms);
+  const skew = (t0 + Date.now()) / 2 - dbNow;
+  ctx.info(`env:${tag}:host-minus-db-clock-ms`, "the clock skew subtracted from the measurement", Math.round(skew));
+  const waited = w.liveAt !== null && started?.started_at ? w.liveAt - (Date.parse(started.started_at) + skew) : null;
   ctx.info(`ui:${tag}:countdown-waited-ms`, "started_at to the first read showing the live screen", waited);
   ctx.eq(`ui:${tag}:countdown-is-${len}s`, true, waited !== null && waited >= len * 1000 - 500 && waited <= len * 1000 + 1_500, `waited ${waited} ms; bound ${len * 1000 - 500} to ${len * 1000 + 1_500} (idb read interval)`);
   const rules = await matchRules(matchId);

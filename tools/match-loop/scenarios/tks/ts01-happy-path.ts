@@ -17,7 +17,7 @@ import { prepare } from "../flows";
 import { tkCreationFlags, TK } from "../timekeeper/tk-flows";
 import { TKS_STUBS } from "./stubs";
 import { recordControlSetting } from "./controls";
-import { rpcCallsSince } from "../../lib/kong";
+import { appCallsIn, openGatewayWindow } from "../../lib/kong";
 import { V2_CAPS } from "./ts00-bot-protocol";
 
 /**
@@ -59,6 +59,9 @@ export interface QueuePlan {
 export interface RoleHooks {
   afterRecordAsTimekeeper?: (h: { matchId: string; ui: TimekeeperRoleScreens; challenger: MobileOpponent; challenged: MobileOpponent }) => Promise<void>;
   afterVerdictAsAthlete?: (h: { matchId: string; tkSide: TimekeeperSide; other: MobileOpponent; tkId: string }) => Promise<void>;
+  /** Once live (TS-10): "stop" ends the path there (the hook finished the match its own way). */
+  duringLiveAsTimekeeper?: (h: { matchId: string; ui: TimekeeperRoleScreens; challenger: MobileOpponent; challenged: MobileOpponent }) => Promise<"stop" | void>;
+  duringLiveAsAthlete?: (h: { matchId: string; tkSide: TimekeeperSide; other: MobileOpponent; tkId: string }) => Promise<"stop" | void>;
 }
 
 /** How long an ask waits for its answer before it lapses (plan 5.2, 1:00), plus margin. */
@@ -102,7 +105,7 @@ async function firstPickFalls(
   /** The simulator is an athlete: its finder ticks (and the cron is the backstop), never the harness (REVIEW-H-r3 m8). */
   appTicks = false,
 ): Promise<void> {
-  const since = new Date(Date.now() - 1_000).toISOString();
+  const gw = await openGatewayWindow(ctx.cfg);
   const goldReq = await ctx.step("Gold, the first pick, is asked first", () => requestOf(matchId, goldId));
   ctx.eq("db:the-first-pick-is-asked-first", [`1:${name(goldId)}:asking:prepick`, `2:${name(nextId)}:queued:prepick`], await queueShape(matchId, name));
   if (plan.first === "decline") {
@@ -125,8 +128,8 @@ async function firstPickFalls(
   ).catch(() => queueShape(matchId, name));
   ctx.eq(plan.first === "decline" ? "db:decline-advances-to-the-next-name" : "db:lapse-advances-to-the-next-name", want, got);
   if (appTicks && plan.first === "lapse") {
-    const ticks = await rpcCallsSince(ctx.cfg, since, "tick_timekeeper_match");
-    ctx.info("app:who-ticked-the-lapse", "tick calls at the gateway since the ask (the app's finder; the bots made none)", ticks.length);
+    const ticks = await appCallsIn(ctx.cfg, gw, "tick_timekeeper_match");
+    ctx.info("app:who-ticked-the-lapse", "the app's tick calls at the gateway since the ask (else the cron ticked)", ticks.length);
   }
   // R4-10: no notice to the athletes on a decline or a lapse while the queue still has a name.
   const notices = await queryJson<{ kind: string }>(
@@ -268,6 +271,10 @@ export async function timekeeperRole(ctx: ScenarioCtx, challengerKey: "red" | "g
             const started = await tkDb.waitMatch(mid, "in progress", (m) => m.status === "in_progress" && !!m.started_at, TK.db).catch(() => tkDb.match(mid));
             ctx.eq("db:started-by-simulator", "in_progress", started?.status ?? null);
             await ctx.step("the live screen shows", () => ui.waitLive(20_000));
+            if ((await hooks.duringLiveAsTimekeeper?.({ matchId: mid, ui, challenger, challenged })) === "stop") {
+              finished = true;
+              return;
+            }
             await pace(4_000);
             const holds = await ctx.step("the simulator holds to end", () => ui.holdToEnd(2));
             ctx.info("ui:end-holds", "Hold to end presses made", holds);
@@ -305,6 +312,36 @@ export async function timekeeperRole(ctx: ScenarioCtx, challengerKey: "red" | "g
     }
     await sim.simctl.terminate();
   }
+}
+
+
+/**
+ * Blue sets the pre-picks on the challenge-sent screen to exactly `wanted`,
+ * in order. The rows are checkboxes the app may pre-tick (recent timekeepers
+ * who are live, `defaultPrePicks`), and the tick's order text is a Text whose
+ * testID idb does not list, so the state is read from the picks the app
+ * saved (`challenge_timekeeper_picks`, the app's own write, as postgres):
+ * every saved pick is unticked first, then each wanted row is tapped once in
+ * order, each tap waited for in the saved picks. Returns the saved picks.
+ */
+export async function setPrePicks(ctx: ScenarioCtx, challengeId: string, wanted: string[], name: (id: string) => string): Promise<string[]> {
+  const sim = ctx.sim("blue");
+  const saved = async () =>
+    (await queryJson<{ invitee_id: string }>(`select invitee_id from public.challenge_timekeeper_picks where challenge_id = ${lit(challengeId)} order by position`)).map((r) => r.invitee_id);
+  for (const id of wanted) await ctx.step(`the challenge-sent screen lists ${name(id)} to pre-pick`, () => sim.idb.waitFor({ id: `arena-pre-pick-row-${id}` }, 25_000));
+  // The app's default pre-picks land with the first candidates read: give them a moment to save.
+  await pace(1_500);
+  const pre = await saved();
+  ctx.info("ui:default-pre-picks", "the picks the app saved by itself before any tap", pre.map(name));
+  for (const id of pre) {
+    await ctx.step(`Blue unticks the default pick ${name(id)}`, () => sim.idb.tapQ({ id: `arena-pre-pick-row-${id}` }, 10_000));
+    await pollUntil(`${name(id)} unticked`, async () => (!(await saved()).includes(id) ? true : undefined), { timeoutMs: TK.db });
+  }
+  for (const id of wanted) {
+    await ctx.step(`Blue ticks ${name(id)}`, () => sim.idb.tapQ({ id: `arena-pre-pick-row-${id}` }, 10_000));
+    await pollUntil(`${name(id)} saved`, async () => ((await saved()).includes(id) ? true : undefined), { timeoutMs: TK.db });
+  }
+  return saved();
 }
 
 /** The own-weight face-off's Ready (slice B, TKS-142): "Ready at {w.d} lbs". */
@@ -392,25 +429,10 @@ export async function athleteRole(ctx: ScenarioCtx, role: "challenger" | "challe
                   await ctx.step(`Blue challenges ${other.me.displayName} from the Arena`, () => ctx.ui.challenge(other.me.displayName));
                   const row = await ctx.step(`${other.me.displayName} receives it`, () => other.waitForIncoming(TK.prompt, blueId));
                   challengeId = row.id;
-                  // Blue ticks the picks in order (Gold first when a queue plan puts it in front).
+                  // Blue sets the picks in order (Gold first when a queue plan puts it in front).
                   const wanted = goldId ? [goldId, tkBase.me.id] : [tkBase.me.id];
-                  for (const id of wanted) {
-                    const pickRow = { id: `arena-pre-pick-row-${id}` };
-                    await ctx.step(`the challenge-sent screen lists ${name(id)} to pre-pick`, () => sim.idb.waitFor(pickRow, 25_000));
-                    const tick = await sim.idb.find({ id: `arena-pre-pick-tick-${id}` });
-                    note("pre_pick_tick_before_tap", { who: name(id), tick: tick?.AXLabel ?? null });
-                    if (!/^[12]$/.test(tick?.AXLabel ?? "")) await ctx.step(`Blue ticks ${name(id)}`, () => sim.idb.tapQ(pickRow, 5_000));
-                    await pollUntil(`${name(id)} ticked`, async () => (/^[12]$/.test((await sim.idb.find({ id: `arena-pre-pick-tick-${id}` }))?.AXLabel ?? "") ? true : undefined), { timeoutMs: 8_000 }).catch(() => false);
-                  }
-                  const picks = await pollUntil(
-                    "Blue's pick saved",
-                    async () => {
-                      const r = await queryJson<{ invitee_id: string }>(`select invitee_id from public.challenge_timekeeper_picks where challenge_id = ${lit(challengeId)} order by position`);
-                      return r.length >= (goldId ? 2 : 1) ? r.map((x) => x.invitee_id) : undefined;
-                    },
-                    { timeoutMs: TK.db },
-                  ).catch(() => [] as string[]);
-                  ctx.eq("db:the-pick-the-simulator-saved", (goldId ? [goldId, tkBase.me.id] : [tkBase.me.id]).map(name), picks.map(name));
+                  const picks = await setPrePicks(ctx, challengeId, wanted, name);
+                  ctx.eq("db:the-pick-the-simulator-saved", wanted.map(name), picks.map(name));
                   matchId = await ctx.step(`${other.me.displayName} accepts`, () => other.accept(challengeId));
                 } else {
                   challengeId = await ctx.step(`${other.me.displayName} challenges Blue`, () => other.challenge(blueId));
@@ -472,6 +494,10 @@ export async function athleteRole(ctx: ScenarioCtx, role: "challenger" | "challe
                   note("started", r);
                 });
                 await ctx.step("Blue goes live", () => ctx.ui.waitStep("live", 20_000));
+                if ((await hooks.duringLiveAsAthlete?.({ matchId: mid, tkSide: side, other, tkId: tkBase.me.id })) === "stop") {
+                  finished = true;
+                  return;
+                }
                 await pace(4_000);
                 await ctx.step(`${tkBase.me.displayName} ends and records a draw`, async () => {
                   await side.endClock();

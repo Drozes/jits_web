@@ -68,17 +68,26 @@ const scenario: Scenario = {
     const cast = ctx.requireCast();
     if (ctx.castMode?.kind !== "single") throw new HarnessError("TS-15 on three simulators is not written yet");
     await recordControlSetting(ctx, stub);
+    ctx.skip("db:dispute-window-restarts-from-the-edit", "under the 30-minute dispute override only, the dispute window restarts from the edit (REVIEW-H-r4 m-3): not written yet");
     if (ctx.castMode.role === "timekeeper") {
       await timekeeperRole(ctx, cast.challenger.account as "red", cast.challenged.account as "green", undefined, {
         afterRecordAsTimekeeper: async ({ matchId, ui, challenger, challenged }) => {
           const before = (await tkDb.match(matchId))?.completed_at ?? null;
           const code = (await queryJson<{ code: string }>(`select code from public.submission_types where status = 'active' order by category, sort_order limit 1`))[0]?.code;
           if (!code) throw new HarnessError("no active submission type");
-          await ctx.step("the simulator opens Edit result", () => ui.idb.tapQ({ id: "result-edit-open" }, 10_000));
-          await ctx.step(`the simulator picks ${challenger.me.displayName}'s win`, () => ui.idb.tapQ({ id: `result-winner-${challenger.me.id}` }, 10_000));
-          await ctx.step(`the simulator picks the finish ${code}`, () => ui.idb.tapQ({ id: `result-submission-${code}` }, 10_000));
-          await ctx.step("the simulator saves the change", () => ui.idb.tapQ({ id: "result-record", label: "Save changes", enabled: true }, 10_000));
+          // REVIEW-H-r4 R4-M2: the UI edit runs outside ctx.step, so a control that closes the window
+          // (Edit result gone) cannot record a red before the named DB oracle; its failure is recorded after.
+          let uiError: unknown = null;
+          try {
+            await ui.idb.tapQ({ id: "result-edit-open" }, 10_000);
+            await ui.idb.tapQ({ id: `result-winner-${challenger.me.id}` }, 10_000);
+            await ui.idb.tapQ({ id: `result-submission-${code}` }, 10_000);
+            await ui.idb.tapQ({ id: "result-record", label: "Save changes", enabled: true }, 10_000);
+          } catch (e) {
+            uiError = e;
+          }
           await insideWindow(ctx, matchId, before, [challenger.me.id, challenged.me.id]);
+          ctx.eq("ui:the-simulator-edited-the-result", true, uiError === null, uiError instanceof Error ? uiError.message.slice(0, 300) : undefined);
           const edited = await tkDb.match(matchId);
           const winner = (await queryJson<{ athlete_id: string }>(`select athlete_id from public.match_participants where match_id = ${lit(matchId)} and outcome = 'win'`))[0]?.athlete_id ?? null;
           ctx.eq("db:the-edit-the-simulator-made", { result: "submission", winner: challenger.me.id }, { result: edited?.result ?? null, winner });
@@ -100,7 +109,8 @@ const scenario: Scenario = {
         const r = await ctx.step("Green's bot edits the result to Blue's win (precondition)", () =>
           tkSide.edit({ result: "submission", winnerId: ctx.ids.blue, submissionCode: "armbar", finishTimeSeconds: 1 }, 0),
         );
-        ctx.eq("bot:green-edit-ok", true, r.ok, r.ok ? undefined : `${r.error.code} ${r.error.message}`);
+        // REVIEW-H-r4 R4-M2: the bot's own reply is info; the named DB oracle below is the proof.
+        ctx.info("bot:green-edit-reply", "Green's edit as the server answered it", r.ok ? "ok" : `${r.error.code} ${r.error.message}`);
         await insideWindow(ctx, matchId, before, [ctx.ids.blue, other.me.id]);
         const verdict = await pollUntil("Blue's verdict follows the edit", async () => {
           const v = (await ctx.ui.readSummary()).verdict?.toUpperCase();

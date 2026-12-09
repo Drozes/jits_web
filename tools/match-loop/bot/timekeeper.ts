@@ -366,6 +366,19 @@ export class TimekeeperSide {
     this.startHeartbeat();
   }
 
+  /**
+   * The app going to the background (B-15, TS-10): one heartbeat saying so
+   * (`p_backgrounded`), then no more heartbeats, as a phone whose app is
+   * suspended.
+   */
+  async background(): Promise<void> {
+    if (this.beat) clearInterval(this.beat);
+    this.beat = null;
+    await this.trace.rpc(this.actor, "touchMatchTimekeeper", { matchId: this.matchId, backgrounded: true }, () =>
+      touchMatchTimekeeper(this.client, this.matchId, { cameraReady: true, backgrounded: true }),
+    );
+  }
+
   /** R23: `touch_match_timekeeper` now and every 15 s, while seated. */
   startHeartbeat(): void {
     if (this.beat || this.closed) return;

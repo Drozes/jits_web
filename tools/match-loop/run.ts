@@ -59,6 +59,8 @@ import { simDriver, type SimDriver } from "./sim/fleet";
 import { clearAtLaunch } from "./sim/dev-sim";
 import type { Need } from "./scenarios/context";
 import { exitCodeFor, notRunReason, notRunResult, pendingResult, scenarioResult, type ScenarioResult, type Status } from "./lib/results";
+import { armedControl, controlOutcome } from "./scenarios/tks/controls";
+import { bootedUdids } from "./sim/sims-config";
 
 interface Args {
   tier: "core" | "extended" | "timekeeper" | "tks" | "skeleton" | "all";
@@ -73,6 +75,8 @@ interface Args {
   typecheck: boolean;
   tkFlagOn: boolean;
   noPending: boolean;
+  /** Run as a negative control (plan 7.5): a control must be armed, and each scenario must go red as its control names. */
+  negativeControl: boolean;
   simRole: SimRole | "all" | null;
   threeSims: boolean;
 }
@@ -91,6 +95,7 @@ function parseArgs(argv: string[]): Args {
     typecheck: true,
     tkFlagOn: false,
     noPending: false,
+    negativeControl: false,
     simRole: null,
     threeSims: false,
   };
@@ -113,6 +118,7 @@ function parseArgs(argv: string[]): Args {
     else if (k === "--no-typecheck") a.typecheck = false;
     else if (k === "--tk-flag-on") a.tkFlagOn = true;
     else if (k === "--no-pending") a.noPending = true;
+    else if (k === "--negative-control") a.negativeControl = true;
     else if (k === "--sim-role") a.simRole = parseSimRole(v());
     else if (k === "--three-sims") a.threeSims = true;
     else throw new Error(`unknown flag ${k}`);
@@ -338,6 +344,12 @@ async function main(): Promise<number> {
   // Every run, gate or not (preflight is optional): the flag-OFF tiers must
   // never run with the shared flag left on by hand or by a run whose restore
   // record is gone. The harness never turns off a flag it did not set.
+  // A negative control (nc.sh) patches the stack's code: a normal run never runs on an armed stack,
+  // and a control run never runs on an unarmed one (BE-A's tooling, SLICE-H "BE-A's answer to MJ4").
+  const armed = await armedControl();
+  if (!args.negativeControl && armed) throw new EnvError(`a negative control is armed on this stack (${armed}): disarm it (tks-handoff/tools/negative-controls/nc.sh disarm) before a normal run`);
+  if (args.negativeControl && !armed) throw new EnvError("--negative-control needs a control armed on the stack (nc.sh arm env:<id>)");
+  if (armed) log(`NEGATIVE CONTROL armed: ${armed}`);
   const flagProblem = await timekeeperRoleOffProblem();
   if (flagProblem) throw new EnvError(flagProblem);
   // The harness reads the app under test from its own tree (the timekeeper
@@ -352,6 +364,22 @@ async function main(): Promise<number> {
     const text = file && existsSync(file) ? readFileSync(file, "utf8") : null;
     const problem = embeddedStackProblem(text, stackForApi(cfg.supabaseUrl), `simulator ${u}`);
     if (problem) throw new EnvError(problem);
+  }
+  // REVIEW-H-r4 m-K3: the gateway tells the app's calls by its user agent, which every build of
+  // the app shares; no other booted simulator may run a build on this stack, so "the app" is the
+  // run's own simulator(s). (A physical device on the LAN cannot be seen from here: SLICE-H.)
+  const fleetUdids = new Set([cfg.udid, ...(args.threeSims ? Object.values(cfg.sims) : [])]);
+  const booted = await run("xcrun", ["simctl", "list", "devices", "booted", "-j"]).then((r) => r.stdout, () => "{}");
+  // Only off the shared stack: the gateway oracles run on the integration stack, and the shared
+  // stack's simulators (other sessions' builds) must not block the legacy tiers.
+  for (const u of cfg.stack === "shared" ? [] : bootedUdids(booted)) {
+    if (fleetUdids.has(u)) continue;
+    const container = await run("xcrun", ["simctl", "get_app_container", u, cfg.bundleId, "app"]).then((r) => r.stdout.trim(), () => "");
+    const file = container ? join(container, "EXConstants.bundle", "app.config") : "";
+    const text = file && existsSync(file) ? readFileSync(file, "utf8") : null;
+    if (text !== null && embeddedStackProblem(text, stackForApi(cfg.supabaseUrl), u) === null && /SUPABASE_URL/.test(text)) {
+      throw new EnvError(`another booted simulator (${u}) has a build on the ${cfg.stack} stack: shut it down, so the gateway's app calls are this run's simulator's`);
+    }
   }
   const treeProblem = metroTreeProblem(metroRoot, REPO_ROOT);
   if (treeProblem) throw new EnvError(treeProblem);
@@ -508,6 +536,9 @@ async function main(): Promise<number> {
     notImplemented: NOT_IMPLEMENTED,
     scenarios: results,
   };
+  // A control run is judged by negativeControlVerdict: a pass is the scenario going red as named.
+  const controls = args.negativeControl ? results.map((r) => controlOutcome(r, armed)) : [];
+  if (args.negativeControl) (out as Record<string, unknown>).negativeControls = controls;
   const resultPath = join(runDir, "result.json");
   writeFileSync(resultPath, redactJson(out, 2));
   appendFileSync(
@@ -516,8 +547,14 @@ async function main(): Promise<number> {
   );
   log(`result: ${resultPath}`);
   log(`summary: ${JSON.stringify(summary)}`);
+  if (args.negativeControl) {
+    for (const c of controls) log(`negative control ${c.id}: ${c.passed ? "PASSED (went red as named)" : "FAILED"} - ${c.why}`);
+    return controls.length > 0 && controls.every((c) => c.passed) ? 0 : 1;
+  }
   return exitCodeFor(results);
 }
+
+
 
 main()
   .then(async (code) => {

@@ -483,7 +483,10 @@ function describeTarget(el: AXElement): string {
  */
 export function sameTarget(els: AXElement[], el: AXElement): AXElement | undefined {
   if (el.AXUniqueId) return els.find((e) => e.AXUniqueId === el.AXUniqueId);
-  return els.find((e) => e.type === el.type && (e.AXLabel ?? "") === (el.AXLabel ?? "")) ?? (el.type === "Application" ? el : undefined);
+  // idb reports some Pressables as StaticText or Button from one read to the next (REVIEW-H-r4 m-4):
+  // same label and type first, then the same label alone.
+  const label = el.AXLabel ?? "";
+  return els.find((e) => e.type === el.type && (e.AXLabel ?? "") === label) ?? (label ? els.find((e) => (e.AXLabel ?? "") === label && e.type !== "Application") : undefined) ?? (el.type === "Application" ? el : undefined);
 }
 
 /**

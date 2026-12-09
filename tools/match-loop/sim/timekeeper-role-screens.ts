@@ -143,12 +143,16 @@ export class TimekeeperRoleScreens {
     throw new ExpectationTimeout(`the result form after ${holds} holds of Hold to end`, holds * 6_000, summarise(els));
   }
 
-  /** Draw, then Record; resolves once the done screen shows. */
+  /**
+   * Draw, then Record; resolves once the done screen shows: its Done, or its
+   * Edit result while the edit window is open (a control that closes the
+   * window hides Edit result, REVIEW-H-r4 R4-M2).
+   */
   async recordDraw(timeoutMs = 20_000): Promise<void> {
     await this.tapFresh(TK_ROLE_UI.draw, 10_000);
     await new Promise((r) => setTimeout(r, 800));
     await this.tapFresh({ ...TK_ROLE_UI.record, enabled: true }, 10_000);
-    await this.idb.waitFor(TK_ROLE_UI.editOpen, timeoutMs);
+    await this.idb.waitAny([TK_ROLE_UI.editOpen, TK_ROLE_UI.doneExit], timeoutMs);
   }
 
   /** Done: leave the done screen (a request waits while a match screen is up, spike trap 5). */

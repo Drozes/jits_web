@@ -9,7 +9,7 @@ import { T } from "../flows";
 import { TKS_STUBS } from "./stubs";
 import { recordControlSetting } from "./controls";
 import { READY_AT } from "./ts01-happy-path";
-import { appCallsSince } from "../../lib/kong";
+import { appCallsIn, openGatewayWindow } from "../../lib/kong";
 import { botCalls, finishWithADraw, bothLive, blueTapsReadyAt, expectOwnWeightMatch, ownWeightMatch } from "./ts19-own-weight-happy";
 
 /**
@@ -85,7 +85,8 @@ async function d12(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: Mobi
       pollUntil("the app's held start_match", () => (/\[dev-sim\] delaying rpc start_match/.test(ctx.metro.slice(ctx.metroStart)) ? true : undefined), { timeoutMs: 8_000 }),
     );
     const heldAt = Date.now();
-    const heldIso = new Date(heldAt - 500).toISOString();
+    // The held call reaches the gateway only when the hold ends, after this marker (REVIEW-H-r4 m-K2).
+    const held = await openGatewayWindow(ctx.cfg);
 
     const edited = await ctx.step(`Red edits its weight to ${RED_NEW_LBS} (Not my weight? Edit)`, () => side.reweighOwnWeight(RED_NEW_LBS));
     ctx.eq("bot:red-edit-ok", null, edited);
@@ -105,13 +106,18 @@ async function d12(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: Mobi
       { timeoutMs: 10_000 },
     ).catch(() => null);
     ctx.eq("ui:updated-tag-and-line-shown", true, !!updated && updated.includes(`${RED_NEW_LBS.toFixed(1)} lbs`), updated ?? "no UPDATED tag and line");
+    // PM-TKS-89: "Ready at" shows at once with the UPDATED state and its "tap Ready again" line, even
+    // while this phone's earlier start call is still in flight (held here). EXPECTED RED until the
+    // app fix on tks/copy-fix merges into tks/integration (SLICE-H section 9); never weakened.
+    const atOnce = await pollUntil("Ready at with the UPDATED state", async () => (await sim.idb.find({ ...READY_AT, enabled: true }))?.AXLabel ?? undefined, { timeoutMs: 5_000 }).catch(() => null);
+    ctx.eq("ui:ready-offered-at-once-with-the-updated-line", true, !!atOnce, atOnce ?? "no enabled Ready at within 5 s of UPDATED (PM-TKS-89; expected red until tks/copy-fix merges)");
 
     // The held call lands after the edit (REVIEW-H-r3 m1): proven by the gateway, where the app's
     // start_match shows as a refused call (4xx) beyond the bot's own raw one, and it starts nothing.
     const landed = await pollUntil(
       "the app's held start_match at the gateway",
       async () => {
-        const st = await appCallsSince(ctx.cfg, heldIso, "start_match");
+        const st = await appCallsIn(ctx.cfg, held, "start_match");
         return st.some((x) => x >= 400) ? st : undefined;
       },
       { timeoutMs: HOLD_MS + 10_000 },
@@ -119,10 +125,9 @@ async function d12(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: Mobi
     ctx.eq("app:the-held-start-reached-the-server-and-was-refused", true, !!landed, JSON.stringify(landed));
     const still = await tkDb.match(matchId);
     ctx.eq("db:the-held-start-started-nothing", { status: "pending", started: false }, { status: still?.status ?? null, started: !!still?.started_at });
-    // Ready is hidden while this phone's start is in flight (held here); once the held call is
-    // refused, the face-off offers "Ready at" again. "Ready at" names MY weight (TKS-142).
+    // After the held call's refusal the app re-reads silently and still offers "Ready at" (my weight, TKS-142).
     const again = await pollUntil("Ready at offered again", async () => (await sim.idb.find({ ...READY_AT, enabled: true }))?.AXLabel ?? undefined, { timeoutMs: 10_000 }).catch(() => null);
-    ctx.eq("ui:ready-offered-again-after-the-held-start-is-refused", true, !!again, again ?? "no enabled Ready at");
+    ctx.eq("ui:ready-offered-after-the-held-start-is-refused", true, !!again, again ?? "no enabled Ready at");
   } finally {
     await sendLive(red.client, blueId, DevSim.rpcOff).catch(() => undefined);
   }

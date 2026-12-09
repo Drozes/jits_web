@@ -17,12 +17,15 @@ import { TKS_STUBS } from "./stubs";
 import ts00 from "./ts00-bot-protocol";
 import ts01, { queuedHappyPath } from "./ts01-happy-path";
 import ts05 from "./ts05-seat-failure";
+import ts10 from "./ts10-away-after-start";
 import ts15 from "./ts15-edit-window";
+import ts16 from "./ts16-races";
 import ts19 from "./ts19-own-weight-happy";
 import ts20 from "./ts20-own-weight-d12";
 import ts21 from "./ts21-own-weight-flag";
 import ts22 from "./ts22-capability-mix";
 import ts24 from "./ts24-edit-cap";
+import ts25 from "./ts25-unanswered-flag";
 import ts27 from "./ts27-camera-denied";
 import ts28 from "./ts28-countdown-length";
 
@@ -35,8 +38,10 @@ const WRITTEN: Record<string, Scenario> = {
   "TS-02": queuedHappyPath("TS-02", { first: "decline" }),
   "TS-03": queuedHappyPath("TS-03", { first: "lapse" }),
   "TS-05": ts05,
+  "TS-10": ts10,
   "TS-15": ts15,
-  "TS-19": ts19, "TS-20": ts20, "TS-21": ts21, "TS-22": ts22, "TS-24": ts24, "TS-27": ts27, "TS-28": ts28 };
+  "TS-16": ts16,
+  "TS-19": ts19, "TS-20": ts20, "TS-21": ts21, "TS-22": ts22, "TS-24": ts24, "TS-25": ts25, "TS-27": ts27, "TS-28": ts28 };
 
 export const TKS_SCENARIOS: Scenario[] = TKS_STUBS.map((s): Scenario => WRITTEN[s.id] ?? {
   id: s.id,

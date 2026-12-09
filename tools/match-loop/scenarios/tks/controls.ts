@@ -17,6 +17,8 @@
 import type { ScenarioCtx } from "../context";
 import type { TksStub } from "./stubs";
 import { queryJson } from "../../lib/psql";
+import { negativeControlVerdict, type ScenarioResult } from "../../lib/results";
+import { TKS_STUBS } from "./stubs";
 
 /** The control the stack is armed for (`public.tks_negative_control()`), or null on a normal stack. */
 export async function armedControl(): Promise<string | null> {
@@ -35,4 +37,14 @@ export async function recordControlSetting(ctx: ScenarioCtx, stub: Pick<TksStub,
     return;
   }
   ctx.eq(stub.control.settingActive, stub.control.settingActive, armed, "public.tks_negative_control() on this stack");
+}
+
+/** One scenario's control verdict (the stub's named oracles; the armed control must be the scenario's). */
+export function controlOutcome(r: ScenarioResult, armed: string | null): { id: string; armed: string | null; passed: boolean; why: string } {
+  const base = r.id.split("@")[0];
+  const control = TKS_STUBS.find((s) => s.id === base)?.control;
+  if (!control) return { id: r.id, armed, passed: false, why: "this scenario has no negative control" };
+  if (armed !== control.settingActive) return { id: r.id, armed, passed: false, why: `the armed control is ${armed}, not ${control.settingActive}` };
+  const v = negativeControlVerdict(r, control);
+  return { id: r.id, armed, passed: v.passed, why: v.why };
 }

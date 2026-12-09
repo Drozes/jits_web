@@ -58,3 +58,13 @@ export function metroPortProblem(metroLogText: string, metroUrl: string): string
   const want = new URL(metroUrl).port;
   return logged === want ? null : `metroUrl ${metroUrl} is not the Metro of the Metro log (it waits on port ${logged})`;
 }
+
+/** The udids in `xcrun simctl list devices booted -j` output (pure, for tests). */
+export function bootedUdids(json: string): string[] {
+  try {
+    const d = JSON.parse(json) as { devices?: Record<string, { udid: string; state: string }[]> };
+    return Object.values(d.devices ?? {}).flat().filter((x) => x.state === "Booted").map((x) => x.udid);
+  } catch {
+    return [];
+  }
+}
