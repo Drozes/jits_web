@@ -78,7 +78,8 @@ async function countdownAndGo(d: SimDriver, t0: number, timeoutMs: number, timel
     if (timer && countdownAt === null) countdownAt = at;
     // GO: the timer says "Go", or the countdown it showed is gone (an athlete's live screen has no End;
     // run 175: the timer left both athletes' screens about 3.8 s after the tap of a 3 s countdown).
-    const go = els.some((e) => e.AXLabel === "Go") || (countdownAt !== null && timer === null && els.length > 0);
+    // REVIEW-H-r9 round 12 m1: the fallback (the timer gone) counts only when the same read shows the live step.
+    const go = els.some((e) => e.AXLabel === "Go") || (countdownAt !== null && timer === null && (await d.ui.currentStep(els)) === "live");
     if (go) goAt = at;
     timeline.push(`${at - t0}:${timer ?? (goAt ? "GO" : "-")}`);
     if (goAt === null) await new Promise((r) => setTimeout(r, 80));

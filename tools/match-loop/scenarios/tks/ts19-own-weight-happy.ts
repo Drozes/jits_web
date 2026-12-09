@@ -115,7 +115,7 @@ export async function ownWeightMatch(
   ctx: ScenarioCtx,
   role: "challenger" | "challenged",
   body: (side: MatchSide, matchId: string, red: MobileOpponent, gateway: GatewayWindow) => Promise<void>,
-  opts: { redCaps?: string[] } = {},
+  opts: { redCaps?: string[]; flagOn?: boolean } = {},
 ): Promise<void> {
   const sim = ctx.sim("blue");
   const note = (what: string, payload: unknown) => ctx.trace.note("harness", what, payload);
@@ -125,7 +125,9 @@ export async function ownWeightMatch(
   });
   try {
     const flag = (await queryJson<{ enabled: boolean }>(`select enabled from public.feature_flags where key = 'timekeeper_role'`))[0]?.enabled ?? false;
-    ctx.eq("env:timekeeper-role-off", false, flag, "a two-athlete match");
+    // TS-18: the caller holds the flag ON (withFlags) for a capability mix that must still be two-athlete.
+    if (opts.flagOn) ctx.eq("env:timekeeper-role-on", true, flag, "TS-18: the flag held on by the caller");
+    else ctx.eq("env:timekeeper-role-off", false, flag, "a two-athlete match");
     await ctx.step("arm the simulated camera at launch (devSim), then close the app", async () => {
       await armAtLaunch(sim.udid, ctx.cfg.bundleId, DevSim.cameraReady);
       await sim.simctl.terminate();

@@ -70,6 +70,8 @@ export const SKIP_THE_RELEASE = `${DevSim.cameraDenied},${DevSim.drop("release_t
 
 /** The seated simulator's run, handed to the body once both athletes are ready (bots). */
 export interface SeatedSim {
+  /** Demo Gold's timekeeper bot (the second pick), listening. */
+  gold: TimekeeperBot;
   mid: string;
   tkId: string;
   goldId: string;
@@ -157,7 +159,7 @@ export async function simulatorSeated(
               const r = await markReady(side.client, mid, seen);
               note("athlete_ready", { who: side.me.displayName, ok: r.ok });
             }
-            await body({ mid, tkId, goldId, challenger, challenged, ui, name });
+            await body({ gold, mid, tkId, goldId, challenger, challenged, ui, name });
           },
           note,
         );

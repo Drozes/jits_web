@@ -76,6 +76,18 @@ async function blueKeeps(ctx: ScenarioCtx, side: MatchSide, matchId: string, red
   const flagged = await ctx.step("Red flags Blue's weight (precondition)", () => raw(red.client, "flag_opponent_weight", { p_match_id: matchId }));
   ctx.eq("bot:red-flagged", null, flagged.code);
   await ctx.frameWhen("P-TKS-04/3", { id: "weight-flag-keep" });
+  // VISUAL-CONFORMANCE r2-5 (--frames only): the keyboard over the flagged panel's weight field (on the SE).
+  if (ctx.opts.frames) {
+    // Evidence only: a raw press at the field's centre once scrolled into view (the guard's re-resolution
+    // picked another element on the SE, run 184), then the frame with the keyboard up.
+    const field = await ctx.idb.waitFor({ id: "weight-flag-answer-input" }, 5_000).catch(() => null);
+    if (field) {
+      const el = ctx.idb.onScreen(field) ? field : await ctx.idb.scrollTo({ id: "weight-flag-answer-input" });
+      await ctx.idb.probeTap(el.frame.x + el.frame.width / 2, el.frame.y + el.frame.height / 2);
+      await ctx.frameAfter("P-TKS-04/3", 1_200, "keyboard up");
+      await ctx.ui.dismissKeyboard();
+    }
+  }
   await ctx.step("Blue answers on the subject panel: my weight is right", () => tapInView(ctx, { id: "weight-flag-keep", label: /^My weight is right: \d+\.\d lbs$/ }, T.step));
   const answered = await pollUntil("the flag answered", async () => {
     const f = await flagRow(matchId);

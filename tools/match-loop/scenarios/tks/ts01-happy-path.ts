@@ -525,7 +525,9 @@ export async function athleteRole(ctx: ScenarioCtx, role: "challenger" | "challe
                 ctx.eq("ui:film-card-on-with-no-tap", FILM_ON.label, film, "simulated camera, consent seeded current");
                 ctx.eq("ui:no-weight-check-plate", false, !!(await sim.idb.find({ id: "faceoff-weight-check-plate" })));
                 await ctx.frame("P-TKS-03/1");
-                await ctx.step("Blue taps Ready at", () => sim.idb.tapQ({ ...READY_AT, enabled: true }, 10_000));
+                // A hook may have readied Blue already (TS-13: a kept answer readies the subject): no second tap then.
+                if (!(await tkDb.ready(mid)).includes(blueId)) await ctx.step("Blue taps Ready at", () => sim.idb.tapQ({ ...READY_AT, enabled: true }, 10_000));
+                else ctx.trace.note("harness", "blue_already_ready", { by: "the hook" });
                 const blueReady = await pollUntil("Blue's ready row", async () => ((await tkDb.ready(mid)).includes(blueId) ? true : undefined), { timeoutMs: TK.db }).catch(() => false);
                 ctx.eq("db:the-ready-the-simulator-made", true, blueReady);
                 await ctx.frameAfter("P-TKS-03/2", 1_000);

@@ -215,7 +215,7 @@ test("the ten negative controls of plan 7.5 each sit on their scenario", () => {
 });
 
 test("every TS scenario not written yet is a stub (never runs); all are in tier tks only, never in the flag-OFF guard", () => {
-  const written = new Set(["TS-00", "TS-01", "TS-02", "TS-03", "TS-05", "TS-06", "TS-10", "TS-11", "TS-12", "TS-14", "TS-15", "TS-16", "TS-19", "TS-20", "TS-21", "TS-22", "TS-24", "TS-25", "TS-26", "TS-27", "TS-28", "TS-31", "TS-32"]);
+  const written = new Set(["TS-00", "TS-01", "TS-02", "TS-03", "TS-05", "TS-06", "TS-07", "TS-09", "TS-10", "TS-11", "TS-12", "TS-13", "TS-14", "TS-15", "TS-16", "TS-18", "TS-19", "TS-20", "TS-21", "TS-22", "TS-24", "TS-25", "TS-26", "TS-27", "TS-28", "TS-29", "TS-30", "TS-31", "TS-32"]);
   for (const s of TKS_SCENARIOS) {
     assert.equal(s.stub === true, !written.has(s.id), s.id);
     assert.equal(s.tier, "tks", s.id);
@@ -540,6 +540,7 @@ const BLOCKED_CONTROLS: Record<string, string> = {};
  * judged once here against every control whose scenario runs through it.
  */
 const RUNNER_PRE_HOOK_UNAFFECTED: Record<string, string> = {
+  "env:timekeeper-role-on": "TS-18's flag-on precondition (only when the caller holds the flag on; never under a control)",
   "env:simulator-seated-before-the-denied-camera": "the seat, before the camera's release (TS-27's runner)",
   "env:simulator-seated-before-leaving": "the seat, before the Leave (TS-05's timekeeper role)",
   "db:the-pick-the-challenger-saved": "the pre-pick, before the match exists (three simulators)",
@@ -586,8 +587,8 @@ const HOOKS_OF: Record<string, { file: string; calls: string[] }[]> = {
     { file: "three-sims.ts", calls: ["hooks.beforeReadies?.("] },
   ],
   "TS-15": [{ file: "ts01-happy-path.ts", calls: ["hooks.afterRecordAsTimekeeper?.(", "hooks.afterVerdictAsAthlete?.("] }],
-  "TS-05": [{ file: "ts27-camera-denied.ts", calls: ["await body({ mid, tkId"] }],
-  "TS-27": [{ file: "ts27-camera-denied.ts", calls: ["await body({ mid, tkId"] }],
+  "TS-05": [{ file: "ts27-camera-denied.ts", calls: ["await body({ gold, mid, tkId"] }],
+  "TS-27": [{ file: "ts27-camera-denied.ts", calls: ["await body({ gold, mid, tkId"] }],
   "TS-20": [{ file: "ts19-own-weight-happy.ts", calls: ["await body(side, matchId, red, gateway)"] }],
   "TS-24": [{ file: "ts19-own-weight-happy.ts", calls: ["await body(side, matchId, red, gateway)"] }],
   "TS-25": [{ file: "ts19-own-weight-happy.ts", calls: ["await body(side, matchId, red, gateway)"] }],

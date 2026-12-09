@@ -207,8 +207,9 @@ export const CONSUMED_IDS: ReadonlyArray<{
   slice?: "A" | "B";
 }> = [
   { id: "TK-D9", fate: "kept" },
-  // Read since the deck freeze: TS-05's timekeeper Leave alert.
+  // Read since the deck freeze: TS-05's timekeeper Leave alert, TS-07's exit toast.
   { id: "TK-K14", fate: "kept" },
+  { id: "TK-K17", fate: "kept" },
   { id: "TK-W1", fate: "successor", successor: "TKS-029", slice: "A" },
   { id: "TK-P7", fate: "successor", successor: "TKS-040", slice: "A" },
   { id: "TK-P17", fate: "retired", slice: "A" },

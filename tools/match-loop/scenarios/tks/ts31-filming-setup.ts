@@ -30,6 +30,9 @@ const scenario: Scenario = {
     if (role !== "challenger" && role !== "challenged") throw new HarnessError(`TS-31 runs with Blue as an athlete (this run: ${role ?? "three simulators"})`);
     ctx.skip("ui:interaction-count", "the interaction counter (REVIEW-H-r1 m7) is not built");
     ctx.skip("ui:not-now-puts-the-offer-away", "not written yet");
+    // REVIEW-H-r9 round 12 m2: the OS prompts are simulated by the dev build's camera hook (devSim), never shown here.
+    ctx.skip("ui:os-camera-prompt", "the iOS camera permission prompt: simulated on the dev simulator (devSim camera=ready); a device check item");
+    ctx.skip("ui:os-microphone-prompt", "the iOS microphone permission prompt: simulated on the dev simulator (devSim mic=granted); a device check item");
     await athleteRole(ctx, role, undefined, {
       blueConsentNotCurrent: true,
       onCrewAsAthlete: async () => {

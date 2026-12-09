@@ -3,7 +3,9 @@
  * pass) into one evidence folder, with an INDEX.md that lists every frame of
  * VISUAL-CONFORMANCE.md's checklist as captured or not reached.
  *
- *   npx tsx tools/match-loop/collect-frames.ts --run <run id | latest> --out <dir> [--device "<name>"]
+ *   npx tsx tools/match-loop/collect-frames.ts --run <run id[,run id...] | latest> --out <dir> [--device "<name>"]
+ *
+ * Several runs (comma-separated, e.g. one per --sim-role) are merged into one set and one INDEX.md.
  *
  * The device name defaults to the simulator's name (`xcrun simctl list`)
  * for the run's udid. Copies only; it never deletes anything in `--out`.
@@ -51,14 +53,12 @@ function main(): void {
     }
   };
   if (insideGit(out)) throw new Error(`--out ${out} is inside a git worktree: write the set to tks-evidence/<date>/screens/<device>`);
-  const runId = runArg === "latest" ? latestRun() : runArg;
-  const result = JSON.parse(readFileSync(join(RUNS, runId, "result.json"), "utf8")) as {
-    gitSha: string;
-    udid?: string;
-    stack: { name: string };
-    scenarios: { id: string; frames?: { frame: string; path: string; note?: string }[] }[];
-  };
-  const saved: SavedFrame[] = result.scenarios.flatMap((s) => (s.frames ?? []).map((f) => ({ ...f, scenario: s.id })));
+  const runIds = runArg === "latest" ? [latestRun()] : runArg.split(",").map((r) => r.trim()).filter(Boolean);
+  type Result = { gitSha: string; udid?: string; stack: { name: string }; scenarios: { id: string; frames?: { frame: string; path: string; note?: string }[] }[] };
+  const results = runIds.map((id) => JSON.parse(readFileSync(join(RUNS, id, "result.json"), "utf8")) as Result);
+  const result = results[0];
+  const runId = runIds.join(", ");
+  const saved: SavedFrame[] = results.flatMap((r) => r.scenarios.flatMap((s) => (s.frames ?? []).map((f) => ({ ...f, scenario: s.id }))));
   mkdirSync(out, { recursive: true });
   for (const f of saved) {
     if (existsSync(f.path)) copyFileSync(f.path, join(out, frameFileName(f)));
