@@ -9,6 +9,7 @@ import { FaceoffTopBar, TOP_BAR_FONT_CAP } from "@/components/match-flow/faceoff
 import { VsPlate } from "@/components/match-flow/faceoff/vs-plate";
 import { Mono } from "@/components/match-flow/fight/fight-ui";
 import { arenaActions, isInArenaMatch, useArenaState } from "@/lib/arena/arena-store";
+import { ARENA_HREF } from "@/lib/arena/constants";
 import { useScreenFocused } from "@/lib/navigation/use-screen-focused";
 import { shortName } from "@/lib/match-flow/short-name";
 import { TIMEKEEPER_COPY as C } from "@/lib/match-flow/timekeeper-copy";
@@ -37,6 +38,12 @@ export interface ChallengeSentScreenProps {
  * legacy sent state is the Arena's shipped strip. When the challenge ends
  * (accepted, declined, cancelled, lapsed), it leaves on its own, unless a
  * match screen was pushed over it (the match's exit dismisses to the tabs).
+ *
+ * Always a way back (holistic review NOTE-2): the top bar is drawn even with
+ * no challenge of this id to show (it ended, or a cold or stale
+ * `/challenge/<id>` link), and leaving pops the screen, or, with nothing
+ * under it, replaces it with the Arena tab (`ARENA_HREF`; not a match
+ * screen, so the `exitMatchTo` rule does not apply).
  */
 export function ChallengeSentScreen({ challengeId, me }: ChallengeSentScreenProps) {
   const p = usePalette();
@@ -47,17 +54,57 @@ export function ChallengeSentScreen({ challengeId, me }: ChallengeSentScreenProp
   const mine = outgoing?.challengeId === challengeId ? outgoing : null;
   const [cancelling, setCancelling] = React.useState(false);
 
+  // Back to the Arena: pop this screen, or replace it when nothing is under it.
+  const leave = React.useCallback(() => {
+    if (router.canGoBack()) router.back();
+    else router.replace(ARENA_HREF);
+  }, [router]);
+
   // The challenge ended: back to the Arena, only while this screen is on top and no match was entered.
   const ended = !mine;
   React.useEffect(() => {
     if (!ended || !focused) return;
     const t = setTimeout(() => {
-      if (!isInArenaMatch() && router.canGoBack()) router.back();
+      if (!isInArenaMatch()) leave();
     }, SENT_SCREEN_CLOSE_MS);
     return () => clearTimeout(t);
-  }, [ended, focused, router]);
+  }, [ended, focused, leave]);
 
-  if (!mine) return <View testID="challenge-sent-screen" className="flex-1 bg-surface" />;
+  const topBar = (
+    <FaceoffTopBar
+      label={C["TKS-002"]}
+      labelTestID="challenge-sent-top-label"
+      leave={
+        <StatePressable
+          testID="challenge-sent-back"
+          accessibilityRole="button"
+          accessibilityLabel={C["TKS-A001"]}
+          hitSlop={8}
+          onPress={leave}
+          style={({ pressed }) => ({ height: 44, flexDirection: "row", alignItems: "center", gap: 6, opacity: pressed ? 0.6 : 1 })}
+        >
+          <ChevronLeft size={18} color={p.text} />
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={TOP_BAR_FONT_CAP}
+            className="font-heading uppercase tracking-caps"
+            style={[typeStep("body"), { color: p.text }]}
+          >
+            {C["TKS-001"]}
+          </Text>
+        </StatePressable>
+      }
+    />
+  );
+
+  if (!mine) {
+    // Nothing of this challenge to draw: the top bar alone, at the scroll's own insets.
+    return (
+      <View testID="challenge-sent-screen" className="flex-1 bg-surface" style={{ padding: 16, paddingTop: insets.top + 8 }}>
+        {topBar}
+      </View>
+    );
+  }
   const opp = mine.opponentName;
   const cancel = () => {
     if (cancelling) return;
@@ -68,30 +115,7 @@ export function ChallengeSentScreen({ challengeId, me }: ChallengeSentScreenProp
     <View testID="challenge-sent-screen" className="flex-1 bg-surface">
       {/* A headerless pushed screen: clear the status bar as the face-off it leads to does (`paddingTop: insets.top + 8`). */}
       <ScrollView testID="challenge-sent-scroll" contentContainerStyle={{ padding: 16, paddingTop: insets.top + 8, paddingBottom: 16 + insets.bottom, gap: 16 }}>
-        <FaceoffTopBar
-          label={C["TKS-002"]}
-          labelTestID="challenge-sent-top-label"
-          leave={
-            <StatePressable
-              testID="challenge-sent-back"
-              accessibilityRole="button"
-              accessibilityLabel={C["TKS-A001"]}
-              hitSlop={8}
-              onPress={() => (router.canGoBack() ? router.back() : undefined)}
-              style={({ pressed }) => ({ height: 44, flexDirection: "row", alignItems: "center", gap: 6, opacity: pressed ? 0.6 : 1 })}
-            >
-              <ChevronLeft size={18} color={p.text} />
-              <Text
-                numberOfLines={1}
-                maxFontSizeMultiplier={TOP_BAR_FONT_CAP}
-                className="font-heading uppercase tracking-caps"
-                style={[typeStep("body"), { color: p.text }]}
-              >
-                {C["TKS-001"]}
-              </Text>
-            </StatePressable>
-          }
-        />
+        {topBar}
         <View style={{ gap: 4 }}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
             <Mono testID="challenge-sent-kicker" size="micro" color={p.text3}>
