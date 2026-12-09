@@ -21,7 +21,7 @@ export { ReelPager } from "./reel-pager";
  * status bar. Normally the athlete's own reel (`get_highlight_detail` reads
  * only the caller's), so every owner action is offered. When the own read
  * answers not found, `ViewerPage` falls back to the public winner reel of
- * that id (specs/matches-tab 22.7), whose page forces `canManage` false and
+ * that id (jr_be spec 025 section 14), whose page forces `canManage` false and
  * offers only Report (jits-rog5.11).
  */
 export function ViewerScreen({ id, source, arrivalShare = false }: { id: string | undefined; source: HighlightShareSourceTag; arrivalShare?: boolean }) {

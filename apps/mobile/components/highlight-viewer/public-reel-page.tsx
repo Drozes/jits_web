@@ -18,7 +18,7 @@ import type { ReelBinding } from "./reel-binding";
 const NOT_FOUND = { code: "HIGHLIGHT_NOT_FOUND" } as const;
 
 /**
- * Another athlete's reel from the public Home feed (specs/matches-tab 22.7,
+ * Another athlete's reel from the public Home feed (jr_be spec 025 section 14,
  * home feed contract): a friend's or anyone's winner reel, or either reel of
  * a match you timed. Plays the
  * lane item's render signed for 900 s (`usePublicReelPlayback`) and makes

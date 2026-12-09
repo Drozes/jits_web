@@ -23,7 +23,7 @@ function useOpenFromLane(markSeenLocally: (id: string) => void, source: LanePage
       const item = items[startIndex];
       if (!item) return;
       // Another athlete's reel (friend, timed or public) is never logged to the
-      // own-only funnel (jr_be 025 PD7, spec 22.6); server telemetry for public
+      // own-only funnel (jr_be spec 025); server telemetry for public
       // views is a follow-up (jr_be-2n8.3).
       const logged = item.isOwn;
       if (logged && lane === "home") {

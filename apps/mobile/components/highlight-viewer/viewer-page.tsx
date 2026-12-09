@@ -23,7 +23,7 @@ const NOOP = () => undefined;
  * Single-reel mode only (no lane item: a deep link, a cold start): when the
  * own read answers not found, the reel may be another athlete's public
  * winner reel, so `get_public_highlight_detail` is read and, when it
- * answers, the public page renders (spec 22.7, PA-11). Any other own error
+ * answers, the public page renders (jr_be spec 025 section 14). Any other own error
  * keeps today's states; both not found shows the not-found state.
  */
 export function ViewerPage({ id, source, binding, onClose }: { id: string | undefined; source: HighlightShareSourceTag; binding: ReelBinding; onClose: () => void }) {

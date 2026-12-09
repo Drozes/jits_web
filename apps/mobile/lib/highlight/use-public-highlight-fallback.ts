@@ -11,7 +11,7 @@ export interface PublicHighlightFallback {
 }
 
 /**
- * The single-reel viewer's fallback (specs/matches-tab 22.7, PA-11): with
+ * The single-reel viewer's fallback (jr_be spec 025 section 14): with
  * an id (passed ONLY after the own `get_highlight_detail` read answered not
  * found), reads `get_public_highlight_detail` once and maps it with
  * `publicReelItem` (poster unsigned: the page signs it with the reel).

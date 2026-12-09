@@ -23,7 +23,7 @@ export interface UsePublicReelPlaybackResult {
 }
 
 /**
- * A public winner reel's playback (specs/matches-tab 22.7, jr_be 025): it
+ * A public winner reel's playback (jr_be spec 025 section 14): it
  * signs the lane item's `playback` straight away with a 900 s TTL (through
  * the pager's prefetch cache when `preferCached`, keyed `version:storagePath`
  * like own reels) and NEVER reads `get_highlight_progress`,
@@ -74,7 +74,13 @@ export function usePublicReelPlayback(
       });
       if (cancelled) return;
       if (!result.ok) {
-        setPlaybackFailed(true);
+        // A failed sign may mean the reel stopped being public for me (the
+        // storage policy refuses it): ask the public detail once, so "Try
+        // again" never loops on a reel I can no longer see.
+        const res = await getPublicHighlightDetail(supabase, item.highlightId).catch(() => null);
+        if (cancelled) return;
+        if (res && !res.ok && res.error.code === "HIGHLIGHT_NOT_FOUND") setNotFound(true);
+        else setPlaybackFailed(true);
         return;
       }
       signedAtRef.current = typeof result.signedAt === "number" ? result.signedAt : Date.now();

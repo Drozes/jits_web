@@ -28,7 +28,7 @@ export interface ReelPagerPageProps {
  * (`ViewerPage`) on its pooled player, with the not-yours rule from the
  * lane item (`canManageReel`). A public feed reel plays from the lane
  * item itself (`PublicReelPage`): it never reads the own-only detail or
- * progress RPCs (spec 22.7). Memoised: a landing re-renders only the pages
+ * progress RPCs (jr_be spec 025 section 14). Memoised: a landing re-renders only the pages
  * whose `active` / `swiped` / `showHint` changed.
  */
 export const ReelPagerPage = React.memo(function ReelPagerPage(props: ReelPagerPageProps) {

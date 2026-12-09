@@ -92,9 +92,9 @@ export interface RawMyHighlights {
 
 /**
  * One item of `get_public_highlights(...)`.items and the body of
- * `get_public_highlight_detail` (jr_be 025 section 5.4): a winner reel of a
+ * `get_public_highlight_detail` (jr_be spec 025 sections 5.4 and 14): a winner reel of a
  * match the caller did not compete in. Storage KEYS, never URLs: the client
- * signs them (900 s TTL, jits_web specs/matches-tab 22.5).
+ * signs them (900 s TTL, jr_be spec 025 section 14).
  */
 export interface RawPublicHighlightItem {
   highlight_id: string;
@@ -252,7 +252,7 @@ export type PublicHighlightRelation = "friend" | "timed_by_you" | "other";
 /** Which slice of the public feed to read: `close` = friend + timed_by_you, `others` = other. */
 export type PublicHighlightCircle = "all" | "close" | "others";
 
-/** A public reel (jr_be 025 section 5.4 plus `relation`, camel-cased). */
+/** A public reel (jr_be spec 025 sections 5.4 and 14 plus `relation`, camel-cased). */
 export interface PublicHighlightItem {
   highlightId: string;
   matchId: string;
@@ -281,7 +281,7 @@ export interface PublicHighlightItem {
 }
 
 export interface PublicHighlights {
-  /** False while `public_highlights_enabled` (or clips) is off, and on a backend without jr_be 025. */
+  /** False while `public_highlights_enabled` (or clips) is off, and on a backend without jr_be spec 025. */
   enabled: boolean;
   items: PublicHighlightItem[];
   /** Keyset cursor, verbatim from the server (never round-trip through Date); null on the last page. */
@@ -583,7 +583,7 @@ const PUBLIC_DISABLED: PublicHighlights = { enabled: false, items: [], nextBefor
  * winner reels of completed ranked matches the caller did not compete in,
  * plus both athletes' reels of matches the caller timed, each tagged with
  * its `relation`; `circle` reads one slice (`close` or `others`). Each
- * option is sent only when set. A backend without jr_be 025 ("function not found")
+ * option is sent only when set. A backend without jr_be spec 025 ("function not found")
  * reads as the disabled empty result with `ok: true`: never an error surface.
  */
 export async function getPublicHighlights(
@@ -622,7 +622,7 @@ export async function getPublicHighlights(
  * One public winner reel by id (`get_public_highlight_detail`): the deep-link
  * fallback and the re-sign read. HINT `highlight_not_found` (every "not
  * public for you" case, identically) maps to HIGHLIGHT_NOT_FOUND, the same
- * code `getHighlightDetail` uses. A backend without jr_be 025 reads as not
+ * code `getHighlightDetail` uses. A backend without jr_be spec 025 reads as not
  * found too.
  */
 export async function getPublicHighlightDetail(

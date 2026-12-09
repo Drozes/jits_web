@@ -540,15 +540,17 @@ describe("buildLaneTiles on Home with the public feed (contract D2, D6)", () => 
     expect(kinds(tiles)).toEqual(["building", "ready:p1", "ready:p2", "ready:p3"]);
   });
 
-  it("PA-4: at most 10 ready tiles, then See all when the merged list is longer", () => {
+  it("F2: at most 10 ready tiles; a longer merged list with 10 or fewer own reels shows no See all", () => {
     const items = [reel("o1"), ...Array.from({ length: 10 }, (_, i) => pub(`p${i}`))];
     const tiles = home({ items });
     expect(tiles.filter((t) => t.kind === "ready")).toHaveLength(10);
-    expect(tiles[tiles.length - 1].kind).toBe("see_all");
+    expect(tiles.some((t) => t.kind === "see_all")).toBe(false);
   });
 
-  it("PA-4: See all when any source has more (the hook passes own OR public hasMore)", () => {
+  it("F2: See all when OWN reels have more: more own pages, or more than 10 own items", () => {
     expect(kinds(home({ items: [reel("o1"), pub("p1")], hasMore: true }))).toEqual(["ready:o1", "ready:p1", "see_all"]);
+    const elevenOwn = Array.from({ length: 11 }, (_, i) => reel(`o${i}`));
+    expect(kinds(home({ items: [pub("p"), ...elevenOwn] })).at(-1)).toBe("see_all");
   });
 
   it("Q7 ghost: a merged list of 1 or 2 with no source having more gets one ghost; 3 gets none", () => {

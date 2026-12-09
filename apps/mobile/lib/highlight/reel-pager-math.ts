@@ -17,7 +17,7 @@ export const REEL_LOAD_MORE_THRESHOLD = 3;
  * prefetched URL at least 15 min of life on screen before that renewal.
  */
 export const REEL_SIGN_REUSE_MS = 45 * 60_000;
-/** The ONE public signing TTL, reels and posters (spec 22, PC4: bounds the kill switch at 15 minutes). */
+/** The ONE public signing TTL, reels and posters (jr_be spec 025 section 14: bounds the kill switch at 15 minutes). */
 export const PUBLIC_SIGN_TTL_S = 900;
 /** A reused signature keeps at least this much life on screen. */
 export const SIGN_REUSE_MARGIN_MS = 3 * 60_000;

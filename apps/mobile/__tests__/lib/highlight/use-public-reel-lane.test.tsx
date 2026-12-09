@@ -40,6 +40,13 @@ import {
   usePublicReelLane,
 } from "@/lib/highlight/use-public-reel-lane";
 import { notifyHighlightsChanged, resetHighlightStore } from "@/lib/highlight/highlight-store";
+import { useHighlightFlags } from "@/lib/highlight/use-highlight-flags";
+
+/** The lane as Home mounts it: one flag read decides `enabled`. */
+function useLane(athleteId: string | undefined, circle: "close" | "others") {
+  const f = useHighlightFlags();
+  return usePublicReelLane(athleteId, circle, f.publicEnabled && f.clipsEnabled);
+}
 import { __resetBlocksForTests } from "@/lib/moderation/block-store";
 
 const FLAGS = (over: Record<string, boolean> = {}) => ({
@@ -102,7 +109,7 @@ afterEach(() => {
 describe("usePublicReelLane: fail closed", () => {
   it("makes no RPC call before the flag read lands, and returns nothing", async () => {
     mockGetFlags.mockReturnValue(new Promise(() => undefined));
-    const { result } = renderHook(() => usePublicReelLane("ath-1", "others"));
+    const { result } = renderHook(() => useLane("ath-1", "others"));
     await settle();
     expect(mockGetPublic).not.toHaveBeenCalled();
     expect(result.current).toMatchObject({ items: [], hasMore: false, loading: false });
@@ -115,7 +122,7 @@ describe("usePublicReelLane: fail closed", () => {
     ["a failed flag read", { ok: false, error: { code: "UNKNOWN", message: "x" } }],
   ])("%s: no call, nothing shown, even on focus and a forced refresh", async (_label, flags) => {
     mockGetFlags.mockResolvedValue(flags);
-    const { result } = renderHook(() => usePublicReelLane("ath-1", "others"));
+    const { result } = renderHook(() => useLane("ath-1", "others"));
     await settle();
     act(() => {
       mockFocus.forEach((cb) => cb());
@@ -128,7 +135,7 @@ describe("usePublicReelLane: fail closed", () => {
   });
 
   it("does nothing without an athlete", async () => {
-    renderHook(() => usePublicReelLane(undefined, "others"));
+    renderHook(() => useLane(undefined, "others"));
     await settle();
     expect(mockGetPublic).not.toHaveBeenCalled();
   });
@@ -136,7 +143,7 @@ describe("usePublicReelLane: fail closed", () => {
 
 describe("usePublicReelLane: reads", () => {
   it("with the flag on reads the first page (limit 10) and maps public items", async () => {
-    const { result } = renderHook(() => usePublicReelLane("ath-1", "others"));
+    const { result } = renderHook(() => useLane("ath-1", "others"));
     await settle();
     expect(mockGetPublic).toHaveBeenCalledWith({}, { circle: "others", limit: 10 });
     expect(result.current.items.map((i) => i.highlightId)).toEqual(["p1", "p2"]);
@@ -153,7 +160,7 @@ describe("usePublicReelLane: reads", () => {
 
   it("keeps the server cursor verbatim and reports more", async () => {
     mockGetPublic.mockResolvedValue(page([pub("p1")], { nextBefore: "2026-10-23T10:00:00.123456+00:00", nextBeforeId: "p1" }));
-    const { result } = renderHook(() => usePublicReelLane("ath-1", "others"));
+    const { result } = renderHook(() => useLane("ath-1", "others"));
     await settle();
     expect(result.current.hasMore).toBe(true);
     expect(result.current.cursor).toEqual({ before: "2026-10-23T10:00:00.123456+00:00", beforeId: "p1" });
@@ -175,7 +182,7 @@ describe("usePublicReelLane: reads", () => {
   });
 
   it("signs every poster of a read in ONE batch, with the 900 s TTL", async () => {
-    renderHook(() => usePublicReelLane("ath-1", "others"));
+    renderHook(() => useLane("ath-1", "others"));
     await settle();
     expect(PUBLIC_SIGN_TTL_S).toBe(900);
     expect(mockSign).toHaveBeenCalledTimes(1);
@@ -183,7 +190,7 @@ describe("usePublicReelLane: reads", () => {
   });
 
   it("re-signs a kept poster only once it is 12 minutes old", async () => {
-    const { result } = renderHook(() => usePublicReelLane("ath-1", "others"));
+    const { result } = renderHook(() => useLane("ath-1", "others"));
     await settle();
     expect(mockSign).toHaveBeenCalledTimes(1);
     now += PUBLIC_RESIGN_AFTER_MS - 1;
@@ -201,7 +208,7 @@ describe("usePublicReelLane: reads", () => {
   });
 
   it("re-reads on focus, on match exit and (forced) on notifyHighlightsChanged", async () => {
-    const { rerender } = renderHook(() => usePublicReelLane("ath-1", "others"));
+    const { rerender } = renderHook(() => useLane("ath-1", "others"));
     await settle();
     const base = mockGetPublic.mock.calls.length;
     act(() => mockFocus[mockFocus.length - 1]());
@@ -220,8 +227,8 @@ describe("usePublicReelLane: circles and relations", () => {
     mockGetPublic.mockImplementation(async (_c: unknown, opts: { circle: string }) =>
       opts.circle === "close" ? page([pub("f1", { relation: "friend" }), pub("t1", { relation: "timed_by_you" })]) : page([pub("x1")]),
     );
-    const close = renderHook(() => usePublicReelLane("ath-1", "close"));
-    const others = renderHook(() => usePublicReelLane("ath-1", "others"));
+    const close = renderHook(() => useLane("ath-1", "close"));
+    const others = renderHook(() => useLane("ath-1", "others"));
     await settle();
     expect(mockGetPublic).toHaveBeenCalledWith({}, { circle: "close", limit: 10 });
     expect(mockGetPublic).toHaveBeenCalledWith({}, { circle: "others", limit: 10 });
@@ -234,14 +241,14 @@ describe("usePublicReelLane: circles and relations", () => {
 
   it("maps a timed loss reel like any other (never yours, never unseen, plays from the item)", async () => {
     mockGetPublic.mockResolvedValue(page([pub("t-loss", { relation: "timed_by_you", outcome: "loss" })]));
-    const { result } = renderHook(() => usePublicReelLane("ath-1", "close"));
+    const { result } = renderHook(() => useLane("ath-1", "close"));
     await settle();
     expect(result.current.items[0]).toMatchObject({ source: "timed", isOwn: false, unseen: false, playback: { storagePath: "t-loss.mp4" } });
   });
 
   it("the RPC missing on the backend (the wrapper's disabled result) shows nothing and has no more", async () => {
     mockGetPublic.mockResolvedValue(page([], { enabled: false }));
-    const { result } = renderHook(() => usePublicReelLane("ath-1", "close"));
+    const { result } = renderHook(() => useLane("ath-1", "close"));
     await settle();
     expect(result.current).toMatchObject({ items: [], hasMore: false, cursor: null });
   });
@@ -250,7 +257,7 @@ describe("usePublicReelLane: circles and relations", () => {
 describe("usePublicReelLane: blocks, failures, kill switch, sign-out", () => {
   it("PA-7: hides a reel whose subject OR opponent is in a block with me, at once, with no re-read", async () => {
     mockGetPublic.mockResolvedValue(page([pub("p1"), pub("p2"), pub("p3")]));
-    const { result } = renderHook(() => usePublicReelLane("ath-1", "others"));
+    const { result } = renderHook(() => useLane("ath-1", "others"));
     await settle();
     const calls = mockGetPublic.mock.calls.length;
     act(() => __resetBlocksForTests({ athleteId: "ath-1", ids: new Set(["w-p1", "l-p3"]) }));
@@ -258,15 +265,33 @@ describe("usePublicReelLane: blocks, failures, kill switch, sign-out", () => {
     expect(mockGetPublic.mock.calls.length).toBe(calls);
   });
 
-  it("a failed first read is silent and shows nothing", async () => {
+  it("a failed first read is silent and shows nothing, but counts as answered", async () => {
     mockGetPublic.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "offline" } });
-    const { result } = renderHook(() => usePublicReelLane("ath-1", "others"));
+    const { result } = renderHook(() => useLane("ath-1", "others"));
     await settle();
-    expect(result.current).toMatchObject({ items: [], hasMore: false, loading: false });
+    expect(result.current).toMatchObject({ items: [], hasMore: false, loading: false, answered: true });
+  });
+
+  it("is not answered while its first read is in flight, answered once a page lands", async () => {
+    let resolve: (v: unknown) => void = () => undefined;
+    mockGetPublic.mockImplementationOnce(() => new Promise((r) => (resolve = r)));
+    const { result } = renderHook(() => useLane("ath-1", "close"));
+    await settle();
+    expect(result.current.answered).toBe(false);
+    await act(async () => resolve(page([pub("p1")])));
+    await settle();
+    expect(result.current.answered).toBe(true);
+  });
+
+  it("enabled false is off: answered, nothing shown, no call", async () => {
+    const { result } = renderHook(() => usePublicReelLane("ath-1", "close", false));
+    await settle();
+    expect(mockGetPublic).not.toHaveBeenCalled();
+    expect(result.current).toMatchObject({ items: [], answered: true });
   });
 
   it("a failed re-read keeps what is on screen; a throw is silent too", async () => {
-    const { result } = renderHook(() => usePublicReelLane("ath-1", "others"));
+    const { result } = renderHook(() => useLane("ath-1", "others"));
     await settle();
     mockGetPublic.mockResolvedValueOnce({ ok: false, error: { code: "UNKNOWN", message: "offline" } });
     act(() => result.current.refetch(true));
@@ -279,7 +304,7 @@ describe("usePublicReelLane: blocks, failures, kill switch, sign-out", () => {
   });
 
   it("the server answering enabled false (the kill switch) clears the lane", async () => {
-    const { result } = renderHook(() => usePublicReelLane("ath-1", "others"));
+    const { result } = renderHook(() => useLane("ath-1", "others"));
     await settle();
     mockGetPublic.mockResolvedValue(page([], { enabled: false }));
     act(() => result.current.refetch(true));
@@ -288,7 +313,7 @@ describe("usePublicReelLane: blocks, failures, kill switch, sign-out", () => {
   });
 
   it("sign-out (resetHighlightStore) forgets the lane: nothing shows", async () => {
-    const { result } = renderHook(() => usePublicReelLane("ath-1", "others"));
+    const { result } = renderHook(() => useLane("ath-1", "others"));
     await settle();
     expect(result.current.items).toHaveLength(2);
     act(() => resetHighlightStore());
@@ -299,7 +324,7 @@ describe("usePublicReelLane: blocks, failures, kill switch, sign-out", () => {
   it("m6: a sign-out while a read and its poster signing are in flight writes nothing and caches no poster", async () => {
     let resolveSign: (v: string[]) => void = () => undefined;
     mockSign.mockImplementationOnce(() => new Promise((r) => (resolveSign = r)));
-    const { result } = renderHook(() => usePublicReelLane("ath-1", "others"));
+    const { result } = renderHook(() => useLane("ath-1", "others"));
     await settle();
     expect(mockSign).toHaveBeenCalledTimes(1);
     act(() => resetHighlightStore());

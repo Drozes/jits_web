@@ -1215,14 +1215,44 @@ describe("DashboardScreen Highlights carousel with public winner reels (specs/ma
     expect(utils.queryByTestId("milestone-banner-first_highlight")).toBeNull();
   });
 
-  it("PA-4: See all shows when a public slice has more, even with a short merged list", async () => {
+  it("F2: a public slice with more pages never shows See all (it opens the own-only Film tab); own more does", async () => {
     mockGetFlags.mockResolvedValue(ON);
-    mockGetMyHighlights.mockResolvedValue(highlightsPage([own("h1")]));
+    mockGetMyHighlights.mockResolvedValue(highlightsPage([own("h1"), own("h2"), own("h3")]));
     mockGetPublic.mockImplementation(byCircle(publicPage([]), publicPage([pub("p1")], { nextBefore: "2026-10-07T10:00:00Z", nextBeforeId: "p1" })));
     const utils = render(React.createElement(DashboardScreen));
     await utils.findByTestId("reel-tile-ready:p1");
-    expect(await utils.findByLabelText("See all, open Film")).toBeTruthy();
-    expect(utils.queryByLabelText("Record your next match to get a highlight")).toBeNull();
+    await act(async () => {});
+    expect(utils.queryByLabelText("See all, open Film")).toBeNull();
+  });
+
+  it("F3: tier 3 never flashes in before the close slice answers: own stays as is, then the close reels land in front", async () => {
+    mockGetFlags.mockResolvedValue(ON);
+    mockGetMyHighlights.mockResolvedValue(highlightsPage([own("o-seen", { readyAt: "2026-10-01T10:00:00Z" })]));
+    let resolveClose: (v: unknown) => void = () => undefined;
+    const closePending = new Promise((r) => (resolveClose = r));
+    mockGetPublic.mockImplementation(async (_c: unknown, opts: { circle?: string }) =>
+      opts.circle === "close" ? closePending : publicPage([pub("p-new", { readyAt: "2026-10-09T10:00:00Z" })]),
+    );
+    const utils = render(React.createElement(DashboardScreen));
+    await utils.findByTestId("reel-tile-ready:o-seen");
+    await act(async () => {
+      for (let i = 0; i < 8; i++) await Promise.resolve();
+    });
+    // Others answered, close has not: no other reel yet, own unchanged.
+    expect(readyIds(utils)).toEqual(["o-seen"]);
+    await act(async () => resolveClose(publicPage([pub("f1", { relation: "friend" })], { nextBefore: "t", nextBeforeId: "f1" })));
+    await utils.findByTestId("reel-tile-ready:f1");
+    // Close still has pages: tier 3 (others and own seen) stays held, never shown then hidden.
+    expect(readyIds(utils)).toEqual(["f1"]);
+  });
+
+  it("F4: one get_highlight_flags read for the whole Home carousel", async () => {
+    mockGetFlags.mockResolvedValue(ON);
+    mockGetMyHighlights.mockResolvedValue(highlightsPage([own("h1")]));
+    mockGetPublic.mockImplementation(byCircle(publicPage([pub("f1", { relation: "friend" })]), publicPage([])));
+    const utils = render(React.createElement(DashboardScreen));
+    await utils.findByTestId("reel-tile-ready:f1");
+    expect(mockGetFlags).toHaveBeenCalledTimes(1);
   });
 
   it("PA-8: a failed public read shows no error and keeps the own tiles", async () => {

@@ -23,7 +23,7 @@ export { REEL_SIGN_REUSE_MS };
  * for `REEL_PROGRESS_TTL_MS`, so swiping back and forth costs no RPC.
  * Everything is forgotten on sign-out (`onHighlightStoreReset`).
  *
- * A public reel (spec 22.7) is signed for `PUBLIC_SIGN_TTL_S` (900 s) and its
+ * A public reel (jr_be spec 025 section 14) is signed for `PUBLIC_SIGN_TTL_S` (900 s) and its
  * entry reused only while younger than `signReuseMs(900)` (12 min); it is
  * signed straight from the lane item's `playback`, never from a progress read
  * (`get_highlight_progress` is own-only).

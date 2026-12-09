@@ -828,6 +828,13 @@ describe("getPublicHighlights", () => {
     });
   });
 
+  it("reads an item with source_video_ids, scope and audio_mode absent (the backend may drop them)", async () => {
+    const { source_video_ids: _s, scope: _sc, audio_mode: _a, ...bare } = PUBLIC_ITEM;
+    const { client } = rpcClient({ data: { enabled: true, items: [bare] }, error: null });
+    const res = await getPublicHighlights(client);
+    expect(res.ok && res.data.items).toEqual([{ ...MAPPED_PUBLIC, scope: null, sourceVideoIds: null, audioMode: null }]);
+  });
+
   it("reads enabled false (flag off) as the disabled empty result, items ignored", async () => {
     const { client } = rpcClient({ data: { enabled: false, items: [PUBLIC_ITEM], next_before: "x" }, error: null });
     expect(await getPublicHighlights(client)).toEqual({

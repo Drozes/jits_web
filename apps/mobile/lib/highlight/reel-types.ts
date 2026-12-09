@@ -13,7 +13,7 @@ import type { MyHighlightItem, PublicHighlightItem, PublicHighlightRelation } fr
 export type ReelSource = "own" | "friend" | "timed" | "public" | "local" | "elo";
 
 /**
- * The live render a non-own page signs itself (spec 22.4): a public page never
+ * The live render a non-own page signs itself (jr_be spec 025 section 14): a public page never
  * reads `get_highlight_progress` (own-only), it signs these keys directly.
  */
 export interface ReelPlayback {
@@ -65,7 +65,7 @@ export interface ReelItem {
   /**
    * The other athlete in the footage, on a reel that is not yours; null or
    * absent when unknown. The block filter also hides a reel whose opponent is
-   * in a block with me (spec 22.5). Never set on an own item.
+   * in a block with me (jr_be spec 025 section 14). Never set on an own item.
    */
   opponentAthleteId?: string | null;
   /** Set only by the public feed's items (`friend`, `timed`, `public`), which sign their own playback; see `ReelPlayback`. */
@@ -102,7 +102,7 @@ export function relationSource(relation: PublicHighlightRelation): ReelSource {
 
 /**
  * Maps a public feed reel (`get_public_highlights` / `_detail`) to a lane
- * item (spec 22.4): never yours, never unseen (no ring, never marked seen:
+ * item (jr_be spec 025 section 14): never yours, never unseen (no ring, never marked seen:
  * contract O7), `opponentName` carries the SUBJECT's name (the field's
  * non-own meaning), the source follows the server's `relation`, and the live
  * render rides along for the page to sign.

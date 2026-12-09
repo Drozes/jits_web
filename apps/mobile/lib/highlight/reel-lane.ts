@@ -241,7 +241,7 @@ export function newestFirst(a: ReelItem, b: ReelItem): number {
 
 /**
  * A reel that is not the athlete's own and whose subject OR opponent is in a
- * block with me (spec 22.5, PA-7): hidden everywhere it would show. Own
+ * block with me (jr_be spec 025 section 14): hidden everywhere it would show. Own
  * reels are never hidden this way (I am their subject).
  */
 export function reelHiddenByBlock(item: Pick<ReelItem, "isOwn" | "subjectAthleteId" | "opponentAthleteId">, blocked: (athleteId: string) => boolean): boolean {
@@ -305,7 +305,7 @@ export function homeFeedOrder(src: HomeFeedSources, wasUnseen: (item: ReelItem) 
   if (close.length === 0 && others.length === 0) return own as ReelItem[];
   // The unseen group runs through the LAST own reel that entered unseen, so a
   // seen reel that arrived in front of an unseen one never lets another tile
-  // jump ahead of that unseen reel (PA-2).
+  // jump ahead of that unseen reel.
   let lead = own.length;
   while (lead > 0 && !wasUnseen(own[lead - 1])) lead -= 1;
   const out = [...own.slice(0, lead), ...close];
@@ -405,7 +405,7 @@ export interface LaneTileInputs {
   loading: boolean;
   /** True when the read failed with nothing to show. */
   failed?: boolean;
-  /** More ready reels exist past `items` (Home's `see_all`); on Home, in ANY source. */
+  /** More OWN ready reels exist past `items` (Home's `see_all`, which opens the own-only Film tab). */
   hasMore: boolean;
   /**
    * The athlete's completed match count, when known (zero picks the
@@ -426,8 +426,9 @@ function ghost(variant: GhostVariant, i: number, faint: boolean): ReelTileModel 
  * - Home: at most 10 ready tiles, then `see_all` when more exist.
  * - no reels and nothing building: Home shows a CTA tile then one ghost; Matches one ghost then two faint ghosts.
  * - 1 to 2 ready reels: one C-L5 ghost appended (owner Q7). 3 or more: none.
- * - Home with the public feed (contract D6): `items` is the merged list and
- *   `hasMore` is true when any source has more. With no own reel and nothing
+ * - Home with the public feed (contract D6): `items` is the merged list;
+ *   See all shows only when OWN reels have more (more own pages, or more
+ *   than 10 own items), since it opens the own-only Film tab. With no own reel and nothing
  *   building: the CTA tile, then the first 10 items, no ghost. When any
  *   visible ready tile is another athlete's, own tiles chip `YOU` (D2).
  */
@@ -454,7 +455,7 @@ export function buildLaneTiles(input: LaneTileInputs): ReelTileModel[] {
   }
 
   const noMatches = input.matchCount === 0;
-  // Home with only other athletes' reels (spec 22.5, PA-6): today's CTA, then
+  // Home with only other athletes' reels (jr_be spec 025 section 14): today's CTA, then
   // those reels; no ghost, no See all (the Matches tab has nothing for them).
   if (laneKey === "home" && buildingCount === 0 && items.length > 0 && !items.some((i) => i.isOwn)) {
     const cta: ReelTileModel = noMatches
@@ -472,7 +473,9 @@ export function buildLaneTiles(input: LaneTileInputs): ReelTileModel[] {
     return [ghost(v, 0, false), ghost(v, 1, true), ghost(v, 2, true)];
   }
 
-  if (laneKey === "home" && (hasMore || items.length > HOME_LANE_MAX_READY)) {
+  // See all opens the own-only Film tab, so only own reels decide it (`hasMore` is the own lane's).
+  const ownCount = laneKey === "home" ? items.filter((i) => i.isOwn).length : items.length;
+  if (laneKey === "home" && (hasMore || ownCount > HOME_LANE_MAX_READY)) {
     tiles.push({ kind: "see_all", key: "see_all" });
   } else if (items.length >= 1 && items.length <= 2 && !hasMore) {
     tiles.push(ghost("next_highlight", 0, false));

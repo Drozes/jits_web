@@ -684,6 +684,26 @@ describe("ReelPager: public winner reels (PA-9, PA-10)", () => {
     expect(mockGetProgress.mock.calls.map((c) => c[1])).toEqual(["v3"]);
   });
 
+  it("F1: a failed sign reads the public detail once; not found shows the not-found state (no Try again loop)", async () => {
+    mockSign.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "forbidden" } } as never);
+    mockGetPublicDetail.mockResolvedValue({ ok: false, error: { code: "HIGHLIGHT_NOT_FOUND", message: "x" } });
+    const utils = await open(session([publicReel(1)], 0));
+    await flush();
+    expect(mockGetPublicDetail).toHaveBeenCalledTimes(1);
+    expect(within(utils.getByTestId("reel-page-0")).getByTestId("viewer-not-found")).toBeTruthy();
+    expect(utils.queryByTestId("viewer-play-retry")).toBeNull();
+  });
+
+  it("F1: a failed sign with the reel still public (or the detail read failing) shows the playback-failed state", async () => {
+    mockSign.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "offline" } } as never);
+    mockGetPublicDetail.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "offline" } });
+    const utils = await open(session([publicReel(1)], 0));
+    await flush();
+    expect(mockGetPublicDetail).toHaveBeenCalledTimes(1);
+    expect(utils.getByTestId("viewer-cannot-play")).toBeTruthy();
+    expect(utils.queryByTestId("viewer-not-found")).toBeNull();
+  });
+
   it("a reel that stopped being public withdraws its pool offer", async () => {
     mockGetPublicDetail.mockResolvedValue({ ok: false, error: { code: "HIGHLIGHT_NOT_FOUND", message: "x" } });
     const { ReelPoolController } = require("@/lib/highlight/reel-player-pool") as typeof import("@/lib/highlight/reel-player-pool");

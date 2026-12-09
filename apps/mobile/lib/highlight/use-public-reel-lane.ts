@@ -17,7 +17,6 @@ import { onHighlightStoreReset } from "./reset-registry";
 import { PUBLIC_SIGN_REUSE_MS, PUBLIC_SIGN_TTL_S } from "./reel-pager-math";
 import { publicReelItem, type ReelItem } from "./reel-types";
 import { nextReelCursor, reelHiddenByBlock, reuseReels, type ReelCursor } from "./reel-lane";
-import { useHighlightFlags } from "./use-highlight-flags";
 
 /**
  * The public Home feed for Home's one carousel (home feed contract, jr_be
@@ -31,9 +30,9 @@ import { useHighlightFlags } from "./use-highlight-flags";
 /** The two slices Home reads. */
 export type PublicLaneCircle = Exclude<PublicHighlightCircle, "all">;
 
-/** First and later pages of `get_public_highlights` (spec 22.5: limit 10). */
+/** First and later pages of `get_public_highlights` (limit 10). */
 export const PUBLIC_PAGE_SIZE = 10;
-/** Public posters and reels are signed for 15 minutes (PC4: bounds the server kill switch; one constant, `reel-prefetch.ts`)... */
+/** Public posters and reels are signed for 15 minutes (bounds the server kill switch; one constant, `reel-prefetch.ts`)... */
 export { PUBLIC_SIGN_TTL_S };
 /** ...and a kept poster is signed again once older than this (12 minutes, derived from the TTL). */
 export const PUBLIC_RESIGN_AFTER_MS = PUBLIC_SIGN_REUSE_MS;
@@ -135,7 +134,7 @@ export async function fetchPublicPage(
   return { items: toItems(res.data.items, urls), cursor: publicCursor(res.data, limit) };
 }
 
-/** The server always sends the jr_be 025 keyset cursor; a missing one ends paging (no time-only fallback). */
+/** The server always sends the jr_be spec 025 keyset cursor; a missing one ends paging (no time-only fallback). */
 function publicCursor(page: PublicHighlights, limit: number): ReelCursor | null {
   return page.nextBefore ? nextReelCursor(page, limit) : null;
 }
@@ -147,20 +146,29 @@ export interface UsePublicReelLaneResult {
   hasMore: boolean;
   /** The first read is in flight with the flag on and nothing cached. Home never waits for it. */
   loading: boolean;
+  /**
+   * The slice has answered at least once (a page, the kill switch, or a
+   * failed read), or is off. Home treats the close slice as done only once it
+   * has answered AND has no cursor, so tier 3 never flashes in and vanishes.
+   */
+  answered: boolean;
   /** The cursor of the next page (the viewer's `loadMore`); null on the last page. */
   cursor: ReelCursor | null;
   /** Re-read the first page (`force` skips the throttle; pull to refresh passes true). */
   refetch: (force?: boolean) => void;
 }
 
-const OFF: UsePublicReelLaneResult = { items: [], hasMore: false, loading: false, cursor: null, refetch: () => undefined };
+const OFF: UsePublicReelLaneResult = { items: [], hasMore: false, loading: false, answered: true, cursor: null, refetch: () => undefined };
 
 /**
- * One slice (`circle`) of the public Home feed (contract D6). Fail closed: while
- * `publicEnabled` or `clipsEnabled` is false (including before the flag read
- * lands) it returns nothing and makes no RPC call. When on: the first page
+ * One slice (`circle`) of the public Home feed (contract D6). `enabled` is
+ * `publicEnabled && clipsEnabled` from the host's ONE flag read
+ * (`useHomeHighlights`), so Home makes one `get_highlight_flags` call
+ * however many slices it reads. Fail closed: while `enabled` is false
+ * (including before the flag read lands) it returns nothing and makes no
+ * RPC call. When on: the first page
  * (limit 10) through the deduped, throttled `readPublicHighlights`; posters
- * batch-signed for 900 s and re-signed past 12 minutes (PC4). Re-reads on
+ * batch-signed for 900 s and re-signed past 12 minutes. Re-reads on
  * the own lane's triggers (focus, real foreground, match exit,
  * `notifyHighlightsChanged`, `refetch`). A failed read never surfaces: it
  * keeps what is on screen (nothing on a first read), so Home falls back to
@@ -168,12 +176,13 @@ const OFF: UsePublicReelLaneResult = { items: [], hasMore: false, loading: false
  * the lane at once. State is per athlete at module level (a remount paints
  * warm) and is forgotten on sign-out (`resetHighlightStore`).
  */
-export function usePublicReelLane(athleteId: string | undefined, circle: PublicLaneCircle): UsePublicReelLaneResult {
-  const flags = useHighlightFlags();
-  const on = flags.publicEnabled && flags.clipsEnabled && !!athleteId;
+export function usePublicReelLane(athleteId: string | undefined, circle: PublicLaneCircle, enabled: boolean): UsePublicReelLaneResult {
+  const on = enabled && !!athleteId;
   const cacheKey = athleteId ? `${athleteId}:${circle}` : null;
   const [state, setState] = React.useState<PublicLaneState>(() => (cacheKey ? lanes.get(cacheKey) : undefined) ?? EMPTY);
   const [pending, setPending] = React.useState(false);
+  // A read failed before any page landed: the slice has still answered.
+  const [failed, setFailed] = React.useState(false);
   const stateRef = React.useRef(state);
   const seq = React.useRef(0);
   const onRef = React.useRef(on);
@@ -199,6 +208,7 @@ export function usePublicReelLane(athleteId: string | undefined, circle: PublicL
   React.useEffect(() => {
     seq.current += 1;
     setPending(false);
+    setFailed(false);
     const warm = (cacheKey ? lanes.get(cacheKey) : undefined) ?? EMPTY;
     stateRef.current = warm;
     setState(warm);
@@ -228,6 +238,7 @@ export function usePublicReelLane(athleteId: string | undefined, circle: PublicL
         if (!current()) return;
         if (!res.ok) {
           setPending(false);
+          setFailed(true);
           return;
         }
         if (!res.data.enabled) {
@@ -244,7 +255,10 @@ export function usePublicReelLane(athleteId: string | undefined, circle: PublicL
         });
         setPending(false);
       })().catch(() => {
-        if (current()) setPending(false);
+        if (current()) {
+          setPending(false);
+          setFailed(true);
+        }
       });
     },
     [athleteId, circle, commit],
@@ -260,7 +274,7 @@ export function usePublicReelLane(athleteId: string | undefined, circle: PublicL
   useOnCountChange(useMatchExitCount(), () => refetch());
 
   // A reel about, or against, someone in a block with me never shows, even
-  // before the next read (the server already leaves blocks out; PA-7).
+  // before the next read (the server already leaves blocks out).
   const blockIds = useBlockState().ids;
   const items = React.useMemo(() => {
     if (blockIds.size === 0) return state.items;
@@ -271,9 +285,9 @@ export function usePublicReelLane(athleteId: string | undefined, circle: PublicL
   return React.useMemo(
     () =>
       on
-        ? { items, hasMore: state.cursor !== null, loading: !state.loaded && pending, cursor: state.cursor, refetch }
+        ? { items, hasMore: state.cursor !== null, loading: !state.loaded && pending, answered: state.loaded || failed, cursor: state.cursor, refetch }
         : OFF,
-    [on, items, state.cursor, state.loaded, pending, refetch],
+    [on, items, state.cursor, state.loaded, pending, failed, refetch],
   );
 }
 

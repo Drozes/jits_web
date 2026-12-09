@@ -15,7 +15,7 @@ import { ViewerSubjectLine } from "./viewer-subject-line";
  * handle as a small tappable `@handle` that opens their Instagram profile
  * (owner decision 2026-10-14; it replaced Open match / View profile). No
  * handle, no line. No title line (spec 020 D), except on a public winner
- * reel (spec 22.7): the subject's name with its source tag above the date
+ * reel (jr_be spec 025 section 14): the subject's name with its source tag above the date
  * line, since that page has no progress read (`durationS` comes from the
  * lane item instead).
  */

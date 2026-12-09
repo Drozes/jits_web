@@ -3,6 +3,7 @@ import type { ReelItem } from "./reel-types";
 import { buildLaneTiles, homeFeedOrder, type HomeFeedPaging, type ReelCursor, type ReelTileModel } from "./reel-lane";
 import { useReelLane } from "./use-reel-lane";
 import { usePublicReelLane } from "./use-public-reel-lane";
+import { useHighlightFlags } from "./use-highlight-flags";
 
 /** What the swipe viewer pages Home through past the tiles (see `laneLoadMore`). */
 export interface HomePageSource {
@@ -36,8 +37,8 @@ export interface UseHomeHighlightsResult {
 const EMPTY_ITEMS: ReelItem[] = [];
 
 /**
- * Home's ONE Highlights carousel (specs/matches-tab sections 7.2, 7.3 and
- * 22.5; home feed contract D1, D2, D6). Three sources: the athlete's own
+ * Home's ONE Highlights carousel (specs/matches-tab sections 7.2 and 7.3,
+ * jr_be spec 025 section 14; home feed contract D1, D2, D6). Three sources: the athlete's own
  * reels (`useReelLane(athleteId, "home")`) and, behind
  * `public_highlights_enabled`, the public feed read as two slices
  * (`usePublicReelLane(athleteId, "close" | "others")`), merged by
@@ -60,8 +61,11 @@ const EMPTY_ITEMS: ReelItem[] = [];
 export function useHomeHighlights(athleteId: string | undefined, matchCount: number | null | undefined): UseHomeHighlightsResult {
   const [entryEpoch, setEntryEpoch] = React.useState(0);
   const own = useReelLane(athleteId, "home");
-  const close = usePublicReelLane(athleteId, "close");
-  const others = usePublicReelLane(athleteId, "others");
+  // ONE flag read for the whole carousel, passed to both slices (fail closed until it lands).
+  const flags = useHighlightFlags();
+  const publicOn = flags.publicEnabled && flags.clipsEnabled;
+  const close = usePublicReelLane(athleteId, "close", publicOn);
+  const others = usePublicReelLane(athleteId, "others", publicOn);
   const { items: ownItems, inFlight, clipsEnabled, loading, error, hasMore: ownHasMore } = own;
 
   const ownNothing = ownItems.length === 0 && inFlight.length === 0;
@@ -72,21 +76,27 @@ export function useHomeHighlights(athleteId: string | undefined, matchCount: num
   const closeItems = publicLive ? close.items : EMPTY_ITEMS;
   const othersItems = publicLive ? others.items : EMPTY_ITEMS;
   const closeCursor = publicLive ? close.cursor : null;
+  // The close slice is done only once it has answered AND has no cursor: tier 3
+  // never shows before the close read lands, then vanishes behind a cursor.
+  const closeDone = !publicLive || (close.answered && closeCursor === null);
   const othersCursor = publicLive ? others.cursor : null;
 
   // Whether each own reel was unseen when it entered the carousel, for this
   // session (cleared by a pull to refresh and on a new athlete): marking a
-  // reel seen clears its ring but never moves its tile (spec 22.5 note).
+  // reel seen clears its ring but never moves its tile (jr_be spec 025 section 14).
   const entry = React.useRef<{ athleteId: string | undefined; unseen: Map<string, boolean> }>({ athleteId, unseen: new Map() });
   if (entry.current.athleteId !== athleteId) entry.current = { athleteId, unseen: new Map() };
   const wasUnseen = React.useCallback((i: ReelItem) => entry.current.unseen.get(i.highlightId) ?? i.unseen, []);
   const items = React.useMemo(() => {
     const seenAtEntry = entry.current.unseen;
     for (const i of ownItems) if (!seenAtEntry.has(i.highlightId)) seenAtEntry.set(i.highlightId, i.unseen);
-    return homeFeedOrder({ own: ownItems, close: closeItems, closeDone: closeCursor === null, others: othersItems }, wasUnseen);
+    // Until the close slice has answered, Home is the own lane as is (no other
+    // reel slots in ahead of it, so nothing moves when the close page lands).
+    if (publicLive && !close.answered) return ownItems;
+    return homeFeedOrder({ own: ownItems, close: closeItems, closeDone, others: othersItems }, wasUnseen);
     // `entryEpoch` re-runs the merge after a pull to refresh cleared the entry states.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ownItems, closeItems, closeCursor, othersItems, wasUnseen, entryEpoch]);
+  }, [ownItems, closeItems, closeDone, close.answered, publicLive, othersItems, wasUnseen, entryEpoch]);
   const publicHasMore = closeCursor !== null || othersCursor !== null;
 
   const tiles = React.useMemo(
@@ -99,10 +109,12 @@ export function useHomeHighlights(athleteId: string | undefined, matchCount: num
         // Only the own lane decides "nothing yet" (public reels never stand in for it).
         loading: loading || (clipsEnabled && ownNothing && matchCount === undefined && error === null),
         failed: error !== null,
-        hasMore: ownHasMore || publicHasMore,
+        // See all opens the own-only Film tab: only OWN reels decide it (a
+        // public slice with more pages never shows it).
+        hasMore: ownHasMore,
         matchCount: matchCount ?? null,
       }),
-    [items, ownNothing, inFlight, clipsEnabled, loading, error, ownHasMore, publicHasMore, matchCount],
+    [items, ownNothing, inFlight, clipsEnabled, loading, error, ownHasMore, matchCount],
   );
 
   const hasPublic = closeItems.length > 0 || othersItems.length > 0 || publicHasMore;

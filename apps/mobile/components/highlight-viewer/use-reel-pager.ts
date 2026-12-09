@@ -98,7 +98,7 @@ export function useReelPager(session: ReelViewerSession, pageHeight: number) {
     const item = s.items[index];
     s.footerFrom = item ? null : from;
     // The loading page after the last reel: nothing plays, nothing to log yet.
-    // A public feed reel is never logged (own-only funnel, spec 22.7): the swipe only ends the previous pending one.
+    // A public feed reel is never logged (own-only funnel, jr_be spec 025 section 14): the swipe only ends the previous pending one.
     if (item && playsFromItem(item)) swipe.left();
     else if (item) swipe.landed({ highlightId: item.highlightId, index, direction: index > from ? "next" : "previous" });
     setActive(index);

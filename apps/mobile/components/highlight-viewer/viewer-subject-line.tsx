@@ -3,7 +3,7 @@ import { Text, View } from "react-native";
 import { ON_MEDIA } from "@/lib/theme/palette";
 
 /**
- * A public feed reel's subject line (specs/matches-tab 22.7, home feed
+ * A public feed reel's subject line (jr_be spec 025 section 14, home feed
  * contract D2): the subject's name, then its source tag (`FRIEND`, `YOU
  * TIMED`) on the on-media badge, or no tag for anyone else's reel. Never
  * red, never the gain colour. Read as one element with the tile's words
