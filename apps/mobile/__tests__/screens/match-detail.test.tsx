@@ -498,6 +498,10 @@ describe("MatchDetailScreen (Film Room match page)", () => {
       expect(utils.queryByText("AI BREAKDOWN")).toBeNull();
       expect(utils.getByTestId("ai-breakdown").props.accessibilityLabel).toBe("Breakdown");
       expect(utils.queryByText("PREMIUM")).toBeNull();
+      // Owner request 2026-12-09: the ADMIN tag marks admin-only insight; a member never sees it.
+      expect(utils.queryByTestId("ai-breakdown-admin")).toBeNull();
+      expect(utils.queryByTestId("key-moments-admin")).toBeNull();
+      expect(utils.queryByText("ADMIN")).toBeNull();
       for (const word of AI_WORDS) {
         expect(utils.queryAllByText(word, { includeHiddenElements: true })).toHaveLength(0);
         expect(utils.queryAllByLabelText(word, { includeHiddenElements: true })).toHaveLength(0);
@@ -518,6 +522,15 @@ describe("MatchDetailScreen (Film Room match page)", () => {
       expect(utils.getByText("AI BREAKDOWN")).toBeTruthy();
       expect(utils.getByTestId("ai-breakdown").props.accessibilityLabel).toBe("AI breakdown");
       expect(utils.getByText("PREMIUM")).toBeTruthy();
+      // Owner request 2026-12-09: what only admins and founders see carries the ADMIN tag, beside the tier and on
+      // the key moments; mono caps in the tier badge's outline, never red or amber.
+      for (const id of ["ai-breakdown-admin", "key-moments-admin"]) {
+        const tag = utils.getByTestId(id);
+        expect(tag.props.accessibilityLabel).toBe("Admins only. Athletes don't see this.");
+        expect(within(tag).getByText("ADMIN")).toBeTruthy();
+      }
+      expect(within(utils.getByTestId("ai-breakdown")).getByTestId("ai-breakdown-admin")).toBeTruthy();
+      expect(within(utils.getByTestId("key-moments")).getByTestId("key-moments-admin")).toBeTruthy();
     });
 
     it("a member sees the finish named by the RECORDED submission, never an AI fallback label (review L1)", async () => {

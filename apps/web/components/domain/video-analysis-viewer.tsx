@@ -12,6 +12,9 @@ import { getMatchVideoSignedUrlResult } from "@jits/shared/api/queries";
 import { NO_MATCH_COPY, isNoMatch, toNoMatchReason } from "@jits/shared/utils";
 import { useShowAnalysisLabels } from "@/lib/video/use-show-analysis-labels";
 
+/** What the ADMIN tag tells an admin: athletes see a neutral line in place of this analysis. */
+const ADMIN_TAG_TITLE = "Admins only. Athletes don't see this.";
+
 // ---------------------------------------------------------------------------
 // Types (mirror BE `get_video_analysis` return shape — see jr_be
 // `supabase/migrations/20260313100000_video_rpcs.sql:280-365`).
@@ -360,6 +363,10 @@ function AnalysisTabs({
 
   return (
     <Tabs defaultValue="summary" className="w-full">
+      {/* Owner request 2026-12-09: AI insight shown only because the viewer is an admin or founder says so. */}
+      <Badge variant="outline" data-testid="analysis-admin-tag" title={ADMIN_TAG_TITLE} aria-label={ADMIN_TAG_TITLE} className="mb-2 font-mono uppercase tracking-wider">
+        ADMIN
+      </Badge>
       <TabsList>
         <TabsTrigger value="summary">Summary</TabsTrigger>
         <TabsTrigger value="timeline">Timeline ({positions.length})</TabsTrigger>

@@ -1,4 +1,5 @@
 import * as React from "react";
+import { AdminTag } from "./admin-tag";
 import { Pressable, Text, View } from "react-native";
 import { TRACKING, typeStep } from "@/lib/typography";
 import { PlayCircle } from "lucide-react-native";
@@ -69,9 +70,13 @@ export function KeyMoments({ moments: allMoments, durationS, tags: allTags, show
   return (
     <View testID="key-moments" style={{ gap: 10 }}>
       <View className="flex-row items-center justify-between">
-        <Text accessibilityRole="header" className="font-mono-bold" style={[typeStep("micro"), { letterSpacing: TRACKING["caps-xl"], color: p.text }, TABULAR]}>
-          KEY MOMENTS
-        </Text>
+        <View className="flex-row items-center" style={{ gap: 8 }}>
+          <Text accessibilityRole="header" className="font-mono-bold" style={[typeStep("micro"), { letterSpacing: TRACKING["caps-xl"], color: p.text }, TABULAR]}>
+            KEY MOMENTS
+          </Text>
+          {/* The AI labels and technique tags are admin-only (owner request 2026-12-09): athletes see no tag. */}
+          {showLabels ? <AdminTag testID="key-moments-admin" /> : null}
+        </View>
         {moments.length > 0 ? (
           <Text className="font-mono-medium" style={[typeStep("micro"), { letterSpacing: TRACKING["caps-l"], color: p.text3 }, TABULAR]}>
             TAP TO JUMP
