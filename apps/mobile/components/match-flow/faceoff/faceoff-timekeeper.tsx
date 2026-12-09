@@ -1,5 +1,5 @@
 import * as React from "react";
-import { ActivityIndicator, Linking, Modal, Text, View } from "react-native";
+import { ActivityIndicator, Linking, Modal, Text, View, useWindowDimensions } from "react-native";
 import { useRouter, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Video } from "lucide-react-native";
@@ -19,6 +19,7 @@ import {
   timekeeperFaceoffRows,
   type CameraGate,
   type StartGate,
+  type StartReason,
 } from "@/lib/match-flow/timekeeper-faceoff-view";
 import { logTimekeeperPermission } from "@/lib/match-flow/timekeeper-telemetry";
 import { useTimekeeperSeatRelease } from "@/lib/match-flow/use-timekeeper-seat-release";
@@ -34,6 +35,7 @@ import { CountdownChip } from "./countdown-chip";
 import { FaceoffAthleteRow } from "./faceoff-athlete-row";
 import { useFaceoffContext } from "./faceoff-context";
 import { FaceoffTopBar, LeaveButton, useLeaveOnBack } from "./faceoff-top-bar";
+import { TallestLineSlot } from "./tallest-line-slot";
 import { TimekeeperConsentGate } from "./timekeeper-consent-gate";
 import { VsPlate } from "./vs-plate";
 import { PostAcceptPermissions } from "../crew/post-accept-permissions";
@@ -233,7 +235,7 @@ export function FaceoffTimekeeper({ matchId }: FaceoffTimekeeperProps) {
               <FaceoffAthleteRow key={row.athleteId} row={row} />
             ))}
           </View>
-          <StartControl gate={gate} starting={starting} onStart={start} />
+          <StartControl gate={gate} names={rows.map((r) => r.shortName)} starting={starting} onStart={start} />
         </>
       )}
       <CameraDeniedExit
@@ -303,8 +305,37 @@ function usePermissionTelemetry(
   }, [matchId, cameraResult, micResult]);
 }
 
-/** Two lines of the reason's type: the longest reason ("{B} UPDATED WEIGHT · ASK {A} TO TAP READY") wraps to two at 390 pt. */
+/**
+ * Two lines of the reason's type at 1x: the longest reason ("{B} UPDATED WEIGHT · ASK {A} TO TAP READY") wraps to
+ * two at 390 pt with typical names. The slot's floor is this times the phone's text size; once laid out, the slot
+ * holds the tallest of every reason it can show (r2-2), so a long name or a large Dynamic Type size holds too.
+ */
 export const START_REASON_SLOT_MIN_HEIGHT = typeStep("body").lineHeight * 2;
+
+/**
+ * Every reason Start can show for these athletes (their short names, as the rows carry them): the plain waits, the
+ * hold, the camera and consent lines, and the two name-bearing lines with each athlete in each place. The reason
+ * slot lays them all out to hold the tallest (VISUAL-CONFORMANCE Round 2 r2-2).
+ */
+export function startReasonCandidates(names: readonly string[]): string[] {
+  const reasons: StartReason[] = [{ kind: "waiting_both" }, { kind: "hold" }, { kind: "allow_recording" }, { kind: "camera" }];
+  names.forEach((name, i) => {
+    reasons.push({ kind: "waiting_for", name });
+    names.forEach((updated, j) => {
+      if (i !== j) reasons.push({ kind: "ask_ready", updated, name });
+    });
+  });
+  return reasons.map(startReasonText);
+}
+
+/** The reason's line, as the slot shows it and as the sizer lays it out. */
+function ReasonLine({ text, color, testID }: { text: string; color: string; testID?: string }) {
+  return (
+    <Text testID={testID} className="font-mono-bold" style={[typeStep("body"), { textAlign: "center", letterSpacing: TRACKING.caps, color }, TABULAR]}>
+      {text}
+    </Text>
+  );
+}
 
 
 /**
@@ -315,8 +346,9 @@ export const START_REASON_SLOT_MIN_HEIGHT = typeStep("body").lineHeight * 2;
  * the shipped `STARTING MATCH...` and the line about the sounds (frame 3,
  * C7: `LISTEN FOR THE BEEPS` only with the match sounds on).
  */
-function StartControl({ gate, starting, onStart }: { gate: StartGate; starting: boolean; onStart: () => void }) {
+function StartControl({ gate, names, starting, onStart }: { gate: StartGate; names: readonly string[]; starting: boolean; onStart: () => void }) {
   const p = usePalette();
+  const { fontScale } = useWindowDimensions();
   if (starting) {
     return (
       <View style={{ alignItems: "center", gap: 8, paddingVertical: 12 }}>
@@ -330,18 +362,26 @@ function StartControl({ gate, starting, onStart }: { gate: StartGate; starting: 
   }
   return (
     <View style={{ gap: 10 }}>
-      {/* The reason's slot is always there, two lines tall (VISUAL-CONFORMANCE M-1): Start never moves when the reason goes and it turns red. */}
-      <View testID="faceoff-start-reason-slot" style={{ alignItems: "center", justifyContent: "center", minHeight: START_REASON_SLOT_MIN_HEIGHT }}>
+      {/* The reason's slot is always there (VISUAL-CONFORMANCE M-1) and holds the tallest reason it can show at this
+          text size and with these names (r2-2): Start never moves when the reason changes, wraps or goes. */}
+      <TallestLineSlot
+        testID="faceoff-start-reason-slot"
+        floor={START_REASON_SLOT_MIN_HEIGHT * (fontScale || 1)}
+        candidates={startReasonCandidates(names)}
+        renderLine={(text) => <ReasonLine text={text} color={p.text2} />}
+        style={{ alignItems: "center", justifyContent: "center" }}
+      >
         {gate.reason ? (
-          <Text
-            testID="faceoff-start-reason"
-            className="font-mono-bold"
-            style={[typeStep("body"), { textAlign: "center", letterSpacing: TRACKING.caps, color: startReasonIsAttention(gate.reason) ? p.amber : p.text2 }, TABULAR]}
-          >
-            {startReasonText(gate.reason)}
-          </Text>
+          // An accessible View carries the testID: idb lists no Text's testID, and the harness reads this line.
+          <View testID="faceoff-start-reason" accessible accessibilityLabel={startReasonText(gate.reason)}>
+            <ReasonLine
+              testID="faceoff-start-reason-text"
+              text={startReasonText(gate.reason)}
+              color={startReasonIsAttention(gate.reason) ? p.amber : p.text2}
+            />
+          </View>
         ) : null}
-      </View>
+      </TallestLineSlot>
       <FightButton testID="faceoff-start" label={TIMEKEEPER_COPY["TK-K6"]} height={72} disabled={!gate.canStart} onPress={onStart} />
       {gate.reason?.kind === "hold" ? (
         // P-TKS-04 frame 6 draws only this line under Start during a weight hold (PM-TKS-88 M-3).
