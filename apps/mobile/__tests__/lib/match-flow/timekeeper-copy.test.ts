@@ -23,8 +23,8 @@ const F_FINAL_DELETED = [
   "TK-T2", "TK-T7", "TK-K1", "TK-K2", "TK-K5", "TK-K8", "TK-K9", "TK-K11",
   "TK-R1", "TK-R2", "TK-R3", "TK-ED2", "TK-ED6", "TK-RC2", "TK-RC3",
 ] as const;
-/** Retired by PM-TKS-88 once their last screen stopped rendering them (M-4: TK-L1). */
-const PM88_DELETED = ["TK-L1"] as const;
+/** Retired by PM-TKS-88 once their last screen stopped rendering them (M-4: TK-L1; the dispute toast: TK-RC4; m-4: TK-F6). */
+const PM88_DELETED = ["TK-L1", "TK-RC4", "TK-F6"] as const;
 
 const A = "M. Reyes";
 const B = "D. Okafor";
@@ -59,7 +59,6 @@ const RENDERED: Record<TimekeeperCopyId, unknown> = {
   "TK-F3": C["TK-F3"],
   "TK-F4": C["TK-F4"],
   "TK-F5": C["TK-F5"](NAME),
-  "TK-F6": C["TK-F6"](NAME),
   "TK-F7": C["TK-F7"](NAME),
   "TK-K0": C["TK-K0"],
   "TK-K3": C["TK-K3"],
@@ -101,7 +100,6 @@ const RENDERED: Record<TimekeeperCopyId, unknown> = {
   "TK-ED7": C["TK-ED7"],
   "TK-ED8": C["TK-ED8"],
   "TK-RC1": C["TK-RC1"](NAME),
-  "TK-RC4": C["TK-RC4"],
   "TK-H1": C["TK-H1"],
   "TK-H2": C["TK-H2"](AB),
   "TK-H3": C["TK-H3"],
@@ -146,7 +144,6 @@ const DECK: Record<TimekeeperCopyId, unknown> = {
   "TK-F3": "WEIGHTS CONFIRMED",
   "TK-F4": "Weight looks right, I'm ready",
   "TK-F5": "J. CRUZ STARTS THE MATCH",
-  "TK-F6": "J. Cruz starts the match once you're both ready.",
   "TK-F7": "J. Cruz says your weight doesn't look right. Re-weigh to continue.",
   "TK-K0": "FACE-OFF · TIMEKEEPER",
   "TK-K3": "NOT READY",
@@ -198,7 +195,6 @@ const DECK: Record<TimekeeperCopyId, unknown> = {
   "TK-ED7": "Couldn't change the result",
   "TK-ED8": "Editing closed 30 minutes after the result. Athletes can still dispute.",
   "TK-RC1": "J. CRUZ CHANGED THE RESULT",
-  "TK-RC4": { title: "The result just changed", description: "Check the new result, then confirm." },
   "TK-H1": "TIMEKEEPER",
   "TK-H2": "M. Reyes vs D. Okafor",
   "TK-H3": "You run the clock and record the result.",
@@ -293,7 +289,7 @@ describe("the shared refusal messages are deck strings", () => {
       busyCompeting: C["TK-P9"],
       // TK-K9 left the deck module in the F-final cleanup; the shared message keeps its shipped words.
       mustRecord: "Timekeepers always record this match.",
-      resultChanged: C["TK-RC4"].title,
+      resultChanged: C["TKS-N48"].title,
     });
   });
 
@@ -307,7 +303,7 @@ describe("the shared refusal messages are deck strings", () => {
     ["timekeeper_busy", C["TK-P8"]],
     ["athlete_in_timekeeper_match", C["TK-P9"]],
     ["timekeeper_must_record", "Timekeepers always record this match."],
-    ["result_changed", C["TK-RC4"].title],
+    ["result_changed", C["TKS-N48"].title],
   ])("a timekeeper-mode refusal %s reads %p", (hint, text) => {
     expect(mapTimekeeperError(raised(hint)).message).toBe(text);
   });

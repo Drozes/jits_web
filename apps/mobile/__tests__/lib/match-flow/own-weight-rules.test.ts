@@ -110,7 +110,7 @@ describe("statusLine, two-athlete (TA-08: the shipped strings plus the D-12 line
 describe("statusLine, timekeeper mode (F03.1-m: the real blocker, the hold once)", () => {
   it.each([
     ["not ready, camera coming up", tk({ seat: { state: "not_ready", name: "J. Cruz" } }), "not_ready", C["TKS-141"]({ timekeeper: "J. Cruz" })],
-    ["not ready, seat ready", tk(), "not_ready", C["TK-F6"]("J. Cruz")],
+    ["not ready, seat ready", tk(), "not_ready", C["TKS-N47"]({ timekeeper: "J. Cruz" })],
     ["ready, waiting for the opponent", tk({ meReady: true }), "waiting_opponent", C["TKS-151"]({ athleteB: "D. Okafor" })],
     ["both ready, seat ready", tk({ meReady: true, oppReady: true }), "both_ready", C["TK-F5"]("J. Cruz")],
     ["both ready, seat not ready", tk({ meReady: true, oppReady: true, seat: { state: "not_ready", name: "J. Cruz" } }), "waiting_timekeeper", C["TKS-151"]({ athleteB: "J. Cruz" })],
@@ -121,6 +121,14 @@ describe("statusLine, timekeeper mode (F03.1-m: the real blocker, the hold once)
   ])("%s", (_n, facts, kind, text) => {
     const l = statusLine(facts);
     expect([l.kind, l.text]).toEqual([kind, text]);
+  });
+
+  it("PM-TKS-88: not ready with the seat ready is TKS-N47 in frame 1's caps pattern, never the retired TK-F6 prose", () => {
+    const l = statusLine(tk());
+    expect(l).toMatchObject({ kind: "not_ready", text: "READY WHEN YOU ARE · J. CRUZ IS READY", prose: false });
+    expect(l.text).not.toMatch(/starts the match once you're both ready/i);
+    // Negative: with the seat not ready the camera line stays.
+    expect(statusLine(tk({ seat: { state: "not_ready", name: "J. Cruz" } })).text).toBe(C["TKS-141"]({ timekeeper: "J. Cruz" }));
   });
 
   it("frame 3: the countdown line under it; the beeps only with the audio capability (C7)", () => {

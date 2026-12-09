@@ -21,8 +21,10 @@ type Client = SupabaseClient<Database>;
  * so a screen branches on `error.code` and shows the copy deck string for it
  * (spec 14.9 X1, ARCHITECTURE M-R4). The `message` is the deck's own string
  * where the deck has one for that refusal on its own (TK-T6, TK-T8, TK-ED7,
- * TK-P8, TK-P9, TK-K9, TK-RC4; pinned to `timekeeper-copy.ts` by the mobile
- * test `timekeeper-copy.test.ts`), else a plain fallback that no
+ * TK-P8, TK-P9 and TKS-N48's title, pinned to `timekeeper-copy.ts` by the
+ * mobile test `timekeeper-copy.test.ts`; `mustRecord` keeps the shipped
+ * TK-K9 words, which that test pins as a literal since the F-final cleanup
+ * deleted TK-K9), else a plain fallback that no
  * timekeeper-mode screen renders (the mobile guard
  * `timekeeper-mode-guard.test.ts`, "M-R4").
  */
@@ -57,7 +59,7 @@ export const TIMEKEEPER_DECK_MESSAGES = {
   busyCompeting: "Running their own match",
   /** TK-K9: the timekeeper always records. */
   mustRecord: "Timekeepers always record this match.",
-  /** TK-RC4 (title): the result changed under a confirm. */
+  /** TKS-N48 (title; the retired TK-RC4 had the same words): the result changed under a dispute. */
   resultChanged: "The result just changed",
 } as const;
 

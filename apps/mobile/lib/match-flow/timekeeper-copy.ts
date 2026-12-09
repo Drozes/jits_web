@@ -22,10 +22,12 @@
  * replaced shipped ids no code used any more (TK-P1 to TK-P4, TK-P6, TK-P12
  * to TK-P14, TK-P18, TK-P19, TK-P23, TK-T2, TK-T7, TK-K1, TK-K2, TK-K5,
  * TK-K8, TK-K9, TK-K11, TK-R1 to TK-R3, TK-ED2, TK-ED6, TK-RC2, TK-RC3).
- * Still here though the deck retires or replaces them: the ids the harness
- * reads (`CONSUMED_IDS`: TK-AR1, TK-AR2, TK-W1, TK-P7, TK-P17, TK-P20 to
- * TK-P22, TK-F2 to TK-F4, TK-F7), until H moves off them, and the ones a
- * screen still renders (TK-L1, TK-F6, TK-R8, TK-K14, TK-ED4, TK-RC4).
+ * PM-TKS-88 retired TK-L1, TK-F6 and TK-RC4 once their screens moved to the
+ * deck's lines. Still here though the deck retires or replaces them: the ids
+ * the harness reads (`CONSUMED_IDS`: TK-AR1, TK-AR2, TK-W1, TK-P7, TK-P17,
+ * TK-P20 to TK-P22, TK-F2 to TK-F4, TK-F7), until H moves off them, and the
+ * shipped ids whose other parts a screen still uses (TK-K14's title and
+ * buttons, TK-ED4's title; TK-R8 is KEPT, PM-TKS-88 item 5).
  *
  * Placeholders of the shipped ids, as the 2026-10-15 deck names them: `a` and `b` are the athletes' short
  * names (challenger first), `name` the timekeeper's short name (upper-cased
@@ -116,7 +118,6 @@ export const TIMEKEEPER_COPY = {
   "TK-F3": "WEIGHTS CONFIRMED",
   "TK-F4": "Weight looks right, I'm ready",
   "TK-F5": (name: string) => `${up(name)} STARTS THE MATCH`,
-  "TK-F6": (name: string) => `${name} starts the match once you're both ready.`,
   "TK-F7": (name: string) => `${name} says your weight doesn't look right. Re-weigh to continue.`,
 
   // Timekeeper face-off (B6).
@@ -209,7 +210,6 @@ export const TIMEKEEPER_COPY = {
 
   // Re-confirm, athletes (Round 4).
   "TK-RC1": (name: string) => `${up(name)} CHANGED THE RESULT`,
-  "TK-RC4": { title: "The result just changed", description: "Check the new result, then confirm." } as TimekeeperToast,
 
   // The timekeeper on Home and the header (A20, A24).
   "TK-H1": "TIMEKEEPER",

@@ -116,9 +116,10 @@ export function statusLine(f: StatusFacts): StatusLine {
   }
   if (f.cleared && !f.meReady) return line("cleared", TIMEKEEPER_COPY["TKS-162"], { amber: true });
   if (!f.meReady) {
-    // Frame 1 names the camera while the seat is not ready; with the seat ready, the shipped TK-F6 says who starts.
+    // Frame 1 names the camera while the seat is not ready; with the seat ready, TKS-N47 in the same
+    // pattern (PM-TKS-88; it replaces the retired TK-F6).
     return seat?.state === "ready"
-      ? line("not_ready", TIMEKEEPER_COPY["TK-F6"](tk), { prose: true })
+      ? line("not_ready", TIMEKEEPER_COPY["TKS-N47"]({ timekeeper: tk }))
       : line("not_ready", TIMEKEEPER_COPY["TKS-141"]({ timekeeper: tk }));
   }
   if (!f.oppReady) return line("waiting_opponent", TIMEKEEPER_COPY["TKS-151"]({ athleteB: opp }), { sub: footer });
