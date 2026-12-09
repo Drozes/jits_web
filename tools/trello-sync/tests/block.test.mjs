@@ -47,6 +47,25 @@ test("findBlock reports malformed sections and upsert refuses to touch them", ()
   assert.equal(findBlock("plain text").state, "none");
 });
 
+test("N1: CRLF descriptions: the rule and separator are recognised and user text is kept", () => {
+  const user = "Line one\r\nLine two";
+  const crlfBlock = renderBlock(beads).split("\n").join("\r\n");
+  const desc = `${user}\r\n\r\n${crlfBlock}`;
+  const found = findBlock(desc);
+  assert.equal(found.state, "ok");
+  assert.equal(desc.slice(found.start, found.start + 3), "---", "block starts at the rule, not at the heading");
+  assert.equal(removeBlock(desc), user);
+  const next = upsertBlock(desc, renderBlock(beads));
+  assert.ok(next.startsWith(`${user}\r\n\r\n`));
+  assert.ok(!next.includes("---\r\n---"), "no duplicated rule");
+  assert.equal((next.match(/^---/gm) ?? []).length, 1);
+});
+
+test("a --- line that is not right before the heading is user text", () => {
+  const desc = `Notes\n---\nmore notes\n\n${renderBlock(beads)}`;
+  assert.equal(removeBlock(desc), "Notes\n---\nmore notes");
+});
+
 test("shortReason takes the first non-empty line and truncates", () => {
   assert.equal(shortReason("\n\nFirst line\nsecond"), "First line");
   assert.equal(shortReason("x".repeat(300)).length, 160);

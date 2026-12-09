@@ -12,6 +12,13 @@ Dev tooling only; no app, backend or OTA impact. A plain-Node CLI that keeps the
 - `tools/trello-sync/config.json` (board id, beads repo paths, list roles, label routing; no secrets) and `tools/trello-sync/README.md`.
 - `tools/trello-sync/tests/` (`node --test`, mock fetch and mock `bd`, board fixture of the real 21 cards) and root scripts `npm run trello-sync` and `npm run trello-sync:test`.
 
+**Fixed** (independent review of the first cut)
+- Credentials are trimmed and must be alphanumeric; network errors drop the underlying message and HTTP error text is scrubbed, so a stray newline in a token can no longer surface it in an error.
+- A create whose follow-up status call fails is still recorded, reported as "created but status not set", and leaves its card untouched; one failing item no longer aborts the rest (exit 1 when any fails).
+- Approved create/link/status/move ids are skipped when their substance changed since the saved plan; description writes re-read the live description first and respect Trello's 16384-character limit.
+- POSTs are not retried on 5xx (no duplicate lists or labels); a duplicate label add counts as success; `members` dropped from the board read.
+- Drift: only closed (and blocked, with a Blocked list) beads move cards; a card a person put in Ideas, Done, Blocked or a working list becomes a `status:` proposal. `hooked`/`pinned` map to in progress/open, unknown statuses warn. Closed beads are never the recommended link for a card outside Done. CRLF descriptions are handled.
+
 ### Mobile: dynamic capture bitrate (jits-n2im.33.1)
 
 JS-only (OTA-eligible on runtime 1.0), no backend change, no UI or copy change. Spec `specs/dynamic-capture-bitrate/spec.md`. Before each match recording the app picks the recording bitrate from the network at the face-off and this phone's recent upload throughput, within fixed per-platform levels that never go below the floor, and freezes it with the capture quality so it never changes mid-recording. Device verification is `jits-n2im.33.2`.

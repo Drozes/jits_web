@@ -139,9 +139,9 @@ export async function main(argv, deps = {}) {
         }
         const state = await loadState({ strict: true });
         out(`${apply ? "APPLYING" : "DRY RUN (add --apply to write)"}: plan ${file}`);
-        const { results } = await applyApproved({ savedPlan, approve: values.approve, state, trello, beads, config, apply, log });
+        const { results, failed } = await applyApproved({ savedPlan, approve: values.approve, state, trello, beads, config, apply, log });
         summarize(out, results, apply);
-        return 0;
+        return failed.length ? 1 : 0;
       }
       case "link":
       case "unlink": {
@@ -151,10 +151,15 @@ export async function main(argv, deps = {}) {
         const ex = new Executor({ state, trello, beads, config, apply, log });
         const sl = parseShortLink(cardArg);
         out(`${apply ? "APPLYING" : "DRY RUN (add --apply to write)"}: ${command} ${sl}${beadId ? ` ${beadId}` : ""}`);
-        if (command === "link") await ex.link(`link:${sl}:${beadId}`, sl, beadId, { force: Boolean(values.force) });
-        else await ex.unlink(`unlink:${sl}${beadId ? `:${beadId}` : ""}`, sl, beadId);
+        const id = command === "link" ? `link:${sl}:${beadId}` : `unlink:${sl}${beadId ? `:${beadId}` : ""}`;
+        try {
+          if (command === "link") await ex.link(id, sl, beadId, { force: Boolean(values.force) });
+          else await ex.unlink(id, sl, beadId);
+        } catch (e) {
+          ex.fail(id, e.message, { card: sl });
+        }
         summarize(out, ex.results, apply);
-        return 0;
+        return ex.failed.length ? 1 : 0;
       }
       case "setup-board": {
         const state = await loadState({ needBeads: false });
@@ -183,9 +188,10 @@ function makeTrello(values, deps, out) {
 }
 
 function summarize(out, results, apply) {
-  const writes = results.filter((r) => r.action !== "skip" && r.action !== "noop").length;
+  const writes = results.filter((r) => !["skip", "noop", "failed"].includes(r.action)).length;
   const skips = results.filter((r) => r.action === "skip").length;
-  out(`${apply ? "Wrote" : "Would write"} ${writes} change(s); ${skips} skipped.`);
+  const failed = results.filter((r) => r.action === "failed").length;
+  out(`${apply ? "Wrote" : "Would write"} ${writes} change(s); ${skips} skipped${failed ? `; ${failed} FAILED (see above)` : ""}.`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

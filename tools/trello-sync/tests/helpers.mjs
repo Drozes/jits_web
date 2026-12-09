@@ -40,7 +40,7 @@ export function addLabel(board, name, color = "sky") {
  * In-memory Trello. `fetch` serves the board and applies writes to it; `calls` records
  * every request ({method, path, body, authorization}).
  */
-export function mockTrello(board, { failFirst = [] } = {}) {
+export function mockTrello(board, { failFirst = [], failWrite = () => false } = {}) {
   const calls = [];
   const fails = [...failFirst];
   let n = 0;
@@ -57,6 +57,7 @@ export function mockTrello(board, { failFirst = [] } = {}) {
     calls.push({ method, path: u.pathname, query: Object.fromEntries(u.searchParams), body, authorization: init.headers?.Authorization });
     if (fails.length) return json(fails.shift(), { error: "API_TOKEN_LIMIT_EXCEEDED" }, { "retry-after": "0" });
     const p = u.pathname.replace(/^\/1/, "");
+    if (method !== "GET" && failWrite(method, p, body)) return json(400, "invalid value for desc");
     let m;
     if (method === "GET" && (m = p.match(/^\/boards\/([^/]+)$/))) {
       if (m[1] !== board.shortLink && m[1] !== board.id) return json(404, "board not found");
@@ -69,9 +70,16 @@ export function mockTrello(board, { failFirst = [] } = {}) {
       Object.assign(c, body);
       return json(200, c);
     }
+    if (method === "GET" && (m = p.match(/^\/cards\/([^/]+)$/))) {
+      const c = board.cards.find((x) => x.id === m[1]);
+      if (!c) return json(404, "card not found");
+      return json(200, { id: c.id, desc: c.desc });
+    }
     if (method === "POST" && (m = p.match(/^\/cards\/([^/]+)\/idLabels$/))) {
       const c = board.cards.find((x) => x.id === m[1]);
-      c.idLabels = [...new Set([...(c.idLabels ?? []), body.value])];
+      // Like the real API: adding a label that is already on the card is a 400.
+      if ((c.idLabels ?? []).includes(body.value)) return { ...json(400, undefined), text: async () => "that label is already on the card" };
+      c.idLabels = [...(c.idLabels ?? []), body.value];
       return json(200, c.idLabels);
     }
     if (method === "DELETE" && (m = p.match(/^\/cards\/([^/]+)\/idLabels\/([^/]+)$/))) {
@@ -95,8 +103,11 @@ export function mockTrello(board, { failFirst = [] } = {}) {
   return { fetch, calls, writes, board };
 }
 
-/** In-memory bd. Supports list, update (--external-ref/--status), close and create. */
-export function mockBd(db = loadBeads()) {
+/**
+ * In-memory bd. Supports list, update (--external-ref/--status), close and create.
+ * `failStatusUpdate: true` makes every `update --status` fail (exit 1).
+ */
+export function mockBd(db = loadBeads(), { failStatusUpdate = false } = {}) {
   const calls = [];
   const repoOf = (cwd) => cwd.split("/").pop();
   let seq = 0;
@@ -115,6 +126,7 @@ export function mockBd(db = loadBeads()) {
     if (cmd === "update") {
       const b = find(args[1]);
       if (!b) return { status: 1, stdout: "", stderr: `issue ${args[1]} not found` };
+      if (failStatusUpdate && flag("--status")) return { status: 1, stdout: "", stderr: "database is locked" };
       if (flag("--external-ref") !== undefined) b.external_ref = flag("--external-ref");
       if (flag("--status")) b.status = flag("--status");
       return { status: 0, stdout: JSON.stringify([b]), stderr: "" };

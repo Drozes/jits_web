@@ -10,19 +10,19 @@ import { loadCredentials, TrelloClient } from "../lib/trello.mjs";
 import { main } from "../trello-sync.mjs";
 import { cardByName, FIXTURES, linkedScenario, loadBeads, loadBoard, mockBd, mockTrello } from "./helpers.mjs";
 
-const SECRET_KEY = "key-SECRET-123";
-const SECRET_TOKEN = "token-SECRET-456";
+const SECRET_KEY = "keySECRET123abc";
+const SECRET_TOKEN = "tokenSECRET456def";
 const REPOS = ["--repo", "jits_web=/fake/jits_web", "--repo", "jr_be=/fake/jr_be"];
 
-function harness({ board = loadBoard(), db = loadBeads(), failFirst } = {}) {
+function harness({ board = loadBoard(), db = loadBeads(), failFirst, failWrite, failStatusUpdate, env, wrapFetch = (f) => f } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "trello-sync-test-"));
-  const trello = mockTrello(board, { failFirst });
-  const bd = mockBd(db);
+  const trello = mockTrello(board, { failFirst, failWrite });
+  const bd = mockBd(db, { failStatusUpdate });
   const lines = [];
   const deps = {
-    fetch: trello.fetch,
+    fetch: wrapFetch(trello.fetch, board),
     runner: bd.runner,
-    env: { TRELLO_API_KEY: SECRET_KEY, TRELLO_TOKEN: SECRET_TOKEN },
+    env: env ?? { TRELLO_API_KEY: SECRET_KEY, TRELLO_TOKEN: SECRET_TOKEN },
     keychain: () => "",
     sleep: async () => {},
     stdout: (s) => lines.push(s),
@@ -272,4 +272,212 @@ test("help and usage errors", async () => {
   assert.equal(await main([], h.deps), 2);
   writeFileSync(h.deps.planFile, "not json");
   assert.equal(await h.run("apply", "--approve", "all-updates"), 2);
+});
+
+// ---- review fixes ---------------------------------------------------------------------
+
+const noSecret = (h, ...secrets) => {
+  for (const line of h.lines) for (const s of secrets) assert.ok(!line.includes(s), `output leaked a credential: ${line}`);
+};
+
+test("B1: a token with a trailing newline is trimmed and works; nothing leaks", async () => {
+  const h = harness({ env: { TRELLO_API_KEY: `${SECRET_KEY}\r\n`, TRELLO_TOKEN: `${SECRET_TOKEN}\n` } });
+  assert.equal(await h.run("plan"), 0);
+  assert.equal(h.trello.calls[0].authorization, `OAuth oauth_consumer_key="${SECRET_KEY}", oauth_token="${SECRET_TOKEN}"`);
+  noSecret(h, SECRET_KEY, SECRET_TOKEN);
+});
+
+test("B1: a token with an embedded newline is rejected with a generic error that never quotes it", async () => {
+  const bad = "tok\nenSECRET999";
+  const h = harness({ env: { TRELLO_API_KEY: SECRET_KEY, TRELLO_TOKEN: bad } });
+  assert.equal(await h.run("plan"), 1);
+  assert.equal(h.trello.calls.length, 0, "nothing was sent");
+  assert.match(h.output(), /credentials are malformed/);
+  noSecret(h, SECRET_KEY, "enSECRET999", bad);
+  assert.throws(() => loadCredentials({ env: { TRELLO_API_KEY: "a b", TRELLO_TOKEN: "c" } }), (e) => !e.message.includes("a b"));
+});
+
+test("B1: a network error never repeats the underlying message (which can quote the header)", async () => {
+  const h = harness({
+    wrapFetch: () => async (_url, init) => {
+      throw new TypeError(`Headers.append: "${init.headers.Authorization}" is an invalid header value.`);
+    },
+  });
+  assert.equal(await h.run("plan"), 1);
+  assert.match(h.output(), /Trello GET \/1\/boards\/1WBeyrpN: network error/);
+  noSecret(h, SECRET_KEY, SECRET_TOKEN);
+});
+
+test("B1: an HTTP error body that echoed a credential is scrubbed", async () => {
+  const client = new TrelloClient({
+    credentials: { key: SECRET_KEY, token: SECRET_TOKEN },
+    fetch: async () => ({ status: 401, ok: false, headers: { get: () => null }, text: async () => `invalid token ${SECRET_TOKEN}` }),
+  });
+  await assert.rejects(client.getBoard("x"), (e) => !e.message.includes(SECRET_TOKEN) && e.message.includes("***"));
+});
+
+test("S1: create succeeds but the deferred status fails: recorded, reported, card untouched, no move later", async () => {
+  const board = loadBoard();
+  board.labels.push({ id: "l".repeat(24), name: "Linked to beads", color: "sky" });
+  const h = harness({ board, failStatusUpdate: true });
+  await h.run("plan", "--json");
+  const card = cardByName(h.board, "Bluetooth");
+  const id = `create:${card.shortLink}`;
+  assert.equal(await h.run("apply", "--approve", id, "--apply"), 1, "nonzero exit when an item failed");
+  const created = h.db.jits_web.find((b) => b.external_ref === `trello:${card.shortLink}`);
+  assert.ok(created, "the bead exists");
+  assert.equal(created.status, "open");
+  assert.match(h.output(), /DONE .*create feature/);
+  assert.match(h.output(), new RegExp(`FAIL .*created ${created.id} but status not set to deferred`));
+  assert.equal(card.desc, "", "card description untouched");
+  assert.deepEqual(card.idLabels, [], "card label untouched");
+  const logged = h.log().map((e) => e.action);
+  assert.deepEqual(logged, ["bead.create", "failed"]);
+  // Next plan: the open bead on an Ideas card is a proposal to defer it, never a move.
+  await h.run("plan", "--json");
+  const p = h.plan();
+  assert.ok(!p.updates.some((u) => u.kind === "move" && u.card.shortLink === card.shortLink));
+  assert.ok(p.proposals.some((x) => x.id === `status:${card.shortLink}:deferred`));
+});
+
+test("S2: a create whose spec changed since the plan was saved is skipped", async () => {
+  const h = harness();
+  await h.run("plan", "--json");
+  const card = cardByName(h.board, "Bluetooth");
+  const saved = h.plan();
+  saved.proposals.find((x) => x.id === `create:${card.shortLink}`).priority = 0; // what the person approved
+  writeFileSync(h.deps.planFile, JSON.stringify(saved));
+  assert.equal(await h.run("apply", "--approve", `create:${card.shortLink}`, "--apply"), 0);
+  assert.equal(writeCount(h), 0);
+  assert.match(h.output(), /changed since the plan was saved/);
+});
+
+test("S2: a link whose bead changed status since the plan was saved is skipped", async () => {
+  const board = loadBoard();
+  const h = harness({ board });
+  await h.run("plan", "--json");
+  const card = cardByName(h.board, "Android version");
+  const id = `link:${card.shortLink}:jits-mafl.4`;
+  assert.ok(h.plan().proposals.some((x) => x.id === id));
+  h.db.jits_web.find((b) => b.id === "jits-mafl.4").status = "closed"; // closed after the plan
+  assert.equal(await h.run("apply", "--approve", id, "--apply"), 0);
+  assert.equal(writeCount(h), 0);
+  assert.match(h.output(), /changed since the plan was saved/);
+});
+
+test("S3: description writes start from the live description, keeping text typed after the fetch", async () => {
+  const { board, db } = linkedScenario();
+  const card = cardByName(board, "Android version");
+  let typed = false;
+  const h = harness({
+    board,
+    db,
+    wrapFetch: (f, b) => async (url, init) => {
+      // Thomas edits the card after the board snapshot, just before the tool's live read.
+      if ((init?.method ?? "GET") === "GET" && new URL(url).pathname === `/1/cards/${card.id}` && !typed) {
+        b.cards.find((c) => c.id === card.id).desc = "Thomas: added just now.";
+        typed = true;
+      }
+      return f(url, init);
+    },
+  });
+  await h.run("plan", "--json");
+  assert.equal(await h.run("apply", "--approve", `block:${card.shortLink}`, "--apply"), 0);
+  assert.ok(typed);
+  assert.match(card.desc, /^Thomas: added just now\.\n\n---\n\*\*Engineering/);
+});
+
+test("S4: an over-limit description is skipped at apply time too", async () => {
+  const { board, db } = linkedScenario();
+  const card = cardByName(board, "Android version");
+  const h = harness({
+    board,
+    db,
+    wrapFetch: (f, b) => async (url, init) => {
+      if ((init?.method ?? "GET") === "GET" && new URL(url).pathname === `/1/cards/${card.id}`) {
+        b.cards.find((c) => c.id === card.id).desc = "y".repeat(16350); // grew after the plan
+      }
+      return f(url, init);
+    },
+  });
+  await h.run("plan", "--json");
+  assert.equal(await h.run("apply", "--approve", `block:${card.shortLink}`, "--apply"), 0);
+  assert.ok(!h.trello.writes().some((c) => c.body && "desc" in c.body));
+  assert.match(h.output(), /would exceed Trello's 16384 characters/);
+});
+
+test("S4: one failing item is recorded as failed, the rest still run, and the exit code is 1", async () => {
+  const { board, db } = linkedScenario();
+  const bad = cardByName(board, "User profiles");
+  const h = harness({ board, db, failWrite: (method, path, body) => method === "PUT" && path === `/cards/${bad.id}` && body?.idList });
+  await h.run("plan", "--json");
+  assert.equal(await h.run("apply", "--approve", "all-updates", "--apply"), 1);
+  assert.match(h.output(), new RegExp(`FAIL  \\[move:${bad.shortLink}\\]`));
+  assert.ok(h.log().some((e) => e.action === "failed" && e.id === `move:${bad.shortLink}`));
+  assert.match(cardByName(h.board, "Android version").desc, /`jits-mafl\.4`/, "other cards were still updated");
+  assert.match(h.output(), /an earlier action on card/, "the failed card's other updates are skipped");
+});
+
+test("S5: POST is not retried on 5xx; PUT is; a duplicate label add counts as success", async () => {
+  let n = 0;
+  const post = new TrelloClient({
+    credentials: { key: "k", token: "t" },
+    sleep: async () => {},
+    fetch: async () => {
+      n++;
+      return { status: 502, ok: false, headers: { get: () => null }, text: async () => "bad gateway" };
+    },
+  });
+  await assert.rejects(post.createList("b", "Done"), /HTTP 502/);
+  assert.equal(n, 1, "POST sent once");
+
+  let m = 0;
+  const put = new TrelloClient({
+    credentials: { key: "k", token: "t" },
+    sleep: async () => {},
+    fetch: async () => (++m === 1 ? { status: 503, ok: false, headers: { get: () => null }, text: async () => "" } : { status: 200, ok: true, headers: { get: () => null }, text: async () => "{}" }),
+  });
+  await put.moveCard("c", "l");
+  assert.equal(m, 2, "PUT retried");
+
+  const board = loadBoard();
+  const card = board.cards[0];
+  card.idLabels = ["l".repeat(24)];
+  const t = mockTrello(board);
+  const client = new TrelloClient({ credentials: { key: "k", token: "t" }, fetch: t.fetch });
+  assert.equal(await client.addLabel(card.id, "l".repeat(24)), null);
+  assert.deepEqual(card.idLabels, ["l".repeat(24)]);
+});
+
+test("N3: all-updates ignores a non-update id placed in a hand-edited plan's updates", async () => {
+  const h = harness();
+  await h.run("plan", "--json");
+  const saved = h.plan();
+  const create = saved.proposals.find((x) => x.kind === "create");
+  saved.updates.push(create);
+  writeFileSync(h.deps.planFile, JSON.stringify(saved));
+  assert.equal(await h.run("apply", "--approve", "all-updates", "--apply"), 0);
+  assert.equal(h.bd.writes().length, 0);
+});
+
+test("N5: the board request does not ask for members", async () => {
+  const h = harness();
+  await h.run("plan");
+  assert.equal(h.trello.calls[0].query.members, undefined);
+});
+
+test("PUT bodies only ever carry idList or desc", async () => {
+  const { board, db } = linkedScenario();
+  const h = harness({ board, db });
+  await h.run("plan", "--json");
+  const p = h.plan();
+  const approve = ["all-updates", ...p.proposals.filter((x) => x.kind === "status").map((x) => x.id), ...p.cards.filter((c) => c.recommendedId).map((c) => c.recommendedId)].join(",");
+  assert.equal(await h.run("apply", "--approve", approve, "--apply"), 0);
+  const puts = h.trello.calls.filter((c) => c.method === "PUT");
+  assert.ok(puts.length > 0);
+  for (const c of puts) {
+    const keys = Object.keys(c.body);
+    assert.equal(keys.length, 1, JSON.stringify(c.body));
+    assert.ok(["idList", "desc"].includes(keys[0]), keys[0]);
+  }
 });

@@ -16,7 +16,7 @@ security add-generic-password -a "$USER" -s elo-trello-key -w '<api key>'
 security add-generic-password -a "$USER" -s elo-trello-token -w '<token>'
 ```
 
-They are sent only in the `Authorization: OAuth oauth_consumer_key=…, oauth_token=…` header, never in a URL, and are never printed, logged or written to the plan file. Get a key and token at https://trello.com/power-ups/admin (API key, then generate a token for your account with read and write scope).
+Both values are trimmed and must be plain letters and digits (anything else is refused with a generic error that never shows the value). They are sent only in the `Authorization: OAuth oauth_consumer_key=…, oauth_token=…` header, never in a URL, and are never printed, logged or written to the plan file; network errors are reported without the underlying message, and HTTP error text is scrubbed of both values. Rate limits (429) are retried with backoff; 5xx is retried for GET, PUT and DELETE but never for POST, which could otherwise create a duplicate list or label. Get a key and token at https://trello.com/power-ups/admin (API key, then generate a token for your account with read and write scope).
 
 ## Usage
 
@@ -46,9 +46,16 @@ Shared options: `--config <file>` (default `config.json` here), `--repo <name>=<
 ### The plan
 
 - **(a) beads -> Trello updates** for linked cards: `move:<card>`, `block:<card>` (refresh the synced section), `label:<card>`.
-- **(b) Trello -> beads proposals** for unlinked cards, grouped by list. Each card shows its recommendation and options: up to 3 `link:<card>:<beadId>` candidates with a similarity score, and `create:<card>` with the recommended repo (and why), type, priority, status and labels. `*` marks the recommended option. IGNORE has no id (nothing to write): it is the recommendation for ops/admin cards (`ignore.titlePatterns`), cards with an ignore label (`ignore.labels`, default "No beads"), and unlinked cards already in Done with no strong match.
+- **(b) Trello -> beads proposals** for unlinked cards, grouped by list. Each card shows its recommendation and options: up to 3 `link:<card>:<beadId>` candidates with a similarity score, and `create:<card>` with the recommended repo (and why), type, priority, status and labels. `*` marks the recommended option. Linking a closed bead moves the card to Done, so for cards outside Done closed beads rank lower, are never recommended, and are labelled "closed: linking will move the card to Done". IGNORE has no id (nothing to write): it is the recommendation for ops/admin cards (`ignore.titlePatterns`), cards with an ignore label (`ignore.labels`, default "No beads"), and unlinked cards already in Done with no strong match.
 - **(c) Overlap**: idea and marketing cards that resemble open, in-progress or blocked beads, so the team sees when a Trello idea is already being built.
-- **(d) Drift**: linked cards whose list disagrees with the beads' status. **Beads win** for status: the card is moved (an `move:` update). The exceptions are moves a person made on purpose: a card in Done whose beads are not closed, a card in Blocked whose beads are not blocked, and a card pulled into Current Sprint whose beads are deferred. Those become `status:<card>:<closed|blocked|open>` proposals and the card is left where it is.
+- **(d) Drift**: linked cards whose list disagrees with the beads' status. Beads win only for unambiguous engineering news: beads closed (the card moves to Done) or blocked while a Blocked list exists (the card moves to Blocked); both are `move:` updates. Every other disagreement is a planning decision someone made on the board, so it becomes a `status:<card>:<status>` proposal and the card is left where it is:
+  - card in Done, beads not closed: `status:<card>:closed`;
+  - card in Blocked, beads not blocked: `status:<card>:blocked`;
+  - card in Ideas, beads open, in progress or blocked: `status:<card>:deferred`;
+  - card in Current Sprint, Bug Fixes or Marketing, beads deferred: `status:<card>:open`.
+
+  bd's extra statuses map as `hooked` -> in progress and `pinned` -> open. Any other status is a warning and the card's list is left alone.
+- **Desc limit:** a synced section that would push a description past Trello's 16384 characters is a warning and is not written (checked in the plan and again right before the write).
 
 ### Approving
 
@@ -56,7 +63,11 @@ Shared options: `--config <file>` (default `config.json` here), `--repo <name>=<
 
 `apply` re-reads the board and both beads databases and rebuilds the plan before writing. An approved id that is no longer in the fresh plan (already applied, or the state changed) is skipped, and every action re-checks that it is still needed right before it writes. Running the same apply twice therefore makes no further changes. `apply` refuses to write when either beads database could not be read.
 
-Every real write is printed and appended to `tools/trello-sync/sync-log.jsonl` (gitignored) as `{ts, action, id, dryRun:false, detail, card, bead, repo}`. Dry runs print `WOULD` lines and log nothing.
+An approval covers what the person saw: when the fresh plan's version of an approved `create:` (repo, type, status, priority, title, labels), `link:` (the bead's status), `status:` (target and beads) or `move:` (target list) differs from the saved plan, the id is skipped with "changed since the plan was saved"; re-run `plan --json` and approve again.
+
+Description writes re-read the card's live description right before the PUT, so text someone typed after the board was fetched is kept. If one action fails, it is recorded as `failed`, the card's remaining actions are skipped, the other cards still run, and the command exits 1. A create runs as two bd calls (create, then the role's status); if the second fails, the bead is reported as "created but status not set" with the `bd update` command to finish it, and its card is left untouched.
+
+Every real write (and every failure) is printed and appended to `tools/trello-sync/sync-log.jsonl` (gitignored) as `{ts, action, id, dryRun:false, detail, card, bead, repo}`. Dry runs print `WOULD` lines and log nothing.
 
 ## Linking model
 
@@ -71,7 +82,7 @@ Every real write is printed and appended to `tools/trello-sync/sync-log.jsonl` (
   ```
 
   Trello renders HTML comments literally, so the markers are a visible but quiet rule, bold heading and italic footer. Text before or after the section is never changed. A section with a missing start or end marker (someone edited it by hand) is reported as malformed and the card is left alone. `unlink` removes the section and the label and restores the description exactly.
-- When several beads link one card, the card follows their combined status: all closed means Done, any blocked means Blocked, else in progress or open means the working lists, else (all deferred) Ideas.
+- When several beads link one card, their statuses combine: all closed means closed, any blocked means blocked, else any in progress, else any open, else (all deferred) deferred. The drift rules above apply to the combined status.
 
 ## Configuration (`config.json`)
 

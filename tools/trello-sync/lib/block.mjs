@@ -12,7 +12,10 @@
 //   - `jits-abc` · In progress · P1 · Android QA, testing and tuning
 //   _Synced from beads by trello-sync. Edits in this section are overwritten._
 
-export const START = "**Engineering (synced from beads)**";
+/** Trello rejects card descriptions longer than this many characters. */
+export const DESC_MAX = 16384;
+
+export const START ="**Engineering (synced from beads)**";
 export const END = "_Synced from beads by trello-sync. Edits in this section are overwritten._";
 const RULE = "---";
 const SEP = "\n\n";
@@ -65,13 +68,13 @@ export function findBlock(desc) {
   if (s === -1 && e === -1) return { state: "none" };
   if (s === -1 || e === -1 || e < s) return { state: "malformed", reason: "section start/end markers do not pair" };
   if (text.indexOf(START) !== s) return { state: "malformed", reason: "more than one synced section" };
+  // Line endings may be \n or \r\n (descriptions edited on some clients come back as CRLF).
   let start = s;
-  const ruleAt = text.lastIndexOf(RULE + "\n", s);
-  if (ruleAt !== -1 && ruleAt + RULE.length + 1 === s) start = ruleAt;
+  const rule = text.slice(0, s).match(/(?:^|\n)(---\r?\n)$/);
+  if (rule) start = s - rule[1].length;
   const end = e + END.length;
-  let sepStart = start;
-  if (text.slice(Math.max(0, start - SEP.length), start) === SEP) sepStart = start - SEP.length;
-  else if (start === 0) sepStart = 0;
+  const sep = text.slice(0, start).match(/(\r?\n){2}$/);
+  const sepStart = sep ? start - sep[0].length : start;
   return { state: "ok", start, end, sepStart };
 }
 

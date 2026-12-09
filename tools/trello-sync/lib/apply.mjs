@@ -4,8 +4,12 @@
 // is still needed right before writing, and updates that copy afterwards. That is what
 // makes `apply` idempotent (a second run finds nothing to do) and lets a dry run report the
 // exact writes a real run would make, with zero write calls.
+//
+// Description writes re-read the card's live description just before the PUT, so text a
+// person typed after the board was fetched is kept. One failing action is recorded as
+// `failed` and the rest still run.
 
-import { removeBlock, renderBlock, upsertBlock, findBlock } from "./block.mjs";
+import { DESC_MAX, findBlock, removeBlock, renderBlock, upsertBlock } from "./block.mjs";
 import { repoForBeadId, TRELLO_CLOSE_REASON } from "./beads.mjs";
 import { buildPlan, isUpdateId } from "./plan.mjs";
 
@@ -49,6 +53,12 @@ export class Executor {
     this.results.push(entry);
     this.log(entry);
   }
+  fail(id, reason, extra = {}) {
+    this.record("failed", id, reason, extra);
+  }
+  get failed() {
+    return this.results.filter((r) => r.action === "failed");
+  }
 
   // ---- Trello writes ---------------------------------------------------------------
   async moveCard(id, card, toListId, toName) {
@@ -59,10 +69,16 @@ export class Executor {
   }
 
   async syncCardBlock(id, card) {
+    // Real runs start from the live description, not the snapshot taken at the start.
+    if (this.apply) card.desc = await this.trello.getCardDesc(card.id);
+    const desc = card.desc ?? "";
     const bs = this.linkedTo(card.shortLink);
-    if (findBlock(card.desc).state === "malformed") return this.skip(id, `card ${card.shortLink} has a malformed synced section`);
-    const next = bs.length ? upsertBlock(card.desc ?? "", renderBlock(bs)) : removeBlock(card.desc ?? "");
-    if (next === (card.desc ?? "")) return this.skip(id, `card ${card.shortLink} synced section already current`);
+    if (findBlock(desc).state === "malformed") return this.skip(id, `card ${card.shortLink} has a malformed synced section`);
+    const next = bs.length ? upsertBlock(desc, renderBlock(bs)) : removeBlock(desc);
+    if (next === desc) return this.skip(id, `card ${card.shortLink} synced section already current`);
+    if (next.length > DESC_MAX) {
+      return this.skip(id, `card ${card.shortLink}: description would exceed Trello's ${DESC_MAX} characters; synced section not written`);
+    }
     if (this.apply) await this.trello.setCardDesc(card.id, next);
     card.desc = next;
     this.record("trello.desc", id, `${bs.length ? "write" : "remove"} synced section on card ${card.shortLink} (${bs.map((b) => b.id).join(", ") || "no beads"})`, {
@@ -131,23 +147,40 @@ export class Executor {
     const card = this.card(p.card.shortLink);
     const already = this.linkedTo(card.shortLink);
     if (already.length) return this.skip(id, `card ${card.shortLink} is already linked to ${already.map((b) => b.id).join(", ")}`);
+    // Step 1: create the bead (open). Recorded as soon as bd returns an id, so a later
+    // failure can never hide a bead that already exists.
     let newId = `(new ${p.repo} bead)`;
-    if (this.apply) newId = this.beads.create(p.repo, p);
-    this.state.beads.push({
+    if (this.apply) newId = this.beads.create(p.repo, { ...p, status: "open" });
+    const bead = {
       id: newId,
       repo: p.repo,
       title: p.title,
-      status: p.status,
+      status: "open",
       priority: p.priority,
       issue_type: p.type,
       labels: p.labels,
       external_ref: p.externalRef,
-    });
-    this.record("bead.create", id, `create ${p.type} P${p.priority} "${p.title}" in ${p.repo} (status ${p.status}, labels ${p.labels.join(",")}) linked ${p.externalRef}`, {
+    };
+    this.state.beads.push(bead);
+    this.record("bead.create", id, `create ${p.type} P${p.priority} "${p.title}" in ${p.repo} (labels ${p.labels.join(",")}) linked ${p.externalRef}`, {
       card: card.shortLink,
       bead: newId,
       repo: p.repo,
     });
+    // Step 2: the role's status (deferred for ideas, blocked for Blocked).
+    if (p.status && p.status !== "open") {
+      try {
+        if (this.apply) this.beads.setStatus(p.repo, newId, p.status);
+        bead.status = p.status;
+        this.record("bead.status", id, `set ${newId} status open -> ${p.status}`, { card: card.shortLink, bead: newId, repo: p.repo });
+      } catch (e) {
+        return this.fail(
+          id,
+          `created ${newId} but status not set to ${p.status} (${e.message}); card ${card.shortLink} left untouched. Set the status by hand: bd update ${newId} --status ${p.status}`,
+          { card: card.shortLink, bead: newId, repo: p.repo },
+        );
+      }
+    }
     await this.syncCardBlock(`${id}#block`, card);
     await this.ensureLabel(`${id}#label`, card, true);
   }
@@ -191,8 +224,8 @@ export class Executor {
 
 /**
  * Resolve `--approve` tokens against a saved plan. `all-updates` expands to every
- * beads->Trello update id in the saved plan; links, creates and status changes must be
- * named one by one. Throws on an id the saved plan does not contain.
+ * beads->Trello update id (move/block/label) in the saved plan; links, creates and status
+ * changes must be named one by one. Throws on an id the saved plan does not contain.
  */
 export function resolveApprovals(savedPlan, approve) {
   const tokens = (Array.isArray(approve) ? approve : [approve])
@@ -200,11 +233,14 @@ export function resolveApprovals(savedPlan, approve) {
     .map((s) => s.trim())
     .filter(Boolean);
   if (!tokens.length) throw new Error("--approve is required (proposal ids, comma-separated, and/or all-updates)");
-  const known = new Set([...savedPlan.updates.map((u) => u.id), ...savedPlan.proposals.map((p) => p.id)]);
+  const updates = savedPlan.updates ?? [];
+  const proposals = savedPlan.proposals ?? [];
+  const known = new Set([...updates.map((u) => u.id), ...proposals.map((p) => p.id)]);
   const ids = new Set();
   const unknown = [];
   for (const t of tokens) {
-    if (t === "all-updates") savedPlan.updates.forEach((u) => ids.add(u.id));
+    // Filter by id shape too: a hand-edited plan file must not smuggle a create into updates.
+    if (t === "all-updates") updates.filter((u) => isUpdateId(u.id)).forEach((u) => ids.add(u.id));
     else if (known.has(t)) ids.add(t);
     else unknown.push(t);
   }
@@ -213,19 +249,50 @@ export function resolveApprovals(savedPlan, approve) {
 }
 
 /**
+ * The part of a plan item a person approved. When it differs between the saved plan and
+ * the fresh one, the approval no longer covers what would be written.
+ */
+export function substance(item) {
+  switch (item.kind) {
+    case "create":
+      return JSON.stringify([item.repo, item.type, item.status, item.priority, item.title, [...(item.labels ?? [])].sort()]);
+    case "link":
+      return JSON.stringify([item.bead?.id, item.bead?.status]);
+    case "status":
+      return JSON.stringify([item.to, (item.beads ?? []).map((b) => b.id).sort()]);
+    case "move":
+      return JSON.stringify([item.to]);
+    default:
+      return ""; // block/label: always the current beads state, which all-updates approves
+  }
+}
+
+/**
  * Apply approved ids. The plan is rebuilt from live state first; an approved id missing
- * from the fresh plan was already applied (or the state moved on) and is skipped.
+ * from the fresh plan was already applied (or the state moved on) and is skipped, and one
+ * whose substance changed since the saved plan is skipped too. A failing item is recorded
+ * as `failed` and the rest still run.
  */
 export async function applyApproved({ savedPlan, approve, state, trello, beads, config, apply, log }) {
   const ids = resolveApprovals(savedPlan, approve);
+  const saved = new Map([...(savedPlan.updates ?? []), ...(savedPlan.proposals ?? [])].map((x) => [x.id, x]));
   const fresh = buildPlan({ board: state.board, beads: state.beads, config });
   const byId = new Map([...fresh.updates, ...fresh.proposals].map((x) => [x.id, x]));
   const ex = new Executor({ state, trello, beads, config, apply, log });
   const linkedCards = new Set();
+  const failedCards = new Set();
   for (const id of ids) {
     const item = byId.get(id);
     if (!item) {
       ex.skip(id, "no longer in the fresh plan (already applied, or the board/beads changed)");
+      continue;
+    }
+    if (substance(item) !== substance(saved.get(id) ?? item)) {
+      ex.skip(id, "changed since the plan was saved; re-run plan --json and approve again");
+      continue;
+    }
+    if (failedCards.has(item.card.shortLink)) {
+      ex.skip(id, `an earlier action on card ${item.card.shortLink} failed; skipped`);
       continue;
     }
     // Two approved link/create ids for one card: the first wins unless both are links.
@@ -233,8 +300,14 @@ export async function applyApproved({ savedPlan, approve, state, trello, beads, 
       ex.skip(id, `card ${item.card.shortLink} was just linked by another approved id`);
       continue;
     }
-    await ex.run(item);
+    const before = ex.failed.length;
+    try {
+      await ex.run(item);
+    } catch (e) {
+      ex.fail(id, e.message, { card: item.card.shortLink });
+    }
+    if (ex.failed.length > before) failedCards.add(item.card.shortLink);
     if (item.kind === "link" || item.kind === "create") linkedCards.add(item.card.shortLink);
   }
-  return { results: ex.results, fresh, approvedUpdates: ids.filter(isUpdateId) };
+  return { results: ex.results, fresh, failed: ex.failed, approvedUpdates: ids.filter(isUpdateId) };
 }

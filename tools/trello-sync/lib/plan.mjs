@@ -11,20 +11,37 @@
 //   label:<card>            beads->Trello: add the "Linked to beads" label
 //   link:<card>:<beadId>    Trello->beads: link an unlinked card to an existing bead
 //   create:<card>           Trello->beads: create a bead for an unlinked card and link it
-//   status:<card>:<status>  Trello->beads: a person moved a linked card to Done/Blocked (or
-//                           pulled an idea into the sprint); set the linked beads' status
+//   status:<card>:<status>  Trello->beads: a person put a linked card in a list that disagrees
+//                           with its beads (Done, Blocked, Ideas, or a working list for a
+//                           deferred bead); set the linked beads' status
+//
+// Status rule: beads win only where the bead side is unambiguous engineering news (a bead
+// closed, or blocked while a Blocked list exists): the card is moved. Every other
+// disagreement is a person's planning decision on the board and becomes a status proposal;
+// the card is never moved back out of a list someone put it in.
 
-import { findBlock, renderBlock, userText } from "./block.mjs";
+import { DESC_MAX, findBlock, renderBlock, upsertBlock, userText } from "./block.mjs";
 import { rankBeads } from "./similarity.mjs";
 
 const ACTIVE = new Set(["open", "in_progress", "blocked"]);
 const UPDATE_KINDS = new Set(["move", "block", "label"]);
+const CLOSED_PENALTY = 0.8;
+const KNOWN = new Set(["open", "in_progress", "blocked", "deferred", "closed"]);
+// bd workflow statuses that are not part of the five core ones.
+const STATUS_ALIASES = { hooked: "in_progress", pinned: "open" };
 
 export const isUpdateId = (id) => UPDATE_KINDS.has(String(id).split(":")[0]);
 
-/** Collapse several linked beads into one status for list placement. */
+/** Map a bead status onto the five core statuses; null when unknown. */
+export function normalizeStatus(status) {
+  const s = STATUS_ALIASES[status] ?? status;
+  return KNOWN.has(s) ? s : null;
+}
+
+/** Collapse several linked beads into one status for list placement; null if any is unknown. */
 export function aggregateStatus(beads) {
-  const s = beads.map((b) => b.status);
+  const s = beads.map((b) => normalizeStatus(b.status));
+  if (s.includes(null)) return null;
   if (s.every((x) => x === "closed")) return "closed";
   if (s.includes("blocked")) return "blocked";
   if (s.includes("in_progress")) return "in_progress";
@@ -109,25 +126,35 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
       });
     }
   }
-  const activeBeads = beads.filter((b) => ACTIVE.has(b.status));
+  const activeBeads = beads.filter((b) => ACTIVE.has(normalizeStatus(b.status)));
   // Candidates for linking: beads with no external reference at all (a bead holds one ref).
   const linkable = beads.filter((b) => !b.external_ref);
 
   const listFor = (role) => listForRoleMap.get(role) ?? null;
+  const WORKING = ["sprint", "bug", "marketing"];
   const acceptable = (status) => {
-    const working = ["sprint", "bug", "marketing"];
     if (status === "closed") return ["done"];
     if (status === "deferred") return ["idea"];
-    if (status === "blocked") return listFor("blocked") ? ["blocked"] : [...working, "blocked"];
-    return working;
+    if (status === "blocked") return listFor("blocked") ? ["blocked"] : [...WORKING, "blocked"];
+    return WORKING;
   };
-  const primaryRole = (status, bs) => {
-    if (status === "closed") return "done";
-    if (status === "deferred") return "idea";
-    if (status === "blocked" && listFor("blocked")) return "blocked";
-    if (bs.some((b) => b.issue_type === "bug") && listFor("bug")) return "bug";
-    if (bs.some((b) => (b.labels ?? []).includes("marketing")) && listFor("marketing")) return "marketing";
-    return "sprint";
+  /**
+   * Decide how to resolve a card whose list disagrees with its beads:
+   *   { move: role }                      beads win (bead closed, or blocked with a Blocked list)
+   *   { to: status, affected: beads[] }   propose the bead status the card's list implies
+   */
+  const resolve = (role, agg, bs) => {
+    if (agg === "closed") return { move: "done" };
+    if (agg === "blocked" && role !== "done" && role !== "idea") return { move: "blocked" };
+    const to = { done: "closed", blocked: "blocked", idea: "deferred" }[role] ?? (agg === "deferred" ? "open" : null);
+    if (!to) return {};
+    const affected = bs.filter((b) => {
+      const s = normalizeStatus(b.status);
+      if (to === "open") return s === "deferred";
+      if (to === "deferred") return ACTIVE.has(s);
+      return s !== to && s !== "closed";
+    });
+    return affected.length ? { to, affected } : {};
   };
 
   const updates = [];
@@ -155,21 +182,21 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
 
     if (bs.length) {
       const agg = aggregateStatus(bs);
-      if (!acceptable(agg).includes(role)) {
-        // A person moved the card on purpose (into Done or Blocked, or pulled an idea into the
-        // sprint): propose the bead status change instead of moving the card back. If no
-        // bead would change (e.g. every bead is closed and the card sits in Blocked), beads win.
-        const to = role === "done" ? "closed" : role === "blocked" ? "blocked" : role === "sprint" && agg === "deferred" ? "open" : null;
-        const affected = to ? bs.filter((b) => (to === "open" ? b.status === "deferred" : b.status !== to && b.status !== "closed")) : [];
-        if (affected.length) {
-          const id = `status:${card.shortLink}:${to}`;
-          proposals.push({ id, kind: "status", card: ref, to, beads: affected.map(beadRef), recommended: true });
+      if (agg === null) {
+        const odd = bs.filter((b) => normalizeStatus(b.status) === null).map((b) => `${b.id} (${b.status})`);
+        warn("unknown-status", `Card ${card.shortLink} "${card.name}": unknown bead status ${odd.join(", ")}; list left as is.`, {
+          card: card.shortLink,
+        });
+      } else if (!acceptable(agg).includes(role)) {
+        const r = resolve(role, agg, bs);
+        if (r.to) {
+          const id = `status:${card.shortLink}:${r.to}`;
+          proposals.push({ id, kind: "status", card: ref, to: r.to, beads: r.affected.map(beadRef), recommended: true });
           drift.push({ card: ref, beadStatus: agg, resolution: "proposal", id, note: `card is in "${list.name}" but beads say ${agg}` });
-        } else {
-          const target = primaryRole(agg, bs);
-          const toList = listFor(target);
+        } else if (r.move) {
+          const toList = listFor(r.move);
           if (!toList) {
-            drift.push({ card: ref, beadStatus: agg, resolution: "no-list", note: `no list with role ${target} on the board` });
+            drift.push({ card: ref, beadStatus: agg, resolution: "no-list", note: `beads say ${agg} but there is no list with role ${r.move} on the board` });
           } else {
             const id = `move:${card.shortLink}`;
             updates.push({ id, kind: "move", card: ref, from: list.name, to: toList.name, toListId: toList.id, beadStatus: agg });
@@ -184,7 +211,13 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
         const desired = renderBlock(bs);
         const current = found.state === "ok" ? card.desc.slice(found.start, found.end) : null;
         if (current !== desired) {
-          updates.push({ id: `block:${card.shortLink}`, kind: "block", card: ref, beads: bs.map((b) => b.id), block: desired, replaces: current !== null });
+          if (upsertBlock(card.desc ?? "", desired).length > DESC_MAX) {
+            warn("desc-too-long", `Card ${card.shortLink} "${card.name}": the synced section would push the description past Trello's ${DESC_MAX} characters; not written.`, {
+              card: card.shortLink,
+            });
+          } else {
+            updates.push({ id: `block:${card.shortLink}`, kind: "block", card: ref, beads: bs.map((b) => b.id), block: desired, replaces: current !== null });
+          }
         }
       }
       if (linkedLabel && !(card.idLabels ?? []).includes(linkedLabel.id)) {
@@ -201,11 +234,18 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
     }
     const text = { name: card.name, desc: userText(card.desc) };
     const cardLabels = (card.labels ?? []).map((l) => l.name).filter(Boolean);
-    const candidates = rankBeads(text, linkable, { limit: config.similarity.candidates, minScore: config.similarity.candidateMin });
+    // Linking a closed bead moves the card to Done, so for cards outside Done closed beads
+    // rank lower (score x CLOSED_PENALTY for ordering) and are never the recommendation.
+    const isClosed = (b) => normalizeStatus(b.status) === "closed";
+    const sortKey = (c) => (role !== "done" && isClosed(c.bead) ? c.score * CLOSED_PENALTY : c.score);
+    const candidates = rankBeads(text, linkable, { limit: 25, minScore: config.similarity.candidateMin })
+      .sort((a, b) => sortKey(b) - sortKey(a) || a.bead.id.localeCompare(b.bead.id))
+      .slice(0, config.similarity.candidates);
     const ids = [];
     for (const c of candidates) {
       const id = `link:${card.shortLink}:${c.bead.id}`;
-      proposals.push({ id, kind: "link", card: ref, bead: beadRef(c.bead), score: c.score });
+      const note = role !== "done" && isClosed(c.bead) ? "closed: linking will move the card to Done" : undefined;
+      proposals.push({ id, kind: "link", card: ref, bead: beadRef(c.bead), score: c.score, ...(note ? { note } : {}) });
       ids.push(id);
     }
     let create = null;
@@ -217,7 +257,7 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
 
     const ignoredLabel = cardLabels.find((n) => config.ignore.labels.some((x) => x.toLowerCase() === n.toLowerCase()));
     const ignoredTitle = config.ignore.titlePatterns.find((re) => re.test(card.name));
-    const top = candidates[0];
+    const top = candidates.find((c) => role === "done" || !isClosed(c.bead)) ?? null;
     let recommendation;
     let reason;
     let recommendedId = null;
@@ -237,7 +277,7 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
     } else {
       recommendation = "CREATE";
       recommendedId = `create:${card.shortLink}`;
-      reason = top ? `best match ${top.bead.id} is weak (score ${top.score})` : "no similar bead";
+      reason = top ? `best match ${top.bead.id} is weak (score ${top.score})` : candidates.length ? "only closed beads match" : "no similar bead";
     }
     for (const p of proposals) if (p.card.shortLink === card.shortLink && p.kind !== "status") p.recommended = p.id === recommendedId;
     cardSummaries.push({ card: ref, linked: [], recommendation, reason, recommendedId, proposalIds: ids });

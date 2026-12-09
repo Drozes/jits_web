@@ -2,23 +2,36 @@
 //
 // Credentials travel ONLY in the Authorization header
 // (`OAuth oauth_consumer_key="…", oauth_token="…"`), never in the URL, so request URLs are
-// safe to print and log. 429 and 5xx responses are retried with exponential backoff that
-// honours Retry-After. Every write goes through one `write()` funnel so tests can assert
-// that dry runs make zero write calls.
+// safe to print and log. Network errors are rethrown without the underlying message (undici
+// can quote an invalid header value, which would hold the credentials). 429 responses are
+// retried with exponential backoff that honours Retry-After; 5xx responses are retried only
+// for GET, PUT and DELETE, never for POST: a POST that failed with 5xx may still have been
+// applied, so retrying could create a duplicate list or label. Every write goes through one
+// `write()` funnel so tests can assert that dry runs make zero write calls.
 
 import { spawnSync } from "node:child_process";
 
 export const API = "https://api.trello.com/1";
+export { DESC_MAX } from "./block.mjs";
 
-/** Read credentials from env, falling back to the macOS Keychain. Never logs them. */
+const CREDENTIAL_RE = /^[A-Za-z0-9]+$/;
+
+/**
+ * Read credentials from env, falling back to the macOS Keychain. Values are trimmed and must
+ * be plain alphanumeric, so a stray newline can never reach the Authorization header.
+ * Errors never include the values.
+ */
 export function loadCredentials({ env = process.env, keychain = readKeychain } = {}) {
-  const key = env.TRELLO_API_KEY || keychain("elo-trello-key");
-  const token = env.TRELLO_TOKEN || keychain("elo-trello-token");
+  const key = String(env.TRELLO_API_KEY || keychain("elo-trello-key") || "").trim();
+  const token = String(env.TRELLO_TOKEN || keychain("elo-trello-token") || "").trim();
   if (!key || !token) {
     throw new Error(
       "Trello credentials not found. Set TRELLO_API_KEY and TRELLO_TOKEN, or store them in the " +
         "macOS Keychain as generic passwords with service names elo-trello-key and elo-trello-token.",
     );
+  }
+  if (!CREDENTIAL_RE.test(key) || !CREDENTIAL_RE.test(token)) {
+    throw new Error("Trello credentials are malformed: the API key and the token must contain only letters and digits.");
   }
   return { key, token };
 }
@@ -58,17 +71,33 @@ export class TrelloClient {
     return h;
   }
 
+  /** Remove the key and token from any text that might be shown or logged (a backstop). */
+  scrub(text) {
+    let t = String(text ?? "");
+    // Real keys and tokens are 32+ chars; the length floor keeps short test values from
+    // mangling ordinary words.
+    for (const v of [this.credentials?.key, this.credentials?.token]) if (v && v.length >= 8) t = t.split(v).join("***");
+    return t;
+  }
+
   async request(method, path, { query, body } = {}) {
     const url = new URL(API + path);
     for (const [k, v] of Object.entries(query ?? {})) if (v !== undefined) url.searchParams.set(k, String(v));
     let attempt = 0;
     for (;;) {
-      const res = await this.fetch(url.toString(), {
-        method,
-        headers: this.headers(body !== undefined),
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-      if (res.status === 429 || res.status >= 500) {
+      let res;
+      try {
+        res = await this.fetch(url.toString(), {
+          method,
+          headers: this.headers(body !== undefined),
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+      } catch {
+        // The cause is dropped on purpose: undici quotes invalid header values verbatim.
+        throw new Error(`Trello ${method} ${url.pathname}: network error`);
+      }
+      const retryable = res.status === 429 || (res.status >= 500 && method !== "POST");
+      if (retryable) {
         if (attempt >= this.maxRetries) {
           throw new Error(`Trello ${method} ${url.pathname} failed after ${attempt + 1} attempts: HTTP ${res.status}`);
         }
@@ -81,7 +110,13 @@ export class TrelloClient {
       }
       const text = await res.text();
       if (!res.ok) {
-        throw new Error(`Trello ${method} ${url.pathname} failed: HTTP ${res.status} ${text.slice(0, 200)}`);
+        // Error bodies are short text or JSON from Trello, truncated to 200 chars here. Trello
+        // does not echo credentials back; scrub() removes them anyway as a backstop.
+        const body200 = this.scrub(text.slice(0, 200));
+        const err = new Error(`Trello ${method} ${url.pathname} failed: HTTP ${res.status} ${body200}`);
+        err.status = res.status;
+        err.body = body200;
+        throw err;
       }
       return text ? JSON.parse(text) : null;
     }
@@ -104,7 +139,6 @@ export class TrelloClient {
         labels_limit: 1000,
         cards: "open",
         card_fields: CARD_FIELDS,
-        members: "all",
         card_customFieldItems: "false",
       },
     });
@@ -128,14 +162,26 @@ export class TrelloClient {
     return cards;
   }
 
+  /** The live description of one card, read right before a description write. */
+  async getCardDesc(cardId) {
+    const card = await this.request("GET", `/cards/${cardId}`, { query: { fields: "desc" } });
+    return card?.desc ?? "";
+  }
+
   moveCard(cardId, idList) {
     return this.write("PUT", `/cards/${cardId}`, { body: { idList } });
   }
   setCardDesc(cardId, desc) {
     return this.write("PUT", `/cards/${cardId}`, { body: { desc } });
   }
-  addLabel(cardId, labelId) {
-    return this.write("POST", `/cards/${cardId}/idLabels`, { body: { value: labelId } });
+  async addLabel(cardId, labelId) {
+    try {
+      return await this.write("POST", `/cards/${cardId}/idLabels`, { body: { value: labelId } });
+    } catch (e) {
+      // Trello answers 400 "that label is already on the card": the desired state holds.
+      if (e.status === 400 && /already on the card/i.test(e.body ?? "")) return null;
+      throw e;
+    }
   }
   removeLabel(cardId, labelId) {
     return this.write("DELETE", `/cards/${cardId}/idLabels/${labelId}`);
@@ -156,6 +202,9 @@ export class FixtureTrello extends TrelloClient {
   }
   async getBoard() {
     return structuredClone(this.board);
+  }
+  async getCardDesc(cardId) {
+    return this.board.cards.find((c) => c.id === cardId)?.desc ?? "";
   }
   write(method, path) {
     throw new Error(`--board-fixture is read-only; refusing ${method} ${path}`);

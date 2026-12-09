@@ -52,7 +52,7 @@ export function formatPlan(plan) {
     for (const pr of byCard.get(s.card.shortLink) ?? []) {
       const star = pr.recommended ? "*" : " ";
       if (pr.kind === "link") {
-        p(`      ${star} [${pr.id}] LINK ${pr.score.toFixed(2)} ${pr.bead.id} (${pr.bead.status}) ${trunc(pr.bead.title, 60)}`);
+        p(`      ${star} [${pr.id}] LINK ${pr.score.toFixed(2)} ${pr.bead.id} (${pr.bead.status}) ${trunc(pr.bead.title, 60)}${pr.note ? `  [${pr.note}]` : ""}`);
       } else if (pr.kind === "create") {
         p(`      ${star} [${pr.id}] CREATE in ${pr.repo} (${pr.repoReason}): ${pr.type} P${pr.priority}, status ${pr.status}, labels ${pr.labels.join(",")}`);
       }
@@ -86,5 +86,6 @@ export function formatPlan(plan) {
 export function formatEntry(e) {
   if (e.action === "skip") return `  skip  [${e.id}] ${e.detail}`;
   if (e.action === "noop") return `  ok    ${e.detail}`;
+  if (e.action === "failed") return `  FAIL  [${e.id}] ${e.detail}`;
   return `  ${e.dryRun ? "WOULD" : "DONE "} [${e.id}] ${e.detail}`;
 }

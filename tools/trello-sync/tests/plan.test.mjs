@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { aggregateStatus, buildPlan } from "../lib/plan.mjs";
+import { aggregateStatus, buildPlan, normalizeStatus } from "../lib/plan.mjs";
 import { formatPlan } from "../lib/report.mjs";
 import { addLabel, allBeads, cardByName, linkedScenario, loadBoard, testConfig } from "./helpers.mjs";
 
@@ -90,8 +90,8 @@ test("linked pairs: beads -> Trello updates (move, block, label)", () => {
   // Closed bead on a Current Sprint card: move to Done.
   const move = byId(plan, `move:${sl("User profiles")}`);
   assert.deepEqual([move.from, move.to], ["Current Sprint", "Done"]);
-  // In-progress bead on an Ideas card: move to Current Sprint.
-  assert.equal(byId(plan, `move:${sl("Gi version")}`).to, "Current Sprint");
+  // In-progress bead on an Ideas card: a person put it there, so no move (see N4 test).
+  assert.equal(byId(plan, `move:${sl("Gi version")}`), undefined);
   // In-sync pairs get no move.
   for (const p of ["Android version", "Registration", "ELO RATED Seasons", "Automation pathways"]) {
     assert.equal(byId(plan, `move:${sl(p)}`), undefined, p);
@@ -116,6 +116,86 @@ test("drift: Trello-led moves become proposals; beads are never changed silently
   const resolutions = Object.fromEntries(plan.drift.map((d) => [d.card.name.slice(0, 12), d.resolution]));
   assert.equal(resolutions["Erase dummy "], "proposal");
   assert.equal(resolutions["User profile"], "update");
+});
+
+test("N4/S1: a linked card in Ideas with an active bead proposes deferring the bead; the card is not moved", () => {
+  const { plan, board } = planLinked();
+  const sl = cardByName(board, "Gi version").shortLink;
+  const p = byId(plan, `status:${sl}:deferred`);
+  assert.ok(p, "status:<card>:deferred proposal");
+  assert.deepEqual(p.beads.map((b) => b.id), ["jits-k3m1"]);
+  assert.equal(byId(plan, `move:${sl}`), undefined);
+  assert.ok(!plan.updates.some((u) => u.kind === "move" && u.card.shortLink === sl));
+});
+
+test("S1: an open bead on a Marketing card is in sync; a deferred bead on a Marketing card proposes open", () => {
+  const { board, db } = linkedScenario();
+  const sl = cardByName(board, "Automation pathways").shortLink;
+  let plan = buildPlan({ board, beads: allBeads(db), config: testConfig() });
+  assert.ok(!plan.drift.some((d) => d.card.shortLink === sl));
+  db.jr_be.find((b) => b.id === "jr_be-dd4").status = "deferred";
+  plan = buildPlan({ board, beads: allBeads(db), config: testConfig() });
+  assert.ok(byId(plan, `status:${sl}:open`));
+  assert.equal(byId(plan, `move:${sl}`), undefined);
+});
+
+test("S6: hooked maps to in_progress, pinned to open; an unknown status warns and never moves", () => {
+  assert.equal(normalizeStatus("hooked"), "in_progress");
+  assert.equal(normalizeStatus("pinned"), "open");
+  assert.equal(normalizeStatus("weird"), null);
+  assert.equal(aggregateStatus([{ status: "hooked" }]), "in_progress");
+  assert.equal(aggregateStatus([{ status: "pinned" }, { status: "closed" }]), "open");
+  assert.equal(aggregateStatus([{ status: "weird" }]), null);
+  const { board, db } = linkedScenario();
+  db.jits_web.find((b) => b.id === "jits-mafl.4").status = "hooked"; // Android version, Current Sprint
+  db.jits_web.find((b) => b.id === "jits-k3m1").status = "weird"; // Gi version, Ideas
+  const plan = buildPlan({ board, beads: allBeads(db), config: testConfig() });
+  const android = cardByName(board, "Android version").shortLink;
+  const gi = cardByName(board, "Gi version").shortLink;
+  assert.ok(!plan.drift.some((d) => d.card.shortLink === android), "hooked in the sprint is in sync");
+  assert.ok(plan.warnings.some((w) => w.kind === "unknown-status" && w.card === gi));
+  assert.ok(![...plan.updates, ...plan.proposals].some((x) => x.id.startsWith(`move:${gi}`) || x.id.startsWith(`status:${gi}`)));
+});
+
+test("S7: closed beads are never the recommended link for a card outside Done and carry a note", () => {
+  const plan = plan0();
+  const board = loadBoard();
+  const sl = cardByName(board, "User profiles").shortLink;
+  const s = summary(plan, "User profiles");
+  assert.notEqual(s.recommendedId, `link:${sl}:jits-a4fw`, "jits-a4fw is closed");
+  const p = byId(plan, `link:${sl}:jits-a4fw`);
+  assert.ok(p, "still offered as an option");
+  assert.equal(p.recommended, false);
+  assert.equal(p.note, "closed: linking will move the card to Done");
+  for (const x of plan.proposals.filter((y) => y.kind === "link" && y.bead.status === "closed")) {
+    assert.ok(!x.recommended, x.id);
+  }
+  assert.match(formatPlan(plan), /closed: linking will move the card to Done/);
+  // Ranking: an open bead with a slightly lower score outranks a closed one.
+  const links = plan.proposals.filter((x) => x.kind === "link" && x.card.shortLink === sl);
+  const firstOpen = links.findIndex((x) => x.bead.status !== "closed");
+  const closedIdx = links.findIndex((x) => x.bead.id === "jits-a4fw");
+  if (firstOpen !== -1 && links[firstOpen].score >= links[closedIdx].score * 0.8) assert.ok(firstOpen < closedIdx);
+});
+
+test("S7: a card in Done may be recommended a closed bead", () => {
+  const board = loadBoard();
+  const done = { id: "d".repeat(24), name: "Done", closed: false };
+  board.lists.push(done);
+  const card = cardByName(board, "User profiles");
+  card.idList = done.id;
+  const plan = buildPlan({ board, beads: allBeads(), config: testConfig() });
+  assert.equal(summary(plan, "User profiles").recommendedId, `link:${card.shortLink}:jits-a4fw`);
+  assert.equal(byId(plan, `link:${card.shortLink}:jits-a4fw`).note, undefined);
+});
+
+test("S4: a synced section that would push a description past 16384 chars is a warning, not an update", () => {
+  const { board, db } = linkedScenario();
+  const card = cardByName(board, "Android version");
+  card.desc = "x".repeat(16300);
+  const plan = buildPlan({ board, beads: allBeads(db), config: testConfig() });
+  assert.equal(byId(plan, `block:${card.shortLink}`), undefined);
+  assert.ok(plan.warnings.some((w) => w.kind === "desc-too-long" && w.card === card.shortLink));
 });
 
 test("a card in Blocked whose beads are all closed is moved to Done (no empty proposal)", () => {
