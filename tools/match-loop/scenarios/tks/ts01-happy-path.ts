@@ -249,6 +249,7 @@ export async function timekeeperRole(ctx: ScenarioCtx, challengerKey: "red" | "g
             if (plan && gold && goldId) await firstPickFalls(ctx, plan, mid, gold, goldId, tkId, name, tick);
 
             const sheet = await ctx.step("the asked person's sheet opens by itself on the simulator", () => ui.waitSheet(TK.request));
+            await ctx.frameWhen("P-TKS-02/1", { id: "timekeep-consent" }, 3_000);
             // Slice A: consent is inline; with no current timekeeper consent the one button reads
             // "Accept and film" (TKS-106) and records it, then accepts (one tap).
             ctx.eq("ui:accept-and-film-when-consent-is-not-current", "Accept and film", sheet.AXLabel ?? null, "consent cleared for the scenario");
@@ -261,6 +262,7 @@ export async function timekeeperRole(ctx: ScenarioCtx, challengerKey: "red" | "g
             );
             ctx.eq("db:the-pick-is-the-seat", [{ status: "seated", source: "prepick" }], q);
 
+            await ctx.frameWhen("P-TKS-05/1", { id: "faceoff-start" });
             await hooks.beforeReadiesAsTimekeeper?.({ matchId: mid, ui, challenger, challenged });
             await ctx.step("both athlete bots tap Ready at the opponent's weight (precondition)", async () => {
               for (const [side, opp] of [
@@ -273,12 +275,14 @@ export async function timekeeperRole(ctx: ScenarioCtx, challengerKey: "red" | "g
               }
             });
             await ctx.step("Start is enabled on the simulator's face-off", () => sim.idb.waitFor({ id: "faceoff-start", enabled: true }, TK.start));
+            await ctx.frame("P-TKS-05/3");
             const state = await ui.startState();
             ctx.eq("ui:simulated-camera-ready", true, /READY/i.test(state.simulatedPreview ?? "") && !/NOT READY/i.test(state.simulatedPreview ?? ""), state.simulatedPreview ?? "no simulated preview on screen");
             await ctx.step("the simulator taps Start", () => ui.startWhenEnabled(5_000));
             const started = await tkDb.waitMatch(mid, "in progress", (m) => m.status === "in_progress" && !!m.started_at, TK.db).catch(() => tkDb.match(mid));
             ctx.eq("db:started-by-simulator", "in_progress", started?.status ?? null);
             await ctx.step("the live screen shows", () => ui.waitLive(20_000));
+            await ctx.frame("P-TKS-06/1");
             if ((await hooks.duringLiveAsTimekeeper?.({ matchId: mid, ui, challenger, challenged })) === "stop") {
               finished = true;
               return;
@@ -286,6 +290,7 @@ export async function timekeeperRole(ctx: ScenarioCtx, challengerKey: "red" | "g
             await pace(4_000);
             const holds = await ctx.step("the simulator holds to end", () => ui.holdToEnd(2));
             ctx.info("ui:end-holds", "Hold to end presses made", holds);
+            await ctx.frameWhen("P-TKS-07/1", { id: "result-record" }, 20_000);
             const editWindowClosed = (await armedControl()) === "env:edit-window-shorter-than-the-wait";
             await ctx.step("the simulator records a draw", () => ui.recordDraw(20_000, editWindowClosed));
             const done = await tkDb.waitMatch(mid, "completed", (m) => m.status === "completed", TK.db).catch(() => tkDb.match(mid));
@@ -293,6 +298,7 @@ export async function timekeeperRole(ctx: ScenarioCtx, challengerKey: "red" | "g
             ctx.eq("db:no-athlete-confirmation", [], (await db.confirmations(mid)).map((c) => c.athlete_id), "D-8");
             finished = true;
             ctx.skip("ui:interaction-count-14", "the interaction counter (REVIEW-H-r1 m7) is not built");
+            await doneFrame(ctx);
             await hooks.afterRecordAsTimekeeper?.({ matchId: mid, ui, challenger, challenged });
             await pace(1_500);
             await ctx.step("the simulator leaves the done screen", () => ui.exitDone());
@@ -356,6 +362,20 @@ export async function setPrePicks(ctx: ScenarioCtx, challengeId: string, wanted:
 /** The own-weight face-off's Ready (slice B, TKS-142): "Ready at {w.d} lbs". */
 export const READY_AT = { id: "ready-button", label: /^Ready at \d+\.\d lbs$/ };
 /** The film card's switch when ON (TKS-A041). */
+/**
+ * The timekeeper's done screen as a board frame (`--frames` only): mid-upload
+ * (KEEP ELO RATED OPEN, frame 7) or the film up (frame 8b), read from the
+ * screen; neither is saved when the done screen is not up.
+ */
+export async function doneFrame(ctx: ScenarioCtx): Promise<void> {
+  if (!ctx.opts.frames) return;
+  const els = await ctx.idb.describe();
+  const has = (id: string) => els.some((e) => e.AXUniqueId === id);
+  if (has("timekeeper-done-keep-open") || has("timekeeper-done-still-uploading")) await ctx.frame("P-TKS-07/7");
+  else if (has("timekeeper-done-film-up")) await ctx.frame("P-TKS-07/8b");
+  else await ctx.frameWhen("P-TKS-07/7", { id: "timekeeper-done-exit" }, 5_000, "no upload on screen");
+}
+
 export const FILM_ON = { id: "own-weight-film-switch", label: "Film from your phone too, on" };
 
 /** The film card's label once its inputs are in (`own-weight-film-settling` gone), or why not. */
@@ -440,6 +460,7 @@ export async function athleteRole(ctx: ScenarioCtx, role: "challenger" | "challe
                   challengeId = row.id;
                   // Blue sets the picks in order (Gold first when a queue plan puts it in front).
                   const wanted = goldId ? [goldId, tkBase.me.id] : [tkBase.me.id];
+                  await ctx.frame("P-TKS-01/1");
                   const picks = await setPrePicks(ctx, challengeId, wanted, name);
                   ctx.eq("db:the-pick-the-simulator-saved", wanted.map(name), picks.map(name));
                   matchId = await ctx.step(`${other.me.displayName} accepts`, () => other.accept(challengeId));
@@ -453,6 +474,7 @@ export async function athleteRole(ctx: ScenarioCtx, role: "challenger" | "challe
                     if (error) throw new Error(`set_challenge_timekeeper_picks: ${error.message}`);
                   });
                   await ctx.step("Blue sees the incoming prompt", () => ctx.ui.waitPrompt(TK.prompt));
+                  await ctx.frame("P-TKS-02/5");
                   await ctx.step("Blue accepts", () => ctx.ui.acceptPrompt());
                   const ms = await pollUntil("the match Blue's accept created", async () => {
                     const r = await db.matchesForChallenge(challengeId);
@@ -468,6 +490,7 @@ export async function athleteRole(ctx: ScenarioCtx, role: "challenger" | "challe
                 ctx.eq("env:timekeeper-mode-match", true, created?.requires_timekeeper ?? null, "the v2 stamps on both sides (a precondition)");
                 const tickNow = () => (other.client as unknown as { rpc: (n: string, a: unknown) => Promise<unknown> }).rpc("tick_timekeeper_match", { p_match_id: mid });
                 await ctx.step("the tick asks the pick", tickNow);
+                await ctx.frameAfter("P-TKS-01/3", 2_000);
                 if (plan && gold && goldId) {
                   await firstPickFalls(ctx, plan, mid, gold, goldId, tkBase.me.id, name, tickNow, true);
                   // Blue's crew card shows what happened to the first ask (TKS-062 SAID NO, NO ANSWER).
@@ -475,6 +498,7 @@ export async function athleteRole(ctx: ScenarioCtx, role: "challenger" | "challe
                   const seen = await pollUntil(`Blue's crew card marks Gold ${mark}`, async () => ((await sim.idb.describe()).some((e) => (e.AXLabel ?? "").toUpperCase() === mark) ? true : undefined), { timeoutMs: 15_000 }).catch(() => false);
                   if (plan.first === "decline") ctx.eq("ui:crew-marks-the-first-pick-said-no", true, seen);
                   else ctx.eq("ui:crew-marks-the-first-pick-no-answer", true, seen);
+                  await ctx.frame("P-TKS-01/3b", plan.first === "decline" ? "said no" : "no answer");
                   await hooks.afterFirstPickAsAthlete?.({ matchId: mid, goldId, other, nextId: tkBase.me.id });
                 }
                 const requestId = await pollUntil("the pick's request", async () => {
@@ -489,14 +513,17 @@ export async function athleteRole(ctx: ScenarioCtx, role: "challenger" | "challe
                 const film = await filmCardSettled(sim.idb);
                 ctx.eq("ui:film-card-on-with-no-tap", FILM_ON.label, film, "simulated camera, consent seeded current");
                 ctx.eq("ui:no-weight-check-plate", false, !!(await sim.idb.find({ id: "faceoff-weight-check-plate" })));
+                await ctx.frame("P-TKS-03/1");
                 await ctx.step("Blue taps Ready at", () => sim.idb.tapQ({ ...READY_AT, enabled: true }, 10_000));
                 const blueReady = await pollUntil("Blue's ready row", async () => ((await tkDb.ready(mid)).includes(blueId) ? true : undefined), { timeoutMs: TK.db }).catch(() => false);
                 ctx.eq("db:the-ready-the-simulator-made", true, blueReady);
+                await ctx.frameAfter("P-TKS-03/2", 1_000);
                 await ctx.step(`${other.me.displayName} taps Ready at (precondition)`, async () => {
                   const seen = await opponentWeightSeen(other.client, mid, blueId);
                   const r = await ctx.trace.rpc(`bot:${other.me.displayName}`, "markReady", { matchId: mid, seen }, () => markReady(other.client, mid, seen));
                   if (!r.ok) throw new Error(`markReady: ${r.error.code} ${r.error.message}`);
                 });
+                await ctx.frameAfter("P-TKS-03/3", 1_500);
                 await ctx.step(`${tkBase.me.displayName} starts the match`, async () => {
                   await (tkBase.client as unknown as { rpc: (n: string, a: unknown) => Promise<unknown> }).rpc("touch_match_timekeeper", { p_match_id: mid, p_camera_ready: true, p_backgrounded: false });
                   const r = await pollUntil("start accepted", async () => {
@@ -506,6 +533,7 @@ export async function athleteRole(ctx: ScenarioCtx, role: "challenger" | "challe
                   note("started", r);
                 });
                 await ctx.step("Blue goes live", () => ctx.ui.waitStep("live", 20_000));
+                await ctx.frame("P-TKS-06/7");
                 if ((await hooks.duringLiveAsAthlete?.({ matchId: mid, tkSide: side, other, tkId: tkBase.me.id })) === "stop") {
                   finished = true;
                   return;

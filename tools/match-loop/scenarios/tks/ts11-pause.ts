@@ -76,6 +76,7 @@ const scenario: Scenario = {
           await ctx.step("the simulator taps Pause", () => ui.tapPause());
           const paused = await tkDb.waitMatch(matchId, "paused", (m) => !!m.paused_at, 15_000).catch(() => tkDb.match(matchId));
           ctx.eq("db:a-synced-pause-the-simulator-made", true, !!paused?.paused_at);
+          await ctx.frame("P-TKS-06/3");
           await pace(1_500);
           await ctx.step("the simulator resumes", () => ui.tapPause());
           const resumed = await tkDb.waitMatch(matchId, "resumed", (m) => !m.paused_at, 15_000).catch(() => tkDb.match(matchId));
@@ -86,6 +87,7 @@ const scenario: Scenario = {
             await ctx.step("arm the interceptor live: drop the next pause_match_at", () => sendLive(challenger.client, blueId, DevSim.drop("pause_match_at")));
             await pace(800);
             await ctx.step("the simulator taps Pause (dropped)", () => ui.tapPause());
+            await ctx.frameAfter("P-TKS-06/4", 800);
             await pace(3_000);
             ctx.eq("db:a-dropped-pause-never-reached-the-server", null, (await tkDb.match(matchId))?.paused_at ?? null);
             await ctx.expect("ui:the-pause-toggle-rolls-back", PAUSE_LABEL.running, () =>
@@ -104,6 +106,8 @@ const scenario: Scenario = {
             await ctx.step("the simulator taps Pause (delayed)", async () => {
               await ui.tapPause();
             });
+            // --frames only: inside the held 2 s, before the SYNCING read (that read is info).
+            await ctx.frame("P-TKS-06/2");
             const syncing = await pollUntil("PAUSED · SYNCING", async () => ((await ui.idb.describe()).some((e) => /PAUSED · SYNCING/.test(e.AXLabel ?? "")) ? true : undefined), { timeoutMs: 1_800 }).catch(() => false);
             ctx.info("ui:paused-syncing-shown-while-held", "the band's PAUSED · SYNCING (TKS-242) while the call is held (a 2 s window, read at idb's pace)", syncing);
             const late = await tkDb.waitMatch(matchId, "paused", (m) => !!m.paused_at, 15_000).catch(() => tkDb.match(matchId));
@@ -126,6 +130,7 @@ const scenario: Scenario = {
           }
           await ctx.step("the tick ends the match at full time; the simulator records a draw", async () => {
             await ui.idb.waitFor({ id: "result-outcome-draw" }, 100_000);
+            await ctx.frame("P-TKS-07/2");
             await ui.recordDraw();
           });
           const done = await tkDb.waitMatch(matchId, "completed", (m) => m.status === "completed", 20_000).catch(() => tkDb.match(matchId));

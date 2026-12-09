@@ -103,6 +103,7 @@ async function afterFailure(ctx: ScenarioCtx, matchId: string, red: MobileOppone
     // The athletes' finder line (TKS-081): "{timekeeper} can't film. We asked {bench}."
     const line = await pollUntil("Blue's crew line", async () => (await sim.idb.describe()).find((e) => /can't film\. We asked /.test(e.AXLabel ?? ""))?.AXLabel ?? undefined, { timeoutMs: 15_000 }).catch(() => null);
     ctx.eq("ui:first-seat-failed-line-tks-081", true, !!line && /We asked D\. Gold\.$/.test(line), line ?? "no TKS-081 line on Blue's crew screen");
+    await ctx.frame("P-TKS-01/5");
   } else {
     const screen = (await sim.idb.describe()).map((e) => e.AXLabel ?? "").filter(Boolean).slice(0, 20);
     ctx.info("ui:second-seat-failed-screen", "Blue's crew screen once the last pick left (no name left to ask)", screen);

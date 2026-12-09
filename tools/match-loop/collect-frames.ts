@@ -40,6 +40,17 @@ function main(): void {
   const runArg = arg("--run");
   const out = arg("--out");
   if (!runArg || !out) throw new Error("usage: collect-frames.ts --run <run id | latest> --out <dir> [--device <name>]");
+  // REVIEW-H-r5 R7-m2: evidence goes outside every git worktree (tks-evidence/<date>/screens/), never into a branch.
+  const insideGit = (dir: string): boolean => {
+    let d = resolve(dir);
+    while (!existsSync(d)) d = resolve(d, "..");
+    try {
+      return execFileSync("git", ["-C", d, "rev-parse", "--is-inside-work-tree"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === "true";
+    } catch {
+      return false;
+    }
+  };
+  if (insideGit(out)) throw new Error(`--out ${out} is inside a git worktree: write the set to tks-evidence/<date>/screens/<device>`);
   const runId = runArg === "latest" ? latestRun() : runArg;
   const result = JSON.parse(readFileSync(join(RUNS, runId, "result.json"), "utf8")) as {
     gitSha: string;

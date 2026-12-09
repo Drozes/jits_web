@@ -43,7 +43,7 @@ async function expectNoContest(ctx: ScenarioCtx, matchId: string, athletes: stri
     `select backgrounded_at as at from public.match_timekeeper_presence where match_id = ${lit(matchId)} order by backgrounded_at desc nulls last limit 1`,
   ))[0]?.at ?? null;
   const gapS = bg && told[0] ? (Date.parse(told[0].created_at) - Date.parse(bg)) / 1000 : null;
-  ctx.eq("db:no-contest-30s-to-a-tick-after-the-background", true, gapS !== null && gapS >= 30 && gapS <= 105, `${gapS} s from backgrounded_at to the no-contest notice (bound 30 s to 105 s)`);
+  ctx.eq("db:no-contest-30s-to-a-tick-after-the-background", true, gapS !== null && gapS >= 30 && gapS <= 105, `${gapS} s from backgrounded_at to the no-contest notice (bound 30 s to 105 s: the 30 s away limit, plus at most one run of the integ stack's every-minute cron timekeeper-mode-tick, plus 15 s margin; a slower cron schedule needs a wider bound)`);
 }
 
 const scenario: Scenario = {

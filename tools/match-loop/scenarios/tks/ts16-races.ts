@@ -143,7 +143,11 @@ const scenario: Scenario = {
       ctx.eq("db:no-ready-stands-on-an-unseen-weight", { ok: runs, bad: [] }, tallies.readyEdit, `${runs} runs`);
       ctx.eq("db:start-against-an-edit-is-one-or-the-other", { bad: [] }, { bad: tallies.startEdit.bad }, `${runs} runs`);
       ctx.info("db:start-against-an-edit-split", "which side won the race, over the runs", { started: tallies.startEdit.started, edited: tallies.startEdit.edited });
-      ctx.info("server:auto-start-loser-refusals", "the refusal codes of the start that lost the race (plan 7.5)", loserCodes);
+      // REVIEW-H-r5 R6 n-1: the loser's refusal is asserted: start_match refuses a match that is no longer
+      // pending with HINT invalid_status (jr_be 20261203100250_tks_two_athlete_weights.sql, "Match is not in a
+      // startable status"); no other code may come back from the start that lost.
+      const unexpected = Object.keys(loserCodes).filter((c) => c !== "invalid_status");
+      ctx.eq("server:auto-start-loser-refused-invalid-status", [], unexpected, `loser codes over ${runs} runs: ${JSON.stringify(loserCodes)}`);
       await red.goOffline();
       await green.goOffline();
     } finally {

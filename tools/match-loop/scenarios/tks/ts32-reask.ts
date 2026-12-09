@@ -6,6 +6,8 @@ import { TKS_STUBS } from "./stubs";
 import { athleteRole } from "./ts01-happy-path";
 import { tapInView } from "./ts19-own-weight-happy";
 
+import { TIMEKEEPER_COPY as C } from "../../../../apps/mobile/lib/match-flow/timekeeper-copy";
+import { escapeRe } from "../../sim/timekeeper-screens";
 /**
  * TS-32 (plan 7.5, PM-TKS-20): NO ANSWER re-ask. On TS-03's path (the first
  * pick, Gold, lets its ask lapse; the next pick is asked), Blue adds Gold
@@ -37,7 +39,9 @@ const scenario: Scenario = {
     await athleteRole(ctx, role, { first: "lapse" }, {
       afterFirstPickAsAthlete: async ({ matchId, goldId, other }) => {
         await ctx.step("Blue picks Gold again on the crew screen", () => tapInView(ctx, { id: `crew-pick-${goldId}` }, 15_000));
-        await ctx.step("Blue adds Gold", () => tapInView(ctx, { id: "crew-ask", label: /^(?:Add|Ask) D\. Gold/ }, 10_000));
+        // REVIEW-H-r5 R7 n-1: the primary's label by deck id: "Add D. Gold" (TKS-068) or "Ask D. Gold + {n}" (TKS-040).
+        const addOrAsk = new RegExp(`^(?:${escapeRe(C["TKS-068"]({ hereNow: "D. Gold" }))}|${escapeRe(C["TKS-040"]({ timekeeper: "D. Gold", n: "0" })).replace(/0$/, "\\d+")})$`);
+        await ctx.step("Blue adds Gold", () => tapInView(ctx, { id: "crew-ask", label: addOrAsk }, 10_000));
         const rows = await pollUntil("Gold queued again", async () => {
           const r = await queryJson<{ status: string; source: string }>(
             `select status, source from public.match_timekeeper_queue where match_id = ${lit(matchId)} and invitee_id = ${lit(goldId)} order by position`,

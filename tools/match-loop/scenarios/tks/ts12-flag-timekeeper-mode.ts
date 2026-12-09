@@ -5,7 +5,7 @@ import { HarnessError, pollUntil } from "../../lib/util";
 import { TKS_STUBS } from "./stubs";
 import { TIMEKEEPER_COPY as C } from "../../../../apps/mobile/lib/match-flow/timekeeper-copy";
 import { recordControlSetting } from "./controls";
-import { athleteRole, timekeeperRole } from "./ts01-happy-path";
+import { athleteRole, READY_AT, timekeeperRole } from "./ts01-happy-path";
 import { tapInView } from "./ts19-own-weight-happy";
 
 /**
@@ -17,7 +17,9 @@ import { tapInView } from "./ts19-own-weight-happy";
  *    Start with TKS-211 under it (`faceoff-hold-line`, R-CF4); Green keeps
  *    its weight; nobody decides.
  *  - Athlete roles: Blue flags Red from the opponent card (the simulator's
- *    write); Red keeps its weight; Blue does not decide.
+ *    write); Red keeps its weight; Blue's decision card shows while the
+ *    decision waits; Blue does not decide; the card is gone after the auto
+ *    continue (R6-m4).
  * The path then goes on to the readies, the start and the result.
  * Not covered yet (recorded skipped): re-weigh then continue, kept weight
  * then continue by a decision, the cancel, and the three-simulator run.
@@ -76,15 +78,16 @@ const scenario: Scenario = {
         beforeReadiesAsTimekeeper: async ({ matchId, ui, challenger, challenged }) => {
           const f = await ctx.step(`${challenger.me.displayName} flags ${challenged.me.displayName}'s weight (precondition)`, () => raw(challenger.client, "flag_opponent_weight", { p_match_id: matchId }));
           ctx.eq("bot:flagged", null, f.code);
-          // REVIEW-H-r5 R6-m3: TKS-211 read from the deck, and TKS-228 (the line outside a hold) absent.
-          // `faceoff-hold-line` is a Text's testID, which idb does not list (as challenge-sent-title), so the
-          // line is read by its deck text in the same read as Start's disabled state.
+          // REVIEW-H-r5 R6-m3: the hold line by its testID (`faceoff-hold-line`, an accessible wrapper since
+          // visual-fix 710029af) speaking TKS-211, with TKS-228 (the line outside a hold) absent and Start
+          // disabled in the same read.
           const hold = await pollUntil("the hold line under Start", async () => {
             const els = await ui.idb.describe();
-            const line = els.find((e) => e.AXLabel === C["TKS-211"]);
-            return line ? { line: line.AXLabel, stayInApp: els.some((e) => e.AXLabel === C["TKS-228"]), startDisabled: els.some((e) => e.AXUniqueId === "faceoff-start" && e.enabled === false) } : undefined;
+            const line = els.find((e) => e.AXUniqueId === "faceoff-hold-line");
+            return line ? { line: line.AXLabel ?? null, stayInApp: els.some((e) => e.AXLabel === C["TKS-228"]), startDisabled: els.some((e) => e.AXUniqueId === "faceoff-start" && e.enabled === false) } : undefined;
           }, { timeoutMs: 15_000 }).catch(() => null);
           ctx.eq("ui:tks-211-under-start-during-the-hold", { line: C["TKS-211"], stayInApp: false, startDisabled: true }, hold);
+          await ctx.frame("P-TKS-04/6");
           const seen = await weightOf(challenged.client, matchId, challenger.me.id);
           const k = await ctx.step(`${challenged.me.displayName} keeps its weight (precondition)`, () => raw(challenged.client, "answer_weight_flag", { p_match_id: matchId, p_new_weight: null, p_opponent_weight_seen: seen }));
           ctx.eq("bot:kept", null, k.code);
@@ -95,14 +98,26 @@ const scenario: Scenario = {
     }
     await athleteRole(ctx, ctx.castMode.role, undefined, {
       beforeReadyAsAthlete: async ({ matchId, other }) => {
+        await ctx.frameWhen("P-TKS-04/1", { id: "own-weight-flag-link" });
         await ctx.step("Blue questions Red's weight from the opponent card", () => tapInView(ctx, { id: "own-weight-flag-link" }, 15_000));
+        await ctx.frameWhen("P-TKS-04/2", { id: "weight-flag-ask" });
         await ctx.step("Blue asks Red to re-weigh", () => tapInView(ctx, { id: "weight-flag-ask", label: "Ask them to re-weigh" }, 15_000));
         const open = await pollUntil("Blue's flag", async () => (await flagRow(matchId)) ?? undefined, { timeoutMs: 15_000 }).catch(() => null);
         ctx.eq("db:blue-flagged-red", { flagger: ctx.ids.blue, subject: other.me.id, status: "open" }, { flagger: open?.flagger_id ?? null, subject: open?.subject_id ?? null, status: open?.status ?? null });
         const seen = await weightOf(other.client, matchId, ctx.ids.blue);
         const k = await ctx.step("Red keeps its weight (precondition)", () => raw(other.client, "answer_weight_flag", { p_match_id: matchId, p_new_weight: null, p_opponent_weight_seen: seen }));
         ctx.eq("bot:red-kept", null, k.code);
+        // REVIEW-H-r5 R6-m4: Blue's own screen tracks the flag: the decision card (Continue) while the
+        // decision waits, and no card once the tick continues the match.
+        const card = await pollUntil("Blue's decision card", async () => ((await ctx.idb.find({ id: "weight-flag-continue" })) ? true : undefined), { timeoutMs: 15_000 }).catch(() => false);
+        ctx.eq("ui:blue-sees-the-decision-card-while-the-flag-waits", true, card);
+        await ctx.frame("P-TKS-04/5");
         await autoContinued(ctx, matchId);
+        const gone = await pollUntil("the decision card gone", async () => {
+          const els = await ctx.idb.describe();
+          return !els.some((e) => e.AXUniqueId === "weight-flag-continue") && els.some((e) => e.AXUniqueId === READY_AT.id) ? true : undefined;
+        }, { timeoutMs: 20_000 }).catch(() => false);
+        ctx.eq("ui:no-decision-card-after-the-auto-continue", true, gone, "the card gone and Ready at back on Blue's face-off");
       },
     });
   },

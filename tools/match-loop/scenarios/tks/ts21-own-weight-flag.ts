@@ -11,6 +11,7 @@ import { appAbsenceIn, appCallsIn, openGatewayWindow, type GatewayWindow } from 
 import { READY_AT } from "./ts01-happy-path";
 import { blueLeavesTheCancelVerdict, tapInView, finishWithADraw, bothLive, blueTapsReadyAt, expectOwnWeightMatch, ownWeightMatch } from "./ts19-own-weight-happy";
 
+import { TIMEKEEPER_COPY as C } from "../../../../apps/mobile/lib/match-flow/timekeeper-copy";
 /**
  * TS-21 (plan 7.5): the two-athlete weight flag, Blue on the simulator.
  *  - "blue-keeps": Red flags Blue; Blue answers "My weight is right" (the
@@ -72,6 +73,7 @@ async function blueKeeps(ctx: ScenarioCtx, side: MatchSide, matchId: string, red
   await ctx.step("Blue reaches the own-weight face-off (Ready at)", () => sim.idb.waitFor(READY_AT, T.step));
   const flagged = await ctx.step("Red flags Blue's weight (precondition)", () => raw(red.client, "flag_opponent_weight", { p_match_id: matchId }));
   ctx.eq("bot:red-flagged", null, flagged.code);
+  await ctx.frameWhen("P-TKS-04/3", { id: "weight-flag-keep" });
   await ctx.step("Blue answers on the subject panel: my weight is right", () => tapInView(ctx, { id: "weight-flag-keep", label: /^My weight is right: \d+\.\d lbs$/ }, T.step));
   const answered = await pollUntil("the flag answered", async () => {
     const f = await flagRow(matchId);
@@ -85,8 +87,10 @@ async function blueKeeps(ctx: ScenarioCtx, side: MatchSide, matchId: string, red
   botRun.catch(() => undefined);
   // The kept answer readies the subject again (answer_weight_flag writes Blue's match_ready row), so Blue
   // taps Ready only if its row is not there; Red's ready then lets the app start.
+  // REVIEW-H-r5 R7 n-2: the kept answer readies the subject (answer_weight_flag writes Blue's
+  // match_ready row; seen on run 2026-12-09T04-33-55-971Z): asserted; the tap only keeps the case going if not.
   const blueRow = (await tkDb.ready(matchId)).includes(ctx.ids.blue);
-  ctx.info("db:blue-ready-after-keeping", "whether the kept answer left Blue ready (no tap needed)", blueRow);
+  ctx.eq("db:the-kept-answer-readies-blue", true, blueRow, "Blue's match_ready row after Blue kept its weight and Red continued");
   if (!blueRow) await blueTapsReadyAt(ctx, "after the flag", true);
   await bothLive(ctx, botRun);
   // Red's own decide wrote this row: a bot: record; the consequence (the start) is the proof.
@@ -148,6 +152,7 @@ async function flagHoldsTheStart(ctx: ScenarioCtx, side: MatchSide, matchId: str
 
   const botRun = side.readyOwnWeight(T.handshake, { tapReady: false, autoStart: false });
   botRun.catch(() => undefined);
+  await ctx.frameWhen("P-TKS-04/5", { id: "weight-flag-continue" }, 15_000, "kept");
   await ctx.step("Blue decides: weight's fine, continue", () => tapInView(ctx, { id: "weight-flag-continue", label: "Weight's fine, continue" }, T.step));
   const closed = await pollUntil("the flag closed", async () => {
     const x = await flagRow(matchId);
@@ -175,6 +180,7 @@ async function blueCancels(ctx: ScenarioCtx, side: MatchSide, matchId: string, r
   const blueSeen = (await side.ownWeightState())?.weights.find((w) => w.athleteId === ctx.ids.blue)?.weight ?? null;
   const answered = await ctx.step("Red re-weighs in its answer (precondition)", () => raw(red.client, "answer_weight_flag", { p_match_id: matchId, p_new_weight: 175, p_opponent_weight_seen: blueSeen }));
   ctx.eq("bot:red-answered-with-a-new-weight", null, answered.code);
+  await ctx.frameWhen("P-TKS-04/5", { id: "weight-flag-cancel" }, 15_000, "re-weighed");
   await ctx.step("Blue decides: still not right, cancel match", () => tapInView(ctx, { id: "weight-flag-cancel", label: "Still not right, cancel match" }, T.step));
   const m = await tkDb.waitMatch(matchId, "cancelled", (x) => x.status === "cancelled", T.db).catch(() => tkDb.match(matchId));
   const reason = (await queryJson<{ cancel_reason: string | null }>(`select cancel_reason from public.matches where id = ${lit(matchId)}`))[0]?.cancel_reason ?? null;
@@ -184,5 +190,5 @@ async function blueCancels(ctx: ScenarioCtx, side: MatchSide, matchId: string, r
     `select recipient_athlete_id, subject_athlete_id, reason from public.social_notifications where match_id = ${lit(matchId)} and kind = 'match_weight_dispute'`,
   );
   ctx.eq("db:the-other-athlete-told-of-the-cancel", [{ recipient: red.me.id, subject: ctx.ids.blue }], told.map((t) => ({ recipient: t.recipient_athlete_id, subject: t.subject_athlete_id })));
-  await blueLeavesTheCancelVerdict(ctx, /^You cancelled/);
+  await blueLeavesTheCancelVerdict(ctx, C["TKS-V11"]({ athleteB: "D. Red" }));
 }

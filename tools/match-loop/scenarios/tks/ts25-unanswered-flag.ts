@@ -11,6 +11,7 @@ import { recordControlSetting } from "./controls";
 import { READY_AT } from "./ts01-happy-path";
 import { blueLeavesTheCancelVerdict, expectOwnWeightMatch, ownWeightMatch, tapInView } from "./ts19-own-weight-happy";
 
+import { TIMEKEEPER_COPY as C } from "../../../../apps/mobile/lib/match-flow/timekeeper-copy";
 /**
  * TS-25 (plan 7.5, B-41, D-9): a two-athlete flag nobody answers. Blue (the
  * simulator) questions Red's weight from the opponent card (the flag row is
@@ -62,6 +63,7 @@ async function unanswered(ctx: ScenarioCtx, side: MatchSide, matchId: string, re
   await expectOwnWeightMatch(ctx, matchId, true);
   await ctx.step("Blue reaches the own-weight face-off (Ready at)", () => sim.idb.waitFor(READY_AT, T.step));
   await ctx.step("Blue questions Red's weight from the opponent card", () => tapInView(ctx, { id: "own-weight-flag-link" }, T.step));
+  await ctx.frameWhen("P-TKS-04/2", { id: "weight-flag-ask" });
   await ctx.step("Blue asks Red to re-weigh", () => tapInView(ctx, { id: "weight-flag-ask", label: "Ask them to re-weigh" }, T.step));
   const open = await pollUntil("Blue's flag", async () => (await flagRow(matchId)) ?? undefined, { timeoutMs: T.db }).catch(() => null);
   ctx.eq("db:blue-flagged-red", { flagger: ctx.ids.blue, subject: red.me.id, status: "open" }, { flagger: open?.flagger_id ?? null, subject: open?.subject_id ?? null, status: open?.status ?? null });
@@ -85,6 +87,7 @@ async function unanswered(ctx: ScenarioCtx, side: MatchSide, matchId: string, re
   });
   ctx.eq("server:a-late-answer-is-refused", "flag_answer_lapsed", late);
 
+  await ctx.frameWhen("P-TKS-04/8", { id: "weight-flag-cancel" });
   await ctx.step("Blue's no-answer card: cancel the match", () => tapInView(ctx, { id: "weight-flag-cancel", label: "Cancel match" }, T.step));
   const m = await tkDb.waitMatch(matchId, "cancelled", (x) => x.status === "cancelled", T.db).catch(() => tkDb.match(matchId));
   const reason = (await queryJson<{ cancel_reason: string | null }>(`select cancel_reason from public.matches where id = ${lit(matchId)}`))[0]?.cancel_reason ?? null;
@@ -94,5 +97,6 @@ async function unanswered(ctx: ScenarioCtx, side: MatchSide, matchId: string, re
     `select recipient_athlete_id from public.social_notifications where match_id = ${lit(matchId)} and kind = 'match_weight_dispute'`,
   );
   ctx.eq("db:red-told-of-the-cancel", [red.me.id], told.map((t) => t.recipient_athlete_id));
-  await blueLeavesTheCancelVerdict(ctx, /^You cancelled after D\. Red didn't answer\./);
+  await ctx.frameWhen("P-TKS-04/7", { label: /^NO CONTEST$/i }, 20_000, "the flagger's phone");
+  await blueLeavesTheCancelVerdict(ctx, C["TKS-N16"]({ athleteB: "D. Red" }));
 }

@@ -503,6 +503,7 @@ const UNAFFECTED_BEFORE_MUSTFAIL: Record<string, Record<string, string>> = {
     "bot:kept": "the answer, before the decision time",
     "db:blue-flagged-red": "the flag opens before the decision time can lapse",
     "bot:red-kept": "the answer, before the decision time",
+    "ui:blue-sees-the-decision-card-while-the-flag-waits": "the card shows once the answer is in, before the decision time can lapse",
   },
   "TS-20": {
     "bot:red-ready": "Red's ready, before the edit",
@@ -669,11 +670,25 @@ test("every ctx.frame id a scenario saves is a checklist frame (a literal, so a 
   for (const f of readdirSync(dir, { recursive: true, encoding: "utf8" })) {
     if (!f.endsWith(".ts")) continue;
     const src = readFileSync(resolve(dir, f), "utf8");
-    for (const m of src.matchAll(/ctx\.frame\(\s*([^,)]+)/g)) {
+    for (const m of src.matchAll(/ctx\.frame(?:When|After)?\(\s*([^,)]+)/g)) {
       const lit = /^"([^"]+)"$/.exec(m[1].trim());
       assert.ok(lit, `${f}: ctx.frame's id must be a string literal (${m[1].trim()})`);
       ids.push(lit[1]);
     }
   }
   for (const id of ids) assert.ok(isChecklistFrame(id), `${id} is not a VISUAL-CONFORMANCE.md checklist frame`);
+  // REVIEW-H-r5 R7-m2: the pass saves frames at all (not a vacuous subset).
+  assert.ok(new Set(ids).size >= 30, `the scenarios name ${new Set(ids).size} distinct frames`);
+});
+
+test("REVIEW-H-r5 R7-m1: a control with mustPass passes only when its break was shown to take effect", () => {
+  const control = { mustFail: "db:x", settingActive: "env:y", mustPass: ["logs:drop"] };
+  const o = (id: string, status: "pass" | "fail" | "info") => ({ id, status }) as never;
+  const base = { status: "fail" as const, oracles: [o("env:y", "pass"), o("db:x", "fail")] };
+  assert.match(negativeControlVerdict(base, control).why, /not shown to take effect \(logs:drop missing\)/);
+  assert.equal(negativeControlVerdict({ ...base, oracles: [...base.oracles, o("logs:drop", "fail")] }, control).passed, false);
+  assert.equal(negativeControlVerdict({ ...base, oracles: [...base.oracles, o("logs:drop", "info")] }, control).passed, false, "info is not proof");
+  assert.equal(negativeControlVerdict({ ...base, oracles: [...base.oracles, o("logs:drop", "pass")] }, control).passed, true);
+  const ts27 = TKS_STUBS.find((s) => s.id === "TS-27")!.control!;
+  assert.deepEqual(ts27.mustPass, ["logs:interceptor-dropped-release_timekeeper_seat"]);
 });

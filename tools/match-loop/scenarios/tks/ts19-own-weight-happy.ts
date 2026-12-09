@@ -17,6 +17,7 @@ import { TKS_STUBS } from "./stubs";
 import { V2_CAPS } from "./ts00-bot-protocol";
 import { FILM_ON, filmCardSettled, READY_AT } from "./ts01-happy-path";
 
+import { TIMEKEEPER_COPY } from "../../../../apps/mobile/lib/match-flow/timekeeper-copy";
 /**
  * TS-19 (plan 7.5): the two-athlete own-weight happy path. Flag OFF; the
  * simulator's build and the bot both send `own_weight_v1`, so the server
@@ -207,11 +208,13 @@ export async function finishWithADraw(ctx: ScenarioCtx, side: MatchSide): Promis
  * ("MATCH CANCELLED", the reason line, Back to Arena), seen on the integ
  * build: read its verdict, then leave by its exit to the Arena.
  */
-export async function blueLeavesTheCancelVerdict(ctx: ScenarioCtx, line: RegExp): Promise<void> {
+export async function blueLeavesTheCancelVerdict(ctx: ScenarioCtx, line: string): Promise<void> {
+  // REVIEW-H-r5 R7 n-1: copy by deck id: the heading is TK-NC1's title (drawn in caps), the line the caller's deck line.
+  const heading = TIMEKEEPER_COPY["TK-NC1"]("").title.toUpperCase();
   const seen = await pollUntil("the NO CONTEST verdict", async () => {
     const els = await ctx.idb.describe();
-    const verdict = els.some((e) => /^NO CONTEST$/i.test(e.AXLabel ?? ""));
-    const reason = els.find((e) => line.test(e.AXLabel ?? ""))?.AXLabel;
+    const verdict = els.some((e) => (e.AXLabel ?? "").toUpperCase() === heading);
+    const reason = els.find((e) => e.AXLabel === line)?.AXLabel;
     return verdict && reason ? reason : undefined;
   }, { timeoutMs: 20_000 }).catch(() => null);
   ctx.eq("ui:blue-sees-no-contest-after-cancelling", true, seen !== null, seen ?? JSON.stringify((await ctx.ui.screen()).slice(0, 12)));
@@ -300,6 +303,7 @@ async function happyPath(ctx: ScenarioCtx, side: MatchSide, matchId: string, red
   // REVIEW-H-r3 m9: the legacy check controls are watched on every read until live, not once.
   const plate = watchLegacyControls(ctx);
   ctx.eq("ui:film-card-on-with-no-tap", FILM_ON.label, await filmCardSettled(sim.idb), "simulated camera, consent seeded current");
+  await ctx.frame("P-TKS-03/1", "two-athlete");
 
   // REVIEW-H-r3 MJ5 (PM-TKS-38): Red's rated weight on a two-decimal value whose one-decimal label
   // differs (an edit while not ready, not counted), so a ready that sends the drawn label instead of

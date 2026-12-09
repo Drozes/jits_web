@@ -20,9 +20,11 @@ export interface TksStub {
    * to go red, and the `env:` precondition oracle that proves the breaking
    * setting is active (read back as postgres or from the bundle). Judged by
    * `negativeControlVerdict` (lib/results.ts); a red from anything else is a
-   * failed control.
+   * failed control. `mustPass` (REVIEW-H-r5 R7-m1): oracles that must PASS
+   * under the control, proving a break that lives in the run (TS-27's
+   * interceptor drop) took effect.
    */
-  control?: { mustFail: string; settingActive: string };
+  control?: { mustFail: string; settingActive: string; mustPass?: readonly string[] };
 }
 
 const ALL: SimRole[] = ["challenger", "challenged", "timekeeper"];
@@ -59,7 +61,7 @@ export const TKS_STUBS: TksStub[] = [
   { id: "TS-24", covers: "Own-weight edit cap after Ready: two edits accepted and clear both readies, the third refused weight_edit_limit with the reason line; edits while not ready not counted; both modes", needs: ["TKS-B", ...BE_OW, "BE-M4", "BE-M5"], simRoles: ATHLETES, negativeControl: "own-weight edit cap: removing the server check must turn TS-24 red", control: { mustFail: "server:third-edit-refused-weight-edit-limit", settingActive: "env:edit-cap-check-removed" } },
   { id: "TS-25", covers: "Two-athlete unanswered flag: no answer for 2:00, the no-answer decision card, play anyway, cancel weight_dispute with outcome no_answer, a late answer refused flag_answer_lapsed", needs: ["TKS-B", ...BE_OW], simRoles: ATHLETES, negativeControl: "two-athlete flag lapse: removing the lapse tick step must turn TS-25 red", control: { mustFail: "db:unanswered-flag-lapses", settingActive: "env:flag-lapse-step-removed" } },
   { id: "TS-26", covers: "Flag soft limit: after two flag-and-cancel matches the third flag offers continue only; the admin read lists the athlete; a neutral auto-cancel not counted", needs: ["TKS-B", "TKS-D", ...BE_OW], simRoles: ["challenger"] },
-  { id: "TS-27", covers: "Settings trap and seat reasons: camera denied with no re-ask (simulated) releases the seat at once with camera_denied, readies stay, next name asked, the reasoned exit offers Settings only after the release; away and camera-not-ready reasons", needs: ["TKS-A", "TKS-C", ...BE_TK], simRoles: ALL, negativeControl: "camera-denied release: a client that skips the release call must turn TS-27 red", control: { mustFail: "db:seat-released-camera-denied", settingActive: "env:client-skips-the-release" } },
+  { id: "TS-27", covers: "Settings trap and seat reasons: camera denied with no re-ask (simulated) releases the seat at once with camera_denied, readies stay, next name asked, the reasoned exit offers Settings only after the release; away and camera-not-ready reasons", needs: ["TKS-A", "TKS-C", ...BE_TK], simRoles: ALL, negativeControl: "camera-denied release: a client that skips the release call must turn TS-27 red", control: { mustFail: "db:seat-released-camera-denied", settingActive: "env:client-skips-the-release", mustPass: ["logs:interceptor-dropped-release_timekeeper_seat"] } },
   { id: "TS-28", covers: "Countdown length: own-weight two-athlete with one phone filming counts down 10 s, both cards OFF 3 s, legacy 3 s; the clock reads 0:00 at GO", needs: ["TKS-B", "TKS-C", ...BE_OW], simRoles: ATHLETES },
   { id: "TS-29", covers: "Timekeeper-to-athlete step: not live going in, Go live after 100% upload and on the released toasts, through the shipped go-live rules; live going in, no Go live and You're still live; Profile Timed N matches, hidden at 0", needs: ["TKS-A", "TKS-D", ...BE_TK, "BE-M10b"], simRoles: ["timekeeper"] },
   { id: "TS-30", covers: "OFF memory: three matches turned OFF by choice, the fourth starts OFF with the line; ON resets the run; low-space and at-cap OFFs not counted", needs: ["TKS-B", ...BE_OW], simRoles: ATHLETES },

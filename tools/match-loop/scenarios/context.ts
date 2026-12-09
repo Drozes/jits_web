@@ -11,7 +11,7 @@ import { MatchSide, type Fidelity, type Timing } from "../bot/match-side";
 import { TimekeeperBot, TkAthleteSide } from "../bot/timekeeper";
 import type { MobileSlice } from "./timekeeper/integration";
 import type { BeMigration, TksSlice } from "./tks/needs";
-import type { Idb } from "../sim/idb";
+import type { Idb, Query } from "../sim/idb";
 import { summarise } from "../sim/idb";
 import type { Simctl } from "../sim/simctl";
 import type { Screens } from "../sim/screens";
@@ -261,6 +261,25 @@ export class ScenarioCtx {
     } catch {
       // not in the set
     }
+  }
+
+  /**
+   * Under `--frames`: wait (up to `timeoutMs`) for `q` on Blue's screen, then
+   * save frame `frame`; a no-op otherwise (normal runs neither wait nor
+   * screenshot). A frame whose state never shows is not saved.
+   */
+  async frameWhen(frame: string, q: Query, timeoutMs = 15_000, note?: string): Promise<void> {
+    if (!this.opts.frames) return;
+    const seen = await this.idb.waitFor(q, timeoutMs).then(() => true, () => false);
+    if (seen) await this.frame(frame, note);
+    else this.trace.note("harness", "frame_not_reached", { frame, query: q });
+  }
+
+  /** Under `--frames`: let the screen settle `ms`, then save frame `frame` (for a state no listed element marks); a no-op otherwise. */
+  async frameAfter(frame: string, ms: number, note?: string): Promise<void> {
+    if (!this.opts.frames) return;
+    await new Promise((r) => setTimeout(r, ms));
+    await this.frame(frame, note);
   }
 
   /** Screenshot into the scenario folder; returns the path. */

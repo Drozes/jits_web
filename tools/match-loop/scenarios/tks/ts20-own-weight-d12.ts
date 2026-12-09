@@ -105,6 +105,7 @@ async function d12(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: Mobi
       },
       { timeoutMs: 10_000 },
     ).catch(() => null);
+    await ctx.frame("P-TKS-03/4");
     ctx.eq("ui:updated-tag-and-line-shown", true, !!updated && updated.includes(`${RED_NEW_LBS.toFixed(1)} lbs`), updated ?? "no UPDATED tag and line");
     // PM-TKS-89: "Ready at" shows at once with the UPDATED state and its "tap Ready again" line, even
     // while this phone's earlier start call is still in flight (held here). EXPECTED RED until the

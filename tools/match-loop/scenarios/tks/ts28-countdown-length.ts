@@ -85,7 +85,11 @@ async function countdownCase(ctx: ScenarioCtx, side: MatchSide, matchId: string,
     const t0 = Date.now();
     for (;;) {
       const els = await sim.idb.describe().catch(() => []);
-      if (els.some((e) => PHONE_DOWN.test(e.AXLabel ?? ""))) line = true;
+      if (!line && els.some((e) => PHONE_DOWN.test(e.AXLabel ?? ""))) {
+        line = true;
+        // --frames only (it costs one screenshot inside the measured wait; the bound allows 1.5 s).
+        await ctx.frame("P-TKS-03/7");
+      }
       if (els.some((e) => e.AXUniqueId === "live-end")) return { liveAt: Date.now(), line };
       if (Date.now() - t0 > T.handshake) return { liveAt: null as number | null, line };
       await new Promise((r) => setTimeout(r, 120));

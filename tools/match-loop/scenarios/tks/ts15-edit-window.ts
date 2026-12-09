@@ -104,6 +104,7 @@ const scenario: Scenario = {
           };
           try {
             await inView({ id: "result-edit-open" });
+            await ctx.frameAfter("P-TKS-07/10", 1_000);
             await inView({ id: `result-winner-${challenger.me.id}` });
             // A finish chip from the form's own grid (the common finishes), then a finish time inside the match.
             const chip = (await ui.idb.describe()).find((e) => (e.AXUniqueId ?? "").startsWith("result-submission-"));
@@ -147,6 +148,7 @@ const scenario: Scenario = {
           return v === "YOU WON" ? v : undefined;
         }, { timeoutMs: 20_000 }).catch(async () => (await ctx.ui.readSummary()).verdict);
         ctx.eq("ui:blue-verdict-follows-the-edit", "YOU WON", verdict);
+        await ctx.frame("P-TKS-07/4");
         // The server's own refusal code (raw), never the wrapper's mapped message.
         await outsideWindow(ctx, matchId, () => rawEdit(tkSide.api, matchId, 1));
       },

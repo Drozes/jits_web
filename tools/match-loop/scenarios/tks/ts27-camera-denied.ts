@@ -112,6 +112,7 @@ async function cameraDenied(ctx: ScenarioCtx, challengerKey: "red" | "green", ch
             const mid = matchId;
             await ctx.step("the tick asks the simulator", () => rpc(challenger, "tick_timekeeper_match", { p_match_id: mid }));
             await ctx.step("the asked person's sheet opens by itself on the simulator", () => ui.waitSheet(TK.request));
+            await ctx.frameWhen("P-TKS-02/1", { id: "timekeep-consent" }, 3_000, "camera denied run");
             await ctx.step("the simulator accepts (one tap)", () => sim.idb.tapQ({ id: "timekeep-accept" }, 10_000));
             const seated = await tkDb.waitMatch(mid, "the simulator seated", (m) => m.timekeeper_id === tkId, TK.db).catch(() => tkDb.match(mid));
             ctx.eq("env:simulator-seated-before-the-denied-camera", tkId, seated?.timekeeper_id ?? null);
@@ -144,7 +145,8 @@ async function cameraDenied(ctx: ScenarioCtx, challengerKey: "red" | "green", ch
             // REVIEW-H-r5 R5-M1: the control's named oracle first (judged from the same poll), then the bound
             // and the Settings ordering, which the same break would also turn red.
             ctx.eq("db:seat-released-camera-denied", { status: "seat_ended", seat_end_reason: "camera_denied" }, ended ?? null);
-            if (skipRelease) ctx.info("logs:interceptor-dropped-release_timekeeper_seat", "the control's client break took effect", /\[dev-sim\] dropped rpc release_timekeeper_seat/.test(ctx.metro.slice(ctx.metroStart)));
+            // REVIEW-H-r5 R7-m1: under the control the drop is a hard oracle (and the control's mustPass).
+            if (skipRelease) ctx.eq("logs:interceptor-dropped-release_timekeeper_seat", true, /\[dev-sim\] dropped rpc release_timekeeper_seat/.test(ctx.metro.slice(ctx.metroStart)), "the control's client break took effect");
             ctx.eq("db:released-within-8s-of-the-seat", true, releaseMs !== null && releaseMs <= 8_000, `${releaseMs} ms from the seat read to seat_ended (bound 8 s: the face-off mounts after the accept)`);
             ctx.eq("ui:no-open-settings-before-the-release", false, settingsBeforeRelease);
             ctx.skip("app:no-open-settings-call-while-seated", "the app's openSettings call is not observable from the harness (no interceptor or dev log for it): not written yet");
@@ -157,6 +159,7 @@ async function cameraDenied(ctx: ScenarioCtx, challengerKey: "red" | "green", ch
             ctx.eq("db:the-next-name-is-asked", true, q.some((x) => x.startsWith("2:gold:asking")), JSON.stringify(q));
             const settings = await pollUntil("the reasoned exit", async () => ((await sim.idb.find({ id: "faceoff-open-settings" })) ? true : undefined), { timeoutMs: 10_000 }).catch(() => false);
             ctx.eq("ui:open-settings-offered-after-the-release", true, settings);
+            await ctx.frame("P-TKS-05/5");
             await ctx.step("the simulator goes back Home", () => sim.idb.tapQ({ id: "faceoff-back-home" }, 10_000));
             const cancel = await ctx.step("Red cancels the match (cleanup)", () => cancelSessionMatch(challenger.client, mid));
             ctx.eq("bot:red-cancelled", true, cancel.ok);

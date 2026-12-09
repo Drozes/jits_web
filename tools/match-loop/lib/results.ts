@@ -132,7 +132,7 @@ export function notRunResult(s: Pick<Scenario, "id" | "title">, reason: string):
  */
 export function negativeControlVerdict(
   r: Pick<ScenarioResult, "status" | "oracles">,
-  control: { mustFail: string; settingActive: string },
+  control: { mustFail: string; settingActive: string; mustPass?: readonly string[] },
 ): { passed: boolean; why: string } {
   if (r.status !== "fail") return { passed: false, why: `status ${r.status}, not fail` };
   const pre = r.oracles.find((o) => o.id === control.settingActive);
@@ -140,7 +140,12 @@ export function negativeControlVerdict(
   const firstFail = r.oracles.findIndex((o) => o.status === "fail");
   if (firstFail < 0) return { passed: false, why: "no oracle failed" };
   if (r.oracles[firstFail].id !== control.mustFail) return { passed: false, why: `the first red is ${r.oracles[firstFail].id}, not ${control.mustFail}` };
-  return { passed: true, why: `${control.mustFail} went red as required` };
+  // REVIEW-H-r5 R7-m1: a break that lives in the run (a client break) must be shown to have taken effect.
+  for (const id of control.mustPass ?? []) {
+    const o = r.oracles.find((x) => x.id === id);
+    if (!o || o.status !== "pass") return { passed: false, why: `the break was not shown to take effect (${id} ${o ? o.status : "missing"})` };
+  }
+  return { passed: true, why: `${control.mustFail} went red as required${control.mustPass?.length ? `, with ${control.mustPass.join(", ")} passed` : ""}` };
 }
 
 export function pendingResult(s: Pick<Scenario, "id" | "title">, reason: string, fails: boolean): ScenarioResult {
