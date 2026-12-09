@@ -44,7 +44,6 @@ import { getMatchDetails, getMatchDetailsWithConfirmations } from "@jits/shared/
 import { confirmMatchResult, pauseMatch, recordMatchResult, resumeMatch } from "@jits/shared/api/mutations";
 import { composeConsentVersion, getAiProcessingConsent, hasConsentedToText, recordAiProcessingConsent } from "@jits/shared/api/moderation";
 import {
-  checkAthleteWeightAsTimekeeper,
   editMatchResult,
   endMatchClock,
   getIncomingTimekeeperRequest,
@@ -52,12 +51,12 @@ import {
   getTimekeeperMatchState,
   getTimekeeperRequest,
   leaveMatchAsTimekeeper,
-  markMatchReady,
   ratedWeightOf,
-  requestMatchTimekeeper,
   respondTimekeeperRequest,
   startMatchAsTimekeeper,
   touchMatchTimekeeper,
+  addTimekeeperToQueue,
+  markReady,
   type IncomingTimekeeperRequest,
   type TimekeeperMatchState,
   type TimekeeperStartBlocker,
@@ -411,13 +410,15 @@ export class TimekeeperSide {
     return r.data;
   }
 
-  /** A verdict on one athlete's weigh-in, quoting the rated weight the server holds (PM26). */
+  /**
+   * The timekeeper's verdict on a weigh-in is RETIRED (M10, R-FF2): the
+   * server has no such RPC and the shared wrapper is a stub Foundation
+   * deletes. Answers the stub's RPC_MISSING without any call, so the T-tier
+   * scenarios that still ask read the retirement, not a crash.
+   */
   async verdict(subjectId: string, verdict: "confirm" | "flag" | "withdraw"): Promise<TkResult<TimekeeperMatchState>> {
-    const st = await this.state();
-    const weightSeen = verdict === "withdraw" ? null : ratedWeightOf(st, subjectId);
-    return this.trace.rpc(this.actor, "checkAthleteWeightAsTimekeeper", { matchId: this.matchId, subjectId, verdict, weightSeen }, () =>
-      checkAthleteWeightAsTimekeeper(this.client, { matchId: this.matchId, subjectId, verdict, weightSeen }),
-    );
+    this.trace.note(this.actor, "retired_verdict", { matchId: this.matchId, subjectId, verdict });
+    return { ok: false, error: { code: "RPC_MISSING", message: "the timekeeper's weight verdict is retired (M10)" } } as unknown as TkResult<TimekeeperMatchState>;
   }
 
   /** Confirm every weigh-in still owed (none without the sub-flag); returns who was confirmed. */
@@ -632,15 +633,24 @@ export class TkAthleteSide {
     return r.ok ? r.data : null;
   }
 
-  async requestTimekeeper(inviteeId: string): Promise<TkResult<{ requestId: string; expiresAt: string }>> {
-    return this.trace.rpc(this.actor, "requestMatchTimekeeper", { matchId: this.matchId, inviteeId }, () =>
-      requestMatchTimekeeper(this.client, this.matchId, inviteeId),
+  /**
+   * Ask a timekeeper (R-FF2): into the match's queue (`add_timekeeper_to_queue`),
+   * which asks at once when nobody is being asked. The shipped
+   * `requestMatchTimekeeper` is a retired stub.
+   */
+  async requestTimekeeper(inviteeId: string): Promise<TkResult<{ entryId: number; asked: boolean }>> {
+    return this.trace.rpc(this.actor, "addTimekeeperToQueue", { matchId: this.matchId, inviteeId }, () =>
+      addTimekeeperToQueue(this.client, this.matchId, inviteeId),
     );
   }
 
-  /** TK-F4: ready, confirming my check of the opponent's weigh-in. */
+  /**
+   * Ready (R-FF2): `markReady` with the opponent's RAW rated weight from the
+   * state (PM-TKS-38), as the app's "Ready at" sends it.
+   */
   async markReady(): Promise<TkResult<TimekeeperMatchState>> {
-    return this.trace.rpc(this.actor, "markMatchReady", { matchId: this.matchId }, () => markMatchReady(this.client, this.matchId, true));
+    const seen = ratedWeightOf(await this.state(), this.opponentId);
+    return this.trace.rpc(this.actor, "markReady", { matchId: this.matchId, seen }, () => markReady(this.client, this.matchId, seen));
   }
 
   /**

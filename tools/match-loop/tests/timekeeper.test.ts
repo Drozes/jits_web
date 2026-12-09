@@ -1071,38 +1071,15 @@ test("every name-bearing selector accepts the full name and the deck's short nam
   assert.equal(YOUR_RATING, "YOUR RATING");
 });
 
-test("the face-off's timekeeper row and its weight check state are read as text or as the row's merged label (T12)", () => {
-  const row = TK_UI.timekeeperRow("Demo Green");
-  assert.ok(row.test(C["TK-F1"]), "the TIMEKEEPER text alone");
-  assert.ok(row.test(`${C["TK-F1"]}, D. Green`));
-  assert.ok(row.test(`${C["TK-F1"]}, Demo Green, ${C["TK-F2"]}`));
-  assert.ok(!row.test(`${C["TK-F1"]}, D. Gold`), "a merged label must name this timekeeper");
-  assert.ok(!row.test(C["TK-F5"]("D. Green")));
-  for (const state of [C["TK-F2"], C["TK-F3"]]) {
-    assert.ok(TK_UI.verdictState.test(state), state);
-    assert.ok(TK_UI.verdictState.test(`${C["TK-F1"]}, D. Green, ${state}`), `${state} in the merged label`);
-  }
-  assert.ok(!TK_UI.verdictState.test(`${C["TK-F1"]}, D. Green`), "the row without a state");
-  assert.ok(!TK_UI.verdictState.test(C["TK-F4"]));
-  assert.ok(TK_UI.arenaWaitingHelper.test(C["TK-AR2"]));
-  assert.ok(!TK_UI.arenaWaitingHelper.test(C["TK-AR1"]));
-});
-
-test("T12's absence check has a positive anchor, read in the same screen read, after the seat and after both readies", () => {
-  const t12 = src("tools/match-loop/scenarios/timekeeper/t12-subflag-off.ts");
-  assert.match(t12, /TK_UI\.timekeeperRow\(/);
-  assert.match(t12, /checkNoVerdictState\(ctx, cast, "after-seat"\)/);
-  assert.match(t12, /onBothReady: \(\) => checkNoVerdictState\(ctx, cast, "after-ready"\)/);
-  assert.match(src("tools/match-loop/scenarios/timekeeper/tk-flows.ts"), /await opts\.onBothReady\?\.\(\);\n\s+const blockers = await ctx\.step\(/, "before any verdict or the Start");
-});
-
 test("the countdown chips match both their text and their spoken label", () => {
   assert.ok(NO_CONTEST_CHIP_RE.test(C["TK-D9"].text(581)));
   assert.ok(NO_CONTEST_CHIP_RE.test(C["TK-D9"].a11y(581)));
   assert.ok(NO_CONTEST_CHIP_RE.test("NO CONTEST IN 10:00"));
   assert.ok(!NO_CONTEST_CHIP_RE.test("NO CONTEST"));
-  assert.ok(DEADLINE_CHIP_RE.test(C["TK-W1"].text(42)));
-  assert.ok(DEADLINE_CHIP_RE.test(C["TK-W1"].a11y(42)));
+  // R-CF1: the finder chip shows TKS-029 and speaks TKS-N46; TK-W1's "CANCELS IN" is gone.
+  assert.ok(DEADLINE_CHIP_RE.test(C["TKS-029"]({ m: "4:42" })));
+  assert.ok(DEADLINE_CHIP_RE.test(C["TKS-N46"]({ spoken: "4 minutes 42 seconds" })));
+  assert.ok(!DEADLINE_CHIP_RE.test("CANCELS IN 4:42"), "the retired TK-W1 text is not the chip any more");
 });
 
 test("a countdown chip's time left is read from its text or its spoken label (TK-D9 counts down, T7 and T16)", () => {
@@ -1176,7 +1153,7 @@ const el = (over: Partial<El>): El => ({ AXLabel: null, AXUniqueId: null, AXValu
 const stepMarker = (label: string) => el({ AXLabel: `Step ${label === "Weights" ? 2 : 3} of 8, ${label}`, type: "GenericElement" });
 const weighInBtn = el({ AXUniqueId: "weight-confirm", AXLabel: "Confirm 170 lbs", enabled: true });
 const tkF4 = (enabled = true) => el({ AXUniqueId: "ready-button", AXLabel: C["TK-F4"], enabled });
-const waitingLine = el({ AXUniqueId: "merged-ready-waiting", AXLabel: "WAITING FOR D. RED...", type: "StaticText" });
+const waitingLine = el({ AXLabel: "WAITING FOR D. RED...", type: "StaticText" });
 
 /**
  * A simulator whose screen follows the taps, never the clock: `screen(taps)`
@@ -1487,10 +1464,7 @@ test("reweigh fails when the prompt never goes (the re-weigh did not clear TK-F7
 test("the honoured-ready evidence is the app's: the shipped waiting line, Blue's ready plate, TK-F5 for any name", () => {
   const body = src("apps/mobile/components/match-flow/faceoff/faceoff-body.tsx");
   assert.match(body, /`WAITING FOR \$\{oppName\}\.\.\.`/, "the shipped waiting line the merged ready reuses");
-  // In timekeeper mode Blue's ready state is status text in the face-off chip (jits-o47s.45), fed f.myReady.
-  const top = src("apps/mobile/components/match-flow/faceoff/faceoff-top.tsx");
-  assert.match(top, /readiness=\{f\.timekeeper \? \{ me: f\.myReady, opponent: f\.opponentReady \} : undefined\}/, "the chip reads the ready state");
-  assert.match(top, /accessibilityLabel=\{`You, \$\{readiness\.me \? "ready" : "not ready"\}`\}/, "Blue's ready status");
+  // R-FF3: FaceoffTop's timekeeper branch is dead since R-B9 and Foundation removes it; no source pin on it.
   const any = anyNameRe(C["TK-F5"]);
   assert.ok(any.test(C["TK-F5"]("D. Green")));
   assert.ok(any.test(C["TK-F5"]("Demo Gold")));
@@ -1499,12 +1473,6 @@ test("the honoured-ready evidence is the app's: the shipped waiting line, Blue's
   assert.ok(waiting, "the waiting line");
   assert.ok(!(waiting.label as RegExp).test("WAITING FOR WEIGHT CHECKS"), "never the weight-check hold");
   assert.ok(!(waiting.label as RegExp).test("Waiting for D. Red to check your new weight."), "never the recheck notice");
-});
-
-test("the merged ready's waiting line keeps the testID the harness reads, once slice M3 draws it", { skip: !existsSync(join(ROOT, "apps/mobile/components/match-flow/faceoff/merged-ready.tsx")) && "slice M3 has not added merged-ready.tsx yet" }, () => {
-  const merged = src("apps/mobile/components/match-flow/faceoff/merged-ready.tsx");
-  assert.match(merged, /testID="merged-ready-waiting"/);
-  assert.match(merged, /testID="ready-button"[^]*?label=\{TIMEKEEPER_COPY\["TK-F4"\]\}/, "TK-F4 is the ready button's label");
 });
 
 test("portrait is read from the app window's frame", () => {
@@ -1836,11 +1804,11 @@ test("the simulator's Metro must serve this checkout: its project root is read f
   assert.match(src("tools/match-loop/preflight.ts"), /check\(r, "metro-serves-this-checkout"/);
 });
 
-test("the timekeeper tier holds T1 to T18 (T13 moved to the device script) plus the bots-only T0 and T0B, and never touches the flag-OFF tiers", () => {
+test("the timekeeper tier holds T1 to T18 (T13 moved to the device script, T12 retired by R-CF2) plus the bots-only T0 and T0B, and never touches the flag-OFF tiers", () => {
   const tk = SCENARIOS.filter((s) => s.tier === "timekeeper").map((s) => s.id);
   assert.deepEqual(
     [...tk].sort(),
-    ["T0", "T0B", "T1", "T1B", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12", "T14", "T15", "T16", "T17", "T18"].sort(),
+    ["T0", "T0B", "T1", "T1B", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T14", "T15", "T16", "T17", "T18"].sort(),
   );
   assert.deepEqual(SCENARIOS.find((s) => s.id === "T0")?.needs, [], "T0 runs on every build, so every timekeeper-tier run drives the bot");
   assert.deepEqual(SCENARIOS.find((s) => s.id === "T0B")?.needs, [], "and T0B, so every run drives the windows and the sweep");
@@ -2082,7 +2050,9 @@ test("the harness's 26 consumed deck ids: each exists in the deck now, each succ
   assert.equal(new Set(CONSUMED_IDS.map((c) => c.id)).size, 26);
   const deck = C as Record<string, unknown>;
   for (const c of CONSUMED_IDS) {
-    assert.ok(c.id in deck, `${c.id} is still in TIMEKEEPER_COPY (it leaves only in F-final, after the harness moved off it)`);
+    // R-FF1: the harness has moved off the retired and replaced ids (RETIRED_COPY, the successors), so
+    // Foundation may delete them from TIMEKEEPER_COPY; a kept id must stay.
+    if (c.fate === "kept" || c.fate === "changed_in_place") assert.ok(c.id in deck, `${c.id} is still in TIMEKEEPER_COPY`);
     if (c.successor) assert.ok(c.successor in deck, `${c.id}'s successor ${c.successor} is in the deck`);
   }
   const count = (f: string) => CONSUMED_IDS.filter((c) => c.fate === f).length;
@@ -2098,12 +2068,14 @@ test("every deck id the harness reads is in the consumed list (a new read must b
   const harness = join(ROOT, "tools/match-loop");
   for (const f of readdirSync(harness, { recursive: true, encoding: "utf8" })) {
     if (!f.endsWith(".ts") || f.startsWith("tests/") || f.startsWith(".runs/")) continue;
-    for (const m of readFileSync(join(harness, f), "utf8").matchAll(/C\["(TK-[A-Z0-9]+)"\]/g)) read.add(m[1]);
+    // R-FF1: retired text is read from the harness's own frozen copy (`R[...]`, RETIRED_COPY), never the deck.
+    for (const m of readFileSync(join(harness, f), "utf8").matchAll(/(?:C|R)\["(TK-[A-Z0-9]+)"\]/g)) read.add(m[1]);
   }
   read.add("TK-AR1"); // read by this file's own selector test
   const listed = new Set(CONSUMED_IDS.map((c) => c.id));
   assert.deepEqual([...read].filter((id) => !listed.has(id)).sort(), []);
-  assert.deepEqual([...listed].filter((id) => !read.has(id)).sort(), [], "the list holds no id the harness no longer reads");
+  const fate = new Map(CONSUMED_IDS.map((c) => [c.id, c.fate]));
+  assert.deepEqual([...listed].filter((id) => !read.has(id) && fate.get(id) === "kept").sort(), [], "every kept id is still read (a retired or replaced one may be gone)");
 });
 
 // --- the runner's cast wiring (role rotation, three simulators) -------------------------
