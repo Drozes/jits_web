@@ -49,11 +49,17 @@ jest.mock("@/components/match-flow/faceoff/own-weight-edit-sheet", () => ({
 
 const mockSetup = { needed: false, running: false, run: jest.fn() };
 jest.mock("@/lib/moderation/use-filming-setup", () => ({ useFilmingSetup: () => mockSetup }));
+// The pinned picks footer (m-8) pads by the safe area; there is no provider in a unit render.
+jest.mock("react-native-safe-area-context", () => ({
+  ...jest.requireActual("react-native-safe-area-context"),
+  useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }),
+}));
 
 import type { MatchDetails } from "@jits/shared/api/queries";
 import type { CandidateSections, QueueEntryStatus, QueueRow, TimekeeperCandidateCard, TimekeeperMatchState } from "@jits/shared/api/timekeeper";
 import { TK_STATE_ADDITIONS } from "../../support/timekeeper-state-additions";
-import { CrewStep } from "@/components/match-flow/crew/crew-step";
+import { ScrollView } from "react-native";
+import { __resetCrewPinnedFooterForTests, CrewPinnedFooter, CrewStep } from "@/components/match-flow/crew/crew-step";
 import { __resetFilmingSetupCardForTests } from "@/components/match-flow/crew/filming-setup-card";
 import { __resetCrewRefreshForTests, refreshCrew, useCrewRefreshing } from "@/components/match-flow/crew/crew-refresh";
 import { MatchFlowProvider } from "@/lib/match-flow/match-flow-context";
@@ -229,6 +235,7 @@ beforeEach(() => {
   __resetServerClockForTests();
   __resetFilmingSetupCardForTests();
   __resetCrewRefreshForTests();
+  __resetCrewPinnedFooterForTests();
   withPull = false;
 });
 afterEach(() => {
@@ -438,6 +445,150 @@ describe("frame 3b: a no and a lapse free 2 places (the other athlete)", () => {
     const rows = [...queue(), q("patel", "Sam Patel", "no_answer", { source: "reask", closedAt: at(-1_000) })];
     const s = await mount(state({ queue: rows }), OKAFOR);
     expect(s.queryByTestId("crew-queue-patel-ask-again")).toBeNull();
+  });
+});
+
+describe("m-8 (PM-TKS-91): the picks footer is pinned below the wizard's scroll, so no list row can move the primary", () => {
+  /** The wizard's arrangement: the step inside its one ScrollView, the pinned slot right after it (outside it). */
+  function wizardTree(viewer: string, tkState: TimekeeperMatchState | null, slot: boolean, step = true) {
+    return (
+      <MatchFlowProvider match={MATCH} roles={deriveMatchRoles(MATCH, viewer)!} tkState={tkState}>
+        <MatchSyncProvider value={SYNC}>
+          <ScrollView testID="wizard-scroll">{step ? <CrewStep matchId="M1" exitHref="/arena" /> : null}</ScrollView>
+          {slot ? <CrewPinnedFooter /> : null}
+        </MatchSyncProvider>
+      </MatchFlowProvider>
+    );
+  }
+  async function mountWizard(slot: boolean, tkState: TimekeeperMatchState = state()) {
+    const s = render(wizardTree(REYES, tkState, slot));
+    await flush();
+    return s;
+  }
+
+  type Json = { props: { testID?: string }; children: (Json | string)[] | null };
+  /** Every testID in document (paint and layout) order. */
+  function order(json: unknown, out: string[] = []): string[] {
+    if (!json || typeof json !== "object") return out;
+    if (Array.isArray(json)) {
+      for (const k of json) order(k, out);
+      return out;
+    }
+    const n = json as Json;
+    if (n.props?.testID) out.push(n.props.testID);
+    for (const k of n.children ?? []) order(k, out);
+    return out;
+  }
+  /** The testIDs on the way from the node with this testID up to the root (its ancestors). */
+  function ancestors(json: unknown, id: string, trail: string[] = []): string[] | null {
+    if (!json || typeof json !== "object") return null;
+    // A render with two roots (the scroll and the slot) is an array of them.
+    const n = (Array.isArray(json) ? { props: {}, children: json } : json) as Json;
+    if (n.props?.testID === id) return trail;
+    const next = n.props?.testID ? [n.props.testID, ...trail] : trail;
+    for (const k of n.children ?? []) {
+      const hit = ancestors(k, id, next);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  /**
+   * A row can move the primary when both sit in the same top-anchored scroll
+   * and the row comes first: the primary's place is the sum of what is above it.
+   */
+  function rowCanMovePrimary(json: unknown, rowId: string): boolean {
+    const row = ancestors(json, rowId);
+    const primary = ancestors(json, "crew-ask");
+    if (!row || !primary) throw new Error(`missing ${rowId} or crew-ask`);
+    const ids = order(json);
+    return row.includes("wizard-scroll") && primary.includes("wizard-scroll") && ids.indexOf(rowId) < ids.indexOf("crew-ask");
+  }
+  async function hereNow(rows: TimekeeperCandidateCard[]) {
+    mockSections.mockResolvedValue({ ok: true, data: { ...SECTIONS, hereNow: rows } });
+    await act(async () => {
+      refreshCrew();
+    });
+    await flush();
+  }
+
+  it("the picks line and the primary sit in the slot after the scroll, outside the scroll and the step", async () => {
+    const s = await mountWizard(true);
+    expect(s.queryByTestId("crew-pinned-footer")).toBeNull();
+    fireEvent.press(s.getByTestId("crew-pick-cruz"));
+    fireEvent.press(s.getByTestId("crew-pick-patel"));
+    expect(s.getByTestId("crew-ask")).toHaveTextContent(C["TKS-040"]({ timekeeper: "J. Cruz", n: "1" }));
+    expect(s.getByTestId("crew-picks-line")).toHaveTextContent(C["TKS-039"]({ n: "2", athleteB: "D. Okafor", k: "1" }));
+    const json = s.toJSON();
+    for (const id of ["crew-ask", "crew-picks-line"]) {
+      const up = ancestors(json, id)!;
+      expect(up).toContain("crew-pinned-footer");
+      expect(up).not.toContain("wizard-scroll");
+      expect(up).not.toContain("crew-step");
+    }
+    // Exactly one primary: none left inline in the step.
+    expect(s.getAllByTestId("crew-ask")).toHaveLength(1);
+    // The slot follows the scroll directly, as its sibling.
+    const ids = order(json);
+    expect(ids.indexOf("crew-pinned-footer")).toBeGreaterThan(ids.indexOf("wizard-scroll"));
+    expect(ancestors(json, "crew-pinned-footer")).not.toContain("wizard-scroll");
+  });
+
+  it("a HERE NOW row arriving, then leaving, above it never shares the scroll with the primary", async () => {
+    const s = await mountWizard(true);
+    fireEvent.press(s.getByTestId("crew-pick-cruz"));
+    const slotBefore = ancestors(s.toJSON(), "crew-pinned-footer");
+    await hereNow([card("patel", "Sam Patel"), card("lima", "Rui Lima")]);
+    s.getByTestId("crew-pick-lima");
+    expect(rowCanMovePrimary(s.toJSON(), "crew-pick-lima")).toBe(false);
+    expect(ancestors(s.toJSON(), "crew-ask")).toContain("crew-pinned-footer");
+    await hereNow([card("patel", "Sam Patel")]);
+    expect(s.queryByTestId("crew-pick-lima")).toBeNull();
+    expect(ancestors(s.toJSON(), "crew-ask")).toContain("crew-pinned-footer");
+    expect(ancestors(s.toJSON(), "crew-pinned-footer")).toEqual(slotBefore);
+    expect(s.getByTestId("crew-ask")).toHaveTextContent(C["TKS-068"]({ hereNow: "J. Cruz" }));
+  });
+
+  it("negative: without the slot (the old arrangement) the primary sits in the scroll after the live rows, so an arriving row moves it", async () => {
+    const s = await mountWizard(false);
+    fireEvent.press(s.getByTestId("crew-pick-cruz"));
+    await hereNow([card("patel", "Sam Patel"), card("lima", "Rui Lima")]);
+    const up = ancestors(s.toJSON(), "crew-ask")!;
+    expect(up).toContain("wizard-scroll");
+    expect(up).toContain("crew-step");
+    expect(rowCanMovePrimary(s.toJSON(), "crew-pick-lima")).toBe(true);
+    expect(s.queryByTestId("crew-pinned-footer")).toBeNull();
+  });
+
+  it("the pinned primary adds the picks in tick order and goes busy", async () => {
+    mockAdd.mockReturnValueOnce(new Promise(() => undefined));
+    const s = await mountWizard(true);
+    fireEvent.press(s.getByTestId("crew-pick-patel"));
+    fireEvent.press(s.getByTestId("crew-ask"));
+    expect(mockAdd).toHaveBeenCalledWith(expect.anything(), "M1", "patel");
+    expect(s.getByTestId("crew-ask").props.accessibilityState).toEqual(expect.objectContaining({ busy: true }));
+    expect(ancestors(s.toJSON(), "crew-ask")).toContain("crew-pinned-footer");
+  });
+
+  it("the slot is empty once the finder leaves: seated, or the step gone", async () => {
+    const s = await mountWizard(true);
+    fireEvent.press(s.getByTestId("crew-pick-cruz"));
+    s.getByTestId("crew-pinned-footer");
+    s.rerender(
+      wizardTree(
+        REYES,
+        state({
+          seat: { timekeeper: { id: "cruz", displayName: "Jordan Cruz", avatarUrl: null }, state: "not_ready", seatedAt: at(-1_000), awaySince: null, seatFailAt: null, cantFilmSince: null },
+          queue: [q("cruz", "Jordan Cruz", "seated")],
+        }),
+        true,
+      ),
+    );
+    await flush();
+    expect(s.queryByTestId("crew-pinned-footer")).toBeNull();
+    expect(s.queryByTestId("crew-ask")).toBeNull();
+    s.rerender(wizardTree(REYES, state(), true, false));
+    await flush();
+    expect(s.queryByTestId("crew-pinned-footer")).toBeNull();
   });
 });
 

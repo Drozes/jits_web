@@ -1,5 +1,6 @@
 import * as React from "react";
 import { View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ratedWeightOf, type TimekeeperCandidateCard } from "@jits/shared/api/timekeeper";
 import { useMatchFlow } from "@/lib/match-flow/match-flow-context";
 import { useMatchSyncContext } from "@/lib/match-flow/match-sync-context";
@@ -44,14 +45,116 @@ export interface CrewStepProps {
   exitHref: string;
 }
 
+// ---------------------------------------------------------------------------
+// The pinned picks footer (PM-TKS-91 m-8)
+// ---------------------------------------------------------------------------
+
+type PicksFooterProps = React.ComponentProps<typeof PicksFooter>;
+
+/**
+ * The finder's one primary, pinned below the wizard's scroll (P-TKS-01 frames
+ * 2 and 3b draw it low on the screen). Inside the scroll it sat after the
+ * live lists (HERE NOW "UPDATES LIVE", the queue, the re-read sections), so a
+ * row arriving or leaving above it moved it under the athlete's thumb and a
+ * tap meant for "Ask J. Cruz + 1" could land on a candidate's tick. The
+ * wizard owns the one ScrollView the step sits in, so, as with pull to
+ * refresh (`crew-refresh.ts`), the step hands the footer over here and the
+ * wizard renders `<CrewPinnedFooter />` right after its ScrollView, outside
+ * it (a written request to the wizard's owner). While no `CrewPinnedFooter`
+ * is mounted the step draws the footer inline at its end, as before.
+ */
+let pinnedPicks: PicksFooterProps | null = null;
+/** How many `CrewPinnedFooter`s are mounted (the wizard's one). */
+let pinHosts = 0;
+const pinListeners = new Set<() => void>();
+
+function notifyPin(): void {
+  for (const l of [...pinListeners]) l();
+}
+
+function subscribePin(cb: () => void): () => void {
+  pinListeners.add(cb);
+  return () => {
+    pinListeners.delete(cb);
+  };
+}
+
+const readPicks = () => pinnedPicks;
+const readPinned = () => pinHosts > 0;
+
+function samePicks(a: PicksFooterProps | null, b: PicksFooterProps | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.line === b.line && a.label === b.label && a.busy === b.busy && a.disabled === b.disabled && a.onPress === b.onPress;
+}
+
+function setPinnedPicks(next: PicksFooterProps | null): void {
+  if (samePicks(pinnedPicks, next)) return;
+  pinnedPicks = next;
+  notifyPin();
+}
+
+/** Test-only: forget the footer and the hosts. */
+export function __resetCrewPinnedFooterForTests(): void {
+  pinnedPicks = null;
+  pinHosts = 0;
+  pinListeners.clear();
+}
+
+/**
+ * The wizard's slot under its ScrollView: the picks line and the primary,
+ * while the finder shows them, on the screen's ground with the safe-area
+ * bottom inset; nothing otherwise. Rows coming and going in the lists above
+ * scroll inside the ScrollView and never move it.
+ */
+export function CrewPinnedFooter(): React.ReactElement | null {
+  const p = usePalette();
+  const insets = useSafeAreaInsets();
+  React.useLayoutEffect(() => {
+    pinHosts += 1;
+    notifyPin();
+    return () => {
+      pinHosts = Math.max(0, pinHosts - 1);
+      notifyPin();
+    };
+  }, []);
+  const picks = React.useSyncExternalStore(subscribePin, readPicks, readPicks);
+  if (!picks) return null;
+  return (
+    <View
+      testID="crew-pinned-footer"
+      style={{
+        paddingTop: 12,
+        paddingBottom: 16 + insets.bottom,
+        paddingLeft: Math.max(16, insets.left),
+        paddingRight: Math.max(16, insets.right),
+        backgroundColor: p.bg,
+      }}
+    >
+      <PicksFooter {...picks} />
+    </View>
+  );
+}
+
+/** The step's side: the footer goes to the pinned slot while one is mounted, else it is drawn inline (returns true). */
+function usePinnedPicks(picks: PicksFooterProps | null): boolean {
+  const pinned = React.useSyncExternalStore(subscribePin, readPinned, readPinned);
+  React.useLayoutEffect(() => {
+    setPinnedPicks(pinned ? picks : null);
+  });
+  React.useLayoutEffect(() => () => setPinnedPicks(null), []);
+  return !pinned;
+}
+
 /**
  * "Who's timing?" (timekeeper mode, simplified: board P-TKS-01): the
  * athletes' finder, from the timekeeper-mode state the wizard reads
  * (`queue`, `seat`, `find`, `ready`). One screen for both athletes: the
  * heading and deadline, my weight for this match, the queue asked one at a
  * time, the people to pick (RECENT, HERE NOW, FRIENDS, or the server search),
- * the picks line and the one primary ("Ask {Name} + {n}" or "Add {Name}").
- * A seat shows the seated card while the wizard opens the face-off; a seat
+ * the picks line and the one primary ("Ask {Name} + {n}" or "Add {Name}"),
+ * pinned below the wizard's scroll when the wizard mounts `CrewPinnedFooter`
+ * (m-8), so no list row can move it. A seat shows the seated card while the wizard opens the face-off; a seat
  * that fails before the start shows the banner, the queue asks the next name
  * and both athletes stay ready (B-10). At 0:00 the decision card offers
  * "Keep looking (+5:00)" once. The first ask of the pre-picks fires on the
@@ -105,6 +208,19 @@ export function CrewStep({ matchId, exitHref }: CrewStepProps) {
   const asking = shown.some((r) => r.status === "asking");
   const seatRow = seat ? rows.find((r) => r.status === "seated" && r.athleteId === seat.timekeeper.id) : undefined;
   const standby = shown.filter((r) => r.status === "standby" || r.status === "queued");
+  // The picks footer shows only in the finder state (not seated, no seat failure), with a pick.
+  const inFinder = !seat && !(failure && me && opponent);
+  const picks: PicksFooterProps | null =
+    inFinder && label
+      ? {
+          line: picksLine(room, queue.picks.length, ctx),
+          label,
+          busy: queue.pressing === "add",
+          disabled: locked && queue.pressing !== "add",
+          onPress: queue.addPicks,
+        }
+      : null;
+  const footerInline = usePinnedPicks(picks);
 
   return (
     <View testID="crew-step" style={{ gap: 16 }}>
@@ -188,15 +304,7 @@ export function CrewStep({ matchId, exitHref }: CrewStepProps) {
             />
           ) : null}
           {showLists && sections?.nobodyHere && shown.length === 0 && !picker.results ? <NobodyFooter cancelling={cancelling} onLeave={leave} /> : null}
-          {label ? (
-            <PicksFooter
-              line={picksLine(room, queue.picks.length, ctx)}
-              label={label}
-              busy={queue.pressing === "add"}
-              disabled={locked && queue.pressing !== "add"}
-              onPress={queue.addPicks}
-            />
-          ) : null}
+          {picks && footerInline ? <PicksFooter {...picks} /> : null}
         </>
       )}
       <FindDecision
