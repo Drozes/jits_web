@@ -181,7 +181,14 @@ describe("timekeep sheet", () => {
 
   it("the shipped lines the board dropped (TK-T2, TK-T7, TK-T8) are gone, and no weight or rating number shows", async () => {
     const s = await open();
-    for (const id of ["TK-T2", "TK-T7", "TK-T8"] as const) expect(s.queryByText(C[id])).toBeNull();
+    // TK-T2 and TK-T7 left the deck module in the F-final cleanup: their shipped words.
+    for (const words of [
+      "You start the match, run the clock and record the result. Your rating isn't affected.",
+      "Timekeepers record the match on video. ELO RATED analyses the film with AI.",
+      C["TK-T8"],
+    ]) {
+      expect(s.queryByText(words)).toBeNull();
+    }
     expect(s.queryByText(/LBS|ELO|\d+\.\d/)).toBeNull();
     expect(s.queryByTestId("vs-plate-left-weight")).toBeNull();
     expect(s.queryByTestId("vs-plate-left-rating")).toBeNull();
