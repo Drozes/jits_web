@@ -344,23 +344,38 @@ describe("frame 2: Who's timing? (challenger, nobody queued)", () => {
       expect(mockAdd.mock.calls.map((c) => c[2])).toEqual(["patel", "cruz"]);
       expect(toast.info).toHaveBeenCalledTimes(1);
       expect(toast.info).toHaveBeenCalledWith(C[id]);
+      // Negative (PM-TKS-97): busy keeps its shipped words, never TKS-N49.
+      expect(toast.info).not.toHaveBeenCalledWith(C["TKS-N49"]({ name: "S. Patel" }));
       expect(toast.error).not.toHaveBeenCalled();
       expect(s.queryByTestId("crew-ask")).toBeNull();
       expect(reconcileNow).toHaveBeenCalled();
     });
 
-    it("unavailable (no deck words for it): the second pick is added, the refused one stays ticked and named, and no text is added", async () => {
-      const s = await askBoth(refusal("TIMEKEEPER_UNAVAILABLE"));
-      expect(mockAdd.mock.calls.map((c) => c[2])).toEqual(["patel", "cruz"]);
-      expect(s.getByTestId("crew-pick-patel").props.accessibilityState).toEqual(expect.objectContaining({ checked: true }));
-      expect(s.getByTestId("crew-pick-cruz").props.accessibilityState).toEqual(expect.objectContaining({ checked: false }));
-      expect(s.getByTestId("crew-ask")).toHaveTextContent(C["TKS-068"]({ hereNow: "S. Patel" }));
-      expect(toast.info).not.toHaveBeenCalled();
-      expect(toast.error).not.toHaveBeenCalled();
-      expect(s.queryByText("Server words")).toBeNull();
+    it.each(["TIMEKEEPER_UNAVAILABLE", "TIMEKEEPER_IS_COMPETITOR"])(
+      "PM-TKS-97: %s says TKS-N49 with the person's name (title only, no reason), unticks the pick, and the second pick is still asked",
+      async (code) => {
+        const s = await askBoth(refusal(code));
+        expect(mockAdd.mock.calls.map((c) => c[2])).toEqual(["patel", "cruz"]);
+        expect(toast.info).toHaveBeenCalledTimes(1);
+        expect(toast.info).toHaveBeenCalledWith(C["TKS-N49"]({ name: "S. Patel" }));
+        expect(C["TKS-N49"]({ name: "S. Patel" })).toBe("S. Patel can't be asked for this match.");
+        // Unticked: no pick is left, so the Ask primary is gone.
+        expect(s.queryByTestId("crew-ask")).toBeNull();
+        expect(toast.error).not.toHaveBeenCalled();
+        expect(s.queryByText("Server words")).toBeNull();
+        expect(reconcileNow).toHaveBeenCalled();
+      },
+    );
+
+    it("PM-TKS-97: both picks refused that way get one toast each, in tick order", async () => {
+      mockAdd.mockResolvedValueOnce(refusal("TIMEKEEPER_UNAVAILABLE"));
+      const s = await askBoth(refusal("TIMEKEEPER_IS_COMPETITOR"));
+      expect(mockAdd).toHaveBeenCalledTimes(2);
+      expect((toast.info as jest.Mock).mock.calls.map((c) => c[0])).toEqual([C["TKS-N49"]({ name: "S. Patel" }), C["TKS-N49"]({ name: "J. Cruz" })]);
+      expect(s.queryByTestId("crew-ask")).toBeNull();
     });
 
-    it.each(["ALREADY_QUEUED", "ALREADY_ASKED"])("%s: the second pick is added and the tick goes (the queue card shows that person)", async (code) => {
+    it.each(["ALREADY_QUEUED", "ALREADY_ASKED"])("negative (PM-TKS-97): %s is unchanged: the second pick is added, the tick goes, no toast (the queue card shows that person)", async (code) => {
       const s = await askBoth(refusal(code));
       expect(mockAdd.mock.calls.map((c) => c[2])).toEqual(["patel", "cruz"]);
       expect(s.queryByTestId("crew-ask")).toBeNull();

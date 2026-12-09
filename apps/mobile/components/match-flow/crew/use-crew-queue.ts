@@ -9,6 +9,7 @@ import {
 } from "@jits/shared/api/timekeeper";
 import { useSendCeiling } from "@/lib/match-flow/send-timing";
 import { SHIPPED_COPY, TIMEKEEPER_COPY as C } from "@/lib/match-flow/timekeeper-copy";
+import { shortName } from "@/lib/match-flow/short-name";
 
 /** One person the athlete ticked on the finder, in tick order. */
 export interface Pick {
@@ -66,40 +67,41 @@ const PER_PERSON: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Per-person refusals the screen explains, so their tick goes: busy (the
- * deck's busy words, TK-P8 or TK-P9 by `busyAs`; the lists leave a busy
- * person out, so a kept tick could not be unticked), and already queued or
- * asked (the re-read draws that person's queue row: QUEUED, SAID NO, NO
- * ANSWER). The others (unavailable: a block, an inactive account or a bot;
- * a competitor) have no words in the deck, so their tick stays and the
- * primary still names them: a refused pick never vanishes without a trace.
+ * Per-person refusals that name the person (PM-TKS-97): unavailable (a block
+ * either way, an inactive account, an old bundle) or an athlete of this
+ * match. TKS-N49 "{name} can't be asked for this match.", title only: no
+ * reason on purpose, so a block is never revealed. The other per-person
+ * refusals keep their own words: busy says TK-P8 or TK-P9 by `busyAs`, and
+ * already queued or asked shows in the re-read's queue rows (QUEUED, SAID NO,
+ * NO ANSWER). Every refused pick is unticked: the lists leave such a person
+ * out, so a kept tick could not be unticked.
  */
-const EXPLAINED: ReadonlySet<string> = new Set(["TIMEKEEPER_BUSY", "ALREADY_QUEUED", "ALREADY_ASKED"]);
+const CANNOT_ASK: ReadonlySet<string> = new Set(["TIMEKEEPER_UNAVAILABLE", "TIMEKEEPER_IS_COMPETITOR"]);
 
 interface AddOutcome {
   /** What the press reports: the reply that ended it, else the first refusal, else ok. */
   last: AddReply;
-  /** The picks that stay ticked. */
-  keep: Pick[];
   /** The first busy refusal's `busyAs` (TK-P8 or TK-P9); null with none. */
   busy: "timekeeper" | "competitor" | null;
+  /** The picks refused as unavailable or a competitor, in tick order (one TKS-N49 each). */
+  cannotAsk: Pick[];
 }
 
 /** The picks added one at a time, in tick order (one `add_timekeeper_to_queue` each). */
 async function addInOrder(matchId: string, list: readonly Pick[]): Promise<AddOutcome> {
-  const keep: Pick[] = [];
+  const cannotAsk: Pick[] = [];
   let refused: AddReply | null = null;
   let busy: AddOutcome["busy"] = null;
   for (const p of list) {
     const res: AddReply = await addTimekeeperToQueue(supabase, matchId, p.athleteId);
     if (res.ok) continue;
     const code = res.error?.code ?? "";
-    if (!PER_PERSON.has(code)) return { last: res, keep, busy };
+    if (!PER_PERSON.has(code)) return { last: res, busy, cannotAsk };
     refused ??= res;
     if (code === "TIMEKEEPER_BUSY") busy ??= res.error?.busyAs ?? "timekeeper";
-    if (!EXPLAINED.has(code)) keep.push(p);
+    if (CANNOT_ASK.has(code)) cannotAsk.push(p);
   }
-  return { last: refused ?? { ok: true }, keep, busy };
+  return { last: refused ?? { ok: true }, busy, cannotAsk };
 }
 
 /**
@@ -154,14 +156,12 @@ export function useCrewQueue({ matchId, onChanged }: Params): CrewQueue {
     // refused or kept consistent by the server, and the state read shows it.
     void run("add", async () => {
       const out = await within(addInOrder(matchId, list));
-      if (!("keep" in out)) {
-        // No reply: whatever landed is in the state now; the picks start over.
-        setPicks([]);
-        return out;
-      }
-      // Whatever landed is in the state now; a refused pick the screen cannot explain stays ticked.
-      setPicks(out.keep);
+      // Whatever landed is in the state now; every pick is unticked, a refused one included (PM-TKS-97).
+      setPicks([]);
+      // No reply: the picks start over, and the press says check your connection.
+      if (!("cannotAsk" in out)) return out;
       if (out.busy) toast.info(C[out.busy === "competitor" ? "TK-P9" : "TK-P8"]);
+      for (const p of out.cannotAsk) toast.info(C["TKS-N49"]({ name: shortName(p.displayName) }));
       return out.last;
     });
   }, [picks, run, within, matchId]);

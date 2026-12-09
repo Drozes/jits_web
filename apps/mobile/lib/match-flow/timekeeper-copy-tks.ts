@@ -600,6 +600,8 @@ export const TKS_COPY = {
   "TKS-N47": (p: { timekeeper: string }) => `READY WHEN YOU ARE · ${up(p.timekeeper)} IS READY`,
   /** no-source 48 (PM-TKS-88 (dispute met an edit); NOSRC); timekeeper-mode dispute refused RESULT_CHANGED (use-dispute-submit); TK-RC4 asked to confirm, which D-8 removed */
   "TKS-N48": { title: "The result just changed", body: "Check the new result before you dispute it." },
+  /** no-source 49 (PM-TKS-97 (finder pick refused); NOSRC); toast (title only) when Ask with picks is refused for one pick as unavailable or a competitor (not busy, which keeps TK-P8 or TK-P9, and not already asked); the pick is unticked; the reason is not named, because it may be a block or an inactive account */
+  "TKS-N49": (p: { name: string }) => `${p.name} can't be asked for this match.`,
   /** aria-label first on P-TKS-01/1 */
   "TKS-A001": "Back to the Arena",
   /** aria-label first on P-TKS-01/1 */
