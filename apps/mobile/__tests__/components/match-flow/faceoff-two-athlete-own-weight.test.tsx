@@ -137,6 +137,19 @@ const mockBroadcast = Object.fromEntries(
 );
 type Handlers = Record<string, ((...a: unknown[]) => void) | undefined>;
 let mockHandlers: Handlers = {};
+// Every render of the app Switch, passed through to the real one (INVESTIGATE-FILM-SWITCH section 5).
+const mockSwitchRenders: { testID?: string; value: boolean }[] = [];
+jest.mock("@/components/ui/switch", () => {
+  const actual = jest.requireActual("@/components/ui/switch");
+  const ReactActual = jest.requireActual("react");
+  return {
+    ...actual,
+    Switch: (props: { testID?: string; value: boolean }) => {
+      mockSwitchRenders.push({ testID: props.testID, value: props.value });
+      return ReactActual.createElement(actual.Switch, props);
+    },
+  };
+});
 jest.mock("@jits/shared/hooks/use-session-match-sync", () => ({
   useSessionMatchSync: (p: Handlers) => {
     if (p.onReadySignal) mockHandlers = p;
@@ -354,6 +367,13 @@ describe("the state table", () => {
     s.getByTestId("own-weight-updated");
     s.getByText(C["TKS-161"]);
     s.getByText(C["TKS-160"]({ athleteB: "D. Okafor", lbs: "175.0" }));
+    // The block is one accessible element labelled with the line (the harness reads it by testID); no layout change.
+    const updated = s.getByTestId("own-weight-updated");
+    expect(updated.type).toBe("View");
+    expect(updated.props.accessible).toBe(true);
+    expect(updated.props.accessibilityLabel).toBe(C["TKS-160"]({ athleteB: "D. Okafor", lbs: "175.0" }));
+    expect(updated.props.style).toEqual({ gap: 6 });
+    within(updated).getByText(C["TKS-161"]);
     s.getByText(C["TKS-162"]);
     s.getByText("2.5 LBS APART · SAME DIVISION");
     expect(s.getByTestId("vs-plate-left-readiness").props.accessibilityLabel).toBe("NOT READY");
@@ -978,5 +998,38 @@ describe("Round 2: the lost cancel's backoff, and the legacy Leave unbounded", (
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+/**
+ * INVESTIGATE-FILM-SWITCH section 5: the film switch's value must equal the new choice in the very render the change
+ * is made. A render with the old value makes React Native's Switch send the native control back (setValue), and the
+ * next press is then dropped (the first press back ON was lost). Through the real wizard, card and store.
+ */
+describe("the film switch never renders the old value after a change", () => {
+  const values = () => mockSwitchRenders.filter((r) => r.testID === "own-weight-film-switch").map((r) => r.value);
+
+  it("ON, then OFF, ON, ON: every render after each change carries the new value, and the choice reaches the store", async () => {
+    const s = await mount();
+    expect(values().at(-1)).toBe(true);
+    const press = async (next: boolean) => {
+      mockSwitchRenders.length = 0;
+      fireEvent(s.getByTestId("own-weight-film-switch"), "valueChange", next);
+      await flush();
+      return values();
+    };
+    const off = await press(false);
+    expect(off.length).toBeGreaterThan(0);
+    expect(off).not.toContain(true);
+    expect(s.getByTestId("own-weight-film-switch").props.accessibilityLabel ?? "").not.toContain(", on");
+    s.getByTestId("camera-slot");
+    const on = await press(true);
+    expect(on.length).toBeGreaterThan(0);
+    expect(on).not.toContain(false);
+    // The first press back ON took: the preview is mounted again.
+    s.getByTestId("camera-slot-on");
+    const again = await press(true);
+    expect(again).not.toContain(false);
+    s.getByTestId("camera-slot-on");
   });
 });

@@ -60,6 +60,13 @@ export function OwnWeightFilmCard({
   const settling = !card.settled && card.locked == null;
   const on = state === "on" || state === "on_locked";
   const locked = card.locked != null;
+  // The switch shows the athlete's choice in the same render it is made (INVESTIGATE-FILM-SWITCH section 5). The
+  // derived `state` arrives one render later, from the wizard's effect, and a value that lags behind a change makes
+  // React Native's Switch snap the native control back, so the next press is dropped. A choice is in the store at
+  // once (`setFilmCardOn`), and with a choice `deriveFilmCard`'s rule is short: OFF, or ON with current consent and a
+  // granted camera (`!setup.needed`; the ON press only sets the choice then, or once the setup is done). A frozen
+  // card and a card with no choice yet keep the derived state.
+  const switchOn = locked || card.choice == null ? on : card.choice && !setup.needed;
   const onChange = React.useCallback(
     (next: boolean) => {
       if (!next) {
@@ -97,8 +104,8 @@ export function OwnWeightFilmCard({
             // The one app Switch (never red or green): its track and thumb come from the theme.
             <Switch
               testID="own-weight-film-switch"
-              label={on ? TIMEKEEPER_COPY["TKS-A041"] : TIMEKEEPER_COPY["TKS-A037"]}
-              value={on}
+              label={switchOn ? TIMEKEEPER_COPY["TKS-A041"] : TIMEKEEPER_COPY["TKS-A037"]}
+              value={switchOn}
               disabled={locked || setup.running}
               onValueChange={onChange}
             />

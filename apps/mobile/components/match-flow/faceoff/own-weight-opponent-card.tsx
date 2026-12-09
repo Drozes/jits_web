@@ -41,7 +41,13 @@ export function OwnWeightOpponentCard({ ow, opponentName }: { ow: OwnWeightFaceo
       </View>
       {trace ? <Tag testID="own-weight-trace" text={trace} /> : null}
       {ow.updated ? (
-        <View testID="own-weight-updated" style={{ gap: 6 }}>
+        // One accessible element labelled with the line (idb lists no Text's testID, and the harness reads this block).
+        <View
+          testID="own-weight-updated"
+          accessible
+          accessibilityLabel={TIMEKEEPER_COPY["TKS-160"]({ athleteB: opponentName, lbs: weight })}
+          style={{ gap: 6 }}
+        >
           <Prose tone="text">{TIMEKEEPER_COPY["TKS-160"]({ athleteB: opponentName, lbs: weight })}</Prose>
           <Tag amber text={TIMEKEEPER_COPY["TKS-161"]} />
         </View>
