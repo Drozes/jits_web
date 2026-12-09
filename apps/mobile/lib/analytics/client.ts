@@ -19,8 +19,12 @@ let initialized = false;
 /** Dedupe keys already sent by trackOnce this JS runtime (a cold start resets it). */
 const onceKeys = new Set<string>();
 let lastScreen: string | null = null;
-/** The identify inputs last sent, so a re-render with the same values sends nothing. */
+/** The identify inputs last sent successfully, so a re-render with the same values sends nothing. */
 let lastIdentity: string | null = null;
+/** The identify inputs queued (or sent), so a burst of identical calls queues one op. */
+let queuedIdentity: string | null = null;
+/** How long identity work waits for the SDK's storage before going ahead anyway. */
+const READY_TIMEOUT_MS = 5_000;
 /**
  * Identity work (identify / reset) needs the SDK's persisted ids, which load
  * asynchronously with file persistence; it runs in order on this chain after
@@ -28,8 +32,46 @@ let lastIdentity: string | null = null;
  */
 let identityChain: Promise<void> = Promise.resolve();
 
-const dropDisabledEvents: BeforeSend = (event) => {
+/**
+ * Property keys that can carry a URL or deep link. The SDK adds `url`
+ * (Linking.getInitialURL()) to the cold-start `Application Opened`, which can
+ * hold a password-reset or email-confirm token (`#access_token=...`), an
+ * invite token (`/c/<token>`) or an athlete id (`/athlete/<id>`). The `$`
+ * keys are web-style URL properties, stripped defensively.
+ */
+const URL_PROPERTY_KEYS = [
+  "url",
+  "$current_url",
+  "$pathname",
+  "$host",
+  "$referrer",
+  "$referring_domain",
+  "$initial_current_url",
+  "$initial_pathname",
+  "$initial_referrer",
+  "$initial_referring_domain",
+];
+/** Any string value that is a URL (scheme://...) is dropped, whatever its key. */
+const URL_VALUE = /^[a-z][a-z0-9+.-]*:\/\//i;
+
+function stripUrls(props: Record<string, unknown> | undefined): void {
+  if (!props) return;
+  for (const key of URL_PROPERTY_KEYS) delete props[key];
+  for (const [key, value] of Object.entries(props)) {
+    if (typeof value === "string" && URL_VALUE.test(value.trim())) delete props[key];
+  }
+}
+
+/**
+ * Runs on every event before it is queued: drops disabled lifecycle events
+ * (spec 9) and strips every URL-carrying property (never a path, query or
+ * fragment reaches PostHog).
+ */
+const beforeSendAnalytics: BeforeSend = (event) => {
   if (!LIFECYCLE_BACKGROUNDED_ENABLED && event.event === "Application Backgrounded") return null;
+  stripUrls(event.properties as Record<string, unknown> | undefined);
+  stripUrls(event.$set as Record<string, unknown> | undefined);
+  stripUrls(event.$set_once as Record<string, unknown> | undefined);
   return event;
 };
 
@@ -64,6 +106,9 @@ export function initAnalytics(): void {
       maxBatchSize: 50,
       maxQueueSize: 1000,
       preloadFeatureFlags: false,
+      // identify / reset would otherwise reload flags from /flags with the
+      // distinct id; the app uses no PostHog flags (spec PM9).
+      disableRemoteFeatureFlags: true,
       sendFeatureFlagEvent: false,
       disableSurveys: true,
       personProfiles: "identified_only",
@@ -72,7 +117,7 @@ export function initAnalytics(): void {
       // a push token never reaches PostHog if the plugin ever lands.
       capturePushNotificationSubscriptions: false,
       capturePushNotificationOpened: false,
-      before_send: dropDisabledEvents,
+      before_send: beforeSendAnalytics,
       // disableGeoip left at default (false): PostHog derives country/city from
       // the request IP; the owner enables "Discard client IP data".
     };
@@ -121,13 +166,38 @@ export function trackScreen(name: string): void {
   });
 }
 
-function enqueueIdentity(op: (c: PostHog) => void): void {
+/**
+ * Wait for the SDK's persisted ids, but never longer than READY_TIMEOUT_MS
+ * and never on a rejection: a hung or failed ready() must not stall later
+ * identify / reset calls or keep flushAnalytics() from resolving.
+ */
+function readyOrTimeout(c: PostHog): Promise<void> {
+  if (typeof c.ready !== "function") return Promise.resolve();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, READY_TIMEOUT_MS);
+  });
+  let ready: Promise<void>;
+  try {
+    ready = Promise.resolve(c.ready()).catch(() => undefined);
+  } catch {
+    ready = Promise.resolve();
+  }
+  return Promise.race([ready, timeout]).finally(() => clearTimeout(timer));
+}
+
+function enqueueIdentity(op: (c: PostHog) => void, onFailure?: () => void): void {
   const c = client;
   if (!c) return;
   identityChain = identityChain
-    .then(() => (typeof c.ready === "function" ? c.ready() : undefined))
+    .then(() => readyOrTimeout(c))
     .then(() => {
-      if (client === c) op(c);
+      if (client !== c) return;
+      try {
+        op(c);
+      } catch {
+        onFailure?.();
+      }
     })
     .catch(() => undefined);
 }
@@ -146,27 +216,37 @@ export function identifyAthlete(input: {
 }): void {
   if (!client || !input.athleteId) return;
   const key = JSON.stringify([input.athleteId, input.status, input.platformRole, input.isBot]);
-  if (key === lastIdentity) return;
-  lastIdentity = key;
-  enqueueIdentity((c) => {
-    // Shared device: a different athlete is still identified, start clean.
-    if (isIdentified(c) && c.getDistinctId() !== input.athleteId) {
-      c.reset();
-      registerSuperProperties(c);
-    }
-    // Only these three person properties, ever (spec PM4): no email, name,
-    // username, date of birth, gender, weight, gym, city or handle.
-    c.identify(input.athleteId, {
-      athlete_status: input.status,
-      platform_role: input.platformRole,
-      is_bot: input.isBot,
-    });
-  });
+  // queuedIdentity is the latest intended state (it falls back to the last
+  // sent one when an identify fails), so A, B, A in a burst still ends on A.
+  if (key === queuedIdentity) return;
+  queuedIdentity = key;
+  enqueueIdentity(
+    (c) => {
+      // Shared device: a different athlete is still identified, start clean.
+      if (isIdentified(c) && c.getDistinctId() !== input.athleteId) {
+        c.reset();
+        registerSuperProperties(c);
+      }
+      // Only these three person properties, ever (spec PM4): no email, name,
+      // username, date of birth, gender, weight, gym, city or handle.
+      c.identify(input.athleteId, {
+        athlete_status: input.status,
+        platform_role: input.platformRole,
+        is_bot: input.isBot,
+      });
+      lastIdentity = key;
+    },
+    // A failed identify is retried by the next identical call.
+    () => {
+      if (queuedIdentity === key) queuedIdentity = lastIdentity;
+    },
+  );
 }
 
 /** Forget the identified athlete (sign-out). Re-registers super properties afterwards. */
 export function resetAnalytics(): void {
   lastIdentity = null;
+  queuedIdentity = null;
   enqueueIdentity((c) => {
     c.reset();
     registerSuperProperties(c);
@@ -181,6 +261,7 @@ export function resetAnalytics(): void {
  */
 export function resetAnalyticsIfIdentified(): void {
   lastIdentity = null;
+  queuedIdentity = null;
   enqueueIdentity((c) => {
     if (!isIdentified(c)) return;
     c.reset();
@@ -207,5 +288,6 @@ export function __resetAnalyticsForTests(): void {
   onceKeys.clear();
   lastScreen = null;
   lastIdentity = null;
+  queuedIdentity = null;
   identityChain = Promise.resolve();
 }

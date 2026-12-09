@@ -60,6 +60,8 @@ beforeEach(() => {
   __resetAnalyticsForTests();
   instances().length = 0;
   posthogMock().__behaviour.throwOnConstruct = false;
+  posthogMock().__behaviour.persistedDistinctId = null;
+  posthogMock().__behaviour.ready = null;
   for (const k of Object.keys(mockExtra)) delete mockExtra[k];
   delete process.env.EXPO_PUBLIC_POSTHOG_KEY;
   delete process.env.EXPO_PUBLIC_POSTHOG_HOST;
@@ -167,6 +169,7 @@ describe("enabled", () => {
         maxBatchSize: 50,
         maxQueueSize: 1000,
         preloadFeatureFlags: false,
+        disableRemoteFeatureFlags: true,
         sendFeatureFlagEvent: false,
         disableSurveys: true,
         personProfiles: "identified_only",
@@ -182,6 +185,58 @@ describe("enabled", () => {
     const beforeSend = only().options.before_send as (e: { event: string }) => unknown;
     const event = { event: "Application Backgrounded" };
     expect(beforeSend(event)).toBe(event);
+  });
+
+  describe("before_send strips every URL (review blocker)", () => {
+    type Ev = {
+      event: string;
+      properties?: Record<string, unknown>;
+      $set?: Record<string, unknown>;
+      $set_once?: Record<string, unknown>;
+    };
+    function beforeSend() {
+      enableRelease();
+      return only().options.before_send as (e: Ev) => Ev | null;
+    }
+
+    it.each([
+      "elorated://reset-password#access_token=eyJhbGci.secret&refresh_token=r3fr35h&type=recovery",
+      "https://elorated.com/c/INVITE-TOKEN-123",
+      "https://elorated.com/athlete/3f6e51e1-bd4a-4ca5-bd34-441815b0783c",
+    ])("removes the cold-start Application Opened url %s", (url) => {
+      const out = beforeSend()({
+        event: "Application Opened",
+        properties: { from_background: false, url, $app_version: "1.1" },
+      });
+      expect(out).not.toBeNull();
+      expect(out!.properties).toEqual({ from_background: false, $app_version: "1.1" });
+      expect(JSON.stringify(out)).not.toMatch(/token|athlete|elorated\.com|reset-password/);
+    });
+
+    it("strips web-style URL keys and any URL-valued property on any event, incl. $set and $set_once", () => {
+      const out = beforeSend()({
+        event: "$screen",
+        properties: {
+          $screen_name: "/match/[matchId]",
+          $current_url: "elorated://x",
+          $pathname: "/c/abc",
+          $referrer: "https://ref.example/p?q=1",
+          $referring_domain: "ref.example",
+          some_link: "https://elorated.com/c/TOKEN",
+          app_channel: "production",
+        },
+        $set: { $initial_current_url: "https://elorated.com/c/T", deep: "elorated://c/T", athlete_status: "active" },
+        $set_once: { $initial_referrer: "https://x.example/" },
+      });
+      expect(out!.properties).toEqual({ $screen_name: "/match/[matchId]", app_channel: "production" });
+      expect(out!.$set).toEqual({ athlete_status: "active" });
+      expect(out!.$set_once).toEqual({});
+    });
+
+    it("leaves an event with no URL untouched", () => {
+      const event = { event: "went_live", properties: { attempt: "tap" } };
+      expect(beforeSend()(event)).toEqual({ event: "went_live", properties: { attempt: "tap" } });
+    });
   });
 
   it("registers the super properties after construction", () => {

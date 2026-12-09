@@ -24,7 +24,13 @@ export type MockPostHogClient = {
 export function posthogModule() {
   const instances: MockPostHogClient[] = [];
   let anonCounter = 0;
-  const behaviour = { throwOnConstruct: false };
+  const behaviour: {
+    throwOnConstruct: boolean;
+    /** A distinct id restored from storage (a cold start after a previous identify). */
+    persistedDistinctId: string | null;
+    /** Replaces ready() for the next constructed client. */
+    ready: (() => Promise<void>) | null;
+  } = { throwOnConstruct: false, persistedDistinctId: null, ready: null };
 
   function MockPostHog(this: MockPostHogClient, key: string, options: Record<string, unknown>) {
     if (behaviour.throwOnConstruct) throw new Error("construct failed");
@@ -32,8 +38,8 @@ export function posthogModule() {
     this.key = key;
     this.options = options;
     this.anonymousId = `anon-${anonCounter}`;
-    this.distinctId = this.anonymousId;
-    this.ready = jest.fn(() => Promise.resolve());
+    this.distinctId = behaviour.persistedDistinctId ?? this.anonymousId;
+    this.ready = jest.fn(behaviour.ready ?? (() => Promise.resolve()));
     this.capture = jest.fn();
     this.screen = jest.fn(() => Promise.resolve());
     this.identify = jest.fn((id: string) => {

@@ -29,6 +29,7 @@ import {
   AnalyticsBootstrap,
   __resetAnalyticsForTests,
   flushAnalytics,
+  identifyAthlete,
   initAnalytics,
 } from "@/lib/analytics";
 
@@ -54,6 +55,8 @@ async function settle() {
 beforeEach(() => {
   __resetAnalyticsForTests();
   posthogMock().__instances.length = 0;
+  posthogMock().__behaviour.persistedDistinctId = null;
+  posthogMock().__behaviour.ready = null;
   g.__DEV__ = false;
   mockAuth = { user: null, athlete: null, isLoading: false };
   mockSegments = [];
@@ -161,6 +164,103 @@ describe("AnalyticsBootstrap identity", () => {
     view.rerender(<AnalyticsBootstrap />);
     await settle();
     expect(client().reset).not.toHaveBeenCalled();
+  });
+});
+
+describe("AnalyticsBootstrap cold start and a slow or failing SDK", () => {
+  /** Rebuild the client as a cold start would find it. */
+  function coldStart(opts: { persisted?: string; ready?: () => Promise<void> }) {
+    __resetAnalyticsForTests();
+    posthogMock().__instances.length = 0;
+    posthogMock().__behaviour.persistedDistinctId = opts.persisted ?? null;
+    posthogMock().__behaviour.ready = opts.ready ?? null;
+    initAnalytics();
+  }
+
+  it("a persisted identity A restoring as A identifies A without a reset", async () => {
+    coldStart({ persisted: "ath-A" });
+    mockAuth = { user: null, athlete: null, isLoading: true };
+    const view = render(<AnalyticsBootstrap />);
+    await settle();
+    mockAuth = { user: { id: "u1" }, athlete: athlete("ath-A"), isLoading: false };
+    view.rerender(<AnalyticsBootstrap />);
+    await settle();
+    expect(client().reset).not.toHaveBeenCalled();
+    expect(client().identify.mock.calls.map((c) => c[0])).toEqual(["ath-A"]);
+  });
+
+  it("a persisted identity A restoring as B resets, then identifies B", async () => {
+    coldStart({ persisted: "ath-A" });
+    mockAuth = { user: { id: "u2" }, athlete: athlete("ath-B"), isLoading: false };
+    render(<AnalyticsBootstrap />);
+    await settle();
+    const c = client();
+    expect(c.reset).toHaveBeenCalledTimes(1);
+    expect(c.identify.mock.calls.map((call) => call[0])).toEqual(["ath-B"]);
+    expect(c.reset.mock.invocationCallOrder[0]).toBeLessThan(c.identify.mock.invocationCallOrder[0]);
+  });
+
+  it("a persisted identity with the user signed out resets once the session restores as signed out", async () => {
+    coldStart({ persisted: "ath-A" });
+    mockAuth = { user: null, athlete: null, isLoading: true };
+    const view = render(<AnalyticsBootstrap />);
+    await settle();
+    expect(client().reset).not.toHaveBeenCalled();
+    mockAuth = { user: null, athlete: null, isLoading: false };
+    view.rerender(<AnalyticsBootstrap />);
+    await settle();
+    expect(client().reset).toHaveBeenCalledTimes(1);
+  });
+
+  it("ready() rejecting still identifies, and later work is not stalled", async () => {
+    coldStart({ ready: () => Promise.reject(new Error("storage")) });
+    mockAuth = { user: { id: "u1" }, athlete: athlete("ath-1"), isLoading: false };
+    const view = render(<AnalyticsBootstrap />);
+    await settle();
+    expect(client().identify).toHaveBeenCalledTimes(1);
+    mockAuth = { user: null, athlete: null, isLoading: false };
+    view.rerender(<AnalyticsBootstrap />);
+    await settle();
+    expect(client().reset).toHaveBeenCalledTimes(1);
+  });
+
+  it("a hung ready() times out after 5 s instead of stalling identity and flush", async () => {
+    jest.useFakeTimers();
+    try {
+      coldStart({ ready: () => new Promise<void>(() => undefined) });
+      mockAuth = { user: { id: "u1" }, athlete: athlete("ath-1"), isLoading: false };
+      render(<AnalyticsBootstrap />);
+      let flushed = false;
+      void flushAnalytics().then(() => {
+        flushed = true;
+      });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(4_900);
+      });
+      expect(client().identify).not.toHaveBeenCalled();
+      expect(flushed).toBe(false);
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(200);
+      });
+      expect(client().identify).toHaveBeenCalledTimes(1);
+      expect(flushed).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("an identify that throws is retried by the next identical call; a sent one is not", async () => {
+    const input = { athleteId: "ath-1", status: "active", platformRole: null, isBot: false };
+    client().identify.mockImplementationOnce(() => {
+      throw new Error("sdk");
+    });
+    identifyAthlete(input);
+    await settle();
+    identifyAthlete(input);
+    await settle();
+    identifyAthlete(input);
+    await settle();
+    expect(client().identify).toHaveBeenCalledTimes(2);
   });
 });
 
