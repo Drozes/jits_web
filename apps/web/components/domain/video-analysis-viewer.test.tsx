@@ -197,6 +197,8 @@ describe("VideoAnalysisViewer AI label gate (jits-xfvd.18)", () => {
     expect(r.getByText("Analysis complete.")).toBeInTheDocument();
     expect(r.getByTestId("analysis-moment-times")).toHaveTextContent("0:272:05");
     expect(r.queryByRole("tab")).toBeNull();
+    // Owner request 2026-12-09: no ADMIN tag for a non-admin.
+    expect(r.queryByTestId("analysis-admin-tag")).toBeNull();
     const text = r.container.textContent ?? "";
     for (const word of [/single leg/i, /armbar/i, /sweep/i, /takedown/i, /closed.guard/i, /mount/i]) {
       expect(text).not.toMatch(word);
@@ -209,6 +211,10 @@ describe("VideoAnalysisViewer AI label gate (jits-xfvd.18)", () => {
     await waitFor(() => expect(r.getAllByRole("tab").length).toBe(4));
     expect(r.getByText("Blue hit a single leg and finished with an armbar.")).toBeInTheDocument();
     expect(r.queryByTestId("analysis-neutral")).toBeNull();
+    // Owner request 2026-12-09: the admin-only analysis carries the ADMIN tag.
+    const tag = r.getByTestId("analysis-admin-tag");
+    expect(tag).toHaveTextContent("ADMIN");
+    expect(tag).toHaveAttribute("aria-label", "Admins only. Athletes don't see this.");
   });
 });
 

@@ -20,6 +20,11 @@ interface FilmStatusRowProps {
   watchLabel?: (row: FilmRow) => string;
   onRetry: () => void;
   onDiscard: () => void;
+  /**
+   * A trailing control for a playable row, beside its Watch control (match detail's Save to Photos, for an athlete
+   * of the match). Absent: the shipped row, unchanged (the verdict, the timekeeper's film).
+   */
+  rowAction?: (videoId: string) => React.ReactNode;
 }
 
 /**
@@ -28,7 +33,7 @@ interface FilmStatusRowProps {
  * chevron; any other row is one accessible element (deck 10.2) with its
  * 44 px Try again or Discard beside it.
  */
-export function FilmStatusRow({ row, last, onWatch, watchLabel, onRetry, onDiscard }: FilmStatusRowProps) {
+export function FilmStatusRow({ row, last, onWatch, watchLabel, onRetry, onDiscard, rowAction }: FilmStatusRowProps) {
   const p = usePalette();
   const border = last ? undefined : { borderBottomWidth: 1, borderBottomColor: p.hairline };
   const uploading = rowUploading(row);
@@ -38,7 +43,8 @@ export function FilmStatusRow({ row, last, onWatch, watchLabel, onRetry, onDisca
     // Names keep their case: only "Your angle" reads "Watch your angle".
     const own = row.isMine ? row.label.toLowerCase() : row.label;
     const label = [watchLabel ? watchLabel(row) : `Watch ${own}`, row.best ? BEST_ANGLE : null].filter(Boolean).join(", ");
-    return (
+    const action = rowAction?.(id);
+    const watch = (
       <Pressable
         testID={`match-video-watch-${id}`}
         accessibilityRole="button"
@@ -47,7 +53,7 @@ export function FilmStatusRow({ row, last, onWatch, watchLabel, onRetry, onDisca
         accessibilityHint={[row.tag, row.helper].filter(Boolean).join(", ")}
         onPress={() => onWatch(id)}
         className="flex-row items-start active:opacity-70"
-        style={[{ gap: 10, paddingVertical: 12, minHeight: CONTROL_HEIGHT }, border]}
+        style={[{ gap: 10, paddingVertical: 12, minHeight: CONTROL_HEIGHT }, action ? { flex: 1 } : border]}
       >
         <FilmRowInfo row={row} />
         <View className="flex-row items-center" style={{ gap: 8, alignSelf: "center" }}>
@@ -55,6 +61,14 @@ export function FilmStatusRow({ row, last, onWatch, watchLabel, onRetry, onDisca
           <ChevronRight size={16} color={p.text2} />
         </View>
       </Pressable>
+    );
+    if (!action) return watch;
+    // The control sits beside the Watch control, never inside it, so each is its own element for VoiceOver.
+    return (
+      <View testID={`film-row-actions-${id}`} className="flex-row items-center" style={[{ gap: 4 }, border]}>
+        {watch}
+        {action}
+      </View>
     );
   }
 

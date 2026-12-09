@@ -1,4 +1,5 @@
 import * as React from "react";
+import { AdminTag } from "./admin-tag";
 import { Pressable, Text, View } from "react-native";
 import { TABULAR, TRACKING, typeStep } from "@/lib/typography";
 import { usePalette } from "@/lib/theme/palette";
@@ -24,12 +25,18 @@ function Heading({ tier, showLabels }: { tier: string | null; showLabels: boolea
       <Text accessibilityRole="header" className="font-mono-bold" style={[typeStep("micro"), { letterSpacing: TRACKING["caps-xl"], color: p.text }, TABULAR]}>
         {showLabels ? BREAKDOWN_HEADING_ADMIN : BREAKDOWN_HEADING}
       </Text>
-      {showLabels && tier ? (
-        <View style={{ height: 18, paddingHorizontal: 6, borderRadius: 2, borderWidth: 1, borderColor: p.strong, justifyContent: "center" }}>
-          {/* The tier is a label, not a waiting state: ink steps only, never amber (WP2, R3 FR-2). */}
-          <Text className="font-mono-bold" style={[typeStep("micro"), { letterSpacing: TRACKING["caps-l"], color: tier === "premium" ? p.text : p.text2 }, TABULAR]}>
-            {tier.toUpperCase()}
-          </Text>
+      {showLabels ? (
+        // Admin-only insight is marked as such (owner request 2026-12-09): athletes see neither tag.
+        <View className="flex-row items-center" style={{ gap: 6 }}>
+          <AdminTag testID="ai-breakdown-admin" />
+          {tier ? (
+            <View style={{ height: 18, paddingHorizontal: 6, borderRadius: 2, borderWidth: 1, borderColor: p.strong, justifyContent: "center" }}>
+              {/* The tier is a label, not a waiting state: ink steps only, never amber (WP2, R3 FR-2). */}
+              <Text className="font-mono-bold" style={[typeStep("micro"), { letterSpacing: TRACKING["caps-l"], color: tier === "premium" ? p.text : p.text2 }, TABULAR]}>
+                {tier.toUpperCase()}
+              </Text>
+            </View>
+          ) : null}
         </View>
       ) : null}
     </View>

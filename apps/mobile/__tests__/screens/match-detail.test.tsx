@@ -498,6 +498,10 @@ describe("MatchDetailScreen (Film Room match page)", () => {
       expect(utils.queryByText("AI BREAKDOWN")).toBeNull();
       expect(utils.getByTestId("ai-breakdown").props.accessibilityLabel).toBe("Breakdown");
       expect(utils.queryByText("PREMIUM")).toBeNull();
+      // Owner request 2026-12-09: the ADMIN tag marks admin-only insight; a member never sees it.
+      expect(utils.queryByTestId("ai-breakdown-admin")).toBeNull();
+      expect(utils.queryByTestId("key-moments-admin")).toBeNull();
+      expect(utils.queryByText("ADMIN")).toBeNull();
       for (const word of AI_WORDS) {
         expect(utils.queryAllByText(word, { includeHiddenElements: true })).toHaveLength(0);
         expect(utils.queryAllByLabelText(word, { includeHiddenElements: true })).toHaveLength(0);
@@ -518,6 +522,15 @@ describe("MatchDetailScreen (Film Room match page)", () => {
       expect(utils.getByText("AI BREAKDOWN")).toBeTruthy();
       expect(utils.getByTestId("ai-breakdown").props.accessibilityLabel).toBe("AI breakdown");
       expect(utils.getByText("PREMIUM")).toBeTruthy();
+      // Owner request 2026-12-09: what only admins and founders see carries the ADMIN tag, beside the tier and on
+      // the key moments; mono caps in the tier badge's outline, never red or amber.
+      for (const id of ["ai-breakdown-admin", "key-moments-admin"]) {
+        const tag = utils.getByTestId(id);
+        expect(tag.props.accessibilityLabel).toBe("Admins only. Athletes don't see this.");
+        expect(within(tag).getByText("ADMIN")).toBeTruthy();
+      }
+      expect(within(utils.getByTestId("ai-breakdown")).getByTestId("ai-breakdown-admin")).toBeTruthy();
+      expect(within(utils.getByTestId("key-moments")).getByTestId("key-moments-admin")).toBeTruthy();
     });
 
     it("a member sees the finish named by the RECORDED submission, never an AI fallback label (review L1)", async () => {
@@ -1022,6 +1035,44 @@ describe("the Film status plate (jits-n2im.25) and the video pushes landing on i
     expect(utils.queryByTestId("match-detail-not-participant")).toBeNull();
     fireEvent.press(utils.getByTestId(`match-video-watch-${fx.V_OPP}`));
     expect(mockPush).toHaveBeenCalledWith(expect.stringContaining(fx.V_OPP));
+  });
+
+  /** The plate with both athletes' angles; `playable` lists the angles that have bytes. */
+  const twoAngles = (playable: [string, number][], mine: "ready" | "processing" = "ready") => {
+    const status = fx.statusFixture({ phase: "ready", phase_reason: null, angles: [fx.angle("me", mine, { video_id: "v-mine" }), fx.angle("opp", "ready", { video_id: "v-opp" })] });
+    const fsView = deriveFilmStatus({ status, viewerId: fx.ME, local: null, nowMs: fx.NOW, clockOffsetMs: 0, playable: new Map(playable) });
+    filmMock.setMockFilmStatus({ status, view: fsView });
+  };
+
+  it("Save to Photos (owner request 2026-12-09): an athlete gets one beside each playable angle's Watch, never inside it", async () => {
+    twoAngles([["v-mine", 300], ["v-opp", 280]]);
+    const utils = await renderLoaded(view({ videos: [video(), video({ ...OPP_VIDEO })] }));
+    for (const id of ["v-mine", "v-opp"]) {
+      const save = utils.getByTestId(`film-save-${id}`);
+      expect(save.props.accessibilityLabel).toBe("Save video to Photos");
+      // A sibling of the Watch control, so each is its own VoiceOver element and Watch still plays.
+      const watch = utils.getByTestId(`match-video-watch-${id}`);
+      expect(within(watch).queryByTestId(`film-save-${id}`)).toBeNull();
+      expect(within(utils.getByTestId(`film-row-actions-${id}`)).getByTestId(`film-save-${id}`)).toBe(save);
+    }
+    fireEvent.press(utils.getByTestId("match-video-watch-v-mine"));
+    expect(mockPush).toHaveBeenCalledWith("/(app)/video/v-mine");
+  });
+
+  it("negative: no Save to Photos on an angle that cannot play yet", async () => {
+    twoAngles([["v-opp", 280]], "processing");
+    const utils = await renderLoaded(view({ videos: [video({ status: "uploading", playability: "processing" }), video({ ...OPP_VIDEO })] }));
+    expect(utils.queryByTestId("film-save-v-mine")).toBeNull();
+    utils.getByTestId("film-save-v-opp");
+  });
+
+  it("negative: the timekeeper's plate has no Save to Photos (athletes of the match only)", async () => {
+    filmMock.setMockFilmStatus(
+      derive({ phase: "ready", phase_reason: null, angles: [fx.angle("me", "ready"), fx.angle("opp", "ready"), fx.angle("tk", "ready")], reels: [{ athlete_id: fx.ME, state: "ready" }, { athlete_id: fx.OPP, state: "ready" }] }, fx.TK),
+    );
+    const utils = await renderLoaded({ ok: false, error: { code: "NOT_PARTICIPANT", message: "x" } });
+    utils.getByTestId(`match-video-watch-${fx.V_OPP}`);
+    expect(utils.queryAllByTestId(/^film-save-/)).toHaveLength(0);
   });
 
   it("a stranger is still refused (no timekeeper role in the status)", async () => {
