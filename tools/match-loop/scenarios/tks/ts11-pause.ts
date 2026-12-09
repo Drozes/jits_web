@@ -39,17 +39,22 @@ async function rawPauseAt(ctx: ScenarioCtx, client: Client, matchId: string, act
   });
 }
 
+/** The longest an idb tap command may take for the tap-time check to judge it (REVIEW-H-r8 m2). */
+const TAP_COMMAND_MAX_MS = 300;
+
 /**
  * Whether `paused_at` is the TAP time (B-16), on the host clock: within 1 s
  * of the idb tap command itself (`Idb.lastTap`: issued to returned), never
  * the call's arrival, which the interceptor holds 2 s after the tap. Run
  * 140 timed it from the start of the tap step, which took about 10 s under
  * load (the guard's reads), so a pause that landed at the tap looked 6.6 s
- * late. With no tap record the check fails.
+ * late. With no tap record, or a tap command over 300 ms, the check fails.
  */
 function tapTimeCheck(pausedAt: string | null, skew: number, tap: { issuedAt: number; doneAt: number } | null, stepAt: number, stepDone: number): [boolean, string] {
   const at = pausedAt ? Date.parse(pausedAt) + skew : null;
-  const ok = at !== null && tap !== null && at >= tap.issuedAt - 1_000 && at <= tap.doneAt + 1_000;
+  // REVIEW-H-r8 m2: the window is capped, not widened: a tap command that itself took over 300 ms fails the check.
+  const tapShort = tap !== null && tap.doneAt - tap.issuedAt <= TAP_COMMAND_MAX_MS;
+  const ok = at !== null && tap !== null && tapShort && at >= tap.issuedAt - 1_000 && at <= tap.doneAt + 1_000;
   return [ok, `paused_at on the host clock ${at === null || !tap ? null : Math.round(at - tap.issuedAt)} ms after the tap command (returned after ${tap ? tap.doneAt - tap.issuedAt : null} ms; the tap step ran ${stepDone - stepAt} ms); the held call arrives about 2 s after the tap; skew ${Math.round(skew)} ms`];
 }
 

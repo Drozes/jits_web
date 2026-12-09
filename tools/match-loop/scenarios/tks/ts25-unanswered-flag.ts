@@ -9,8 +9,9 @@ import { TKS_STUBS } from "./stubs";
 import { appCallsIn, type GatewayWindow } from "../../lib/kong";
 import { recordControlSetting } from "./controls";
 import { READY_AT } from "./ts01-happy-path";
-import { blueLeavesTheCancelVerdict, clearBlueFlagCancelLimit, expectOwnWeightMatch, ownWeightMatch, tapInView } from "./ts19-own-weight-happy";
+import { blueLeavesTheCancelVerdict, expectOwnWeightMatch, ownWeightMatch, tapInView } from "./ts19-own-weight-happy";
 
+import { withFlagCancelsAged } from "../../fixtures/timekeeper";
 import { TIMEKEEPER_COPY as C } from "../../../../apps/mobile/lib/match-flow/timekeeper-copy";
 /**
  * TS-25 (plan 7.5, B-41, D-9): a two-athlete flag nobody answers. Blue (the
@@ -50,8 +51,8 @@ const scenario: Scenario = {
     const role = ctx.castMode?.kind === "single" ? ctx.castMode.role : null;
     if (role !== "challenger" && role !== "challenged") throw new HarnessError(`TS-25 runs with Blue as an athlete (this run: ${role ?? "three simulators"})`);
     await recordControlSetting(ctx, stub);
-    await clearBlueFlagCancelLimit(ctx);
-    await ownWeightMatch(ctx, role, (side, matchId, red, gateway) => unanswered(ctx, side, matchId, red, gateway));
+    // REVIEW-H-r8 m3: earlier harness runs' cancels would hide Blue's Cancel (B-42's soft limit): aged, then put back.
+    await withFlagCancelsAged(ctx.ids.blue, [ctx.ids.blue, ctx.ids.red, ctx.ids.green], () => ownWeightMatch(ctx, role, (side, matchId, red, gateway) => unanswered(ctx, side, matchId, red, gateway)), (w, p) => ctx.trace.note("harness", w, p));
     ctx.skip("ui:play-anyway", "Continue at {w} after the lapse: not written yet");
     ctx.skip("db:neutral-no-answer-cancel", "the flagger lets the decision lapse too (outcome no_answer): not written yet");
   },

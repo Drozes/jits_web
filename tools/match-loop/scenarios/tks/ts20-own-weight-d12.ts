@@ -12,6 +12,7 @@ import { READY_AT } from "./ts01-happy-path";
 import { appCallsIn, openGatewayWindow } from "../../lib/kong";
 import { botCalls, finishWithADraw, bothLive, blueTapsReadyAt, expectOwnWeightMatch, ownWeightMatch } from "./ts19-own-weight-happy";
 
+import { TIMEKEEPER_COPY as C } from "../../../../apps/mobile/lib/match-flow/timekeeper-copy";
 /**
  * TS-20 (plan 7.5): two-athlete D-12. Both athletes are ready, Blue's start
  * is held by the request interceptor (armed live on the simulator's client
@@ -93,20 +94,16 @@ async function d12(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: Mobi
     ctx.eq("db:the-edit-cleared-both-readies", [], await tkDb.ready(matchId), "D-12 (the control's named oracle)");
     ctx.eq("server:start-refused-athletes-not-ready-after-the-edit", "athletes_not_ready", await rawStart(ctx, red.client, matchId));
 
-    // The UPDATED block's View testID (own-weight-updated) is a container idb does not list: read its
-    // two texts, the tag TKS-161 and the line TKS-160 naming Red's new weight.
+    // The UPDATED block by its testID (`own-weight-updated`, accessible since cb9bd79b), speaking TKS-160
+    // with Red's new weight.
+    const want = C["TKS-160"]({ athleteB: "D. Red", lbs: RED_NEW_LBS.toFixed(1) });
     const updated = await pollUntil(
-      "Blue's UPDATED tag and line",
-      async () => {
-        const els = await sim.idb.describe();
-        const tag = els.some((e) => e.AXLabel === "UPDATED");
-        const line = els.find((e) => /changed their weight to .* lbs\. Check it, then tap Ready again\.$/.test(e.AXLabel ?? ""))?.AXLabel;
-        return tag && line ? line : undefined;
-      },
+      "Blue's UPDATED block",
+      async () => (await sim.idb.find({ id: "own-weight-updated" }))?.AXLabel ?? undefined,
       { timeoutMs: 10_000 },
     ).catch(() => null);
     await ctx.frame("P-TKS-03/4");
-    ctx.eq("ui:updated-tag-and-line-shown", true, !!updated && updated.includes(`${RED_NEW_LBS.toFixed(1)} lbs`), updated ?? "no UPDATED tag and line");
+    ctx.eq("ui:updated-tag-and-line-shown", want, updated, "own-weight-updated's label (TKS-160)");
     // PM-TKS-89: "Ready at" shows at once with the UPDATED state and its "tap Ready again" line, even
     // while this phone's earlier start call is still in flight (held here). EXPECTED RED until the
     // app fix on tks/copy-fix merges into tks/integration (SLICE-H section 9); never weakened.

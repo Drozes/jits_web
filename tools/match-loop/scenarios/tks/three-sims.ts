@@ -44,8 +44,17 @@ export interface ThreeRun {
 export interface ThreeHooks {
   /** On the face-off, the timekeeper seated, before any athlete taps Ready. */
   beforeReadies?: (r: ThreeRun) => Promise<void>;
+  /** The live hook records a result other than a draw and judges it itself (TS-14): the path skips its draw oracles. */
+  ownResult?: boolean;
   /** Live, before the end; "stop" when the hook ended the match itself. */
   duringLive?: (r: ThreeRun) => Promise<"stop" | void>;
+}
+
+/** Tap `q` on one of the three simulators once its frame holds still, scrolled into view. */
+export async function tapOn(d: SimDriver, q: import("../../sim/idb").Query, timeoutMs = 15_000): Promise<void> {
+  await d.idb.waitFor(q, timeoutMs);
+  const el = (await d.idb.settled(q)) ?? (await d.idb.waitFor(q, timeoutMs));
+  await d.idb.tap(d.idb.onScreen(el) ? el : await d.idb.scrollTo(q));
 }
 
 /** Ms from `t0` until `d` shows `step`, or null (read as fast as idb allows). */
@@ -169,7 +178,11 @@ async function flow(ctx: ScenarioCtx, ch: SimDriver, cd: SimDriver, tk: SimDrive
   const run: ThreeRun = { matchId, ch, cd, tk, tkUi };
   await hooks.beforeReadies?.(run);
 
-  for (const d of [ch, cd]) await ctx.step(`${names[d.account]} taps Ready at (UI)`, () => d.idb.tapQ({ ...READY_AT, enabled: true }, 15_000));
+  // An athlete a hook already readied (TS-06: Green's "Save and ready") does not tap again.
+  for (const d of [ch, cd]) {
+    if ((await tkDb.ready(matchId)).includes(ctx.ids[d.account])) continue;
+    await ctx.step(`${names[d.account]} taps Ready at (UI)`, () => d.idb.tapQ({ ...READY_AT, enabled: true }, 15_000));
+  }
   const ready = await pollUntil("both match_ready rows", async () => {
     const r = await tkDb.ready(matchId);
     return r.length === 2 ? r : undefined;
@@ -195,13 +208,13 @@ async function flow(ctx: ScenarioCtx, ch: SimDriver, cd: SimDriver, tk: SimDrive
     await ctx.step(`${names[tk.account]} records a draw (UI)`, () => tkUi.recordDraw(20_000));
   }
   const done = await tkDb.waitMatch(matchId, "completed", (m) => m.status === "completed", TK.db).catch(() => tkDb.match(matchId));
-  ctx.eq("db:result-recorded-by-the-timekeeper-ui", { status: "completed", result: "draw" }, { status: done?.status ?? null, result: done?.result ?? null });
+  if (!hooks.ownResult) ctx.eq("db:result-recorded-by-the-timekeeper-ui", { status: "completed", result: "draw" }, { status: done?.status ?? null, result: done?.result ?? null });
   ctx.eq("db:no-athlete-confirmation", [], (await db.confirmations(matchId)).map((c) => c.athlete_id), "D-8");
   await doneFrame(ctx, tk);
   await ctx.step("Blue reaches the verdict", () => ch.ui.waitStep("summary", TK.handshake));
-  ctx.eq("ui:blue-verdict-draw", "DRAW", (await ch.ui.readSummary()).verdict);
+  if (!hooks.ownResult) ctx.eq("ui:blue-verdict-draw", "DRAW", (await ch.ui.readSummary()).verdict);
   await ctx.step("Green reaches the verdict", () => cd.ui.waitStep("summary", TK.handshake));
-  ctx.eq("ui:green-verdict-draw", "DRAW", (await cd.ui.readSummary()).verdict);
+  if (!hooks.ownResult) ctx.eq("ui:green-verdict-draw", "DRAW", (await cd.ui.readSummary()).verdict);
   await ctx.step("everyone leaves the match", async () => {
     await tkUi.exitDone();
     await ch.ui.exitSummary();

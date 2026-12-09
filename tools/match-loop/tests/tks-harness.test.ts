@@ -6,6 +6,7 @@
  * import at the top of `tests/timekeeper.test.ts` until the root script
  * lists this file (a request in tks-handoff/SLICE-H.md).
  */
+import { flagClosedAtSql, mergeRestore } from "../fixtures/timekeeper";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -213,7 +214,7 @@ test("the ten negative controls of plan 7.5 each sit on their scenario", () => {
 });
 
 test("every TS scenario not written yet is a stub (never runs); all are in tier tks only, never in the flag-OFF guard", () => {
-  const written = new Set(["TS-00", "TS-01", "TS-02", "TS-03", "TS-05", "TS-06", "TS-10", "TS-11", "TS-12", "TS-14", "TS-15", "TS-16", "TS-19", "TS-20", "TS-21", "TS-22", "TS-24", "TS-25", "TS-27", "TS-28", "TS-32"]);
+  const written = new Set(["TS-00", "TS-01", "TS-02", "TS-03", "TS-05", "TS-06", "TS-10", "TS-11", "TS-12", "TS-14", "TS-15", "TS-16", "TS-19", "TS-20", "TS-21", "TS-22", "TS-24", "TS-25", "TS-26", "TS-27", "TS-28", "TS-32"]);
   for (const s of TKS_SCENARIOS) {
     assert.equal(s.stub === true, !written.has(s.id), s.id);
     assert.equal(s.tier, "tks", s.id);
@@ -712,4 +713,11 @@ test("REVIEW-H-r5 R7-m1: a control with mustPass passes only when its break was 
   assert.equal(negativeControlVerdict({ ...base, oracles: [...base.oracles, o("logs:drop", "pass")] }, control).passed, true);
   const ts27 = TKS_STUBS.find((s) => s.id === "TS-27")!.control!;
   assert.deepEqual(ts27.mustPass, ["logs:interceptor-dropped-release_timekeeper_seat"]);
+});
+
+test("REVIEW-H-r8 m3: the aged flags are recorded first and put back by id (the restore record keeps the original closed_at)", () => {
+  const rec = mergeRestore(null, { weightFlags: [{ id: "f1", closedAt: "2026-12-09 05:00:00+00" }] });
+  const again = mergeRestore(rec, { weightFlags: [{ id: "f1", closedAt: "2026-12-01 05:00:00+00" }, { id: "f2", closedAt: "2026-12-08 01:00:00+00" }] });
+  assert.deepEqual(again.weightFlags, [{ id: "f1", closedAt: "2026-12-09 05:00:00+00" }, { id: "f2", closedAt: "2026-12-08 01:00:00+00" }], "an existing entry keeps its original value");
+  assert.equal(flagClosedAtSql([{ id: "f1", closedAt: "2026-12-09 05:00:00+00" }]), "update public.match_weight_flags set closed_at = '2026-12-09 05:00:00+00' where id = 'f1';");
 });

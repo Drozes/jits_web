@@ -60,13 +60,6 @@ async function autoContinued(ctx: ScenarioCtx, matchId: string): Promise<void> {
   ctx.eq("db:flag-continues-at-2-00", { status: "closed", outcome: "auto_continued" }, { status: closed?.status ?? null, outcome: closed?.outcome ?? null }, "the control's named oracle");
 }
 
-/** Tap `q` on another simulator once its frame holds still (the three-simulator run). */
-async function tapOn(d: import("../../sim/fleet").SimDriver, q: import("../../sim/idb").Query, timeoutMs = 15_000): Promise<void> {
-  await d.idb.waitFor(q, timeoutMs);
-  const el = (await d.idb.settled(q)) ?? (await d.idb.waitFor(q, timeoutMs));
-  await d.idb.tap(d.idb.onScreen(el) ? el : await d.idb.scrollTo(q));
-}
-
 /**
  * TS-12 on three simulators: Blue flags Green from its opponent card (UI),
  * Red's face-off holds Start with the hold line (UI read), Green keeps its
@@ -75,6 +68,7 @@ async function tapOn(d: import("../../sim/fleet").SimDriver, q: import("../../si
  * oracle); then Blue's card and Red's hold line are gone.
  */
 async function flagOnThree(ctx: ScenarioCtx, r: import("./three-sims").ThreeRun): Promise<void> {
+  const { tapOn } = await import("./three-sims");
   const blueId = ctx.ids[r.ch.account];
   const greenId = ctx.ids[r.cd.account];
   await ctx.frameWhen("P-TKS-04/1", { id: "own-weight-flag-link" }, 15_000, "three simulators", r.ch);

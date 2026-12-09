@@ -30,6 +30,7 @@ import ts21 from "./ts21-own-weight-flag";
 import ts22 from "./ts22-capability-mix";
 import ts24 from "./ts24-edit-cap";
 import ts25 from "./ts25-unanswered-flag";
+import ts26 from "./ts26-flag-soft-limit";
 import ts27 from "./ts27-camera-denied";
 import ts28 from "./ts28-countdown-length";
 import ts32 from "./ts32-reask";
@@ -50,7 +51,7 @@ const WRITTEN: Record<string, Scenario> = {
   "TS-14": ts14,
   "TS-15": ts15,
   "TS-16": ts16,
-  "TS-19": ts19, "TS-20": ts20, "TS-21": ts21, "TS-22": ts22, "TS-24": ts24, "TS-25": ts25, "TS-27": ts27, "TS-28": ts28, "TS-32": ts32 };
+  "TS-19": ts19, "TS-20": ts20, "TS-21": ts21, "TS-22": ts22, "TS-24": ts24, "TS-25": ts25, "TS-26": ts26, "TS-27": ts27, "TS-28": ts28, "TS-32": ts32 };
 
 export const TKS_SCENARIOS: Scenario[] = TKS_STUBS.map((s): Scenario => WRITTEN[s.id] ?? {
   id: s.id,

@@ -18,12 +18,15 @@ import { TIMEKEEPER_COPY as C } from "../../../../apps/mobile/lib/match-flow/tim
  */
 const stub = TKS_STUBS.find((s) => s.id === "TS-32")!;
 
+/** The server's refusal code of an add, raised (HINT) or returned (`{ ok: false, code }`, run 160), or null when accepted. */
 async function rawAdd(client: Client, matchId: string, inviteeId: string): Promise<string | null> {
-  const { error } = await (client as unknown as { rpc: (n: string, a: unknown) => Promise<{ error: { hint?: string | null; message?: string } | null }> }).rpc("add_timekeeper_to_queue", {
+  const { data, error } = await (client as unknown as { rpc: (n: string, a: unknown) => Promise<{ data: unknown; error: { hint?: string | null; message?: string } | null }> }).rpc("add_timekeeper_to_queue", {
     p_match_id: matchId,
     p_invitee_id: inviteeId,
   });
-  return error ? error.hint || error.message || "error" : null;
+  if (error) return error.hint || error.message || "error";
+  const row = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
+  return row && row.ok === false ? String(row.code ?? "not_ok") : null;
 }
 
 const scenario: Scenario = {

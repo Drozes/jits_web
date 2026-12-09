@@ -12,9 +12,9 @@ import { tapInView } from "./ts19-own-weight-happy";
  * TS-06 (plan 7.5, D-12): an own-weight edit at the face-off in timekeeper
  * mode, per one-simulator role, on TS-01's path before the start.
  *  - Athlete roles: Red's bot is ready; Blue edits its own weight on the
- *    face-off (Edit, the new weight, Save: the simulator's write); the
- *    server keeps Blue's new weight and clears Red's ready (D-12 on the
- *    other phone, postgres); a change over 5.0 lbs asks to confirm (the big
+ *    face-off (Edit, the new weight, "Save and ready": the simulator's
+ *    write); the server keeps Blue's new weight and clears Red's ready
+ *    (D-12 on the other phone, postgres) while Blue's save readies Blue; a change over 5.0 lbs asks to confirm (the big
  *    kicker, then TKS-047's confirm) before it saves; when Red's bot edits,
  *    Blue's opponent card shows UPDATED.
  *  - Timekeeper role: both bots ready, Green's bot edits and readies again;
@@ -41,8 +41,11 @@ async function weights(client: Client, matchId: string): Promise<Record<string, 
   return out;
 }
 
-/** Blue edits its weight on the face-off through the edit sheet; `big` confirms the over-5-lbs step. */
-async function blueEdits(ctx: ScenarioCtx, to: number, big: boolean): Promise<boolean> {
+/**
+ * Blue edits its weight on the face-off through the edit sheet; `big` confirms the over-5-lbs step,
+ * and `beforeConfirm` runs between the first Save and the confirm (REVIEW-H-r8 m5: nothing saved yet).
+ */
+async function blueEdits(ctx: ScenarioCtx, to: number, big: boolean, beforeConfirm?: () => Promise<void>): Promise<boolean> {
   await ctx.step("Blue opens Edit on the face-off", () => tapInView(ctx, { id: "own-weight-edit" }));
   await ctx.step(`Blue types ${to.toFixed(1)}`, async () => {
     await ctx.ui.fillField("own-weight-edit-input", to.toFixed(1));
@@ -52,22 +55,71 @@ async function blueEdits(ctx: ScenarioCtx, to: number, big: boolean): Promise<bo
   if (!big) return false;
   const asked = await ctx.idb.waitFor({ id: "own-weight-edit-confirm-big" }, 10_000).then(() => true, () => false);
   if (asked) {
+    await beforeConfirm?.();
     await ctx.frame("P-TKS-01/2b", "at the face-off");
     await ctx.step(`Blue confirms the big change (${C["TKS-047"]({ w: to.toFixed(1) })})`, () => tapInView(ctx, { id: "own-weight-edit-confirm-big" }));
   }
   return asked;
 }
 
+/**
+ * TS-06 on three simulators: Blue taps Ready (UI); Green edits its own
+ * weight on its face-off ("Save and ready", UI); the server clears Blue's
+ * ready and keeps Green's; within the cross-screen bound Blue's opponent
+ * card speaks TKS-160 (`own-weight-updated`) and Red's Start reason reads
+ * TKS-230 ("D. GREEN UPDATED WEIGHT · ASK D. BLUE TO TAP READY").
+ */
+async function editOnThree(ctx: ScenarioCtx, r: import("./three-sims").ThreeRun): Promise<void> {
+  const { CROSS_SCREEN_MS, tapOn } = await import("./three-sims");
+  const blueId = ctx.ids[r.ch.account];
+  const greenId = ctx.ids[r.cd.account];
+  await ctx.step("Blue taps Ready at (UI)", () => tapOn(r.ch, { id: "ready-button", enabled: true }));
+  await pollUntil("Blue's ready row", async () => ((await tkDb.ready(r.matchId)).includes(blueId) ? true : undefined), { timeoutMs: 10_000 }).catch(() => undefined);
+  // Green's own weight from its "Ready at {w} lbs" (the label shows MY weight, TKS-142), read before the sheet covers it.
+  const greenWas = Number(/(\d+\.\d) lbs$/.exec((await r.cd.idb.find({ id: "ready-button" }))?.AXLabel ?? "")?.[1] ?? NaN);
+  await ctx.step("Green opens Edit on its face-off (UI)", () => tapOn(r.cd, { id: "own-weight-edit" }));
+  const to = Number.isFinite(greenWas) ? Math.round((greenWas + 1.4) * 10) / 10 : 171.4;
+  await ctx.step(`Green types ${to.toFixed(1)} (UI)`, async () => {
+    await r.cd.ui.fillField("own-weight-edit-input", to.toFixed(1));
+    await r.cd.ui.dismissKeyboard();
+  });
+  await ctx.step("Green taps Save and ready (UI)", () => tapOn(r.cd, { id: "own-weight-edit-save", enabled: true }));
+  const savedAt = Date.now();
+  const rows = await pollUntil("the readies after Green's edit", async () => {
+    const x = await tkDb.ready(r.matchId);
+    return !x.includes(blueId) && x.includes(greenId) ? x : undefined;
+  }, { timeoutMs: 10_000 }).catch(() => tkDb.ready(r.matchId));
+  ctx.eq("db:greens-edit-cleared-blues-ready", [greenId], [...rows].sort(), "D-12, then Green's Save and ready (TKS-N44)");
+  const line = C["TKS-160"]({ athleteB: "D. Green", lbs: to.toFixed(1) });
+  const reason = C["TKS-230"]({ athleteB: "D. Green", athleteA: "D. Blue" });
+  const [blueAt, redAt] = await Promise.all([
+    pollUntil("Blue's UPDATED", async () => ((await r.ch.idb.find({ id: "own-weight-updated" }))?.AXLabel === line ? Date.now() - savedAt : undefined), { timeoutMs: 10_000, intervalMs: 100 }).catch(() => null),
+    pollUntil("Red's Start reason", async () => {
+      const els = await r.tk.idb.describe();
+      const l = els.find((e) => e.AXUniqueId === "faceoff-start-reason")?.AXLabel ?? els.find((e) => e.AXLabel === reason)?.AXLabel;
+      return l === reason ? Date.now() - savedAt : undefined;
+    }, { timeoutMs: 10_000, intervalMs: 100 }).catch(() => null),
+  ]);
+  ctx.eq("ui:blue-sees-updated-within-2s", true, blueAt !== null && blueAt <= CROSS_SCREEN_MS, `${blueAt} ms after Green's save (bound ${CROSS_SCREEN_MS})`);
+  ctx.eq("ui:red-sees-tks-230-within-2s", true, redAt !== null && redAt <= CROSS_SCREEN_MS, `${redAt} ms after Green's save (bound ${CROSS_SCREEN_MS})`);
+  await ctx.frame("P-TKS-05/2", "three simulators", r.tk);
+}
+
 const scenario: Scenario = {
   id: "TS-06",
   tier: "tks",
-  title: `${stub.covers} [per one-simulator role at the face-off; the finder edit and three simulators not written yet]`,
+  title: `${stub.covers} [per one-simulator role and on three simulators, at the face-off; the finder edit not written yet]`,
   needs: stub.needs,
   simRoles: stub.simRoles,
   threeSims: stub.threeSims ?? false,
   async run(ctx) {
     const cast = ctx.requireCast();
-    if (ctx.castMode?.kind !== "single") throw new HarnessError("TS-06 on three simulators is not written yet");
+    if (ctx.castMode?.kind === "three") {
+      const { threeSimPath } = await import("./three-sims");
+      await threeSimPath(ctx, { beforeReadies: (r) => editOnThree(ctx, r) });
+      return;
+    }
+    if (ctx.castMode?.kind !== "single") throw new HarnessError("TS-06 needs a cast");
     ctx.skip("ui:edit-at-the-finder", "the own-weight edit on the finder's weight card: not written yet");
     if (ctx.castMode.role === "timekeeper") {
       await timekeeperRole(ctx, cast.challenger.account as "red", cast.challenged.account as "green", undefined, {
@@ -112,9 +164,19 @@ const scenario: Scenario = {
           return w[blueId] === small ? w : undefined;
         }, { timeoutMs: 10_000 }).catch(() => weights(other.client, matchId));
         ctx.eq("db:blue-edit-saved", small, w1[blueId] ?? null);
-        ctx.eq("db:blue-edit-cleared-reds-ready", [], await tkDb.ready(matchId), "D-12: an own edit clears both readies");
+        // D-12: an own edit clears both readies; the face-off's button is "Save and ready" (TKS-N44), so Blue's
+        // own ready comes back with the save (run 160) and only Red's is gone.
+        const left = await pollUntil("the readies after Blue's edit", async () => {
+          const r = await tkDb.ready(matchId);
+          return !r.includes(other.me.id) ? r : undefined;
+        }, { timeoutMs: 10_000 }).catch(() => tkDb.ready(matchId));
+        ctx.eq("db:blue-edit-cleared-reds-ready", [blueId], [...left].sort(), "D-12, then Blue's Save and ready (TKS-N44)");
         const big = Math.round((small + 6) * 10) / 10;
-        const asked = await blueEdits(ctx, big, true);
+        const asked = await blueEdits(ctx, big, true, async () => {
+          // REVIEW-H-r8 m5: the first Save of a big change only asks; the server still has the small edit.
+          const held = await weights(other.client, matchId);
+          ctx.eq("db:the-first-save-of-a-big-change-writes-nothing", small, held[blueId] ?? null);
+        });
         ctx.eq("ui:big-change-asks-to-confirm", true, asked);
         const w2 = await pollUntil("Blue's big change on the server", async () => {
           const w = await weights(other.client, matchId);
@@ -122,9 +184,17 @@ const scenario: Scenario = {
         }, { timeoutMs: 10_000 }).catch(() => weights(other.client, matchId));
         ctx.eq("db:big-change-saved-after-confirm", big, w2[blueId] ?? null);
         const redTo = Math.round(((w2[other.me.id] ?? 170) + 0.8) * 10) / 10;
-        ctx.eq("bot:red-edited", null, (await ctx.step(`Red edits its weight to ${redTo} (precondition)`, () => raw(other.client, "reweigh_for_match", { p_match_id: matchId, p_weight: redTo }))).code);
-        const updated = await pollUntil("UPDATED on Blue's opponent card", async () => ((await ctx.idb.find({ id: "own-weight-updated" })) ? true : undefined), { timeoutMs: 10_000 }).catch(() => false);
-        ctx.eq("ui:updated-on-blues-opponent-card", true, updated);
+        const edit = await ctx.step(`Red edits its weight to ${redTo} (precondition)`, () => raw(other.client, "reweigh_for_match", { p_match_id: matchId, p_weight: redTo }));
+        const editedAt = Date.now();
+        ctx.eq("bot:red-edited", null, edit.code);
+        // REVIEW-H-r8 m1: the UPDATED block by its testID (`own-weight-updated`, accessible since cb9bd79b),
+        // speaking TKS-160 with Red's new weight, within 2 s of Red's edit.
+        const line = C["TKS-160"]({ athleteB: "D. Red", lbs: redTo.toFixed(1) });
+        const shown = await pollUntil("UPDATED on Blue's opponent card", async () => ((await ctx.idb.find({ id: "own-weight-updated" }))?.AXLabel === line ? Date.now() - editedAt : undefined), {
+          timeoutMs: 10_000,
+          intervalMs: 150,
+        }).catch(() => null);
+        ctx.eq("ui:updated-on-blues-opponent-card-within-2s", true, shown !== null && shown <= 2_000, `own-weight-updated speaking "${line}" ${shown} ms after Red's edit (bound 2 s)`);
         ctx.info("ui:trace-tag", "the trace tag on Blue's opponent card (own-weight-trace), if drawn", (await ctx.idb.find({ id: "own-weight-trace" }))?.AXLabel ?? null);
         await ctx.frame("P-TKS-03/4", "timekeeper mode");
       },

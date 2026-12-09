@@ -38,16 +38,57 @@ async function rawDispute(client: Client, matchId: string): Promise<string | nul
   return error ? error.hint || error.message || "error" : null;
 }
 
+/**
+ * TS-14 on three simulators: Red (the timekeeper's UI) ends the match and
+ * records Green's win by the form's first finish under the named Record
+ * (TKS-272); Green (challenged) reads YOU WON under TKS-318 DEFENDED; Blue
+ * reaches its verdict (the loser verdict's words are not asserted yet).
+ */
+async function winOnThree(ctx: ScenarioCtx, r: import("./three-sims").ThreeRun): Promise<"stop"> {
+  const { tapOn } = await import("./three-sims");
+  const greenId = ctx.ids[r.cd.account];
+  await pace(4_000);
+  await ctx.step("Red holds to end (UI)", () => r.tkUi.holdToEnd(2));
+  await ctx.step("Red's result form shows", () => r.tk.idb.waitFor({ id: "result-record" }, 20_000));
+  await ctx.step("Red picks Green as the winner (UI)", () => tapOn(r.tk, { id: `result-winner-${greenId}` }));
+  const chip = (await r.tk.idb.describe()).find((e) => (e.AXUniqueId ?? "").startsWith("result-submission-"));
+  if (!chip) throw new HarnessError("no finish chip on Red's result form");
+  const finish = chip.AXLabel ?? "";
+  await ctx.step(`Red picks the finish ${finish} (UI)`, () => tapOn(r.tk, { id: chip.AXUniqueId! }));
+  const want = C["TKS-272"]({ name: "D. Green", finish });
+  const label = await pollUntil("Record names the win", async () => {
+    const l = (await r.tk.idb.find({ id: "result-record" }))?.AXLabel ?? null;
+    return l === want ? l : undefined;
+  }, { timeoutMs: 5_000 }).catch(async () => (await r.tk.idb.find({ id: "result-record" }))?.AXLabel ?? null);
+  ctx.eq("ui:record-names-the-win-tks-272", want, label);
+  await ctx.step("Red records Green's win (UI)", () => tapOn(r.tk, { id: "result-record", enabled: true }));
+  const done = await tkDb.waitMatch(r.matchId, "completed", (m) => m.status === "completed", 20_000).catch(() => tkDb.match(r.matchId));
+  const winner = (await queryJson<{ athlete_id: string }>(`select athlete_id from public.match_participants where match_id = ${lit(r.matchId)} and outcome = 'win'`))[0]?.athlete_id ?? null;
+  ctx.eq("db:the-win-red-recorded", { status: "completed", result: "submission", winner: greenId }, { status: done?.status ?? null, result: done?.result ?? null, winner });
+  await ctx.step("Green reaches the verdict", () => r.cd.ui.waitStep("summary", 30_000));
+  ctx.eq("ui:green-verdict-you-won", "YOU WON", (await r.cd.ui.readSummary()).verdict);
+  const kicker = C["TKS-318"]({ athleteA: "D. Blue" });
+  const shown = await pollUntil("Green's kicker", async () => ((await r.cd.idb.describe()).some((e) => e.AXLabel === kicker) ? kicker : undefined), { timeoutMs: 10_000 }).catch(() => null);
+  ctx.eq("ui:green-kicker-defended-tks-318", kicker, shown);
+  await ctx.frame("P-TKS-07/6", "three simulators", r.cd);
+  return "stop";
+}
+
 const scenario: Scenario = {
   id: "TS-14",
   tier: "tks",
-  title: `${stub.covers} [per one-simulator role: the named Record, the win and DEFENDED verdicts, the dispute window; the loser verdict, the relaunch payoff and three simulators not written yet]`,
+  title: `${stub.covers} [per one-simulator role and on three simulators: the named Record, the win and DEFENDED verdicts, the dispute window; the loser verdict and the relaunch payoff not written yet]`,
   needs: stub.needs,
   simRoles: stub.simRoles,
   threeSims: stub.threeSims ?? false,
   async run(ctx) {
     const cast = ctx.requireCast();
-    if (ctx.castMode?.kind !== "single") throw new HarnessError("TS-14 on three simulators is not written yet");
+    if (ctx.castMode?.kind === "three") {
+      const { threeSimPath } = await import("./three-sims");
+      await threeSimPath(ctx, { ownResult: true, duringLive: (r) => winOnThree(ctx, r) });
+      return;
+    }
+    if (ctx.castMode?.kind !== "single") throw new HarnessError("TS-14 needs a cast");
     ctx.skip("ui:loser-verdict", "the loser verdict: not written yet");
     ctx.skip("ui:first-view-payoff-after-a-relaunch", "not written yet");
     ctx.skip("ui:time-up-preselects-draw", "TS-11's timekeeper role reaches the time-up form; the preselect is not asserted yet");

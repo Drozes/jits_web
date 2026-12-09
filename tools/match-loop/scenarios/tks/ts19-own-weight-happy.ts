@@ -204,25 +204,6 @@ export async function finishWithADraw(ctx: ScenarioCtx, side: MatchSide): Promis
 }
 
 /**
- * The flag soft limit (B-42, `_tk_flag_cancel_limited_until`): two flags
- * Blue cancelled within 7 days hide Blue's Cancel on every flag for the rest
- * of the window, so the harness's own earlier cancels (TS-21, run to run)
- * would block TS-21 and TS-25 (run 140: TS-25's no-answer card showed the
- * soft-limit line instead of Cancel). A fixture step on the harness's
- * accounts: Blue's `cancelled` flags of the last 7 days are aged out of the
- * window (closed_at moved back 8 days, as postgres), so a run starts with
- * Blue's Cancel allowed. The rule itself is pgTAP's.
- */
-export async function clearBlueFlagCancelLimit(ctx: ScenarioCtx): Promise<void> {
-  const aged = await ctx.step("fixture: Blue's recent cancelled flags aged out of the 7-day soft-limit window", () =>
-    queryJson<{ n: number }>(
-      `with u as (update public.match_weight_flags set closed_at = closed_at - interval '8 days' where flagger_id = ${lit(ctx.ids.blue)} and outcome = 'cancelled' and closed_at > now() - interval '8 days' returning 1) select count(*)::int as n from u`,
-    ),
-  );
-  ctx.trace.note("harness", "flag_cancel_limit_cleared", { aged: aged[0]?.n ?? 0 });
-}
-
-/**
  * After a weight-dispute cancel Blue's match ends on the NO CONTEST verdict
  * ("MATCH CANCELLED", the reason line, Back to Arena), seen on the integ
  * build: read its verdict, then leave by its exit to the Arena.
@@ -307,6 +288,14 @@ export async function tapInView(ctx: ScenarioCtx, q: Query, timeoutMs = 15_000):
   // tapped while the question sheet slid up, the tap missed and the sheet stayed open).
   const el = (await sim.idb.settled(q)) ?? (await sim.idb.waitFor(q, timeoutMs));
   await sim.idb.tap(sim.idb.onScreen(el) ? el : await sim.idb.scrollTo(q));
+}
+
+/** Press a native Switch once its frame holds still, scrolled into view (`Idb.pressSwitch`: a held press). */
+export async function pressSwitchInView(ctx: ScenarioCtx, q: Query, timeoutMs = 15_000): Promise<void> {
+  const sim = ctx.sim("blue");
+  await sim.idb.waitFor(q, timeoutMs);
+  const el = (await sim.idb.settled(q)) ?? (await sim.idb.waitFor(q, timeoutMs));
+  await sim.idb.pressSwitch(sim.idb.onScreen(el) ? el : await sim.idb.scrollTo(q));
 }
 
 /** The own-weight stamp on the match row (both phones sent `own_weight_v1`): the server's effect, read as postgres. */

@@ -12,6 +12,9 @@ const SHIM =
   "import asyncio,sys; asyncio.set_event_loop(asyncio.new_event_loop()); " +
   "from idb.cli.main import main; sys.argv=['idb']+sys.argv[1:]; sys.exit(main())";
 
+/** How long a press on a native Switch is held (see `Idb.pressSwitch`). */
+export const SWITCH_PRESS_S = 0.15;
+
 export interface AXElement {
   AXLabel: string | null;
   AXUniqueId: string | null;
@@ -186,6 +189,17 @@ export class Idb {
     return g.dismissed;
   }
 
+  /**
+   * Press a native Switch (RN Switch, a UISwitch): idb's plain tap (about 1 ms
+   * down) never fires its change on the iOS 26.3 simulator, a press held
+   * `SWITCH_PRESS_S` does (INVESTIGATE-FILM-SWITCH section 4, runs 150 and
+   * 153: the film card's switch and the shipped legacy face-off's record
+   * toggle behave the same). Behind the tap guard, as `longPress`.
+   */
+  async pressSwitch(el: AXElement): Promise<void> {
+    await this.longPress(el, SWITCH_PRESS_S);
+  }
+
   /** Press and hold an element's frame centre for `seconds` (idb `ui tap --duration`), behind the tap guard. */
   async longPress(el: AXElement, seconds: number): Promise<void> {
     const g = await this.guardTap(el, tapPoint(el));
@@ -218,6 +232,17 @@ export class Idb {
     if (n <= 0) return;
     const keys = [...Array(n).fill("42"), ...Array(n).fill("76")];
     await this.idb(["ui", "key-sequence", "--udid", this.udid, ...keys]);
+  }
+
+  /**
+   * A raw tap at a point, held `durationS` (idb `ui tap --duration`), with no
+   * guard: for controlled probes only (INVESTIGATE-FILM-SWITCH section 4),
+   * never for a scenario's own taps.
+   */
+  async probeTap(x: number, y: number, durationS?: number): Promise<void> {
+    const issuedAt = Date.now();
+    await this.idb(["ui", "tap", ...(durationS ? ["--duration", String(durationS)] : []), "--udid", this.udid, String(Math.round(x)), String(Math.round(y))]);
+    this.lastTap = { issuedAt, doneAt: Date.now() };
   }
 
   async swipe(x1: number, y1: number, x2: number, y2: number, durationS = 0.3): Promise<void> {

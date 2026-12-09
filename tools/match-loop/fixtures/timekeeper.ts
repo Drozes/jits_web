@@ -125,6 +125,12 @@ export interface InviteRestore {
   since: string;
 }
 
+/** A weight flag whose `closed_at` a fixture moved (`withFlagCancelsAged`), with the value to put back. */
+export interface FlagRestore {
+  id: string;
+  closedAt: string;
+}
+
 export interface RestoreRecord extends ProcessRef {
   /** Flags this process changed, with the value to put back. */
   flags: Record<string, boolean>;
@@ -134,6 +140,8 @@ export interface RestoreRecord extends ProcessRef {
   athletes?: AthleteRestore[];
   /** Challenge invites this process may have created (deleted on restore). */
   invites?: InviteRestore[];
+  /** Weight flags whose closed_at this process moved (put back on restore). */
+  weightFlags?: FlagRestore[];
   at: string;
 }
 
@@ -157,7 +165,7 @@ function writeRestore(r: RestoreRecord, path = restoreFile()): void {
 }
 
 function isEmpty(r: RestoreRecord): boolean {
-  return Object.keys(r.flags).length === 0 && r.windows.length === 0 && (r.athletes ?? []).length === 0 && (r.invites ?? []).length === 0;
+  return Object.keys(r.flags).length === 0 && r.windows.length === 0 && (r.athletes ?? []).length === 0 && (r.invites ?? []).length === 0 && (r.weightFlags ?? []).length === 0;
 }
 
 /** Drop what was just restored from the record; remove the file once nothing is left. */
@@ -179,7 +187,7 @@ const sameInvites = (a: InviteRestore, b: InviteRestore) => a.inviter === b.invi
  */
 export function mergeRestore(
   prev: RestoreRecord | null,
-  add: { flags?: Record<string, boolean>; windows?: string[]; athletes?: AthleteRestore[]; invites?: InviteRestore[] },
+  add: { flags?: Record<string, boolean>; windows?: string[]; athletes?: AthleteRestore[]; invites?: InviteRestore[]; weightFlags?: FlagRestore[] },
   self: ProcessRef = { pid: process.pid, started: selfStarted() },
 ): RestoreRecord {
   const flags = { ...(add.flags ?? {}), ...(prev?.flags ?? {}) };
@@ -188,7 +196,9 @@ export function mergeRestore(
   for (const a of add.athletes ?? []) if (!athletes.some((x) => sameCell(x, a))) athletes.push(a);
   const invites = [...(prev?.invites ?? [])];
   for (const i of add.invites ?? []) if (!invites.some((x) => sameInvites(x, i))) invites.push(i);
-  return { flags, windows, athletes, invites, pid: self.pid, started: self.started ?? null, at: new Date().toISOString() };
+  const weightFlags = [...(prev?.weightFlags ?? [])];
+  for (const f of add.weightFlags ?? []) if (!weightFlags.some((x) => x.id === f.id)) weightFlags.push(f);
+  return { flags, windows, athletes, invites, weightFlags, pid: self.pid, started: self.started ?? null, at: new Date().toISOString() };
 }
 
 /**
@@ -798,8 +808,54 @@ export async function recoverFixtures(
     const n = (await exec(inviteCleanupSql(rec.invites))).trim();
     done.push(`challenge invites deleted (${n}) ${rec.invites.map((i) => `${i.inviter} since ${i.since}`).join(",")}`);
   }
+  if (rec.weightFlags?.length) {
+    await exec(flagClosedAtSql(rec.weightFlags));
+    done.push(`weight flags' closed_at put back ${rec.weightFlags.map((f) => f.id).join(",")}`);
+  }
   rmSync(path, { force: true });
   return done;
+}
+
+// --- the flag soft limit (B-42) ------------------------------------------------------------
+
+/** SQL putting each flag's closed_at back (pure, for tests). */
+export function flagClosedAtSql(rows: readonly FlagRestore[]): string {
+  return rows.map((f) => `update public.match_weight_flags set closed_at = ${lit(f.closedAt)} where id = ${lit(f.id)};`).join("\n");
+}
+
+/**
+ * Run `fn` with `flagger`'s recent `cancelled` flags (the soft limit's input,
+ * B-42: 2 within 7 days hide Cancel) aged 8 days back, then put each back
+ * (REVIEW-H-r8 m3). Only flags in matches between the harness's own
+ * accounts (`harnessIds`) are touched: rows earlier harness runs created,
+ * listed by id in the restore record first, so an interrupted run's next
+ * start puts them back. Flags `fn` itself creates are its own and stay.
+ */
+export async function withFlagCancelsAged<T>(flagger: string, harnessIds: readonly string[], fn: () => Promise<T>, note?: Note, restorePath = restoreFile()): Promise<T> {
+  const ids = harnessIds.map(lit).join(", ");
+  const rows = await queryJson<{ id: string; closed_at: string }>(
+    `select f.id, f.closed_at::text as closed_at from public.match_weight_flags f
+      where f.flagger_id = ${lit(flagger)} and f.outcome = 'cancelled' and f.closed_at > now() - interval '8 days'
+        and not exists (select 1 from public.match_participants p where p.match_id = f.match_id and p.athlete_id not in (${ids}))`,
+  );
+  const original: FlagRestore[] = rows.map((r) => ({ id: r.id, closedAt: r.closed_at }));
+  note?.("flag_cancels_aged", { flagger, ids: original.map((f) => f.id) });
+  if (original.length === 0) return fn();
+  writeRestore(mergeRestore(readRestore(restorePath), { weightFlags: original }), restorePath);
+  const restore = async () => {
+    await psql(flagClosedAtSql(original));
+    settleRestore((rec) => {
+      rec.weightFlags = (rec.weightFlags ?? []).filter((f) => !original.some((o) => o.id === f.id));
+    }, restorePath);
+  };
+  const unhook = onInterrupt(`restore-flag-cancels-${flagger}`, restore);
+  await psql(`update public.match_weight_flags set closed_at = closed_at - interval '8 days' where id in (${original.map((f) => lit(f.id)).join(", ")})`);
+  try {
+    return await fn();
+  } finally {
+    await restore();
+    unhook();
+  }
 }
 
 // --- the sweep ------------------------------------------------------------------------

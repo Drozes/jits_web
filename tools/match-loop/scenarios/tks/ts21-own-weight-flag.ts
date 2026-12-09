@@ -9,8 +9,9 @@ import { T } from "../flows";
 import { TKS_STUBS } from "./stubs";
 import { appAbsenceIn, appCallsIn, openGatewayWindow, type GatewayWindow } from "../../lib/kong";
 import { READY_AT } from "./ts01-happy-path";
-import { blueLeavesTheCancelVerdict, clearBlueFlagCancelLimit, tapInView, finishWithADraw, bothLive, blueTapsReadyAt, expectOwnWeightMatch, ownWeightMatch } from "./ts19-own-weight-happy";
+import { blueLeavesTheCancelVerdict, tapInView, finishWithADraw, bothLive, blueTapsReadyAt, expectOwnWeightMatch, ownWeightMatch } from "./ts19-own-weight-happy";
 
+import { withFlagCancelsAged } from "../../fixtures/timekeeper";
 import { TIMEKEEPER_COPY as C } from "../../../../apps/mobile/lib/match-flow/timekeeper-copy";
 /**
  * TS-21 (plan 7.5): the two-athlete weight flag, Blue on the simulator.
@@ -52,8 +53,8 @@ const scenario: Scenario = {
     if (role !== "challenger" && role !== "challenged") throw new HarnessError(`TS-21 runs with Blue as an athlete (this run: ${role ?? "three simulators"})`);
     await ownWeightMatch(ctx, role, (side, matchId, red) => blueKeeps(ctx, side, matchId, red));
     await ownWeightMatch(ctx, role, (side, matchId, red, gateway) => flagHoldsTheStart(ctx, side, matchId, red, gateway));
-    await clearBlueFlagCancelLimit(ctx);
-    await ownWeightMatch(ctx, role, (side, matchId, red) => blueCancels(ctx, side, matchId, red));
+    // REVIEW-H-r8 m3: earlier harness runs' cancels would hide Blue's Cancel (B-42's soft limit): aged, then put back.
+    await withFlagCancelsAged(ctx.ids.blue, [ctx.ids.blue, ctx.ids.red, ctx.ids.green], () => ownWeightMatch(ctx, role, (side, matchId, red) => blueCancels(ctx, side, matchId, red)), (w, p) => ctx.trace.note("harness", w, p));
     ctx.skip("db:re-weigh-then-continue", "the subject re-weighs in the answer and the flagger continues: not written yet (re-weigh is covered by the cancel case)");
     ctx.skip("db:2-00-timeout-continues", "the 2:00 decision lapse: not written yet");
     ctx.skip("ui:second-athletes-flag", "a second flag by the other athlete: not written yet");
@@ -166,7 +167,7 @@ async function flagHoldsTheStart(ctx: ScenarioCtx, side: MatchSide, matchId: str
   await finishWithADraw(ctx, side);
 }
 
-async function blueCancels(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: MobileOpponent): Promise<void> {
+export async function blueCancels(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: MobileOpponent): Promise<void> {
   const sim = ctx.sim("blue");
   await expectOwnWeightMatch(ctx, matchId, true);
   await ctx.step("Blue reaches the own-weight face-off (Ready at)", () => sim.idb.waitFor(READY_AT, T.step));
