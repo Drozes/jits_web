@@ -69,15 +69,16 @@ export function lockAxis(dx: number, dy: number, lockPt: number = STORIES_AXIS_L
 
 /**
  * The cube's turn `q` for a horizontal drag of `dx` (q > 0 turns toward the
- * next reel). Toward an edge with no neighbour the turn rubber-bands at
- * `CUBE_EDGE_RESIST` of the finger, capped at `CUBE_EDGE_MAX`.
+ * next reel). Only toward previous on the first reel does the turn
+ * rubber-band (`CUBE_EDGE_RESIST` of the finger, capped at
+ * `CUBE_EDGE_MAX`, spec 8.3). Toward next the turn follows the finger even
+ * with no next reel loaded: its release follows the end-of-list rule.
  */
-export function cubeDragProgress(dx: number, width: number, hasPrev: boolean, hasNext: boolean): number {
+export function cubeDragProgress(dx: number, width: number, hasPrev: boolean): number {
   "worklet";
   if (!(width > 0)) return 0;
   const q = -dx / width;
-  const has = q >= 0 ? hasNext : hasPrev;
-  if (!has) return clamp(q * CUBE_EDGE_RESIST, -CUBE_EDGE_MAX, CUBE_EDGE_MAX);
+  if (q < 0 && !hasPrev) return clamp(q * CUBE_EDGE_RESIST, -CUBE_EDGE_MAX, 0);
   return clamp(q, -1, 1);
 }
 

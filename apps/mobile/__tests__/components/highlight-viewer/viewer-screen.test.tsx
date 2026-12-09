@@ -252,6 +252,12 @@ async function flush() {
   });
 }
 
+/** The reel's first frame shows (it counts as watched then, spec 8.9 amended 2026-12-09). */
+async function firstFrame(utils: ReturnType<typeof render>) {
+  await act(async () => utils.getByTestId("expo-video-view").props.onFirstFrameRender());
+  await flush();
+}
+
 async function renderViewer(source: "push" | "bell" | "home" | "profile" | "match_detail" = "home") {
   const utils = render(<ViewerScreen id="h1" source={source} />);
   const rerender = utils.rerender;
@@ -368,12 +374,15 @@ describe("viewer states", () => {
     expect(utils.getByTestId("viewer-making")).toBeTruthy();
     expect(mockSign).not.toHaveBeenCalled();
     // Realtime / polling (the shared progress hook) reports the new live version.
+    mockSign.mockResolvedValue({ ok: true, data: { url: "https://signed/v3.mp4", posterUrl: "https://signed/v3.jpg", version: 3, durationS: 31.2 } });
     mockProgress = progress("ready", { renderTotal: 3, playback: { ...(progress("ready").playback as object), version: 3 } });
     utils.rerender(<ViewerScreen id="h1" source="home" />);
     await flush();
     await waitFor(() => expect(utils.getByTestId("highlight-player")).toBeTruthy());
     expect(utils.queryByTestId("viewer-making")).toBeNull();
     expect(utils.getByTestId("viewer-meta")).toHaveTextContent("SEP 27 · 0:31");
+    expect(mockMarkSeen).not.toHaveBeenCalled();
+    await firstFrame(utils);
     expect(mockMarkSeen).toHaveBeenCalledWith({}, "h1", 3);
     expect(utils.getByTestId("viewer-share")).toBeTruthy();
   });
@@ -603,6 +612,8 @@ describe("share flag and primary CTA", () => {
 describe("seen and telemetry", () => {
   it("marks seen and logs viewer_opened ONCE per version, sweeps the cache once", async () => {
     const utils = await renderViewer("home");
+    expect(mockMarkSeen).not.toHaveBeenCalled();
+    await firstFrame(utils);
     expect(mockMarkSeen).toHaveBeenCalledTimes(1);
     expect(mockMarkSeen).toHaveBeenCalledWith({}, "h1", 2);
     expect(mockTrack).toHaveBeenCalledWith("h1", "viewer_opened", expect.objectContaining({ source: "home" }));
@@ -614,10 +625,12 @@ describe("seen and telemetry", () => {
     await flush();
     expect(mockMarkSeen).toHaveBeenCalledTimes(1);
 
-    // A regeneration lands while watching: the new version is seen too.
+    // A regeneration lands while watching: the new version is seen too, once it is on screen.
+    mockSign.mockResolvedValue({ ok: true, data: { url: "https://signed/v3.mp4", posterUrl: "https://signed/v3.jpg", version: 3, durationS: 31.2 } });
     mockProgress = progress("ready", { renderTotal: 3, playback: { ...(progress("ready").playback as object), version: 3 } });
     utils.rerender(<ViewerScreen id="h1" source="home" />);
     await flush();
+    await firstFrame(utils);
     expect(mockMarkSeen).toHaveBeenCalledTimes(2);
     expect(mockMarkSeen).toHaveBeenLastCalledWith({}, "h1", 3);
     expect(stepsLogged().filter((s) => s === "viewer_opened")).toHaveLength(2);

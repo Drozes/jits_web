@@ -5,6 +5,7 @@ import { MODERATION_COPY } from "@/lib/moderation/moderation-copy";
 import { ContentReportSheet, type ReportTarget } from "@/components/moderation/content-report-sheet";
 import { ReelRailButton } from "./reel-rail-button";
 import type { ReelBinding } from "./reel-binding";
+import { useSheetBack } from "./use-sheet-back";
 
 /** The rail of a reel that is not the athlete's: only Report (App Review 1.2, jits-rog5.11). */
 export function ViewerReportRail({ onPress }: { onPress: () => void }) {
@@ -36,6 +37,8 @@ export function useReelReport(
   const [target, setTarget] = React.useState<ReportTarget | null>(null);
   const open = target !== null;
   const { active, pool, onModalChange } = binding;
+  // Android back closes the report sheet, not the viewer.
+  useSheetBack(open, () => setTarget(null));
   React.useEffect(() => {
     if (!open) return;
     onModalChange?.(true);

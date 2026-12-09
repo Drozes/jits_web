@@ -1,5 +1,5 @@
 import * as React from "react";
-import { AccessibilityInfo, type AccessibilityActionEvent, type AccessibilityActionInfo } from "react-native";
+import { AccessibilityInfo, Platform, type AccessibilityActionEvent, type AccessibilityActionInfo } from "react-native";
 import { reelPlayerLabel } from "@/lib/highlight/highlight-copy";
 import type { ReelItem } from "@/lib/highlight/reel-types";
 import { storiesPositionLabel, VIEWER_COPY } from "../viewer-copy";
@@ -64,34 +64,51 @@ export function storiesLabel(index: number, count: number, more: boolean, item: 
 
 export type StoriesA11yCommand = "next" | "previous" | "toggle" | "close";
 
-/** The adjustable element's actions: C-V12, C-V13, C-V14 (Pause or Play), C-V4, plus the magic tap and escape. */
-export function storiesActions(paused: boolean): AccessibilityActionInfo[] {
+/**
+ * The adjustable element's custom actions: C-V12 Next reel, C-V13 Previous
+ * reel, C-V14 Pause or Play, C-V4 Close.
+ *
+ * iOS (Fabric) builds each `UIAccessibilityCustomAction` from the action's
+ * NAME (the label is ignored), so on iOS the name IS the copy, and swipe up
+ * / down, the magic tap and the escape arrive on their own
+ * (`accessibilityIncrement` / `Decrement` as "increment" / "decrement",
+ * `onMagicTap`, `onAccessibilityEscape`), never listed. Android reads the
+ * label and needs increment and decrement listed for the adjustable swipes.
+ */
+export function storiesActions(paused: boolean, os: string = Platform.OS): AccessibilityActionInfo[] {
+  const toggle = paused ? VIEWER_COPY.play : VIEWER_COPY.pause;
+  if (os === "ios") {
+    return [{ name: VIEWER_COPY.nextReel }, { name: VIEWER_COPY.previousReel }, { name: toggle }, { name: VIEWER_COPY.close }];
+  }
   return [
     { name: "increment" },
     { name: "decrement" },
-    { name: "magicTap" },
-    { name: "escape" },
     { name: "next", label: VIEWER_COPY.nextReel },
     { name: "previous", label: VIEWER_COPY.previousReel },
-    { name: "toggle", label: paused ? VIEWER_COPY.play : VIEWER_COPY.pause },
+    { name: "toggle", label: toggle },
     { name: "close", label: VIEWER_COPY.close },
   ];
 }
 
-/** Maps an accessibility action to the viewer's command (swipe up on an adjustable element is increment = next). */
+/** Maps an accessibility action (by its name on either platform) to the viewer's command. */
 export function storiesCommand(e: AccessibilityActionEvent): StoriesA11yCommand | null {
   switch (e.nativeEvent.actionName) {
     case "increment":
     case "next":
+    case VIEWER_COPY.nextReel:
       return "next";
     case "decrement":
     case "previous":
+    case VIEWER_COPY.previousReel:
       return "previous";
     case "magicTap":
     case "toggle":
+    case VIEWER_COPY.pause:
+    case VIEWER_COPY.play:
       return "toggle";
     case "escape":
     case "close":
+    case VIEWER_COPY.close:
       return "close";
     default:
       return null;

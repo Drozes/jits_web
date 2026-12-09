@@ -72,8 +72,10 @@ function mockProgressFor(mv: string) {
 const mockProgressReads: string[] = [];
 jest.mock("@jits/shared/hooks/use-highlight-progress", () => ({
   useHighlightProgress: (_s: unknown, mv: string | null, opts?: { live?: boolean }) => {
-    if (mv && opts?.live !== false) mockProgressReads.push(mv);
-    return { data: mv ? mockProgressFor(mv) : null, loading: false, error: null, refresh: jest.fn() };
+    const live = opts?.live !== false;
+    if (mv && live) mockProgressReads.push(mv);
+    // A neighbour without a seed has no data (the real hook reads nothing until it is current).
+    return { data: mv && live ? mockProgressFor(mv) : null, loading: false, error: null, refresh: jest.fn() };
   },
 }));
 jest.mock("@jits/shared/api/highlights", () => ({
@@ -131,7 +133,9 @@ jest.mock("@/lib/highlight-share", () => ({
 }));
 
 import { AccessibilityInfo } from "react-native";
-import { fakePlayers, readyPlayer, resetFakeVideo } from "../../support/fake-expo-video";
+import { fakePlayers, readyPlayer, resetFakeVideo, VideoView } from "../../support/fake-expo-video";
+import { Gesture } from "react-native-gesture-handler";
+import { storiesActions, storiesCommand } from "@/components/highlight-viewer/stories/stories-a11y";
 import { StoriesViewer } from "@/components/highlight-viewer/stories/stories-viewer";
 import type { StoriesViewerProps } from "@/components/highlight-viewer/stories/stories-viewer-types";
 import { __resetReelSessionsForTests, createReelSession } from "@/lib/highlight/reel-viewer-session";
@@ -175,6 +179,35 @@ function playerOf(index: number) {
   return fakePlayers[index % 3];
 }
 
+/** The current face's video drew its first frame. */
+async function firstFrame(utils: ReturnType<typeof render>, index: number) {
+  const views = within(utils.getByTestId(`stories-face-${index}`)).UNSAFE_getAllByType(VideoView as never);
+  await act(async () => (views[0].props as { onFirstFrameRender: () => void }).onFirstFrameRender());
+  await flush();
+}
+
+/** A cube drag of `dx` released at `vx` pt/s, then the spring runs out. */
+async function drag(dx: number, vx = 0, settle = true) {
+  await act(async () => {
+    fireGestureHandler(getByGestureTestId("stories-pan"), [
+      { state: State.BEGAN, translationX: 0, velocityX: 0 },
+      { state: State.ACTIVE, translationX: dx / 2, velocityX: vx },
+      { state: State.ACTIVE, translationX: dx, velocityX: vx },
+      { state: State.END, translationX: dx, velocityX: vx },
+    ]);
+  });
+  if (settle) await settleSprings();
+}
+
+async function settleSprings() {
+  for (let i = 0; i < 20; i++) {
+    await act(async () => {
+      jest.advanceTimersByTime(100);
+    });
+  }
+  await flush();
+}
+
 async function endReel(index: number) {
   await act(async () => playerOf(index).emit("playToEnd"));
   await flush();
@@ -200,11 +233,17 @@ afterEach(() => {
 });
 
 describe("open", () => {
-  it("lands on the tapped reel, reports it and counts it watched at open (S32)", async () => {
-    const { h, getByTestId } = await openLane([reel(1), reel(2), reel(3)], 1);
+  it("lands on the tapped reel; it counts as watched at its first frame, not at open (S32)", async () => {
+    const utils = await openLane([reel(1), reel(2), reel(3)], 1);
+    const { h, getByTestId } = utils;
     expect(h.onActiveChange).toHaveBeenCalledWith("h2", 1);
+    expect(h.onReelWatched).not.toHaveBeenCalled();
+    await firstFrame(utils, 1);
     expect(h.onReelWatched).toHaveBeenCalledTimes(1);
     expect(h.onReelWatched).toHaveBeenCalledWith({ highlightId: "h2", version: 1, item: expect.objectContaining({ highlightId: "h2" }) });
+    // Off-screen faces are hidden from a screen reader.
+    expect(getByTestId("stories-cube-face-0").props.accessibilityElementsHidden).toBe(true);
+    expect(getByTestId("stories-cube-face-1").props.accessibilityElementsHidden).toBe(false);
     // The current reel and its two neighbours are mounted; only the current face takes touches.
     expect(getByTestId("stories-cube-face-1").props.pointerEvents).toBe("box-none");
     expect(getByTestId("stories-cube-face-0").props.pointerEvents).toBe("none");
@@ -295,22 +334,25 @@ describe("tap zones (S1, S2)", () => {
 });
 
 describe("hold (S3)", () => {
-  it("a hold pauses the reel and the release resumes it; a held release is never a tap", async () => {
+  it("a reel that ends during a hold does not advance until the release, then does (S3, S8)", async () => {
     const { h } = await openLane([reel(1), reel(2)], 0);
     await act(async () => readyPlayer(0));
     await flush();
     const p = playerOf(0);
     expect(p.playing).toBe(true);
-    p.pause.mockClear();
-    p.play.mockClear();
+    let advancedWhileHeld: boolean | null = null;
+    // The hold pauses the reel; it happens to end right then.
+    p.pause.mockImplementationOnce(() => {
+      p.playing = false;
+      p.emit("playToEnd");
+      advancedWhileHeld = h.onActiveChange.mock.calls.length > 1;
+    });
     await act(async () => {
       fireGestureHandler(getByGestureTestId("stories-hold"), [{ state: State.BEGAN }, { state: State.ACTIVE }, { state: State.END }]);
     });
     await flush();
-    expect(p.pause).toHaveBeenCalled();
-    expect(p.play).toHaveBeenCalled();
-    expect(p.pause.mock.invocationCallOrder[0]).toBeLessThan(p.play.mock.invocationCallOrder[p.play.mock.invocationCallOrder.length - 1]);
-    expect(h.onActiveChange).toHaveBeenCalledTimes(1);
+    expect(advancedWhileHeld).toBe(false);
+    expect(h.onActiveChange).toHaveBeenLastCalledWith("h2", 1);
   });
 });
 
@@ -392,9 +434,18 @@ describe("single-reel mode", () => {
     expect(h.onRequestClose).toHaveBeenCalledWith("end_of_list");
   });
 
-  it("emits watched once its version is known, with no item (the own path)", async () => {
-    const { h } = await openSingle();
-    expect(h.onReelWatched).toHaveBeenCalledWith({ highlightId: "h1", version: 1, item: null });
+  it("emits watched at its first frame with the version on screen and no item (the own path)", async () => {
+    const utils = await openSingle();
+    expect(utils.h.onReelWatched).not.toHaveBeenCalled();
+    await firstFrame(utils, 0);
+    expect(utils.h.onReelWatched).toHaveBeenCalledWith({ highlightId: "h1", version: 1, item: null });
+  });
+
+  it("an empty link reports no landing", async () => {
+    const h = handlers();
+    render(<StoriesViewer mode={{ kind: "single", highlightId: "", source: "push" }} suspended={false} chromeHidden={false} {...h} />);
+    await flush();
+    expect(h.onActiveChange).not.toHaveBeenCalled();
   });
 });
 
@@ -411,7 +462,7 @@ describe("error skip (S22)", () => {
     await flush();
     expect(h.onActiveChange).toHaveBeenLastCalledWith("h3", 2);
     expect(h.onReelWatched.mock.calls.map((c) => c[0].highlightId)).not.toContain("h2");
-    expect(mockCapture).toHaveBeenCalledWith("reels.viewer_error_skip", expect.objectContaining({ tags: { lane: "home", kind: "own", reason: "not_found" } }));
+    expect(mockCapture).toHaveBeenCalledWith("reels.viewer_error_skip", expect.objectContaining({ tags: { "reels.lane": "home", "reels.kind": "own", "reels.reason": "not_found" } }));
   });
 });
 
@@ -438,5 +489,149 @@ describe("accessibility (S36 to S38)", () => {
     await endReel(0);
     expect(h.onActiveChange).toHaveBeenCalledTimes(1);
     expect(announce).toHaveBeenCalledWith("Reel ended");
+  });
+});
+
+describe("cube pan (S5, S6, S7)", () => {
+  beforeEach(() => jest.useFakeTimers());
+
+  it("commits past 25% and lands on the next reel", async () => {
+    const { h } = await openLane([reel(1), reel(2), reel(3)], 0);
+    await drag(-200);
+    expect(h.onActiveChange).toHaveBeenLastCalledWith("h2", 1);
+    expect(mockTrack).toHaveBeenCalledWith("h2", "viewer_opened", expect.objectContaining({ method: "swipe", swiped: true }));
+  });
+
+  it("a flick commits; a short slow drag springs back", async () => {
+    const { h } = await openLane([reel(1), reel(2), reel(3)], 1);
+    await drag(-40);
+    expect(h.onActiveChange).toHaveBeenCalledTimes(1);
+    await drag(40, 900);
+    expect(h.onActiveChange).toHaveBeenLastCalledWith("h1", 0);
+  });
+
+  it("toward previous on the first reel always springs back", async () => {
+    const { h } = await openLane([reel(1), reel(2)], 0);
+    await drag(380, 1500);
+    expect(h.onActiveChange).toHaveBeenCalledTimes(1);
+    expect(h.onRequestClose).not.toHaveBeenCalled();
+  });
+
+  it("toward next on the last reel follows the end-of-list rule: closes when truly out", async () => {
+    const { h } = await openLane([reel(1), reel(2)], 1);
+    await drag(-300);
+    expect(h.onActiveChange).toHaveBeenCalledTimes(1);
+    expect(h.onRequestClose).toHaveBeenCalledWith("end_of_list");
+  });
+
+  it("a second flick during a committed turn is ignored (busy until the landing)", async () => {
+    const { h } = await openLane([reel(1), reel(2), reel(3), reel(4)], 1);
+    await drag(-300, 0, false);
+    // Back the other way while the first turn is still running: ignored from its start.
+    await drag(300, 0, false);
+    await settleSprings();
+    expect(h.onActiveChange.mock.calls.map((c) => c[1])).toEqual([1, 2]);
+    // Free again after the landing.
+    await drag(-300);
+    expect(h.onActiveChange).toHaveBeenLastCalledWith("h4", 3);
+  });
+
+  it("composes the shell's dismiss pan", async () => {
+    const onDismiss = jest.fn();
+    const dismissGesture = Gesture.Pan().withTestId("shell-dismiss").runOnJS(true).onEnd(onDismiss);
+    const { h } = await openLane([reel(1), reel(2)], 0, undefined, { dismissGesture });
+    await act(async () => {
+      fireGestureHandler(getByGestureTestId("shell-dismiss"), [{ state: State.BEGAN }, { state: State.ACTIVE, translationY: 200 }, { state: State.END, translationY: 200 }]);
+    });
+    expect(onDismiss).toHaveBeenCalled();
+    expect(h.onActiveChange).toHaveBeenCalledTimes(1);
+    expect(getByGestureTestId("stories-pan")).toBeTruthy();
+  });
+});
+
+describe("blocked and closing", () => {
+  it("a page landing while the shell suspends the viewer waits for the release (S3 of the review)", async () => {
+    let resolve: (items: ReelItem[]) => void = () => {};
+    const loadMore = jest.fn(() => new Promise<ReelItem[]>((r) => (resolve = r)));
+    const h = handlers();
+    const session = createReelSession({ items: [reel(1)], startIndex: 0, lane: "home", loadMore })!;
+    const el = (suspended: boolean) => <StoriesViewer mode={{ kind: "lane", session }} suspended={suspended} chromeHidden={false} {...h} />;
+    const utils = render(el(false));
+    await flush();
+    await tap(300);
+    utils.rerender(el(true));
+    await flush();
+    await act(async () => resolve([reel(2)]));
+    await flush();
+    expect(h.onActiveChange).toHaveBeenCalledTimes(1);
+    utils.rerender(el(false));
+    await flush();
+    expect(h.onActiveChange).toHaveBeenLastCalledWith("h2", 1);
+  });
+
+  it("closes once: a second tap or Close after the first close request does nothing", async () => {
+    const { h, getAllByTestId } = await openLane([reel(1)], 0);
+    await tap(300);
+    await tap(300);
+    fireEvent.press(getAllByTestId("viewer-close")[0]);
+    await endReel(0);
+    expect(h.onRequestClose).toHaveBeenCalledTimes(1);
+    expect(h.onRequestClose).toHaveBeenCalledWith("end_of_list");
+  });
+
+  it("while the shell hides the chrome it takes no touches", async () => {
+    const { getByTestId } = await openLane([reel(1)], 0, undefined, { chromeHidden: true });
+    expect(within(getByTestId("stories-face-0")).getByTestId("viewer-header-chrome").props.pointerEvents).toBe("none");
+  });
+});
+
+describe("neighbours (S14, S15, review S5)", () => {
+  it("a neighbour with no progress read plays its prefetched item on the cut", async () => {
+    const { getByTestId } = await openLane([reel(1), reel(2), reel(3)], 0);
+    await flush(8);
+    expect(within(getByTestId("stories-face-1")).getByTestId("highlight-player")).toBeTruthy();
+  });
+});
+
+describe("C-V10 covers the page (review S2)", () => {
+  it("the page under the badge takes no touches and no screen reader focus", async () => {
+    jest.useFakeTimers();
+    mockMissing.add("h2");
+    const { getByTestId } = await openLane([reel(1), reel(2), reel(3)], 1);
+    const page = getByTestId("stories-page-1");
+    expect(page.props.pointerEvents).toBe("none");
+    expect(page.props.accessibilityElementsHidden).toBe(true);
+    expect(within(getByTestId("stories-face-1")).getByTestId("stories-cannot-play-badge").props.accessibilityLiveRegion).toBe("polite");
+  });
+});
+
+describe("accessibility action names (review S1)", () => {
+  it("iOS names the custom actions with the copy and lists no standard actions", () => {
+    expect(storiesActions(false, "ios").map((a) => a.name)).toEqual(["Next reel", "Previous reel", "Pause", "Close"]);
+    expect(storiesActions(true, "ios").map((a) => a.name)).toContain("Play");
+  });
+
+  it("Android keeps increment and decrement and labels its actions", () => {
+    const actions = storiesActions(false, "android");
+    expect(actions.map((a) => a.name)).toEqual(["increment", "decrement", "next", "previous", "toggle", "close"]);
+    expect(actions.find((a) => a.name === "next")?.label).toBe("Next reel");
+  });
+
+  it("maps both platforms' names back to commands", () => {
+    const cmd = (actionName: string) => storiesCommand({ nativeEvent: { actionName } } as never);
+    expect(cmd("Next reel")).toBe("next");
+    expect(cmd("increment")).toBe("next");
+    expect(cmd("Previous reel")).toBe("previous");
+    expect(cmd("Play")).toBe("toggle");
+    expect(cmd("Pause")).toBe("toggle");
+    expect(cmd("Close")).toBe("close");
+    expect(cmd("bogus")).toBeNull();
+  });
+
+  it("an iOS-named action moves the viewer", async () => {
+    const { h, getByTestId } = await openLane([reel(1), reel(2)], 0);
+    await act(async () => getByTestId("stories-gesture-layer").props.onAccessibilityAction({ nativeEvent: { actionName: "Next reel" } }));
+    await flush();
+    expect(h.onActiveChange).toHaveBeenLastCalledWith("h2", 1);
   });
 });

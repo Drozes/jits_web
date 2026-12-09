@@ -41,8 +41,12 @@ export interface StoriesViewerModel {
   togglePause: () => void;
   setHeld: (held: boolean) => void;
   setDragging: (dragging: boolean) => void;
-  /** A cube turn committed toward `dir` (the cube already shows the new reel). */
-  commit: (dir: -1 | 1) => void;
+  /**
+   * A cube turn committed to reel `target` (the cube already shows it).
+   * False when the landing is refused (out of range, closing): the cube
+   * puts its current face back.
+   */
+  commit: (target: number) => boolean;
   close: (reason: StoriesCloseReason) => void;
   onModalChange: (index: number, open: boolean) => void;
   onVersion: (index: number, version: number, item?: ReelItem | null, durationS?: number | null) => void;
@@ -72,8 +76,13 @@ export interface StoriesViewerModel {
  *   slot) and the one after it signed, both posters warmed;
  * - auto-advance on `playToEnd`, never while held, dragging, suspended by
  *   the shell or a sheet, paused, or with a screen reader (then C-V15);
- * - the watched rule (the tapped reel at open, any other after 1 s of
- *   playback or at its end; not a reel that cannot play; once per reel);
+ * - the watched rule (the tapped reel once its first frame shows, any
+ *   reel after 1 s of playback or at its end; never a reel that cannot
+ *   play; once per reel and render, with the version on screen);
+ * - one close: the first close request latches, every later close, tap,
+ *   auto-advance and skip is ignored;
+ * - a landing or an auto-advance that came due while the viewer was held,
+ *   dragged, suspended or under a sheet runs when it is released;
  * - the error skip (C-V10 for 1.5 s, then on as a right tap would);
  * - landing telemetry (`viewer_swiped` per own landing with its method).
  */
@@ -125,6 +134,10 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
     singleItem: null as ReelItem | null,
     held: false,
     dragging: false,
+    /** The first close request went out; nothing else moves the viewer. */
+    closing: false,
+    /** The reel the viewer opened on (it counts once its first frame shows). */
+    tapped: startIndex,
     suspended: props.suspended,
     sheetOpen: false,
     screenReader: false,
@@ -141,7 +154,8 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
     const id = idOf(index);
     if (!id) return;
     const item = single ? s.singleItem : (s.items[index] ?? null);
-    const version = single ? s.singleVersion : (item?.version ?? null);
+    // The render on screen (a regeneration may have replaced the lane item's version).
+    const version = pool.loadedVersion(index) ?? (single ? s.singleVersion : (item?.version ?? null));
     // Single-reel mode waits for its version (the page's live render).
     if (single && version == null) return;
     // Once per reel and render: a regeneration landing while watched is a new reel to the ring (8.8).
@@ -151,9 +165,9 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
     cb.current.onReelWatched({ highlightId: id, version, item });
   };
 
-  const land = (index: number, method: LandingMethod) => {
+  const land = (index: number, method: LandingMethod): boolean => {
     const from = s.active;
-    if (single || index === from || index < 0 || index >= s.items.length) return;
+    if (s.closing || single || index === from || index < 0 || index >= s.items.length) return false;
     s.active = index;
     s.methods.set(index, method);
     s.swiped.add(index);
@@ -171,9 +185,15 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
     setSkipDue(null);
     setUserPaused(false);
     cb.current.onActiveChange(item.highlightId, index);
+    return true;
   };
 
-  const close = (reason: StoriesCloseReason) => cb.current.onRequestClose(reason);
+  const close = (reason: StoriesCloseReason) => {
+    if (s.closing) return;
+    s.closing = true;
+    s.waiting = null;
+    cb.current.onRequestClose(reason);
+  };
 
   const load = () => {
     const more = session?.loadMore;
@@ -189,17 +209,16 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
         if (merged.length === s.items.length) {
           s.exhausted = true;
           setExhausted(true);
-          if (s.waiting) {
-            s.waiting = null;
-            close("end_of_list");
-          }
+          // Truly out: a waiting next closes (once the viewer is free to move).
+          if (s.waiting && !blockedNow()) close("end_of_list");
           return;
         }
         if (session) session.items = merged;
         s.items = merged;
         setItems(merged);
         const waiting = s.waiting;
-        if (waiting) land(s.active + 1, waiting);
+        // A held, dragged, suspended or sheet-covered viewer lands when released (`resume`).
+        if (waiting && !blockedNow()) land(s.active + 1, waiting);
       })
       .catch(() => {
         s.loading = false;
@@ -218,6 +237,7 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
   };
 
   const next = (method: LandingMethod) => {
+    if (s.closing) return;
     const decision = nextDecision({
       hasNext: !single && s.active + 1 < s.items.length,
       single,
@@ -235,21 +255,43 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
   };
 
   const prev = (method: LandingMethod) => {
+    if (s.closing) return;
     if (!single && s.active > 0) land(s.active - 1, method);
     else pool.restart(s.active);
   };
 
-  const blockedNow = () => s.held || s.dragging || s.suspended || s.sheetOpen;
+  function blockedNow(): boolean {
+    return s.held || s.dragging || s.suspended || s.sheetOpen;
+  }
+
+  /** Released: a landing that waited for the next page, or a reel that ended meanwhile, goes now. */
+  const resume = () => {
+    if (s.closing || blockedNow()) return;
+    if (s.waiting) {
+      const waiting = s.waiting;
+      s.waiting = null;
+      next(waiting);
+      return;
+    }
+    if (pool.hasEnded(s.active) && !s.screenReader && !pool.isUserPaused()) next("auto");
+  };
+
+  /** The current reel counts as watched (S32): the tapped one at its first frame, any after 1 s or at its end. */
+  const checkWatched = () => {
+    const i = s.active;
+    const first = i === s.tapped && pool.hasShownFrame(i);
+    if (first || isWatched(pool.playedSeconds(i), pool.hasEnded(i))) emitWatched(i);
+  };
 
   // Every callback handed out is stable; they read the latest state from `s`.
-  const api = React.useRef({ land, next, prev, load, emitWatched, close, blockedNow });
-  api.current = { land, next, prev, load, emitWatched, close, blockedNow };
+  const api = React.useRef({ land, next, prev, load, emitWatched, close, blockedNow, resume, checkWatched });
+  api.current = { land, next, prev, load, emitWatched, close, blockedNow, resume, checkWatched };
 
   const [stable] = React.useState(() => ({
     next: (method: LandingMethod) => api.current.next(method),
     prev: (method: LandingMethod) => api.current.prev(method),
     tap: (zone: "previous" | "next") => {
-      if (api.current.blockedNow()) return;
+      if (s.closing || api.current.blockedNow()) return;
       if (zone === "previous") api.current.prev("tap");
       else api.current.next("tap");
     },
@@ -262,17 +304,19 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
       s.held = next;
       pool.setHeld(s.held || s.dragging || s.suspended);
       setHeldState(next);
+      if (!next) api.current.resume();
     },
     setDragging: (next: boolean) => {
       s.dragging = next;
       pool.setHeld(s.held || s.dragging || s.suspended);
       setDraggingState(next);
+      if (!next) api.current.resume();
     },
-    commit: (dir: -1 | 1) => {
+    commit: (target: number): boolean => {
       s.dragging = false;
       pool.setHeld(s.held || s.suspended);
       setDraggingState(false);
-      api.current.land(s.active + dir, "swipe");
+      return api.current.land(target, "swipe");
     },
     close: (reason: StoriesCloseReason) => api.current.close(reason),
     onModalChange: (index: number, open: boolean) =>
@@ -286,8 +330,8 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
       s.singleVersion = version;
       s.singleItem = item ?? null;
       setSingleInfo({ item: item ?? null, durationS: durationS ?? null });
-      // Single-reel mode: the linked reel counts as watched at open, once its version is known (and again for a newer render).
-      api.current.emitWatched(0);
+      // A newer render that is already on screen counts again.
+      api.current.checkWatched();
     },
     onUnplayable: (index: number, reason: ReelUnplayableReason | null) => {
       if ((s.unplayable[index] ?? null) === reason) return;
@@ -318,10 +362,17 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
     cb.current.onGesturesBlockedChange(sheetOpen);
   }, [sheetOpen]);
 
-  // The first landing, and the tapped reel counts as watched at open (lane mode).
+  // A shell suspension or a sheet ending releases the viewer too.
+  const blocked = held || dragging || props.suspended || sheetOpen;
   React.useEffect(() => {
-    cb.current.onActiveChange(idOf(startIndex), startIndex);
-    if (!single) api.current.emitWatched(startIndex);
+    if (!blocked) api.current.resume();
+  }, [blocked]);
+
+  // The first landing (never an empty id: an empty lane or a missing link reports nothing).
+  React.useEffect(() => {
+    s.alive = true;
+    const id = idOf(startIndex);
+    if (id) cb.current.onActiveChange(id, startIndex);
     return () => {
       s.alive = false;
       if (s.retry) clearTimeout(s.retry);
@@ -331,25 +382,27 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Any other reel counts after 1 s of playback while current, or at its end.
-  React.useEffect(
-    () =>
-      pool.subscribeProgress(() => {
-        const i = s.active;
-        if (isWatched(pool.playedSeconds(i), pool.hasEnded(i))) api.current.emitWatched(i);
-      }),
-    [pool, s],
-  );
+  // The watched rule follows playback (1 s, the end) and the pool's state (the first frame).
+  React.useEffect(() => {
+    const check = () => api.current.checkWatched();
+    const offProgress = pool.subscribeProgress(check);
+    const offState = pool.subscribe(check);
+    return () => {
+      offProgress();
+      offState();
+    };
+  }, [pool]);
 
   // Auto-advance: the current reel ended.
   React.useEffect(() => {
     pool.onEnded((index) => {
-      if (index !== s.active) return;
+      if (index !== s.active || s.closing) return;
       api.current.emitWatched(index);
       if (s.screenReader) {
         announce(VIEWER_COPY.reelEnded);
         return;
       }
+      // A held or covered viewer advances when released (`resume`).
       if (api.current.blockedNow() || pool.isUserPaused()) return;
       api.current.next("auto");
     });
@@ -387,9 +440,8 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
     return () => clearTimeout(t);
   }, [single, currentReason, active]);
   // ... then it moves on as a right tap would; a held or sheet-suspended viewer waits.
-  const blocked = held || dragging || props.suspended || sheetOpen;
   React.useEffect(() => {
-    if (skipDue === null || skipDue !== s.active || blocked) return;
+    if (skipDue === null || skipDue !== s.active || blocked || s.closing) return;
     setSkipDue(null);
     const item = s.items[skipDue];
     const reason = s.unplayable[skipDue];

@@ -109,6 +109,19 @@ export function useSlotFirstFrame(pool: ReelPoolController, slot: number | null)
   }, [pool, slot]);
 }
 
+const NO_POOL_SUB = () => () => undefined;
+const NOT_LOADED = () => false;
+
+/**
+ * The page's slot holds its item (the stories viewer prefetched and offered
+ * it): a neighbour page plays it on a cut even before its own progress read
+ * (spec 8.8, first frame on the cut). False without a pool.
+ */
+export function useReelLoaded(pool: ReelPoolController | null, index: number): boolean {
+  const get = React.useCallback(() => (pool ? pool.isLoaded(index) : false), [pool, index]);
+  return React.useSyncExternalStore(pool ? pool.subscribe : NO_POOL_SUB, pool ? get : NOT_LOADED, pool ? get : NOT_LOADED);
+}
+
 export function useReelSlot(pool: ReelPoolController, index: number): SlotSnapshot {
   const get = React.useCallback(() => pool.snapshot(index), [pool, index]);
   return React.useSyncExternalStore(pool.subscribe, get, get);

@@ -21,6 +21,15 @@ OTA-eligible (no native dependency, no `app.json` change). The full-screen reel 
 **Removed**
 - The vertical pager (`reel-pager.tsx`, `reel-pager-page.tsx`, `use-reel-pager.ts`), the 2 pt bottom progress bar (`reel-progress-bar.tsx`), the tap-to-pause glyph, the swipe hint C-V1 (`swipe-hint.tsx`, `lib/highlight/swipe-hint.ts`, `lib/highlight/use-swipe-hint.ts`; `reels:swipe-hint:v1` is no longer read or written), the caught-up caption C-V2 and `reel-top-line.tsx`, with their tests.
 
+**Fixed (review round 1)**
+- Cube: a committed turn keeps the cube busy until React lands on the target (index, edges and busy synced in a layout effect), the commit passes the absolute target index, a pan that began while busy is ignored to its end, and a refused landing puts the current face back. No rubber band toward next: a release past the threshold on the last loaded reel follows the end-of-list rule.
+- Watched rule amended (spec 8.9, S32): the tapped reel counts once its first frame shows, not at open, so a failed reel keeps its ring; the version marked is the render on screen (`ReelPoolController.loadedVersion`, `hasShownFrame`).
+- One close: after the first close request every later close, tap, auto-advance and skip is ignored. A landing waiting on the next page, or a reel that ended, while held, dragged, suspended or under a sheet runs on release.
+- `reels.viewer_error_skip` tags are `reels.lane`, `reels.kind`, `reels.reason`.
+- Accessibility: on iOS the custom actions are named with the copy (Next reel, Previous reel, Pause or Play, Close); Android keeps increment and decrement. Off-screen cube faces and the page under the C-V10 badge are hidden from screen readers and take no touches; the chrome takes no touches while the shell hides it.
+- A neighbour page plays its prefetched slot on the cut even before its own progress read (`useReelLoaded`).
+- Android back closes an open viewer sheet (pre-share, Instagram handle, report) before the viewer: `apps/mobile/components/highlight-viewer/use-sheet-back.ts`.
+
 ### Tooling: Trello <-> beads sync (`tools/trello-sync/`)
 
 Dev tooling only; no app, backend or OTA impact. A plain-Node CLI that keeps the team's Trello planning board ("ELO RATED LANNING", `1WBeyrpN`) and the two beads databases (jits_web, jr_be) in step. Everything is a dry run unless `--apply` is passed; Trello-to-beads changes (links, new beads, status changes) run only for explicitly approved proposal ids.

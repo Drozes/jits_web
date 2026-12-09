@@ -40,7 +40,14 @@ export function StoriesCubeFace(props: {
   }, [index, width, reduceMotion]);
   const dim = useAnimatedStyle(() => ({ opacity: cubeFace(index - activeIndex.value, q.value, width, reduceMotion).dim }), [index, width, reduceMotion]);
   return (
-    <Animated.View testID={`stories-cube-face-${index}`} pointerEvents={props.interactive ? "box-none" : "none"} style={[StyleSheet.absoluteFill, { backfaceVisibility: "hidden" }, face]}>
+    <Animated.View
+      testID={`stories-cube-face-${index}`}
+      pointerEvents={props.interactive ? "box-none" : "none"}
+      // An off-screen face is invisible to a screen reader too.
+      accessibilityElementsHidden={!props.interactive}
+      importantForAccessibility={props.interactive ? "auto" : "no-hide-descendants"}
+      style={[StyleSheet.absoluteFill, { backfaceVisibility: "hidden" }, face]}
+    >
       {props.children}
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: darkTokens.bgPrimary }, dim]} />
     </Animated.View>

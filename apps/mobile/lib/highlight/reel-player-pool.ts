@@ -74,6 +74,8 @@ interface Slot {
   playedS: number;
   /** The last time update while current, s (null after a seek or a new item). */
   lastTime: number | null;
+  /** The render version of the loaded item (the watched version, spec 8.9). */
+  version: number | null;
 }
 
 interface Offer {
@@ -98,7 +100,7 @@ function safe(fn: () => void): void {
 }
 
 function emptySlot(): Slot {
-  return { index: null, key: null, url: null, seq: 0, doneSeq: 0, ready: false, played: false, firstFrame: false, progress: 0, offAspect: false, wantPlay: false, ended: false, playedS: 0, lastTime: null };
+  return { index: null, key: null, url: null, seq: 0, doneSeq: 0, ready: false, played: false, firstFrame: false, progress: 0, offAspect: false, wantPlay: false, ended: false, playedS: 0, lastTime: null, version: null };
 }
 
 export class ReelPoolController {
@@ -201,6 +203,18 @@ export class ReelPoolController {
     return k !== null && this.slots[k].ended;
   }
 
+  /** The page's reel has drawn a first frame (it is on screen, not the poster). */
+  hasShownFrame(index: number): boolean {
+    const k = this.slotOf(index);
+    return k !== null && this.slots[k].url !== null && this.slots[k].firstFrame;
+  }
+
+  /** The render version loaded in the page's slot (null when none is). */
+  loadedVersion(index: number): number | null {
+    const k = this.slotOf(index);
+    return k === null ? null : this.slots[k].version;
+  }
+
   /** The athlete paused the current reel (accessibility Pause or the magic tap). */
   isUserPaused(): boolean {
     return this.userPaused;
@@ -227,6 +241,7 @@ export class ReelPoolController {
       s.index = index;
       s.key = null;
       s.url = null;
+      s.version = null;
       s.ready = s.played = s.firstFrame = s.offAspect = s.ended = false;
       s.progress = 0;
       s.playedS = 0;
@@ -426,6 +441,7 @@ export class ReelPoolController {
     if (sameKey) safe(() => (at = player.currentTime));
     s.key = key;
     s.url = source.url;
+    s.version = source.version;
     if (!sameKey) {
       s.ready = s.played = s.firstFrame = s.offAspect = s.ended = false;
       s.progress = 0;

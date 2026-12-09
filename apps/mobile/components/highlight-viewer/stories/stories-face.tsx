@@ -64,13 +64,23 @@ export const StoriesFace = React.memo(function StoriesFace(props: StoriesFacePro
     }),
     [pool, index, current, canManage, props.swiped, props.method, item, props.firstOpen, modalChange, props.onVersion, props.onUnplayable, props.arrivalShare],
   );
+  const skipping = !!item && props.unplayable !== null;
   let body: React.ReactNode;
   if (item && playsFromItem(item)) body = <PublicReelPage item={item} binding={binding} onClose={props.onClose} />;
   else body = <ViewerPage id={item ? item.highlightId : (props.singleId || undefined)} source={props.source} binding={binding} onClose={props.onClose} />;
   return (
     <View testID={`stories-face-${index}`} pointerEvents="box-none" style={StyleSheet.absoluteFill}>
-      {body}
-      {item && props.unplayable ? <StoriesCannotPlay item={item} current={current} /> : null}
+      {/* Under C-V10 the page's own message (Back, Try again) takes no touch and no screen reader focus. */}
+      <View
+        testID={`stories-page-${index}`}
+        pointerEvents={skipping ? "none" : "box-none"}
+        accessibilityElementsHidden={skipping}
+        importantForAccessibility={skipping ? "no-hide-descendants" : "auto"}
+        style={StyleSheet.absoluteFill}
+      >
+        {body}
+      </View>
+      {skipping && item ? <StoriesCannotPlay item={item} current={current} /> : null}
       <ViewerHeader onClose={props.onClose} bars={<StoriesProgressBars pool={pool} index={index} count={props.count} current={current} width={props.width} />} />
     </View>
   );

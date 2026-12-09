@@ -6,6 +6,7 @@ import { SHARE_COPY } from "@/lib/highlight-share";
 import { ViewerMessage, ViewerSkeleton } from "./viewer-states";
 import { ReelPosterImage, ReelVideo, type ReelPoster } from "./reel-video";
 import type { ReelBinding } from "./reel-binding";
+import { useReelLoaded } from "@/lib/highlight/use-reel-player-pool";
 
 const GUTTER = 16;
 
@@ -38,6 +39,8 @@ export function ViewerFrame({ binding, source, playbackFailed, onRetry }: Viewer
   // page's own signed source arrives with a different URL). If it fails to
   // load (an expired lane URL, nothing cached), the page's own poster takes over.
   const [laneFailed, setLaneFailed] = React.useState(false);
+  // The slot may hold the item before this page's own read (a prefetched neighbour): play it then too.
+  const loaded = useReelLoaded(binding?.pool ?? null, binding?.index ?? -1);
   const onPosterError = React.useCallback(() => setLaneFailed(true), []);
   const lane = binding?.poster?.url && !laneFailed ? binding.poster : null;
   const poster: ReelPoster | null = lane
@@ -55,7 +58,7 @@ export function ViewerFrame({ binding, source, playbackFailed, onRetry }: Viewer
         action={{ testID: "viewer-play-retry", label: SHARE_COPY.tryAgain, variant: "secondary", onPress: onRetry }}
       />
     );
-  } else if (source && binding) {
+  } else if (binding && (source || loaded)) {
     body = <ReelVideo pool={binding.pool} index={binding.index} poster={poster ?? { url: null, path: null }} onPosterError={lane ? onPosterError : undefined} />;
   } else if (poster?.url) {
     body = <ReelPosterImage poster={poster} onError={lane ? onPosterError : undefined} />;

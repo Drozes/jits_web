@@ -39,16 +39,17 @@ describe("axis lock (8 pt)", () => {
 
 describe("cube drag and release (S5, S6, S7)", () => {
   it("follows the finger: a left drag turns toward next", () => {
-    expect(cubeDragProgress(-195, 390, true, true)).toBeCloseTo(0.5);
-    expect(cubeDragProgress(195, 390, true, true)).toBeCloseTo(-0.5);
-    expect(cubeDragProgress(-900, 390, true, true)).toBe(1);
-    expect(cubeDragProgress(-100, 0, true, true)).toBe(0);
+    expect(cubeDragProgress(-195, 390, true)).toBeCloseTo(0.5);
+    expect(cubeDragProgress(195, 390, true)).toBeCloseTo(-0.5);
+    expect(cubeDragProgress(-900, 390, true)).toBe(1);
+    expect(cubeDragProgress(-100, 0, true)).toBe(0);
   });
 
-  it("rubber-bands at an edge: 25% of the travel, at most 18% of the width", () => {
-    expect(cubeDragProgress(100, 400, false, true)).toBeCloseTo(-0.0625);
-    expect(cubeDragProgress(2000, 400, false, true)).toBe(-CUBE_EDGE_MAX);
-    expect(cubeDragProgress(-2000, 400, true, false)).toBe(CUBE_EDGE_MAX);
+  it("rubber-bands toward previous on the first reel only: 25% of the travel, at most 18% of the width", () => {
+    expect(cubeDragProgress(100, 400, false)).toBeCloseTo(-0.0625);
+    expect(cubeDragProgress(2000, 400, false)).toBe(-CUBE_EDGE_MAX);
+    // Toward next it follows the finger (the release follows the end-of-list rule).
+    expect(cubeDragProgress(-200, 400, false)).toBeCloseTo(0.5);
   });
 
   it("commits past 25% or on a 450 pt/s flick in the drag direction, else springs back", () => {
