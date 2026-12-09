@@ -86,6 +86,11 @@ export const RETIRED_COPY = {
   "TK-F3": "WEIGHTS CONFIRMED",
   "TK-F4": "Weight looks right, I'm ready",
   "TK-F7": (name: string) => `${name} says your weight doesn't look right. Re-weigh to continue.`,
+  // The retired picker chip (successor TKS-029), with the deck's m:ss and spoken forms frozen here too.
+  "TK-W1": {
+    text: (seconds: number) => `CANCELS IN ${Math.floor(Math.max(0, Math.floor(seconds)) / 60)}:${String(Math.max(0, Math.floor(seconds)) % 60).padStart(2, "0")}`,
+    a11y: (seconds: number) => `Match cancels in ${Math.floor(Math.max(0, Math.floor(seconds)) / 60)} minutes ${Math.max(0, Math.floor(seconds)) % 60} seconds`,
+  },
 } as const;
 const R = RETIRED_COPY;
 

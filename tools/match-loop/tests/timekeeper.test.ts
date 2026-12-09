@@ -72,7 +72,7 @@ import {
 import { metroProjectRoot, metroTreeProblem } from "../oracle/logs";
 import { TIMEKEEPER_DECK_MESSAGES } from "@jits/shared/api/timekeeper";
 import { droppedOut, historyVerdict, recipientsOf } from "../oracle/tk-db";
-import { anyNameRe, CONSUMED_IDS, countdownSeconds, DEADLINE_CHIP_RE, NO_CONTEST_CHIP_RE, nameForms, READY_CONTROL, TimekeeperScreens, TK_CONFIRM_SETTLE_MS, TK_UI, YOUR_RATING } from "../sim/timekeeper-screens";
+import { anyNameRe, CONSUMED_IDS, countdownSeconds, DEADLINE_CHIP_RE, NO_CONTEST_CHIP_RE, nameForms, READY_CONTROL, RETIRED_COPY as R, TimekeeperScreens, TK_CONFIRM_SETTLE_MS, TK_UI, YOUR_RATING } from "../sim/timekeeper-screens";
 import { INVITE_CLAIM_MARKERS, Screens } from "../sim/screens";
 import type { Simctl } from "../sim/simctl";
 import { PRACTICE_PARTNER, PRACTICE_UI, portraitIn } from "../sim/capture-screens";
@@ -1053,15 +1053,15 @@ test("TK_TIMING keeps the spec values until the app pins them", () => {
 
 test("every name-bearing selector accepts the full name and the deck's short name", () => {
   assert.deepEqual(nameForms("Demo Green"), ["Demo Green", "D. Green"]);
-  assert.ok(TK_UI.ask("Demo Green").test(C["TK-P7"].a11y("D. Green")));
-  assert.ok(TK_UI.ask("Demo Green").test(C["TK-P7"].a11y("Demo Green")));
-  assert.ok(!TK_UI.ask("Demo Green").test(C["TK-P7"].a11y("D. Gold")));
-  assert.ok(TK_UI.declined("Demo Gold").test(C["TK-P21"]("D. Gold")));
-  assert.ok(TK_UI.lapsed("Demo Gold").test(C["TK-P22"]("D. Gold")));
-  assert.ok(TK_UI.otherAsked("Demo Red", "Demo Green").test(C["TK-P20"]({ athlete: "D. Red", name: "D. Green" })));
+  assert.ok(TK_UI.ask("Demo Green").test(R["TK-P7"].a11y("D. Green")));
+  assert.ok(TK_UI.ask("Demo Green").test(R["TK-P7"].a11y("Demo Green")));
+  assert.ok(!TK_UI.ask("Demo Green").test(R["TK-P7"].a11y("D. Gold")));
+  assert.ok(TK_UI.declined("Demo Gold").test(R["TK-P21"]("D. Gold")));
+  assert.ok(TK_UI.lapsed("Demo Gold").test(R["TK-P22"]("D. Gold")));
+  assert.ok(TK_UI.otherAsked("Demo Red", "Demo Green").test(R["TK-P20"]({ athlete: "D. Red", name: "D. Green" })));
   assert.ok(TK_UI.timekeeperLeft("Demo Green").test(C["TK-D1"]("D. Green")));
   assert.ok(TK_UI.startsTheMatch("Demo Green").test(C["TK-F5"]("D. Green")));
-  assert.ok(TK_UI.weightFlagged("Demo Green").test(C["TK-F7"]("D. Green")));
+  assert.ok(TK_UI.weightFlagged("Demo Green").test(R["TK-F7"]("D. Green")));
   assert.ok(TK_UI.runsTheClock("Demo Green").test("D. GREEN RUNS THE CLOCK"));
   assert.ok(TK_UI.offline("Demo Green").test("D. GREEN IS OFFLINE"));
   assert.ok(TK_UI.resultReview("Demo Green").test(C["TK-D8"]("D. Green")));
@@ -1085,8 +1085,8 @@ test("the countdown chips match both their text and their spoken label", () => {
 test("a countdown chip's time left is read from its text or its spoken label (TK-D9 counts down, T7 and T16)", () => {
   assert.equal(countdownSeconds(C["TK-D9"].text(581)), 581);
   assert.equal(countdownSeconds(C["TK-D9"].a11y(581)), 581);
-  assert.equal(countdownSeconds(C["TK-W1"].text(42)), 42);
-  assert.equal(countdownSeconds(C["TK-W1"].a11y(42)), 42);
+  assert.equal(countdownSeconds(R["TK-W1"].text(42)), 42);
+  assert.equal(countdownSeconds(R["TK-W1"].a11y(42)), 42);
   assert.equal(countdownSeconds(C["TK-D9"].text(0)), 0);
   assert.equal(countdownSeconds("NO CONTEST"), null);
   assert.equal(countdownSeconds(null), null);
@@ -1152,7 +1152,7 @@ const FAST_STILL: StillTiming = { stillMs: 0, gapMs: 1, timeoutMs: 200 };
 const el = (over: Partial<El>): El => ({ AXLabel: null, AXUniqueId: null, AXValue: null, type: "Button", frame: { x: 0, y: 300, width: 100, height: 44 }, ...over });
 const stepMarker = (label: string) => el({ AXLabel: `Step ${label === "Weights" ? 2 : 3} of 8, ${label}`, type: "GenericElement" });
 const weighInBtn = el({ AXUniqueId: "weight-confirm", AXLabel: "Confirm 170 lbs", enabled: true });
-const tkF4 = (enabled = true) => el({ AXUniqueId: "ready-button", AXLabel: C["TK-F4"], enabled });
+const tkF4 = (enabled = true) => el({ AXUniqueId: "ready-button", AXLabel: R["TK-F4"], enabled });
 const waitingLine = el({ AXLabel: "WAITING FOR D. RED...", type: "StaticText" });
 
 /**
@@ -1263,8 +1263,8 @@ test("weighInAndReady: a TK-F4 never honoured times out naming TK-F4, after at m
 function raceScripted() {
   const marker = stepMarker("Ready");
   const notice = el({ AXUniqueId: "weight-await-recheck", AXLabel: "Waiting for D. Red to check your new weight.", type: "StaticText", frame: { x: 16, y: 640, width: 370, height: 48 } });
-  const before = [marker, notice, el({ AXUniqueId: "ready-button", AXLabel: C["TK-F4"], enabled: true, frame: { x: 16, y: 700, width: 370, height: 72 } }), el({ AXUniqueId: "weight-check-flag", AXLabel: SHIPPED_COPY.flag, enabled: true, frame: { x: 16, y: 784, width: 370, height: 64 } })];
-  const after = [marker, el({ AXUniqueId: "ready-button", AXLabel: C["TK-F4"], enabled: true, frame: { x: 16, y: 640, width: 370, height: 72 } }), el({ AXUniqueId: "weight-check-flag", AXLabel: SHIPPED_COPY.flag, enabled: true, frame: { x: 16, y: 724, width: 370, height: 64 } })];
+  const before = [marker, notice, el({ AXUniqueId: "ready-button", AXLabel: R["TK-F4"], enabled: true, frame: { x: 16, y: 700, width: 370, height: 72 } }), el({ AXUniqueId: "weight-check-flag", AXLabel: SHIPPED_COPY.flag, enabled: true, frame: { x: 16, y: 784, width: 370, height: 64 } })];
+  const after = [marker, el({ AXUniqueId: "ready-button", AXLabel: R["TK-F4"], enabled: true, frame: { x: 16, y: 640, width: 370, height: 72 } }), el({ AXUniqueId: "weight-check-flag", AXLabel: SHIPPED_COPY.flag, enabled: true, frame: { x: 16, y: 724, width: 370, height: 64 } })];
   // weighIn's step read and pressReady's first read see the notice; it goes right after.
   let reads = 0;
   let pressed: string | null = null;
@@ -1355,7 +1355,7 @@ test("the weigh-in below the fold that turned disabled while scrolled into view 
 });
 
 test("Ask is tapped where its row settled: a row that moved between the read and the tap is never missed for its neighbour (W3FIX review minor 3)", async () => {
-  const askRow = (name: string, y: number) => el({ AXLabel: C["TK-P7"].a11y(name), enabled: true, frame: { x: 300, y, width: 80, height: 44 } });
+  const askRow = (name: string, y: number) => el({ AXLabel: R["TK-P7"].a11y(name), enabled: true, frame: { x: 300, y, width: 80, height: 44 } });
   // Someone comes online right after the first read and sorts above Gold:
   // the screen idb taps is `after`, where Green's Ask sits where Gold's was.
   const before = [askRow("Dana Gold", 300), askRow("Gary Green", 360)];
@@ -1381,9 +1381,9 @@ test("Ask is tapped where its row settled: a row that moved between the read and
   } as unknown as Idb;
   const ui = new TimekeeperScreens(idb, new Screens(idb, {} as Simctl, 0), { pollMs: 5, still: FAST_STILL });
   // A tap at the first read's point would land on Green's row.
-  assert.equal(after.find((x) => frameContains(x, tapPoint(before[0])))?.AXLabel, C["TK-P7"].a11y("Gary Green"));
+  assert.equal(after.find((x) => frameContains(x, tapPoint(before[0])))?.AXLabel, R["TK-P7"].a11y("Gary Green"));
   await ui.ask("Dana Gold", 2_000);
-  assert.deepEqual(hits, [C["TK-P7"].a11y("Dana Gold")], "one tap, on Gold's Ask where it settled");
+  assert.deepEqual(hits, [R["TK-P7"].a11y("Dana Gold")], "one tap, on Gold's Ask where it settled");
 });
 
 test("weighIn alone stops on ready (T10 waits for TK-F7 there), with no TK-F4 press", async () => {
@@ -1468,7 +1468,7 @@ test("the honoured-ready evidence is the app's: the shipped waiting line, Blue's
   const any = anyNameRe(C["TK-F5"]);
   assert.ok(any.test(C["TK-F5"]("D. Green")));
   assert.ok(any.test(C["TK-F5"]("Demo Gold")));
-  assert.ok(!any.test(C["TK-F4"]));
+  assert.ok(!any.test(R["TK-F4"]));
   const waiting = TK_UI.readyHonoured.find((q) => q.label instanceof RegExp && q.label.test("WAITING FOR D. RED..."));
   assert.ok(waiting, "the waiting line");
   assert.ok(!(waiting.label as RegExp).test("WAITING FOR WEIGHT CHECKS"), "never the weight-check hold");
@@ -2033,11 +2033,11 @@ test("T0B drives the test-only window and the harness's sweep on the stack, bots
 // --- T5: TK-F4 reported as StaticText (baseline 2026-12-03, run 20-52-27-304Z) ----
 
 test("TK-F4 is pressed when idb reports it as StaticText (the T5 flake), by testID and exact label", async () => {
-  const asText = (enabled = true) => el({ AXUniqueId: "ready-button", AXLabel: C["TK-F4"], type: "StaticText", enabled });
+  const asText = (enabled = true) => el({ AXUniqueId: "ready-button", AXLabel: R["TK-F4"], type: "StaticText", enabled });
   assert.equal(matches(asText(), READY_CONTROL), true);
   assert.equal(matches(asText(false), READY_CONTROL), false, "never a disabled or busy TK-F4");
   assert.equal(matches(el({ AXUniqueId: "ready-button", AXLabel: "I'm ready", type: "StaticText" }), READY_CONTROL), false, "the two-athlete ready shares the testID, never the label");
-  assert.equal(matches(el({ AXLabel: C["TK-F4"], type: "StaticText" }), READY_CONTROL), false, "the label alone (a text line) is not the control");
+  assert.equal(matches(el({ AXLabel: R["TK-F4"], type: "StaticText" }), READY_CONTROL), false, "the label alone (a text line) is not the control");
   const { ui, taps } = tkScripted(({ ready }) => (ready === 0 ? [stepMarker("Ready"), asText()] : [stepMarker("Ready"), waitingLine]));
   assert.deepEqual(await ui.weighInAndReady(2_000), { weighedIn: false, readyPresses: 1 });
   assert.deepEqual(taps, ["ready-button"]);
@@ -2090,4 +2090,27 @@ test("the runner's cast wiring: nothing-ran exits 1 with a record, cast flags on
   const repair = run.indexOf("for (const u of new Set([cfg.udid");
   assert.ok(repair > run.indexOf("await recoverFixtures()") && repair < run.indexOf("for (const s of selected)"), "repaired at every start, before any scenario");
   assert.match(run, /const cs = mode \? \{ \.\.\.s, id \} : s;\n\s+let res = await runOne\(env, cs,/, "a cast run carries its tagged id into its fingerprints");
+});
+
+test("R-PL1: the frozen retired copy says what the deck said, for every retired id the deck still holds", () => {
+  type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const SAMPLES: Record<string, (c: Any) => unknown> = {
+    "TK-AR2": (c) => c,
+    "TK-P7": (c) => c.a11y("D. Green"),
+    "TK-P17": (c) => c("D. Green"),
+    "TK-P20": (c) => c({ athlete: "D. Red", name: "D. Green" }),
+    "TK-P21": (c) => c("D. Gold"),
+    "TK-P22": (c) => c("D. Gold"),
+    "TK-F2": (c) => c,
+    "TK-F3": (c) => c,
+    "TK-F4": (c) => c,
+    "TK-F7": (c) => c("D. Green"),
+    "TK-W1": (c) => [0, 42, 581, -3, 3600].flatMap((n) => [c.text(n), c.a11y(n)]),
+  };
+  assert.deepEqual(Object.keys(R).sort(), Object.keys(SAMPLES).sort(), "every frozen id has a sample here");
+  const deck = C as unknown as Record<string, unknown>;
+  for (const id of Object.keys(R)) {
+    if (!(id in deck)) continue; // Foundation deleted it: the frozen copy is now the only one
+    assert.deepEqual(SAMPLES[id]((R as Record<string, unknown>)[id]), SAMPLES[id](deck[id]), `${id} frozen as the deck has it`);
+  }
 });

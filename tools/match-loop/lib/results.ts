@@ -62,6 +62,8 @@ export interface ScenarioResult {
   putBackFailures?: string[];
   /** LogBox overlays the tap guard closed (REVIEW-H-r3 m4), next to the exit's `logBoxRetap`. */
   logboxDismissed?: number;
+  /** Board frames saved under `--frames` (`ctx.frame`), for `collect-frames.ts`. */
+  frames?: { frame: string; path: string; note?: string }[];
   ms: number;
   previousAttempts?: { status: Status; fingerprint: string | null; dir: string }[];
 }

@@ -23,7 +23,9 @@ import type { Query } from "../../sim/idb";
  *    `edit_window_closed`.
  *
  * Negative control (plan 7.5): a scratch backend whose edit window is
- * shorter than the wait must turn `db:edit-inside-30-min-accepted` red first.
+ * shorter than the wait must turn `db:edit-inside-30-min-accepted` red first;
+ * the inside edit waits until the match has been complete 5 s (the
+ * control's window is 1 s), so an edit can never pass by beating the window.
  */
 const stub = TKS_STUBS.find((s) => s.id === "TS-15")!;
 
@@ -37,6 +39,24 @@ async function rawEdit(client: Client, matchId: string, editCount: number): Prom
     p_expected_edit_count: editCount,
   });
   return error ? error.hint || error.message || "error" : null;
+}
+
+/**
+ * The inside edit is made at least this long after `completed_at` (the database's clock), so the
+ * control's 1 s window is shorter than the wait and the accepted edit is not one that only beat it.
+ */
+const INSIDE_EDIT_AGE_S = 5;
+
+async function agedPastTheControlWindow(ctx: ScenarioCtx, matchId: string): Promise<void> {
+  const age = await ctx.step(`the match has been complete ${INSIDE_EDIT_AGE_S} s (database clock) before the inside edit`, () =>
+    pollUntil("completed long enough", async () => {
+      const r = (await queryJson<{ age: number | null }>(
+        `select extract(epoch from clock_timestamp() - completed_at)::float8 as age from public.matches where id = ${lit(matchId)}`,
+      ))[0];
+      return r?.age != null && r.age >= INSIDE_EDIT_AGE_S ? r.age : undefined;
+    }, { timeoutMs: 30_000 }),
+  );
+  ctx.info("db:inside-edit-age", "seconds from completed_at to the start of the inside edit", Math.round(age * 10) / 10);
 }
 
 async function insideWindow(ctx: ScenarioCtx, matchId: string, completedBefore: string | null, athletes: string[]): Promise<void> {
@@ -77,6 +97,7 @@ const scenario: Scenario = {
           // REVIEW-H-r4 R4-M2: the UI edit runs outside ctx.step, so a control that closes the window
           // (Edit result gone) cannot record a red before the named DB oracle; its failure is recorded after.
           let uiError: unknown = null;
+          await agedPastTheControlWindow(ctx, matchId);
           const inView = async (q: Query) => {
             const el = await ui.idb.waitFor(q, 10_000);
             await ui.idb.tap(ui.idb.onScreen(el) ? el : await ui.idb.scrollTo(q));
@@ -114,6 +135,7 @@ const scenario: Scenario = {
     await athleteRole(ctx, ctx.castMode.role, undefined, {
       afterVerdictAsAthlete: async ({ matchId, tkSide, other }) => {
         const before = (await tkDb.match(matchId))?.completed_at ?? null;
+        await agedPastTheControlWindow(ctx, matchId);
         const r = await ctx.step("Green's bot edits the result to Blue's win (precondition)", () =>
           tkSide.edit({ result: "submission", winnerId: ctx.ids.blue, submissionCode: "armbar", finishTimeSeconds: 1 }, 0),
         );

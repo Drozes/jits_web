@@ -13,7 +13,7 @@ import { TimekeeperRoleScreens } from "../../sim/timekeeper-role-screens";
 import { prepare } from "../flows";
 import { tkCreationFlags, TK } from "../timekeeper/tk-flows";
 import { TKS_STUBS } from "./stubs";
-import { recordControlSetting } from "./controls";
+import { armedControl, recordControlSetting } from "./controls";
 import { V2_CAPS } from "./ts00-bot-protocol";
 import { queueShape } from "./ts01-happy-path";
 
@@ -29,8 +29,11 @@ import { queueShape } from "./ts01-happy-path";
  * Not covered yet (recorded skipped): the athlete roles and the away and
  * camera-not-ready reasons.
  *
- * Negative control (plan 7.5): a scratch client that skips the release must
- * turn `db:seat-released-camera-denied` red first.
+ * Negative control (plan 7.5): a client that skips the release must turn
+ * `db:seat-released-camera-denied` red first. With nc.sh's marker
+ * `env:client-skips-the-release` armed, the normal Debug build's dev-only
+ * interceptor drops every `release_timekeeper_seat` call (launch config
+ * `SKIP_THE_RELEASE`); the interceptor's own log line proves the drop.
  */
 const stub = TKS_STUBS.find((s) => s.id === "TS-27")!;
 
@@ -47,13 +50,20 @@ const scenario: Scenario = {
       throw new HarnessError(`TS-27 is written for --sim-role timekeeper only so far (this run: ${ctx.castMode?.kind === "single" ? ctx.castMode.role : "three simulators"})`);
     }
     await recordControlSetting(ctx, stub);
-    await cameraDenied(ctx, cast.challenger.account as "red", cast.challenged.account as "green");
+    // The control's client break (coordinator ruling, 2026-12-09): the normal Debug build's dev-only
+    // interceptor drops EVERY release_timekeeper_seat call, standing in for a client that skips the
+    // release. Armed only when nc.sh marks the stack env:client-skips-the-release.
+    const skipRelease = (await armedControl()) === stub.control?.settingActive;
+    await cameraDenied(ctx, cast.challenger.account as "red", cast.challenged.account as "green", skipRelease);
     ctx.skip("db:away-and-camera-not-ready-reasons", "the away and camera-not-ready reasons: not written yet");
   },
 };
 export default scenario;
 
-async function cameraDenied(ctx: ScenarioCtx, challengerKey: "red" | "green", challengedKey: "red" | "green"): Promise<void> {
+/** The client break of TS-27's control: every release_timekeeper_seat call fails as a network error. */
+export const SKIP_THE_RELEASE = `${DevSim.cameraDenied},${DevSim.drop("release_timekeeper_seat", true)}`;
+
+async function cameraDenied(ctx: ScenarioCtx, challengerKey: "red" | "green", challengedKey: "red" | "green", skipRelease: boolean): Promise<void> {
   const sim = ctx.sim("blue");
   const ui = new TimekeeperRoleScreens(sim.idb);
   const note = (what: string, payload: unknown) => ctx.trace.note("harness", what, payload);
@@ -66,8 +76,8 @@ async function cameraDenied(ctx: ScenarioCtx, challengerKey: "red" | "green", ch
   let matchId = null as string | null;
   let control = null as Client | null;
   try {
-    await ctx.step("arm a DENIED camera at launch (devSim), then close the app", async () => {
-      await armAtLaunch(sim.udid, ctx.cfg.bundleId, DevSim.cameraDenied);
+    await ctx.step(`arm a DENIED camera at launch (devSim)${skipRelease ? " with every release_timekeeper_seat dropped (the control)" : ""}, then close the app`, async () => {
+      await armAtLaunch(sim.udid, ctx.cfg.bundleId, skipRelease ? SKIP_THE_RELEASE : DevSim.cameraDenied);
       await sim.simctl.terminate();
     });
     await withAthleteColumns(
@@ -134,6 +144,7 @@ async function cameraDenied(ctx: ScenarioCtx, challengerKey: "red" | "green", ch
             // REVIEW-H-r5 R5-M1: the control's named oracle first (judged from the same poll), then the bound
             // and the Settings ordering, which the same break would also turn red.
             ctx.eq("db:seat-released-camera-denied", { status: "seat_ended", seat_end_reason: "camera_denied" }, ended ?? null);
+            if (skipRelease) ctx.info("logs:interceptor-dropped-release_timekeeper_seat", "the control's client break took effect", /\[dev-sim\] dropped rpc release_timekeeper_seat/.test(ctx.metro.slice(ctx.metroStart)));
             ctx.eq("db:released-within-8s-of-the-seat", true, releaseMs !== null && releaseMs <= 8_000, `${releaseMs} ms from the seat read to seat_ended (bound 8 s: the face-off mounts after the accept)`);
             ctx.eq("ui:no-open-settings-before-the-release", false, settingsBeforeRelease);
             ctx.skip("app:no-open-settings-call-while-seated", "the app's openSettings call is not observable from the harness (no interceptor or dev log for it): not written yet");

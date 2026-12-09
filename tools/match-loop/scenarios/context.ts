@@ -85,6 +85,17 @@ export interface OracleRecord {
 export interface RunOptions {
   fidelity: Fidelity;
   timing: Timing;
+  /** `--frames`: `ctx.frame()` saves a named board-frame screenshot (the screenshot pass, plan 7.7). */
+  frames?: boolean;
+}
+
+/** One board-frame screenshot a scenario saved under `--frames` (collected by `collect-frames.ts`). */
+export interface FrameShot {
+  /** The board frame, `P-TKS-0x/<frame>` as VISUAL-CONFORMANCE.md's checklist names it. */
+  frame: string;
+  path: string;
+  /** What the screen shows beyond the frame id (the variant), if anything. */
+  note?: string;
 }
 
 export class ScenarioCtx {
@@ -230,6 +241,26 @@ export class ScenarioCtx {
     this.sides.push(side);
     await side.start();
     return side;
+  }
+
+  /** The board frames saved under `--frames` (empty otherwise). */
+  readonly frames: FrameShot[] = [];
+
+  /**
+   * Under `--frames`, save the screen as board frame `frame` (`P-TKS-03/1`);
+   * a no-op otherwise, so normal runs keep their timing. Never fails the
+   * scenario: a frame that could not be saved is simply not in the set.
+   */
+  async frame(frame: string, note?: string): Promise<void> {
+    if (!this.opts.frames) return;
+    const path = join(this.dir, `FRAME-${frame.replace(/[^a-z0-9-]+/gi, "_")}${note ? `-${note.replace(/[^a-z0-9-]+/gi, "_")}` : ""}.png`);
+    try {
+      await this.simctl.screenshot(path);
+      this.frames.push({ frame, path, ...(note ? { note } : {}) });
+      this.trace.note("harness", "frame", { frame, note: note ?? null });
+    } catch {
+      // not in the set
+    }
   }
 
   /** Screenshot into the scenario folder; returns the path. */

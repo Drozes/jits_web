@@ -15,6 +15,8 @@ import { resolve } from "node:path";
 import { applyDevSimConfig, DEV_SIM_OFF } from "../../../apps/mobile/lib/dev/dev-control-protocol";
 import { castFor, castRunsFor, castTag, parseSimRole, roleOf, SIM_ROLES, singleSimCast, THREE_SIM_CAST, uiAccounts } from "../scenarios/roles";
 import { checkDevSimConfig, DevSim, devSimDefaultsArgv } from "../sim/dev-sim";
+import { SKIP_THE_RELEASE } from "../scenarios/tks/ts27-camera-denied";
+import { checklistFrames, frameFileName, frameIndex, isChecklistFrame } from "../lib/frames";
 import { jsLocationOf, metroPortProblem, openInAlertCancel, parseSimsEnv, simsFrom } from "../sim/fleet";
 import { BE_MIGRATION_VERSIONS, quotesId, readAppSources, tksSlicesIn, FOUNDATION_MARKER, TKS_SLICE_MARKER_IDS } from "../scenarios/tks/needs";
 import { exitCodeFor, negativeControlVerdict, notRunReason, notRunResult } from "../lib/results";
@@ -630,4 +632,48 @@ test("REVIEW-H-r5 n-3, m-4, m-5: the T tier is retired (not_run), Edit result is
   assert.match(run, /const wantsGateway = args\.tier === "tks" \|\| \(args\.only \?\? \[\]\)\.some\(\(id\) => id\.startsWith\("TS-"\)\);/);
   const screens = readFileSync(resolve(__dirname, "../sim/timekeeper-role-screens.ts"), "utf8");
   assert.match(screens, /else await this\.idb\.waitFor\(TK_ROLE_UI\.editOpen, timeoutMs\);/);
+});
+
+test("TS-27's control: the launch config denies the camera and drops EVERY release_timekeeper_seat call (no token the app ignores)", () => {
+  const c = checkDevSimConfig(SKIP_THE_RELEASE);
+  assert.equal(c.camera, "denied");
+  assert.deepEqual(c.rpc, { name: "release_timekeeper_seat", kind: "drop", delayMs: 0, sticky: true });
+  // The exact RPC name the shared wrapper calls (the interceptor matches names exactly).
+  assert.match(readFileSync(resolve(__dirname, "../../../packages/shared/src/api/timekeeper.ts"), "utf8"), /supabase\.rpc\("release_timekeeper_seat"/);
+});
+
+test("the screenshot pass: the checklist holds VISUAL-CONFORMANCE.md's 72 frames, names stay unique, and the index lists every frame and any stray id", () => {
+  // 71 checklist lines; P-TKS-02's "2c and 2d" line is two frames here.
+  const all = checklistFrames();
+  assert.equal(all.length, 72);
+  assert.equal(new Set(all).size, 72);
+  assert.ok(isChecklistFrame("P-TKS-03/1") && isChecklistFrame("P-TKS-07/8b"));
+  assert.ok(!isChecklistFrame("P-TKS-03/9") && !isChecklistFrame("P-TKS-09/1") && !isChecklistFrame("P-TKS-03"));
+  const saved = [
+    { frame: "P-TKS-03/1", path: "/x/a.png", scenario: "TS-19@challenger" },
+    { frame: "P-TKS-03/1", path: "/x/b.png", note: "flag link", scenario: "TS-25@challenged" },
+    { frame: "P-TKS-03/99", path: "/x/c.png", scenario: "TS-28@challenger" },
+  ];
+  assert.equal(frameFileName(saved[0]), "P-TKS-03-1--TS-19@challenger.png");
+  assert.equal(frameFileName(saved[1]), "P-TKS-03-1-flag_link--TS-25@challenged.png");
+  const idx = frameIndex(saved, { runId: "R", device: "iPhone SE (3rd generation)", gitSha: "abc", stack: "integ" });
+  assert.match(idx, /\| P-TKS-03\/1 \| One tap Ready \| `P-TKS-03-1--TS-19@challenger.png`<br>`P-TKS-03-1-flag_link--TS-25@challenged.png` \|/);
+  assert.match(idx, /\| P-TKS-08\/8 \| Settings, TIMEKEEPING section \| not reached in this run \|/);
+  assert.match(idx, /1 of 72 checklist frames captured\./);
+  assert.match(idx, /outside the checklist[\s\S]*P-TKS-03\/99/);
+});
+
+test("every ctx.frame id a scenario saves is a checklist frame (a literal, so a typo fails here, not in the evidence)", () => {
+  const dir = resolve(__dirname, "../scenarios");
+  const ids: string[] = [];
+  for (const f of readdirSync(dir, { recursive: true, encoding: "utf8" })) {
+    if (!f.endsWith(".ts")) continue;
+    const src = readFileSync(resolve(dir, f), "utf8");
+    for (const m of src.matchAll(/ctx\.frame\(\s*([^,)]+)/g)) {
+      const lit = /^"([^"]+)"$/.exec(m[1].trim());
+      assert.ok(lit, `${f}: ctx.frame's id must be a string literal (${m[1].trim()})`);
+      ids.push(lit[1]);
+    }
+  }
+  for (const id of ids) assert.ok(isChecklistFrame(id), `${id} is not a VISUAL-CONFORMANCE.md checklist frame`);
 });

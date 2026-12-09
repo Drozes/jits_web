@@ -5,7 +5,7 @@
  *                         [--fidelity strict|lenient] [--timing human|fast]
  *                         [--rerun-failures N] [--preflight | --preflight-only]
  *                         [--signin-blue] [--no-typecheck] [--tk-flag-on] [--no-pending]
- *                         [--sim-role challenger|challenged|timekeeper|all] [--three-sims]
+ *                         [--sim-role challenger|challenged|timekeeper|all] [--three-sims] [--frames]
  *
  * `--sim-role` (plan 7.5 stage 1) puts the one simulator (Blue) in that role
  * of every selected scenario that has UI for it, bots playing the other two
@@ -79,6 +79,8 @@ interface Args {
   negativeControl: boolean;
   simRole: SimRole | "all" | null;
   threeSims: boolean;
+  /** Save the board frames the scenarios name (`ctx.frame`, the screenshot pass). */
+  frames: boolean;
 }
 
 function parseArgs(argv: string[]): Args {
@@ -98,6 +100,7 @@ function parseArgs(argv: string[]): Args {
     negativeControl: false,
     simRole: null,
     threeSims: false,
+    frames: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
@@ -121,6 +124,7 @@ function parseArgs(argv: string[]): Args {
     else if (k === "--negative-control") a.negativeControl = true;
     else if (k === "--sim-role") a.simRole = parseSimRole(v());
     else if (k === "--three-sims") a.threeSims = true;
+    else if (k === "--frames") a.frames = true;
     else throw new Error(`unknown flag ${k}`);
   }
   if (!["core", "extended", "timekeeper", "tks", "skeleton", "all"].includes(a.tier)) throw new Error(`bad --tier ${a.tier}`);
@@ -297,6 +301,7 @@ async function runOne(env: Env, s: Scenario, dir: string, known: Map<string, str
     known,
   );
   if (ctx.guardDismissals) result.logboxDismissed = ctx.guardDismissals;
+  if (ctx.frames.length) result.frames = ctx.frames;
   const fp = result.fingerprint;
   writeFileSync(join(dir, "scenario.json"), redactJson(result, 2));
   log(`== ${result.id}: ${result.status.toUpperCase()}${fp ? ` (${fp})` : ""} in ${Math.round(result.ms / 1000)}s${errMsg ? ` - ${errMsg}` : ""}`);
@@ -405,7 +410,7 @@ async function main(): Promise<number> {
       fleet.set(acct, simDriver(cfg, acct, u, runDir));
     }
   }
-  const env: Env = { cfg, ids, password, idb, simctl, ui, metro, opts: { fidelity: args.fidelity, timing: args.timing }, fleet };
+  const env: Env = { cfg, ids, password, idb, simctl, ui, metro, opts: { fidelity: args.fidelity, timing: args.timing, frames: args.frames }, fleet };
 
   if (args.signinBlue) await signInBlue({ cfg, ui, idb, simctl, password, ids });
 
@@ -538,6 +543,8 @@ async function main(): Promise<number> {
     integratedSlices: [...have].sort(),
     // Which stack this run drove (REVIEW-H-r1 m5).
     stack: { name: cfg.stack, supabaseUrl: cfg.supabaseUrl, dbUrl: cfg.dbUrl },
+    // Blue's simulator (the screenshot pass names its device from it: collect-frames.ts).
+    udid: cfg.udid,
     cast: args.threeSims ? "three" : args.simRole,
     startedAt: runId,
     finishedAt: new Date().toISOString(),

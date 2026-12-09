@@ -279,7 +279,10 @@ export async function blueTapsReadyAt(ctx: ScenarioCtx, label: string, opponentR
  */
 export async function tapInView(ctx: ScenarioCtx, q: Query, timeoutMs = 15_000): Promise<void> {
   const sim = ctx.sim("blue");
-  const el = await sim.idb.waitFor(q, timeoutMs);
+  await sim.idb.waitFor(q, timeoutMs);
+  // Tap only once the frame holds still (negative-control run of TS-25: "Ask them to re-weigh" was
+  // tapped while the question sheet slid up, the tap missed and the sheet stayed open).
+  const el = (await sim.idb.settled(q)) ?? (await sim.idb.waitFor(q, timeoutMs));
   await sim.idb.tap(sim.idb.onScreen(el) ? el : await sim.idb.scrollTo(q));
 }
 

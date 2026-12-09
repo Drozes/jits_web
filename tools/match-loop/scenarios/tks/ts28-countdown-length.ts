@@ -6,7 +6,7 @@ import { TKS_STUBS } from "./stubs";
 import { queryJson } from "../../lib/psql";
 import { tkDb } from "../../oracle/tk-db";
 import { FILM_ON, filmCardSettled, READY_AT } from "./ts01-happy-path";
-import { finishWithADraw, bothLive, blueTapsReadyAt, expectOwnWeightMatch, matchRules, ownWeightMatch } from "./ts19-own-weight-happy";
+import { finishWithADraw, bothLive, blueTapsReadyAt, expectOwnWeightMatch, matchRules, ownWeightMatch, tapInView } from "./ts19-own-weight-happy";
 
 /**
  * TS-28 (plan 7.5, B-45, CONTRACT part 2 section 7): the countdown's length
@@ -47,11 +47,29 @@ async function countdownCase(ctx: ScenarioCtx, side: MatchSide, matchId: string,
   const card = await filmCardSettled(sim.idb);
   ctx.eq(`env:${tag}:film-card-arrives-on`, FILM_ON.label, card);
   if (!filming) {
-    await ctx.step(`${tag}: Blue turns the film card OFF`, () => sim.idb.tapQ({ id: FILM_ON.id }, 10_000));
-    const off = await pollUntil("the card OFF", async () => {
-      const l = (await sim.idb.find({ id: FILM_ON.id }))?.AXLabel;
-      return l && l !== FILM_ON.label ? l : undefined;
-    }, { timeoutMs: 8_000 }).catch(() => "still on");
+    // Run 2026-12-09T04-33-55-971Z: a tap on the switch's centre left it ON (the app kept broadcasting
+    // recording true). Ruling (coordinator, 2026-12-09): a missed first tap FAILS its own oracle; the
+    // retry only lets the rest of the case be judged. The screen tree and the switch's frame at tap
+    // time are recorded for every tap.
+    const turnOff = async (n: number): Promise<string> => {
+      const tree = await sim.idb.describe();
+      const el = tree.find((e) => e.AXUniqueId === FILM_ON.id);
+      ctx.trace.note("harness", "film_switch_at_tap", {
+        n,
+        label: el?.AXLabel ?? null,
+        enabled: el?.enabled ?? null,
+        frame: el?.frame ?? null,
+        tree: tree.map((e) => `${e.type}|${e.AXUniqueId ?? ""}|${e.AXLabel ?? ""}|${e.enabled === false ? "disabled" : ""}|${JSON.stringify(e.frame)}`),
+      });
+      await ctx.step(`${tag}: Blue turns the film card OFF${n > 1 ? " (second tap, after a missed first tap)" : ""}`, () => tapInView(ctx, { id: FILM_ON.id }, 10_000));
+      return pollUntil("the card OFF", async () => {
+        const l = (await sim.idb.find({ id: FILM_ON.id }))?.AXLabel;
+        return l && l !== FILM_ON.label ? l : undefined;
+      }, { timeoutMs: 5_000 }).catch(() => "still on");
+    };
+    let off = await turnOff(1);
+    ctx.eq("ui:film-switch-first-tap", true, off !== "still on", "the first tap on the film switch turned it OFF (a miss is a possible app defect: see the film_switch_at_tap trace note)");
+    if (off === "still on") off = await turnOff(2);
     ctx.eq(`ui:${tag}:film-card-off`, "Film from your phone too", off);
   }
   ctx.eq(`bot:${tag}:red-ready`, null, await side.markReadyOwnWeight());
