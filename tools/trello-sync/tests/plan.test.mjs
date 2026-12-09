@@ -258,11 +258,16 @@ test("aggregateStatus", () => {
 
 // ---- placement (re-review SHOULD-FIX) --------------------------------------------------
 
-/** Give a linked card a synced section whose placement line names `placedIn`. */
-function placeCard(board, db, cardPrefix, placedIn) {
+/**
+ * Give a linked card a synced section whose placement line names `list` with the tool's
+ * move action "actTOOL". `latest` is the card's current latest list-move action
+ * (default: still the tool's, i.e. nobody moved it since).
+ */
+function placeCard(board, db, cardPrefix, list, { latest = "actTOOL" } = {}) {
   const card = cardByName(board, cardPrefix);
   const bs = allBeads(db).filter((b) => b.external_ref === `trello:${card.shortLink}`);
-  card.desc = upsertBlock("Thomas's note.", renderBlock(bs, { placedIn }));
+  card.desc = upsertBlock("Thomas's note.", renderBlock(bs, { placedIn: { list, actionId: "actTOOL" } }));
+  card.latestListMoveId = latest;
   return card;
 }
 
@@ -307,12 +312,60 @@ test("placement: no placement line means uncertain: the status proposal is not r
   assert.match(formatPlan(plan), /note: placement uncertain/);
 });
 
-test("placement: the block update keeps an existing placement line", () => {
+test("placement: the block update keeps a placement line that still holds", () => {
   const { board, db } = linkedScenario();
   const card = placeCard(board, db, "Android version", "Current Sprint");
   db.jits_web.find((b) => b.id === "jits-mafl.4").title = "Android QA (renamed)";
   const plan = buildPlan({ board, beads: allBeads(db), config: testConfig() });
-  assert.match(byId(plan, `block:${card.shortLink}`).block, /Placed by sync: Current Sprint/);
+  assert.match(byId(plan, `block:${card.shortLink}`).block, /Placed by sync: Current Sprint \(move actTOOL\)/);
+});
+
+test("placement: a person moved the card out and back into the placed list (newer move action): a recommended proposal, not a move", () => {
+  for (const [prefix, list, to] of [
+    ["Erase dummy data", "Done", "closed"], // in Done, jr_be-p9x open
+    ["Statistics page", "Blocked", "blocked"], // in Blocked, jits-r75.2 open
+  ]) {
+    const { board, db } = linkedScenario();
+    const card = placeCard(board, db, prefix, list, { latest: "actHUMAN" });
+    const plan = buildPlan({ board, beads: allBeads(db), config: testConfig() });
+    assert.equal(byId(plan, `move:${card.shortLink}`), undefined, `${list}: no move`);
+    const p = byId(plan, `status:${card.shortLink}:${to}`);
+    assert.equal(p.recommended, true, `${list}: a person moved it, so the proposal is recommended`);
+    assert.equal(p.note, undefined);
+    assert.match(byId(plan, `block:${card.shortLink}`).block, /Placed by sync: none \(a person has moved this card since\)/, `${list}: stale marker cleared`);
+  }
+});
+
+test("placement: a card that left the placed list gets a block update that clears the stale marker", () => {
+  const { board, db } = linkedScenario();
+  const card = placeCard(board, db, "Android version", "Done"); // marker says Done, card is in Current Sprint
+  const plan = buildPlan({ board, beads: allBeads(db), config: testConfig() });
+  assert.equal(byId(plan, `move:${card.shortLink}`), undefined);
+  const block = byId(plan, `block:${card.shortLink}`);
+  assert.ok(block, "a block update is planned");
+  assert.doesNotMatch(block.block, /Placed by sync: Done/);
+  assert.match(block.block, /Placed by sync: none \(a person has moved this card since\)/);
+});
+
+test("placement: a marker without an action id (or no fetched action) is never treated as tool-placed", () => {
+  const { board, db } = linkedScenario();
+  const card = cardByName(board, "Erase dummy data");
+  const bs = allBeads(db).filter((b) => b.external_ref === `trello:${card.shortLink}`);
+  card.desc = upsertBlock("", renderBlock(bs, { placedIn: { list: "Done" } }));
+  const plan = buildPlan({ board, beads: allBeads(db), config: testConfig() });
+  assert.equal(byId(plan, `move:${card.shortLink}`), undefined);
+  assert.ok(byId(plan, `status:${card.shortLink}:closed`));
+});
+
+test("N2: moving a card back that a person took out of Done while its beads stay closed is flagged in drift", () => {
+  const { board, db } = linkedScenario();
+  // User profiles: jits-a4fw closed; the tool had put it in Done, a person dragged it to the sprint.
+  const card = placeCard(board, db, "User profiles", "Done", { latest: "actHUMAN" });
+  const plan = buildPlan({ board, beads: allBeads(db), config: testConfig() });
+  assert.equal(byId(plan, `move:${card.shortLink}`).to, "Done");
+  const d = plan.drift.find((x) => x.card.shortLink === card.shortLink);
+  assert.equal(d.note, 'card moved out of "Done" by a person; beads still closed; moving back');
+  assert.match(formatPlan(plan), /card moved out of "Done" by a person; beads still closed; moving back/);
 });
 
 // ---- re-review nits ---------------------------------------------------------------------
@@ -328,6 +381,22 @@ test("N-a: when only a closed bead matches strongly, recommend IGNORE (looks shi
   assert.equal(s.recommendedId, null);
   assert.equal(byId(plan, `create:${sl}`).recommended, false);
   assert.equal(byId(plan, `link:${sl}:jits-st1`).recommended, false);
+});
+
+test("N1: a live-work card (sprint or bug) whose only strong match is closed is REVIEW, never IGNORE", () => {
+  const db = loadBeads();
+  db.jits_web = db.jits_web.filter((b) => !/^Android/.test(b.title)); // leave only the closed match
+  db.jits_web.push({ id: "jits-and0", title: "Android version", description: "", status: "closed", priority: 1, issue_type: "task", labels: [], close_reason: "Shipped" });
+  db.jits_web.push({ id: "jits-reg0", title: "Registration cities and gyms dropdown free-form addition", description: "", status: "closed", priority: 1, issue_type: "bug", labels: [] });
+  const plan = buildPlan({ board: loadBoard(), beads: allBeads(db), config: testConfig() });
+  for (const prefix of ["Android version", "Registration"]) {
+    const s = summary(plan, prefix);
+    assert.equal(s.recommendation, "REVIEW", prefix);
+    assert.match(s.reason, /^may already be shipped \(jits-(and0|reg0) closed/);
+    assert.equal(s.recommendedId, null);
+    assert.ok(plan.proposals.filter((p) => p.card.shortLink === s.card.shortLink).every((p) => !p.recommended), prefix);
+  }
+  assert.match(formatPlan(plan), /Recommend REVIEW: may already be shipped/);
 });
 
 test("N-b: the CREATE repo reason never cites a closed bead", () => {

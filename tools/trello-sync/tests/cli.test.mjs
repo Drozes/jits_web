@@ -532,6 +532,55 @@ test("placement: a card a person moved into Blocked keeps a status proposal and 
   assert.equal(prop.recommended, true, "the marker names another list, so a person moved it");
 });
 
+for (const [list, deadStatus, liveStatus, to] of [
+  ["Done", "closed", "open", "closed"],
+  ["Blocked", "blocked", "in_progress", "blocked"],
+]) {
+  for (const clearFirst of [true, false]) {
+    test(`stale marker (${list}, clear ${clearFirst ? "applied" : "not applied"}): out-then-back by a person is a recommended status proposal, not a move`, async () => {
+      const { board, db } = linkedScenario();
+      const h = harness({ board, db });
+      const card = cardByName(h.board, "Android version"); // Current Sprint
+      const bead = h.db.jits_web.find((b) => b.id === "jits-mafl.4");
+      const listId = (name) => h.board.lists.find((l) => l.name === name).id;
+      // 1. The tool moves the card into the list.
+      bead.status = deadStatus;
+      await h.run("plan", "--json");
+      await h.run("apply", "--approve", "all-updates", "--apply");
+      assert.equal(card.idList, listId(list));
+      assert.match(card.desc, new RegExp(`Placed by sync: ${list} \\(move act\\d+\\)`));
+      // 2. Engineering reopens/unblocks; Thomas drags the card to Current Sprint himself.
+      bead.status = liveStatus;
+      h.trello.humanMove(card.id, listId("Current Sprint"));
+      await h.run("plan", "--json");
+      let p = h.plan();
+      assert.ok(!p.drift.some((d) => d.card.shortLink === card.shortLink), "in sync: open bead in the sprint");
+      const clear = p.updates.find((u) => u.id === `block:${card.shortLink}`);
+      assert.ok(clear, "a block update clears the stale marker");
+      assert.match(clear.block, /Placed by sync: none \(a person has moved this card since\)/);
+      if (clearFirst) {
+        await h.run("apply", "--approve", "all-updates", "--apply");
+        assert.doesNotMatch(card.desc, /\(move act/, "the claim is gone");
+      }
+      // 3. Weeks later Thomas moves the card back into the list.
+      h.trello.humanMove(card.id, listId(list));
+      await h.run("plan", "--json");
+      p = h.plan();
+      assert.ok(!p.updates.some((u) => u.id === `move:${card.shortLink}`), "all-updates would not revert Thomas");
+      const prop = p.proposals.find((x) => x.id === `status:${card.shortLink}:${to}`);
+      assert.ok(prop, "status proposal");
+      // Either the "moved by a person" line (clear applied) or the tool's marker with a newer
+      // move action (clear not applied) proves a person chose the list: recommended.
+      assert.equal(prop.recommended, true, "a person moved it");
+      assert.equal(prop.note, undefined);
+      const before = card.idList;
+      await h.run("apply", "--approve", "all-updates", "--apply");
+      assert.equal(card.idList, before, "the card stays where Thomas put it");
+      assert.equal(bead.status, liveStatus, "the bead is untouched");
+    });
+  }
+}
+
 test("N-c: a create whose description changed since the plan was saved is skipped", async () => {
   const h = harness();
   await h.run("plan", "--json");

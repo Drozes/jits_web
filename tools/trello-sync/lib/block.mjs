@@ -22,6 +22,7 @@ export const DESC_MAX = 16384;
 
 /** Line inside the synced section recording the list the tool last moved the card into. */
 export const PLACED_PREFIX = "Placed by sync: ";
+const PERSON_MOVED = "none (a person has moved this card since)";
 
 export const START ="**Engineering (synced from beads)**";
 export const END = "_Synced from beads by trello-sync. Edits in this section are overwritten._";
@@ -57,20 +58,50 @@ export function renderBlock(beads, { placedIn = null } = {}) {
       if (why) lines.push(`  Shipped: ${why}`);
     }
   }
-  // Where the tool last moved the card. It travels with the card (unlike the local sync log),
-  // so a later run can tell a list the tool chose from one a person chose.
-  if (placedIn) lines.push(`${PLACED_PREFIX}${placedIn}`);
+  // Where the tool last moved the card, and the id of the Trello action that move created.
+  // It travels with the card (unlike the local sync log), so a later run can tell a list the
+  // tool chose from one a person chose (see isToolPlaced).
+  // Once a person moves the card, the placement is replaced by PERSON_MOVED: the claim is
+  // gone, but the evidence that a person (not the tool) chose the current list is kept.
+  if (placedIn?.list) lines.push(`${PLACED_PREFIX}${placedIn.list}${placedIn.actionId ? ` (move ${placedIn.actionId})` : ""}`);
+  else if (placedIn?.personMoved) lines.push(`${PLACED_PREFIX}${PERSON_MOVED}`);
   lines.push(END);
   return lines.join("\n");
 }
 
-/** The list name recorded by the tool's last move, or null (no section or never moved). */
+/**
+ * The tool's last placement recorded in the section: { list, actionId } (actionId may be
+ * null), or null when there is no section or the tool never moved the card.
+ */
 export function readPlacement(desc) {
   const text = desc ?? "";
   const found = findBlock(text);
   if (found.state !== "ok") return null;
-  const m = text.slice(found.start, found.end).match(new RegExp(`^${PLACED_PREFIX}(.+?)\\r?$`, "m"));
-  return m ? m[1].trim() : null;
+  const m = text.slice(found.start, found.end).match(new RegExp(`^${PLACED_PREFIX}(.+?)(?: \\(move ([^)\\s]+)\\))?\\r?$`, "m"));
+  if (!m) return null;
+  if (m[1].trim() === PERSON_MOVED) return { list: null, actionId: null, personMoved: true };
+  return { list: m[1].trim(), actionId: m[2] ?? null };
+}
+
+/**
+ * The placement line to keep when rewriting the section: the existing placement while it
+ * still holds, else (when there was one) the "moved by a person" line, else nothing.
+ */
+export function keptPlacement(placement, toolPlaced) {
+  if (!placement) return null;
+  return toolPlaced ? placement : { personMoved: true };
+}
+
+/**
+ * True when the card sits where the tool put it and nobody has moved it since: the marker
+ * names the card's current list AND the card's latest list-move action (fetched into
+ * `card.latestListMoveId` by attachLatestListMoves) is the move the tool made. A person
+ * moving the card out and back creates a newer action, so it no longer counts.
+ */
+export function isToolPlaced(placement, card, listName) {
+  if (!placement?.list || !placement.actionId || !listName) return false;
+  if (placement.list.trim().toLowerCase() !== listName.trim().toLowerCase()) return false;
+  return card.latestListMoveId != null && card.latestListMoveId === placement.actionId;
 }
 
 /**

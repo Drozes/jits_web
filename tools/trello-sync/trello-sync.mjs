@@ -30,7 +30,7 @@ import { loadConfig } from "./lib/config.mjs";
 import { buildPlan } from "./lib/plan.mjs";
 import { formatEntry, formatPlan } from "./lib/report.mjs";
 import { setupBoard } from "./lib/setup.mjs";
-import { FixtureTrello, loadCredentials, parseShortLink, TrelloClient } from "./lib/trello.mjs";
+import { attachLatestListMoves, FixtureTrello, loadCredentials, parseShortLink, TrelloClient } from "./lib/trello.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const DEFAULTS = {
@@ -102,6 +102,7 @@ export async function main(argv, deps = {}) {
     const loadState = async ({ needBeads = true, strict = false } = {}) => {
       const board = await trello.getBoard(config.boardId);
       board.cards ??= [];
+      if (needBeads) await attachLatestListMoves(board, trello);
       let beadState = { beads: [], errors: [] };
       if (needBeads) {
         beadState = beads.listAll();

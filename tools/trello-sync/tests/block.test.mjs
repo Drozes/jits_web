@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { END, findBlock, readPlacement, removeBlock, renderBlock, shortReason, START, upsertBlock, userText } from "../lib/block.mjs";
+import { END, findBlock, isToolPlaced, readPlacement, removeBlock, renderBlock, shortReason, START, upsertBlock, userText } from "../lib/block.mjs";
 
 const beads = [
   { id: "jits-b", title: "Second", status: "closed", priority: 2, close_reason: "Shipped in OTA be389c6c.\nMore detail." },
@@ -67,12 +67,28 @@ test("a --- line that is not right before the heading is user text", () => {
 });
 
 test("placement line: rendered inside the section and read back (LF and CRLF)", () => {
-  const block = renderBlock(beads, { placedIn: "Done" });
-  assert.equal(block.split("\n").at(-2), "Placed by sync: Done");
-  assert.equal(readPlacement(upsertBlock("notes", block)), "Done");
-  assert.equal(readPlacement(upsertBlock("notes", block).split("\n").join("\r\n")), "Done");
+  const block = renderBlock(beads, { placedIn: { list: "Done", actionId: "5f0a1b2c3d4e5f6a7b8c9d0e" } });
+  assert.equal(block.split("\n").at(-2), "Placed by sync: Done (move 5f0a1b2c3d4e5f6a7b8c9d0e)");
+  const want = { list: "Done", actionId: "5f0a1b2c3d4e5f6a7b8c9d0e" };
+  assert.deepEqual(readPlacement(upsertBlock("notes", block)), want);
+  assert.deepEqual(readPlacement(upsertBlock("notes", block).split("\n").join("\r\n")), want);
+  assert.deepEqual(readPlacement(upsertBlock("notes", renderBlock(beads, { placedIn: { list: "Social Media, Marketing & Community" } }))), {
+    list: "Social Media, Marketing & Community",
+    actionId: null,
+  });
   assert.equal(readPlacement(upsertBlock("notes", renderBlock(beads))), null);
   assert.equal(readPlacement("Placed by sync: Done"), null, "outside the section it means nothing");
+});
+
+test("isToolPlaced needs the same list AND the tool's move to still be the latest", () => {
+  const p = { list: "Done", actionId: "a1" };
+  assert.equal(isToolPlaced(p, { latestListMoveId: "a1" }, "Done"), true);
+  assert.equal(isToolPlaced(p, { latestListMoveId: "a1" }, "done "), true, "names compare trimmed, case-insensitive");
+  assert.equal(isToolPlaced(p, { latestListMoveId: "a2" }, "Done"), false, "moved since");
+  assert.equal(isToolPlaced(p, { latestListMoveId: "a1" }, "Current Sprint"), false, "different list");
+  assert.equal(isToolPlaced(p, {}, "Done"), false, "action not fetched");
+  assert.equal(isToolPlaced({ list: "Done", actionId: null }, { latestListMoveId: null }, "Done"), false);
+  assert.equal(isToolPlaced(null, { latestListMoveId: "a1" }, "Done"), false);
 });
 
 test("shortReason takes the first non-empty line and truncates", () => {

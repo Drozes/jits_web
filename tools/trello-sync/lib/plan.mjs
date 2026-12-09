@@ -20,7 +20,7 @@
 // disagreement is a person's planning decision on the board and becomes a status proposal;
 // the card is never moved back out of a list someone put it in.
 
-import { DESC_MAX, findBlock, readPlacement, renderBlock, upsertBlock, userText } from "./block.mjs";
+import { DESC_MAX, findBlock, isToolPlaced, keptPlacement, readPlacement, renderBlock, upsertBlock, userText } from "./block.mjs";
 import { rankBeads } from "./similarity.mjs";
 
 const ACTIVE = new Set(["open", "in_progress", "blocked"]);
@@ -190,7 +190,9 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
     if (bs.length) {
       const agg = aggregateStatus(bs);
       const placement = readPlacement(card.desc);
-      const toolPlaced = Boolean(placement) && placement.trim().toLowerCase() === list.name.trim().toLowerCase();
+      // Tool-placed only if the marker names this list AND nobody has moved the card since
+      // (its latest list-move action is still the one the tool made).
+      const toolPlaced = isToolPlaced(placement, card, list.name);
       if (agg === null) {
         const odd = bs.filter((b) => normalizeStatus(b.status) === null).map((b) => `${b.id} (${b.status})`);
         warn("unknown-status", `Card ${card.shortLink} "${card.name}": unknown bead status ${odd.join(", ")}; list left as is.`, {
@@ -203,8 +205,9 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
         const r = toolPlaced ? { move: impliedRole(agg) } : resolve(role, agg, bs);
         if (r.to) {
           const id = `status:${card.shortLink}:${r.to}`;
-          // A placement line naming another list means a person moved the card after the
-          // tool did: a deliberate choice. No placement line: we cannot tell who moved it.
+          // A placement line that no longer holds (another list, or a newer move) means a
+          // person moved the card after the tool did: a deliberate choice. No placement line:
+          // we cannot tell who moved it.
           const certain = Boolean(placement);
           proposals.push({
             id,
@@ -223,7 +226,13 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
           } else {
             const id = `move:${card.shortLink}`;
             updates.push({ id, kind: "move", card: ref, from: list.name, to: toList.name, toListId: toList.id, beadStatus: agg });
-            drift.push({ card: ref, beadStatus: agg, resolution: "update", id, note: `beads say ${agg}; card belongs in "${toList.name}"` });
+            // The tool had put the card in the target list and a person took it out while the
+            // beads stayed closed/blocked: show the tug-of-war rather than hide it.
+            const tug = Boolean(placement?.list) && placement.list.trim().toLowerCase() === toList.name.trim().toLowerCase();
+            const note = tug
+              ? `card moved out of "${toList.name}" by a person; beads still ${agg}; moving back`
+              : `beads say ${agg}; card belongs in "${toList.name}"`;
+            drift.push({ card: ref, beadStatus: agg, resolution: "update", id, note, ...(tug ? { tugOfWar: true } : {}) });
           }
         }
       }
@@ -231,8 +240,9 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
       if (found.state === "malformed") {
         warn("malformed-block", `Card ${card.shortLink} "${card.name}": ${found.reason}; fix the description by hand.`, { card: card.shortLink });
       } else {
-        // Keep the placement line; only a move (see apply.mjs) rewrites it.
-        const desired = renderBlock(bs, { placedIn: placement });
+        // Keep the placement line only while it still holds; a stale one (the card left the
+        // placed list, or a person moved it since) is cleared. A move rewrites it (apply.mjs).
+        const desired = renderBlock(bs, { placedIn: keptPlacement(placement, toolPlaced) });
         const current = found.state === "ok" ? card.desc.slice(found.start, found.end) : null;
         if (current !== desired) {
           if (upsertBlock(card.desc ?? "", desired).length > DESC_MAX) {
@@ -299,10 +309,17 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
       recommendedId = `link:${card.shortLink}:${top.bead.id}`;
       reason = `strong match with ${top.bead.id} (score ${top.score})`;
     } else if (shipped) {
-      // Only closed work matches strongly: probably already shipped. Nothing is recommended;
-      // CREATE and the closed links stay listed as options.
-      recommendation = "IGNORE";
-      reason = `looks shipped (${shipped.bead.id} closed, score ${shipped.score})`;
+      // Only closed work matches strongly: possibly already shipped. Nothing is recommended;
+      // CREATE and the closed links stay listed as options. Ideas and marketing cards are
+      // waved off (IGNORE); cards in live-work lists (sprint, bug, blocked) are flagged for a
+      // person to REVIEW, so current work is never dismissed on a similarity score.
+      if (role === "idea" || role === "marketing") {
+        recommendation = "IGNORE";
+        reason = `looks shipped (${shipped.bead.id} closed, score ${shipped.score})`;
+      } else {
+        recommendation = "REVIEW";
+        reason = `may already be shipped (${shipped.bead.id} closed, score ${shipped.score}); decide by hand`;
+      }
     } else if (role === "done") {
       recommendation = "IGNORE";
       reason = "already in Done and no strong bead match";

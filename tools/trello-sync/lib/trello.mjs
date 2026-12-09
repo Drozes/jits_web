@@ -11,6 +11,8 @@
 
 import { spawnSync } from "node:child_process";
 
+import { readPlacement } from "./block.mjs";
+
 export const API = "https://api.trello.com/1";
 export { DESC_MAX } from "./block.mjs";
 
@@ -168,6 +170,12 @@ export class TrelloClient {
     return card?.desc ?? "";
   }
 
+  /** Id of the card's most recent list move (an updateCard:idList action), or null. */
+  async getLatestListMove(cardId) {
+    const actions = await this.request("GET", `/cards/${cardId}/actions`, { query: { filter: "updateCard:idList", limit: 1 } });
+    return actions?.[0]?.id ?? null;
+  }
+
   moveCard(cardId, idList) {
     return this.write("PUT", `/cards/${cardId}`, { body: { idList } });
   }
@@ -206,9 +214,29 @@ export class FixtureTrello extends TrelloClient {
   async getCardDesc(cardId) {
     return this.board.cards.find((c) => c.id === cardId)?.desc ?? "";
   }
+  async getLatestListMove(cardId) {
+    return this.board.cards.find((c) => c.id === cardId)?.latestListMoveId ?? null;
+  }
   write(method, path) {
     throw new Error(`--board-fixture is read-only; refusing ${method} ${path}`);
   }
+}
+
+/**
+ * For each card whose placement marker names the list it is in now, fetch the id of its
+ * latest list move into `card.latestListMoveId` (one small request per such card; cards
+ * without a matching marker never need it). Plan and apply use it to tell a list the tool
+ * chose from one a person chose (block.mjs isToolPlaced).
+ */
+export async function attachLatestListMoves(board, client) {
+  const listName = new Map((board.lists ?? []).map((l) => [l.id, l.name]));
+  for (const card of board.cards ?? []) {
+    const p = readPlacement(card.desc);
+    const here = listName.get(card.idList);
+    if (!p?.actionId || !here || p.list.trim().toLowerCase() !== here.trim().toLowerCase()) continue;
+    card.latestListMoveId = await client.getLatestListMove(card.id);
+  }
+  return board;
 }
 
 /** Accept a bare short link or any trello.com/c/<shortLink>/… URL. */
