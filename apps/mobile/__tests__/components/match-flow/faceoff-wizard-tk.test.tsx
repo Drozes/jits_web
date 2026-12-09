@@ -426,6 +426,47 @@ describe("a timekeeper-mode athlete's start (M-R8, spec 4.2 Start)", () => {
   });
 });
 
+/**
+ * VISUAL-CONFORMANCE m-9 and Round 2 r2-1: the timekeeper's Record is bottom-anchored through a chain of
+ * flexGrow (the wizard's scroll content, the renderer's result View, the form) and the block's auto top margin.
+ * Every link is checked here, through the real wizard, so removing any one of them is red.
+ */
+describe("the timekeeper's result form is bottom-anchored through the wizard (r2-1)", () => {
+  type Node = { type?: string; props?: { testID?: string; style?: unknown; contentContainerStyle?: unknown }; children?: (Node | string)[] | null };
+  const flat = (st: unknown): Record<string, unknown> =>
+    Array.isArray(st) ? Object.assign({}, ...st.map(flat)) : ((st ?? {}) as Record<string, unknown>);
+  /** The chain of host nodes from the root down to the node with `id`. */
+  const pathTo = (n: Node | string | null | undefined, id: string, trail: Node[] = []): Node[] | null => {
+    if (n == null || typeof n === "string") return null;
+    const here = [...trail, n];
+    if (n.props?.testID === id) return here;
+    for (const c of n.children ?? []) {
+      const hit = pathTo(c, id, here);
+      if (hit) return hit;
+    }
+    return null;
+  };
+
+  it("every node from the scroll content down to the Record block grows, and the block sits on an auto margin", async () => {
+    __resetAiConsentForTests({ athleteId: TK, consentAt: "2026-10-14T12:00:00Z", known: true });
+    const ended = { ...(tkMatch() as object), status: "in_progress", started_at: "2026-10-21T12:00:00.000Z", ended_at: "2026-10-21T12:05:00.000Z", final_elapsed_s: 300 };
+    const screen = await mount(TK, ended);
+    const json = screen.toJSON() as unknown as Node | Node[];
+    const root: Node = Array.isArray(json) ? { children: json } : json;
+    const path = pathTo(root, "result-record-block");
+    expect(path).not.toBeNull();
+    const scrollAt = path!.findIndex((x) => x.type === "RCTScrollView");
+    expect(scrollAt).toBeGreaterThanOrEqual(0);
+    expect(flat(path![scrollAt].props?.contentContainerStyle).flexGrow).toBe(1);
+    // Every host View between the scroll's content and the form grows (the renderer's result View, the form).
+    const formAt = path!.findIndex((x) => x.props?.testID === "result-form-tk");
+    const between = path!.slice(scrollAt + 2, formAt + 1).filter((x) => x.type === "View");
+    expect(between.length).toBeGreaterThanOrEqual(2);
+    for (const v of between) expect([v.props?.testID ?? "(view)", flat(v.props?.style).flexGrow]).toEqual([v.props?.testID ?? "(view)", 1]);
+    expect(flat(path![path!.length - 1].props?.style).marginTop).toBe("auto");
+  });
+});
+
 describe("a two-athlete match", () => {
   it("shows no timekeeper row, no timeout chip and the shipped ready", async () => {
     __resetAiConsentForTests({ athleteId: OP, consentAt: "2026-10-14T12:00:00Z", known: true });
