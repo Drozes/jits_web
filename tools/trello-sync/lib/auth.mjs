@@ -4,8 +4,8 @@
 // The values are never printed, logged, put in a URL (the API key alone goes in Trello's
 // authorize URL, as Trello documents) or written to a file. Prompts read with echo off.
 // Keychain writes go through `security -i`, which reads the command from stdin, so the value
-// is not in any process's argv; only if that cannot be confirmed does it fall back to argv
-// (briefly visible to `ps` for the duration of one `security` call), and it says so.
+// is not in any process's argv; each write is confirmed by reading the item back, and a
+// write that cannot be confirmed fails (there is no argv fallback).
 
 import { spawnSync } from "node:child_process";
 import { createInterface } from "node:readline";
@@ -57,9 +57,9 @@ export function defaultOpenUrl(url, { spawn = spawnSync, platform = process.plat
 }
 
 /**
- * Store one value under a generic-password service with -U (update if present). Tries
- * `security -i` with the command on stdin (no argv exposure) and confirms by reading the
- * item back; falls back to argv only if that fails. Returns { ok, viaArgv }.
+ * Store one value under a generic-password service with -U (update if present), through
+ * `security -i` with the command on stdin (no argv exposure), confirmed by reading the item
+ * back. Returns { ok }; there is no argv fallback.
  */
 export function storeKeychain(service, value, { spawn = spawnSync } = {}) {
   const readBack = () => {
@@ -69,10 +69,17 @@ export function storeKeychain(service, value, { spawn = spawnSync } = {}) {
   // The value is alphanumeric (validated before we get here), so it needs no quoting.
   const cmd = `add-generic-password -U -s ${service} -a ${KEYCHAIN.account} -w ${value}\n`;
   spawn("security", ["-i"], { input: cmd, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
-  if (readBack()) return { ok: true, viaArgv: false };
-  const r = spawn("security", ["add-generic-password", "-U", "-s", service, "-a", KEYCHAIN.account, "-w", value], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  return { ok: r.status === 0 && readBack(), viaArgv: true };
+  return { ok: readBack() };
 }
+
+/** Remove the item this tool stored (service + account elo); used to undo a half-done save. */
+export function deleteKeychain(service, { spawn = spawnSync } = {}) {
+  spawn("security", ["-i"], { input: `delete-generic-password -s ${service} -a ${KEYCHAIN.account}\n`, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
+}
+
+/** The authorize URL with a placeholder instead of the key, for printing. */
+export const AUTHORIZE_URL_TEMPLATE =
+  "https://trello.com/1/authorize?expiration=never&scope=read,write&response_type=token&name=ELO%20RATED%20beads%20sync&key=<paste your API key>";
 
 /** Username for these credentials, or throws a generic Error (never echoing the values). */
 export async function verifyCredentials({ key, token }, { fetch, sleep } = {}) {
@@ -121,6 +128,7 @@ export async function runAuth({ check = false, out, err, deps = {} }) {
   const prompt = deps.prompt ?? hiddenPrompt;
   const openUrl = deps.openUrl ?? defaultOpenUrl;
   const store = deps.storeKeychain ?? ((service, value) => storeKeychain(service, value, { spawn: deps.spawn ?? spawnSync }));
+  const remove = deps.deleteKeychain ?? ((service) => deleteKeychain(service, { spawn: deps.spawn ?? spawnSync }));
 
   out(
     [
@@ -142,7 +150,8 @@ export async function runAuth({ check = false, out, err, deps = {} }) {
     }
     const url = authorizeUrl(key);
     out("\n2. Approve read/write access for \"" + APP_NAME + "\" in the browser, then copy the token it shows.");
-    if (!openUrl(url)) out(`   Open this page: ${url}`);
+    // The printed fallback carries a placeholder, never the key itself.
+    if (!openUrl(url)) out(`   Open this page, putting your API key after key=: ${AUTHORIZE_URL_TEMPLATE}`);
     token = String(await prompt("Paste the token (input hidden): ")).trim();
   } catch {
     err("Cancelled. Nothing was saved.");
@@ -164,11 +173,10 @@ export async function runAuth({ check = false, out, err, deps = {} }) {
   const k = store(KEYCHAIN.key, key);
   const t = k.ok ? store(KEYCHAIN.token, token) : { ok: false };
   if (!k.ok || !t.ok) {
-    err("Could not save the credentials to the macOS Keychain.");
+    // Undo a half-done save so the Keychain never holds a key without its token.
+    if (k.ok) remove(KEYCHAIN.key);
+    err("Could not save the credentials to the macOS Keychain. Nothing was saved.");
     return 1;
-  }
-  if (k.viaArgv || t.viaArgv) {
-    err("Note: the Keychain write fell back to passing the value as a `security` argument, visible to `ps` for that brief call.");
   }
   out(`Saved to the Keychain (${KEYCHAIN.key}, ${KEYCHAIN.token}). Authorized as ${username}.`);
   return 0;

@@ -38,10 +38,20 @@ export function loadCredentials({ env = process.env, keychain = readKeychain } =
   return { key, token };
 }
 
-function readKeychain(service) {
-  if (process.platform !== "darwin") return "";
-  const r = spawnSync("security", ["find-generic-password", "-s", service, "-w"], { encoding: "utf8" });
-  return r.status === 0 ? r.stdout.trim() : "";
+/**
+ * Keychain lookup: the item `trello-sync auth` writes (service + account "elo") first, then
+ * any item with that service name (for items added by hand under another account).
+ */
+export function readKeychain(service, { spawn = spawnSync, platform = process.platform } = {}) {
+  if (platform !== "darwin") return "";
+  for (const args of [
+    ["find-generic-password", "-s", service, "-a", "elo", "-w"],
+    ["find-generic-password", "-s", service, "-w"],
+  ]) {
+    const r = spawn("security", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    if (r.status === 0 && String(r.stdout ?? "").trim()) return String(r.stdout).trim();
+  }
+  return "";
 }
 
 const CARD_FIELDS = "name,desc,idList,idLabels,labels,shortLink,shortUrl,url,closed,dateLastActivity";

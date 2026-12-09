@@ -5,14 +5,15 @@ import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
 
-import { authorizeUrl, hiddenPrompt, KEYCHAIN, storeKeychain } from "../lib/auth.mjs";
+import { AUTHORIZE_URL_TEMPLATE, authorizeUrl, hiddenPrompt, KEYCHAIN, storeKeychain } from "../lib/auth.mjs";
+import { readKeychain } from "../lib/trello.mjs";
 import { main } from "../trello-sync.mjs";
 
 const KEY = "authKEY0123456789abcdef";
 const TOKEN = "authTOKEN9876543210fedcbaZZ";
 
 /** A fake `security` binary: a Map-backed keychain reachable through spawnSync-shaped calls. */
-function fakeSecurity({ interactiveWorks = true, addFails = false } = {}) {
+function fakeSecurity({ interactiveWorks = true, addFails = false, failService = null } = {}) {
   const items = new Map();
   const calls = [];
   const spawn = (cmd, args, opts = {}) => {
@@ -21,7 +22,9 @@ function fakeSecurity({ interactiveWorks = true, addFails = false } = {}) {
     if (args[0] === "-i") {
       if (!interactiveWorks || addFails) return { status: 0, stdout: "security> " };
       const m = String(opts.input).match(/^add-generic-password -U -s (\S+) -a (\S+) -w (\S+)\n$/);
-      if (m) items.set(m[1], m[3]);
+      if (m && m[1] !== failService) items.set(m[1], m[3]);
+      const d = String(opts.input).match(/^delete-generic-password -s (\S+) -a (\S+)\n$/);
+      if (d) items.delete(d[1]);
       return { status: 0, stdout: "security> " };
     }
     if (args[0] === "find-generic-password") {
@@ -113,11 +116,12 @@ test("auth: hidden prompts, browser opened with the key only, validated via the 
   noSecrets(r.output);
 });
 
-test("auth: browser cannot open -> the authorize URL (key only) is printed; the token never is", async () => {
+test("auth: browser cannot open -> the authorize URL is printed with a key placeholder, never the key or token", async () => {
   const r = await runAuth([], { opened: false });
   assert.equal(r.code, 0);
-  assert.ok(r.output.includes(authorizeUrl(KEY)));
-  assert.ok(!r.output.includes(TOKEN));
+  assert.ok(r.output.includes(AUTHORIZE_URL_TEMPLATE));
+  assert.match(AUTHORIZE_URL_TEMPLATE, /key=<paste your API key>$/);
+  noSecrets(r.output);
 });
 
 test("auth: authorize URL is Trello's never-expiring read,write token page", () => {
@@ -149,24 +153,42 @@ test("auth: failure paths are generic, save nothing and never echo the values", 
     assert.match(r.output, re, name);
     assert.match(r.output, /Nothing was saved/, name);
     assert.equal(security.items.size, 0, `${name}: nothing stored`);
-    noSecrets(r.output.replace(authorizeUrl(KEY), ""));
+    noSecrets(r.output);
     assert.ok(!r.output.includes("wrongTOKEN123456") && !r.output.includes("tok-en"), name);
   }
 });
 
-test("auth: a Keychain write that cannot be confirmed is a generic error", async () => {
-  const r = await runAuth([], { security: fakeSecurity({ addFails: true }) });
-  assert.equal(r.code, 1);
-  assert.match(r.output, /Could not save the credentials to the macOS Keychain/);
-  noSecrets(r.output);
+test("auth: a Keychain write that cannot be confirmed is a generic error and nothing is saved", async () => {
+  for (const security of [fakeSecurity({ addFails: true }), fakeSecurity({ failService: KEYCHAIN.token })]) {
+    const r = await runAuth([], { security });
+    assert.equal(r.code, 1);
+    assert.match(r.output, /Could not save the credentials to the macOS Keychain\. Nothing was saved\./);
+    assert.equal(security.items.size, 0, "a key saved before a failed token write is removed again");
+    noSecrets(r.output);
+  }
 });
 
-test("storeKeychain: falls back to argv (-U) only when security -i cannot be confirmed, and says so", () => {
+test("storeKeychain: no argv fallback; an unconfirmed security -i write fails", () => {
   const security = fakeSecurity({ interactiveWorks: false });
-  const res = storeKeychain(KEYCHAIN.key, KEY, { spawn: security.spawn });
-  assert.deepEqual(res, { ok: true, viaArgv: true });
-  const argvAdd = security.calls.find((c) => c.args[0] === "add-generic-password");
-  assert.ok(argvAdd.args.includes("-U"));
+  assert.deepEqual(storeKeychain(KEYCHAIN.key, KEY, { spawn: security.spawn }), { ok: false });
+  assert.ok(!security.calls.some((c) => c.args[0] === "add-generic-password"), "never an add with the value in argv");
+  for (const c of security.calls) assert.ok(!c.args.includes(KEY));
+});
+
+test("readKeychain: looks up service + account elo first, then the service alone", () => {
+  const calls = [];
+  const spawn = (cmd, args) => {
+    calls.push(args.join(" "));
+    if (args.includes("-a")) return { status: 44, stdout: "" };
+    return { status: 0, stdout: "handADDED123\n" };
+  };
+  assert.equal(readKeychain("elo-trello-key", { spawn, platform: "darwin" }), "handADDED123");
+  assert.deepEqual(calls, ["find-generic-password -s elo-trello-key -a elo -w", "find-generic-password -s elo-trello-key -w"]);
+  const first = [];
+  const spawn2 = (cmd, args) => (first.push(args.join(" ")), { status: 0, stdout: "fromAUTH456\n" });
+  assert.equal(readKeychain("elo-trello-token", { spawn: spawn2, platform: "darwin" }), "fromAUTH456");
+  assert.equal(first.length, 1, "the auth-written item wins without a second lookup");
+  assert.equal(readKeychain("elo-trello-key", { spawn, platform: "linux" }), "");
 });
 
 test("auth --check: prints only the username for valid stored credentials; generic errors otherwise", async () => {
