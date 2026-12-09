@@ -11,6 +11,16 @@ import { isAllowedBackward } from "./step-transitions";
 import { useMatchReconciler, type ReconcileSnapshot } from "./use-match-reconciler";
 import { timekeeperStatePollMs, useTimekeeperState } from "./use-timekeeper-state";
 import { noContestExit, type NoContestExitReason } from "./no-contest-exit";
+import { HOME_HREF } from "@/lib/deep-links/retired-routes";
+
+/** The timekeeper's reasoned exit after the seat was released (P-TKS-05 frame 5). */
+export interface SeatEndedState {
+  reason: "camera_denied" | "consent_refused";
+  /** The athletes' short names, challenger first. */
+  athleteA: string;
+  athleteB: string;
+}
+import type { SeatEndReason } from "@jits/shared/api/timekeeper";
 
 /**
  * TK-E1: how long the timekeeper's exit for an athlete's Leave waits for the
@@ -128,14 +138,27 @@ export function useWizardSync({
   const doneSettled =
     match != null && roles != null && timekeeperDoneSettled({ status: match.status, confirmedAthleteIds }, roles);
 
-  // Timekeeper mode only: the fast-changing state (ready, checks, request,
-  // presence, timeouts, edit window, Start blockers). A two-athlete match
-  // never reads it.
+  // Timekeeper mode and the own-weight rules (D-9) only: the fast-changing
+  // state (ready, the queue and seat, the weight flag, timeouts, the edit
+  // window, Start blockers, the countdown's length). A legacy two-athlete
+  // match never reads it.
+  const stateEnabled = ready && (roles?.mode === "timekeeper" || roles?.caps.weightRules === "own_only");
+  // Live on a two-athlete own-weight match polls fast until the countdown's length is in (section 7).
+  const [countdownKnown, setCountdownKnown] = React.useState(false);
   const timekeeper = useTimekeeperState({
     matchId,
-    enabled: ready && roles?.mode === "timekeeper",
-    pollMs: timekeeperStatePollMs(step, roles?.viewer ?? null, doneSettled),
+    enabled: stateEnabled,
+    pollMs: timekeeperStatePollMs(
+      step,
+      roles?.viewer ?? null,
+      doneSettled,
+      roles ? { mode: roles.mode, weightRules: roles.caps.weightRules, countdownKnown } : undefined,
+    ),
   });
+  const stateCountdown = timekeeper.state?.countdownSeconds ?? null;
+  React.useEffect(() => {
+    if (stateCountdown != null) setCountdownKnown(true);
+  }, [stateCountdown]);
 
   // Mount-time step from the match; the first snapshot may refine it.
   React.useEffect(() => {
@@ -207,8 +230,8 @@ export function useWizardSync({
    * remove guard (`exitMatchTo`'s `pastGuard`).
    */
   const exitNoContest = React.useCallback(
-    (reason: NoContestExitReason | null, r: MatchRoles) => {
-      const exit = noContestExit({ reason, roles: r, actorId: cancelActorRef.current });
+    (reason: NoContestExitReason | null, r: MatchRoles, seatEndReason: SeatEndReason | null = null) => {
+      const exit = noContestExit({ reason, roles: r, actorId: cancelActorRef.current, seatEndReason });
       exitCancelled(exit?.description, exit?.title, true);
     },
     [exitCancelled],
@@ -249,13 +272,32 @@ export function useWizardSync({
     [],
   );
 
-  // The timekeeper lost the seat (their own pre-start Leave): the match is
-  // not readable for them any more (spec 6.2, TK-K17).
+  // The timekeeper lost the seat (their own pre-start Leave, or the server
+  // ended it): the match is not readable for them any more (spec 6.2,
+  // TK-K17). The state hook asks the server why (`get_my_timekeeping_match`,
+  // C11) before it reports the loss; no reason in time is the one-line toast.
   const lostAccess = timekeeper.lostAccess;
+  const seatEndReason = timekeeper.seatEndReason;
+  // A seat released for a refused camera or refused recording consent ends
+  // on P-TKS-05 frame 5, which the wizard renders in place of the match
+  // (`seatEnded`) until the timekeeper taps Back to Home: an exit with a
+  // toast here would close that screen within one read (REVIEW-C-r1 M-2).
+  const [seatEnded, setSeatEnded] = React.useState<SeatEndedState | null>(null);
   React.useEffect(() => {
     const r = rolesRef.current;
-    if (lostAccess && r?.viewer === "timekeeper") exitNoContest("no_longer_timekeeper", r);
-  }, [lostAccess, exitNoContest]);
+    if (!lostAccess || r?.viewer !== "timekeeper") return;
+    if (seatEndReason === "camera_denied" || seatEndReason === "consent_refused") {
+      // Nothing else may exit this wizard now; the screen's own button does.
+      exitingRef.current = true;
+      // Set once: this effect re-runs whenever the exit callbacks change identity.
+      setSeatEnded((prev) => prev ?? { reason: seatEndReason, athleteA: r.athletes[0].shortName, athleteB: r.athletes[1].shortName });
+      return;
+    }
+    exitNoContest("no_longer_timekeeper", r, seatEndReason);
+  }, [lostAccess, seatEndReason, exitNoContest]);
+  const leaveSeatEnded = React.useCallback(() => {
+    exitMatchTo(router, HOME_HREF, { pastGuard: true });
+  }, [router]);
 
   const markExiting = React.useCallback(() => {
     exitingRef.current = true;
@@ -322,9 +364,9 @@ export function useWizardSync({
       // Summary reads the stamped ELO; take the same refresh path the
       // confirm step's own completion takes.
       if (action.step === "summary") refresh();
-      // A new step in timekeeper mode reads the state at once (a seat, the
-      // start, the end), rather than at the next poll.
-      if (snapshotRoles.mode === "timekeeper") refreshTimekeeperState();
+      // A new step in timekeeper mode (or on the own-weight rules) reads the
+      // state at once (a seat, the start, the end), rather than at the next poll.
+      if (snapshotRoles.mode === "timekeeper" || snapshotRoles.caps.weightRules === "own_only") refreshTimekeeperState();
       // planReconcile already guaranteed the direction, including the
       // allowed backward moves, so this bypasses the monotonic setter.
       trackSummary(current, action.step);
@@ -371,5 +413,11 @@ export function useWizardSync({
     syncContext,
     /** Null for a two-athlete match (`MatchFlowProvider`'s `tkState`). */
     tkState: timekeeper.state,
+    /**
+     * Set once a timekeeper's seat ended for a refused camera or consent: the
+     * wizard renders the reasoned exit (P-TKS-05 frame 5) instead of the
+     * match, and `onBackHome` leaves for Home.
+     */
+    seatEndedExit: seatEnded ? { ...seatEnded, onBackHome: leaveSeatEnded } : null,
   };
 }

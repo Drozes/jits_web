@@ -84,8 +84,12 @@ export interface UseHighlightShareResult {
   error: ShareError | null;
   caption: string;
   collabTip: string;
-  /** prepare_highlight_share -> sign (300 s) -> download. */
-  start(): void;
+  /**
+   * prepare_highlight_share -> sign (300 s) -> download. `extra` is merged
+   * into the `share_tapped` event's detail (P-TKS-08: `surface` is
+   * "arrival_bar" or "rail"); it never changes the flow.
+   */
+  start(extra?: HighlightShareEventDetail): void;
   handoff(path?: SharePath): Promise<HandoffOutcome>;
   saveToPhotos(): Promise<SaveOutcome>;
   /** True when the caption is on the clipboard; false without a clipboard module (press-and-hold) or on failure. */
@@ -371,7 +375,7 @@ export function useHighlightShare(params: UseHighlightShareParams): UseHighlight
     return capsRef.current?.reels === true && !!env.facebookAppId && isWithinReelsWindow(duration);
   }, []);
 
-  const start = React.useCallback(() => {
+  const start = React.useCallback((extra?: HighlightShareEventDetail) => {
     if (!enabledRef.current || busyRef.current) return;
     busyRef.current = true;
     const seq = ++seqRef.current;
@@ -385,6 +389,7 @@ export function useHighlightShare(params: UseHighlightShareParams): UseHighlight
     log("share_tapped", {
       ...(activePathRef.current ? { path: activePathRef.current } : {}),
       ...(retry ? { retry: true } : {}),
+      ...(extra ?? {}),
     });
     void (async () => {
       const acquired = await acquire(

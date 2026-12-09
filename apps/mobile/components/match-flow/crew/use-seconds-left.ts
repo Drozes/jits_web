@@ -1,5 +1,5 @@
 import * as React from "react";
-import { getServerClockOffsetMs } from "@/lib/arena/incoming-challenges";
+import { getServerClockOffsetMs, noteServerTime } from "@/lib/arena/incoming-challenges";
 
 /**
  * The device clock on the server's clock: minus the offset the Arena learned
@@ -10,6 +10,18 @@ import { getServerClockOffsetMs } from "@/lib/arena/incoming-challenges";
  */
 export function serverNow(): number {
   return Date.now() - getServerClockOffsetMs();
+}
+
+/**
+ * Feeds one state or request read into the Arena's clock estimator as a
+ * round-trip sample (CONTRACT.md part 2 section 6.2): the server's
+ * `server_now` is taken as the midpoint of the request, so every countdown
+ * chip on every screen shares one estimate. A read without `server_now` (an
+ * older server) is ignored.
+ */
+export function noteStateServerNow(serverNowIso: string | null, sentAt: number, readAt: number): void {
+  if (!serverNowIso || !Number.isFinite(sentAt) || !Number.isFinite(readAt) || readAt < sentAt) return;
+  noteServerTime(serverNowIso, sentAt + (readAt - sentAt) / 2, "roundtrip");
 }
 
 /** Milliseconds left until `at` on the server's clock (0 or less once it passed); null when unknown. */

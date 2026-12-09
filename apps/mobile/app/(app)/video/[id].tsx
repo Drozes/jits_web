@@ -31,6 +31,7 @@ import { ON_MEDIA } from "@/lib/theme/palette";
 import { TABULAR, TRACKING, typeStep } from "@/lib/typography";
 import { ContentReportSheet, type ReportTarget } from "@/components/moderation/content-report-sheet";
 import { MODERATION_COPY } from "@/lib/moderation/moderation-copy";
+import { FilmSaveButton } from "@/components/match-detail/film-save-button";
 
 /** A moment stays "current" (chip lit) this long after its time. */
 const CURRENT_HOLD_S = 10;
@@ -272,6 +273,8 @@ function PlayerBody({ id, start, approximate }: { id: string | undefined; start:
       <Text numberOfLines={1} className="flex-1 font-heading uppercase" style={[typeStep("callout"), { letterSpacing: TRACKING.caps, color: ON_MEDIA.white }]}>
         {title}
       </Text>
+      {/* Save to Photos: an athlete of the match only (the match view reads only for a participant). */}
+      <FilmSaveButton videoId={shownAngle?.id ?? null} participant={view != null} />
       {reportableId ? (
         <Pressable
           testID="player-report"

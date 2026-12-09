@@ -4,6 +4,7 @@ import { createClient, processLock } from "@supabase/supabase-js";
 import type { Database } from "@jits/shared/types/database";
 import { env } from "../env";
 import { SecureStoreAdapter } from "./secure-storage";
+import { devRpcFetch } from "@/lib/dev/dev-sim-hooks";
 
 /**
  * Supabase client for the React Native app.
@@ -29,20 +30,32 @@ import { SecureStoreAdapter } from "./secure-storage";
  *   `athlete_location_events.platform` (live location fixes 4.4). Native
  *   requests have no CORS preflight, so a custom header is safe here; the
  *   server ignores it where it does not read it.
- * - `x-elo-client-caps: timekeeper_v1` on every request (timekeeper mode
- *   slice M8, PM16): this build can run a timekeeper-mode match end to end.
- *   The backend's `_request_client_caps()` reads it (a comma-separated list,
- *   jr_be 024 3.3) and stamps the caller's side of the challenge
- *   (`challenger_tk_capable` / `opponent_tk_capable`) or the inviter's
- *   invite (`inviter_tk_capable`); a match is timekeeper mode only when the
- *   `timekeeper_role` flag is on and both sides are capable. It is declared
- *   here and nowhere else, and only by a build that carries the whole
- *   timekeeper UI: a partial build must never declare it, or a flag-on pair
- *   would get a match that build cannot finish. Web sends no capability.
+ * - `x-elo-client-caps` on every request: the client capabilities this
+ *   bundle declares, a comma-separated list the backend's
+ *   `_request_client_caps()` reads (jr_be 024 3.3) to stamp the caller's side
+ *   of a challenge or the inviter's invite. It is declared here and nowhere
+ *   else (X-09, `timekeeper-mode-guard.test.ts`), and only by a build that
+ *   carries the whole UI each token promises: a partial build must never
+ *   declare one, or a pair would get a match that build cannot finish. Web
+ *   sends no capability.
  */
+/**
+ * The capabilities, in header order, one quoted token per line (CONTRACT.md
+ * part 2 section 3). Removing one line is the whole of that capability's
+ * rollback:
+ *  - the shipped token, still sent so an older server stamps this phone as it did;
+ *  - admission to timekeeper-mode matches (B-25; stored in the new tk2 columns, A-3);
+ *  - the own-weight rules of a two-athlete match (D-9). The D-9 rollback deletes this line.
+ */
+export const CLIENT_CAPABILITIES = [
+  "timekeeper_v1",
+  "timekeeper_v2",
+  "own_weight_v1",
+] as const;
+
 export const SUPABASE_CLIENT_HEADERS = {
   "x-elo-platform": Platform.OS,
-  "x-elo-client-caps": "timekeeper_v1",
+  "x-elo-client-caps": CLIENT_CAPABILITIES.join(","),
 } as const;
 
 export const supabase = createClient<Database>(
@@ -60,6 +73,7 @@ export const supabase = createClient<Database>(
       params: { eventsPerSecond: 10 },
       heartbeatIntervalMs: 15_000,
     },
-    global: { headers: { ...SUPABASE_CLIENT_HEADERS } },
+    // DEV ONLY, a Foundation hook seam: the request interceptor (lib/dev/dev-sim-hooks.ts, X-08); never installed in a release bundle.
+    global: { headers: { ...SUPABASE_CLIENT_HEADERS }, ...(__DEV__ ? { fetch: devRpcFetch } : {}) },
   },
 );

@@ -42,7 +42,7 @@ const exit = (reason: NoContestExitReason | null, viewer: keyof typeof AS, actor
 
 describe("the athletes (spec 6.2: TK-W2, TK-NC1, TK-NC2, TK-NC4, TK-NC5, TK-NC7, TK-E1)", () => {
   it.each([
-    ["no_timekeeper", "Match cancelled", "No timekeeper joined in 10 minutes."],
+    ["no_timekeeper", "Match cancelled", "No timekeeper joined in time. Nothing counts for either of you."],
     ["timekeeper_left", "No contest", "J. Cruz left the match. It won't count."],
     ["timekeeper_offline", "No contest", "J. Cruz went offline. The match won't count."],
     ["admin_void", "No contest", "An admin voided M. Reyes vs D. Okafor. It won't count."],
@@ -139,5 +139,31 @@ describe("fallbacks", () => {
         expect(words.includes(emDash) || words.includes("!")).toBe(false);
       }
     }
+  });
+});
+
+describe("timekeeper mode, simplified: weight_dispute and the reasoned TK-K17 (C11)", () => {
+  it("the timekeeper exits a weight-dispute cancel with one line; an athlete never gets an exit toast", () => {
+    expect(exit("weight_dispute", "timekeeper")).toEqual({ title: "No contest: weight check. No rating change.", description: "" });
+    expect(exit("weight_dispute", "challenger")).toBeNull();
+    expect(exit("weight_dispute", "opponent")).toBeNull();
+  });
+
+  it.each([
+    ["camera_denied", "Camera access is off for ELO RATED, so we asked the next person."],
+    ["seat_failed", "Your camera wasn't ready in time, so we asked the next person."],
+    ["consent_refused", "Recording wasn't allowed, so we asked the next person."],
+  ] as const)("TK-K17 names the seat-end reason %s", (seatEndReason, description) => {
+    expect(noContestExit({ reason: "no_longer_timekeeper", roles: AS.timekeeper, seatEndReason })).toEqual({
+      title: "You're no longer timekeeping this match.",
+      description,
+    });
+  });
+
+  it.each(["left_prestart", "away_prestart", "swapped", null] as const)("TK-K17 stays one line for %s", (seatEndReason) => {
+    expect(noContestExit({ reason: "no_longer_timekeeper", roles: AS.timekeeper, seatEndReason })).toEqual({
+      title: "You're no longer timekeeping this match.",
+      description: "",
+    });
   });
 });

@@ -54,6 +54,8 @@ const SELF_RUN: MatchCaps = {
   // A25 (slice M5): the confirm step shows no rating block in either mode.
   showsRatingOnConfirm: false,
   submissionLayout: "chips",
+  // D-9: a legacy match (no own_weight_only, or false) keeps the shipped weigh-in and check.
+  weightRules: "legacy_check",
 };
 
 describe("deriveMatchRoles: who the viewer is", () => {
@@ -222,17 +224,20 @@ const TK_ATHLETE: MatchCaps = {
   endVia: null,
   resultEntry: "wait",
   recorderAutoConfirmed: false,
-  canConfirm: true,
+  // D-8 (timekeeper mode, simplified): no athlete confirm.
+  canConfirm: false,
   canEditResult: false,
   leave: "cancel_for_all",
   recordingRequired: false,
-  readyPolicy: "server_merged",
-  weightVerdicts: "opponent",
+  // F-final (R-B9): the shipped "server_merged" and the opponent verdict are retired.
+  readyPolicy: "server",
+  weightVerdicts: "none",
   showsRatingOnConfirm: false,
   submissionLayout: "chips",
+  weightRules: "own_only",
 };
 
-/** ARCHITECTURE 2.1, TK timekeeper column, with the timekeeper weight check on (A19). */
+/** ARCHITECTURE 2.1, TK timekeeper column (F-final: no weight verdicts, whatever the A19 snapshot). */
 const TK_TIMEKEEPER: MatchCaps = {
   autoStart: false,
   canStart: true,
@@ -244,10 +249,11 @@ const TK_TIMEKEEPER: MatchCaps = {
   canEditResult: true,
   leave: "timekeeper_seat",
   recordingRequired: true,
-  readyPolicy: "server_merged",
-  weightVerdicts: "both_athletes",
+  readyPolicy: "server",
+  weightVerdicts: "none",
   showsRatingOnConfirm: false,
   submissionLayout: "list",
+  weightRules: "own_only",
 };
 
 /** A timekeeper-mode match Reyes challenged, Cruz seated (as BE-G reports it). */
@@ -303,10 +309,8 @@ describe("deriveMatchRoles: timekeeper mode, the timekeeper", () => {
     }
   });
 
-  it("has no weight verdicts when the match snapshot has the timekeeper weight check off (A19)", () => {
-    const caps = deriveMatchRoles(tkMatch({ tk_weight_check_required: false }), CRUZ)!.caps;
-    expect(caps).toEqual({ ...TK_TIMEKEEPER, weightVerdicts: "none" });
-    expect(deriveMatchRoles(tkMatch({ tk_weight_check_required: undefined }), CRUZ)!.caps.weightVerdicts).toBe("none");
+  it.each([true, false, undefined])("the timekeeper row is the same whatever the weight-check snapshot (%s; F-final)", (required) => {
+    expect(deriveMatchRoles(tkMatch({ tk_weight_check_required: required }), CRUZ)!.caps).toEqual(TK_TIMEKEEPER);
   });
 
   it("keeps the seat's id when the timekeeper identity is missing from the read", () => {
@@ -338,5 +342,60 @@ describe("deriveMatchRoles: a two-athlete match never has a timekeeper role (B-R
     const roles = deriveMatchRoles(match(PAIR, { timekeeper_id: CRUZ }), REYES)!;
     expect(roles.caps).toEqual(SELF_RUN);
     expect(roles.timekeeper).toBeNull();
+  });
+});
+
+// ---- the weight rules (D-9; CONTRACT.md part 2 section 4) ----
+
+describe("deriveMatchRoles: the weight rules", () => {
+  /** A literal copy of the shipped SELF_RUN_CAPS (match-roles.ts as of 98311dc3): the golden's proof at unit level. */
+  const SHIPPED_SELF_RUN = {
+    autoStart: true,
+    canStart: false,
+    canPauseEnd: true,
+    endVia: "broadcast",
+    resultEntry: "claim",
+    recorderAutoConfirmed: true,
+    canConfirm: true,
+    canEditResult: false,
+    leave: "cancel_for_all",
+    recordingRequired: false,
+    readyPolicy: "broadcast",
+    weightVerdicts: "opponent",
+    showsRatingOnConfirm: false,
+    submissionLayout: "chips",
+  };
+
+  it.each([
+    ["missing", {}],
+    ["false", { own_weight_only: false }],
+    ["null", { own_weight_only: null }],
+  ])("a two-athlete match with own_weight_only %s keeps the shipped caps plus legacy_check", (_label, extra) => {
+    for (const viewer of [REYES, OKAFOR]) {
+      expect(deriveMatchRoles(match(PAIR, extra), viewer)!.caps).toEqual({ ...SHIPPED_SELF_RUN, weightRules: "legacy_check" });
+    }
+  });
+
+  it("a two-athlete own-weight match: auto-start and the confirm kept, ready on the server, no weight verdicts", () => {
+    for (const viewer of [REYES, OKAFOR]) {
+      const roles = deriveMatchRoles(match(PAIR, { own_weight_only: true }), viewer)!;
+      expect(roles.mode).toBe("self_run");
+      expect(roles.caps).toEqual({
+        ...SHIPPED_SELF_RUN,
+        readyPolicy: "server",
+        weightVerdicts: "none",
+        weightRules: "own_only",
+      });
+    }
+  });
+
+  it.each([true, false, undefined])("a timekeeper-mode match is own_only whatever own_weight_only says (%s)", (own) => {
+    expect(deriveMatchRoles(tkMatch({ own_weight_only: own }), REYES)!.caps.weightRules).toBe("own_only");
+    expect(deriveMatchRoles(tkMatch({ own_weight_only: own }), CRUZ)!.caps.weightRules).toBe("own_only");
+  });
+
+  it("a timekeeper-mode athlete never confirms (D-8)", () => {
+    expect(deriveMatchRoles(tkMatch(), REYES)!.caps.canConfirm).toBe(false);
+    expect(deriveMatchRoles(tkMatch(), OKAFOR)!.caps.canConfirm).toBe(false);
   });
 });

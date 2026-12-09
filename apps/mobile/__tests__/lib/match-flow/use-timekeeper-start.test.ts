@@ -27,13 +27,10 @@ jest.mock("@jits/shared/api/timekeeper", () => ({
   startMatchAsTimekeeper: (...a: unknown[]) => mockStart(...a),
 }));
 
-import { mapTimekeeperError, type TimekeeperStartBlocker } from "@jits/shared/api/timekeeper";
+import { mapTimekeeperError } from "@jits/shared/api/timekeeper";
 import { toast } from "@/components/ui/toast";
 import { MatchSyncProvider } from "@/lib/match-flow/match-sync-context";
 import {
-  cameraGateOf,
-  deriveStartGate,
-  reasonForBlocker,
   useStartClaim,
   useTimekeeperStart,
   type StartClaim,
@@ -43,78 +40,8 @@ import { SEND_CEILING_MS } from "@/lib/match-flow/send-timing";
 
 const OPEN: StartGate = { canStart: true, reason: null };
 
-describe("deriveStartGate: the server's blocker order, then the camera", () => {
-  const gate = (blockers: TimekeeperStartBlocker[] | null, owes = false, camera: "ready" | "waiting" | "denied" = "ready") =>
-    deriveStartGate({ blockers, timekeeperOwesVerdict: owes, camera });
-
-  it("waits for the first state read (TK-K7)", () => {
-    expect(gate(null)).toEqual({ canStart: false, reason: "TK-K7" });
-  });
-
-  it("each blocker on its own reads its reason", () => {
-    expect(gate(["timekeeper_required"])).toEqual({ canStart: false, reason: "TK-K7" });
-    expect(gate(["athletes_not_ready"])).toEqual({ canStart: false, reason: "TK-K7" });
-    expect(gate(["weight_flagged"])).toEqual({ canStart: false, reason: "hold" });
-    expect(gate(["weight_recheck_pending"], true)).toEqual({ canStart: false, reason: "TK-K8" });
-    expect(gate(["weight_check_pending"], true)).toEqual({ canStart: false, reason: "TK-K8" });
-    // The athletes' own checks still owed (the timekeeper owes nothing).
-    expect(gate(["weight_check_pending"], false)).toEqual({ canStart: false, reason: "TK-K7" });
-    expect(gate(["weight_recheck_pending"], false)).toEqual({ canStart: false, reason: "TK-K7" });
-    expect(gate(["timekeeper_not_recording"])).toEqual({ canStart: false, reason: "TK-K10" });
-    expect(gate(["other"])).toEqual({ canStart: false, reason: "TK-K7" });
-  });
-
-  it("the FIRST server blocker decides, exactly as start_match refuses (jr_be 024 3.6 order)", () => {
-    // _tk_start_blockers order: timekeeper_required, athletes_not_ready,
-    // weight_flagged, weight_recheck_pending, weight_check_pending,
-    // timekeeper_not_recording.
-    const full: TimekeeperStartBlocker[] = [
-      "timekeeper_required",
-      "athletes_not_ready",
-      "weight_flagged",
-      "weight_recheck_pending",
-      "weight_check_pending",
-      "timekeeper_not_recording",
-    ];
-    const expected = ["TK-K7", "TK-K7", "hold", "TK-K8", "TK-K8", "TK-K10"];
-    full.forEach((_, i) => {
-      expect([full[i], gate(full.slice(i), true, "waiting").reason]).toEqual([full[i], expected[i]]);
-    });
-    // Both athletes not ready AND the timekeeper owing verdicts: the server's
-    // order says WAITING FOR BOTH ATHLETES first.
-    expect(gate(["athletes_not_ready", "weight_check_pending"], true).reason).toBe("TK-K7");
-    // A flag holds the match even when a verdict is also owed.
-    expect(gate(["weight_flagged", "weight_check_pending"], true).reason).toBe("hold");
-  });
-
-  it("no server blocker left: the camera gate decides (TK-K10), then Start is open", () => {
-    expect(gate([], false, "waiting")).toEqual({ canStart: false, reason: "TK-K10" });
-    expect(gate([], false, "denied")).toEqual({ canStart: false, reason: "TK-K10" });
-    expect(gate([], false, "ready")).toEqual(OPEN);
-    // A server blocker always outranks the camera.
-    expect(gate(["athletes_not_ready"], false, "denied").reason).toBe("TK-K7");
-  });
-
-  it("reasonForBlocker covers every blocker the client knows", () => {
-    for (const b of ["timekeeper_required", "athletes_not_ready", "weight_flagged", "weight_recheck_pending", "weight_check_pending", "timekeeper_not_recording", "other"] as const) {
-      expect(["TK-K7", "TK-K8", "TK-K10", "hold"]).toContain(reasonForBlocker(b, true));
-    }
-  });
-});
-
-describe("cameraGateOf (D12)", () => {
-  it("ready only with permission and consent", () => {
-    expect(cameraGateOf({ granted: true, canAskAgain: true }, true)).toBe("ready");
-    expect(cameraGateOf({ granted: true, canAskAgain: true }, false)).toBe("waiting");
-    expect(cameraGateOf(null, true)).toBe("waiting");
-    expect(cameraGateOf({ granted: false, canAskAgain: true }, true)).toBe("waiting");
-  });
-
-  it("denied once the OS will not ask again (TK-K11)", () => {
-    expect(cameraGateOf({ granted: false, canAskAgain: false }, true)).toBe("denied");
-    expect(cameraGateOf({ granted: false, canAskAgain: false }, false)).toBe("denied");
-  });
-});
+// The gate itself (blockers, the reason naming the athlete, the camera) is a pure rule of
+// `timekeeper-faceoff-view.ts`, table-tested in `timekeeper-faceoff-view.test.ts` (slice C).
 
 describe("useTimekeeperStart", () => {
   const reconcileNow = jest.fn();
@@ -159,7 +86,7 @@ describe("useTimekeeperStart", () => {
   });
 
   it("a closed gate does nothing", async () => {
-    const { result } = renderHook(() => useTimekeeperStart(params({ canStart: false, reason: "TK-K7" })), { wrapper });
+    const { result } = renderHook(() => useTimekeeperStart(params({ canStart: false, reason: { kind: "waiting_both" } })), { wrapper });
     await act(async () => {
       result.current.start();
     });
@@ -198,7 +125,7 @@ describe("useTimekeeperStart", () => {
   });
 
   it("a closed gate never claims (Leave stays offered)", async () => {
-    const { result } = renderHook(() => useTimekeeperStart(params({ canStart: false, reason: "TK-K7" })), { wrapper });
+    const { result } = renderHook(() => useTimekeeperStart(params({ canStart: false, reason: { kind: "waiting_both" } })), { wrapper });
     await act(async () => {
       result.current.start();
     });
@@ -367,6 +294,69 @@ describe("useTimekeeperStart, PM29: honest Start", () => {
     expect(release).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledTimes(1);
     expect(reconcileNow).toHaveBeenCalledTimes(2);
+  });
+
+  // jits-o47s.38 item 1: once a Start was refused as already started, no
+  // later failure of any press says "Couldn't start match" (a retry could
+  // only be refused); the press still ends and re-reads.
+  it("o47s.38 case A: already started, then a new tap whose call fails: no failure toast, the claim never given back", async () => {
+    mockStart.mockResolvedValueOnce({ ok: false, error: { code: "MATCH_NOT_PENDING", message: "server words" } });
+    const { result } = renderHook(() => useTimekeeperStart(params), { wrapper });
+    await tap(result);
+    mockStart.mockResolvedValueOnce({ ok: false, error: { code: "UNKNOWN", message: "network" } });
+    await tap(result);
+    expect(mockStart).toHaveBeenCalledTimes(2);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(release).not.toHaveBeenCalled();
+    expect(result.current.starting).toBe(false);
+    expect(reconcileNow).toHaveBeenCalledTimes(2);
+  });
+
+  it("o47s.38 case B: already started, then a new tap with no reply: the ceiling ends it silently", async () => {
+    mockStart.mockResolvedValueOnce({ ok: false, error: { code: "MATCH_NOT_PENDING", message: "server words" } });
+    const { result } = renderHook(() => useTimekeeperStart(params), { wrapper });
+    await tap(result);
+    mockStart.mockImplementationOnce(() => new Promise(() => undefined));
+    await tap(result);
+    await act(async () => {
+      jest.advanceTimersByTime(SEND_CEILING_MS);
+    });
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(release).not.toHaveBeenCalled();
+    expect(result.current.starting).toBe(false);
+  });
+
+  it("o47s.38 case C: a first call out past the ceiling, a retry refused as already started, then a third tap whose call throws: nothing more said", async () => {
+    const answer = deferStarts();
+    const { result } = renderHook(() => useTimekeeperStart(params), { wrapper });
+    await tap(result);
+    await act(async () => {
+      jest.advanceTimersByTime(SEND_CEILING_MS);
+    });
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    await tap(result);
+    await answer(1, { ok: false, error: { code: "MATCH_NOT_PENDING", message: "server words" } });
+    mockStart.mockImplementationOnce(() => Promise.reject(new Error("offline")));
+    await tap(result);
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(release).not.toHaveBeenCalled();
+  });
+
+  it("o47s.38 item 2: a tap refused as already started, then a tap answered UNKNOWN: Leave never comes back", async () => {
+    mockStart.mockResolvedValueOnce({ ok: false, error: { code: "MATCH_NOT_PENDING", message: "server words" } });
+    mockStart.mockResolvedValueOnce({ ok: false, error: { code: "UNKNOWN", message: "network" } });
+    const { result } = renderHook(() => useTimekeeperStart(params), { wrapper });
+    await tap(result);
+    await tap(result);
+    expect(release).not.toHaveBeenCalled();
+  });
+
+  it("negative: without an already-started refusal, a failed tap still says so and gives Leave back", async () => {
+    mockStart.mockResolvedValueOnce({ ok: false, error: { code: "UNKNOWN", message: "network" } });
+    const { result } = renderHook(() => useTimekeeperStart(params), { wrapper });
+    await tap(result);
+    expect(toast.error).toHaveBeenCalledWith({ text1: "Couldn't start match", description: GUIDANCE });
+    expect(release.mock.calls).toEqual([[false]]);
   });
 
   it("a thrown call is a failure with the guidance", async () => {

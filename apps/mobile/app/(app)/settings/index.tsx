@@ -13,6 +13,7 @@ import { SIGN_OUT_UPLOAD_TITLE, pendingUploadSignOutMessage } from "@/lib/video/
 import { legalHref } from "@/lib/legal/legal-copy";
 import { useAiConsent } from "@/lib/moderation/ai-consent";
 import { AI_CONSENT_COPY, aiConsentStatus } from "@/lib/moderation/moderation-copy";
+import { TimekeepingPlate } from "@/components/settings/timekeeping-plate";
 
 /**
  * G3 Settings. Mirrors the web settings index: three Plate sections grouping
@@ -71,6 +72,7 @@ export default function SettingsScreen() {
       >
         <AccountPlate email={email} onSignOut={() => void handleSignOut()} />
         <PreferencesPlate />
+        <TimekeepingPlate athleteId={athlete?.id} handle={athlete?.instagram_handle} />
         <SupportPlate />
         <LegalPlate />
         {isAdmin ? <AdminPlate /> : null}

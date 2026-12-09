@@ -124,6 +124,9 @@ export class ChallengeRefused extends Error {
 export const CLIENT_CAPS_HEADER = "x-elo-client-caps";
 export const TIMEKEEPER_CAP = "timekeeper_v1";
 
+/** How long the challenger bot keeps the challenge topic open after it enters a match (REVIEW-H-r3 m6). */
+export const MATCH_STARTED_GRACE_MS = 2_000;
+
 export interface ClientOptions {
   /**
    * Capabilities this client advertises in `x-elo-client-caps`. Empty or
@@ -452,13 +455,20 @@ export class MobileOpponent {
     await this.clearOutgoing();
   }
 
-  async clearOutgoing(): Promise<void> {
+  async clearOutgoing(graceMs = 0): Promise<void> {
     this.outgoingId = null;
     this.outgoingOpponentId = null;
-    if (this.outgoingChannel) {
-      await this.client.removeChannel(this.outgoingChannel);
-      this.outgoingChannel = null;
+    const ch = this.outgoingChannel;
+    this.outgoingChannel = null;
+    if (!ch) return;
+    // REVIEW-H-r3 m6: after entering a match the harness keeps listening on the challenge
+    // topic for a short grace window, so the accepter's match_started broadcast (which can
+    // land just after the started UPDATE) is still observed and its oracle can fail.
+    if (graceMs > 0) {
+      setTimeout(() => void this.client.removeChannel(ch).catch(() => undefined), graceMs);
+      return;
     }
+    await this.client.removeChannel(ch);
   }
 
   // --- Opponent side ----------------------------------------------------------
@@ -643,7 +653,7 @@ export class MobileOpponent {
   private entered(challengeId: string, matchId: string, peerId: string | null): void {
     const stranded = this.outgoingId && this.outgoingId !== challengeId ? this.outgoingId : null;
     this.trace.note(this.actor, "entered_match", { challengeId, matchId, peerId, stranded });
-    void this.clearOutgoing();
+    void this.clearOutgoing(MATCH_STARTED_GRACE_MS);
     const settle = async () => {
       if (stranded) {
         await this.trace.rpc(this.actor, "cancelChallenge", { challengeId: stranded, onlyIfPending: true, why: "stranded" }, () =>

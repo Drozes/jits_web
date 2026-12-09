@@ -1,69 +1,76 @@
 import * as React from "react";
 import { Text, View } from "react-native";
-import type { TimekeeperCandidate } from "@jits/shared/api/timekeeper";
+import type { TimekeeperCandidateCard } from "@jits/shared/api/timekeeper";
 import { usePalette } from "@/lib/theme/palette";
-import { TRACKING, typeStep } from "@/lib/typography";
-import { TIMEKEEPER_COPY as C } from "@/lib/match-flow/timekeeper-copy";
-import { TABULAR } from "../fight/fight-tokens";
+import { typeStep } from "@/lib/typography";
+import { Mono } from "../fight/fight-ui";
 import { CandidateRow } from "./candidate-row";
-import { showsFriendCaption } from "./crew-view";
+import { relationLines, type RelationContext, type ViewerCtx } from "./crew-view";
 
+/** What every row of the lists needs from the step. */
 export interface CandidateRowsState {
-  viewerIsChallenger: boolean;
-  /** The other athlete's short name, for TK-P5b. */
-  otherShort: string;
-  busy: Readonly<Record<string, "timekeeper" | "competitor">>;
-  /** The athlete whose Ask is in flight. */
-  asking: string | null;
-  /** False while a request is open (one per match) or an Ask is in flight. */
-  canAsk: boolean;
-  onAsk: (candidate: TimekeeperCandidate) => void;
+  ctx: ViewerCtx;
+  /** The picked ids in tick order. */
+  picked: readonly string[];
+  /** How many may be picked now (the viewer's room). */
+  limit: number;
+  /** A press is in flight: no tick changes. */
+  locked: boolean;
+  onToggle: (c: TimekeeperCandidateCard) => void;
 }
 
 export interface CandidateSectionProps extends CandidateRowsState {
-  kind: "friends" | "nearby";
-  rows: TimekeeperCandidate[];
-  /** Search text is typed: an empty section hides, header and all (board P-TK-B2 frame 2). */
-  searching: boolean;
+  testID: string;
+  title: string;
+  /** "UPDATES LIVE" at the right of HERE NOW. */
+  right?: string;
+  rows: TimekeeperCandidateCard[];
+  /** The line in place of the rows when the section is empty (frame 6); null hides an empty section. */
+  empty: string | null;
+  context: RelationContext;
 }
 
-/**
- * One section of the picker: `Friends` (TK-P5) or `Nearby` (TK-P6), its rows,
- * or, with nothing typed, its empty line (TK-P12, TK-P13).
- */
-export function CandidateSection({ kind, rows, searching, ...state }: CandidateSectionProps) {
+/** One section of the finder (RECENT TIMEKEEPERS, HERE NOW, FRIENDS, SEARCH RESULTS): its caps header, its rows or its empty line. */
+export function CandidateSection({ testID, title, right, rows, empty, context, ...state }: CandidateSectionProps) {
   const p = usePalette();
-  if (rows.length === 0 && searching) return null;
+  if (rows.length === 0 && empty == null) return null;
   return (
-    <View testID={`crew-section-${kind}`} style={{ gap: 8 }}>
-      {/* 11px mono caps (boards P-TK-B2, P-TK-B3): the deck's strings are sentence case, the caps come from the style. */}
-      <Text
-        testID={`crew-section-${kind}-header`}
-        className="font-mono-medium"
-        style={[typeStep("caption"), { letterSpacing: TRACKING["caps-l"], color: p.text3, textTransform: "uppercase" }, TABULAR]}
-      >
-        {kind === "friends" ? C["TK-P5"] : C["TK-P6"]}
-      </Text>
+    <View testID={testID} style={{ gap: 8 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <Mono testID={`${testID}-header`} size="micro" color={p.text3}>
+          {title.toUpperCase()}
+        </Mono>
+        {right ? (
+          <Mono testID={`${testID}-right`} size="micro" color={p.text3}>
+            {right.toUpperCase()}
+          </Mono>
+        ) : null}
+      </View>
       {rows.length === 0 ? (
-        <Text
-          testID={`crew-section-${kind}-empty`}
-          className="font-body"
-          style={[typeStep("body"), { color: p.text2, paddingVertical: 10 }]}
-        >
-          {kind === "friends" ? C["TK-P12"] : C["TK-P13"]}
+        <Text testID={`${testID}-empty`} className="font-body" style={[typeStep("body"), { color: p.text2, paddingVertical: 6 }]}>
+          {empty}
         </Text>
       ) : (
-        rows.map((c) => (
-          <CandidateRow
-            key={c.athleteId}
-            candidate={c}
-            caption={showsFriendCaption(c.friendOf, state.viewerIsChallenger) ? C["TK-P5b"](state.otherShort) : null}
-            busyAs={state.busy[c.athleteId] ?? null}
-            asking={state.asking === c.athleteId}
-            disabled={!state.canAsk}
-            onAsk={state.onAsk}
-          />
-        ))
+        rows.map((c) => {
+          const at = state.picked.indexOf(c.athleteId);
+          return (
+            <CandidateRow
+              key={c.athleteId}
+              athleteId={c.athleteId}
+              displayName={c.displayName}
+              isLive={c.isLive}
+              lines={relationLines(
+                { ...c, pickedBy: c.pickedBy, distanceBand: c.distanceBand, isLive: c.isLive },
+                state.ctx,
+                context,
+              )}
+              order={at >= 0 ? at + 1 : null}
+              disabled={state.locked || state.picked.length >= state.limit}
+              busyAs={c.busyAs}
+              onToggle={() => state.onToggle(c)}
+            />
+          );
+        })
       )}
     </View>
   );

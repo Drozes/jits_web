@@ -14,7 +14,13 @@
  * gone) asks the caller to re-read, and the DB moves the screen (M-R8).
  */
 import { supabase } from "@/lib/supabase/client";
-import { endMatchClock, leaveMatchAsTimekeeper, mapTimekeeperError } from "@jits/shared/api/timekeeper";
+import {
+  endMatchClock,
+  leaveMatchAsTimekeeper,
+  mapTimekeeperError,
+  releaseTimekeeperSeat,
+  type SeatReleaseReason,
+} from "@jits/shared/api/timekeeper";
 import type { DomainError, DomainErrorCode } from "@jits/shared/api/errors";
 import { TIMEKEEPER_COPY, type AthletePair, type TimekeeperAlert, type TimekeeperToast } from "./timekeeper-copy";
 
@@ -57,6 +63,9 @@ const PAUSE_MOVED_ON: ReadonlySet<DomainErrorCode> = new Set<DomainErrorCode>([
   ...CLOCK_MOVED_ON,
   "MATCH_NOT_IN_PROGRESS",
   "MATCH_NOT_PAUSED",
+  // The timekeeper table reads `already_paused` as its own code since the
+  // simplified build (CONTRACT.md part 2 2.4); the same moved-on outcome.
+  "ALREADY_PAUSED",
 ]);
 
 /**
@@ -108,9 +117,48 @@ export async function leaveSeat(matchId: string): Promise<LeaveSeatOutcome> {
   }
 }
 
-/** The timekeeper's Leave alert before the start (TK-K14): the athletes, challenger first, pick again. */
+/**
+ * `released`: the seat is given up for the reason (timekeeper mode,
+ * simplified, PM-TKS-28): the athletes go on to the next person and this
+ * phone no longer timekeeps the match. `moved_on`: the server refused
+ * because the seat or the match moved on (already started, no longer
+ * seated): re-read. `use_leave`: the match has started
+ * (`REASON_NOT_ALLOWED`, Part 1 2.3), so a reasoned release does not apply
+ * and the shipped mid-match Leave does (REVIEW-FOUNDATION-r1 m3). `failed`:
+ * nothing changed (a network error, an unknown refusal).
+ */
+export type ReleaseSeatOutcome = "released" | "moved_on" | "use_leave" | "failed";
+
+const RELEASE_MOVED_ON: ReadonlySet<DomainErrorCode> = new Set<DomainErrorCode>([
+  "NOT_TIMEKEEPER",
+  "NOT_TIMEKEEPER_MODE",
+  "MATCH_NOT_PENDING",
+]);
+
+/**
+ * The seated timekeeper releases the seat with a reason (CONTRACT.md part 2
+ * section 8.2, for slices A and C): the camera refused or recording consent
+ * refused, before the start (`release_timekeeper_seat`).
+ */
+export async function releaseSeatForReason(matchId: string, reason: SeatReleaseReason): Promise<ReleaseSeatOutcome> {
+  try {
+    const res = await releaseTimekeeperSeat(supabase, matchId, reason);
+    if (res.ok) return "released";
+    if (res.error.code === "REASON_NOT_ALLOWED") return "use_leave";
+    return RELEASE_MOVED_ON.has(res.error.code) ? "moved_on" : "failed";
+  } catch {
+    return "failed";
+  }
+}
+
+/**
+ * The timekeeper's Leave alert before the start: TK-K14's title, cancel and
+ * confirm, and the body TKS-N13 (PM-TKS-23, PM-TKS-88 M-1): the athletes,
+ * challenger first, stay ready while the queue finds someone else. TK-K14's
+ * own body ("will pick a new timekeeper") is false since the queue.
+ */
 export function prestartLeaveAlert(athletes: AthletePair): TimekeeperAlert {
-  return TIMEKEEPER_COPY["TK-K14"](athletes);
+  return { ...TIMEKEEPER_COPY["TK-K14"](athletes), body: TIMEKEEPER_COPY["TKS-N13"]({ athleteA: athletes.a, athleteB: athletes.b }) };
 }
 
 /** The timekeeper's Leave alert while the clock runs (TK-K16): leaving makes it a no contest. */
@@ -123,3 +171,6 @@ export function athleteLeaveAlert(opponent: string): TimekeeperAlert {
 
 /** The toast of a timekeeper who left the seat before the start (TK-K17, one line). */
 export const UNSEATED_TOAST: TimekeeperToast = { title: TIMEKEEPER_COPY["TK-K17"], description: "" };
+
+/** A pre-start seat Leave that changed nothing: "Couldn't leave" with the shipped failure line (TKS-N11, PM-TKS-11 item 4). */
+export const SEAT_LEAVE_FAILED_TOAST: TimekeeperToast = TIMEKEEPER_COPY["TKS-N11"].leaveFailed;

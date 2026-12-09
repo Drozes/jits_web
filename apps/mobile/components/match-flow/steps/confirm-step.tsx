@@ -6,9 +6,7 @@ import { formatElapsed } from "@/lib/match-flow/format-elapsed";
 import { LEAVE_COUNTS_AS_CONFIRMING, disputeLockNote, isDisputeWindowClosed } from "@/lib/match-flow/match-extras";
 import { useDisputeLocksAt } from "@/lib/match-flow/use-dispute-locks-at";
 import { useConfirmResult } from "@/lib/match-flow/use-confirm-result";
-import { useMatchSyncContext } from "@/lib/match-flow/match-sync-context";
-import type { TimekeeperResult } from "@/lib/match-flow/result-confirm-inputs";
-import { CONFIRM_COPY, timekeeperConfirmHeader } from "@/lib/match-flow/confirm-copy";
+import { CONFIRM_COPY } from "@/lib/match-flow/confirm-copy";
 import { usePalette } from "@/lib/theme/palette";
 import { FIGHT_RADIUS } from "../fight/fight-tokens";
 import { TABULAR, TRACKING, typeStep } from "@/lib/typography";
@@ -35,27 +33,16 @@ interface ConfirmStepProps {
   /** Lock-time fallback: completed_at + match_result_lock_seconds(). */
   completedAt?: string | null;
   /**
-   * Who recorded the result, named in the kicker from the start (timekeeper
-   * mode ARCHITECTURE 2.3; a blank name names nobody, never the opponent,
-   * jits-o47s.27). Omitted: today's two-athlete reading, where the recorder
-   * can only be the opponent and is named once their confirmation shows
-   * (the server confirms the recorder's side with the result, B2).
-   */
-  recorderName?: string;
-  /**
-   * Timekeeper mode only (`confirmStepInputs`): the edit count confirmed at,
-   * the admin flag and the result as the match has it now. Omitted: the
-   * two-athlete confirm.
-   */
-  timekeeperResult?: TimekeeperResult;
-  /**
-   * The clock when the match ended (timekeeper mode `final_elapsed_s`, else
-   * this phone's reading at the end): a draw's match length, and a
-   * submission's when it has no finish time.
+   * The clock when the match ended (`final_elapsed_s`, else this phone's
+   * reading at the end): a draw's match length, and a submission's when it
+   * has no finish time.
    */
   matchLengthSeconds?: number | null;
   onCompleted: () => void;
 }
+
+/** "Dispute result": the confirm step's secondary, and the athlete verdict's quiet link in timekeeper mode (P-TKS-07 frames 4 to 6). */
+export const DISPUTE_RESULT_LABEL = "Dispute result";
 
 /** After this athlete confirms, how long the CONFIRMED row shows before the
  * step moves on to the verdict. */
@@ -85,35 +72,27 @@ export function confirmVerdict(resultData: BroadcastResult | null, meId: string)
  * opponent who has not confirmed yet.
  *
  * The confirm itself, the broadcasts and the move to the verdict live in
- * `useConfirmResult` (with timekeeper mode's edit count, stale-confirm
- * handling and TK-RC3); timekeeper mode shows the result as the match in
- * hand has it now, which an edit changes (A8). Timekeeper mode's press is
- * honest (PM29): Confirm is busy and Dispute disabled while the confirm is
- * out, the you row keeps WAITING ON YOU until the server has it, and after
- * a RESULT_CHANGED refusal both wait (disabled) until the newer result is on
- * screen. Flag OFF passes `busy={false}` and `disabled={false}`, which the
- * kit renders exactly as before.
+ * `useConfirmResult`. Two-athlete only: D-8 gave a timekeeper-mode athlete
+ * no confirm step, and the F-final cleanup (D-11) removed its timekeeper
+ * branch (the recorder header, the edit count, the honest press). The step
+ * still passes `busy={false}` and `disabled={false}`, as shipped.
  */
 export function ConfirmStep(props: ConfirmStepProps) {
   const p = usePalette();
-  const { matchId, me, opponent, confirmedAthleteIds, submissionName, finishTimeSeconds, disputeLocksAt: rawLocksAt, completedAt = null, recorderName, timekeeperResult, matchLengthSeconds = null, onCompleted } = props;
+  const { matchId, me, opponent, confirmedAthleteIds, submissionName, finishTimeSeconds, disputeLocksAt: rawLocksAt, completedAt = null, matchLengthSeconds = null, onCompleted } = props;
   const disputeLocksAt = useDisputeLocksAt(rawLocksAt, completedAt);
   const [showDispute, setShowDispute] = React.useState(false);
   const [windowClosed, setWindowClosed] = React.useState(() => isDisputeWindowClosed(disputeLocksAt));
-  const editCount = timekeeperResult?.editCount ?? 0;
-  const { reconcileNow } = useMatchSyncContext();
   const { myConfirmed, opponentConfirmed, canAdvance, sending, waitingForNewResult, advance, confirm, disputed } = useConfirmResult({
     matchId,
     me,
     opponent,
     confirmedAthleteIds,
-    timekeeper: timekeeperResult ? { editCount, recorderName: recorderName ?? "" } : null,
     onCompleted,
   });
-  // The result as the match in hand has it now (timekeeper mode), else this phone's copy.
-  const resultData = timekeeperResult?.result ?? props.resultData;
+  const resultData = props.resultData;
 
-  // Two-athlete: from the tap, as shipped. Timekeeper mode: once the server took the confirm.
+  // From the tap, as shipped.
   React.useEffect(() => {
     if (!canAdvance) return;
     const t = setTimeout(advance, ADVANCE_AFTER_CONFIRM_MS);
@@ -128,7 +107,6 @@ export function ConfirmStep(props: ConfirmStepProps) {
     return (
       <DisputeForm
         matchId={matchId}
-        timekeeperMode={timekeeperResult ? { editCount, reread: reconcileNow } : undefined}
         onCancel={() => setShowDispute(false)}
         onSubmitted={() => void disputed()}
         onWindowClosed={() => {
@@ -142,14 +120,7 @@ export function ConfirmStep(props: ConfirmStepProps) {
   const isDraw = resultData?.result === "draw";
   const winner = resultData?.winnerId === me.athleteId ? me : resultData?.winnerId === opponent.athleteId ? opponent : null;
   const oppShort = shortName(opponent.displayName);
-  const header =
-    timekeeperResult != null || recorderName != null
-      ? timekeeperConfirmHeader({
-          recorderName: recorderName ?? "",
-          recordedByAdmin: timekeeperResult?.recordedByAdmin === true,
-          editCount,
-        })
-      : { kicker: opponentConfirmed ? `RESULT RECORDED BY ${oppShort.toUpperCase()}` : "RESULT RECORDED", line: null };
+  const header: { kicker: string; line: string | null } = { kicker: opponentConfirmed ? `RESULT RECORDED BY ${oppShort.toUpperCase()}` : "RESULT RECORDED", line: null };
   const lockNote = windowClosed ? "The dispute window has closed." : disputeLockNote(disputeLocksAt);
 
   return (
@@ -171,8 +142,9 @@ export function ConfirmStep(props: ConfirmStepProps) {
           submissionName,
           // A submission's length is its finish time; a draw ran to the final clock.
           lengthSeconds: isDraw ? (matchLengthSeconds ?? finishTimeSeconds) : (finishTimeSeconds ?? matchLengthSeconds),
-          // Beside the finish's name, as the shipped "by {finish}" line drew them.
-          tap: resultData?.result === "submission" && winner != null && submissionName != null,
+          // Beside the finish's name, as the shipped "by {finish}" line drew them; the
+          // winner's only (X-10, A1): a submission loss draws no marks, in every match.
+          tap: resultData?.result === "submission" && winner != null && winner.athleteId === me.athleteId && submissionName != null,
         }}
         tag={{ text: confirmVerdict(resultData, me.athleteId), testID: "confirm-verdict" }}
       />
@@ -208,7 +180,7 @@ export function ConfirmStep(props: ConfirmStepProps) {
             <FightButton
               testID="confirm-dispute"
               variant="secondary"
-              label="Dispute result"
+              label={DISPUTE_RESULT_LABEL}
               disabled={sending || waitingForNewResult}
               onPress={() => setShowDispute(true)}
               icon={(c) => <Flag size={16} color={c} />}

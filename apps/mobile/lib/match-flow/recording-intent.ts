@@ -5,7 +5,9 @@ import { getRecordingOptIn, hydrateRecordingOptIn } from "./recording-optin";
 import { hasAiConsentFor } from "@/lib/moderation/ai-consent";
 
 /**
- * "Record from my phone", persisted to the server (jits-n2im.14).
+ * The legacy face-off's filming choice, persisted to the server
+ * (jits-n2im.14). The own-weight film card writes its intent with the ready
+ * instead (`use-own-weight-faceoff.ts`, R4-02).
  *
  * The face-off toggle itself stays device-local (`recording-optin.ts`) and is
  * still broadcast to the opponent; this ALSO records it in

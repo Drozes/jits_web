@@ -9,14 +9,16 @@
 jest.mock("@/lib/supabase/client", () => ({ supabase: { tag: "client" } }));
 const mockEndMatchClock = jest.fn();
 const mockLeave = jest.fn();
+const mockRelease = jest.fn();
 jest.mock("@jits/shared/api/timekeeper", () => ({
   endMatchClock: (...a: unknown[]) => mockEndMatchClock(...a),
   leaveMatchAsTimekeeper: (...a: unknown[]) => mockLeave(...a),
+  releaseTimekeeperSeat: (...a: unknown[]) => mockRelease(...a),
   mapTimekeeperError: jest.requireActual("@jits/shared/api/timekeeper").mapTimekeeperError,
 }));
 
 import { mapPostgrestError } from "@jits/shared/api/errors";
-import { clockMovedOn, endClockAsTimekeeper, leaveSeat } from "@/lib/match-flow/timekeeper-actions";
+import { clockMovedOn, endClockAsTimekeeper, leaveSeat, releaseSeatForReason } from "@/lib/match-flow/timekeeper-actions";
 
 const refused = (code: string) => ({ ok: false, error: { code, message: "server text" } });
 
@@ -109,5 +111,30 @@ describe("clockMovedOn (a refused pause or resume of the timekeeper's clock, PM2
     expect(clockMovedOn({ code: "MATCH_NOT_LIVE", message: "" })).toBe(true);
     expect(clockMovedOn({ code: "MATCH_NOT_PAUSED", message: "" })).toBe(true);
     expect(clockMovedOn({ code: "RLS_VIOLATION", message: "" })).toBe(false);
+  });
+});
+
+describe("releaseSeatForReason (release_timekeeper_seat, PM-TKS-28; CONTRACT.md part 2 section 8.2)", () => {
+  it.each(["camera_denied", "consent_refused"] as const)("releases the seat for %s", async (reason) => {
+    mockRelease.mockResolvedValueOnce({ ok: true, data: { status: "pending", reason } });
+    await expect(releaseSeatForReason("M1", reason)).resolves.toBe("released");
+    expect(mockRelease).toHaveBeenCalledWith(expect.anything(), "M1", reason);
+  });
+
+  it.each(["NOT_TIMEKEEPER", "NOT_TIMEKEEPER_MODE", "MATCH_NOT_PENDING"])("%s means the server moved on: re-read", async (code) => {
+    mockRelease.mockResolvedValueOnce({ ok: false, error: { code, message: "x" } });
+    await expect(releaseSeatForReason("M1", "camera_denied")).resolves.toBe("moved_on");
+  });
+
+  it("REASON_NOT_ALLOWED (the match started) asks for the shipped Leave (REVIEW-FOUNDATION-r1 m3)", async () => {
+    mockRelease.mockResolvedValueOnce({ ok: false, error: { code: "REASON_NOT_ALLOWED", message: "x" } });
+    await expect(releaseSeatForReason("M1", "camera_denied")).resolves.toBe("use_leave");
+  });
+
+  it("any other refusal, or a throw, fails with nothing changed", async () => {
+    mockRelease.mockResolvedValueOnce({ ok: false, error: { code: "UNKNOWN", message: "x" } });
+    await expect(releaseSeatForReason("M1", "camera_denied")).resolves.toBe("failed");
+    mockRelease.mockRejectedValueOnce(new Error("network"));
+    await expect(releaseSeatForReason("M1", "consent_refused")).resolves.toBe("failed");
   });
 });

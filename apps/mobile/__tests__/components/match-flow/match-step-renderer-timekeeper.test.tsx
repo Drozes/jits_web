@@ -16,6 +16,7 @@ import * as React from "react";
 import { render } from "@testing-library/react-native";
 import type { MatchDetails } from "@jits/shared/api/queries";
 import type { TimekeeperMatchState } from "@jits/shared/api/timekeeper";
+import { TK_STATE_ADDITIONS } from "../../support/timekeeper-state-additions";
 
 jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 
@@ -33,6 +34,7 @@ jest.mock("@/components/match-flow/steps/result-step", () => ({ ResultStep: mock
 jest.mock("@/components/match-flow/steps/confirm-step", () => ({ ConfirmStep: mockProbe("confirm") }));
 jest.mock("@/components/match-flow/steps/end-step", () => ({ EndStep: mockProbe("end") }));
 jest.mock("@/components/match-flow/faceoff/faceoff-body", () => ({ FaceoffBody: mockProbe("faceoff") }));
+jest.mock("@/components/match-flow/faceoff/own-weight-faceoff", () => ({ OwnWeightFaceoffBody: mockProbe("own-weight") }));
 jest.mock("@/components/match-flow/verdict/verdict-step", () => ({ VerdictStep: mockProbe("verdict") }));
 jest.mock("@/components/match-flow/crew/crew-step", () => ({ CrewStep: mockProbe("crew") }));
 jest.mock("@/components/match-flow/faceoff/faceoff-timekeeper", () => ({ FaceoffTimekeeper: mockProbe("faceoff-timekeeper") }));
@@ -83,6 +85,7 @@ function matchOf(timekeeperMode: boolean): MatchDetails {
  * after a face-off re-weigh, so neither equals the profile's 170.
  */
 const RATED: TimekeeperMatchState = {
+  ...TK_STATE_ADDITIONS,
   ready: [],
   athleteChecks: [],
   timekeeperChecks: [],
@@ -214,14 +217,15 @@ describe("timekeeper mode: an athlete", () => {
     expect(mockProps.result).toMatchObject({ entryPolicy: "wait", recorderName: "Jo Cruz", submissionLayout: "chips" });
   });
 
-  it("confirm: names the timekeeper as the recorder", () => {
+  it("confirm: no recorder seam since D-11 (a timekeeper-mode athlete has no confirm step, D-8)", () => {
     renderAs("me", true, "confirm");
-    expect(mockProps.confirm.recorderName).toBe("Jo Cruz");
+    expect(mockProps.confirm.recorderName).toBeUndefined();
   });
 
   it("face-off and verdict are the athletes' own", () => {
     renderAs("me", true, "ready");
-    expect(mockProps.faceoff.phase).toBe("ready");
+    // PM-TKS-58 (CONTRACT part 2 6.4 stub pin replaced by slice B): the own-weight face-off, in timekeeper mode.
+    expect(mockProps["own-weight"]).toMatchObject({ mode: "timekeeper" });
     renderAs("me", true, "summary");
     expect(mockProps.verdict).toBeDefined();
   });
@@ -233,35 +237,12 @@ describe("timekeeper mode: an athlete", () => {
 });
 
 describe("timekeeper mode: the timekeeper", () => {
-  it("weight and ready: their own face-off, with the rated weights challenger first (PM26)", () => {
+  it("weight and ready: their own face-off, with no weights (B-19; F-final dropped ratedWeights)", () => {
     for (const step of ["weight", "ready"] as const) {
       renderAs("tk", true, step, RATED);
-      expect(mockProps["faceoff-timekeeper"]).toEqual({
-        matchId: "M1",
-        durationSeconds: 300,
-        exitHref: "/arena",
-        ratedWeights: [
-          { athleteId: "opp", lbs: 168.5 },
-          { athleteId: "me", lbs: 174 },
-        ],
-      });
+      expect(mockProps["faceoff-timekeeper"]).toEqual({ matchId: "M1", durationSeconds: 300, exitHref: "/arena" });
       expect(mockProps.faceoff).toBeUndefined();
     }
-  });
-
-  it("face-off: no rated weight is no weight, never the profile's (verdicts quote it)", () => {
-    // The state not read yet.
-    renderAs("tk", true, "weight");
-    expect(mockProps["faceoff-timekeeper"].ratedWeights).toEqual([
-      { athleteId: "opp", lbs: null },
-      { athleteId: "me", lbs: null },
-    ]);
-    // Read, but the challenge holds no weight for one side (or an older backend sent none).
-    renderAs("tk", true, "weight", { ...RATED, weights: [{ athleteId: "me", weight: 174 }] });
-    expect(mockProps["faceoff-timekeeper"].ratedWeights).toEqual([
-      { athleteId: "opp", lbs: null },
-      { athleteId: "me", lbs: 174 },
-    ]);
   });
 
   it("live: the controls, the two athletes challenger first on their rated weights (PM26)", () => {

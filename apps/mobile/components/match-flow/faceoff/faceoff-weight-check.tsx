@@ -126,7 +126,7 @@ export function WeightCheckPanel({ opponentDisplayName }: { opponentDisplayName:
   return <View style={{ gap: 16 }}>{sections}</View>;
 }
 
-/** An amber attention notice (also the timekeeper-mode merged ready's, `merged-ready.tsx`). */
+/** An amber attention notice. */
 export function Notice({ text, alert = false, testID }: { text: string; alert?: boolean; testID?: string }) {
   const p = usePalette();
   return (
@@ -185,8 +185,7 @@ export function HeldNotice({ show, text, testID }: { show: boolean; text: string
 
 /**
  * The flagged athlete's re-weigh: a new rated weight for this match only.
- * `notice` says who flagged it (the opponent here; the timekeeper, TK-F7, in
- * the timekeeper-mode merged ready).
+ * `notice` says who flagged it (the opponent).
  */
 export function ReweighPrompt({ notice }: { notice: string }) {
   const f = useFaceoffContext();

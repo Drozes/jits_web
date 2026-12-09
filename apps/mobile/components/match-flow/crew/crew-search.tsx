@@ -7,11 +7,11 @@ import { TIMEKEEPER_COPY as C } from "@/lib/match-flow/timekeeper-copy";
 import { FIGHT_RADIUS } from "../fight/fight-tokens";
 
 /**
- * The picker's search (TK-P4, board P-TK-B2 frame 2): it narrows the loaded
- * lists on the device, nothing is read. The clear control is the platform's
- * own (`clearButtonMode`), so it adds no words of its own. Focused, its edge
- * is `ink-2` (the brand's focused input, as the shipped `EloTextInput`),
- * never red; otherwise the strong hairline.
+ * The finder's search (P-TKS-01 frames 2 and 6): "Search by name (3+
+ * letters)" (deck TKS-A003, placeholder and label). From 3 letters the
+ * server search runs (B-17). The clear control is the platform's own
+ * (`clearButtonMode`). Focused, its edge is `ink-2` (the brand's focused
+ * input), never red; otherwise the strong hairline.
  */
 export function CrewSearch({ value, onChange }: { value: string; onChange: (text: string) => void }) {
   const p = usePalette();
@@ -34,12 +34,12 @@ export function CrewSearch({ value, onChange }: { value: string; onChange: (text
       <Search size={16} color={p.text3} />
       <TextInput
         testID="crew-search"
-        accessibilityLabel={C["TK-P4"]}
+        accessibilityLabel={C["TKS-A003"]}
         value={value}
         onChangeText={onChange}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
-        placeholder={C["TK-P4"]}
+        placeholder={C["TKS-A003"]}
         placeholderTextColor={p.text3}
         autoCapitalize="words"
         autoCorrect={false}

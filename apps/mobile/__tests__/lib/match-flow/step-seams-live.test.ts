@@ -12,7 +12,8 @@
 import type { MatchDetails } from "@jits/shared/api/queries";
 import type { TimekeeperMatchState } from "@jits/shared/api/timekeeper";
 import { deriveMatchRoles } from "@/lib/match-flow/match-roles";
-import { stepSeams } from "@/lib/match-flow/step-seams";
+import { LEGACY_COUNTDOWN_SECONDS, stepSeams } from "@/lib/match-flow/step-seams";
+import { TK_STATE_ADDITIONS } from "../../support/timekeeper-state-additions";
 
 function participant(id: string, name: string) {
   return {
@@ -47,6 +48,7 @@ function match(o: { tk: boolean; seated?: boolean }): MatchDetails {
 
 function state(o: Partial<TimekeeperMatchState>): TimekeeperMatchState {
   return {
+    ...TK_STATE_ADDITIONS,
     ready: [],
     athleteChecks: [],
     timekeeperChecks: [],
@@ -143,5 +145,43 @@ describe("the face-off's TK-D7 before the start (spec 4.3, no chip of its own)",
 
   it("a two-athlete match: nothing", () => {
     expect(offlineName(match({ tk: false }), "a-1", null)).toBeNull();
+  });
+});
+
+// ---- timekeeper mode, simplified: the countdown's length and the face-off variant (CONTRACT.md part 2 sections 5.2, 7) ----
+
+describe("stepSeams: countdownSeconds and faceoff.variant", () => {
+  const twoAthlete = (own: boolean) =>
+    ({ ...match({ tk: false }), own_weight_only: own }) as unknown as MatchDetails;
+
+  it("the legacy constant is the shipped COUNTDOWN_MS in seconds", () => {
+    // Read from the source: the component module loads the Supabase client.
+    const { readFileSync } = jest.requireActual<typeof import("node:fs")>("node:fs");
+    const { join } = jest.requireActual<typeof import("node:path")>("node:path");
+    const src = readFileSync(join(__dirname, "..", "..", "..", "components", "match-flow", "countdown", "countdown.tsx"), "utf8");
+    const ms = Number(src.match(/export const COUNTDOWN_MS = ([\d_]+);/)?.[1].replace(/_/g, ""));
+    expect(LEGACY_COUNTDOWN_SECONDS * 1000).toBe(ms);
+  });
+
+  it("a legacy and a timekeeper-mode match count down 3 s, whatever the state or the starter says", () => {
+    for (const [m, viewer] of [[twoAthlete(false), "a-1"], [match({ tk: true }), "a-1"], [match({ tk: true }), "tk-1"]] as const) {
+      const roles = deriveMatchRoles(m, viewer)!;
+      expect(stepSeams(roles, state({ countdownSeconds: 10 }), 10).live.countdownSeconds).toBe(3);
+    }
+  });
+
+  it("a two-athlete own-weight match takes the state's value, else the starter's, else null (never a guess)", () => {
+    const roles = deriveMatchRoles(twoAthlete(true), "a-1")!;
+    expect(stepSeams(roles, state({ countdownSeconds: 10 }), 3).live.countdownSeconds).toBe(10);
+    expect(stepSeams(roles, state({ countdownSeconds: null }), 10).live.countdownSeconds).toBe(10);
+    expect(stepSeams(roles, null, null).live.countdownSeconds).toBeNull();
+    expect(stepSeams(roles).live.countdownSeconds).toBeNull();
+  });
+
+  it("the own-weight face-off mounts for an athlete on the own-weight rules only", () => {
+    expect(stepSeams(deriveMatchRoles(twoAthlete(false), "a-1")!).faceoff.variant).toBe("legacy");
+    expect(stepSeams(deriveMatchRoles(twoAthlete(true), "a-1")!).faceoff.variant).toBe("own_weight");
+    expect(stepSeams(deriveMatchRoles(match({ tk: true }), "a-2")!).faceoff.variant).toBe("own_weight");
+    expect(stepSeams(deriveMatchRoles(match({ tk: true }), "tk-1")!).faceoff.variant).toBe("legacy");
   });
 });

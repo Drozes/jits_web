@@ -73,6 +73,7 @@ jest.mock("@/lib/supabase/supervise-channel", () => {
 
 import {
   __resetIncomingTimekeeperRequestsForTests,
+  usePendingTimekeeperRequest,
   subscribeIncomingTimekeeperRequests,
   timekeepHref,
   useIncomingTimekeeperRequests,
@@ -428,5 +429,45 @@ describe("the timekeep sheet store", () => {
     b.unmount();
     expect(probe.result.current).toBe(false);
     expect(isTimekeepSheetOpenFor(M1)).toBe(false);
+  });
+});
+
+describe("the newest pending request for Home's reopen banner (P-TKS-02 frame 4)", () => {
+  function pending() {
+    return renderHook(() => usePendingTimekeeperRequest());
+  }
+
+  it("an INSERT sets it, that request's closing row clears it, another request's row does not", async () => {
+    mockGetRequest.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "" } });
+    mockIncoming.mockResolvedValue({ ok: true, data: null });
+    listen(true);
+    const p = pending();
+    deliver("INSERT", row("r-1"));
+    expect(p.result.current).toMatchObject({ id: "r-1", matchId: M1, status: "pending" });
+    deliver("UPDATE", row("r-0", "declined"));
+    expect(p.result.current?.id).toBe("r-1");
+    deliver("UPDATE", row("r-1", "expired"));
+    expect(p.result.current).toBeNull();
+  });
+
+  it("the catch-up read sets it even when its sheet was already shown (a dismissed sheet can reopen from Home)", async () => {
+    markTimekeepRequestShown("r-2");
+    mockIncoming.mockResolvedValue(pendingFor("r-2"));
+    listen();
+    const p = pending();
+    subscribed();
+    await flush();
+    expect(p.result.current).toMatchObject({ id: "r-2", status: "pending" });
+    // ...but its sheet does not open by itself a second time.
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it("a lapsed catch-up is never set", async () => {
+    mockIncoming.mockResolvedValue(pendingFor("r-3", new Date(Date.now() - 5_000).toISOString()));
+    listen();
+    const p = pending();
+    subscribed();
+    await flush();
+    expect(p.result.current).toBeNull();
   });
 });

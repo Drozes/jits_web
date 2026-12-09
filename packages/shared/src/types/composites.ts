@@ -158,6 +158,8 @@ export interface StartMatchTimerResponse {
   success: boolean;
   match_id?: string;
   started_at?: string;
+  /** Two-athlete own-weight match only (B-45): 10 when a phone films, else 3. */
+  countdown_seconds?: number;
   error?: string;
 }
 

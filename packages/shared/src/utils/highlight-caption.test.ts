@@ -188,3 +188,32 @@ describe("sanitiseCaptionText (names and technique)", () => {
     expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(line1)).toBe(false);
   });
 });
+
+describe("buildHighlightCaption: the timekeeper credit (P-TKS-08 frame 4, B-48)", () => {
+  const HASHTAG_LINE = "#bjj #jiujitsu #brazilianjiujitsu #elorated";
+
+  it("puts Filmed by @handle after Tracked on ELO RATED. and before the hashtags", () => {
+    const text = buildHighlightCaption(ctx({ eloAfter: 1526, eloDelta: 14, filmedBy: "jcruz" }));
+    expect(text).toBe(
+      ["Took the win against Ana Souza.", "Now 1526 ELO (+14).", "Tracked on ELO RATED.", "Filmed by @jcruz", HASHTAG_LINE].join("\n"),
+    );
+  });
+
+  it("is absent when the key is absent (the pre-M11 caption, byte for byte)", () => {
+    const text = buildHighlightCaption(ctx());
+    expect(text).not.toContain("Filmed by");
+    expect(text).toBe(`Took the win against Ana Souza.\n${TAIL}`);
+  });
+
+  it.each([[undefined], [""], ["has space"], ["a..b"], ["x".repeat(31)]])("drops a missing or malformed credit (%s)", (filmedBy) => {
+    expect(buildHighlightCaption(ctx({ filmedBy }))).toBe(`Took the win against Ana Souza.\n${TAIL}`);
+  });
+
+  it("stays inside the 400 character cap with the longest handle and a very long name", () => {
+    const text = buildHighlightCaption(
+      ctx({ opponentName: "Z".repeat(500), eloAfter: 1526, eloDelta: 14, filmedBy: "a".repeat(30) }),
+    );
+    expect(text.length).toBeLessThanOrEqual(HIGHLIGHT_CAPTION_MAX);
+    expect(text).toContain(`Filmed by @${"a".repeat(30)}\n${HASHTAG_LINE}`);
+  });
+});

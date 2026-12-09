@@ -9,7 +9,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import {
@@ -20,6 +20,10 @@ import {
   STEP_BY_LABEL,
   STEP_MARKER_RE,
   FACEOFF_LEAVE,
+  ARENA_GO_LIVE,
+  ARENA_GO_OFFLINE,
+  CHALLENGE_SENT_CANCEL,
+  waitingPlateQueries,
   HOLD_TO_END_MS,
   PROMPT_BUTTONS,
   READY_CAPTURE_HINT,
@@ -39,7 +43,7 @@ import {
 import { APP_ERROR_TITLE, TAB_PROOF, appErrorIn, bandMove, hittableBand } from "../sim/match-detail";
 import { drawSymmetric, participantDelta, participantDeltaConsistent, verdictChipDelta } from "../scenarios/flows";
 import { parseDelta } from "../oracle/ui";
-import { matches, type AXElement, type Idb, type Query } from "../sim/idb";
+import { Idb, matches, type AXElement, type Query } from "../sim/idb";
 import type { Simctl } from "../sim/simctl";
 import { ExpectationTimeout } from "../lib/util";
 import { MATCH_STEPS } from "../../../apps/mobile/lib/match-flow/step-router";
@@ -501,4 +505,153 @@ test("look-alike controls never answer the harness's exact queries", () => {
   }
   // An offline chip is not the live chip.
   assert.equal(matches(lookalikes[5], LIVE_CHIP), false);
+});
+
+// --- the Arena's Go live is scoped to the Arena (plan 5.4 harness note) -----------
+
+const HARNESS = resolve(HERE, "..");
+
+/** An Idb over one fixed screen that records taps and gives up fast (no simulator). */
+class OneScreenIdb extends Idb {
+  readonly tapped: AXElement[] = [];
+  constructor(private readonly screen: AXElement[]) {
+    super("udid", "python");
+  }
+  override async describe(): Promise<AXElement[]> {
+    return this.screen;
+  }
+  override async tapXY(x: number, y: number): Promise<void> {
+    const hit = this.screen.find((e) => e.frame.x <= x && x <= e.frame.x + e.frame.width && e.frame.y <= y && y <= e.frame.y + e.frame.height);
+    if (hit) this.tapped.push(hit);
+  }
+  override async waitFor(q: Query): Promise<AXElement> {
+    return super.waitFor(q, 100, 10);
+  }
+  override async waitAny(qs: Query[]): Promise<{ index: number; el: AXElement }> {
+    return super.waitAny(qs, 100);
+  }
+  override async dismissLogBox(): Promise<boolean> {
+    return false;
+  }
+}
+
+const at = (y: number, over: Partial<AXElement>) => el({ frame: { x: 20, y, width: 120, height: 44 }, ...over });
+
+/**
+ * The timekeeper's done screen with slice D's secondary "Go live" (plan 5.4,
+ * P-TKS-07 frame 8b), in every form idb could report it: with a testID of its
+ * own, with none, as StaticText, and next to Done.
+ */
+const DONE_SCREEN_GO_LIVES: AXElement[][] = [
+  [at(600, { AXLabel: "Go live", AXUniqueId: "timekeeper-done-go-live" }), at(700, { AXLabel: "Done", AXUniqueId: "timekeeper-done-exit" })],
+  [at(600, { AXLabel: "Go live" }), at(700, { AXLabel: "Done", AXUniqueId: "timekeeper-done-exit" })],
+  [at(600, { AXLabel: "Go live", type: "StaticText" })],
+  [at(600, { AXLabel: "Go live", AXUniqueId: "arena-offer-go-live" })],
+];
+
+test("the Arena's Go live / Go offline queries carry the control bar's testIDs, as mat-board.tsx draws them", () => {
+  assert.equal(ARENA_GO_LIVE.id, "arena-segment-live");
+  assert.equal(ARENA_GO_OFFLINE.id, "arena-segment-offline");
+  assert.equal(ARENA_GO_LIVE.label, "Go live");
+  assert.equal(ARENA_GO_OFFLINE.label, "Go offline");
+  assert.match(MAT_BOARD, /testID=\{live \? "arena-segment-live" : "arena-segment-offline"\}/);
+  assert.match(MAT_BOARD, /selected \? \(live \? "You are live" : "You are offline"\) : live \? "Go live" : "Go offline"/);
+});
+
+test("no done-screen Go live answers an Arena query, in any form idb reports it", () => {
+  for (const screen of DONE_SCREEN_GO_LIVES) {
+    for (const e of screen) {
+      assert.equal(matches(e, ARENA_GO_LIVE), false, `${e.type}:${e.AXLabel}#${e.AXUniqueId} answered the Arena's Go live`);
+      assert.equal(matches(e, { ...ARENA_GO_LIVE, enabled: true }), false);
+      assert.equal(matches(e, ARENA_GO_OFFLINE), false);
+    }
+  }
+});
+
+test("an Arena step on the done screen never taps its Go live (and taps the Arena's own toggle when it is there)", async () => {
+  // A tab bar is on screen too, so openArena gets past its tab tap and reaches the toggle query.
+  const tabBar = at(820, { AXLabel: "Arena" });
+  const isGoLive = (e: AXElement) => /^Go (?:live|offline)$/i.test(e.AXLabel ?? "");
+  for (const screen of DONE_SCREEN_GO_LIVES) {
+    const idb = new OneScreenIdb([...screen, tabBar]);
+    const ui = new Screens(idb, {} as Simctl, 0);
+    await assert.rejects(ui.tapGoLive(), ExpectationTimeout);
+    await assert.rejects(ui.ensureLive(), ExpectationTimeout);
+    await assert.rejects(ui.ensureOffline(), ExpectationTimeout);
+    await assert.rejects(ui.openArena(), ExpectationTimeout);
+    assert.deepEqual(idb.tapped.filter(isGoLive), [], "an Arena step tapped the done screen's Go live");
+    assert.deepEqual(idb.tapped, [tabBar], "openArena reached its toggle query (it tapped the Arena tab and nothing else)");
+  }
+  // The positive control: the same steps do tap the Arena's segment, so the absence above is not vacuous.
+  const segment = at(120, { AXLabel: "Go live", AXUniqueId: "arena-segment-live" });
+  const arena = new OneScreenIdb([segment, at(600, { AXLabel: "Go live", AXUniqueId: "timekeeper-done-go-live" })]);
+  await new Screens(arena, {} as Simctl, 0).tapGoLive();
+  assert.deepEqual(arena.tapped, [segment]);
+});
+
+test("nothing in the harness taps or waits on a bare Go live / Go offline label outside the Arena's scoped queries", () => {
+  const files = readdirSync(HARNESS, { recursive: true, encoding: "utf8" })
+    .filter((f) => f.endsWith(".ts") && !f.startsWith("tests/") && !f.startsWith(".runs/") && !f.startsWith("node_modules/"));
+  // Practice's local lobby (not the Arena: T14 enters it from the Arena, and it taps
+  // practice's own Go live through PRACTICE_UI.goLive) and the two legacy scenarios kept
+  // unmodified (plan 7.5: they wait for the Arena, never tap).
+  const allowed = new Set(["sim/capture-screens.ts", "scenarios/core/c5-blue-aborts-ready.ts", "scenarios/extended/e03-red-aborts-ready.ts"]);
+  const offenders: string[] = [];
+  for (const f of files) {
+    const text = readFileSync(resolve(HARNESS, f), "utf8");
+    // Any line that spells the label as a query value, whatever the key order.
+    // REVIEW-H-r1 m4: any string, regex or template literal spelling the label, and slice D's
+    // deck id for the done screen's Go live (TKS-114), whatever the helper around it.
+    const lines = text
+      .split("\n")
+      .filter((l) => !/^\s*(?:\/\/|\/?\*)/.test(l))
+      .filter((l) => /["'`/]\^?go (?:live|offline)\$?["'`/]/i.test(l) || /\bTKS-114\b/.test(l));
+    if (lines.length === 0) continue;
+    // Only the two scoped constants may spell it in screens.ts, each on the line with its testID.
+    if (f === "sim/screens.ts") {
+      if (lines.some((l) => !/id:\s*"arena-segment-(?:live|offline)"/.test(l))) offenders.push(f);
+      continue;
+    }
+    // A page object may name slice D's done-screen Go live only with its own testID.
+    if (lines.every((l) => /timekeeper-done-go-live/.test(l))) continue;
+    if (!allowed.has(f)) offenders.push(f);
+    // The two legacy scenarios may wait on the label, never tap it.
+    if (f !== "sim/capture-screens.ts" && lines.some((l) => /\btap\w*\(/.test(l))) offenders.push(`${f} (taps)`);
+  }
+  assert.deepEqual(offenders, []);
+  // The scan itself sees every form (its own negative control).
+  const scan = (l: string) => /["'`/]\^?go (?:live|offline)\$?["'`/]/i.test(l) || /\bTKS-114\b/.test(l);
+  for (const l of [`label: /^go live$/i`, `label: 'Go live'`, "label: `Go offline`", `waitLabel("Go live")`, `label: C["TKS-114"]`]) assert.ok(scan(l), l);
+  assert.ok(!scan(`label: "Go live with a friend"`), "a longer label is not the segment");
+});
+
+// --- the challenge-sent screen (slice A, PM-TKS-64) ------------------------------------
+
+test("Blue's sent challenge reads as out on the Arena strip or on the challenge-sent screen, never on a look-alike", () => {
+  const qs = waitingPlateQueries("Demo Red");
+  const any = (e: AXElement) => qs.some((q) => matches(e, q));
+  assert.equal(any(el({ AXLabel: "Waiting for Demo Red", type: "StaticText" })), true, "the Arena's strip (flag off)");
+  // As idb exposes it (no testID on the heading; TS-01's dump, 2026-12-05).
+  assert.equal(any(el({ AXLabel: "Waiting for D. Red", type: "Heading" })), true, "the sent screen's title (flag on)");
+  assert.equal(any(el({ AXLabel: "Waiting for D. Red", type: "StaticText" })), false, "a short name that is not the sent screen's heading");
+  assert.equal(any(el({ AXLabel: "Waiting for D. Green", type: "Heading" })), false, "another opponent");
+  assert.equal(matches(el({ AXLabel: "Cancel challenge", AXUniqueId: "challenge-sent-cancel", type: "StaticText" }), CHALLENGE_SENT_CANCEL), true);
+  assert.equal(matches(el({ AXLabel: "Cancel challenge", type: "Button" }), CHALLENGE_SENT_CANCEL), false, "the Arena strip's Cancel is not the sent screen's");
+});
+
+test("waitWaitingPlate: flag OFF accepts only the shipped strip and fails on the challenge-sent screen; flag ON accepts either (REVIEW-H-r1 M2)", async () => {
+  const strip = at(300, { AXLabel: "Waiting for Demo Red", type: "StaticText" });
+  const sentTitle = at(100, { AXLabel: "Waiting for D. Red", type: "Heading" });
+  const sentBack = at(60, { AXLabel: "Back to the Arena", type: "Button", AXUniqueId: "challenge-sent-back" });
+  const off = (screen: AXElement[]) => {
+    const ui = new Screens(new OneScreenIdb(screen), {} as Simctl, 0);
+    return ui;
+  };
+  await off([strip]).waitWaitingPlate("Demo Red", 100);
+  await assert.rejects(off([sentBack, sentTitle]).waitWaitingPlate("Demo Red", 100), ExpectationTimeout, "the sent screen alone does not prove the flag-OFF strip");
+  await assert.rejects(off([strip, sentBack, sentTitle]).waitWaitingPlate("Demo Red", 100), ExpectationTimeout, "the sent screen with the flag OFF is a regression");
+  const on = new Screens(new OneScreenIdb([sentBack, sentTitle]), {} as Simctl, 0);
+  on.sentScreenExpected = true;
+  await on.waitWaitingPlate("Demo Red", 100);
+  assert.match(readFileSync(resolve(HARNESS, "run.ts"), "utf8"), /ui\.sentScreenExpected = args\.tkFlagOn;/);
 });

@@ -887,3 +887,95 @@ describe("timekeeper-mode pushes (timekeeper mode M2, spec 8)", () => {
     leave();
   });
 });
+
+describe("timekeeper mode, simplified: the no-link kinds and the weight dispute (PM-TKS-36, Part 1 5.3)", () => {
+  const M = "0c1d2e3f-4a5b-4c6d-8e7f-001122334455";
+  const tk = (kind: string, extra: Record<string, string> = {}, matchId = M) => ({ type: "timekeeper", kind, match_id: matchId, ...extra });
+  const handler = () =>
+    mockSetHandler.mock.calls[mockSetHandler.mock.calls.length - 1][0].handleNotification as (
+      n: unknown,
+    ) => Promise<Record<string, boolean>>;
+  const note = (data: unknown) => ({ request: { content: { data } } });
+  const {
+    __resetTimekeeperNoticesForTests,
+    getTimekeeperNotice,
+    noteStandbyTimekeeper,
+    subscribeTimekeeperStandbyRefresh,
+  } = require("@/lib/match-flow/timekeeper-notices");
+  const { feedTimekeeperNotice, timekeeperHomeKind } = require("@/lib/notifications/handlers");
+
+  beforeEach(async () => {
+    __resetTimekeeperNoticesForTests();
+    markNotificationRouterReady();
+    await flush();
+  });
+
+  it.each(["timekeeper_standby", "timekeeper_standby_released", "timekeeper_seat_ended"])(
+    "%s carries no link: its tap opens Home in place",
+    (kind) => {
+      expect(timekeeperHomeKind(tk(kind))).toBe(kind);
+      expect(notificationTarget(tk(kind, { reason: "away_prestart" }))).toBe("/");
+      tap(tk(kind, { reason: "swapped" }));
+      expect(mockNavigate).toHaveBeenCalledWith("/");
+      expect(mockPush).not.toHaveBeenCalled();
+    },
+  );
+
+  it("a kind outside the three, or a push of another type, is not a Home kind", () => {
+    expect(timekeeperHomeKind(tk("timekeeper_requested"))).toBeNull();
+    expect(timekeeperHomeKind({ type: "film_ready", kind: "timekeeper_standby", match_id: M })).toBeNull();
+    expect(notificationTarget(tk("timekeeper_left"))).toBeNull();
+  });
+
+  it("during a match the Home tap is dropped (a tab root), but the notice still waits for Home", () => {
+    const leave = enterMatch();
+    tap(tk("timekeeper_seat_ended", { reason: "away_prestart" }));
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(getTimekeeperNotice()).toMatchObject({ kind: "seat_ended", matchId: M, reason: "away_prestart" });
+    leave();
+  });
+
+  it("a seat-ended push in the foreground posts its notice with the reason; no reason reads away_prestart", async () => {
+    await handler()(note(tk("timekeeper_seat_ended", { reason: "swapped" })));
+    expect(getTimekeeperNotice()).toMatchObject({ kind: "seat_ended", reason: "swapped" });
+    __resetTimekeeperNoticesForTests();
+    await handler()(note(tk("timekeeper_seat_ended")));
+    expect(getTimekeeperNotice()).toMatchObject({ kind: "seat_ended", reason: "away_prestart" });
+  });
+
+  it("a released push posts 'Not needed this time.' with the seated name the standby read noted, and asks for a re-read", async () => {
+    const refresh = jest.fn();
+    const off = subscribeTimekeeperStandbyRefresh(refresh);
+    noteStandbyTimekeeper(M, "Jorge Cruz");
+    await handler()(note(tk("timekeeper_standby_released")));
+    expect(getTimekeeperNotice()).toMatchObject({ kind: "standby_released", matchId: M, timekeeperName: "Jorge Cruz" });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    off();
+  });
+
+  it("a standby push asks for a re-read and posts nothing", () => {
+    const refresh = jest.fn();
+    const off = subscribeTimekeeperStandbyRefresh(refresh);
+    feedTimekeeperNotice(tk("timekeeper_standby"));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(getTimekeeperNotice()).toBeNull();
+    off();
+  });
+
+  it("the same event fed by the push and by its tap shows once", async () => {
+    await handler()(note(tk("timekeeper_seat_ended", { reason: "seat_failed" })));
+    const first = getTimekeeperNotice();
+    tap(tk("timekeeper_seat_ended", { reason: "seat_failed" }));
+    expect(getTimekeeperNotice()).toBe(first);
+  });
+
+  it("match_weight_dispute carries match_href and opens that match like the other timekeeper pushes", () => {
+    const push = tk("match_weight_dispute", { match_href: `/match/${M}`, reason: "cancelled" });
+    expect(timekeeperHomeKind(push)).toBeNull();
+    expect(notificationTarget(push)).toBe(`/match/${M}`);
+    tap(push);
+    expect(mockPush).toHaveBeenCalledWith(`/match/${M}`);
+    expect(getTimekeeperNotice()).toBeNull();
+  });
+});

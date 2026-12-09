@@ -10,6 +10,10 @@ const mockNavigate = jest.fn();
 // useFocusEffect runs its callback on mount (the first focus) and records it
 // so a test can simulate the tab regaining focus.
 const mockFocusCallbacks: (() => void)[] = [];
+// The timekeeper flag (Home's timekeeper banners read and draw only in timekeeper mode, review A r1 m-5).
+// eslint-disable-next-line no-var
+var mockTkFlag = { enabled: false, known: true };
+jest.mock("@/lib/match-flow/use-timekeeper-enabled", () => ({ useTimekeeperEnabled: () => mockTkFlag }));
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, replace: mockReplace, navigate: mockNavigate }),
   // The swipe viewer's entry (`openReelViewer`) pushes through the global router.
@@ -202,7 +206,12 @@ jest.mock("@/lib/invites/use-invites-enabled", () => ({
 const mockGetMyTimekeepingMatch = jest.fn((..._a: unknown[]) => Promise.resolve({ ok: true, data: null as unknown }));
 jest.mock("@jits/shared/api/timekeeper", () => ({
   ...jest.requireActual("@jits/shared/api/timekeeper"),
-  getMyTimekeepingMatch: (...a: unknown[]) => mockGetMyTimekeepingMatch(...a),
+  // The slot reads get_my_timekeeping_match through getMyTimekeeping since the F-final cleanup (one read for
+  // the match and the ended seat); this suite drives the match half and reads no ended seat.
+  getMyTimekeeping: async (...a: unknown[]) => {
+    const r = (await mockGetMyTimekeepingMatch(...a)) as { ok: boolean; data?: unknown } | undefined;
+    return r?.ok ? { ok: true, data: { match: r.data ?? null, endedSeat: null } } : r;
+  },
 }));
 
 // The Highlights carousel's source (specs/matches-tab 7, via useReelLane), and
@@ -949,7 +958,7 @@ describe("DashboardScreen Highlights carousel (specs/matches-tab 7)", () => {
     expect(utils.getByLabelText("Record your next match to get a highlight")).toBeTruthy();
     fireEvent.press(cta);
     expect(mockCapture).toHaveBeenCalledWith("matches.empty_cta", { level: "info", tags: { surface: "home", state: "no_reels", cta: "arena" } });
-    expect(utils.getByText("Turn on Record from my phone at face-off.")).toBeTruthy();
+    expect(utils.getByText("Turn on filming at the face-off.")).toBeTruthy();
   });
 
   it("hides the carousel with clips off", async () => {
@@ -1105,5 +1114,41 @@ describe("DashboardScreen practice match offer", () => {
     expect(markPracticeMatch).toHaveBeenCalledWith({}, "skipped");
     await waitFor(() => expect(mockRefreshSoft).toHaveBeenCalled());
     expect(queryByTestId("practice-offer-card")).toBeNull();
+  });
+});
+
+describe("DashboardScreen timekeeper banners (P-TKS-02 frames 2b to 4)", () => {
+  const notices = require("@/lib/match-flow/timekeeper-notices") as typeof import("@/lib/match-flow/timekeeper-notices");
+
+  beforeEach(() => {
+    mockTkFlag = { enabled: true, known: true };
+  });
+  afterEach(() => {
+    notices.__resetTimekeeperNoticesForTests();
+    mockTkFlag = { enabled: false, known: true };
+  });
+
+  it("draws a released timekeeper's notice above the resume cards, with no red CTA of its own", async () => {
+    notices.postTimekeeperNotice({ kind: "seat_ended", matchId: "99999999-9999-4999-8999-999999999999", reason: "swapped" });
+    const utils = render(React.createElement(DashboardScreen));
+    await utils.findByText(LOADED);
+    expect(utils.getByTestId("home-tk-notice-title")).toHaveTextContent("Not needed this time");
+    expect(redCtas(utils)).toHaveLength(0);
+  });
+
+  it("draws no timekeeper banner when there is nothing to say", async () => {
+    const utils = render(React.createElement(DashboardScreen));
+    await utils.findByText(LOADED);
+    expect(utils.queryByTestId("home-tk-notice")).toBeNull();
+    expect(utils.queryByTestId("home-tk-standby")).toBeNull();
+    expect(utils.queryByTestId("home-tk-request")).toBeNull();
+  });
+
+  it("draws no timekeeper banner with the flag off, even with a notice posted (m-5)", async () => {
+    mockTkFlag = { enabled: false, known: true };
+    notices.postTimekeeperNotice({ kind: "seat_ended", matchId: "99999999-9999-4999-8999-999999999999", reason: "swapped" });
+    const utils = render(React.createElement(DashboardScreen));
+    await utils.findByText(LOADED);
+    expect(utils.queryByTestId("home-tk-notice")).toBeNull();
   });
 });

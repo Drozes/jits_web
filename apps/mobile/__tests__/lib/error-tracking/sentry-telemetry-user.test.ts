@@ -14,6 +14,11 @@ describe("scrubTelemetryUser", () => {
     expect(scrubTelemetryUser(event).user).toEqual({ id: "athlete-1", ip_address: null });
   });
 
+  it("keeps only the id on timekeeper-mode telemetry (the tk. prefix, CONTRACT.md part 2 section 11)", () => {
+    const event = { message: "tk.film_card_at_ready", tags: { "tk.card_state": "on" }, user: { ...USER } };
+    expect(scrubTelemetryUser(event).user).toEqual({ id: "athlete-1", ip_address: null });
+  });
+
   it("leaves error events alone, even with a telemetry tag", () => {
     const event = { exception: { values: [] }, tags: { "video.upload.outcome": "abandoned" }, user: { ...USER } };
     expect(scrubTelemetryUser(event).user).toEqual(USER);

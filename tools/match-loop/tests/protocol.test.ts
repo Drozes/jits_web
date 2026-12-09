@@ -59,9 +59,12 @@ test("APP_TIMING matches the app sources", () => {
   // and the clock use (the bot's `liveGoAt` / auto-end).
   assert.equal(APP_TIMING.COUNTDOWN_MS, appConst("apps/mobile/components/match-flow/countdown/countdown.tsx", "COUNTDOWN_MS"));
   const stage = src("apps/mobile/components/match-flow/countdown/live-stage.tsx");
-  assert.match(stage, /const serverGo = Date\.parse\(startedAt\) \+ COUNTDOWN_MS;/);
-  assert.match(stage, /Math\.min\(serverGo, mountedAt \+ COUNTDOWN_MS\)/);
-  assert.match(stage, /new Date\(t \+ COUNTDOWN_MS\)\.toISOString\(\)/);
+  // Slice C (CONTRACT part 2 section 7.7, SLICE-C.md): the length is a parameter, COUNTDOWN_MS (3 s)
+  // by default for legacy and timekeeper-mode matches; the bots keep 3 s for those.
+  assert.match(stage, /const serverGo = Date\.parse\(startedAt\) \+ countdownMs;/);
+  assert.match(stage, /Math\.min\(serverGo, knownAt \+ countdownMs\)/);
+  assert.match(stage, /new Date\(t \+ countdownMs\)\.toISOString\(\)/);
+  assert.match(stage, /export function clockStartFor\(startedAt: string, countdownMs: number = COUNTDOWN_MS\)/);
 });
 
 test("live: GO is the server's start plus the countdown, capped at one countdown after mount", () => {

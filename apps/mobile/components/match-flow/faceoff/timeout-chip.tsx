@@ -1,23 +1,14 @@
 import * as React from "react";
-import { View } from "react-native";
 import { TIMEKEEPER_COPY } from "@/lib/match-flow/timekeeper-copy";
-import { ON_MEDIA, usePalette } from "@/lib/theme/palette";
-import { FIGHT_RADIUS } from "../fight/fight-tokens";
-import { Mono } from "../fight/fight-ui";
+import { CountdownChip } from "./countdown-chip";
 
-/** Whole seconds until `at` (never below 0), re-read every second; null without a valid instant. */
-export function useSecondsLeft(at: string | null): number | null {
-  const target = at ? Date.parse(at) : Number.NaN;
-  const valid = Number.isFinite(target);
-  const [now, setNow] = React.useState(() => Date.now());
-  React.useEffect(() => {
-    if (!valid) return;
-    setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(id);
-  }, [valid, target]);
-  return valid ? Math.max(0, Math.ceil((target - now) / 1_000)) : null;
-}
+/**
+ * Whole seconds until `at` (never below 0), re-read every second; null
+ * without a valid instant. Now the one server-clock helper
+ * (`crew/use-seconds-left.ts`, CONTRACT.md part 2 section 6.2), re-exported
+ * under its shipped name; it read the raw device clock before.
+ */
+export { useSecondsLeft } from "../crew/use-seconds-left";
 
 /**
  * TK-D9, `NO CONTEST IN {m:ss}`: the countdown to the instant a
@@ -45,33 +36,8 @@ export function TimeoutChip({
   testID?: string;
   tone?: "themed" | "on-media";
 }) {
-  const p = usePalette();
-  const seconds = useSecondsLeft(timeoutAt);
-  if (seconds == null) return null;
   const copy = TIMEKEEPER_COPY["TK-D9"];
-  const onMedia = tone === "on-media";
-  const amber = onMedia ? ON_MEDIA.amber : p.amber;
-  return (
-    <View
-      testID={testID}
-      accessible
-      accessibilityLabel={copy.a11y(seconds)}
-      style={{
-        alignSelf: "center",
-        minHeight: 28,
-        paddingHorizontal: 10,
-        justifyContent: "center",
-        borderWidth: 1,
-        borderColor: onMedia ? ON_MEDIA.amberRule : p.amber,
-        borderRadius: FIGHT_RADIUS.tag,
-        ...(onMedia ? { backgroundColor: ON_MEDIA.badge } : null),
-      }}
-    >
-      <Mono testID={`${testID}-text`} bold color={amber} spacing="caps-l">
-        {copy.text(seconds)}
-      </Mono>
-    </View>
-  );
+  return <CountdownChip at={timeoutAt} text={copy.text} a11y={copy.a11y} tone={tone} testID={testID} />;
 }
 
 /**

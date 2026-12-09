@@ -4,32 +4,31 @@ import { ChevronLeft } from "lucide-react-native";
 import { StatePressable } from "@/components/ui/state-pressable";
 import { usePalette } from "@/lib/theme/palette";
 import { TRACKING, typeStep } from "@/lib/typography";
-import { useCrewLeave } from "@/lib/match-flow/use-crew-leave";
 import { TIMEKEEPER_COPY as C } from "@/lib/match-flow/timekeeper-copy";
-import { FaceoffTopBar, TOP_BAR_FONT_CAP } from "../faceoff/faceoff-top";
+import { FaceoffTopBar, TOP_BAR_FONT_CAP } from "../faceoff/faceoff-top-bar";
 
 export interface CrewTopBarProps {
-  matchId: string;
-  exitHref: string;
+  /** The step's one `useCrewLeave` (Leave here, "Leave match" on frame 6 and Android back share it). */
+  cancelling: boolean;
+  onLeave: () => void;
   /** The face-off's Leave words (`SHIPPED_COPY.leave`, deck A2), chosen by the crew step. */
   leave: { text: string; a11y: string };
 }
 
 /**
- * The picker's top bar (board P-TK-B2): the face-off's own bar
- * (`FaceoffTopBar`, which measures Leave so TK-P1 `FACE-OFF · TIMEKEEPER`
+ * The finder's top bar (P-TKS-01 frame 2): the face-off's own bar
+ * (`FaceoffTopBar`, which measures Leave so "FIND A TIMEKEEPER" (TKS-025)
  * stays centred between two equal side slots) with the face-off's Leave on
  * the left (`useCrewLeave`: the shipped alert, cancel for both, Android back
  * the same). Leave draws the crew step's words (`SHIPPED_COPY.leave`), so it
  * is the face-off's `LeaveButton` look with those words, not that component,
  * whose text is its own literal.
  */
-export function CrewTopBar({ matchId, exitHref, leave: words }: CrewTopBarProps) {
+export function CrewTopBar({ cancelling, onLeave: leave, leave: words }: CrewTopBarProps) {
   const p = usePalette();
-  const { cancelling, leave } = useCrewLeave({ matchId, exitHref });
   return (
     <FaceoffTopBar
-      label={C["TK-P1"]}
+      label={C["TKS-025"]}
       labelTestID="crew-top-label"
       leave={
         <StatePressable

@@ -494,7 +494,9 @@ export type MatchCancelReason =
   | "timekeeper_left"
   | "timekeeper_offline"
   | "pause_timeout"
-  | "admin_void";
+  | "admin_void"
+  /** A weight flag ended the match before the start (B-18, B-35, B-41). */
+  | "weight_dispute";
 
 /** The caller's role in the match, as `get_match_details` reports it (BE-G). */
 export type MatchViewerRole = "challenger" | "opponent" | "timekeeper";
@@ -543,6 +545,13 @@ export interface MatchDetails {
   requires_timekeeper?: boolean;
   /** Snapshot of the `timekeeper_weight_check` sub-flag (A19). */
   tk_weight_check_required?: boolean;
+  /**
+   * D-9: the own-weight rules snapshot (`match_weight_rules`, CONTRACT.md part 1
+   * 3.7). True in a two-athlete match whose two phones both declared the own-weight capability;
+   * missing reads false, the legacy check rules. Only
+   * `lib/match-flow/match-roles.ts` reads it (X-09).
+   */
+  own_weight_only?: boolean;
   /** The challenge's challenger; null for a session match. */
   challenger_id?: string | null;
   /** The timekeeper ended the clock (status stays `in_progress` until the result). */
@@ -856,6 +865,14 @@ export interface MyActiveMatch {
   status: "pending" | "in_progress";
   /** Opponent's display name, or null when the details read failed. */
   opponentName: string | null;
+  /**
+   * The match's mode, from the same details read (no extra request): a
+   * timekeeper-mode athlete has no result to confirm (D-8), so readers of
+   * "result to confirm" check it (slice D request 7, Foundation merge
+   * window). Null when the details read failed. Optional only so values
+   * built by hand elsewhere still compile; `getMyActiveMatch` always sets it.
+   */
+  mode?: "timekeeper" | "self_run" | null;
 }
 
 /**
@@ -921,6 +938,7 @@ export async function getMyActiveMatch(
       matchId: row.id,
       status: row.status === "in_progress" ? "in_progress" : "pending",
       opponentName: opponent?.display_name ?? null,
+      mode: details ? (details.requires_timekeeper === true ? "timekeeper" : "self_run") : null,
     },
   };
 }

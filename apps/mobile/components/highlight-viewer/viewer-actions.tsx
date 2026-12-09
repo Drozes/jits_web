@@ -19,6 +19,7 @@ export interface ViewerActionsProps {
   /** The last Save to Photos was refused by the Photos permission: the rail offers Settings (C-V9). */
   savePermissionDenied: boolean;
   improveDisabled: boolean;
+  showArrivalShareBar?: boolean; // LC-5: the arrival bar shows, so the rail has no Share (one red CTA)
   onShare: () => void;
   onSave: () => void;
   onImprove: () => void;
@@ -39,7 +40,7 @@ export function showsSave(p: Pick<ViewerActionsProps, "canManage" | "shareEnable
 export function ViewerActions(props: ViewerActionsProps) {
   const { canManage, shareEnabled, primaryPath, saving } = props;
   if (!canManage) return props.onReport ? <ViewerReportRail onPress={props.onReport} /> : null;
-  const showShare = shareEnabled && primaryPath !== null;
+  const showShare = shareEnabled && primaryPath !== null && !props.showArrivalShareBar;
   return (
     <View testID="viewer-rail" pointerEvents="box-none" className="items-center gap-5">
       {showShare ? (

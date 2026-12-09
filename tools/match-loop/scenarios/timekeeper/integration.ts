@@ -21,6 +21,12 @@
  *    loud, never silent: every pending scenario then fails the run, and T11's
  *    capability oracle fails when the app does not really send it.
  *
+ * The seven marker files above stay in every later build (CONTRACT part 2
+ * section 8: slices A, C and D own them and never delete them), so T0 to
+ * T18 keep running while "Timekeeper mode, simplified" lands. That build's
+ * own slices (Foundation, A to E) and migrations (M1 to M11) are detected
+ * the same way, from the build and the stack, in `scenarios/tks/needs.ts`.
+ *
  * A pending scenario fails the run once M8 is in the build (M8 lands only
  * after every M slice is committed, PLAN 3.2), or always with `--no-pending`
  * (the Wave 3 gate): an integration gate that cannot run a scenario must not

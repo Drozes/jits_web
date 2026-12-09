@@ -1,0 +1,30 @@
+[
+  {
+    "id": "P-TKS-00-Map",
+    "file": "P-TKS-00-Map.dc.html",
+    "title": "Proposed (Nov 30): Timekeeper, simplified: map, round 2 (Dec 1 owner decisions, queue, readiness seat, weight trace, honest tap ladder, off-path costs, build by OTA and TestFlight)",
+    "w": 1440,
+    "h": 5214
+  },
+  {
+    "id": "P-TKS-01-Find-Timekeeper",
+    "file": "P-TKS-01-Find-Timekeeper.dc.html",
+    "title": "Proposed (Nov 30): Find a timekeeper, round 2: a queue of up to 3 asked one at a time (pre-pick, relation tags, standby, seat fallback, +5:00)",
+    "w": 4376,
+    "h": 1631
+  },
+  {
+    "id": "P-TKS-02-Timekeeper-Ask",
+    "file": "P-TKS-02-Timekeeper-Ask.dc.html",
+    "title": "Proposed (Nov 30): The asked person, round 2 (consent by version, about 15 minutes, standby, mic denied, reopen from Home, challenge without rating)",
+    "w": 3944,
+    "h": 1777
+  },
+  {
+    "id": "P-TKS-03-Athlete-Faceoff",
+    "file": "P-TKS-03-Athlete-Faceoff.dc.html",
+    "title": "Proposed (Nov 30): Athlete face-off, round 2 (Ready at {w} lbs, weight gap restored, timekeeper seat in the plate, D-12 update, away, can't film, race)",
+    "w": 5240,
+    "h": 1975
+  }
+]

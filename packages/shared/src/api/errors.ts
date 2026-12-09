@@ -96,6 +96,39 @@ export type DomainErrorCode =
   | "NOT_AVAILABLE_IN_TIMEKEEPER_MODE"
   | "USE_END_MATCH_CLOCK"
   | "NO_OPEN_REVIEW"
+  // Timekeeper mode, simplified (CONTRACT.md part 2 section 2.4): one per
+  // typed refusal of the new RPCs, mapped by `api/timekeeper.ts`.
+  | "WEIGHT_SEEN_REQUIRED"
+  | "MATCH_STARTED"
+  | "WEIGHT_EDIT_LIMIT"
+  | "OWN_WEIGHT_RULES"
+  | "FLAG_USED"
+  | "FLAG_IN_PROGRESS"
+  | "FLAG_NOT_OPEN"
+  | "FLAG_ANSWER_LAPSED"
+  | "FLAG_NOT_ANSWERED"
+  | "FLAG_CANCEL_LIMITED"
+  | "INVALID_ARGUMENTS"
+  | "ALREADY_QUEUED"
+  | "ALREADY_ASKED"
+  | "QUEUE_FULL"
+  | "QUEUE_ADDER_LIMIT"
+  | "NOT_FOUND"
+  | "NOT_YOURS"
+  | "NOT_REMOVABLE"
+  | "CHALLENGE_NOT_PENDING"
+  | "TOO_MANY_PICKS"
+  | "INVALID_PICK"
+  | "UPDATE_REQUIRED"
+  | "NOT_STANDBY"
+  | "SWAP_USED"
+  | "NOT_IN_DECISION"
+  | "EXTENSION_USED"
+  | "REASON_NOT_ALLOWED"
+  | "ALREADY_PAUSED"
+  | "PAUSE_TOO_LATE"
+  | "RATE_LIMITED"
+  | "QUERY_TOO_SHORT"
   | "RLS_VIOLATION"
   | "RPC_MISSING"
   | "UNKNOWN";
@@ -301,6 +334,13 @@ const HINT_TO_CODE: Record<string, { code: DomainErrorCode; message: string }> =
     athlete_in_timekeeper_match: {
       code: "ATHLETE_IN_TIMEKEEPER_MATCH",
       message: "Running their own match",
+    },
+    // Timekeeper mode, simplified: the two-athlete own-weight start (the
+    // shared `startMatch`) is refused until both server ready rows exist
+    // (B-33). A legacy start never raises it.
+    athletes_not_ready: {
+      code: "ATHLETES_NOT_READY",
+      message: "Both athletes need to be ready.",
     },
     // Highlight reels (jr_be spec 015 section 9.5). The same table serves the
     // RPCs (P0001 HINT) and the highlight-regenerate edge function's
