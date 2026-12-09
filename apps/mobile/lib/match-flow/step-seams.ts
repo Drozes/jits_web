@@ -93,8 +93,6 @@ export interface StepSeams {
   afterLive: Extract<MatchStep, "end" | "result">;
   /** The result step's entry policy, with the recorder named when this phone waits. */
   resultEntry: { entryPolicy: "claim" | "sole" } | { entryPolicy: "wait"; recorderName: string };
-  /** The confirm step's recorder (the timekeeper); undefined keeps the shipped reading. */
-  confirmRecorderName?: string;
   /**
    * The face-off before the start (spec 4.3 "Seated, before start"; slice
    * M4 builds the input, M3 mounts it): the seated timekeeper's short name
@@ -172,7 +170,6 @@ export function stepSeams(
     },
     afterLive: waits ? "result" : "end",
     resultEntry: waits ? { entryPolicy: "wait", recorderName: timekeeperName } : { entryPolicy: caps.resultEntry },
-    confirmRecorderName: waits ? timekeeperName : undefined,
     faceoff: {
       timekeeperOfflineName: timekeeperOffline && seated ? seated.shortName : null,
       variant: athleteViewer && ownWeight ? "own_weight" : "legacy",

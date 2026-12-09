@@ -257,8 +257,7 @@ export function MatchStepRenderer(props: MatchStepRendererProps) {
           finishTimeSeconds={extras.finishTimeSeconds ?? resultData?.finishTimeSeconds ?? null}
           disputeLocksAt={extras.disputeLocksAt}
           completedAt={extras.completedAt}
-          recorderName={seams.confirmRecorderName}
-          {...confirmStepInputs(match, roles, initialFinishSeconds)}
+          {...confirmStepInputs(match, initialFinishSeconds)}
           onCompleted={() => {
             refresh();
             setStep("summary");

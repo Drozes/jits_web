@@ -217,9 +217,9 @@ describe("timekeeper mode: an athlete", () => {
     expect(mockProps.result).toMatchObject({ entryPolicy: "wait", recorderName: "Jo Cruz", submissionLayout: "chips" });
   });
 
-  it("confirm: names the timekeeper as the recorder", () => {
+  it("confirm: no recorder seam since D-11 (a timekeeper-mode athlete has no confirm step, D-8)", () => {
     renderAs("me", true, "confirm");
-    expect(mockProps.confirm.recorderName).toBe("Jo Cruz");
+    expect(mockProps.confirm.recorderName).toBeUndefined();
   });
 
   it("face-off and verdict are the athletes' own", () => {

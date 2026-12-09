@@ -545,19 +545,12 @@ describe("SHIPPED_COPY: shipped strings a timekeeper-mode surface reuses (deck '
       expect(PLATE).not.toMatch(/"WINNER"|"RESULT"|"Draw"|"DRAW"|"Result in"|"--"|"--:--"|\bwon`/);
     });
 
-    it("the confirm's error toast takes its title from here in both modes, and timekeeper mode its guidance (PM29), through the confirm adapter", () => {
+    it("the confirm's error toast takes its title from here, with the shipped error description (two-athlete only since D-11)", () => {
       expect(CONFIRM_ADAPTER).toContain("couldNotConfirm: SHIPPED_COPY.couldNotConfirm,");
       expect(CONFIRM_ADAPTER).toContain("checkConnection: SHIPPED_COPY.checkConnection,");
-      expect(CONFIRM_HOOK).toContain(
-        "timekeeperMode ? { text1: CONFIRM_COPY.couldNotConfirm, description: CONFIRM_COPY.checkConnection } : { text1: CONFIRM_COPY.couldNotConfirm, description: res.error.message }",
-      );
+      expect(CONFIRM_HOOK).toContain("{ text1: CONFIRM_COPY.couldNotConfirm, description: res.error.message }");
       expect(CONFIRM_HOOK).not.toContain(`"Couldn't confirm"`);
       expect(CONFIRM_HOOK).not.toContain(`"Check your connection and try again."`);
-    });
-
-    it("the timekeeper-mode kicker with no name takes the shipped RESULT RECORDED from here", () => {
-      expect(CONFIRM_ADAPTER).toContain("SHIPPED_COPY.resultRecorded");
-      expect(CONFIRM_ADAPTER).not.toContain('"RESULT RECORDED"');
     });
 
     it("the timekeeper's done screen and edit form take their shipped words from here, with no literal of their own", () => {
@@ -584,9 +577,8 @@ describe("SHIPPED_COPY: shipped strings a timekeeper-mode surface reuses (deck '
         ["lib", "match-flow", "use-timekeeper-start.ts"],
         ["components", "match-flow", "steps", "result-edit-entry.tsx"],
       ];
-      // The confirm and result steps (M5): `confirm-copy.ts`.
+      // The result step and the dispute (M5): `confirm-copy.ts` (the confirm hook is two-athlete only since D-11).
       const confirmAdapted = [
-        ["lib", "match-flow", "use-confirm-result.ts"],
         ["lib", "match-flow", "use-record-result.ts"],
         ["lib", "match-flow", "use-dispute-submit.ts"],
       ];
