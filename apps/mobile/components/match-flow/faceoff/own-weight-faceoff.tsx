@@ -168,6 +168,15 @@ function useOwnWeightBody({ matchId, mode, opponent }: OwnWeightFaceoffProps) {
 export const OWN_WEIGHT_BELOW_READY_MIN_HEIGHT = 44 * 2 + 12;
 
 /**
+ * The reserve under Ready for this mode (VISUAL-CONFORMANCE Round 2 r2-5). The swap names the timekeeper's seat, so
+ * it can only arrive in timekeeper mode (`statusLine` sets `swap` only for an away or can't-film seat); a two-athlete
+ * match reserves the Edit row alone. The mode is fixed for the face-off, so the reserve never changes under Ready.
+ */
+export function ownWeightBelowReadyMinHeight(mode: OwnWeightFaceoffProps["mode"]): number {
+  return mode === "timekeeper" ? OWN_WEIGHT_BELOW_READY_MIN_HEIGHT : 44;
+}
+
+/**
  * Below the camera, in the scroll: the flag panels (P-TKS-04) with their own status line and primaries. With no
  * panel up, the status line, Ready, Edit and the swap are the pinned action block's (`OwnWeightFaceoffActions`),
  * which the wizard draws under its scroll, so nothing in the scroll (the film preview, the nobody-recording alert,
@@ -217,7 +226,7 @@ export function OwnWeightFaceoffActions(props: OwnWeightFaceoffProps): React.Rea
         <>
           {status}
           {ready}
-          <View testID="own-weight-actions-below" style={{ minHeight: OWN_WEIGHT_BELOW_READY_MIN_HEIGHT, gap: 12 }}>
+          <View testID="own-weight-actions-below" style={{ minHeight: ownWeightBelowReadyMinHeight(props.mode), gap: 12 }}>
             {showEdit ? (
               <TextLink
                 testID="own-weight-edit"
