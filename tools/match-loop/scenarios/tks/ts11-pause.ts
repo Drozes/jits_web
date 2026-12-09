@@ -1,10 +1,10 @@
-import type { Scenario, ScenarioCtx } from "../context";
+import type { FrameSource, Scenario, ScenarioCtx } from "../context";
 import { MobileOpponent, type Client } from "../../bot/opponent";
 import { lit, psql, queryJson } from "../../lib/psql";
 import { HarnessError, pace, pollUntil } from "../../lib/util";
 import { tkDb } from "../../oracle/tk-db";
 import { DevSim, sendLive } from "../../sim/dev-sim";
-import { PAUSE_LABEL } from "../../sim/timekeeper-role-screens";
+import { PAUSE_LABEL, type TimekeeperRoleScreens } from "../../sim/timekeeper-role-screens";
 import { TKS_STUBS } from "./stubs";
 import { recordControlSetting } from "./controls";
 import { V2_CAPS } from "./ts00-bot-protocol";
@@ -37,6 +37,53 @@ async function rawPauseAt(ctx: ScenarioCtx, client: Client, matchId: string, act
     });
     return error ? error.hint || error.message || "error" : null;
   });
+}
+
+/**
+ * The delayed pause (B-16: the server takes the TAP time although the call
+ * arrives about 2 s later), judged on a take whose idb tap command was
+ * quick. REVIEW-H-r9 m3: a tap command over 300 ms is a harness measurement
+ * failure, not an app result, so the step is retaken (pause, resume) up to
+ * two more times, each take logged; the oracle fails only when every take
+ * was slow or a quick take missed the 1 s bound.
+ */
+async function delayedPauseTakes(
+  ctx: ScenarioCtx,
+  p: { ui: TimekeeperRoleScreens; matchId: string; who: string; arm: () => Promise<void>; frameOn?: FrameSource },
+): Promise<void> {
+  const takes: string[] = [];
+  for (let take = 1; take <= 3; take++) {
+    await ctx.step(`arm the interceptor live: delay pause_match_at 2 s (take ${take})`, p.arm);
+    await pace(800);
+    // Calibrate the database clock against the host's (half a round trip).
+    const c0 = Date.now();
+    const dbNow = Number((await queryJson<{ ms: number }>(`select (extract(epoch from clock_timestamp()) * 1000)::float8 as ms`))[0]?.ms);
+    const skew = (c0 + Date.now()) / 2 - dbNow;
+    const tapAt = Date.now();
+    await ctx.step(`${p.who} taps Pause (delayed, take ${take})`, () => p.ui.tapPause());
+    const tapDone = Date.now();
+    const tap = p.ui.idb.lastTap && p.ui.idb.lastTap.issuedAt >= tapAt ? p.ui.idb.lastTap : null;
+    if (take === 1) {
+      // --frames only: inside the held 2 s, before the SYNCING read (that read is info).
+      await ctx.frame("P-TKS-06/2", p.frameOn ? "three simulators" : undefined, p.frameOn);
+      const syncing = await pollUntil("PAUSED · SYNCING", async () => ((await p.ui.idb.describe()).some((e) => /PAUSED · SYNCING/.test(e.AXLabel ?? "")) ? true : undefined), { timeoutMs: 1_800 }).catch(() => false);
+      ctx.info("ui:paused-syncing-shown-while-held", "the band's PAUSED · SYNCING (TKS-242) while the call is held (a 2 s window, read at idb's pace)", syncing);
+    }
+    const late = await tkDb.waitMatch(p.matchId, "paused", (m) => !!m.paused_at, 15_000).catch(() => tkDb.match(p.matchId));
+    if (take === 1) ctx.eq("db:a-delayed-pause-lands", true, !!late?.paused_at);
+    const slow = !tap || tap.doneAt - tap.issuedAt > TAP_COMMAND_MAX_MS;
+    const [ok, why] = tapTimeCheck(late?.paused_at ?? null, skew, tap, tapAt, tapDone);
+    takes.push(`take ${take}: ${slow ? "tap command slow, retaken" : ok ? "at the tap" : "missed the bound"} (${why})`);
+    ctx.trace.note("harness", "delayed_pause_take", { take, slow, ok, why });
+    await pace(1_500);
+    await ctx.step(`${p.who} resumes (take ${take})`, () => p.ui.tapPause());
+    await tkDb.waitMatch(p.matchId, "resumed", (m) => !m.paused_at, 15_000).catch(() => undefined);
+    if (!slow) {
+      ctx.eq("db:the-delayed-pause-takes-the-tap-time", true, ok, takes.join(" | "));
+      return;
+    }
+  }
+  ctx.eq("db:the-delayed-pause-takes-the-tap-time", true, false, `every take's tap command took over ${TAP_COMMAND_MAX_MS} ms (a harness measurement failure, not an app result): ${takes.join(" | ")}`);
 }
 
 /** The longest an idb tap command may take for the tap-time check to judge it (REVIEW-H-r8 m2). */
@@ -111,20 +158,7 @@ async function pauseOnThree(ctx: ScenarioCtx, r: import("./three-sims").ThreeRun
       await ctx.expect("ui:the-pause-toggle-rolls-back", PAUSE_LABEL.running, () =>
         pollUntil("the toggle back to Pause", async () => ((await ui.pauseLabel()) === PAUSE_LABEL.running ? PAUSE_LABEL.running : undefined), { timeoutMs: 8_000 }),
       );
-      await ctx.step("arm Red's interceptor live: delay pause_match_at 2 s", () => sendLive(probe.client, tkId, DevSim.delay("pause_match_at", 2_000)));
-      await pace(800);
-      const c0 = Date.now();
-      const dbNow = Number((await queryJson<{ ms: number }>(`select (extract(epoch from clock_timestamp()) * 1000)::float8 as ms`))[0]?.ms);
-      const skew = (c0 + Date.now()) / 2 - dbNow;
-      const tapAt = Date.now();
-      await ctx.step("Red taps Pause (delayed)", () => ui.tapPause());
-      const tapDone = Date.now();
-      const tap = ui.idb.lastTap;
-      const late = await tkDb.waitMatch(r.matchId, "paused", (m) => !!m.paused_at, 15_000).catch(() => tkDb.match(r.matchId));
-      ctx.eq("db:the-delayed-pause-takes-the-tap-time", true, ...tapTimeCheck(late?.paused_at ?? null, skew, tap && tap.issuedAt >= tapAt ? tap : null, tapAt, tapDone));
-      await pace(1_500);
-      await ctx.step("Red resumes (UI)", () => ui.tapPause());
-      await tkDb.waitMatch(r.matchId, "resumed", (m) => !m.paused_at, 15_000).catch(() => undefined);
+      await delayedPauseTakes(ctx, { ui, matchId: r.matchId, who: "Red", arm: () => sendLive(probe.client, tkId, DevSim.delay("pause_match_at", 2_000)), frameOn: r.tk });
     } finally {
       await sendLive(probe.client, tkId, DevSim.rpcOff).catch(() => undefined);
     }
@@ -184,29 +218,7 @@ const scenario: Scenario = {
             );
             ctx.eq("logs:interceptor-dropped-pause_match_at", true, /\[dev-sim\] dropped rpc pause_match_at/.test(ctx.metro.slice(ctx.metroStart)));
             // Syncing: delayed inside the 3 s tap grace, then lands at the tap.
-            await ctx.step("arm the interceptor live: delay pause_match_at 2 s", () => sendLive(challenger.client, blueId, DevSim.delay("pause_match_at", 2_000)));
-            await pace(800);
-            // REVIEW-H-r5 R6-m2: the server takes the TAP time (B-16): calibrate the database clock, then
-            // paused_at must sit within 1 s of the tap, although the call arrived about 2 s later.
-            const c0 = Date.now();
-            const dbNow = Number((await queryJson<{ ms: number }>(`select (extract(epoch from clock_timestamp()) * 1000)::float8 as ms`))[0]?.ms);
-            const skew = (c0 + Date.now()) / 2 - dbNow;
-            const tapAt = Date.now();
-            await ctx.step("the simulator taps Pause (delayed)", async () => {
-              await ui.tapPause();
-            });
-            const tapDone = Date.now();
-            const tap = ui.idb.lastTap;
-            // --frames only: inside the held 2 s, before the SYNCING read (that read is info).
-            await ctx.frame("P-TKS-06/2");
-            const syncing = await pollUntil("PAUSED · SYNCING", async () => ((await ui.idb.describe()).some((e) => /PAUSED · SYNCING/.test(e.AXLabel ?? "")) ? true : undefined), { timeoutMs: 1_800 }).catch(() => false);
-            ctx.info("ui:paused-syncing-shown-while-held", "the band's PAUSED · SYNCING (TKS-242) while the call is held (a 2 s window, read at idb's pace)", syncing);
-            const late = await tkDb.waitMatch(matchId, "paused", (m) => !!m.paused_at, 15_000).catch(() => tkDb.match(matchId));
-            ctx.eq("db:a-delayed-pause-lands", true, !!late?.paused_at);
-            ctx.eq("db:the-delayed-pause-takes-the-tap-time", true, ...tapTimeCheck(late?.paused_at ?? null, skew, tap && tap.issuedAt >= tapAt ? tap : null, tapAt, tapDone));
-            await pace(1_500);
-            await ctx.step("the simulator resumes", () => ui.tapPause());
-            await tkDb.waitMatch(matchId, "resumed", (m) => !m.paused_at, 15_000).catch(() => undefined);
+            await delayedPauseTakes(ctx, { ui, matchId, who: "the simulator", arm: () => sendLive(challenger.client, blueId, DevSim.delay("pause_match_at", 2_000)) });
           } finally {
             await sendLive(challenger.client, blueId, DevSim.rpcOff).catch(() => undefined);
           }

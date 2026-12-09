@@ -125,9 +125,10 @@ export interface InviteRestore {
   since: string;
 }
 
-/** A weight flag whose `closed_at` a fixture moved (`withFlagCancelsAged`), with the value to put back. */
+/** A weight flag (keyed by match and flagger: the table has no id) whose `closed_at` a fixture moved, with the value to put back. */
 export interface FlagRestore {
-  id: string;
+  matchId: string;
+  flaggerId: string;
   closedAt: string;
 }
 
@@ -197,7 +198,7 @@ export function mergeRestore(
   const invites = [...(prev?.invites ?? [])];
   for (const i of add.invites ?? []) if (!invites.some((x) => sameInvites(x, i))) invites.push(i);
   const weightFlags = [...(prev?.weightFlags ?? [])];
-  for (const f of add.weightFlags ?? []) if (!weightFlags.some((x) => x.id === f.id)) weightFlags.push(f);
+  for (const f of add.weightFlags ?? []) if (!weightFlags.some((x) => x.matchId === f.matchId && x.flaggerId === f.flaggerId)) weightFlags.push(f);
   return { flags, windows, athletes, invites, weightFlags, pid: self.pid, started: self.started ?? null, at: new Date().toISOString() };
 }
 
@@ -810,7 +811,7 @@ export async function recoverFixtures(
   }
   if (rec.weightFlags?.length) {
     await exec(flagClosedAtSql(rec.weightFlags));
-    done.push(`weight flags' closed_at put back ${rec.weightFlags.map((f) => f.id).join(",")}`);
+    done.push(`weight flags' closed_at put back ${rec.weightFlags.map((f) => f.matchId).join(",")}`);
   }
   rmSync(path, { force: true });
   return done;
@@ -820,7 +821,7 @@ export async function recoverFixtures(
 
 /** SQL putting each flag's closed_at back (pure, for tests). */
 export function flagClosedAtSql(rows: readonly FlagRestore[]): string {
-  return rows.map((f) => `update public.match_weight_flags set closed_at = ${lit(f.closedAt)} where id = ${lit(f.id)};`).join("\n");
+  return rows.map((f) => `update public.match_weight_flags set closed_at = ${lit(f.closedAt)} where match_id = ${lit(f.matchId)} and flagger_id = ${lit(f.flaggerId)};`).join("\n");
 }
 
 /**
@@ -833,23 +834,25 @@ export function flagClosedAtSql(rows: readonly FlagRestore[]): string {
  */
 export async function withFlagCancelsAged<T>(flagger: string, harnessIds: readonly string[], fn: () => Promise<T>, note?: Note, restorePath = restoreFile()): Promise<T> {
   const ids = harnessIds.map(lit).join(", ");
-  const rows = await queryJson<{ id: string; closed_at: string }>(
-    `select f.id, f.closed_at::text as closed_at from public.match_weight_flags f
+  const rows = await queryJson<{ match_id: string; flagger_id: string; closed_at: string }>(
+    `select f.match_id, f.flagger_id, f.closed_at::text as closed_at from public.match_weight_flags f
       where f.flagger_id = ${lit(flagger)} and f.outcome = 'cancelled' and f.closed_at > now() - interval '8 days'
         and not exists (select 1 from public.match_participants p where p.match_id = f.match_id and p.athlete_id not in (${ids}))`,
   );
-  const original: FlagRestore[] = rows.map((r) => ({ id: r.id, closedAt: r.closed_at }));
-  note?.("flag_cancels_aged", { flagger, ids: original.map((f) => f.id) });
+  const original: FlagRestore[] = rows.map((r) => ({ matchId: r.match_id, flaggerId: r.flagger_id, closedAt: r.closed_at }));
+  note?.("flag_cancels_aged", { flagger, matches: original.map((f) => f.matchId) });
   if (original.length === 0) return fn();
   writeRestore(mergeRestore(readRestore(restorePath), { weightFlags: original }), restorePath);
   const restore = async () => {
     await psql(flagClosedAtSql(original));
     settleRestore((rec) => {
-      rec.weightFlags = (rec.weightFlags ?? []).filter((f) => !original.some((o) => o.id === f.id));
+      rec.weightFlags = (rec.weightFlags ?? []).filter((f) => !original.some((o) => o.matchId === f.matchId && o.flaggerId === f.flaggerId));
     }, restorePath);
   };
   const unhook = onInterrupt(`restore-flag-cancels-${flagger}`, restore);
-  await psql(`update public.match_weight_flags set closed_at = closed_at - interval '8 days' where id in (${original.map((f) => lit(f.id)).join(", ")})`);
+  await psql(
+    `update public.match_weight_flags set closed_at = closed_at - interval '8 days' where (match_id, flagger_id) in (${original.map((f) => `(${lit(f.matchId)}::uuid, ${lit(f.flaggerId)}::uuid)`).join(", ")})`,
+  );
   try {
     return await fn();
   } finally {

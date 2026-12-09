@@ -715,9 +715,10 @@ test("REVIEW-H-r5 R7-m1: a control with mustPass passes only when its break was 
   assert.deepEqual(ts27.mustPass, ["logs:interceptor-dropped-release_timekeeper_seat"]);
 });
 
-test("REVIEW-H-r8 m3: the aged flags are recorded first and put back by id (the restore record keeps the original closed_at)", () => {
-  const rec = mergeRestore(null, { weightFlags: [{ id: "f1", closedAt: "2026-12-09 05:00:00+00" }] });
-  const again = mergeRestore(rec, { weightFlags: [{ id: "f1", closedAt: "2026-12-01 05:00:00+00" }, { id: "f2", closedAt: "2026-12-08 01:00:00+00" }] });
-  assert.deepEqual(again.weightFlags, [{ id: "f1", closedAt: "2026-12-09 05:00:00+00" }, { id: "f2", closedAt: "2026-12-08 01:00:00+00" }], "an existing entry keeps its original value");
-  assert.equal(flagClosedAtSql([{ id: "f1", closedAt: "2026-12-09 05:00:00+00" }]), "update public.match_weight_flags set closed_at = '2026-12-09 05:00:00+00' where id = 'f1';");
+test("REVIEW-H-r8 m3: the aged flags are recorded first and put back by match and flagger (the restore record keeps the original closed_at)", () => {
+  const f1 = { matchId: "m1", flaggerId: "b", closedAt: "2026-12-09 05:00:00+00" };
+  const rec = mergeRestore(null, { weightFlags: [f1] });
+  const again = mergeRestore(rec, { weightFlags: [{ ...f1, closedAt: "2026-12-01 05:00:00+00" }, { matchId: "m2", flaggerId: "b", closedAt: "2026-12-08 01:00:00+00" }] });
+  assert.deepEqual(again.weightFlags, [f1, { matchId: "m2", flaggerId: "b", closedAt: "2026-12-08 01:00:00+00" }], "an existing entry keeps its original value");
+  assert.equal(flagClosedAtSql([f1]), "update public.match_weight_flags set closed_at = '2026-12-09 05:00:00+00' where match_id = 'm1' and flagger_id = 'b';");
 });

@@ -83,6 +83,9 @@ const scenario: Scenario = {
     if (role !== "challenger") throw new HarnessError(`TS-26 runs with Blue as the challenger (this run: ${role ?? "three simulators"})`);
     ctx.skip("db:admin-read-lists-the-athlete", "admin_list_repeat_flaggers needs an admin account in the run: not written yet");
     ctx.skip("db:neutral-auto-cancel-not-counted", "not written yet");
+    // REVIEW-H-r9 m1: recorded, not run, with the reason.
+    ctx.skip("db:soft-limit-in-timekeeper-mode", "B-42 in timekeeper mode needs three flag-and-cancel matches each with a seated timekeeper (about 9 minutes); the limit is the same server function (_tk_flag_cancel_limited_until) in both modes: not written yet");
+    ctx.skip("db:flagged-side-cancels-never-count", "only the flagger's outcome-cancelled flags count (the function's WHERE flagger_id); a cancel by the flagged athlete needs a flag where Blue is the subject and cancels, then a check that Blue's limit is unchanged: not written yet");
     const harness = [ctx.ids.blue, ctx.ids.red, ctx.ids.green];
     await withFlagCancelsAged(
       ctx.ids.blue,

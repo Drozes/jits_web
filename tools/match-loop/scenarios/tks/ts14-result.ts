@@ -83,15 +83,16 @@ const scenario: Scenario = {
   threeSims: stub.threeSims ?? false,
   async run(ctx) {
     const cast = ctx.requireCast();
+    // REVIEW-H-r9 m4: the skips are recorded on every cast, the three-simulator run included.
+    ctx.skip("ui:loser-verdict", "the loser verdict: not written yet");
+    ctx.skip("ui:first-view-payoff-after-a-relaunch", "not written yet");
+    ctx.skip("ui:time-up-preselects-draw", "TS-11's timekeeper role reaches the time-up form; the preselect is not asserted yet");
     if (ctx.castMode?.kind === "three") {
       const { threeSimPath } = await import("./three-sims");
       await threeSimPath(ctx, { ownResult: true, duringLive: (r) => winOnThree(ctx, r) });
       return;
     }
     if (ctx.castMode?.kind !== "single") throw new HarnessError("TS-14 needs a cast");
-    ctx.skip("ui:loser-verdict", "the loser verdict: not written yet");
-    ctx.skip("ui:first-view-payoff-after-a-relaunch", "not written yet");
-    ctx.skip("ui:time-up-preselects-draw", "TS-11's timekeeper role reaches the time-up form; the preselect is not asserted yet");
     if (ctx.castMode.role === "timekeeper") {
       await timekeeperRole(ctx, cast.challenger.account as "red", cast.challenged.account as "green", undefined, {
         duringLiveAsTimekeeper: async ({ matchId, ui, challenger }) => {

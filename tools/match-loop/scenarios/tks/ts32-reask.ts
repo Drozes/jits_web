@@ -32,7 +32,7 @@ async function rawAdd(client: Client, matchId: string, inviteeId: string): Promi
 const scenario: Scenario = {
   id: "TS-32",
   tier: "tks",
-  title: `${stub.covers} [the re-add and its refusal; the re-ask turn not written yet]`,
+  title: `${stub.covers} [the re-add and the open re-ask's refusal; the re-ask turn and already_asked not written yet]`,
   needs: stub.needs,
   simRoles: stub.simRoles,
   async run(ctx) {
@@ -53,10 +53,13 @@ const scenario: Scenario = {
           return r.length >= 2 ? r : undefined;
         }, { timeoutMs: 15_000 }).catch(() => [] as { status: string; source: string }[]);
         ctx.eq("db:the-lapsed-pick-is-queued-again-as-a-reask", true, rows.some((r) => r.source === "reask"), JSON.stringify(rows));
-        ctx.eq("server:a-second-re-add-is-refused-already-asked", "already_asked", await rawAdd(other.client, matchId, goldId));
+        // add_timekeeper_to_queue (B-49): while the re-ask entry is open (queued or asking) a second add is
+        // refused already_queued; already_asked needs the re-ask closed (its turn never comes here, skipped below).
+        ctx.eq("server:a-second-re-add-while-the-re-ask-is-open-is-refused-already-queued", "already_queued", await rawAdd(other.client, matchId, goldId));
       },
     });
     ctx.skip("db:the-reask-is-asked-once-at-its-turn", "the runner seats the next pick, so Gold's turn never comes: not written yet");
+    ctx.skip("server:a-re-add-after-the-re-ask-closed-is-refused-already-asked", "needs the re-ask asked and closed first (its turn never comes here): not written yet");
   },
 };
 export default scenario;

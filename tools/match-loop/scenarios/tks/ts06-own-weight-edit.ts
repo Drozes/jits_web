@@ -114,6 +114,10 @@ const scenario: Scenario = {
   threeSims: stub.threeSims ?? false,
   async run(ctx) {
     const cast = ctx.requireCast();
+    // REVIEW-H-r9 m2: the editor's own ready cleared by its edit is not observable here (the face-off's
+    // button is "Save and ready", which readies the editor again); TS-20 (two-athlete D-12, a bot edits
+    // while both are ready) and TS-24 (each edit after ready clears both) prove it.
+    ctx.skip("db:the-editors-own-ready-cleared", "covered by TS-20 and TS-24: here the face-off's Save and ready readies the editor again");
     if (ctx.castMode?.kind === "three") {
       const { threeSimPath } = await import("./three-sims");
       await threeSimPath(ctx, { beforeReadies: (r) => editOnThree(ctx, r) });
