@@ -146,6 +146,8 @@ jest.mock("@jits/shared/hooks/use-session-match-sync", () => ({
 
 import type { TimekeeperMatchState, WeightFlagView } from "@jits/shared/api/timekeeper";
 import { MatchFlowWizard } from "@/components/match-flow/match-flow-wizard";
+import { OWN_WEIGHT_BELOW_READY_MIN_HEIGHT } from "@/components/match-flow/faceoff/own-weight-faceoff";
+import { OWN_WEIGHT_STATUS_MIN_HEIGHT } from "@/components/match-flow/faceoff/own-weight-status";
 import { toast } from "@/components/ui/toast";
 import { TIMEKEEPER_COPY as C, SHIPPED_COPY } from "@/lib/match-flow/timekeeper-copy";
 import { OWN_WEIGHT_SHIPPED } from "@/lib/match-flow/own-weight-copy";
@@ -507,7 +509,9 @@ describe("the flag (P-TKS-04, two-athlete)", () => {
   it("flagged: the amber panel, the hold once, the film card hidden; Submit and keep send the flagger's raw weight seen", async () => {
     mockAnswer.mockImplementation(async () => ({ ok: true, data: state({ readyIds: [ME], flag: { status: "answered", flaggerId: OPP, subjectId: ME, answer: "kept" } }) }));
     const s = await mount(true, state({ flag: { status: "open", flaggerId: OPP, subjectId: ME } }));
-    s.getByText(C["TKS-185"]({ athleteA: "D. Okafor" }));
+    // VISUAL-CONFORMANCE m-3 (PM-TKS-91): the kicker is small mono caps in amber, as P-TKS-04 frame 3 draws it.
+    expect(s.getByTestId("weight-flag-questioned-kicker").props.children).toBe(C["TKS-185"]({ athleteA: "D. Okafor" }).toUpperCase());
+    expect(s.queryByText(C["TKS-185"]({ athleteA: "D. Okafor" }))).toBeNull();
     expect(s.getAllByText(SHIPPED_COPY.hold)).toHaveLength(1);
     expect(s.queryByTestId("own-weight-film-card")).toBeNull();
     fireEvent.press(s.getByTestId("weight-flag-keep"));
@@ -524,6 +528,32 @@ describe("the flag (P-TKS-04, two-athlete)", () => {
     await flush();
     expect(toast.error).not.toHaveBeenCalled();
     s.getByTestId("own-weight-updated");
+  });
+
+  it("VISUAL-CONFORMANCE m-6: the flagger sees RE-WEIGHED and YOUR FLAG IS USED on one row; negative: no row without a re-weigh", async () => {
+    const answered = { status: "answered" as const, flaggerId: ME, subjectId: OPP, answer: "reweighed" as const, before: 171.4, after: 173, myFlagUsed: true, decideBy: "2099-01-01T00:00:00Z" };
+    const s = await mount(true, state({ flag: answered }));
+    const row = s.getByTestId("own-weight-reweighed-row");
+    within(row).getByTestId("own-weight-reweighed");
+    within(row).getByTestId("own-weight-flag-used");
+    expect(row.props.style.flexDirection).toBe("row");
+    await serverSays(state({ flag: { ...answered, answer: "kept" } }));
+    expect(s.queryByTestId("own-weight-reweighed-row")).toBeNull();
+  });
+
+  it("VISUAL-CONFORMANCE m-4: the flagged athlete waits in the amber-ruled panel, YOU RE-WEIGHED and the weight on one row, the wait as a heading", async () => {
+    const answered = { status: "answered" as const, flaggerId: OPP, subjectId: ME, answer: "reweighed" as const, before: 172.5, after: 173, myFlagUsed: false, decideBy: "2099-01-01T00:00:00Z" };
+    const s = await mount(true, state({ flag: answered }));
+    const panel = s.getByTestId("weight-flag-subject-waits");
+    expect([panel.props.style.borderWidth, panel.props.style.borderLeftWidth]).toEqual([1, 3]);
+    const row = s.getByTestId("weight-flag-subject-waits-row");
+    expect(row.props.style.flexDirection).toBe("row");
+    within(row).getByText(C["TKS-193"]);
+    within(row).getByText("173.0 LBS");
+    within(s.getByTestId("weight-flag-subject-waits-heading")).getByText(C["TKS-194"]({ athleteA: "D. Okafor" }));
+    // Negative: a kept weight has no re-weigh row.
+    await serverSays(state({ flag: { ...answered, answer: "kept" } }));
+    expect(s.queryByTestId("weight-flag-subject-waits-row")).toBeNull();
   });
 
   it("the flagger's decision card after an answer, cancel behind a hairline; under the soft limit continue only", async () => {
@@ -594,7 +624,85 @@ describe("the film card in a two-athlete match (TA-09)", () => {
     const alert = s.getByTestId("own-weight-nobody-recording");
     within(alert).getByText(OWN_WEIGHT_SHIPPED.nobodyRecording);
     expect(alert.props.style.borderStyle).toBeUndefined();
+    // VISUAL-CONFORMANCE m-5: the boards' 3 pt amber left rule with a 1 pt amber edge.
+    expect([alert.props.style.borderWidth, alert.props.style.borderLeftWidth]).toEqual([1, 3]);
     s.getByTestId("camera-slot");
+  });
+});
+
+/**
+ * VISUAL-CONFORMANCE M-2, m-7, m-10 (PM-TKS-91): the own-weight action block (status line, Ready, Edit, the swap)
+ * is docked under the wizard's scroll, so nothing that mounts, unmounts or grows in the scroll (the film preview on
+ * the switch, the late nobody-recording alert, the opponent's UPDATED line) can move Ready.
+ */
+describe("Ready never moves with the scroll's content (VISUAL-CONFORMANCE M-2)", () => {
+  type Node = { type?: string; props?: { testID?: string }; children?: (Node | string)[] | null };
+  const contains = (n: Node | string | null | undefined, id: string): boolean =>
+    n != null && typeof n !== "string" && (n.props?.testID === id || (n.children ?? []).some((c) => contains(c, id)));
+  const find = (n: Node | string | null | undefined, pred: (x: Node) => boolean): Node | null => {
+    if (n == null || typeof n === "string") return null;
+    if (pred(n)) return n;
+    for (const c of n.children ?? []) {
+      const hit = find(c, pred);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const ids = (n: Node | string | null | undefined, out: string[] = []): string[] => {
+    if (n == null || typeof n === "string") return out;
+    if (n.props?.testID) out.push(n.props.testID);
+    (n.children ?? []).forEach((c) => ids(c, out));
+    return out;
+  };
+  const parts = (s: ReturnType<typeof render>) => {
+    // The scroll and the dock are siblings at the root, so the tree can come back as a list.
+    const json = s.toJSON() as unknown as Node | Node[];
+    const root: Node = Array.isArray(json) ? { children: json } : json;
+    const scroll = find(root, (x) => x.type === "RCTScrollView");
+    const dock = find(root, (x) => x.props?.testID === "own-weight-actions-dock");
+    return { scroll, dock };
+  };
+
+  it("Ready is in the dock under the scroll, never inside it", async () => {
+    const s = await mount();
+    const { scroll, dock } = parts(s);
+    expect(contains(dock, "ready-button")).toBe(true);
+    expect(contains(scroll, "ready-button")).toBe(false);
+    expect(contains(scroll, "own-weight-film-card")).toBe(true);
+  });
+
+  it("the film switch and the late nobody-recording alert change the scroll, never the dock", async () => {
+    const s = await mount();
+    const before = ids(parts(s).dock);
+    fireEvent(s.getByTestId("own-weight-film-switch"), "valueChange", false);
+    await flush();
+    act(() => mockHandlers.onRecordingOptIn?.(OPP, false));
+    await flush();
+    const { scroll, dock } = parts(s);
+    expect(contains(scroll, "own-weight-nobody-recording")).toBe(true);
+    expect(ids(dock)).toEqual(before);
+  });
+
+  it("the opponent's UPDATED line before my ready arrives in the scroll; the dock is unchanged (m-7)", async () => {
+    const s = await mount(true, state({ readyIds: [] }));
+    const before = ids(parts(s).dock);
+    await serverSays(state({ readyIds: [], weights: [{ athleteId: ME, weight: 172.5 }, { athleteId: OPP, weight: 175 }], weightUpdates: [{ athleteId: OPP, at: "2026-12-05T12:02:00.000Z", source: "reweigh" }] }));
+    const { scroll, dock } = parts(s);
+    expect(contains(scroll, "own-weight-updated")).toBe(true);
+    expect(contains(dock, "own-weight-updated")).toBe(false);
+    const structure = (list: string[]) => list.filter((id) => !id.startsWith("own-weight-status-"));
+    expect(structure(ids(dock))).toEqual(structure(before));
+  });
+
+  it("m-10: the status line keeps two lines' height and the links under Ready keep two rows, so neither moves Ready", async () => {
+    const s = await mount();
+    expect(s.getByTestId("own-weight-status").props.style.minHeight).toBe(OWN_WEIGHT_STATUS_MIN_HEIGHT);
+    expect(s.getByTestId("own-weight-actions-below").props.style.minHeight).toBe(OWN_WEIGHT_BELOW_READY_MIN_HEIGHT);
+  });
+
+  it("negative: a legacy two-athlete match has no dock; its Ready stays in the scroll as shipped", async () => {
+    const s = await mount(false);
+    expect(s.queryByTestId("own-weight-actions-dock")).toBeNull();
   });
 });
 

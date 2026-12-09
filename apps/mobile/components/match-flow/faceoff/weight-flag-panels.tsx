@@ -12,7 +12,7 @@ import { FIGHT_RADIUS } from "../fight/fight-tokens";
 import { Mono } from "../fight/fight-ui";
 import { CountdownChip } from "./countdown-chip";
 import { formatLbs } from "./vs-plate";
-import { AmberRuleBox, AmberText, Card, CapsTitle, Prose } from "./own-weight-parts";
+import { AmberRuleBox, AmberText, Card, CapsTitle, Prose, AmberKicker, CardHeading } from "./own-weight-parts";
 
 /**
  * The weight flag's panels on an athlete's face-off (P-TKS-04 frames 3, 4,
@@ -107,7 +107,7 @@ export function SubjectAnswer({ ow, flaggerName, status }: { ow: OwnWeightFaceof
   return (
     <View testID="weight-flag-subject" style={{ gap: 12 }}>
       <AmberRuleBox>
-        <AmberText>{TIMEKEEPER_COPY["TKS-185"]({ athleteA: flaggerName })}</AmberText>
+        <AmberKicker testID="weight-flag-questioned-kicker" text={TIMEKEEPER_COPY["TKS-185"]({ athleteA: flaggerName })} />
         <Prose tone="text">{TIMEKEEPER_COPY["TKS-186"]({ athleteA: flaggerName })}</Prose>
         <Mono testID="weight-flag-answer-label">{TIMEKEEPER_COPY["TKS-187"].toUpperCase()}</Mono>
         <WeightField testID="weight-flag-answer-input" value={text} onChange={setText} />
@@ -131,16 +131,17 @@ export function SubjectWaitsPanel({ ow, flaggerName }: { ow: OwnWeightFaceoff; f
   const reweighed = ow.state?.flag.answer === "reweighed";
   const after = ow.state?.flag.after ?? ow.myWeight;
   return (
-    <Card testID="weight-flag-subject-waits" gap={6}>
+    // P-TKS-04 frame 4: the amber-ruled panel; YOU RE-WEIGHED and the weight on one row; the wait as a heading (m-4).
+    <AmberCard testID="weight-flag-subject-waits">
       {reweighed ? (
-        <View style={{ gap: 4 }}>
+        <View testID="weight-flag-subject-waits-row" style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
           <Mono bold color={p.text}>{TIMEKEEPER_COPY["TKS-193"]}</Mono>
           <Mono bold color={p.text} spacing="caps-l">{`${after != null ? formatLbs(after) : "--"} ${OWN_WEIGHT_SHIPPED.lbs}`}</Mono>
         </View>
       ) : null}
-      <Prose tone="text">{TIMEKEEPER_COPY["TKS-194"]({ athleteA: flaggerName })}</Prose>
+      <CardHeading testID="weight-flag-subject-waits-heading">{TIMEKEEPER_COPY["TKS-194"]({ athleteA: flaggerName })}</CardHeading>
       <Prose>{TIMEKEEPER_COPY["TKS-195"]}</Prose>
-    </Card>
+    </AmberCard>
   );
 }
 

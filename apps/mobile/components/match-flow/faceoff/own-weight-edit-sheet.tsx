@@ -16,7 +16,7 @@ import { FIGHT_RADIUS } from "../fight/fight-tokens";
 import { Mono } from "../fight/fight-ui";
 import { useOptionalFaceoffContext } from "./faceoff-context";
 import { formatLbs } from "./vs-plate";
-import { AmberRuleBox, AmberText, Prose } from "./own-weight-parts";
+import { AmberRuleBox, AmberText, Prose, AmberKicker } from "./own-weight-parts";
 import { BIG_CHANGE_LBS, type OwnWeightEditSheetProps } from "./own-weight-edit-sheet.props";
 
 /**
@@ -101,7 +101,7 @@ function SheetBody(props: OwnWeightEditSheetProps) {
     return (
       <View testID="own-weight-edit-locked" style={{ gap: 12 }}>
         <AmberRuleBox>
-          <AmberText>{TIMEKEEPER_COPY["TKS-153"]}</AmberText>
+          <AmberKicker testID="own-weight-edit-locked-kicker" text={TIMEKEEPER_COPY["TKS-153"]} />
           <Prose tone="text">{TIMEKEEPER_COPY["TKS-154"]}</Prose>
           <Prose>{TIMEKEEPER_COPY["TKS-155"]({ weightA: w })}</Prose>
         </AmberRuleBox>
@@ -130,7 +130,7 @@ function SheetBody(props: OwnWeightEditSheetProps) {
     return (
       <View testID="own-weight-edit-big" style={{ gap: 12 }}>
         <AmberRuleBox>
-          <AmberText>{TIMEKEEPER_COPY["TKS-045"]}</AmberText>
+          <AmberKicker testID="own-weight-edit-big-kicker" text={TIMEKEEPER_COPY["TKS-045"]} />
           <Prose tone="text">{line}</Prose>
         </AmberRuleBox>
         <Button testID="own-weight-edit-confirm-big" label={TIMEKEEPER_COPY["TKS-047"]({ w: to })} busy={saving} onPress={() => void save(step.lbs)} />

@@ -25,7 +25,7 @@ import { FaceoffProvider } from "./faceoff/faceoff-context";
 import { refreshCrew, useCrewRefreshing } from "./crew/crew-refresh";
 import { FaceoffTop } from "./faceoff/faceoff-top";
 import { SeatEndedExit } from "./faceoff/seat-ended-exit";
-import { OwnWeightFaceoffAboveCamera, OwnWeightFaceoffTop, type OwnWeightFaceoffProps } from "./faceoff/own-weight-faceoff";
+import { OwnWeightFaceoffAboveCamera, OwnWeightFaceoffActions, OwnWeightFaceoffTop, type OwnWeightFaceoffProps } from "./faceoff/own-weight-faceoff";
 import { useOwnWeightFilming } from "@/lib/match-flow/own-weight-filming";
 import { FaceoffTimekeeperTop } from "./faceoff/faceoff-timekeeper";
 import { usePalette } from "@/lib/theme/palette";
@@ -349,32 +349,6 @@ export function MatchFlowWizard({
   return (
     <MatchFlowProvider match={match} roles={roles} tkState={tkState}>
       <WizardScrollContext.Provider value={wizardScroll.value}>
-        <ScrollView
-          ref={scrollRef}
-          onScroll={step === "summary" ? wizardScroll.onScroll : undefined}
-          scrollEventThrottle={32}
-          style={{ flex: 1, backgroundColor: live ? BROADCAST.black : palette.bg }}
-          scrollEnabled={!live}
-          refreshControl={
-            step === "crew" ? (
-              <RefreshControl testID="crew-refresh" refreshing={crewRefreshing} onRefresh={refreshCrew} tintColor={palette.text3} />
-            ) : undefined
-          }
-          contentContainerStyle={
-            fullBleed
-              ? { flexGrow: 1 }
-              : {
-                  padding: 16,
-                  paddingTop: insets.top + 8,
-                  // Landscape ready check: clear the sensor housing and corners.
-                  paddingLeft: Math.max(16, insets.left),
-                  paddingRight: Math.max(16, insets.right),
-                  paddingBottom: 32 + insets.bottom,
-                  gap: 16,
-                }
-          }
-          keyboardShouldPersistTaps="handled"
-        >
           <MatchRecorderProvider
             matchId={matchId}
             uploaderAthleteId={me?.athleteId ?? currentAthleteId}
@@ -402,6 +376,32 @@ export function MatchFlowWizard({
                 onCancelledRemotely={exitCancelled}
                 flow={{ match, roles, tkState }}
               >
+        <ScrollView
+          ref={scrollRef}
+          onScroll={step === "summary" ? wizardScroll.onScroll : undefined}
+          scrollEventThrottle={32}
+          style={{ flex: 1, backgroundColor: live ? BROADCAST.black : palette.bg }}
+          scrollEnabled={!live}
+          refreshControl={
+            step === "crew" ? (
+              <RefreshControl testID="crew-refresh" refreshing={crewRefreshing} onRefresh={refreshCrew} tintColor={palette.text3} />
+            ) : undefined
+          }
+          contentContainerStyle={
+            fullBleed
+              ? { flexGrow: 1 }
+              : {
+                  padding: 16,
+                  paddingTop: insets.top + 8,
+                  // Landscape ready check: clear the sensor housing and corners.
+                  paddingLeft: Math.max(16, insets.left),
+                  paddingRight: Math.max(16, insets.right),
+                  paddingBottom: 32 + insets.bottom,
+                  gap: 16,
+                }
+          }
+          keyboardShouldPersistTaps="handled"
+        >
                 <RecorderStopBridge stopRef={stopRecorderRef} />
                 {/* Before the step renderer so the live lock lands before recording starts. */}
                 <MatchOrientationController
@@ -446,10 +446,26 @@ export function MatchFlowWizard({
                   refresh={refresh}
                   starterCountdownSeconds={starterCountdownSeconds}
                 />
+        </ScrollView>
+        {ownWeightProps ? (
+          // The own-weight face-off's action block, pinned under the scroll (VISUAL-CONFORMANCE M-2, m-7, m-10;
+          // PM-TKS-91): nothing in the scroll can move Ready. Every other step and the legacy face-off: nothing here.
+          <View
+            testID="own-weight-actions-dock"
+            style={{
+              paddingTop: 12,
+              paddingLeft: Math.max(16, insets.left),
+              paddingRight: Math.max(16, insets.right),
+              paddingBottom: 16 + insets.bottom,
+              backgroundColor: palette.bg,
+            }}
+          >
+            <OwnWeightFaceoffActions {...ownWeightProps} />
+          </View>
+        ) : null}
               </FaceoffProvider>
             </MatchSyncProvider>
           </MatchRecorderProvider>
-        </ScrollView>
       </WizardScrollContext.Provider>
     </MatchFlowProvider>
   );
