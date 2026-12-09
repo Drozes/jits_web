@@ -16,7 +16,7 @@ import { useReelReport } from "./viewer-report";
 /**
  * The reel, following its progress (realtime + 15 s polling while moving, re-read on focus and foreground): the
  * LIVE render edge to edge on the page's pooled player (a new version swaps in place), the scrims, the bottom meta
- * (date line, subject's `@handle`), the right rail (own reels only), the progress bar, and the share / improve
+ * (date line, subject's `@handle`), the right rail (own reels only), and the share / improve
  * sheets. Without a live version a calm state shows until one lands.
  */
 export function ViewerReady({ detail, source, binding }: { detail: HighlightDetail; source: HighlightShareSourceTag; binding: ReelBinding }) {
@@ -37,8 +37,8 @@ export function ViewerReady({ detail, source, binding }: { detail: HighlightDeta
     return <ViewerNoPlayback progress={progress} error={my.progressError} onRetry={my.reload} binding={binding} />;
   }
   return (
-    <View className="flex-1">
-      <ViewerFrame binding={binding} source={my.source} subject={subject} playbackFailed={my.playbackFailed} onRetry={my.reload} />
+    <View pointerEvents="box-none" className="flex-1">
+      <ViewerFrame binding={binding} source={my.source} playbackFailed={my.playbackFailed} onRetry={my.reload} />
       <ReelScrims rail={binding.canManage} />
       <ViewerBottom
         binding={binding}

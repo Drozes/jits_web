@@ -372,3 +372,80 @@ describe("signReuseMs (m3: the reuse window follows the TTL)", () => {
     expect(signReuseMs(60)).toBe(0);
   });
 });
+
+describe("stories playback (jits-19w7.1, spec 8.3)", () => {
+  async function playing() {
+    const r = setup(5, 0);
+    await flush();
+    r.pool.setReady(true);
+    r.pool.statusChanged(0, "readyToPlay");
+    return r;
+  }
+
+  it("a hold pauses the current reel and releasing resumes it where it was (S3)", async () => {
+    const { pool, players } = await playing();
+    players[0].play.mockClear();
+    pool.setHeld(true);
+    expect(players[0].pause).toHaveBeenCalled();
+    expect(players[0].playing).toBe(false);
+    pool.setHeld(false);
+    expect(players[0].play).toHaveBeenCalled();
+  });
+
+  it("counts playback only while it plays, and only the current reel's", async () => {
+    const { pool } = await playing();
+    pool.timeUpdate(0, 0.25, 28);
+    pool.timeUpdate(0, 0.75, 28);
+    expect(pool.playedSeconds(0)).toBeCloseTo(0.5);
+    // A seek jump is not playback.
+    pool.timeUpdate(0, 10, 28);
+    expect(pool.playedSeconds(0)).toBeCloseTo(0.5);
+    pool.setHeld(true);
+    pool.timeUpdate(0, 10.5, 28);
+    expect(pool.playedSeconds(0)).toBeCloseTo(0.5);
+    expect(pool.playedSeconds(1)).toBe(0);
+  });
+
+  it("playToEnd holds the last frame, fills the segment and tells the viewer once (S8)", async () => {
+    const { pool, players } = await playing();
+    const ended = jest.fn();
+    pool.onEnded(ended);
+    pool.playedToEnd(0);
+    pool.playedToEnd(0);
+    expect(ended).toHaveBeenCalledTimes(1);
+    expect(ended).toHaveBeenCalledWith(0);
+    expect(pool.hasEnded(0)).toBe(true);
+    expect(pool.progress(0)).toBe(1);
+    expect(players[0].playing).toBe(false);
+    // An ended reel is not resumed by a release.
+    pool.setHeld(true);
+    pool.setHeld(false);
+    expect(players[0].playing).toBe(false);
+    // A neighbour ending is not the viewer's business.
+    pool.playedToEnd(1);
+    expect(ended).toHaveBeenCalledTimes(1);
+  });
+
+  it("restart plays the reel again from 0 (left tap on the first reel)", async () => {
+    const { pool, players } = await playing();
+    pool.timeUpdate(0, 20, 28);
+    pool.playedToEnd(0);
+    pool.restart(0);
+    expect(pool.hasEnded(0)).toBe(false);
+    expect(pool.progress(0)).toBe(0);
+    expect(players[0].currentTime).toBe(0);
+    expect(players[0].playing).toBe(true);
+  });
+
+  it("the athlete's pause is separate from a hold", async () => {
+    const { pool, players } = await playing();
+    pool.toggle(0);
+    expect(pool.isUserPaused()).toBe(true);
+    pool.setHeld(true);
+    pool.setHeld(false);
+    expect(players[0].playing).toBe(false);
+    pool.toggle(0);
+    expect(pool.isUserPaused()).toBe(false);
+    expect(players[0].playing).toBe(true);
+  });
+});

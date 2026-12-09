@@ -1,0 +1,105 @@
+import * as React from "react";
+import { StyleSheet, View, useWindowDimensions } from "react-native";
+import { StatusBar } from "expo-status-bar";
+import { ON_MEDIA } from "@/lib/theme/palette";
+import { ForceDarkTheme } from "@/lib/theme/force-dark-theme";
+import { useReduceMotion } from "@/lib/motion/use-reduce-motion";
+import { useStoriesViewer } from "./use-stories-viewer";
+import { useStoriesGestures } from "./use-stories-gestures";
+import { StoriesChromeContext, useStoriesChrome } from "./stories-chrome";
+import { StoriesGestureLayer } from "./stories-gesture-layer";
+import { StoriesCubeFace } from "./stories-cube";
+import { StoriesFace } from "./stories-face";
+import type { StoriesViewerProps } from "./stories-viewer-types";
+
+/** The current reel and its neighbours stay mounted (the cube needs them mid-turn; the pool keeps them loaded). */
+function mountedFaces(active: number, count: number, single: boolean): number[] {
+  if (single) return [0];
+  const out: number[] = [];
+  for (let i = Math.max(0, active - 1); i <= Math.min(count - 1, active + 1); i++) out.push(i);
+  return out;
+}
+
+/**
+ * The flat stories viewer (specs/matches-tab section 8, jits-19w7.1): one
+ * reel per face of a horizontal cube, segmented bars on top, tap zones,
+ * press and hold, auto-advance and the end-of-list rule. Standalone given
+ * `StoriesViewerProps`: the shell (slice 2) owns the route, the zoom open
+ * and close, the swipe-down dismiss (passed in as `dismissGesture`, raced
+ * against the cube) and marking reels seen (`onReelWatched`). Without a
+ * `dismissGesture` it simply has no swipe-down.
+ *
+ * Layout comes from `useWindowDimensions` on the first render (no wait for
+ * `onLayout`, so the first frame is the poster). The gesture layer sits
+ * BEHIND the faces: everything on a face that is not a control passes
+ * touches through (`box-none` / `none`), so taps on the rail, mute or close
+ * reach those buttons and never also count as a tap zone. The same layer
+ * is the screen reader's one adjustable element (8.7).
+ */
+export function StoriesViewer(props: StoriesViewerProps) {
+  const { width } = useWindowDimensions();
+  const reduceMotion = useReduceMotion();
+  const m = useStoriesViewer(props);
+  const { active, count, single } = m;
+
+  const gestures = useStoriesGestures({
+    width,
+    enabled: !props.suspended && !m.sheetOpen,
+    cube: !single,
+    hasPrev: !single && active > 0,
+    hasNext: !single && active + 1 < count,
+    active,
+    reduceMotion,
+    screenReader: m.screenReader,
+    dismissGesture: props.dismissGesture,
+    onTap: m.tap,
+    onHoldChange: m.setHeld,
+    onDragChange: m.setDragging,
+    onCommit: m.commit,
+    onEdgeNext: () => m.next("swipe"),
+  });
+
+  const chrome = useStoriesChrome(gestures.holdChrome, props.chromeHidden, reduceMotion);
+
+  const mClose = m.close;
+  const close = React.useCallback(() => mClose("button"), [mClose]);
+
+  return (
+    <ForceDarkTheme style={{ backgroundColor: ON_MEDIA.black }}>
+      <StatusBar style="light" />
+      <StoriesChromeContext.Provider value={chrome}>
+        <View testID="highlight-viewer" style={styles.fill}>
+          <StoriesGestureLayer gesture={gestures.gesture} m={m} />
+          {mountedFaces(active, count, single).map((i) => {
+            const item = single ? null : (m.items[i] ?? null);
+            return (
+              <StoriesCubeFace key={item?.highlightId ?? `single-${i}`} index={i} activeIndex={gestures.activeIndex} q={gestures.q} width={width} reduceMotion={reduceMotion} interactive={i === active}>
+                <StoriesFace
+                  index={i}
+                  count={count}
+                  item={item}
+                  singleId={m.singleId}
+                  arrivalShare={m.arrivalShare}
+                  source={m.source}
+                  current={i === active}
+                  swiped={m.wasSwiped(i)}
+                  method={m.methodOf(i)}
+                  pool={m.pool}
+                  width={width}
+                  unplayable={single ? null : (m.unplayable[i] ?? null)}
+                  firstOpen={m.firstOpen}
+                  onModalChange={m.onModalChange}
+                  onVersion={m.onVersion}
+                  onUnplayable={m.onUnplayable}
+                  onClose={close}
+                />
+              </StoriesCubeFace>
+            );
+          })}
+        </View>
+      </StoriesChromeContext.Provider>
+    </ForceDarkTheme>
+  );
+}
+
+const styles = StyleSheet.create({ fill: { flex: 1 } });

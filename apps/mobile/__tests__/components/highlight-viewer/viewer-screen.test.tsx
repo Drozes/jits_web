@@ -7,7 +7,10 @@
  */
 import * as React from "react";
 import { Linking } from "react-native";
-import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
+import { act, configure, fireEvent, render, waitFor, within } from "@testing-library/react-native";
+
+// The video surface is hidden from accessibility in the stories viewer (the gesture layer carries the label).
+configure({ defaultIncludeHiddenElements: true });
 
 // ---- mocks ----
 
@@ -100,9 +103,24 @@ jest.mock("@gorhom/bottom-sheet", () => {
 let mockProgress: Record<string, unknown> | null = null;
 let mockProgressError: Record<string, unknown> | null = null;
 const mockRefresh = jest.fn();
-jest.mock("@jits/shared/hooks/use-highlight-progress", () => ({
-  useHighlightProgress: () => ({ data: mockProgress, loading: false, error: mockProgressError, refresh: mockRefresh }),
-}));
+// The real hook re-renders its own component when progress lands; the memoised stories face would
+// otherwise never see a reassigned `mockProgress`, so every rerender also wakes the hook's users.
+const mockProgressListeners = new Set<() => void>();
+jest.mock("@jits/shared/hooks/use-highlight-progress", () => {
+  const R = jest.requireActual("react") as typeof import("react");
+  return {
+    useHighlightProgress: () => {
+      const [, wake] = R.useReducer((n: number) => n + 1, 0);
+      R.useEffect(() => {
+        mockProgressListeners.add(wake);
+        return () => {
+          mockProgressListeners.delete(wake);
+        };
+      }, []);
+      return { data: mockProgress, loading: false, error: mockProgressError, refresh: mockRefresh };
+    },
+  };
+});
 const mockSign = jest.fn();
 jest.mock("@jits/shared/api/highlights", () => ({
   signHighlightPlayback: (...a: unknown[]) => mockSign(...a),
@@ -236,6 +254,11 @@ async function flush() {
 
 async function renderViewer(source: "push" | "bell" | "home" | "profile" | "match_detail" = "home") {
   const utils = render(<ViewerScreen id="h1" source={source} />);
+  const rerender = utils.rerender;
+  utils.rerender = (el: React.ReactElement) => {
+    rerender(el);
+    act(() => mockProgressListeners.forEach((wake) => wake()));
+  };
   await flush();
   const frame = utils.queryByTestId("viewer-frame");
   if (frame) {
@@ -348,7 +371,6 @@ describe("viewer states", () => {
     mockProgress = progress("ready", { renderTotal: 3, playback: { ...(progress("ready").playback as object), version: 3 } });
     utils.rerender(<ViewerScreen id="h1" source="home" />);
     await flush();
-    fireEvent(utils.getByTestId("viewer-frame"), "layout", { nativeEvent: { layout: { width: 390, height: 700 } } });
     await waitFor(() => expect(utils.getByTestId("highlight-player")).toBeTruthy());
     expect(utils.queryByTestId("viewer-making")).toBeNull();
     expect(utils.getByTestId("viewer-meta")).toHaveTextContent("SEP 27 · 0:31");
@@ -447,7 +469,8 @@ describe("viewer states", () => {
     const utils = await renderViewer();
     await waitFor(() => expect(utils.getByTestId("highlight-player")).toBeTruthy());
     expect(mockSign).toHaveBeenCalledTimes(1);
-    expect(utils.getByLabelText("Your highlight reel, 31 seconds")).toBeTruthy();
+    // C-V11 on the stories viewer's one adjustable element.
+    expect(utils.getByLabelText("Reel 1 of 1, Your highlight reel, 31 seconds")).toBeTruthy();
     expect(utils.queryByTestId("highlight-fullscreen")).toBeNull();
     const meta = utils.getByTestId("viewer-meta");
     // Spec 8.2 (owner R2-2): the mono line is the match date and the duration.
@@ -748,7 +771,7 @@ describe("pre-share sheet", () => {
     expect(utils.getByTestId("share-caption-text").props.selectable).toBe(true);
     expect(utils.getByTestId("share-press-hold")).toHaveTextContent("Press and hold the caption to copy it.");
     expect(utils.queryByText("Copy caption")).toBeNull();
-    fireEvent.press(utils.getByText("Share"));
+    fireEvent.press(within(sheet).getByText("Share"));
     expect(mockShare.handoff).toHaveBeenCalledWith("share_sheet");
     expect(redCtas(utils, sheet)).toHaveLength(1);
   });
@@ -984,7 +1007,6 @@ describe("the share flow follows the live version (minor 3)", () => {
     mockProgress = progress("ready");
     utils.rerender(<ViewerScreen id="h1" source="home" />);
     await flush();
-    fireEvent(utils.getByTestId("viewer-frame"), "layout", { nativeEvent: { layout: { width: 390, height: 700 } } });
     await flush();
     expect(utils.getByTestId("viewer-share")).toBeTruthy();
     expect(utils.queryByTestId("sheet")).toBeNull();
