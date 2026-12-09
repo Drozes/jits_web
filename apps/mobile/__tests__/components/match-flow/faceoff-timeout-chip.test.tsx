@@ -93,8 +93,9 @@ describe("the chip", () => {
 
 describe("on the face-off, all three roles, from the seat", () => {
   // The athletes' TK-D9 on the shipped merged face-off (`FaceoffTop`) left with
-  // it in the F-final cleanup (R-B9): a timekeeper-mode athlete is on the
-  // own-weight face-off, whose countdown chip slice B pins.
+  // it in the F-final cleanup (R-B9). A timekeeper-mode athlete is on the
+  // own-weight face-off, which draws no TK-D9 chip (UNVERIFIED whether the
+  // boards want one there: a question for the PM, REVIEW-FFINAL-r1 m-2).
   /** The timekeeper's header for a face-off timeout `timeoutAt`. */
   const timekeeperTop = (timeoutAt: string) => {
     const flow = tkFlow(TK, { state: tkState({ timeoutAt }) });

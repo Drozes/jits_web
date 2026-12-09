@@ -541,7 +541,6 @@ describe("SHIPPED_COPY: shipped strings a timekeeper-mode surface reuses (deck '
       // The other shared hooks that branch on timekeeper mode: `press-copy.ts`.
       const pressAdapted = [
         ["lib", "match-flow", "use-weight-check-actions.ts"],
-        ["lib", "match-flow", "use-faceoff.ts"],
         ["lib", "match-flow", "use-faceoff-leave.ts"],
         ["lib", "match-flow", "use-live-controls.ts"],
       ];

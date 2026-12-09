@@ -14,7 +14,6 @@ import { useFaceoffAnnounce } from "./use-faceoff-announce";
 import { useDualAutoStart } from "./use-dual-auto-start";
 import { useFaceoffLeave } from "./use-faceoff-leave";
 import { useStartClaim, type StartClaim } from "./use-timekeeper-start";
-import { PRESS_COPY } from "./press-copy";
 import { useOwnWeightFaceoff, type OwnWeightFaceoff } from "./use-own-weight-faceoff";
 import { useFilmCard } from "./own-weight-film-store";
 
@@ -186,9 +185,7 @@ export function useFaceoff(p: FaceoffParams): Faceoff {
   const checks = p.weightChecks ?? NO_WEIGHT_CHECKS;
   const policy = policyOf(p.flow);
   const checkState = deriveWeightCheckView(checks, p.meId, policy.weightVerdicts);
-  const { reconcileNow, timekeeperModeSelfId } = useMatchSyncContext();
-  const timekeeperModeRef = React.useRef(false);
-  timekeeperModeRef.current = timekeeperModeSelfId != null;
+  const { reconcileNow } = useMatchSyncContext();
   // A timekeeper-mode athlete: ready is the own-weight face-off's server row,
   // and the timekeeper's start is only a hint to re-read (M-R8). Before the
   // F-final cleanup this was the shipped merged ready's view (R-B9).
@@ -331,9 +328,9 @@ export function useFaceoff(p: FaceoffParams): Faceoff {
     const res = await updateAthleteWeight(supabase, pRef.current.meId, lbs);
     setSavingWeight(false);
     if (!res.ok) {
-      // A timekeeper-mode surface never shows the server's text (M-R4, spec 14.9 X1), only the guidance (PM29).
-      if (timekeeperModeRef.current) toast.error({ text1: "Couldn't update weight", description: PRESS_COPY.checkConnection });
-      else toast.error({ text1: "Couldn't update weight", description: res.error.message });
+      // Only the legacy FaceoffTop calls this (a timekeeper-mode athlete is on the own-weight face-off since
+      // slice B), so the shipped toast with the error's message (REVIEW-FFINAL-r1 m-4: the M-R4 arm was dead).
+      toast.error({ text1: "Couldn't update weight", description: res.error.message });
       return false;
     }
     setProfileWeightSaved(res.data.weight);
