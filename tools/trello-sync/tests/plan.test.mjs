@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { aggregateStatus, buildPlan, normalizeStatus } from "../lib/plan.mjs";
+import { aggregateStatus, buildPlan, normalizeStatus, summaryFor } from "../lib/plan.mjs";
 import { formatPlan } from "../lib/report.mjs";
 import { renderBlock, upsertBlock } from "../lib/block.mjs";
 import { addLabel, allBeads, cardByName, linkedScenario, loadBeads, loadBoard, testConfig } from "./helpers.mjs";
@@ -22,7 +22,7 @@ test("today's board: missing lists and labels are reported, not fatal", () => {
   assert.ok(plan.warnings.some((w) => w.kind === "missing-list" && w.list === "Done"));
   assert.ok(plan.warnings.some((w) => w.kind === "missing-list" && w.list === "Blocked"));
   const labels = plan.warnings.find((w) => w.kind === "missing-label");
-  assert.deepEqual(labels.labels, ["Mobile", "Web", "Backend", "Marketing", "Launch blocker", "Needs decision", "Linked to beads"]);
+  assert.deepEqual(labels.labels, ["Mobile", "Web", "Backend", "Marketing", "Launch blocker", "Needs decision", "Bug", "Linked to beads"]);
   assert.equal(plan.updates.length, 0, "no linked pairs yet, so nothing is pushed to Trello");
 });
 
@@ -99,8 +99,8 @@ test("linked pairs: beads -> Trello updates (move, block, label)", () => {
   }
   // Every linked card gets its synced section and label.
   const block = byId(plan, `block:${sl("User profiles")}`);
-  assert.match(block.block, /`jits-a4fw` · Done · P1/);
-  assert.match(block.block, /Shipped: Shipped in OTA be389c6c/);
+  assert.match(block.block, /Engineering: Done: `jits-a4fw`/);
+  assert.doesNotMatch(block.block, /Shipped:/, "close reasons (commit-speak) are no longer on the card");
   assert.ok(byId(plan, `label:${sl("Android version")}`));
   assert.equal(plan.counts.linkedCards, 9);
 });
@@ -153,7 +153,8 @@ test("S6: hooked maps to in_progress, pinned to open; an unknown status warns an
   const plan = buildPlan({ board, beads: allBeads(db), config: testConfig() });
   const android = cardByName(board, "Android version").shortLink;
   const gi = cardByName(board, "Gi version").shortLink;
-  assert.ok(!plan.drift.some((d) => d.card.shortLink === android), "hooked in the sprint is in sync");
+  assert.equal(byId(plan, `move:${android}`).to, "In Progress", "hooked counts as in progress: the card follows the work");
+  assert.ok(!plan.proposals.some((x) => x.id.startsWith(`status:${android}`)));
   assert.ok(plan.warnings.some((w) => w.kind === "unknown-status" && w.card === gi));
   assert.ok(![...plan.updates, ...plan.proposals].some((x) => x.id.startsWith(`move:${gi}`) || x.id.startsWith(`status:${gi}`)));
 });
@@ -266,7 +267,8 @@ test("aggregateStatus", () => {
 function placeCard(board, db, cardPrefix, list, { latest = "actTOOL", by = latest === "actTOOL" ? "memTOOL" : "memHUMAN" } = {}) {
   const card = cardByName(board, cardPrefix);
   const bs = allBeads(db).filter((b) => b.external_ref === `trello:${card.shortLink}`);
-  card.desc = upsertBlock("Thomas's note.", renderBlock(bs, { placedIn: { list, actionId: "actTOOL" } }));
+  const summary = summaryFor(bs, allBeads(db), testConfig());
+  card.desc = upsertBlock("Thomas's note.", renderBlock(bs, { placedIn: { list, actionId: "actTOOL" }, summary }));
   card.latestListMoveId = latest;
   card.latestListMoveMember = by;
   board.toolMemberId = "memTOOL";
@@ -317,7 +319,7 @@ test("placement: no placement line means uncertain: the status proposal is not r
 test("placement: the block update keeps a placement line that still holds", () => {
   const { board, db } = linkedScenario();
   const card = placeCard(board, db, "Android version", "Current Sprint");
-  db.jits_web.find((b) => b.id === "jits-mafl.4").title = "Android QA (renamed)";
+  db.jits_web.find((b) => b.id === "jits-mafl.4").description = "## What it is\nThe app on Android phones.";
   const plan = buildPlan({ board, beads: allBeads(db), config: testConfig() });
   assert.match(byId(plan, `block:${card.shortLink}`).block, /Placed by sync: Current Sprint \(move actTOOL\)/);
 });
@@ -334,7 +336,7 @@ test("placement: a person moved the card out and back into the placed list (newe
     const p = byId(plan, `status:${card.shortLink}:${to}`);
     assert.equal(p.recommended, true, `${list}: a person moved it, so the proposal is recommended`);
     assert.equal(p.note, undefined);
-    assert.match(byId(plan, `block:${card.shortLink}`).block, /Placed by sync: none \(a person has moved this card since\)/, `${list}: stale marker cleared`);
+    assert.match(byId(plan, `block:${card.shortLink}`).block, /Placed by sync: none \(a person (?:has moved this card since|moved this card out of "[^"]+")\)/, `${list}: stale marker cleared`);
   }
 });
 
@@ -346,7 +348,7 @@ test("placement: a card that left the placed list gets a block update that clear
   const block = byId(plan, `block:${card.shortLink}`);
   assert.ok(block, "a block update is planned");
   assert.doesNotMatch(block.block, /Placed by sync: Done/);
-  assert.match(block.block, /Placed by sync: none \(a person has moved this card since\)/);
+  assert.match(block.block, /Placed by sync: none \(a person (?:has moved this card since|moved this card out of "[^"]+")\)/);
 });
 
 test("placement: a marker naming another list whose latest move is the tool's own member (or unknown) is unknown, not a person's move", () => {
@@ -368,13 +370,13 @@ test("placement: a marker naming another list whose latest move is the tool's ow
 
 test("placement: a marker without an action id (or no fetched action) is unknown: no move, unrecommended proposal, marker kept", () => {
   for (const setup of [
-    (card, bs) => (card.desc = upsertBlock("", renderBlock(bs, { placedIn: { list: "Done" } }))), // "(move unknown)"
-    (card, bs) => (card.desc = upsertBlock("", renderBlock(bs, { placedIn: { list: "Done", actionId: "actTOOL" } }))), // latest never fetched
+    (card, bs, summary) => (card.desc = upsertBlock("", renderBlock(bs, { placedIn: { list: "Done" }, summary }))), // "(move unknown)"
+    (card, bs, summary) => (card.desc = upsertBlock("", renderBlock(bs, { placedIn: { list: "Done", actionId: "actTOOL" }, summary }))), // latest never fetched
   ]) {
     const { board, db } = linkedScenario();
     const card = cardByName(board, "Erase dummy data");
     const bs = allBeads(db).filter((b) => b.external_ref === `trello:${card.shortLink}`);
-    setup(card, bs);
+    setup(card, bs, summaryFor(bs, allBeads(db), testConfig()));
     const before = card.desc;
     const plan = buildPlan({ board, beads: allBeads(db), config: testConfig() });
     assert.equal(byId(plan, `move:${card.shortLink}`), undefined);

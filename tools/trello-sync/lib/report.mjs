@@ -27,7 +27,7 @@ export function formatPlan(plan) {
         ? `move "${u.from}" -> "${u.to}" (beads: ${u.beadStatus})`
         : u.kind === "block"
           ? `${u.replaces ? "refresh" : "add"} synced section (${u.beads.join(", ")})`
-          : `add label "${u.label}"`;
+          : `add label "${u.label}"${u.beadType ? ` (${u.beadType} bead: ${(u.beads ?? []).join(", ")})` : ""}`;
     p(`  [${u.id}] ${trunc(u.card.name, 50)}: ${what}`);
   }
 
@@ -54,7 +54,7 @@ export function formatPlan(plan) {
       if (pr.kind === "link") {
         p(`      ${star} [${pr.id}] LINK ${pr.score.toFixed(2)} ${pr.bead.id} (${pr.bead.status}) ${trunc(pr.bead.title, 60)}${pr.note ? `  [${pr.note}]` : ""}`);
       } else if (pr.kind === "create") {
-        p(`      ${star} [${pr.id}] CREATE in ${pr.repo} (${pr.repoReason}): ${pr.type} P${pr.priority}, status ${pr.status}, labels ${pr.labels.join(",")}`);
+        p(`      ${star} [${pr.id}] CREATE in ${pr.repo} (${pr.repoReason}): ${pr.type}${pr.typeReason ? ` (${pr.typeReason})` : ""} P${pr.priority}, status ${pr.status}, labels ${pr.labels.join(",")}`);
       }
     }
   }
@@ -70,13 +70,29 @@ export function formatPlan(plan) {
   p(`(d) Drift: linked cards whose list disagrees with bead status (${plan.drift.length})`);
   if (!plan.drift.length) p("  none");
   for (const d of plan.drift) {
-    const how = d.resolution === "proposal" ? "PROPOSAL (Trello-led; beads not changed unless approved)" : d.resolution === "update" ? "beads win" : "cannot fix";
+    const how =
+      d.resolution === "proposal"
+        ? "PROPOSAL (Trello-led; beads not changed unless approved)"
+        : d.resolution === "update"
+          ? "beads win"
+          : d.resolution === "kept"
+            ? "person wins"
+            : "cannot fix";
     p(`  ${d.id ? `[${d.id}] ` : ""}${trunc(d.card.name, 50)}: ${d.note}. ${how}`);
     if (d.resolution === "proposal") {
       const pr = plan.proposals.find((x) => x.id === d.id);
       if (pr?.beads?.length) p(`      would set ${pr.beads.map((b) => `${b.id} (${b.status})`).join(", ")} -> ${pr.to}${pr.recommended ? " (recommended)" : ""}`);
       if (pr?.note) p(`      note: ${pr.note}`);
     }
+  }
+
+  const info = plan.info ?? [];
+  p();
+  p(`(e) Card summaries to write in beads (${info.length}; info, not errors)`);
+  if (!info.length) p("  none");
+  for (const i of info) {
+    const missing = i.missing.map((m) => (m === "what" ? '"## What it is"' : '"## How it works"')).join(" + ");
+    p(`  i ${trunc(i.card.name, 45)} [${i.card.shortLink}]: anchor ${i.anchor} (${i.anchorReason}) needs ${missing}`);
   }
 
   p();

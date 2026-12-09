@@ -7,6 +7,7 @@
 //   node tools/trello-sync/trello-sync.mjs link <cardShortLink|url> <beadId> [--force] [--apply]
 //   node tools/trello-sync/trello-sync.mjs unlink <cardShortLink|url> [beadId] [--apply]
 //   node tools/trello-sync/trello-sync.mjs setup-board [--apply]
+//   node tools/trello-sync/trello-sync.mjs summary <beadId> [--what "..."] [--how "..."] [--apply]
 //   node tools/trello-sync/trello-sync.mjs auth [--check]    (interactive Keychain setup)
 //
 // Shared options: --config <file> (default: config.json next to this script),
@@ -27,11 +28,12 @@ import { parseArgs } from "node:util";
 
 import { applyApproved, Executor } from "./lib/apply.mjs";
 import { runAuth } from "./lib/auth.mjs";
-import { Beads, defaultRunner } from "./lib/beads.mjs";
+import { Beads, defaultRunner, repoForBeadId } from "./lib/beads.mjs";
 import { loadConfig } from "./lib/config.mjs";
 import { buildPlan } from "./lib/plan.mjs";
 import { formatEntry, formatPlan } from "./lib/report.mjs";
 import { setupBoard } from "./lib/setup.mjs";
+import { changedLines, parseSummary, SECTIONS, setSection } from "./lib/summary.mjs";
 import { attachLatestListMoves, FixtureTrello, loadCredentials, parseShortLink, TrelloClient } from "./lib/trello.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -47,6 +49,7 @@ const USAGE = `Usage: trello-sync <command> [options]
   link <card> <bead>   link a card to a bead [--force to replace another external_ref] [--apply]
   unlink <card> [bead] remove a link [--apply]
   setup-board          create missing configured lists and labels [--apply]
+  summary <bead>       show or set the bead's plain-language card summary: --what "..." --how "..." [--apply]
   auth                 interactive setup: API key + token into the macOS Keychain; --check validates the stored ones
 Options: --config <file>  --repo name=path  --board-fixture <file>  --apply
 Everything is a dry run unless --apply is passed.`;
@@ -76,6 +79,8 @@ export async function main(argv, deps = {}) {
         apply: { type: "boolean" },
         force: { type: "boolean" },
         check: { type: "boolean" },
+        what: { type: "string" },
+        how: { type: "string" },
         help: { type: "boolean", short: "h" },
       },
     });
@@ -97,7 +102,6 @@ export async function main(argv, deps = {}) {
     const config = loadConfig(values.config ?? deps.configPath ?? DEFAULTS.config, { repoOverrides });
     const apply = Boolean(values.apply);
 
-    const trello = makeTrello(values, deps, out);
     const beads = new Beads({ repos: config.repos, runner: deps.runner ?? defaultRunner });
     const log = (entry) => {
       out(formatEntry(entry));
@@ -105,17 +109,22 @@ export async function main(argv, deps = {}) {
         appendFileSync(logFile, JSON.stringify(entry) + "\n");
       }
     };
+    // summary needs only beads (no Trello credentials).
+    if (command === "summary") return runSummary({ beadId: args[0], values, beads, config, apply, out, log });
+    const trello = makeTrello(values, deps, out);
 
     const loadState = async ({ needBeads = true, strict = false } = {}) => {
       const board = await trello.getBoard(config.boardId);
       board.cards ??= [];
-      if (needBeads) await attachLatestListMoves(board, trello);
       let beadState = { beads: [], errors: [] };
       if (needBeads) {
         beadState = beads.listAll();
         if (strict && beadState.errors.length) {
           throw new Error(`refusing to write with incomplete beads data: ${beadState.errors.map((e) => `${e.repo}: ${e.message}`).join("; ")}`);
         }
+        const p = config.externalRefPrefix;
+        const linked = new Set(beadState.beads.filter((b) => typeof b.external_ref === "string" && b.external_ref.startsWith(p)).map((b) => b.external_ref.slice(p.length)));
+        await attachLatestListMoves(board, trello, { alsoListIds: sprintListIdsWhileInProgress(board, config), linkedShortLinks: linked });
       }
       return { board, beads: beadState.beads, beadErrors: beadState.errors };
     };
@@ -182,6 +191,69 @@ export async function main(argv, deps = {}) {
     err(`trello-sync: ${e.message}`);
     return e instanceof UsageError || e.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" ? 2 : 1;
   }
+}
+
+/**
+ * `summary <beadId>`: print the bead's "## What it is" / "## How it works" sections, or set
+ * them (--what / --how) leaving the rest of the description untouched. Dry run unless --apply.
+ */
+/**
+ * Ids of the board's Current Sprint (role sprint) lists, when the board also has the In
+ * Progress list: cards there may have been dragged out of In Progress by a person, which only
+ * their latest list move shows (see attachLatestListMoves). Empty otherwise (no extra reads).
+ */
+function sprintListIdsWhileInProgress(board, config) {
+  const byName = new Map((board.lists ?? []).filter((l) => !l.closed).map((l) => [l.name.trim().toLowerCase(), l]));
+  const ids = (role) => Object.entries(config.lists).filter(([, s]) => s.role === role).map(([n]) => byName.get(n.trim().toLowerCase())?.id).filter(Boolean);
+  return ids("in_progress").length ? ids("sprint") : [];
+}
+
+/** bd stores a description in a text column of at most this many bytes. */
+const BD_DESC_MAX_BYTES = 65535;
+
+function runSummary({ beadId, values, beads, config, apply, out, log }) {
+  if (!beadId) throw new UsageError('summary needs <beadId> [--what "..."] [--how "..."]');
+  const repo = repoForBeadId(beadId, config.prefixes);
+  if (!repo) throw new UsageError(`${beadId} has no configured bead prefix (${Object.values(config.prefixes).join(", ")})`);
+  const bead = beads.show(repo, beadId);
+  if (!bead) throw new Error(`bead ${beadId} not found in ${repo}`);
+  const desc = bead.description ?? "";
+  if (values.what === undefined && values.how === undefined) {
+    const s = parseSummary(desc);
+    out(`${beadId} (${repo}): ${bead.title}`);
+    out(`${SECTIONS.what}\n${s.what ?? "(missing)"}`);
+    out(`${SECTIONS.how}\n${s.how ?? "(missing)"}`);
+    return 0;
+  }
+  let next = desc;
+  try {
+    if (values.what !== undefined) next = setSection(next, "what", values.what);
+    if (values.how !== undefined) next = setSection(next, "how", values.how);
+  } catch (e) {
+    throw new UsageError(e.message);
+  }
+  const id = `summary:${beadId}`;
+  out(`${apply ? "APPLYING" : "DRY RUN (add --apply to write)"}: summary ${beadId}`);
+  if (next === desc) {
+    log({ action: "skip", id, detail: `${beadId} summary already says that` });
+    return 0;
+  }
+  // Show exactly what changes in the description (the rest is untouched).
+  const { removed, added } = changedLines(desc, next);
+  for (const l of removed) out(`  - ${l}`);
+  for (const l of added) out(`  + ${l}`);
+  if (Buffer.byteLength(next, "utf8") > BD_DESC_MAX_BYTES) {
+    throw new Error(`${beadId}: the description would be ${Buffer.byteLength(next, "utf8")} bytes, over bd's ${BD_DESC_MAX_BYTES}-byte limit; shorten the summary or the description`);
+  }
+  if (apply) {
+    // Compare-and-swap: abort when someone changed the description since it was read.
+    const now = beads.show(repo, beadId)?.description ?? "";
+    if (now !== desc) throw new Error(`${beadId}: the description changed while the summary was being prepared; nothing written, run the command again`);
+    beads.setDescription(repo, beadId, next);
+  }
+  const what = [values.what !== undefined && '"What it is"', values.how !== undefined && '"How it works"'].filter(Boolean).join(" and ");
+  log({ ts: new Date().toISOString(), action: "bead.summary", id, dryRun: !apply, detail: `set ${what} on ${beadId}: ${removed.length} line(s) removed, ${added.length} added (shown above)`, bead: beadId, repo });
+  return 0;
 }
 
 function makeTrello(values, deps, out) {

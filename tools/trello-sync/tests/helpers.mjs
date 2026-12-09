@@ -50,10 +50,16 @@ export function mockTrello(board, { failFirst = [], failWrite = () => false, act
   let n = 0;
   // cardId -> list-move actions, oldest first (Trello's updateCard:idList actions).
   const moves = new Map();
-  const recordMove = (cardId, listAfter, idMemberCreator = memberId) =>
+  const recordMove = (cardId, listAfter, idMemberCreator = memberId, listBefore = null) =>
     moves.set(cardId, [
       ...(moves.get(cardId) ?? []),
-      { id: `act${String(++n).padStart(6, "0")}`, type: "updateCard", date: new Date().toISOString(), idMemberCreator, data: { listAfter: { id: listAfter } } },
+      {
+        id: `act${String(++n).padStart(6, "0")}`,
+        type: "updateCard",
+        date: new Date().toISOString(),
+        idMemberCreator,
+        data: { listAfter: { id: listAfter }, ...(listBefore ? { listBefore: { id: listBefore } } : {}) },
+      },
     ]);
   const json = (status, body, headers = {}) => ({
     status,
@@ -78,8 +84,9 @@ export function mockTrello(board, { failFirst = [], failWrite = () => false, act
     if (method === "PUT" && (m = p.match(/^\/cards\/([^/]+)$/))) {
       const c = board.cards.find((x) => x.id === m[1]);
       if (!c) return json(404, "card not found");
+      const before = c.idList;
       Object.assign(c, body);
-      if (body.idList) recordMove(c.id, body.idList);
+      if (body.idList) recordMove(c.id, body.idList, memberId, before);
       return json(200, c);
     }
     if (method === "GET" && (m = p.match(/^\/cards\/([^/]+)\/actions$/))) {
@@ -125,15 +132,18 @@ export function mockTrello(board, { failFirst = [], failWrite = () => false, act
   };
   const writes = () => calls.filter((c) => c.method !== "GET");
   /** A person drags a card to another list in the Trello UI (a new list-move action). */
-  const humanMove = (cardId, listId) => {
-    board.cards.find((c) => c.id === cardId).idList = listId;
-    recordMove(cardId, listId, "memHUMAN");
+  const humanMove = (cardId, listId, member = "memHUMAN") => {
+    const c = board.cards.find((x) => x.id === cardId);
+    const before = c.idList;
+    c.idList = listId;
+    recordMove(cardId, listId, member, before);
   };
   return { fetch, calls, writes, board, humanMove, moves };
 }
 
 /**
- * In-memory bd. Supports list, update (--external-ref/--status), close and create.
+ * In-memory bd. Supports list, show, update (--external-ref/--status/--description=), close
+ * and create.
  * `failStatusUpdate: true` makes every `update --status` fail (exit 1).
  */
 export function mockBd(db = loadBeads(), { failStatusUpdate = false } = {}) {
@@ -152,12 +162,18 @@ export function mockBd(db = loadBeads(), { failStatusUpdate = false } = {}) {
     const [cmd] = args;
     const find = (id) => issues.find((i) => i.id === id);
     if (cmd === "list") return { status: 0, stdout: JSON.stringify(issues), stderr: "" };
+    if (cmd === "show") {
+      const b = find(args[1]);
+      return b ? { status: 0, stdout: JSON.stringify([b]), stderr: "" } : { status: 1, stdout: "", stderr: `issue ${args[1]} not found` };
+    }
     if (cmd === "update") {
       const b = find(args[1]);
       if (!b) return { status: 1, stdout: "", stderr: `issue ${args[1]} not found` };
       if (failStatusUpdate && flag("--status")) return { status: 1, stdout: "", stderr: "database is locked" };
       if (flag("--external-ref") !== undefined) b.external_ref = flag("--external-ref");
       if (flag("--status")) b.status = flag("--status");
+      const desc = args.find((a) => a.startsWith("--description="));
+      if (desc !== undefined) b.description = desc.slice("--description=".length);
       return { status: 0, stdout: JSON.stringify([b]), stderr: "" };
     }
     if (cmd === "close") {
@@ -183,7 +199,7 @@ export function mockBd(db = loadBeads(), { failStatusUpdate = false } = {}) {
     }
     return { status: 1, stdout: "", stderr: `mock bd: unsupported ${cmd}` };
   };
-  const writes = () => calls.filter((c) => c.args[0] !== "list");
+  const writes = () => calls.filter((c) => c.args[0] !== "list" && c.args[0] !== "show");
   return { runner, calls, writes, db };
 }
 
@@ -206,7 +222,9 @@ export function linkedScenario() {
   const db = loadBeads();
   const done = addList(board, "Done");
   const blocked = addList(board, "Blocked");
+  addList(board, "In Progress").pos = 20000; // between Current Sprint and Critical Bug Fixes
   for (const n of ["Mobile", "Web", "Backend", "Marketing", "Launch blocker", "Needs decision"]) addLabel(board, n);
+  addLabel(board, "Bug", "yellow");
   addLabel(board, "Linked to beads");
   const link = (cardPrefix, beadId) => {
     const card = cardByName(board, cardPrefix);

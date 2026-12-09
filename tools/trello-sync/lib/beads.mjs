@@ -70,6 +70,23 @@ export class Beads {
     return { beads, errors };
   }
 
+  /** One issue (bd show), tagged with `repo`; null when bd returns nothing. */
+  show(repo, id) {
+    const out = parseJson(this.run(repo, ["show", id, "--json", "--readonly"]), "show");
+    const issue = Array.isArray(out) ? out[0] : out;
+    return issue ? { ...issue, repo, labels: issue.labels ?? [] } : null;
+  }
+
+  /**
+   * Replace an issue's description. `bd update --description` replaces the whole field, so
+   * callers pass the full new text (summary.mjs setSection keeps everything else). The
+   * `--description=<text>` form keeps a description that starts with "-" from being read as
+   * a flag.
+   */
+  setDescription(repo, id, description) {
+    return this.run(repo, ["update", id, `--description=${description}`, "--json"], { write: true });
+  }
+
   setExternalRef(repo, id, ref) {
     return this.run(repo, ["update", id, "--external-ref", ref, "--json"], { write: true });
   }
