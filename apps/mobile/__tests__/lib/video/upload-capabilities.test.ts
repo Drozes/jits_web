@@ -97,6 +97,20 @@ describe("hasNativeBackgroundUploadTask", () => {
   });
 });
 
+describe("a fresh module starts off (R2-2)", () => {
+  it("first load, no reset seam, nothing stored: off, and still off after the prime", async () => {
+    let fresh: typeof import("@/lib/video/upload-capabilities") | null = null;
+    jest.isolateModules(() => {
+      fresh = require("@/lib/video/upload-capabilities");
+    });
+    const m = fresh as unknown as typeof import("@/lib/video/upload-capabilities");
+    expect(m.backgroundUploadServerOn()).toBe(false);
+    await m.primeBackgroundUploadFlag();
+    expect(m.backgroundUploadServerOn()).toBe(false);
+    expect(m.resolveBackgroundUploadSupport({ spikePassed: true, os: "ios", nativeTask: true, serverOn: m.backgroundUploadServerOn() })).toBe(false);
+  });
+});
+
 describe("the server switch fails closed (F6)", () => {
   it("off before any read, with nothing persisted", async () => {
     expect(backgroundUploadServerOn()).toBe(false);

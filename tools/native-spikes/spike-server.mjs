@@ -33,9 +33,11 @@
  * <out>/runs/<runId>.verify.json). Exit 0 PASS, 1 FAIL, 2 NOT MEASURABLE.
  * The lock is the LONGEST background period that ends after the upload
  * started (clipped to the start). A period still open at the end of the log
- * (iOS ended the app while locked) ends at the earliest of: the owner's
- * `--unlocked-at <ISO time>` if given, the relaunch the next process recorded,
- * the object's landing; with none of them it is not measurable.
+ * (iOS ended the app while locked) ends ONLY at the owner's `--unlocked-at
+ * <ISO time>`. Without it such a period is NOT MEASURABLE (review R2-1): the
+ * landing and the relaunch are reported, but neither proves the phone was
+ * still locked (the system session keeps uploading after an unlock, and the
+ * app is opened only after one).
  *
  * cleanup: deletes match-videos/native-spike/<runId>.mp4 (never anything else).
  */
@@ -188,10 +190,11 @@ function relayLog(out, runId) {
 }
 
 /**
- * The lock to judge (F2, F4): the longest background period that ends after
- * the upload started, clipped to the start. An open period (no `active`
- * after it: the app process ended while locked) ends at the earliest known
- * bound: the owner's unlock time, the next process's relaunch, the landing.
+ * The lock to judge (F2, F4, R2-1): the longest background period that ends
+ * after the upload started, clipped to the start. An open period (no
+ * `active` after it: the app process ended while locked) ends only at the
+ * owner's unlock time; without one it is not measurable, whatever the landing
+ * (`landedAt`) or the relaunch say, since both can come after an unlock.
  */
 export function lockPeriod(phone, landedAt, unlockedAt = null) {
   const started = phone?.uploadStartedAtMs ?? null;
@@ -202,16 +205,18 @@ export function lockPeriod(phone, landedAt, unlockedAt = null) {
     let to = i.to;
     let endSource = "appstate active";
     if (to === null) {
-      const bounds = [
-        [unlockedAt, "owner unlock time"],
-        [phone.relaunchedAtMs, "relaunch of the app"],
-        [landedAt, "object landed"],
-      ].filter(([t]) => Number.isFinite(t) && t > i.from);
-      if (!bounds.length) {
-        unmeasurable = "a background period never ended in the log and nothing bounds it (no --unlocked-at, no relaunch, no landing)";
+      if (!Number.isFinite(unlockedAt) || unlockedAt <= i.from) {
+        const seen = [
+          Number.isFinite(phone.relaunchedAtMs) ? `relaunch at ${new Date(phone.relaunchedAtMs).toISOString()}` : null,
+          Number.isFinite(landedAt) ? `landing at ${new Date(landedAt).toISOString()}` : null,
+        ].filter(Boolean);
+        unmeasurable =
+          "a background period never ended in the log (the app process ended while locked) and no --unlocked-at was given" +
+          (seen.length ? `; ${seen.join(" and ")} cannot stand in for it, both can come after an unlock` : "");
         continue;
       }
-      [to, endSource] = bounds.reduce((m, b) => (b[0] < m[0] ? b : m));
+      to = unlockedAt;
+      endSource = "owner unlock time";
     }
     if (to <= started) continue;
     const from = Math.max(i.from, started);
@@ -220,6 +225,25 @@ export function lockPeriod(phone, landedAt, unlockedAt = null) {
   }
   if (best && best.seconds >= LOCK_MIN_S) return { lock: best, unmeasurable: null };
   return { lock: best, unmeasurable };
+}
+
+/** Pure: the B checks and the verdict (PASS, FAIL, NOT MEASURABLE) from what verify gathered. */
+export function judge({ stored, expected, phone, lock, unmeasurable, relay, landedAt }) {
+  const bytesAt = (t) => relay.filter((r) => r.kind === "progress" && r.at <= t).reduce((m, r) => Math.max(m, r.bytes), 0);
+  const relayWhileLocked = lock && relay.length ? bytesAt(lock.to) - bytesAt(lock.from) : null;
+  const relayAttempts = relay.filter((r) => r.kind === "start").length;
+  const landedWhileLocked = !!(lock && landedAt && landedAt >= lock.from && landedAt <= lock.to);
+
+  const checks = {
+    B1_object_complete: !!stored && !!expected && stored.size === expected.size && stored.md5 === expected.md5 && stored.sha256 === expected.sha256,
+    B1_phone_md5_matches: phone?.file?.md5 ? phone.file.md5 === expected?.md5 : null,
+    B2_locked_10_min: unmeasurable ? null : !!lock && lock.seconds >= LOCK_MIN_S,
+    B3_progress_while_locked: unmeasurable ? null : !lock ? false : relayWhileLocked === null ? landedWhileLocked : relayWhileLocked > 0 || landedWhileLocked,
+    B4_app_saw_completion: phone ? phone.result?.status === 200 : null,
+  };
+  const objectOk = checks.B1_object_complete && checks.B1_phone_md5_matches !== false;
+  const verdict = !objectOk ? "FAIL" : checks.B2_locked_10_min === null ? "NOT MEASURABLE" : checks.B2_locked_10_min && checks.B3_progress_while_locked ? "PASS" : "FAIL";
+  return { checks, verdict, relayWhileLocked, relayAttempts, landedWhileLocked };
 }
 
 export async function verify(stack, out, runId, opts = {}) {
@@ -236,20 +260,7 @@ export async function verify(stack, out, runId, opts = {}) {
   const landedAt = row ? Date.parse(row.updated_at ?? row.created_at) : null;
   const unlockedAt = opts.unlockedAt ? Date.parse(opts.unlockedAt) : null;
   const { lock, unmeasurable } = lockPeriod(phone, landedAt, unlockedAt);
-  const bytesAt = (t) => relay.filter((r) => r.kind === "progress" && r.at <= t).reduce((m, r) => Math.max(m, r.bytes), 0);
-  const relayWhileLocked = lock && relay.length ? bytesAt(lock.to) - bytesAt(lock.from) : null;
-  const relayAttempts = relay.filter((r) => r.kind === "start").length;
-  const landedWhileLocked = !!(lock && landedAt && landedAt >= lock.from && landedAt <= lock.to);
-
-  const checks = {
-    B1_object_complete: !!stored && !!expected && stored.size === expected.size && stored.md5 === expected.md5 && stored.sha256 === expected.sha256,
-    B1_phone_md5_matches: phone?.file?.md5 ? phone.file.md5 === expected?.md5 : null,
-    B2_locked_10_min: unmeasurable ? null : !!lock && lock.seconds >= LOCK_MIN_S,
-    B3_progress_while_locked: !lock ? false : relayWhileLocked === null ? landedWhileLocked : relayWhileLocked > 0 || landedWhileLocked,
-    B4_app_saw_completion: phone ? phone.result?.status === 200 : null,
-  };
-  const core = checks.B1_object_complete && checks.B1_phone_md5_matches !== false && checks.B3_progress_while_locked;
-  const verdict = checks.B2_locked_10_min === null ? (core ? "NOT MEASURABLE" : "FAIL") : core && checks.B2_locked_10_min ? "PASS" : "FAIL";
+  const { checks, verdict, relayWhileLocked, relayAttempts, landedWhileLocked } = judge({ stored, expected, phone, lock, unmeasurable, relay, landedAt });
   const report = {
     runId,
     object: `${BUCKET}/${objectPath(runId)}`,
@@ -268,7 +279,7 @@ export async function verify(stack, out, runId, opts = {}) {
     landedWhileLocked,
     relay: relay.length ? { attempts: relayAttempts, bytesWhileLocked: relayWhileLocked, end: relay.filter((r) => r.kind === "end") } : null,
     note:
-      "B4 is informational. B1 to B3 passing with B4 missing and processEnded true means iOS ended the app while it was locked: the upload landed anyway, but the JS promise never resolved, because the legacy module's background session cannot be re-attached after a relaunch. An open lock ended by 'object landed' or 'relaunch of the app' is an inference; pass --unlocked-at from the owner checklist to pin it.",
+      "B4 is informational. B1 to B3 passing with B4 missing and processEnded true means iOS ended the app while it was locked: the upload landed anyway, but the JS promise never resolved, because the legacy module's background session cannot be re-attached after a relaunch. When the app process ended while locked, B2 is NOT MEASURABLE until --unlocked-at (the unlock time from the owner checklist) is given; the landing and the relaunch are never used as the end of the lock.",
   };
   mkdirSync(join(out, "runs"), { recursive: true });
   writeFileSync(join(out, "runs", `${runId}.verify.json`), JSON.stringify(report, null, 2));
