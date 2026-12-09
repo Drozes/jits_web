@@ -25,6 +25,7 @@ import {
   useMyEndedSeat,
   useMyTimekeepingMatch,
 } from "@/lib/match-flow/timekeeping-match-store";
+import { __resetServerClockForTests, noteServerTime } from "@/lib/arena/incoming-challenges";
 
 const CLIENT = { tag: "client" } as never;
 const ME = "me-1";
@@ -211,5 +212,53 @@ describe("timekeeping slot", () => {
       throw new Error("not a function");
     });
     expect(() => refreshMyTimekeepingMatch(CLIENT, ME)).not.toThrow();
+  });
+});
+
+describe("the edit window on the server's clock (holistic review MINOR-3)", () => {
+  const T = Date.parse("2026-10-20T12:06:00.000Z");
+  /** This phone's clock minus the server's: positive runs ahead, negative behind. */
+  const phoneAhead = (ms: number) => noteServerTime(new Date(T - ms).toISOString(), T, "roundtrip");
+  /** A recorded match whose window closes `ms` from now on the server's clock. */
+  const closingIn = (ms: number, aheadMs: number) =>
+    match({ status: "completed", editOpen: true, editClosesAt: new Date(T - aheadMs + ms).toISOString() });
+
+  beforeEach(() => {
+    jest.useFakeTimers({ now: T });
+    __resetServerClockForTests();
+  });
+  afterEach(() => {
+    __resetServerClockForTests();
+    jest.useRealTimers();
+  });
+
+  it("a phone 2 minutes behind: the match drops out at the server's close, not 2 minutes later", async () => {
+    phoneAhead(-120_000);
+    mockGetMyTimekeepingMatch.mockResolvedValue({ ok: true, data: closingIn(60_000, -120_000) });
+    const { result } = renderHook(() => useMyTimekeepingMatch(ME));
+    act(() => refreshMyTimekeepingMatch(CLIENT, ME));
+    await flush();
+    expect(result.current?.matchId).toBe("tk-1");
+    act(() => {
+      jest.advanceTimersByTime(59_999);
+    });
+    expect(result.current?.matchId).toBe("tk-1");
+    act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    expect(result.current).toBeNull();
+  });
+
+  it("a phone 2 minutes ahead: the match stays until the server's close, though this clock is past it", async () => {
+    phoneAhead(120_000);
+    mockGetMyTimekeepingMatch.mockResolvedValue({ ok: true, data: closingIn(60_000, 120_000) });
+    const { result } = renderHook(() => useMyTimekeepingMatch(ME));
+    act(() => refreshMyTimekeepingMatch(CLIENT, ME));
+    await flush();
+    expect(result.current?.matchId).toBe("tk-1");
+    act(() => {
+      jest.advanceTimersByTime(60_000);
+    });
+    expect(result.current).toBeNull();
   });
 });

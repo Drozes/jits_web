@@ -107,7 +107,7 @@
     "TK-RC4",
     "TK-T7"
    ],
-   "noSourceItems": 48,
+   "noSourceItems": 49,
    "mixedUpper": 9,
    "entriesWithoutDerivedSamples": [],
    "retiredNoSourceItems": [
@@ -12954,6 +12954,17 @@
      "Check the new result before you dispute it."
     ],
     "when": "timekeeper-mode dispute refused RESULT_CHANGED (use-dispute-submit); TK-RC4 asked to confirm, which D-8 removed"
+   },
+   {
+    "ref": "PM-TKS-97 (finder pick refused)",
+    "status": "RULED_INTERIM",
+    "ruling": "PM-TKS-97",
+    "flag": "NOSRC",
+    "template": "{name} can't be asked for this match.",
+    "samples": {
+     "name": "S. Patel"
+    },
+    "when": "toast (title only) when Ask with picks is refused for one pick as unavailable or a competitor (not busy, which keeps TK-P8 or TK-P9, and not already asked); the pick is unticked; the reason is not named, because it may be a block or an inactive account"
    }
   ]
  },

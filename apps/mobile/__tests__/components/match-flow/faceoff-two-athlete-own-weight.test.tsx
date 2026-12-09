@@ -21,7 +21,7 @@
  */
 import * as React from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Alert, AppState } from "react-native";
+import { Alert, AppState, BackHandler } from "react-native";
 import { act, fireEvent, render, within } from "@testing-library/react-native";
 
 jest.mock("lucide-react-native", () => {
@@ -152,6 +152,8 @@ import { toast } from "@/components/ui/toast";
 import { TIMEKEEPER_COPY as C, SHIPPED_COPY } from "@/lib/match-flow/timekeeper-copy";
 import { OWN_WEIGHT_SHIPPED } from "@/lib/match-flow/own-weight-copy";
 import { WEIGHT_CHANGED_REPEAT_EVENT } from "@/lib/match-flow/use-own-weight-faceoff";
+import { SEND_CEILING_MS } from "@/lib/match-flow/send-timing";
+import { PERSISTENT_RETRY_CAP_MS } from "@/lib/match-flow/use-dual-auto-start";
 import { __resetAiConsentForTests } from "@/lib/moderation/ai-consent";
 import { __resetRecordingOptInForTests } from "@/lib/match-flow/recording-optin";
 import { __resetFilmCardStoreForTests } from "@/lib/match-flow/own-weight-film-store";
@@ -854,3 +856,127 @@ function testIds(s: ReturnType<typeof render>): string[] {
   walk(s.toJSON());
   return out;
 }
+
+/**
+ * REVIEW-HOLISTIC-MOBILE MAJOR-1 (PM-TKS-93), through the real wizard: on the own-weight face-off a `start_match`
+ * or a cancel that never answers ends at SEND_CEILING_MS, so Leave and Android back always work again.
+ */
+describe("MAJOR-1: a hung start or cancel never traps the athlete", () => {
+  it("start_match never answers: Leave hidden and back inert while it runs; at the ceiling Leave is drawn and back opens the alert; a hung cancel frees Leave again", async () => {
+    jest.useFakeTimers();
+    const handlers: (() => boolean | null | undefined)[] = [];
+    const back = jest.spyOn(BackHandler, "addEventListener").mockImplementation((_e, h) => {
+      handlers.push(h);
+      return { remove: jest.fn() };
+    });
+    const pressBack = () => act(() => void handlers[handlers.length - 1]?.());
+    const cancel = jest.requireMock("@jits/shared/api/mutations").cancelSessionMatch as jest.Mock;
+    try {
+      let buttons: { text?: string; onPress?: () => void }[] = [];
+      const alert = jest.spyOn(Alert, "alert").mockImplementation((_t, _m, b) => {
+        buttons = (b ?? []) as typeof buttons;
+      });
+      mockStart.mockImplementation(() => new Promise(() => {}));
+      cancel.mockImplementation(() => new Promise(() => {}));
+      const s = await mount(true, state({ readyIds: [ME, OPP] }));
+      expect(mockStart).toHaveBeenCalledTimes(1);
+      expect(s.queryByTestId("faceoff-leave")).toBeNull();
+      pressBack();
+      expect(alert).not.toHaveBeenCalled();
+      await act(async () => {
+        jest.advanceTimersByTime(SEND_CEILING_MS);
+      });
+      await flush();
+      s.getByTestId("faceoff-leave");
+      pressBack();
+      expect(alert).toHaveBeenCalledTimes(1);
+      // Cancel Match, and the cancel never answers: Leave refuses until the ceiling, then opens the alert again.
+      await act(async () => buttons[1].onPress?.());
+      await flush();
+      expect(cancel).toHaveBeenCalledTimes(1);
+      fireEvent.press(s.getByTestId("faceoff-leave"));
+      expect(alert).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        jest.advanceTimersByTime(SEND_CEILING_MS);
+      });
+      await flush();
+      expect(toast.error).toHaveBeenCalledWith({ text1: "Could not cancel", description: SHIPPED_COPY.checkConnection });
+      // The failed run waits its longest backoff, so Leave stays free: no new start under the athlete's thumb.
+      expect(mockStart).toHaveBeenCalledTimes(1);
+      fireEvent.press(s.getByTestId("faceoff-leave"));
+      expect(alert).toHaveBeenCalledTimes(2);
+    } finally {
+      back.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+});
+
+/**
+ * REVIEW-HOLISTIC-MOBILE Round 2, through the real wizard (`use-faceoff.ts`'s wiring):
+ *  - R2-n2: a cancel with no reply holds the start for the longest backoff even when no start failed, so
+ *    start_match never races the cancel that may still land;
+ *  - R2-n1: the legacy two-athlete face-off's Leave stays unbounded (no ceiling, as shipped).
+ */
+describe("Round 2: the lost cancel's backoff, and the legacy Leave unbounded", () => {
+  const NEVER = () => new Promise<never>(() => {});
+  const cancelMock = () => jest.requireMock("@jits/shared/api/mutations").cancelSessionMatch as jest.Mock;
+  async function confirmLeave(s: ReturnType<typeof render>) {
+    let buttons: { text?: string; onPress?: () => void }[] = [];
+    const alert = jest.spyOn(Alert, "alert").mockImplementation((_t, _m, b) => {
+      buttons = (b ?? []) as typeof buttons;
+    });
+    fireEvent.press(s.getByTestId("faceoff-leave"));
+    expect(alert).toHaveBeenCalledTimes(1);
+    await act(async () => buttons[1].onPress?.());
+    await flush();
+    return alert;
+  }
+  const pass = async (ms: number) => {
+    await act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+    await flush();
+  };
+
+  it("R2-n2: the opponent turns ready while my cancel hangs; at the ceiling no start fires at once, one does after the backoff", async () => {
+    jest.useFakeTimers();
+    try {
+      mockStart.mockResolvedValue({ ok: true, data: { started_at: "2026-12-05T12:01:00.000Z", countdown_seconds: 3 } });
+      cancelMock().mockImplementation(NEVER);
+      const s = await mount(true, state({ readyIds: [ME] }));
+      await confirmLeave(s);
+      expect(cancelMock()).toHaveBeenCalledTimes(1);
+      await serverSays(state({ readyIds: [ME, OPP] }));
+      expect(mockStart).not.toHaveBeenCalled();
+      await pass(SEND_CEILING_MS);
+      expect(toast.error).toHaveBeenCalledWith({ text1: "Could not cancel", description: SHIPPED_COPY.checkConnection });
+      // No start races the lost cancel: Leave stays free for the backoff.
+      expect(mockStart).not.toHaveBeenCalled();
+      s.getByTestId("faceoff-leave");
+      await pass(PERSISTENT_RETRY_CAP_MS);
+      expect(mockStart).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("R2-n1: the legacy face-off's cancel that never answers keeps the shipped unbounded wait (no ceiling, no toast, Leave refuses)", async () => {
+    jest.useFakeTimers();
+    try {
+      cancelMock().mockImplementation(NEVER);
+      const s = await mount(false);
+      s.getByTestId("match-step-weight");
+      const alert = await confirmLeave(s);
+      expect(cancelMock()).toHaveBeenCalledTimes(1);
+      await pass(SEND_CEILING_MS * 3);
+      expect(toast.error).not.toHaveBeenCalled();
+      // Still cancelling: Leave does nothing (no second alert).
+      const leave = s.queryByTestId("faceoff-leave");
+      if (leave) fireEvent.press(leave);
+      expect(alert).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});

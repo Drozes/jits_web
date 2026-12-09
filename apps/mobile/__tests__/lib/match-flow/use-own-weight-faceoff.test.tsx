@@ -28,7 +28,9 @@ jest.mock("@jits/shared/api/timekeeper", () => ({
 
 import { toast } from "@/components/ui/toast";
 import { deriveMatchRoles } from "@/lib/match-flow/match-roles";
-import { INTENT_WAIT_MS, useOwnWeightFaceoff, type OwnWeightFaceoffParams } from "@/lib/match-flow/use-own-weight-faceoff";
+import { INTENT_WAIT_MS, newer, useOwnWeightFaceoff, type OwnWeightFaceoffParams } from "@/lib/match-flow/use-own-weight-faceoff";
+import { getTimekeeperMatchState } from "@jits/shared/api/timekeeper";
+import { SEND_CEILING_MS } from "@/lib/match-flow/send-timing";
 import { SHIPPED_COPY, TIMEKEEPER_COPY } from "@/lib/match-flow/timekeeper-copy";
 import { TK_STATE_ADDITIONS } from "../../support/timekeeper-state-additions";
 
@@ -162,5 +164,106 @@ describe("Ready", () => {
     // Negative: never the legacy check plate's title, never the server's text.
     expect(JSON.stringify((toast.error as jest.Mock).mock.calls)).not.toContain(SHIPPED_COPY.couldNotSaveCheck);
     expect(JSON.stringify((toast.error as jest.Mock).mock.calls)).not.toMatch(/server words/);
+  });
+});
+
+/**
+ * REVIEW-HOLISTIC-MOBILE MAJOR-2 (PM-TKS-93): a stale refusal's re-read is bounded by SEND_CEILING_MS, and Ready
+ * waits only until any state that landed after the refusal, whichever source delivers it (the wizard's poll here).
+ */
+describe("MAJOR-2: the stale re-read never latches Ready for good", () => {
+  const mockRead = getTimekeeperMatchState as jest.Mock;
+  const NEVER = () => new Promise<never>(() => {});
+  afterEach(() => {
+    mockRead.mockImplementation(async () => ({ ok: true, data: null }));
+    jest.useRealTimers();
+  });
+
+  it("the re-read never answers: a newer poll state ends the wait at once", async () => {
+    jest.useFakeTimers();
+    mockRead.mockImplementation(NEVER);
+    const h = mount(st([]));
+    await flush();
+    act(() => h.result.current.staleRefusal());
+    await flush();
+    expect(h.result.current.rereading).toBe(true);
+    // Negative: the same state again (it landed before the refusal) does not end the wait.
+    const before = h.result.current.state!;
+    h.rerender(before);
+    await flush();
+    expect(h.result.current.rereading).toBe(true);
+    // The wizard's poll lands a state after the refusal: Ready is free again.
+    h.rerender({ ...st([]), readAt: Date.now() + 1 });
+    await flush();
+    expect(h.result.current.rereading).toBe(false);
+  });
+
+  it("the re-read never answers and no poll lands: the wait ends at the ceiling", async () => {
+    jest.useFakeTimers();
+    mockRead.mockImplementation(NEVER);
+    const h = mount(st([]));
+    await flush();
+    act(() => h.result.current.staleRefusal());
+    await flush();
+    await act(async () => {
+      jest.advanceTimersByTime(SEND_CEILING_MS - 1);
+    });
+    await flush();
+    expect(h.result.current.rereading).toBe(true);
+    await act(async () => {
+      jest.advanceTimersByTime(1);
+    });
+    await flush();
+    expect(h.result.current.rereading).toBe(false);
+  });
+
+  it("negative: a re-read that answers ends the wait with its state, as shipped", async () => {
+    const fresh = { ...st(["opp"]), readAt: Date.now() + 10_000 };
+    mockRead.mockImplementation(async () => ({ ok: true, data: fresh }));
+    const h = mount(st([]));
+    await flush();
+    act(() => h.result.current.staleRefusal());
+    await flush();
+    expect(h.result.current.rereading).toBe(false);
+    expect(h.result.current.opponentReady).toBe(true);
+  });
+});
+
+/**
+ * REVIEW-HOLISTIC-MOBILE MINOR-1 (PM-TKS-93): two sources feed the face-off, so the fresher document is the later
+ * server read (`serverNow`) when both carry one; the landing time only without it.
+ */
+describe("MINOR-1: the fresher state is the later server read", () => {
+  const at = (serverNow: string | null, readAt: number) => ({ ...st([]), serverNow, readAt }) as TimekeeperMatchState;
+
+  it("a poll that landed later but was read on the server earlier never replaces a press's reply", () => {
+    const pressReply = at("2026-12-05T12:00:05.000Z", 100);
+    const latePoll = at("2026-12-05T12:00:04.000Z", 200);
+    expect(newer(pressReply, latePoll)).toBe(pressReply);
+    expect(newer(latePoll, pressReply)).toBe(pressReply);
+  });
+
+  it("negative: without a server time on either side, the landing time decides (as before)", () => {
+    const a = at(null, 100);
+    const b = at("2026-12-05T12:00:04.000Z", 200);
+    expect(newer(a, b)).toBe(b);
+    expect(newer(b, a)).toBe(b);
+    expect(newer(at(null, 300), at(null, 200))?.readAt).toBe(300);
+  });
+
+  it("through the hook: the press reply stays on screen when an older poll lands after it", async () => {
+    const reply = { ...at("2026-12-05T12:00:05.000Z", Date.now()), ready: [{ athleteId: "me", readyAt: "2026-12-05T12:00:05Z" }] };
+    mockMarkReady.mockImplementation(async () => ({ ok: true, data: reply }));
+    const h = mount(at("2026-12-05T12:00:00.000Z", 1));
+    await flush();
+    await act(async () => {
+      await h.result.current.ready();
+    });
+    await flush();
+    expect(h.result.current.meReady).toBe(true);
+    // The poll was read on the server before Ready committed, and lands after the reply.
+    h.rerender({ ...at("2026-12-05T12:00:04.000Z", Date.now() + 5_000), ready: [] });
+    await flush();
+    expect(h.result.current.meReady).toBe(true);
   });
 });

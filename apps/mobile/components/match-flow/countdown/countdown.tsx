@@ -24,9 +24,18 @@ export const SLAM_FROM_SCALE = 1.6;
 export const SLAM_MS = 140;
 const SLAM_EASE = Easing.out(Easing.back(1.7));
 
-/** The fraction of the countdown (`totalMs` long) still to run at `goAt`, 0 to 1. */
-function fractionLeft(goAt: number, totalMs: number): number {
-  return Math.max(0, Math.min(1, (goAt - Date.now()) / totalMs));
+/**
+ * Now on the countdown's clock: `now()` when the stage gives one (timekeeper
+ * mode's server estimate, `serverNow`, the live clock's own after GO;
+ * holistic review NOTE-1), else the device clock, the shipped countdown.
+ */
+export function countdownNow(now?: () => number): number {
+  return now ? now() : Date.now();
+}
+
+/** The fraction of the countdown (`totalMs` long) still to run at `goAt`, seen at `nowMs`, 0 to 1. */
+function fractionLeft(goAt: number, totalMs: number, nowMs: number): number {
+  return Math.max(0, Math.min(1, (goAt - nowMs) / totalMs));
 }
 
 /**
@@ -42,7 +51,7 @@ export function countdownNumeral(msLeft: number, capSeconds: number = COUNTDOWN_
 
 interface CountdownProps {
   /**
-   * Epoch ms of GO on this device; null while the countdown's length is not
+   * Epoch ms of GO on the countdown's clock (`now`); null while the countdown's length is not
    * known yet (an own-weight two-athlete match whose state read has not
    * landed): the hold frame, with the header and the caption but no numeral,
    * no bar and no haptic (CONTRACT.md part 2 section 7.4, never a guess).
@@ -70,6 +79,11 @@ interface CountdownProps {
    * `COUNTDOWN_CAPTION`, the two-athlete one.
    */
   caption?: string;
+  /**
+   * The clock `goAt` is on (`countdownNow`): the server estimate in timekeeper
+   * mode. Absent, the device clock, as shipped.
+   */
+  now?: () => number;
 }
 
 /**
@@ -105,6 +119,7 @@ export function Countdown({
   myWeight,
   opponentWeight,
   caption = COUNTDOWN_CAPTION,
+  now,
 }: CountdownProps) {
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
@@ -113,19 +128,19 @@ export function Countdown({
   // Re-render only when the numeral changes (a timer to the next second
   // boundary), not on a fast interval; the bar animates on the UI thread.
   const cap = Math.max(1, Math.round(totalMs / 1000));
-  const [numeral, setNumeral] = React.useState(() => (goAt == null ? 0 : countdownNumeral(goAt - Date.now(), cap)));
+  const [numeral, setNumeral] = React.useState(() => (goAt == null ? 0 : countdownNumeral(goAt - countdownNow(now), cap)));
   React.useEffect(() => {
     if (goAt == null) return;
-    const left = goAt - Date.now();
+    const left = goAt - countdownNow(now);
     const next = countdownNumeral(left, cap);
     if (next !== numeral) {
       setNumeral(next);
       return;
     }
     if (next === 0) return;
-    const t = setTimeout(() => setNumeral(countdownNumeral(goAt - Date.now(), cap)), Math.max(1, left - (next - 1) * 1000));
+    const t = setTimeout(() => setNumeral(countdownNumeral(goAt - countdownNow(now), cap)), Math.max(1, left - (next - 1) * 1000));
     return () => clearTimeout(t);
-  }, [goAt, numeral, cap]);
+  }, [goAt, numeral, cap, now]);
 
   // The Signal Red bar drains from full to empty over the whole countdown,
   // on the UI thread (scaleX from the left edge). It runs to GO exactly, so
@@ -133,13 +148,14 @@ export function Countdown({
   // Motion too: a progress fill tells the athlete the time left and is not
   // vestibular motion. The first frame is the true fraction left, so a
   // re-entry mid-countdown never paints a full bar first.
-  const remaining = useSharedValue(goAt == null ? 1 : fractionLeft(goAt, totalMs));
+  const remaining = useSharedValue(goAt == null ? 1 : fractionLeft(goAt, totalMs, countdownNow(now)));
   React.useEffect(() => {
     if (goAt == null) return;
-    const left = Math.max(0, goAt - Date.now());
-    remaining.value = fractionLeft(goAt, totalMs);
+    const at = countdownNow(now);
+    const left = Math.max(0, goAt - at);
+    remaining.value = fractionLeft(goAt, totalMs, at);
     remaining.value = withTiming(0, { duration: left, easing: easing.linear });
-  }, [goAt, totalMs, remaining]);
+  }, [goAt, totalMs, remaining, now]);
   const barStyle = useAnimatedStyle(() => ({ transform: [{ scaleX: remaining.value }] }));
 
   // Countdown slam: each NEW numeral drops in from 1.6x and lands, with one

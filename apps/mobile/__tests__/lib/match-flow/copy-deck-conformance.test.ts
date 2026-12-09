@@ -120,8 +120,8 @@ describe("copy deck conformance (plan 7.6 check 1)", () => {
     const by = (s: string) => entries.filter((e) => e.status === s).length;
     expect([by("NEW"), by("CHANGED"), by("UNCHANGED"), by("UNCHANGED_SHIPPED"), by("DATA")]).toEqual([214, 17, 30, 72, 39]);
     // 24 variants since PM-TKS-47; 44 no-source items since the Foundation merge window (slice A request 3, slice B R-B4,
-    // slice D request 9), 48 since PM-TKS-88 (TKS-N45 to TKS-N48).
-    expect([deck.variants.items.length, deck.proposedNoSource.items.length, deck.two_athlete.items.length]).toEqual([24, 48, 42]);
+    // slice D request 9), 48 since PM-TKS-88 (TKS-N45 to TKS-N48), 49 since PM-TKS-97 (TKS-N49).
+    expect([deck.variants.items.length, deck.proposedNoSource.items.length, deck.two_athlete.items.length]).toEqual([24, 49, 42]);
   });
 
   describe("(a) NEW and CHANGED entries render through their TKS-* id", () => {

@@ -17,6 +17,11 @@
  * failed and the queue asked them), nothing either (the sheet opens on its
  * own); otherwise the "Not needed this time." notice
  * (`timekeeper-notices.ts`). A failed read keeps what is on screen.
+ *
+ * One read at a time, bounded by `SEND_CEILING_MS` (holistic review
+ * MINOR-2): React Native times no request out, so a read with no reply by
+ * then is lost, the next trigger (poll, foreground, push) reads again, and
+ * the lost read's late reply is dropped rather than laid over a newer one.
  */
 import * as React from "react";
 import { useTimekeeperEnabled } from "./use-timekeeper-enabled";
@@ -29,7 +34,7 @@ import {
   type TimekeeperStandby,
 } from "@jits/shared/api/timekeeper";
 import { noteStateServerNow } from "@/components/match-flow/crew/use-seconds-left";
-import { SEND_CEILING_MS } from "./send-timing";
+import { withinCeiling } from "./send-timing";
 import { noteStandbyTimekeeper, postTimekeeperNotice, subscribeTimekeeperStandbyRefresh } from "./timekeeper-notices";
 
 /** How often a held standby is re-read. */
@@ -77,22 +82,9 @@ export function useTimekeeperStandbyValue(): TimekeeperStandby | null {
  */
 export async function declineStandby(matchId: string): Promise<boolean> {
   declined.add(matchId);
-  const reply = await new Promise<boolean>((resolve) => {
-    const timer = setTimeout(() => resolve(false), SEND_CEILING_MS);
-    Promise.resolve()
-      .then(() => declineTimekeeperStandby(supabase, matchId))
-      .then(
-        (res) => {
-          clearTimeout(timer);
-          // Already not standby (released or asked meanwhile): gone either way.
-          resolve(res.ok || res.error.code === "NOT_STANDBY");
-        },
-        () => {
-          clearTimeout(timer);
-          resolve(false);
-        },
-      );
-  });
+  const res = await withinCeiling(() => declineTimekeeperStandby(supabase, matchId));
+  // Already not standby (released or asked meanwhile): gone either way.
+  const reply = res != null && (res.ok || res.error.code === "NOT_STANDBY");
   if (reply) {
     if (standby?.matchId === matchId) write(null);
   } else {
@@ -128,19 +120,16 @@ export function useTimekeeperStandby(athleteId: string): void {
     if (reading.current) return;
     reading.current = true;
     const sentAt = Date.now();
-    void Promise.resolve()
-      .then(() => getMyTimekeeperStandby(supabase))
-      .then(
-        (res) => {
-          if (!alive.current || owner !== athleteId || !res.ok) return;
-          noteStateServerNow(res.data?.serverNow ?? null, sentAt, Date.now());
-          const prev = standby;
-          if (res.data) noteStandbyTimekeeper(res.data.matchId, res.data.seated.displayName);
-          write(res.data);
-          if (prev && (!res.data || res.data.matchId !== prev.matchId)) void settleEndedStandby(athleteId, prev);
-        },
-        () => undefined,
-      )
+    // Null: no reply within the ceiling (or a throw). The read is lost and the latch opens.
+    void withinCeiling(() => getMyTimekeeperStandby(supabase))
+      .then((res) => {
+        if (!res || !alive.current || owner !== athleteId || !res.ok) return;
+        noteStateServerNow(res.data?.serverNow ?? null, sentAt, Date.now());
+        const prev = standby;
+        if (res.data) noteStandbyTimekeeper(res.data.matchId, res.data.seated.displayName);
+        write(res.data);
+        if (prev && (!res.data || res.data.matchId !== prev.matchId)) void settleEndedStandby(athleteId, prev);
+      })
       .finally(() => {
         reading.current = false;
       });

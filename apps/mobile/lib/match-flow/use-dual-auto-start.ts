@@ -6,6 +6,8 @@ import { getMatchDetails } from "@jits/shared/api/queries";
 import type { DomainErrorCode } from "@jits/shared/api/errors";
 import { settleWithin } from "@jits/shared/hooks/session-match-channel";
 import { SEND_GRACE_MS } from "./match-sync-context";
+import { NO_REPLY, useSendCeiling } from "./send-timing";
+import { PRESS_COPY } from "./press-copy";
 
 /** start_match refusals from the weight gate. */
 const WEIGHT_GATE_CODES: readonly DomainErrorCode[] = ["WEIGHT_FLAGGED", "WEIGHT_CHECK_PENDING", "WEIGHT_RECHECK_PENDING"];
@@ -77,6 +79,13 @@ interface DualAutoStartParams {
    * `rearmKey` changes whenever the face-off's state changes in substance
    * (the ready rows, the blockers, the flag); each change re-arms a waiting
    * or stopped run at once. Absent: the shipped bounded run (A29).
+   *
+   * Also (REVIEW-HOLISTIC-MOBILE MAJOR-1 and MINOR-6, PM-TKS-93): each call
+   * of the run (`start_match`, and the lost-race read after a failure) is
+   * bounded by `SEND_CEILING_MS`, so a hung request ends as a failure of the
+   * run and Leave comes back between attempts; its toasts are the deck's
+   * words (`PRESS_COPY`, over `SHIPPED_COPY`), never the server's text. Absent: the shipped
+   * unbounded calls and toasts (the legacy two-athlete path).
    */
   persistent?: { rearmKey: string };
 }
@@ -104,7 +113,7 @@ type Run = "ready" | "waiting" | "stopped";
  * no-op. It clears ready (`onGaveUp`), so Keep Waiting needs a fresh tap of
  * ready, a new run. A run with no failure is left alone: the shipped Leave.
  */
-export function useDualAutoStart(p: DualAutoStartParams): { starting: boolean; stop: () => void; hold: (on: boolean) => void } {
+export function useDualAutoStart(p: DualAutoStartParams): { starting: boolean; stop: () => void; hold: (on: boolean) => void; backOff: () => void } {
   const [starting, setStarting] = React.useState(false);
   const [run, setRun] = React.useState<Run>("ready");
   // Leave's alert is open (REVIEW-B-r1 r2-1, integration): no attempt starts
@@ -117,6 +126,7 @@ export function useDualAutoStart(p: DualAutoStartParams): { starting: boolean; s
   const pRef = React.useRef(p);
   pRef.current = p;
   const { startedRef, cancelledRef, broadcastTimerStarted } = p;
+  const { within } = useSendCeiling();
 
   const clearRetry = React.useCallback(() => {
     if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
@@ -142,8 +152,8 @@ export function useDualAutoStart(p: DualAutoStartParams): { starting: boolean; s
     (message: string) => {
       const failures = ++failuresRef.current;
       if (pRef.current.persistent) {
-        // Silent for the shipped waits, then the shipped toast once, still retrying.
-        if (failures === MAX_START_ATTEMPTS) toast.error({ text1: "Couldn't start match", description: message });
+        // Silent for the shipped waits, then the shipped title once, still retrying; the deck's guidance, never the server's text (MINOR-6).
+        if (failures === MAX_START_ATTEMPTS) toast.error({ text1: PRESS_COPY.couldNotStart, description: PRESS_COPY.checkConnection });
         waitThenRetry(persistentRetryDelayMs(failures));
         return;
       }
@@ -177,12 +187,25 @@ export function useDualAutoStart(p: DualAutoStartParams): { starting: boolean; s
     pRef.current.onGaveUp();
   }, [clearRetry, startedRef, waitThenRetry]);
 
+  /**
+   * A Leave whose cancel got no reply (MAJOR-1, REVIEW-HOLISTIC-MOBILE Round 2 R2-n2): the cancel may still land,
+   * so a persistent run waits its longest backoff before any start, whether or not a start failed before (unlike
+   * `stop()`, which acts only on a failed run). A state change still re-arms it. Not persistent: nothing.
+   */
+  const backOff = React.useCallback(() => {
+    if (!pRef.current.persistent || startedRef.current) return;
+    waitThenRetry(PERSISTENT_RETRY_CAP_MS);
+  }, [startedRef, waitThenRetry]);
+
   const handleStart = React.useCallback(async () => {
     // Never start a match this athlete is cancelling (Leave in flight).
     if (startedRef.current || cancelledRef.current) return;
     startedRef.current = true;
     setStarting(true);
-    const result = await startMatch(supabase, pRef.current.matchId);
+    // Own-weight rules: bounded (MAJOR-1); a hung call ends as NO_REPLY, a failure of the run. Legacy: the shipped call.
+    const bounded = pRef.current.persistent != null;
+    const call = startMatch(supabase, pRef.current.matchId);
+    const result = bounded ? await within(call) : await call;
     // Left while start_match was in flight: the cancel owns the exit now.
     // Reset the spinner so a failed cancel (which re-arms Leave) is not left
     // stuck on "Starting match...".
@@ -208,12 +231,18 @@ export function useDualAutoStart(p: DualAutoStartParams): { starting: boolean; s
       // Own-weight rules: no loop on a stale view either; a state change re-arms it.
       if (pRef.current.persistent) waitThenRetry(PERSISTENT_RETRY_CAP_MS);
       pRef.current.onWeightGate();
-      toast.info({ text1: "Match on hold", description: result.error.message });
+      // Own-weight rules: the deck's title alone, as the press path says it (MINOR-6). Legacy: the shipped toast.
+      if (bounded) toast.info({ text1: PRESS_COPY.matchOnHold });
+      else toast.info({ text1: "Match on hold", description: result.error.message });
       return;
     }
     if (!result.ok) {
-      // Both devices race start_match; losing the race is not an error.
-      const match = await getMatchDetails(supabase, pRef.current.matchId);
+      // Both devices race start_match; losing the race is not an error. After no reply at all (own-weight rules), no
+      // second wait: the run fails at the ceiling, so Leave is back at once, and the reconciler's poll follows a
+      // start that landed late.
+      const read = result === NO_REPLY ? null : getMatchDetails(supabase, pRef.current.matchId);
+      const answer = read == null ? null : bounded ? await within(read) : await read;
+      const match = answer === NO_REPLY ? null : (answer as Awaited<ReturnType<typeof getMatchDetails>> | null);
       if (match?.status === "in_progress" && match.started_at) {
         pRef.current.onStarted(match.started_at);
         return;
@@ -270,5 +299,5 @@ export function useDualAutoStart(p: DualAutoStartParams): { starting: boolean; s
     }
   }, [enabled, held, run, myReady, opponentReady, canStart, starting, handleStart, startedRef]);
 
-  return { starting, stop, hold };
+  return { starting, stop, hold, backOff };
 }

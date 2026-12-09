@@ -166,6 +166,81 @@ it("Not now: no reply within SEND_CEILING_MS is a failure, and the standby comes
   expect(getTimekeeperNotice()).toMatchObject({ kind: "standby_released", matchId: MATCH, timekeeperName: "Jorge Cruz" });
 });
 
+describe("a read that never answers (holistic review MINOR-2)", () => {
+  const hang = () => new Promise(() => undefined);
+
+  it("is lost after SEND_CEILING_MS: no second read before it, and the next push refresh reads again", async () => {
+    mockGetStandby.mockImplementationOnce(hang);
+    render(<Owner />);
+    await flush();
+    expect(mockGetStandby).toHaveBeenCalledTimes(1);
+    // Negative: inside the ceiling the read is still out, so a refresh starts no second one.
+    await act(async () => {
+      jest.advanceTimersByTime(SEND_CEILING_MS - 1);
+      requestTimekeeperStandbyRefresh();
+    });
+    await flush();
+    expect(mockGetStandby).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      jest.advanceTimersByTime(1);
+    });
+    await flush();
+    await act(async () => {
+      requestTimekeeperStandbyRefresh();
+    });
+    await flush();
+    expect(mockGetStandby).toHaveBeenCalledTimes(2);
+  });
+
+  it("a held standby's poll reads again once the hung read is lost, and the newer read lands", async () => {
+    mockGetStandby.mockResolvedValueOnce({ ok: true, data: STANDBY });
+    mockGetStandby.mockImplementationOnce(hang);
+    mockGetStandby.mockResolvedValue({ ok: true, data: null });
+    render(<Owner />);
+    await flush();
+    expect(seen).toEqual(STANDBY);
+    await act(async () => {
+      jest.advanceTimersByTime(STANDBY_POLL_MS);
+    });
+    await flush();
+    expect(mockGetStandby).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      jest.advanceTimersByTime(SEND_CEILING_MS);
+    });
+    await flush();
+    expect(mockGetStandby).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      jest.advanceTimersByTime(STANDBY_POLL_MS);
+    });
+    await flush();
+    expect(mockGetStandby).toHaveBeenCalledTimes(3);
+    expect(seen).toBeNull();
+  });
+
+  it("the lost read's late reply never lands over the newer read", async () => {
+    let answerLost!: (v: unknown) => void;
+    mockGetStandby.mockImplementationOnce(() => new Promise((r) => (answerLost = r)));
+    mockGetStandby.mockResolvedValue({ ok: true, data: STANDBY });
+    render(<Owner />);
+    await flush();
+    await act(async () => {
+      jest.advanceTimersByTime(SEND_CEILING_MS);
+    });
+    await flush();
+    await act(async () => {
+      requestTimekeeperStandbyRefresh();
+    });
+    await flush();
+    expect(seen).toEqual(STANDBY);
+    await act(async () => {
+      answerLost({ ok: true, data: null });
+    });
+    await flush();
+    expect(seen).toEqual(STANDBY);
+    expect(getTimekeeperNotice()).toBeNull();
+  });
+});
+
 it("Not now refused as NOT_STANDBY (already over) still hides the banner", async () => {
   mockGetStandby.mockResolvedValue({ ok: true, data: STANDBY });
   render(<Owner />);

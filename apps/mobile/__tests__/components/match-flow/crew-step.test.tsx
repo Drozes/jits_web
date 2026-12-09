@@ -321,6 +321,93 @@ describe("frame 2: Who's timing? (challenger, nobody queued)", () => {
     expect(reconcileNow).toHaveBeenCalled();
   });
 
+  describe("Ask with two picks: a refusal about one person goes on to the next (holistic review MINOR-5)", () => {
+    /** Ticks S. Patel then J. Cruz, the first add answered with `first`, and presses Ask. */
+    async function askBoth(first: unknown) {
+      mockAdd.mockResolvedValueOnce(first);
+      const s = await mount();
+      fireEvent.press(s.getByTestId("crew-pick-patel"));
+      fireEvent.press(s.getByTestId("crew-pick-cruz"));
+      fireEvent.press(s.getByTestId("crew-ask"));
+      await flush();
+      return s;
+    }
+    const refusal = (code: string, extra: Record<string, unknown> = {}) => ({ ok: false, error: { code, message: "Server words", ...extra } });
+    // A press that stops early leaves queued answers behind; clearAllMocks keeps them, so they go here.
+    afterEach(() => mockAdd.mockReset());
+
+    it.each([
+      ["timekeeper", "TK-P8"],
+      ["competitor", "TK-P9"],
+    ] as const)("busy as %s: the second pick is still added, the deck's busy words say why, and the tick goes", async (busyAs, id) => {
+      const s = await askBoth(refusal("TIMEKEEPER_BUSY", { busyAs }));
+      expect(mockAdd.mock.calls.map((c) => c[2])).toEqual(["patel", "cruz"]);
+      expect(toast.info).toHaveBeenCalledTimes(1);
+      expect(toast.info).toHaveBeenCalledWith(C[id]);
+      // Negative (PM-TKS-97): busy keeps its shipped words, never TKS-N49.
+      expect(toast.info).not.toHaveBeenCalledWith(C["TKS-N49"]({ name: "S. Patel" }));
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(s.queryByTestId("crew-ask")).toBeNull();
+      expect(reconcileNow).toHaveBeenCalled();
+    });
+
+    it.each(["TIMEKEEPER_UNAVAILABLE", "TIMEKEEPER_IS_COMPETITOR"])(
+      "PM-TKS-97: %s says TKS-N49 with the person's name (title only, no reason), unticks the pick, and the second pick is still asked",
+      async (code) => {
+        const s = await askBoth(refusal(code));
+        expect(mockAdd.mock.calls.map((c) => c[2])).toEqual(["patel", "cruz"]);
+        expect(toast.info).toHaveBeenCalledTimes(1);
+        expect(toast.info).toHaveBeenCalledWith(C["TKS-N49"]({ name: "S. Patel" }));
+        expect(C["TKS-N49"]({ name: "S. Patel" })).toBe("S. Patel can't be asked for this match.");
+        // Unticked: no pick is left, so the Ask primary is gone.
+        expect(s.queryByTestId("crew-ask")).toBeNull();
+        expect(toast.error).not.toHaveBeenCalled();
+        expect(s.queryByText("Server words")).toBeNull();
+        expect(reconcileNow).toHaveBeenCalled();
+      },
+    );
+
+    it("PM-TKS-97: both picks refused that way get one toast each, in tick order", async () => {
+      mockAdd.mockResolvedValueOnce(refusal("TIMEKEEPER_UNAVAILABLE"));
+      const s = await askBoth(refusal("TIMEKEEPER_IS_COMPETITOR"));
+      expect(mockAdd).toHaveBeenCalledTimes(2);
+      expect((toast.info as jest.Mock).mock.calls.map((c) => c[0])).toEqual([C["TKS-N49"]({ name: "S. Patel" }), C["TKS-N49"]({ name: "J. Cruz" })]);
+      expect(s.queryByTestId("crew-ask")).toBeNull();
+    });
+
+    it.each(["ALREADY_QUEUED", "ALREADY_ASKED"])("negative (PM-TKS-97): %s is unchanged: the second pick is added, the tick goes, no toast (the queue card shows that person)", async (code) => {
+      const s = await askBoth(refusal(code));
+      expect(mockAdd.mock.calls.map((c) => c[2])).toEqual(["patel", "cruz"]);
+      expect(s.queryByTestId("crew-ask")).toBeNull();
+      expect(toast.info).not.toHaveBeenCalled();
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it.each(["MATCH_NOT_PENDING", "NOT_TIMEKEEPER_MODE", "QUEUE_FULL", "QUEUE_ADDER_LIMIT"])(
+      "negative: %s is about the match, so the press still stops at the first pick and says nothing",
+      async (code) => {
+        const s = await askBoth(refusal(code));
+        expect(mockAdd).toHaveBeenCalledTimes(1);
+        expect(toast.info).not.toHaveBeenCalled();
+        expect(toast.error).not.toHaveBeenCalled();
+        expect(s.queryByTestId("crew-ask")).toBeNull();
+        expect(reconcileNow).toHaveBeenCalled();
+      },
+    );
+
+    it("negative: a failure after a skipped pick still says check your connection", async () => {
+      mockAdd.mockResolvedValueOnce(refusal("TIMEKEEPER_UNAVAILABLE"));
+      mockAdd.mockResolvedValueOnce({ ok: false, error: { code: "UNKNOWN", message: "" } });
+      const s = await mount();
+      fireEvent.press(s.getByTestId("crew-pick-patel"));
+      fireEvent.press(s.getByTestId("crew-pick-cruz"));
+      fireEvent.press(s.getByTestId("crew-ask"));
+      await flush();
+      expect(mockAdd).toHaveBeenCalledTimes(2);
+      expect(toast.error).toHaveBeenCalledWith(SHIPPED_COPY.checkConnection);
+    });
+  });
+
   it("an add with no reply within the ceiling says check your connection", async () => {
     mockAdd.mockReturnValueOnce(new Promise(() => undefined));
     const s = await mount();
