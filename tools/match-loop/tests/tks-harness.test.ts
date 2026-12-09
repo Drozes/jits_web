@@ -739,3 +739,14 @@ test("REVIEW-H-r10 m1: a delayed-pause take is retaken only when the slow tap ma
   assert.equal(judgeTapTake(null, quick), "missed", "no pause at all");
   assert.equal(judgeTapTake(10_100, null), "inconclusive", "no tap record: nothing measured");
 });
+
+test("REVIEW-H-r13 m1: TS-07, TS-09 and TS-13 keep the stub's roles and record each dropped one not_run with a reason citing its coverage", () => {
+  const by = (id: string) => TKS_SCENARIOS.find((s) => s.id === id)!;
+  for (const [id, dropped] of [["TS-07", ["challenger", "challenged"]], ["TS-09", ["timekeeper"]], ["TS-13", ["timekeeper"]]] as const) {
+    const s = by(id);
+    assert.deepEqual([...(s.simRoles ?? [])].sort(), [...(TKS_STUBS.find((x) => x.id === id)!.simRoles ?? [])].sort(), `${id} keeps the stub's roles`);
+    for (const r of dropped) assert.match(s.notRunRoles?.[r] ?? "", /TS-\d\d/, `${id}@${r} cites where it is proven`);
+  }
+  const run = readFileSync(resolve(__dirname, "../run.ts"), "utf8");
+  assert.match(run, /const dropped = mode && mode\.kind === "single" \? s\.notRunRoles\?\.\[mode\.role\] : undefined;[^]*?results\.push\(notRunResult\(\{ \.\.\.s, id \}, dropped\)\);/);
+});

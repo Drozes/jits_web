@@ -3,7 +3,7 @@ import type { TimekeeperSide } from "../../bot/timekeeper";
 import { touchMatchTimekeeper } from "@jits/shared/api/timekeeper";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { HarnessError, pace, pollUntil } from "../../lib/util";
+import { HarnessError, pollUntil } from "../../lib/util";
 import { TKS_STUBS } from "./stubs";
 import { TIMEKEEPER_COPY as C } from "../../../../apps/mobile/lib/match-flow/timekeeper-copy";
 import { escapeRe } from "../../sim/timekeeper-screens";
@@ -37,6 +37,16 @@ function appPollMs(): number {
 }
 const BOUND_MS = appPollMs() + 500;
 
+/** The app's can't-film delay (CANT_FILM_AFTER_MS, own-weight-rules.ts), read from the source like the poll; tolerance one second. */
+function appCantFilmMs(): number {
+  const src = readFileSync(resolve(__dirname, "../../../../apps/mobile/lib/match-flow/own-weight-rules.ts"), "utf8");
+  const m = /export const CANT_FILM_AFTER_MS = ([\d_]+);/.exec(src);
+  if (!m) throw new HarnessError("CANT_FILM_AFTER_MS not found in own-weight-rules.ts");
+  return Number(m[1].replace(/_/g, ""));
+}
+const CANT_FILM_MS = appCantFilmMs();
+const CANT_FILM_TOLERANCE_MS = 1_000;
+
 async function footerWithin(ctx: ScenarioCtx, want: string, from: number): Promise<number | null> {
   return pollUntil(`the seat footer "${want}"`, async () => ((await ctx.idb.find({ id: "vs-plate-seat" }))?.AXLabel === want ? Date.now() - from : undefined), {
     timeoutMs: 10_000,
@@ -57,12 +67,12 @@ const scenario: Scenario = {
   tier: "tks",
   title: `${stub.covers} [per athlete role: NOT READY, READY, AWAY and can't film on Blue's plate; the countdown is TS-01@three's]`,
   needs: stub.needs,
-  simRoles: ["challenger", "challenged"],
+  simRoles: stub.simRoles,
+  notRunRoles: { timekeeper: "the seat states are drawn on the athletes' plates; the timekeeper's own face-off states are TS-01@timekeeper (Start enabled), TS-27 (camera denied) and TS-10@timekeeper (backgrounded)" },
   async run(ctx) {
     const role = ctx.castMode?.kind === "single" ? ctx.castMode.role : null;
     if (role !== "challenger" && role !== "challenged") throw new HarnessError(`TS-09 runs with Blue as an athlete (this run: ${role ?? "three simulators"})`);
     ctx.skip("ui:the-countdown", "proven by the three-simulator start (TS-01@three: the countdown on both athletes, GO within 1 s of the server GO)");
-    ctx.skip("ui:the-timekeeper-role", "the seat states are drawn on the athletes' plates; the timekeeper's own face-off is TS-01@timekeeper's");
     await athleteRole(ctx, role, undefined, {
       beforeReadyAsAthlete: async ({ matchId, tkSide }) => {
         // The status lines use the short name; the seat footer speaks the full display name
@@ -74,13 +84,20 @@ const scenario: Scenario = {
           let t = await beat(ctx, tkSide, matchId, "camera not ready", { cameraReady: false });
           const notReady = await footerWithin(ctx, C["TKS-A034"]({ timekeeper: full }), t);
           ctx.eq("ui:seat-not-ready-on-blues-plate-within-the-state-poll", true, notReady !== null && notReady <= BOUND_MS, `${notReady} ms (bound ${BOUND_MS})`);
-          // Can't film: no camera for more than 20 s (the server's cant_film_since; the bot keeps beating "not ready").
-          await pace(12_000);
-          await beat(ctx, tkSide, matchId, "camera still not ready", { cameraReady: false });
-          const cantFilm = await pollUntil("can't film", async () => ((await ctx.idb.describe()).some((e) => e.AXLabel === C["TKS-166"]({ timekeeper: tk })) ? true : undefined), {
-            timeoutMs: 20_000,
-          }).catch(() => false);
-          ctx.eq("ui:cant-film-after-20s-tks-166", true, cantFilm);
+          // Can't film: no camera for more than 20 s (CANT_FILM_AFTER_MS, the server's cant_film_since). Watched
+          // from the first not-ready beat, so a line that shows too early is seen too (REVIEW-H-r13 m2); the bot
+          // keeps beating "not ready" every 10 s so the seat never goes away meanwhile.
+          const line = C["TKS-166"]({ timekeeper: tk });
+          let lastBeat = Date.now();
+          const shownAt = await pollUntil("can't film", async () => {
+            if (Date.now() - lastBeat > 10_000) {
+              await touchMatchTimekeeper(tkSide.api, matchId, { cameraReady: false });
+              lastBeat = Date.now();
+            }
+            return (await ctx.idb.describe()).some((e) => e.AXLabel === line) ? Date.now() : undefined;
+          }, { timeoutMs: 40_000, intervalMs: 250 }).catch(() => null);
+          const after = shownAt === null ? null : shownAt - t;
+          ctx.eq("ui:cant-film-after-20s-tks-166", true, after !== null && after >= CANT_FILM_MS - CANT_FILM_TOLERANCE_MS && after <= CANT_FILM_MS + BOUND_MS + 5_000, `TKS-166 shown ${after} ms after the first not-ready beat (bounds ${CANT_FILM_MS - CANT_FILM_TOLERANCE_MS} to ${CANT_FILM_MS + BOUND_MS + 5_000})`);
           await ctx.frame("P-TKS-03/5b");
           t = await beat(ctx, tkSide, matchId, "camera ready", { cameraReady: true });
           const ready = await footerWithin(ctx, C["TKS-A040"]({ timekeeper: full }), t);

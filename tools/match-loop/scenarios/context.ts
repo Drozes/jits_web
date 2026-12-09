@@ -56,6 +56,11 @@ export interface Scenario {
   negativeControl?: string;
   /** Retired (REVIEW-H-r5 n-3): never run; recorded `not_run` with this reason, so its red is never read as a regression. */
   retired?: string;
+  /**
+   * REVIEW-H-r13 m1: roles of the stub this scenario does not play, each with the one-line reason citing
+   * where that role's behaviour is proven; recorded `not_run` (failing the run) whenever the role is asked.
+   */
+  notRunRoles?: Partial<Record<"challenger" | "challenged" | "timekeeper", string>>;
   /** Default status when the scenario fails on a documented hypothesis. */
   expectedFailure?: string;
   /** Broadcast sends are EXPECTED to fail (E8 outage): record, do not fail. */

@@ -72,7 +72,8 @@ const scenario: Scenario = {
   tier: "tks",
   title: `${stub.covers} [the timekeeper role: the swap, the release, the second swap refused; the athlete's own swap control not written yet]`,
   needs: stub.needs,
-  simRoles: ["timekeeper"],
+  simRoles: stub.simRoles,
+  notRunRoles: { challenger: "the athletes see a swap only as the seat change, asserted on the server in TS-07@timekeeper (seat_ended swapped, readies kept, next name asked, swap_used); the athlete's own swap control needs the away or can't-film state (TS-09) and is recorded skipped", challenged: "the athletes see a swap only as the seat change, asserted on the server in TS-07@timekeeper (seat_ended swapped, readies kept, next name asked, swap_used); the athlete's own swap control needs the away or can't-film state (TS-09) and is recorded skipped" },
   async run(ctx) {
     const cast = ctx.requireCast();
     if (ctx.castMode?.kind !== "single" || ctx.castMode.role !== "timekeeper") throw new HarnessError("TS-07 is written for --sim-role timekeeper");

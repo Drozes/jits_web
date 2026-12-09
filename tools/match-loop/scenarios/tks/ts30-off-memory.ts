@@ -7,6 +7,7 @@ import { T } from "../flows";
 import { TKS_STUBS } from "./stubs";
 import { FILM_ON, filmCardSettled, READY_AT } from "./ts01-happy-path";
 import { ownWeightMatch, pressSwitchInView, tapInView } from "./ts19-own-weight-happy";
+import { TIMEKEEPER_COPY as C } from "../../../../apps/mobile/lib/match-flow/timekeeper-copy";
 
 /**
  * TS-30 (plan 7.5, question 19, A5): the film card's OFF memory, Blue in
@@ -67,7 +68,9 @@ const scenario: Scenario = {
       await ctx.step("Fourth match: Blue reaches the own-weight face-off", () => ctx.idb.waitFor(READY_AT, T.step));
       const arrived = await filmCardSettled(ctx.sim("blue").idb);
       ctx.eq("ui:the-fourth-card-starts-off", OFF, arrived, "after three OFFs by choice in a row (OFF_RUN_LIMIT 3)");
-      ctx.info("ui:the-fourth-card-text", "the card's lines as drawn", JSON.stringify((await ctx.ui.screen()).filter((l) => /film|phone|angle|camera/i.test(l)).slice(0, 8)));
+      // REVIEW-H-r13 m4: the OFF card's line is the deck's TKS-143 ("Two angles make a better highlight.").
+      const line = await pollUntil("TKS-143 on the fourth card", async () => ((await ctx.idb.describe()).some((e) => e.AXLabel === C["TKS-143"]) ? C["TKS-143"] : undefined), { timeoutMs: 5_000 }).catch(() => null);
+      ctx.eq("ui:the-fourth-card-line-tks-143", C["TKS-143"], line);
       await ctx.frame("P-TKS-03/1", "starts OFF after three OFFs");
       const on = await press(ctx, FILM_ON.label, "Blue turns the card ON (ends the run)");
       ctx.eq("ui:on-turns-the-fourth-card-on", FILM_ON.label, on);

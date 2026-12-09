@@ -481,6 +481,13 @@ async function main(): Promise<number> {
         }
         for (const mode of runs) {
           const id = castTag(s.id, mode);
+          // REVIEW-H-r13 m1: a role the scenario does not play is recorded not_run with its reason.
+          const dropped = mode && mode.kind === "single" ? s.notRunRoles?.[mode.role] : undefined;
+          if (dropped) {
+            log(`== ${id}: NOT RUN (${dropped})`);
+            results.push(notRunResult({ ...s, id }, dropped));
+            continue;
+          }
           const tag = args.repeat > 1 ? `${id}-r${rep + 1}` : id;
           const pending = notRunReason(s, have);
           if (pending) {

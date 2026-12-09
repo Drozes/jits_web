@@ -5,6 +5,7 @@ import { tkDb } from "../../oracle/tk-db";
 import { HarnessError, pollUntil } from "../../lib/util";
 import { TKS_STUBS } from "./stubs";
 import { athleteRole } from "./ts01-happy-path";
+import { TIMEKEEPER_COPY as C } from "../../../../apps/mobile/lib/match-flow/timekeeper-copy";
 import { tapInView } from "./ts19-own-weight-happy";
 
 /**
@@ -37,7 +38,8 @@ const scenario: Scenario = {
   tier: "tks",
   title: `${stub.covers} [per athlete role: the second athlete's flag; the hold at the face-off timeout not written yet]`,
   needs: stub.needs,
-  simRoles: ["challenger", "challenged"],
+  simRoles: stub.simRoles,
+  notRunRoles: { timekeeper: "the timekeeper's view of a flag (TKS-211 under a disabled Start) is TS-12@timekeeper and TS-12@three; the second flag's panels are the athletes' screens" },
   async run(ctx) {
     const role = ctx.castMode?.kind === "single" ? ctx.castMode.role : null;
     if (role !== "challenger" && role !== "challenged") throw new HarnessError(`TS-13 runs with Blue as an athlete (this run: ${role ?? "three simulators"})`);
@@ -45,6 +47,9 @@ const scenario: Scenario = {
     await athleteRole(ctx, role, undefined, {
       beforeReadyAsAthlete: async ({ matchId, other }) => {
         const blueId = ctx.ids.blue;
+        // REVIEW-H-r13 m3: the link is proven present first, so its absence at the end means something.
+        const linkThere = await ctx.idb.waitFor({ id: "own-weight-flag-link" }, 15_000).then(() => true, () => false);
+        ctx.eq("ui:blues-flag-link-present-before-the-flag", true, linkThere);
         await ctx.step("Blue questions Red's weight from the opponent card", () => tapInView(ctx, { id: "own-weight-flag-link" }));
         await ctx.step("Blue asks Red to re-weigh", () => tapInView(ctx, { id: "weight-flag-ask", label: "Ask them to re-weigh" }));
         const opened = await pollUntil("Blue's flag", async () => (await flagBy(matchId, blueId)) ?? undefined, { timeoutMs: 15_000 }).catch(() => null);
@@ -70,11 +75,16 @@ const scenario: Scenario = {
         const blueReady = await pollUntil("Blue's ready row", async () => ((await tkDb.ready(matchId)).includes(blueId) ? true : undefined), { timeoutMs: 10_000 }).catch(() => false);
         ctx.eq("db:the-kept-answer-readies-blue", true, blueReady);
         ctx.eq("bot:red-continued", null, await ctx.step("Red's bot continues (precondition)", () => raw(other.client, "decide_weight_flag", { p_match_id: matchId, p_decision: "continue" })));
-        const second = await pollUntil("Red's flag closed", async () => {
-          const f = await flagBy(matchId, other.me.id);
-          return f && f.status === "closed" ? f : undefined;
-        }, { timeoutMs: 15_000 }).catch(() => flagBy(matchId, other.me.id));
-        ctx.eq("db:the-second-flag-closed-continued", { status: "closed", outcome: "continued" }, { status: second?.status ?? null, outcome: second?.outcome ?? null });
+        // REVIEW-H-r13 m3: the close is the bot's own write, so it is info; the proof is the APP leaving the
+        // flag: Blue's face-off drops the subject's waiting panel and offers Ready at again (or Blue is ready).
+        const second = await flagBy(matchId, other.me.id);
+        ctx.info("db:the-second-flag-closed", "Red's flag after Red's own continue (the bot's write: info only)", { status: second?.status ?? null, outcome: second?.outcome ?? null });
+        const panelGone = await pollUntil("the flag gone from Blue's face-off", async () => {
+          const els = await ctx.idb.describe();
+          const flagUi = els.some((e) => ["weight-flag-keep", "weight-flag-submit", "weight-flag-continue"].includes(e.AXUniqueId ?? "") || (e.AXLabel ?? "").includes(C["TKS-209"]));
+          return !flagUi && els.some((e) => e.AXUniqueId === "match-step-ready") ? true : undefined;
+        }, { timeoutMs: 15_000 }).catch(() => false);
+        ctx.eq("ui:blues-face-off-leaves-the-second-flag", true, panelGone, "no flag panel and no hold line on Blue's face-off after Red continues");
         const linkGone = await pollUntil("Blue's flag link gone", async () => ((await ctx.idb.find({ id: "own-weight-flag-link" })) ? undefined : true), { timeoutMs: 10_000 }).catch(() => false);
         ctx.eq("ui:blues-flag-link-gone-once-used", true, linkGone);
       },
