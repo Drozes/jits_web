@@ -6,6 +6,20 @@
 
 **Fixed**
 - With Photos add access denied (iOS asks no more), Save to Photos no longer stops at the Settings toast: the film still downloads, then opens the system share sheet on the file ("Save Video" needs no app permission, or AirDrop), the cached file is deleted when the sheet closes on iOS, and a toast "Save straight to Photos next time" opens Settings on a tap. Both entry points (the film player and match detail's angle rows); the granted path is unchanged (`lib/highlight-share/film-save.ts`, `components/match-detail/film-save-button.tsx`).
+### Mobile: hide athletes from rankings (jits-022u)
+
+JS-only (OTA-eligible on runtime 1.1 from `development`, and on runtime 1.0 as a cherry-pick onto a 1.0 base such as `6dce0d25`), no native, `app.json` / `app.config.js` or dependency change. Needs the jr_be `get_leaderboard`, `admin_set_ranking_hidden` and `admin_list_ranking_hidden` migration for the hiding to take effect; until it is on prod the Rankings tab falls back to the old direct select and the admin tool says the backend is outdated. First use: the App Store review accounts.
+
+**Added**
+- `packages/shared/src/api/rankings.ts` (export `@jits/shared/api/rankings`): `getLeaderboard()` (the `get_leaderboard` RPC, server `rank` kept as is, with a PGRST202 / 42883 fallback to the old direct `athletes` select ranked by position; remove the fallback once the migration has shipped), `adminListRankingHidden()` and `adminSetRankingHidden()` (`RPC_MISSING` on an older backend, `NOT_ADMIN` for a non-admin). Untyped RPC calls until `npm run db:types` runs against the migration.
+- `apps/mobile/lib/admin/use-ranking-hidden.ts` and `apps/mobile/components/admin/ranking-visibility.tsx`: Admin > Members gets a RANKINGS plate for the selected member (Hide from rankings / Show in rankings) and a HIDDEN FROM RANKINGS list (avatar, name, ELO, Unhide). Every change is confirmed with an Alert first, like the role and gym-owner sections. The controls are busy from the confirm until the save finishes, a refresh keeps the list on screen, and only the curated NOT_ADMIN / ATHLETE_NOT_FOUND messages are shown (anything else gets generic copy).
+
+**Changed**
+- `apps/mobile/lib/leaderboard/use-leaderboard-data.ts`: the Rankings tab reads `getLeaderboard()` and uses the server rank instead of the row position, so a hidden athlete leaves no gap for others and a blocked athlete still keeps the server numbers. Gyms aggregation, the stats batch, caching and the client block filter are unchanged.
+- `apps/mobile/app/(app)/settings/admin/members.tsx`: mounts the two new sections.
+
+**Tests**
+- New: `packages/shared/src/api/rankings.test.ts`, `apps/mobile/__tests__/components/admin/ranking-visibility.test.tsx`. Rewritten: `apps/mobile/__tests__/lib/leaderboard/use-leaderboard-data.test.tsx` (server rank, fallback path, no fallback on other errors).
 
 ### Mobile: save match film to Photos from match detail (owner request 2026-12-09)
 
