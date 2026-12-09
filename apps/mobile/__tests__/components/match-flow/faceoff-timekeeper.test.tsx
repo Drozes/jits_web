@@ -108,6 +108,7 @@ import {
   START_REASON_SLOT_MIN_HEIGHT,
   __resetPostAcceptSeatsForTests,
   startReasonCandidates,
+  type StartReasonCandidateMap,
 } from "@/components/match-flow/faceoff/faceoff-timekeeper";
 import { toast } from "@/components/ui/toast";
 import { MatchFlowProvider } from "@/lib/match-flow/match-flow-context";
@@ -592,6 +593,15 @@ describe("r2-2: the reason slot holds at the largest text size and with long nam
     const all = startReasonCandidates(["M. Vandersloot-Kowalczyk", "B. Okafor-Abernathy"]);
     for (const id of ["TK-K7", "TK-K10", "TKS-209", "TKS-239"] as const) expect(all).toContain(C[id]);
     expect(all).toHaveLength(4 + 2 + 2);
+  });
+
+  it("m-1: the candidate map is keyed by every StartReason kind, so a new kind fails typecheck until it is listed", () => {
+    const one = () => [];
+    // @ts-expect-error a map without the camera kind (or any other) is not a StartReasonCandidateMap
+    const missing: StartReasonCandidateMap = { waiting_both: one, waiting_for: one, ask_ready: one, hold: one, allow_recording: one };
+    const complete: StartReasonCandidateMap = { waiting_both: one, waiting_for: one, ask_ready: one, hold: one, allow_recording: one, camera: one };
+    expect(Object.keys(complete).sort()).toEqual(["allow_recording", "ask_ready", "camera", "hold", "waiting_both", "waiting_for"]);
+    expect(missing).toBeDefined();
   });
 
   it("at the largest text size with long names: the floor scales, the slot takes the tallest candidate, and Start never moves", async () => {

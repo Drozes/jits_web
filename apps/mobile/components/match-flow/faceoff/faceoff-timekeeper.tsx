@@ -313,19 +313,32 @@ function usePermissionTelemetry(
 export const START_REASON_SLOT_MIN_HEIGHT = typeStep("body").lineHeight * 2;
 
 /**
- * Every reason Start can show for these athletes (their short names, as the rows carry them): the plain waits, the
- * hold, the camera and consent lines, and the two name-bearing lines with each athlete in each place. The reason
- * slot lays them all out to hold the tallest (VISUAL-CONFORMANCE Round 2 r2-2).
+ * For each kind of reason, every instance Start can show for these athletes (their short names, as the rows carry
+ * them). Keyed by the `StartReason` union's kinds, so a new kind fails typecheck until it is listed here, instead of
+ * silently growing the slot and moving Start (REVIEW-POLISH-r1 m-1).
+ */
+export type StartReasonCandidateMap = {
+  [K in StartReason["kind"]]: (names: readonly string[]) => Extract<StartReason, { kind: K }>[];
+};
+
+const START_REASON_CANDIDATES: StartReasonCandidateMap = {
+  waiting_both: () => [{ kind: "waiting_both" }],
+  waiting_for: (names) => names.map((name) => ({ kind: "waiting_for", name })),
+  // Each athlete in each place: the one who edited, and the one asked to tap Ready again.
+  ask_ready: (names) => names.flatMap((name, i) => names.flatMap((updated, j) => (i !== j ? [{ kind: "ask_ready" as const, updated, name }] : []))),
+  hold: () => [{ kind: "hold" }],
+  allow_recording: () => [{ kind: "allow_recording" }],
+  camera: () => [{ kind: "camera" }],
+};
+
+/**
+ * Every reason Start can show for these athletes, as text: the plain waits, the hold, the camera and consent lines,
+ * and the two name-bearing lines with each athlete in each place. The reason slot lays them all out to hold the
+ * tallest (VISUAL-CONFORMANCE Round 2 r2-2).
  */
 export function startReasonCandidates(names: readonly string[]): string[] {
-  const reasons: StartReason[] = [{ kind: "waiting_both" }, { kind: "hold" }, { kind: "allow_recording" }, { kind: "camera" }];
-  names.forEach((name, i) => {
-    reasons.push({ kind: "waiting_for", name });
-    names.forEach((updated, j) => {
-      if (i !== j) reasons.push({ kind: "ask_ready", updated, name });
-    });
-  });
-  return reasons.map(startReasonText);
+  const kinds = Object.keys(START_REASON_CANDIDATES) as StartReason["kind"][];
+  return kinds.flatMap((kind) => START_REASON_CANDIDATES[kind](names) as StartReason[]).map(startReasonText);
 }
 
 /** The reason's line, as the slot shows it and as the sizer lays it out. */
