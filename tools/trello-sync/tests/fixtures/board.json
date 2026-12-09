@@ -1,0 +1,357 @@
+{
+  "id": "66f1a2b30000000000000001",
+  "name": "ELO RATED LANNING",
+  "shortLink": "1WBeyrpN",
+  "url": "https://trello.com/b/1WBeyrpN/elo-rated-lanning",
+  "lists": [
+    {
+      "id": "66f1a2b30000000000000008",
+      "name": "Current Sprint",
+      "closed": false,
+      "pos": 16384
+    },
+    {
+      "id": "66f1a2b3000000000000000e",
+      "name": "Critical Bug Fixes",
+      "closed": false,
+      "pos": 32768
+    },
+    {
+      "id": "66f1a2b30000000000000010",
+      "name": "Ideas",
+      "closed": false,
+      "pos": 49152
+    },
+    {
+      "id": "66f1a2b3000000000000001b",
+      "name": "Social Media, Marketing & Community",
+      "closed": false,
+      "pos": 65536
+    }
+  ],
+  "labels": [
+    {
+      "id": "66f1a2b30000000000000002",
+      "idBoard": "66f1a2b30000000000000001",
+      "name": "",
+      "color": "green"
+    },
+    {
+      "id": "66f1a2b30000000000000003",
+      "idBoard": "66f1a2b30000000000000001",
+      "name": "",
+      "color": "yellow"
+    },
+    {
+      "id": "66f1a2b30000000000000004",
+      "idBoard": "66f1a2b30000000000000001",
+      "name": "",
+      "color": "orange"
+    },
+    {
+      "id": "66f1a2b30000000000000005",
+      "idBoard": "66f1a2b30000000000000001",
+      "name": "",
+      "color": "red"
+    },
+    {
+      "id": "66f1a2b30000000000000006",
+      "idBoard": "66f1a2b30000000000000001",
+      "name": "",
+      "color": "purple"
+    },
+    {
+      "id": "66f1a2b30000000000000007",
+      "idBoard": "66f1a2b30000000000000001",
+      "name": "",
+      "color": "blue"
+    }
+  ],
+  "cards": [
+    {
+      "id": "66f1a2b30000000000000009",
+      "name": "Mattie Spoons to give TL access to Supabase and app generated videos",
+      "desc": "",
+      "idList": "66f1a2b30000000000000008",
+      "idLabels": [],
+      "labels": [],
+      "shortLink": "9mSdt8Mb",
+      "shortUrl": "https://trello.com/c/9mSdt8Mb",
+      "url": "https://trello.com/c/9mSdt8Mb/1-mattie-spoons-to-give-tl-access-to-supabase-and-app-generate",
+      "closed": false,
+      "dateLastActivity": "2026-12-01T15:00:00.000Z"
+    },
+    {
+      "id": "66f1a2b3000000000000000a",
+      "name": "Android version",
+      "desc": "",
+      "idList": "66f1a2b30000000000000008",
+      "idLabels": [],
+      "labels": [],
+      "shortLink": "8QWeu9Nc",
+      "shortUrl": "https://trello.com/c/8QWeu9Nc",
+      "url": "https://trello.com/c/8QWeu9Nc/2-android-version",
+      "closed": false,
+      "dateLastActivity": "2026-12-02T15:00:00.000Z"
+    },
+    {
+      "id": "66f1a2b3000000000000000b",
+      "name": "In app messaging + future match challenges.",
+      "desc": "",
+      "idList": "66f1a2b30000000000000008",
+      "idLabels": [],
+      "labels": [],
+      "shortLink": "74ZfvAQd",
+      "shortUrl": "https://trello.com/c/74ZfvAQd",
+      "url": "https://trello.com/c/74ZfvAQd/3-in-app-messaging-future-match-challenges",
+      "closed": false,
+      "dateLastActivity": "2026-12-03T15:00:00.000Z"
+    },
+    {
+      "id": "66f1a2b3000000000000000c",
+      "name": "User profiles and highlight feeds",
+      "desc": "",
+      "idList": "66f1a2b30000000000000008",
+      "idLabels": [],
+      "labels": [],
+      "shortLink": "6fdgwBRe",
+      "shortUrl": "https://trello.com/c/6fdgwBRe",
+      "url": "https://trello.com/c/6fdgwBRe/4-user-profiles-and-highlight-feeds",
+      "closed": false,
+      "dateLastActivity": "2026-12-04T15:00:00.000Z"
+    },
+    {
+      "id": "66f1a2b3000000000000000d",
+      "name": "Erase dummy data",
+      "desc": "",
+      "idList": "66f1a2b30000000000000008",
+      "idLabels": [],
+      "labels": [],
+      "shortLink": "5KhhxCSf",
+      "shortUrl": "https://trello.com/c/5KhhxCSf",
+      "url": "https://trello.com/c/5KhhxCSf/5-erase-dummy-data",
+      "closed": false,
+      "dateLastActivity": "2026-12-05T15:00:00.000Z"
+    },
+    {
+      "id": "66f1a2b3000000000000000f",
+      "name": "Registration - cities and gyms are in a dropdown list. Doesn't allow free-form addition.",
+      "desc": "",
+      "idList": "66f1a2b3000000000000000e",
+      "idLabels": [],
+      "labels": [],
+      "shortLink": "4xmjyDTg",
+      "shortUrl": "https://trello.com/c/4xmjyDTg",
+      "url": "https://trello.com/c/4xmjyDTg/6-registration-cities-and-gyms-are-in-a-dropdown-list-doesn-t-",
+      "closed": false,
+      "dateLastActivity": "2026-12-01T15:00:00.000Z"
+    },
+    {
+      "id": "66f1a2b30000000000000011",
+      "name": "ELO RATED Seasons",
+      "desc": "",
+      "idList": "66f1a2b30000000000000010",
+      "idLabels": [],
+      "labels": [],
+      "shortLink": "3arkzEUh",
+      "shortUrl": "https://trello.com/c/3arkzEUh",
+      "url": "https://trello.com/c/3arkzEUh/7-elo-rated-seasons",
+      "closed": false,
+      "dateLastActivity": "2026-12-01T15:00:00.000Z"
+    },
+    {
+      "id": "66f1a2b30000000000000012",
+      "name": "Bluetooth Connectivity for areas with poor reception",
+      "desc": "",
+      "idList": "66f1a2b30000000000000010",
+      "idLabels": [],
+      "labels": [],
+      "shortLink": "2Evm2FVj",
+      "shortUrl": "https://trello.com/c/2Evm2FVj",
+      "url": "https://trello.com/c/2Evm2FVj/8-bluetooth-connectivity-for-areas-with-poor-reception",
+      "closed": false,
+      "dateLastActivity": "2026-12-02T15:00:00.000Z"
+    },
+    {
+      "id": "66f1a2b30000000000000013",
+      "name": "Premium feature - access to full match videos in user profiles",
+      "desc": "",
+      "idList": "66f1a2b30000000000000010",
+      "idLabels": [],
+      "labels": [],
+      "shortLink": "zsyn3GWk",
+      "shortUrl": "https://trello.com/c/zsyn3GWk",
+      "url": "https://trello.com/c/zsyn3GWk/9-premium-feature-access-to-full-match-videos-in-user-profiles",
+      "closed": false,
+      "dateLastActivity": "2026-12-03T15:00:00.000Z"
+    },
+    {
+      "id": "66f1a2b30000000000000014",
+      "name": "Download link for full videos.",
+      "desc": "",
+      "idList": "66f1a2b30000000000000010",
+      "idLabels": [],
+      "labels": [],
+      "shortLink": "yV4p4HXm",
+      "shortUrl": "https://trello.com/c/yV4p4HXm",
+      "url": "https://trello.com/c/yV4p4HXm/10-download-link-for-full-videos",
+      "closed": false,
+      "dateLastActivity": "2026-12-04T15:00:00.000Z"
+    },
+    {
+      "id": "66f1a2b30000000000000015",
+      "name": "Gi version of ELO RATED",
+      "desc": "",
+      "idList": "66f1a2b30000000000000010",
+      "idLabels": [],
+      "labels": [],
+      "shortLink": "x97q5JYn",
+      "shortUrl": "https://trello.com/c/x97q5JYn",
+      "url": "https://trello.com/c/x97q5JYn/11-gi-version-of-elo-rated",
+      "closed": false,
+      "dateLastActivity": "2026-12-05T15:00:00.000Z"
+    },
+    {
+      "id": "66f1a2b30000000000000016",
+      "name": "Gym owners tab and ELO Sessions tab - set ELO Schedules",
+      "desc": "",
+      "idList": "66f1a2b30000000000000010",
+      "idLabels": [],
+      "labels": [],
+      "shortLink": "wmBs6KZp",
+      "shortUrl": "https://trello.com/c/wmBs6KZp",
+      "url": "https://trello.com/c/wmBs6KZp/12-gym-owners-tab-and-elo-sessions-tab-set-elo-schedules",
+      "closed": false,
+      "dateLastActivity": "2026-12-06T15:00:00.000Z"
+    },
+    {
+      "id": "66f1a2b30000000000000017",
+      "name": "Merit based system for timekeepers",
+      "desc": "",
+      "idList": "66f1a2b30000000000000010",
+      "idLabels": [],
+      "labels": [],
+      "shortLink": "vQFt7Laq",
+      "shortUrl": "https://trello.com/c/vQFt7Laq",
+      "url": "https://trello.com/c/vQFt7Laq/13-merit-based-system-for-timekeepers",
+      "closed": false,
+      "dateLastActivity": "2026-12-07T15:00:00.000Z"
+    },
+    {
+      "id": "66f1a2b30000000000000018",
+      "name": "Update submission lists",
+      "desc": "",
+      "idList": "66f1a2b30000000000000010",
+      "idLabels": [],
+      "labels": [],
+      "shortLink": "u4Ju8Mbr",
+      "shortUrl": "https://trello.com/c/u4Ju8Mbr",
+      "url": "https://trello.com/c/u4Ju8Mbr/14-update-submission-lists",
+      "closed": false,
+      "dateLastActivity": "2026-12-08T15:00:00.000Z"
+    },
+    {
+      "id": "66f1a2b30000000000000019",
+      "name": "Submission List - Other - create a type line to add the submission name. Needs to be approved to be official in the list.",
+      "desc": "",
+      "idList": "66f1a2b30000000000000010",
+      "idLabels": [],
+      "labels": [],
+      "shortLink": "tfNv9Ncs",
+      "shortUrl": "https://trello.com/c/tfNv9Ncs",
+      "url": "https://trello.com/c/tfNv9Ncs/15-submission-list-other-create-a-type-line-to-add-the-submissi",
+      "closed": false,
+      "dateLastActivity": "2026-12-01T15:00:00.000Z"
+    },
+    {
+      "id": "66f1a2b3000000000000001a",
+      "name": "Statistics page",
+      "desc": "",
+      "idList": "66f1a2b30000000000000010",
+      "idLabels": [],
+      "labels": [],
+      "shortLink": "sKSwAQdt",
+      "shortUrl": "https://trello.com/c/sKSwAQdt",
+      "url": "https://trello.com/c/sKSwAQdt/16-statistics-page",
+      "closed": false,
+      "dateLastActivity": "2026-12-02T15:00:00.000Z"
+    },
+    {
+      "id": "66f1a2b3000000000000001c",
+      "name": "Formatting videos from 0.5X to ~50mm focal length.",
+      "desc": "",
+      "idList": "66f1a2b3000000000000001b",
+      "idLabels": [],
+      "labels": [],
+      "shortLink": "rxVxBReu",
+      "shortUrl": "https://trello.com/c/rxVxBReu",
+      "url": "https://trello.com/c/rxVxBReu/17-formatting-videos-from-0-5x-to-50mm-focal-length",
+      "closed": false,
+      "dateLastActivity": "2026-12-01T15:00:00.000Z"
+    },
+    {
+      "id": "66f1a2b3000000000000001d",
+      "name": "Automation pathways to create and post our highlight reels.",
+      "desc": "",
+      "idList": "66f1a2b3000000000000001b",
+      "idLabels": [],
+      "labels": [],
+      "shortLink": "qaZyCSfv",
+      "shortUrl": "https://trello.com/c/qaZyCSfv",
+      "url": "https://trello.com/c/qaZyCSfv/18-automation-pathways-to-create-and-post-our-highlight-reels",
+      "closed": false,
+      "dateLastActivity": "2026-12-02T15:00:00.000Z"
+    },
+    {
+      "id": "66f1a2b3000000000000001e",
+      "name": "Posts for new gyms and cities that become ELO RATED, including milestones (e.g. 1000 people in Toronto are now ELO RATED).",
+      "desc": "",
+      "idList": "66f1a2b3000000000000001b",
+      "idLabels": [],
+      "labels": [],
+      "shortLink": "pEdzDTgw",
+      "shortUrl": "https://trello.com/c/pEdzDTgw",
+      "url": "https://trello.com/c/pEdzDTgw/19-posts-for-new-gyms-and-cities-that-become-elo-rated-includin",
+      "closed": false,
+      "dateLastActivity": "2026-12-03T15:00:00.000Z"
+    },
+    {
+      "id": "66f1a2b3000000000000001f",
+      "name": "Talking head and explainer videos.",
+      "desc": "",
+      "idList": "66f1a2b3000000000000001b",
+      "idLabels": [],
+      "labels": [],
+      "shortLink": "nsg2EUhx",
+      "shortUrl": "https://trello.com/c/nsg2EUhx",
+      "url": "https://trello.com/c/nsg2EUhx/20-talking-head-and-explainer-videos",
+      "closed": false,
+      "dateLastActivity": "2026-12-04T15:00:00.000Z"
+    },
+    {
+      "id": "66f1a2b30000000000000020",
+      "name": "Website updates",
+      "desc": "",
+      "idList": "66f1a2b3000000000000001b",
+      "idLabels": [],
+      "labels": [],
+      "shortLink": "mVm3FVjy",
+      "shortUrl": "https://trello.com/c/mVm3FVjy",
+      "url": "https://trello.com/c/mVm3FVjy/21-website-updates",
+      "closed": false,
+      "dateLastActivity": "2026-12-05T15:00:00.000Z"
+    }
+  ],
+  "members": [
+    {
+      "id": "66f1a2b30000000000000021",
+      "fullName": "Mattie",
+      "username": "mattie"
+    },
+    {
+      "id": "66f1a2b30000000000000022",
+      "fullName": "Thomas Lum",
+      "username": "thomaslum"
+    }
+  ]
+}
