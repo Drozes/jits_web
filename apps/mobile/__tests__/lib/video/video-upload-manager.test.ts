@@ -126,8 +126,17 @@ const mockAddBreadcrumb = jest.fn();
 const mockCaptureMessage = jest.fn();
 const mockCaptureException = jest.fn();
 // PostHog event 21 (video_upload_finished), asserted in "product analytics" below.
+// trackOnce dedupes per key for the life of the runtime, as the real module does.
 const mockTrack = jest.fn();
-jest.mock("@/lib/analytics", () => ({ track: (...a: unknown[]) => mockTrack(...a), trackOnce: jest.fn() }));
+const mockOnceKeys = new Set<string>();
+jest.mock("@/lib/analytics", () => ({
+  track: (...a: unknown[]) => mockTrack(...a),
+  trackOnce: (key: string, ...a: unknown[]) => {
+    if (mockOnceKeys.has(key)) return;
+    mockOnceKeys.add(key);
+    mockTrack(...a);
+  },
+}));
 jest.mock("@/lib/error-tracking/sentry", () => ({
   captureException: (...a: unknown[]) => mockCaptureException(...a),
   addBreadcrumb: (...a: unknown[]) => mockAddBreadcrumb(...a),
@@ -2657,6 +2666,7 @@ describe("round 2 review", () => {
 });
 
 describe("product analytics (PostHog event 21, video_upload_finished)", () => {
+  beforeEach(() => mockOnceKeys.clear());
   const finished = () => mockTrack.mock.calls.filter(([e]) => e === "video_upload_finished").map(([, p]) => p);
 
   it("uploaded: once when the upload lands, error_class null", async () => {
@@ -2669,6 +2679,17 @@ describe("product analytics (PostHog event 21, video_upload_finished)", () => {
     mockPreflight.mockResolvedValue({ allowed: false, reason: "disabled" });
     await startMatchVideoUpload(START);
     await flush();
+    expect(finished()).toEqual([{ match_id: "M1", outcome: "failed", error_class: "disabled" }]);
+  });
+
+  it("failed: a Try again that fails the same way does not send it again", async () => {
+    mockPreflight.mockResolvedValue({ allowed: false, reason: "disabled" });
+    await startMatchVideoUpload(START);
+    await flush();
+    expect(getMatchUpload("M1")?.status).toBe("error");
+    expect(await retryMatchVideoUpload("M1")).toBe("started");
+    await flush();
+    expect(mockPreflight).toHaveBeenCalledTimes(2);
     expect(finished()).toEqual([{ match_id: "M1", outcome: "failed", error_class: "disabled" }]);
   });
 

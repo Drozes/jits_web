@@ -107,7 +107,7 @@ export function useDisputeSubmit({ matchId, timekeeperMode, onCancel, onSubmitte
       return;
     }
     // Whether a reason was typed, never the reason itself (free text).
-    if (modeRef.current) track("match_disputed", { match_id: matchId, mode: modeRef.current, has_reason: reason.length > 0 });
+    if (modeRef.current) track("match_disputed", { match_id: matchId, mode: modeRef.current, has_reason: reason.trim().length > 0 });
     onSubmitted();
   }
 

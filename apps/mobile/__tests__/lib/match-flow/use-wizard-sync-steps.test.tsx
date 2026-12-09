@@ -611,10 +611,42 @@ describe("product analytics (PostHog events 15 and 17)", () => {
     ]);
   });
 
-  it("nothing for a match that simply goes on", () => {
+  it("match_started: the step leaving the face-off for live (the timer_started path) sends it once", () => {
     const hook = mount(ME, row("pending", { timekeeperMode: false }));
-    snapshot(row("in_progress", { timekeeperMode: false }));
+    expect(hook.result.current.step).toBe("weight");
+    setStep(hook, "ready");
+    expect(sent("match_started")).toEqual([]);
+    setStep(hook, "live");
+    expect(sent("match_started")).toEqual([{ match_id: "M1", mode: "self_run", role: "challenger", challenge_id: null }]);
+    setStep(hook, "end");
+    expect(sent("match_started")).toHaveLength(1);
+    // Nothing else for a match that simply goes on.
+    expect(mockSent.map(([e]) => e)).toEqual(["match_started"]);
+  });
+
+  it("match_started: a timekeeper-mode athlete moved from ready to live by a snapshot", () => {
+    const hook = mount(OPP, row("pending"));
+    expect(hook.result.current.step).toBe("ready");
+    snapshot(row("in_progress"));
     expect(hook.result.current.step).toBe("live");
-    expect(mockSent).toEqual([]);
+    expect(sent("match_started")).toEqual([{ match_id: "M1", mode: "timekeeper", role: "opponent", challenge_id: null }]);
+  });
+
+  it("match_started: a mount straight on live (a resume) is not a start", () => {
+    const hook = mount(ME, row("in_progress", { timekeeperMode: false }));
+    expect(hook.result.current.step).toBe("live");
+    setStep(hook, "end");
+    expect(sent("match_started")).toEqual([]);
+  });
+
+  it("match_abandoned: nothing for a match already cancelled or voided when it was opened", () => {
+    const cancelled = mount(ME, row("cancelled", { timekeeperMode: false }));
+    snapshot(row("cancelled", { timekeeperMode: false }));
+    act(() => cancelled.result.current.exitCancelled());
+    cancelled.unmount();
+    const voided = mount(ME, row("voided", { timekeeperMode: false }));
+    snapshot(row("voided", { timekeeperMode: false }), [ME, OPP]);
+    voided.unmount();
+    expect(sent("match_abandoned")).toEqual([]);
   });
 });

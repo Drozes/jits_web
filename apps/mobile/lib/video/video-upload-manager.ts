@@ -63,7 +63,7 @@ import {
   trackUploaded,
 } from "./upload-telemetry";
 import { aiConsentGivenAtMs, hasAnyAiConsentFor, isAiConsentKnownFor } from "@/lib/moderation/ai-consent";
-import { track } from "@/lib/analytics";
+import { track, trackOnce } from "@/lib/analytics";
 
 /**
  * The single retry / resume authority for match-video uploads.
@@ -962,15 +962,15 @@ async function finalizeRow(
 
 type RunTrigger = "start" | "resume" | "retry";
 
+/** Why a job was abandoned, as a closed code for product analytics (never the free-text reason). */
+type UploadAbandonCode = "file_missing" | "expired" | "discarded";
+
 /**
  * Give up on a job for good. This is the ONLY place a successfully uploaded
  * object is deleted: a job in phase "row" here has real bytes in the bucket
  * with no `match_videos` row, which is exactly the orphan the BE's sweep
  * would otherwise have to clean up.
  */
-/** Why a job was abandoned, as a closed code for product analytics (never the free-text reason). */
-type UploadAbandonCode = "file_missing" | "expired" | "discarded";
-
 async function abandonJob(job: PendingUploadJob, reason: string, code: UploadAbandonCode): Promise<void> {
   console.warn(`[video] abandoning upload for ${job.matchId} (${reason})`);
   trackRunDropped(job.matchId, "abandoned");
@@ -1158,8 +1158,9 @@ async function park(
     errorClass: klass,
   });
   trackParked({ matchId: job.matchId, disposition: copy.disposition, klass, status, phase, raw });
-  // Product analytics: a terminal failure only; a pause retries on its own.
-  if (failed) track("video_upload_finished", { match_id: job.matchId, outcome: "failed", error_class: klass });
+  // Product analytics: a failure that needs the athlete only (a pause retries on its own), and once per
+  // match: Try again can fail the same way again.
+  if (failed) trackOnce(`video_upload_finished:${job.matchId}:failed`, "video_upload_finished", { match_id: job.matchId, outcome: "failed", error_class: klass });
   if (failed) clearRetryTimer(job.matchId);
   // A daily-limit gate does not lift in minutes: hitting it every two would
   // be noise. Foreground and reconnect still try it.

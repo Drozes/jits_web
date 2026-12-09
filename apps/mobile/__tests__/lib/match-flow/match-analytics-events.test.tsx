@@ -177,13 +177,20 @@ describe("match_disputed (16)", () => {
     expect(JSON.stringify(mockTrack.mock.calls)).not.toContain("tapped");
   });
 
-  it("has_reason false with no reason typed", async () => {
+  it("has_reason false with no reason typed, or only whitespace", async () => {
     mockDispute.mockResolvedValue({ ok: true, data: undefined });
     const { result } = mount();
     await act(async () => {
       await result.current.submit("");
     });
-    expect(events("match_disputed")).toEqual([{ match_id: "M1", mode: "timekeeper", has_reason: false }]);
+    const second = mount();
+    await act(async () => {
+      await second.result.current.submit("   ");
+    });
+    expect(events("match_disputed")).toEqual([
+      { match_id: "M1", mode: "timekeeper", has_reason: false },
+      { match_id: "M1", mode: "timekeeper", has_reason: false },
+    ]);
   });
 
   it("sends nothing for a refused dispute", async () => {

@@ -12,7 +12,7 @@ import { useMatchReconciler, type ReconcileSnapshot } from "./use-match-reconcil
 import { timekeeperStatePollMs, useTimekeeperState } from "./use-timekeeper-state";
 import { noContestExit, type NoContestExitReason } from "./no-contest-exit";
 import { HOME_HREF } from "@/lib/deep-links/retired-routes";
-import { abandonStage, trackMatchAbandoned, trackMatchCompleted, type MatchAbandonReason } from "./match-analytics";
+import { abandonStage, trackMatchAbandoned, trackMatchCompleted, trackMatchStarted, type MatchAbandonReason } from "./match-analytics";
 
 /** The timekeeper's reasoned exit after the seat was released (P-TKS-05 frame 5). */
 export interface SeatEndedState {
@@ -209,17 +209,36 @@ export function useWizardSync({
     [trackSummary],
   );
 
-  // Analytics (spec posthog 7, #15): the step became `summary`, on any path
-  // (mount, refine, a step's own move, the reconciler). An effect on the
-  // committed step, never inside `trackSummary` or a state updater; once per
-  // match (`trackOnce`).
+  // Analytics (spec posthog 7): effects on the committed step, never inside
+  // `trackSummary` or a state updater; each once per match (`trackOnce`).
+  //  - #13 match_started: the step moved from before the start (crew, weight,
+  //    ready) to live or later, on any path (the timer_started broadcast, the
+  //    reconciler, a timekeeper-mode athlete). A mount straight on live (a
+  //    resume in a new runtime) is not a start. The start calls in
+  //    `use-dual-auto-start.ts` / `use-timekeeper-start.ts` are the fast path;
+  //    the shared key makes this one a no-op after them.
+  //  - #15 match_completed: the step became `summary`, on any path (mount,
+  //    refine, a step's own move, the reconciler).
+  const prevStepRef = React.useRef<MatchStep | null>(null);
   React.useEffect(() => {
+    const prev = prevStepRef.current;
+    prevStepRef.current = step;
+    if (prev != null && step != null && abandonStage(prev) === "before_start" && abandonStage(step) !== "before_start") {
+      trackMatchStarted(matchId, rolesRef.current, matchRef.current?.challenge_id);
+    }
     if (step === "summary") trackMatchCompleted(matchId, rolesRef.current);
   }, [step, matchId]);
+
+  // The match's status when the wizard first had it: a match already
+  // cancelled or voided when it was opened is not abandoned now (#17).
+  const mountStatusRef = React.useRef<string | null>(null);
+  if (mountStatusRef.current == null && match) mountStatusRef.current = match.status;
 
   /** Analytics (#17): the first exit cause for this match wins (`trackOnce`). */
   const noteAbandoned = React.useCallback(
     (reason: MatchAbandonReason, r: MatchRoles | null = rolesRef.current) => {
+      const atMount = mountStatusRef.current;
+      if (atMount === "cancelled" || atMount === "voided") return;
       trackMatchAbandoned(matchId, r, abandonStage(stepRef.current), reason);
     },
     [matchId],
