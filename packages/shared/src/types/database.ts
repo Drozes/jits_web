@@ -6963,6 +6963,19 @@ export type Database = {
         Args: { p_rendition?: string; p_video_id: string }
         Returns: Json
       }
+      get_public_highlight_detail: {
+        Args: { p_highlight_id: string }
+        Returns: Json
+      }
+      get_public_highlights: {
+        Args: {
+          p_before?: string
+          p_before_id?: string
+          p_circle?: string
+          p_limit?: number
+        }
+        Returns: Json
+      }
       get_rating_stakes: {
         Args: { p_match_id?: string; p_opponent_id: string }
         Returns: Json
