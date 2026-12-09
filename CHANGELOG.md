@@ -18,6 +18,13 @@
 - The session store keeps the tapped tile's `originRect`; `openReelFromLane` and the carousels pass it through.
 - `useMarkHighlightSeen` goes through the shared watched path (it also clears the lanes' ring at once).
 
+**Fixed** (independent review of slice 2)
+- `reels.viewer_closed` no longer carries the email, username or name: `reels.` joined `TELEMETRY_TAG_PREFIXES` in `lib/error-tracking/sentry.ts`. Its extras are now `reels_viewed`, `reels_watched` (was `reels_completed`), `public_viewed` and `max_index`; `error_skips` was dropped (each skip is its own `reels.viewer_error_skip`).
+- Closing the viewer is final: a drag callback or a late pan end after a close started (Android back mid-drag, an end-of-list close as a drag starts) can no longer spring the card back over the close, leave the screen unpopped or log the close twice; the dismiss pan reads the closing flag on the UI thread and never commits on a cancelled pan.
+- The viewer no longer refetches every lane and the bell per watched reel: public marks never re-read, and own marks re-read once when the viewer is gone (`createWatchedTracker().flush()`).
+- A quick second tap on a reel tile can no longer stack a second viewer (the guard holds until the viewer closed, at least 500 ms, `OPEN_GUARD_MS`).
+- Android back while a sheet is open is left to the sheet instead of closing the viewer.
+
 ### Tooling: Trello <-> beads sync (`tools/trello-sync/`)
 
 Dev tooling only; no app, backend or OTA impact. A plain-Node CLI that keeps the team's Trello planning board ("ELO RATED LANNING", `1WBeyrpN`) and the two beads databases (jits_web, jr_be) in step. Everything is a dry run unless `--apply` is passed; Trello-to-beads changes (links, new beads, status changes) run only for explicitly approved proposal ids.
