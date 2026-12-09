@@ -20,8 +20,13 @@ const mockStart = jest.fn();
 jest.mock("@jits/shared/api/mutations", () => ({ startMatch: (...a: unknown[]) => mockStart(...a) }));
 const mockGetMatchDetails = jest.fn();
 jest.mock("@jits/shared/api/queries", () => ({ getMatchDetails: (...a: unknown[]) => mockGetMatchDetails(...a) }));
+const mockTrackOnce = jest.fn();
+jest.mock("@/lib/analytics", () => ({ track: jest.fn(), trackOnce: (...a: unknown[]) => mockTrackOnce(...a) }));
 
 import { toast } from "@/components/ui/toast";
+import { MatchFlowProvider } from "@/lib/match-flow/match-flow-context";
+import type { MatchDetails } from "@jits/shared/api/queries";
+import type { MatchRoles } from "@/lib/match-flow/match-roles";
 import { SEND_CEILING_MS } from "@/lib/match-flow/send-timing";
 import { SHIPPED_COPY } from "@/lib/match-flow/timekeeper-copy";
 import {
@@ -544,5 +549,81 @@ describe("R2-n2: backOff() holds a persistent run with no earlier failure", () =
     });
     await settle();
     expect(mockStart).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("product analytics (PostHog event 13, match_started)", () => {
+  const ROLES = { mode: "self_run", viewer: "opponent" } as unknown as MatchRoles;
+  const MATCH = { id: "M1", challenge_id: "ch-9" } as unknown as MatchDetails;
+  function wrapper({ children }: { children: React.ReactNode }) {
+    return (
+      <MatchFlowProvider match={MATCH} roles={ROLES}>
+        {children}
+      </MatchFlowProvider>
+    );
+  }
+  function mountInFlow() {
+    return renderHook(
+      () =>
+        useDualAutoStart({
+          matchId: "M1",
+          myReady: true,
+          opponentReady: true,
+          canStart: true,
+          startedRef: { current: false },
+          cancelledRef: { current: false },
+          broadcastTimerStarted: () => Promise.resolve("ok"),
+          onStarted: jest.fn(),
+          onWeightGate: jest.fn(),
+          onGaveUp: jest.fn(),
+        }),
+      { wrapper },
+    );
+  }
+  const EXPECTED = [
+    "match_started:M1",
+    "match_started",
+    { match_id: "M1", mode: "self_run", role: "opponent", challenge_id: "ch-9" },
+  ];
+
+  it("fires once (trackOnce, keyed by match) when this phone's start lands", async () => {
+    mockStart.mockResolvedValue({ ok: true, data: { started_at: STARTED_AT } });
+    mountInFlow();
+    await settle();
+    expect(mockTrackOnce.mock.calls).toEqual([EXPECTED]);
+  });
+
+  it("fires when the race was lost but the match is live", async () => {
+    mockStart.mockResolvedValue(REFUSED);
+    mockGetMatchDetails.mockResolvedValue({ id: "M1", status: "in_progress", started_at: STARTED_AT });
+    mountInFlow();
+    await settle();
+    expect(mockTrackOnce.mock.calls).toEqual([EXPECTED]);
+  });
+
+  it("sends nothing for a failed start (the race lost to a match that is not live)", async () => {
+    mockStart.mockResolvedValue(REFUSED);
+    const h = mountInFlow();
+    await settle();
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    expect(mockTrackOnce).not.toHaveBeenCalled();
+    h.unmount();
+  });
+
+  it("sends nothing for a weight-gate refusal", async () => {
+    mockStart.mockResolvedValueOnce(GATED).mockReturnValue(new Promise(() => undefined));
+    const h = mountInFlow();
+    await settle();
+    expect(mockStart).toHaveBeenCalled();
+    expect(mockTrackOnce).not.toHaveBeenCalled();
+    h.unmount();
+  });
+
+  it("sends nothing outside a match flow provider (no roles)", async () => {
+    mockStart.mockResolvedValue({ ok: true, data: { started_at: STARTED_AT } });
+    setup(BOTH_READY);
+    await settle();
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    expect(mockTrackOnce).not.toHaveBeenCalled();
   });
 });

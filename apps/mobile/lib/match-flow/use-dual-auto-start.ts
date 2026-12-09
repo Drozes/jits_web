@@ -8,6 +8,8 @@ import { settleWithin } from "@jits/shared/hooks/session-match-channel";
 import { SEND_GRACE_MS } from "./match-sync-context";
 import { NO_REPLY, useSendCeiling } from "./send-timing";
 import { PRESS_COPY } from "./press-copy";
+import { useMatchFlowOptional } from "./match-flow-context";
+import { trackMatchStarted } from "./match-analytics";
 
 /** start_match refusals from the weight gate. */
 const WEIGHT_GATE_CODES: readonly DomainErrorCode[] = ["WEIGHT_FLAGGED", "WEIGHT_CHECK_PENDING", "WEIGHT_RECHECK_PENDING"];
@@ -125,8 +127,16 @@ export function useDualAutoStart(p: DualAutoStartParams): { starting: boolean; s
   const retryTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const pRef = React.useRef(p);
   pRef.current = p;
+  // Analytics only (match_started): the viewer's roles and the match's challenge, when in a provider.
+  const matchFlow = useMatchFlowOptional();
+  const flowRef = React.useRef(matchFlow);
+  flowRef.current = matchFlow;
   const { startedRef, cancelledRef, broadcastTimerStarted } = p;
   const { within } = useSendCeiling();
+  const noteStarted = React.useCallback(() => {
+    const flow = flowRef.current;
+    trackMatchStarted(pRef.current.matchId, flow?.roles, flow?.match.challenge_id);
+  }, []);
 
   const clearRetry = React.useCallback(() => {
     if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
@@ -244,6 +254,8 @@ export function useDualAutoStart(p: DualAutoStartParams): { starting: boolean; s
       const answer = read == null ? null : bounded ? await within(read) : await read;
       const match = answer === NO_REPLY ? null : (answer as Awaited<ReturnType<typeof getMatchDetails>> | null);
       if (match?.status === "in_progress" && match.started_at) {
+        // Lost the race, but the match is live (the other phone started it).
+        noteStarted();
         pRef.current.onStarted(match.started_at);
         return;
       }
@@ -256,11 +268,12 @@ export function useDualAutoStart(p: DualAutoStartParams): { starting: boolean; s
     }
     const startedAt = result.data.started_at ?? new Date().toISOString();
     const countdown = result.data.countdown_seconds;
+    noteStarted();
     // Let timer_started leave the device before the step unmounts (jits-mzfu).
     await settleWithin(broadcastTimerStarted(startedAt), SEND_GRACE_MS);
     if (typeof countdown === "number") pRef.current.onStarted(startedAt, countdown);
     else pRef.current.onStarted(startedAt);
-  }, [startedRef, cancelledRef, broadcastTimerStarted, failed, waitThenRetry]);
+  }, [startedRef, cancelledRef, broadcastTimerStarted, failed, waitThenRetry, noteStarted]);
 
   const { myReady, opponentReady, canStart } = p;
   const enabled = p.enabled !== false;

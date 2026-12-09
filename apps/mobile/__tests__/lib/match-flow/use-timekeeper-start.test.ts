@@ -27,9 +27,15 @@ jest.mock("@jits/shared/api/timekeeper", () => ({
   startMatchAsTimekeeper: (...a: unknown[]) => mockStart(...a),
 }));
 
+const mockTrackOnce = jest.fn();
+jest.mock("@/lib/analytics", () => ({ track: jest.fn(), trackOnce: (...a: unknown[]) => mockTrackOnce(...a) }));
+
 import { mapTimekeeperError } from "@jits/shared/api/timekeeper";
 import { toast } from "@/components/ui/toast";
 import { MatchSyncProvider } from "@/lib/match-flow/match-sync-context";
+import { MatchFlowProvider } from "@/lib/match-flow/match-flow-context";
+import type { MatchDetails } from "@jits/shared/api/queries";
+import type { MatchRoles } from "@/lib/match-flow/match-roles";
 import {
   useStartClaim,
   useTimekeeperStart,
@@ -500,5 +506,61 @@ describe("useStartClaim: the face-off's Start and Leave guard", () => {
     });
     expect(ok).toBe(false);
     expect(result.current.claimed).toBe(false);
+  });
+});
+
+describe("product analytics (PostHog event 13, match_started, timekeeper mode)", () => {
+  const ROLES = { mode: "timekeeper", viewer: "timekeeper" } as unknown as MatchRoles;
+  const MATCH = { id: "M1", challenge_id: null } as unknown as MatchDetails;
+  function wrapper({ children }: { children: React.ReactNode }) {
+    return React.createElement(
+      MatchSyncProvider,
+      {
+        value: {
+          onChannelStatus: () => {},
+          reconcileNow: () => {},
+          markExiting: () => {},
+          subscribeSnapshot: () => () => {},
+          timekeeperModeSelfId: "tk-1",
+        },
+      },
+      React.createElement(MatchFlowProvider, { match: MATCH, roles: ROLES, children }),
+    );
+  }
+  const params = {
+    matchId: "M1",
+    timekeeperId: "tk-1",
+    gate: OPEN,
+    claim: { claim: () => true, release: () => {} } as StartClaim,
+    broadcastTimerStarted: () => Promise.resolve("ok"),
+  };
+  beforeEach(() => jest.clearAllMocks());
+
+  it("fires once (trackOnce, keyed by match) after the Start landed", async () => {
+    mockStart.mockResolvedValue({ ok: true, data: { startedAt: "2026-10-21T12:00:00.000Z" } });
+    const { result } = renderHook(() => useTimekeeperStart(params), { wrapper });
+    await act(async () => {
+      result.current.start();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockTrackOnce.mock.calls).toEqual([
+      ["match_started:M1", "match_started", { match_id: "M1", mode: "timekeeper", role: "timekeeper", challenge_id: null }],
+    ]);
+  });
+
+  it("sends nothing for a refused Start", async () => {
+    const raised = { code: "P0001", hint: "athletes_not_ready", message: "x", details: "" } as Parameters<typeof mapTimekeeperError>[0];
+    mockStart.mockResolvedValue({ ok: false, error: mapTimekeeperError(raised) });
+    const { result } = renderHook(() => useTimekeeperStart(params), { wrapper });
+    await act(async () => {
+      result.current.start();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    expect(mockTrackOnce).not.toHaveBeenCalled();
   });
 });

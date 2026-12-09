@@ -125,6 +125,9 @@ jest.mock("@/lib/video/recording-file", () => ({
 const mockAddBreadcrumb = jest.fn();
 const mockCaptureMessage = jest.fn();
 const mockCaptureException = jest.fn();
+// PostHog event 21 (video_upload_finished), asserted in "product analytics" below.
+const mockTrack = jest.fn();
+jest.mock("@/lib/analytics", () => ({ track: (...a: unknown[]) => mockTrack(...a), trackOnce: jest.fn() }));
 jest.mock("@/lib/error-tracking/sentry", () => ({
   captureException: (...a: unknown[]) => mockCaptureException(...a),
   addBreadcrumb: (...a: unknown[]) => mockAddBreadcrumb(...a),
@@ -2650,5 +2653,53 @@ describe("round 2 review", () => {
     expect(mockRemoveUploadedObject).not.toHaveBeenCalled();
     expect(mockFinalizeRow).not.toHaveBeenCalled();
     expect(mockWriteMatchVideoRow).toHaveBeenCalledWith(expect.objectContaining({ storagePath: START.storagePath }));
+  });
+});
+
+describe("product analytics (PostHog event 21, video_upload_finished)", () => {
+  const finished = () => mockTrack.mock.calls.filter(([e]) => e === "video_upload_finished").map(([, p]) => p);
+
+  it("uploaded: once when the upload lands, error_class null", async () => {
+    await startMatchVideoUpload(START);
+    await flush();
+    expect(finished()).toEqual([{ match_id: "M1", outcome: "uploaded", error_class: null }]);
+  });
+
+  it("failed: once for a terminal failure, with its class code", async () => {
+    mockPreflight.mockResolvedValue({ allowed: false, reason: "disabled" });
+    await startMatchVideoUpload(START);
+    await flush();
+    expect(finished()).toEqual([{ match_id: "M1", outcome: "failed", error_class: "disabled" }]);
+  });
+
+  it("paused (it retries on its own): nothing", async () => {
+    mockPreflight.mockResolvedValue({ allowed: false, reason: "rate_limited" });
+    await startMatchVideoUpload(START);
+    await flush();
+    expect(getMatchUpload("M1")?.status).toBe("paused");
+    expect(finished()).toEqual([]);
+  });
+
+  it("abandoned past the retention window: error_class expired", async () => {
+    seedJob({ phase: "bytes", createdAt: Date.now() - UPLOAD_JOB_MAX_AGE_MS - 1 });
+    await resumeMatchVideoUploads();
+    await flush();
+    expect(finished()).toEqual([{ match_id: "M1", outcome: "abandoned", error_class: "expired" }]);
+  });
+
+  it("abandoned by the athlete's Discard: error_class discarded", async () => {
+    seedJob({ phase: "row", needsUser: true, errorClass: "reslice_limit" });
+    await resumeMatchVideoUploads();
+    mockTrack.mockClear();
+    expect(await discardMatchVideoUpload("M1")).toBe(true);
+    expect(finished()).toEqual([{ match_id: "M1", outcome: "abandoned", error_class: "discarded" }]);
+  });
+
+  it("abandoned because the clip is gone on resume: error_class file_missing, never the raw error", async () => {
+    seedJob({ phase: "bytes" });
+    mockGetRecordingSize.mockResolvedValue(null);
+    await resumeMatchVideoUploads();
+    await flush();
+    expect(finished()).toEqual([{ match_id: "M1", outcome: "abandoned", error_class: "file_missing" }]);
   });
 });

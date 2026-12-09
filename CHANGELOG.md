@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Mobile: PostHog events for Arena, match, timekeeper, recording and upload (jits-r75.10.1.3, slice B2)
+
+**Added**
+- Product analytics call sites for events 7 to 21 of `specs/posthog-analytics/spec.md` section 7, all through `@/lib/analytics` (slice A) and fired only after the operation succeeded, never in a state updater or render: `went_live` / `go_live_failed` (explicit taps only, `lib/arena/arena-store.ts` drive loop), `challenge_sent`, `challenge_accepted`, `challenge_declined` (user, busy, entered another match; `lib/arena/use-arena-challenge.ts`), `challenge_prompt_shown` (once per challenge id, `components/arena/challenge-prompt-sheet.tsx`), `match_started` (dual auto-start, lost race to a live match, timekeeper Start), `match_result_recorded`, `match_completed` (an effect on the wizard step becoming `summary`), `match_disputed` (`has_reason` only, never the text), `match_abandoned` (wizard exits, face-off and crew Leave, timekeeper seat and live Leave; closed reason codes), `timekeeper_request_answered`, `recording_started` / `recording_stopped` (real matches only, not practice) and `video_upload_finished` (uploaded, failed but not paused, abandoned with a closed code: `file_missing`, `expired`, `discarded`).
+- `apps/mobile/lib/match-flow/match-analytics.ts`: the per-match helpers (`trackOnce` keyed `match_started:`, `match_completed:`, `match_abandoned:` plus the match id) and `abandonStage`.
+- Tests: `__tests__/lib/arena/arena-store-analytics.test.ts`, `__tests__/lib/match-flow/match-analytics-events.test.tsx`, plus analytics cases in the existing challenge, prompt, dual and timekeeper start, wizard sync, timekeep sheet, recorder and upload manager suites.
+
+**Changed**
+- `abandonJob` in `lib/video/video-upload-manager.ts` takes a closed abandon code alongside its free-text reason (analytics only; Sentry and console output unchanged).
+
 ### Mobile: film save with Photos access denied (owner demo 2026-12-09)
 
 **Fixed**

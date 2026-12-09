@@ -22,6 +22,7 @@ import {
 import { discardLocalClip } from "./recording-file";
 import { unmanagedDecision, type CaptureBitrateDecision } from "./capture-bitrate";
 import { trackCaptureBitrate } from "./upload-telemetry";
+import { track } from "@/lib/analytics";
 import { devSimCameraHandle, useDevSimCamera } from "@/lib/dev/dev-sim-hooks";
 import type { MatchVideoCaptureLens, MatchVideoCaptureQuality } from "@jits/shared/api/match-video-upload";
 
@@ -524,6 +525,16 @@ export function useVideoRecorder(
       setNoClipTruncation(truncationRef.current);
       clearMatchUpload(matchId);
     };
+    // Product analytics (spec posthog 7, #19/#20): real matches only (practice records with upload off).
+    const noteStopped = (timing: RecordTiming) => {
+      if (!uploadEnabled) return;
+      track("recording_stopped", {
+        match_id: matchId,
+        duration_s: timing.durationMs != null ? Math.round(timing.durationMs / 1000) : 0,
+        truncated: truncationRef.current != null,
+      });
+    };
+    if (uploadEnabled) track("recording_started", { match_id: matchId });
     transition("recording");
     try {
       // recordAsync resolves only when stopRecording is called (or
@@ -579,6 +590,7 @@ export function useVideoRecorder(
           // Once awaited here, the recording has stopped. Hand off to upload.
           if (stoppingRef.current) {
             stoppingRef.current = false;
+            noteStopped(timing);
             if (result?.uri) {
               console.log(`[video] ${logTag} recording stopped, uri ready; uploading`);
               await handleUpload(result.uri, timing);
@@ -598,6 +610,7 @@ export function useVideoRecorder(
               : 0;
             const hitCap = elapsedMs >= maxDurationSeconds * 1000 - CAP_DETECTION_TOLERANCE_MS;
             markTruncated(hitCap ? "limit" : "interrupted");
+            noteStopped(timing);
             if (result?.uri) {
               // The clip is real: save it rather than discard it.
               console.warn(

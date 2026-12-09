@@ -12,6 +12,7 @@ import { useMatchReconciler, type ReconcileSnapshot } from "./use-match-reconcil
 import { timekeeperStatePollMs, useTimekeeperState } from "./use-timekeeper-state";
 import { noContestExit, type NoContestExitReason } from "./no-contest-exit";
 import { HOME_HREF } from "@/lib/deep-links/retired-routes";
+import { abandonStage, trackMatchAbandoned, trackMatchCompleted, type MatchAbandonReason } from "./match-analytics";
 
 /** The timekeeper's reasoned exit after the seat was released (P-TKS-05 frame 5). */
 export interface SeatEndedState {
@@ -208,6 +209,22 @@ export function useWizardSync({
     [trackSummary],
   );
 
+  // Analytics (spec posthog 7, #15): the step became `summary`, on any path
+  // (mount, refine, a step's own move, the reconciler). An effect on the
+  // committed step, never inside `trackSummary` or a state updater; once per
+  // match (`trackOnce`).
+  React.useEffect(() => {
+    if (step === "summary") trackMatchCompleted(matchId, rolesRef.current);
+  }, [step, matchId]);
+
+  /** Analytics (#17): the first exit cause for this match wins (`trackOnce`). */
+  const noteAbandoned = React.useCallback(
+    (reason: MatchAbandonReason, r: MatchRoles | null = rolesRef.current) => {
+      trackMatchAbandoned(matchId, r, abandonStage(stepRef.current), reason);
+    },
+    [matchId],
+  );
+
   /** The wizard's one exit for a match that ended without a result (remote
    * cancel, or a DB snapshot that is cancelled or voided). Idempotent: it
    * marks the wizard exiting, so a second trigger neither toasts nor
@@ -216,11 +233,13 @@ export function useWizardSync({
     (description = "This match was cancelled.", title = "Match cancelled", pastGuard = false) => {
       if (exitingRef.current) return;
       exitingRef.current = true;
+      // A more specific cause noted first wins; otherwise a plain cancel (a remote one included).
+      noteAbandoned("cancelled");
       toast.info({ text1: title, description });
       if (pastGuard) exitMatchTo(router, exitHref, { pastGuard });
       else exitMatchTo(router, exitHref);
     },
-    [router, exitHref],
+    [router, exitHref, noteAbandoned],
   );
 
   /**
@@ -286,6 +305,7 @@ export function useWizardSync({
   React.useEffect(() => {
     const r = rolesRef.current;
     if (!lostAccess || r?.viewer !== "timekeeper") return;
+    noteAbandoned("lost_seat", r);
     if (seatEndReason === "camera_denied" || seatEndReason === "consent_refused") {
       // Nothing else may exit this wizard now; the screen's own button does.
       exitingRef.current = true;
@@ -294,7 +314,7 @@ export function useWizardSync({
       return;
     }
     exitNoContest("no_longer_timekeeper", r, seatEndReason);
-  }, [lostAccess, seatEndReason, exitNoContest]);
+  }, [lostAccess, seatEndReason, exitNoContest, noteAbandoned]);
   const leaveSeatEnded = React.useCallback(() => {
     exitMatchTo(router, HOME_HREF, { pastGuard: true });
   }, [router]);
@@ -341,14 +361,17 @@ export function useWizardSync({
       const action = planReconcile({ current, snapshot, roles: snapshotRoles, initial });
       if (action.type === "exit") {
         if (action.reason === "voided") {
+          noteAbandoned("voided", snapshotRoles);
           exitCancelled(
             "This result was voided on review. Any rating change was reversed.",
             "Match voided",
           );
         } else if ("cancelReason" in action) {
           // Timekeeper mode: the cancel carries its reason.
+          noteAbandoned(action.cancelReason ?? "cancelled", snapshotRoles);
           exitAfterActor(action.cancelReason ?? null, snapshotRoles);
         } else {
+          noteAbandoned("cancelled", snapshotRoles);
           exitCancelled();
         }
         return;
@@ -372,7 +395,7 @@ export function useWizardSync({
       trackSummary(current, action.step);
       setStepState(action.step);
     },
-    [applyMatch, currentAthleteId, exitCancelled, exitAfterActor, refresh, refreshTimekeeperState, trackSummary],
+    [applyMatch, currentAthleteId, exitCancelled, exitAfterActor, noteAbandoned, refresh, refreshTimekeeperState, trackSummary],
   );
 
   const { reconcileNow, onChannelStatus } = useMatchReconciler({

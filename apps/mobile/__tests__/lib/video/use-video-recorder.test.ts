@@ -35,6 +35,10 @@ jest.mock("@/lib/video/upload-telemetry", () => ({
   trackCaptureBitrate: (...args: unknown[]) => mockTrackCaptureBitrate(...args),
 }));
 
+// PostHog events 19 and 20, asserted in "product analytics" below.
+const mockTrack = jest.fn();
+jest.mock("@/lib/analytics", () => ({ track: (...a: unknown[]) => mockTrack(...a), trackOnce: jest.fn() }));
+
 const mockGetCameraPermission = jest.fn(async () => ({ granted: true, canAskAgain: true }));
 const mockGetMicPermission = jest.fn(async () => ({ granted: true, canAskAgain: true }));
 
@@ -1527,5 +1531,94 @@ describe("capture bitrate", () => {
     });
     expect(cam.recordAsync).toHaveBeenCalledTimes(2);
     expect(cam.stopRecording).toHaveBeenCalled();
+  });
+});
+
+describe("product analytics (PostHog events 19 and 20)", () => {
+  const sent = (name: string) => mockTrack.mock.calls.filter(([e]) => e === name).map(([, p]) => p);
+
+  function manualCamera() {
+    let resolveRecord: ((v: { uri: string } | undefined) => void) | null = null;
+    return {
+      recordAsync: jest.fn(
+        () =>
+          new Promise<{ uri: string } | undefined>((res) => {
+            resolveRecord = res;
+          }),
+      ),
+      stopRecording: jest.fn(() => resolveRecord?.({ uri: "file://clip.mp4" })),
+      settle: (v: { uri: string } | undefined) => resolveRecord?.(v),
+    };
+  }
+
+  it("a recorded match: recording_started once, then recording_stopped with whole seconds, not truncated", async () => {
+    mockStartUpload.mockImplementationOnce(uploadSucceeds);
+    const nowSpy = jest.spyOn(Date, "now");
+    nowSpy.mockReturnValue(1_791_000_000_000);
+    const { result } = renderHook(() => useVideoRecorder("M", "A", 600));
+    const cam = manualCamera();
+    result.current.cameraRef.current = cam as never;
+    act(() => result.current.markCameraReady());
+    let startPromise!: Promise<void>;
+    act(() => {
+      startPromise = result.current.start();
+    });
+    await waitFor(() => expect(cam.recordAsync).toHaveBeenCalledTimes(1));
+    expect(sent("recording_started")).toEqual([{ match_id: "M" }]);
+    expect(sent("recording_stopped")).toEqual([]);
+    nowSpy.mockReturnValue(1_791_000_125_400);
+    await act(async () => {
+      await result.current.stop();
+      await startPromise;
+    });
+    nowSpy.mockRestore();
+    expect(sent("recording_stopped")).toEqual([{ match_id: "M", duration_s: 125, truncated: false }]);
+    expect(sent("recording_started")).toHaveLength(1);
+  });
+
+  it("an OS-ended clip is truncated; with no file it still reports the stop", async () => {
+    const nowSpy = jest.spyOn(Date, "now");
+    nowSpy.mockReturnValue(1_700_000_000_000);
+    const { result } = renderHook(() => useVideoRecorder("M", "A", 600));
+    const cam = manualCamera();
+    result.current.cameraRef.current = cam as never;
+    act(() => result.current.markCameraReady());
+    act(() => {
+      void result.current.start();
+    });
+    await waitFor(() => expect(cam.recordAsync).toHaveBeenCalledTimes(1));
+    nowSpy.mockReturnValue(1_700_000_120_000);
+    await act(async () => {
+      cam.settle(undefined);
+    });
+    await waitFor(() => expect(result.current.state).toBe("error"));
+    nowSpy.mockRestore();
+    expect(sent("recording_stopped")).toEqual([{ match_id: "M", duration_s: 120, truncated: true }]);
+  });
+
+  it("a start that never reaches the camera sends nothing", async () => {
+    const { result } = renderHook(() => useVideoRecorder("M", "A"));
+    await act(async () => {
+      await result.current.start();
+    });
+    expect(sent("recording_started")).toEqual([]);
+    expect(sent("recording_stopped")).toEqual([]);
+  });
+
+  it("practice (upload off) sends nothing", async () => {
+    const { result } = renderHook(() => useVideoRecorder("practice", "A", 30, { upload: false }));
+    const cam = manualCamera();
+    result.current.cameraRef.current = cam as never;
+    act(() => result.current.markCameraReady());
+    let startPromise!: Promise<void>;
+    act(() => {
+      startPromise = result.current.start();
+    });
+    await waitFor(() => expect(cam.recordAsync).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await result.current.stop();
+      await startPromise;
+    });
+    expect(mockTrack).not.toHaveBeenCalled();
   });
 });
