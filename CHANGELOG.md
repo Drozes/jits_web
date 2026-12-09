@@ -4,7 +4,7 @@
 
 ### Mobile: App Store version gate (force store update)
 
-JS-only, OTA-eligible on runtime 1.0 (`release/1.0.x`) and runtime 1.1 (`release/1.1`): it uses only RN core (`AppState`, `Linking`, `Platform`), `expo-application`, `expo-constants` and `@react-native-async-storage/async-storage`, all compiled into the 1.0 binary. No dependency, `app.json` or native config change. Needs the jr_be `public.app_version_policy` table (anon and authenticated read); without it the read fails and the gate fails open (nothing shows).
+JS-only, OTA-eligible on runtime 1.0 and runtime 1.1 (published 2026-12-09 from `release/1.0-store-gate` on the 1.0 OTA base and `release/1.1-store-gate` on the 1.1 OTA base): it uses only RN core (`AppState`, `Linking`, `Platform`), `expo-application`, `expo-constants` and `@react-native-async-storage/async-storage`, all compiled into the 1.0 binary. No dependency, `app.json` or native config change. Needs the jr_be `public.app_version_policy` table (anon and authenticated read); without it the read fails and the gate fails open (nothing shows).
 
 **Added**
 - `packages/shared/src/api/app-version-policy.ts` (export `@jits/shared/api/app-version-policy`): `getAppVersionPolicy(client, platform)` reads `min_supported_version`, `recommended_version` and `message` for one platform; no row is `{ ok: true, data: null }`, never throws. Untyped table read until `npm run db:types` runs against the migration.
