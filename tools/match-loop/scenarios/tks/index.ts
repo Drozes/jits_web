@@ -16,11 +16,16 @@ import { HarnessError } from "../../lib/util";
 import { TKS_STUBS } from "./stubs";
 import ts00 from "./ts00-bot-protocol";
 import ts01 from "./ts01-happy-path";
+import ts19 from "./ts19-own-weight-happy";
+import ts20 from "./ts20-own-weight-d12";
+import ts21 from "./ts21-own-weight-flag";
+import ts22 from "./ts22-capability-mix";
+import ts24 from "./ts24-edit-cap";
 
 export { TKS_STUBS, type TksStub } from "./stubs";
 
 /** The TS scenarios written so far (a written one replaces its stub). */
-const WRITTEN: Record<string, Scenario> = { "TS-00": ts00, "TS-01": ts01 };
+const WRITTEN: Record<string, Scenario> = { "TS-00": ts00, "TS-01": ts01, "TS-19": ts19, "TS-20": ts20, "TS-21": ts21, "TS-22": ts22, "TS-24": ts24 };
 
 export const TKS_SCENARIOS: Scenario[] = TKS_STUBS.map((s): Scenario => WRITTEN[s.id] ?? {
   id: s.id,

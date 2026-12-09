@@ -8,7 +8,8 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { liveGoAt, ownWeightNext } from "../bot/match-side";
 import { resolve } from "node:path";
 import { applyDevSimConfig, DEV_SIM_OFF } from "../../../apps/mobile/lib/dev/dev-control-protocol";
 import { castFor, castRunsFor, castTag, parseSimRole, roleOf, SIM_ROLES, singleSimCast, THREE_SIM_CAST, uiAccounts } from "../scenarios/roles";
@@ -209,7 +210,7 @@ test("the ten negative controls of plan 7.5 each sit on their scenario", () => {
 });
 
 test("every TS scenario not written yet is a stub (never runs); all are in tier tks only, never in the flag-OFF guard", () => {
-  const written = new Set(["TS-00", "TS-01"]);
+  const written = new Set(["TS-00", "TS-01", "TS-19", "TS-20", "TS-21", "TS-22", "TS-24"]);
   for (const s of TKS_SCENARIOS) {
     assert.equal(s.stub === true, !written.has(s.id), s.id);
     assert.equal(s.tier, "tks", s.id);
@@ -284,4 +285,38 @@ test("a scenario the cast does not cover is recorded not_run and fails the run; 
   assert.equal(castRunsFor({ simRoles: [] }, { simRole: "all", threeSims: false }), null, "TS-00 and TS-16 run once with no cast");
   assert.deepEqual(castRunsFor({ simRoles: [] }, { simRole: "challenger", threeSims: false }), [], "and are recorded not_run under one role");
   assert.match(readFileSync(resolve(__dirname, "../run.ts"), "utf8"), /const res = notRunResult\(s, why\);[^]*?results\.push\(res\);/);
+});
+
+// --- the two-athlete bot's own-weight mode (TS-19 to TS-22) ----------------------------
+
+test("ownWeightNext: follow a started match, start once both ready rows exist, re-ready only when asked and my row was cleared", () => {
+  const v = (readyIds: string[], status = "pending", startedAt: string | null = null) => ({ status, startedAt, readyIds });
+  const on = { autoStart: true, tapped: false };
+  assert.equal(ownWeightNext(v(["me", "opp"]), "me", "opp", on), "start");
+  assert.equal(ownWeightNext(v(["me"]), "me", "opp", on), "wait", "the opponent's row is missing");
+  assert.equal(ownWeightNext(v(["me", "opp"]), "me", "opp", { autoStart: false, tapped: false }), "wait", "a held start (TS-20)");
+  assert.equal(ownWeightNext(v([], "in_progress", "2026-12-08T00:00:00Z"), "me", "opp", on), "follow");
+  assert.equal(ownWeightNext(v(["opp"]), "me", "opp", { autoStart: true, tapped: true }), "reready", "an edit cleared my row (D-12)");
+  assert.equal(ownWeightNext(v(["opp"]), "me", "opp", on), "wait", "never re-ready unasked");
+});
+
+test("liveGoAt takes the own-weight countdown's length (10 s when a phone films), 3 s by default", () => {
+  const t0 = Date.parse("2026-12-08T00:00:00Z");
+  assert.equal(liveGoAt(new Date(t0).toISOString(), t0), t0 + 3_000);
+  assert.equal(liveGoAt(new Date(t0).toISOString(), t0, 10_000), t0 + 10_000);
+});
+
+test("the own-weight ready sends the opponent's RAW rated weight from the state (PM-TKS-38), never a label", () => {
+  const bot = readFileSync(resolve(__dirname, "../bot/match-side.ts"), "utf8");
+  assert.match(bot, /const seen = ratedWeightOf\(state, this\.opponentId\);[^]*?markReady\(this\.client, this\.matchId, seen\)/);
+});
+
+test("every written scenario with a negative control records the oracle its control names", () => {
+  for (const s of TKS_STUBS.filter((x) => x.control)) {
+    const w = TKS_SCENARIOS.find((x) => x.id === s.id)!;
+    if (w.stub) continue;
+    const file = readdirSync(resolve(__dirname, "../scenarios/tks")).map((f) => readFileSync(resolve(__dirname, "../scenarios/tks", f), "utf8")).find((t) => t.includes(`id: "${s.id}"`) && !t.includes("covers:"));
+    assert.ok(file, `${s.id}: its scenario file`);
+    assert.ok(file!.includes(`"${s.control!.mustFail}"`), `${s.id} records ${s.control!.mustFail}`);
+  }
 });

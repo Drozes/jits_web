@@ -10,6 +10,7 @@ import { tkDb } from "../../oracle/tk-db";
 import { db } from "../../oracle/db";
 import { armAtLaunch, clearAtLaunch, DevSim } from "../../sim/dev-sim";
 import { TimekeeperRoleScreens } from "../../sim/timekeeper-role-screens";
+import type { Idb } from "../../sim/idb";
 import { TimekeeperBot } from "../../bot/timekeeper";
 import { AI_PROCESSING_CONSENT_VERSION } from "@jits/shared/api/moderation";
 import { prepare } from "../flows";
@@ -182,9 +183,22 @@ async function timekeeperRole(ctx: ScenarioCtx, challengerKey: "red" | "green", 
 }
 
 /** The own-weight face-off's Ready (slice B, TKS-142): "Ready at {w.d} lbs". */
-const READY_AT = { id: "ready-button", label: /^Ready at \d+\.\d lbs$/ };
+export const READY_AT = { id: "ready-button", label: /^Ready at \d+\.\d lbs$/ };
 /** The film card's switch when ON (TKS-A041). */
-const FILM_ON = { id: "own-weight-film-switch", label: "Film from your phone too, on" };
+export const FILM_ON = { id: "own-weight-film-switch", label: "Film from your phone too, on" };
+
+/** The film card's label once its inputs are in (`own-weight-film-settling` gone), or why not. */
+export async function filmCardSettled(idb: Idb): Promise<string> {
+  return pollUntil(
+    "the film card settled",
+    async () => {
+      const els = await idb.describe();
+      if (els.some((e) => e.AXUniqueId === "own-weight-film-settling")) return undefined;
+      return els.find((e) => e.AXUniqueId === FILM_ON.id)?.AXLabel ?? els.find((e) => e.AXUniqueId === "own-weight-film-locked")?.AXLabel ?? "no film card";
+    },
+    { timeoutMs: 15_000 },
+  ).catch(() => "still settling");
+}
 
 /**
  * The athlete roles: Blue is the challenger (Blue challenges Red from the
@@ -295,11 +309,7 @@ async function athleteRole(ctx: ScenarioCtx, role: "challenger" | "challenged"):
 
                 // Blue's face-off: Ready at the rated weight, the film card ON with no tap.
                 await ctx.step("Blue reaches the own-weight face-off (Ready at)", () => sim.idb.waitFor(READY_AT, 45_000));
-                const film = await pollUntil("the film card settled", async () => {
-                  const els = await sim.idb.describe();
-                  if (els.some((e) => e.AXUniqueId === "own-weight-film-settling")) return undefined;
-                  return els.find((e) => e.AXUniqueId === FILM_ON.id)?.AXLabel ?? els.find((e) => e.AXUniqueId === "own-weight-film-locked")?.AXLabel ?? "no film card";
-                }, { timeoutMs: 15_000 }).catch(() => "still settling");
+                const film = await filmCardSettled(sim.idb);
                 ctx.eq("ui:film-card-on-with-no-tap", FILM_ON.label, film, "simulated camera, consent seeded current");
                 ctx.eq("ui:no-weight-check-plate", false, !!(await sim.idb.find({ id: "faceoff-weight-check-plate" })));
                 await ctx.step("Blue taps Ready at", () => sim.idb.tapQ({ ...READY_AT, enabled: true }, 10_000));

@@ -64,6 +64,7 @@ import {
   startMatch,
 } from "@jits/shared/api/mutations";
 import { getMatchConfirmations, getMatchDetails } from "@jits/shared/api/queries";
+import { getTimekeeperMatchState, markReady, ratedWeightOf, reweighOwnWeight, type TimekeeperMatchState } from "@jits/shared/api/timekeeper";
 import {
   checkOpponentWeight,
   checksFor,
@@ -250,9 +251,28 @@ export function confirmDecision(s: ConfirmSignals): { outcome: ConfirmOutcome; d
  * `started_at` plus the countdown, but never more than one countdown after
  * the live stage mounted. Unparseable: GO at mount (no countdown).
  */
-export function liveGoAt(startedAt: string, mountedAt: number): number {
-  const serverGo = Date.parse(startedAt) + APP_TIMING.COUNTDOWN_MS;
-  return Number.isFinite(serverGo) ? Math.min(serverGo, mountedAt + APP_TIMING.COUNTDOWN_MS) : mountedAt;
+export function liveGoAt(startedAt: string, mountedAt: number, countdownMs: number = APP_TIMING.COUNTDOWN_MS): number {
+  const serverGo = Date.parse(startedAt) + countdownMs;
+  return Number.isFinite(serverGo) ? Math.min(serverGo, mountedAt + countdownMs) : mountedAt;
+}
+
+/**
+ * What the own-weight face-off does next, from one state read (pure, for
+ * tests): follow a started match, start once both ready rows exist (the
+ * auto-start race, `useDualAutoStart`), re-ready when my row was cleared by
+ * an edit (D-12; only when the caller asks), or wait.
+ */
+export function ownWeightNext(
+  s: { status: string | null; startedAt: string | null; readyIds: readonly string[] },
+  meId: string,
+  opponentId: string,
+  opts: { autoStart: boolean; tapped: boolean },
+): "follow" | "start" | "reready" | "wait" {
+  if (s.status === "in_progress" && s.startedAt) return "follow";
+  const mine = s.readyIds.includes(meId);
+  if (opts.tapped && !mine) return "reready";
+  if (opts.autoStart && mine && s.readyIds.includes(opponentId)) return "start";
+  return "wait";
 }
 
 const TICK_MS = 100;
@@ -658,10 +678,102 @@ export class MatchSide {
     }
   }
 
-  /** Into the live step: the countdown runs until GO (`liveGoAt`). */
-  private enterLive(startedAt: string): void {
-    this.goAt = liveGoAt(startedAt, Date.now());
+  /** Into the live step: the countdown runs until GO (`liveGoAt`); an own-weight start says its length. */
+  private enterLive(startedAt: string, countdownMs: number = APP_TIMING.COUNTDOWN_MS): void {
+    this.goAt = liveGoAt(startedAt, Date.now(), countdownMs);
     this.enter("live");
+  }
+
+  // --- own-weight rules (two-athlete, D-9, plan 5.3) --------------------------
+
+  /** The state document as this athlete reads it (`get_timekeeper_match_state`). */
+  async ownWeightState(): Promise<TimekeeperMatchState | null> {
+    const r = await this.trace.rpc(this.actor, "getTimekeeperMatchState", { matchId: this.matchId }, () => getTimekeeperMatchState(this.client, this.matchId));
+    return r.ok ? r.data : null;
+  }
+
+  /**
+   * Ready at the opponent weight on screen: `mark_match_ready` with the
+   * opponent's RAW two-decimal rated weight from the state (PM-TKS-38), then
+   * the shipped ready_signal as a hint only (plan 5.3 Freshness). Returns the
+   * server's refusal code, or null.
+   */
+  async markReadyOwnWeight(): Promise<string | null> {
+    const state = await this.ownWeightState();
+    const seen = ratedWeightOf(state, this.opponentId);
+    const r = await this.trace.rpc(this.actor, "markReady", { matchId: this.matchId, seen }, () => markReady(this.client, this.matchId, seen));
+    if (!r.ok) return (r.error as { code?: string }).code ?? "error";
+    this.send(E.READY_SIGNAL, { athlete_id: this.meId });
+    return null;
+  }
+
+  /** "Not my weight? Edit" (B-03): this match's rated weight. Returns the refusal code, or null. */
+  async reweighOwnWeight(lbs: number): Promise<string | null> {
+    const r = await this.trace.rpc(this.actor, "reweighOwnWeight", { matchId: this.matchId, lbs }, () => reweighOwnWeight(this.client, this.matchId, lbs));
+    if (!r.ok) return (r.error as { code?: string }).code ?? "error";
+    this.send(E.READY_SIGNAL, { athlete_id: this.meId });
+    return null;
+  }
+
+  /**
+   * The own-weight face-off on this side, as `useOwnWeightFaceoff` plus
+   * `useDualAutoStart` run it: no weigh-in step and no opponent check; ready
+   * is the server's `match_ready` row (`markReadyOwnWeight`); once both rows
+   * exist both phones race `start_match`, the loser follows the started match;
+   * an `athletes_not_ready` refusal is a stale view (re-read, no retry storm).
+   * The countdown is the length `start_match` returned (`countdown_seconds`:
+   * 10 s when a phone films, else 3), or the state's when following.
+   * `autoStart: false` models a phone whose start is held (the interceptor of
+   * TS-20); `reready` re-taps when an edit cleared my row.
+   */
+  async readyOwnWeight(
+    timeoutMs: number,
+    opts: { tapReady?: boolean; autoStart?: boolean; reready?: boolean } = {},
+  ): Promise<ReadyOutcome & { countdownSeconds?: number; refusals: string[] }> {
+    const { tapReady = true, autoStart = true, reready = false } = opts;
+    if (this.step !== "ready") this.enter("ready");
+    const refusals: string[] = [];
+    let tapped = false;
+    if (tapReady) {
+      await this.think();
+      const code = await this.markReadyOwnWeight();
+      if (code) refusals.push(`ready:${code}`);
+      else tapped = true;
+    }
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const st = await this.ownWeightState();
+      const m = await getMatchDetails(this.client, this.matchId);
+      if (m?.status === "cancelled") {
+        this.enter("exited");
+        return { kind: "cancelled", via: "reconciler", refusals };
+      }
+      const view = { status: m?.status ?? null, startedAt: m?.started_at ?? null, readyIds: (st?.ready ?? []).map((r) => r.athleteId) };
+      const next = ownWeightNext(view, this.meId, this.opponentId, { autoStart, tapped: tapped && reready });
+      if (next === "follow") {
+        const cd = (st as { countdownSeconds?: number | null } | null)?.countdownSeconds ?? 3;
+        this.enterLive(view.startedAt!, cd * 1000);
+        return { kind: "started", startedAt: view.startedAt!, via: "reconciler", countdownSeconds: cd, refusals };
+      }
+      if (next === "reready") {
+        const code = await this.markReadyOwnWeight();
+        if (code) refusals.push(`reready:${code}`);
+      } else if (next === "start") {
+        const r = await this.trace.rpc(this.actor, "startMatch", { matchId: this.matchId }, () => startMatch(this.client, this.matchId));
+        if (r.ok && r.data.started_at) {
+          const cd = r.data.countdown_seconds ?? 3;
+          await this.sendAwaited(E.TIMER_STARTED, { started_at: r.data.started_at });
+          this.enterLive(r.data.started_at, cd * 1000);
+          return { kind: "started", startedAt: r.data.started_at, via: "self", countdownSeconds: cd, refusals };
+        }
+        refusals.push(`start:${r.ok ? "no_started_at" : r.error.message}`);
+        await pace(1_000);
+      }
+      if (Date.now() >= deadline) {
+        throw new ExpectationTimeout("the own-weight face-off to start (bot side)", timeoutMs, { view, refusals });
+      }
+      await pace(500);
+    }
   }
 
   /**
