@@ -345,9 +345,12 @@ function StartControl({ gate, starting, onStart }: { gate: StartGate; starting: 
       <FightButton testID="faceoff-start" label={TIMEKEEPER_COPY["TK-K6"]} height={72} disabled={!gate.canStart} onPress={onStart} />
       {gate.reason?.kind === "hold" ? (
         // P-TKS-04 frame 6 draws only this line under Start during a weight hold (PM-TKS-88 M-3).
-        <Text testID="faceoff-hold-line" className="font-body" style={[typeStep("small"), { textAlign: "center", color: p.text2 }]}>
-          {TIMEKEEPER_COPY["TKS-211"]}
-        </Text>
+        // An accessible View carries the testID: idb lists no Text's testID, and the harness reads this line.
+        <View testID="faceoff-hold-line" accessible accessibilityLabel={TIMEKEEPER_COPY["TKS-211"]}>
+          <Text className="font-body" style={[typeStep("small"), { textAlign: "center", color: p.text2 }]}>
+            {TIMEKEEPER_COPY["TKS-211"]}
+          </Text>
+        </View>
       ) : (
         <Text testID="faceoff-stay-in-app" className="font-body" style={[typeStep("small"), { textAlign: "center", color: p.text2 }]}>
           {TIMEKEEPER_COPY["TKS-228"]}

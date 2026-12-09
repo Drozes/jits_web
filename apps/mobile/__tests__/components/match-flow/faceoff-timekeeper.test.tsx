@@ -16,7 +16,7 @@
  */
 import * as React from "react";
 import { Alert, BackHandler, Linking } from "react-native";
-import { act, fireEvent, render } from "@testing-library/react-native";
+import { act, fireEvent, render, within } from "@testing-library/react-native";
 
 jest.mock("lucide-react-native", () => {
   const RN = require("react-native");
@@ -312,7 +312,12 @@ describe("Start (TK-K6) and its reason (frames 1, 2, 3, 6; P-TKS-04 frame 6)", (
   it("PM-TKS-88 M-3: during a weight hold the line under Start is TKS-211 (P-TKS-04 frame 6), not the stay-in-the-app line", async () => {
     const held = render(<Screen state={tkState({ ready: [CH, OP], startBlockers: ["weight_flagged"] })} />);
     await flush();
-    expect(textOf(held, "faceoff-hold-line")).toBe(C["TKS-211"]);
+    // The harness reads the line by an accessible View's testID and label (idb lists no Text's testID).
+    const hold = held.getByTestId("faceoff-hold-line");
+    expect(hold.props.accessible).toBe(true);
+    expect(hold.props.accessibilityLabel).toBe(C["TKS-211"]);
+    within(hold).getByText(C["TKS-211"]);
+    expect(hold.type).toBe("View");
     expect(held.queryByTestId("faceoff-stay-in-app")).toBeNull();
     held.unmount();
     // Negative: with no hold the stay-in-the-app line is back and TKS-211 is gone.
