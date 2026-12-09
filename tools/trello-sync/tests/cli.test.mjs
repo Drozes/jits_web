@@ -198,21 +198,67 @@ test("link / unlink: dry run by default, refuses a foreign external_ref, unlink 
   assert.equal(h.db.jits_web.find((b) => b.id === "jits-mafl").external_ref, "");
 });
 
-test("setup-board creates missing lists and labels once, never Blocked (create: false)", async () => {
+const APPROVED_SETUP = [
+  "list Blocked",
+  "list Done",
+  "label Mobile blue",
+  "label Web sky",
+  "label Backend purple",
+  "label Marketing pink",
+  "label Launch blocker red",
+  "label Needs decision orange",
+  "label Linked to beads black",
+];
+
+test("config: setup-board's dry run against the fixture creates exactly Blocked, Done and the approved labels, nothing else", async () => {
+  const h = harness();
+  assert.equal(await h.run("setup-board", "--board-fixture", join(FIXTURES, "board.json")), 0);
+  assert.equal(h.trello.calls.length, 0);
+  const would = h.lines
+    .join("\n")
+    .split("\n")
+    .filter((l) => /WOULD/.test(l))
+    .map((l) => {
+      const list = l.match(/create list "(.+)" \(role/);
+      if (list) return `list ${list[1]}`;
+      const label = l.match(/create label "(.+)" \((\w+)\)/);
+      return label ? `label ${label[1]} ${label[2]}` : `unexpected: ${l}`;
+    });
+  assert.deepEqual(would, APPROVED_SETUP);
+});
+
+test("config: approved board structure (lists with roles, labels with routing)", () => {
+  const raw = JSON.parse(readFileSync(new URL("../config.json", import.meta.url), "utf8"));
+  assert.deepEqual(
+    Object.entries(raw.lists).map(([n, s]) => [n, s.role]),
+    [
+      ["Current Sprint", "sprint"],
+      ["Bug Fixes", "bug"],
+      ["Ideas", "idea"],
+      ["Social Media, Marketing & Community", "marketing"],
+      ["Blocked", "blocked"],
+      ["Done", "done"],
+    ],
+  );
+  assert.equal(raw.lists.Blocked.create, true);
+  assert.equal(raw.lists.Done.create, true);
+  assert.equal(raw.labels.Mobile.repo, "jits_web");
+  assert.equal(raw.labels.Web.repo, "jits_web");
+  assert.equal(raw.labels.Backend.repo, "jr_be");
+  assert.equal(raw.labels.Marketing.beadLabel, "marketing");
+  assert.equal(raw.labels["Launch blocker"].beadLabel, "launch-blocker");
+  assert.equal(raw.labels["Needs decision"].beadLabel, "needs-decision");
+  assert.deepEqual(raw.linkedLabel, { name: "Linked to beads", color: "black" });
+});
+
+test("setup-board creates missing lists and labels once, including Blocked", async () => {
   const h = harness();
   assert.equal(await h.run("setup-board"), 0);
   assert.equal(writeCount(h), 0);
   assert.equal(await h.run("setup-board", "--apply"), 0);
-  const created = h.trello.writes().map((c) => `${c.path} ${c.body.name}`);
-  assert.deepEqual(created, [
-    "/1/lists Done",
-    "/1/labels Mobile",
-    "/1/labels Web",
-    "/1/labels Backend",
-    "/1/labels Marketing",
-    "/1/labels Linked to beads",
-  ]);
-  assert.ok(!h.board.lists.some((l) => l.name === "Blocked"));
+  const created = h.trello.writes().map((c) => (c.path === "/1/lists" ? `list ${c.body.name}` : `label ${c.body.name} ${c.body.color}`));
+  assert.deepEqual(created, APPROVED_SETUP);
+  assert.ok(h.board.lists.some((l) => l.name === "Blocked"));
   const n = writeCount(h);
   assert.equal(await h.run("setup-board", "--apply"), 0);
   assert.equal(writeCount(h), n, "second run creates nothing");

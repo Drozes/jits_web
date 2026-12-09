@@ -11,21 +11,23 @@
   "defaultRepo": "jits_web",
   "reopenRole": "sprint",
   "externalRefPrefix": "trello:",
-  "linkedLabel": { "name": "Linked to beads", "color": "sky" },
+  "linkedLabel": { "name": "Linked to beads", "color": "black" },
   "beadLabelsOnCreate": ["trello"],
   "lists": {
     "Current Sprint": { "role": "sprint" },
     "Bug Fixes": { "role": "bug" },
     "Ideas": { "role": "idea" },
     "Social Media, Marketing & Community": { "role": "marketing" },
-    "Blocked": { "role": "blocked", "create": false },
-    "Done": { "role": "done" }
+    "Blocked": { "role": "blocked", "create": true },
+    "Done": { "role": "done", "create": true }
   },
   "labels": {
-    "Mobile": { "beadLabel": "mobile", "repo": "jits_web", "color": "green" },
-    "Web": { "beadLabel": "web", "repo": "jits_web", "color": "blue" },
+    "Mobile": { "beadLabel": "mobile", "repo": "jits_web", "color": "blue" },
+    "Web": { "beadLabel": "web", "repo": "jits_web", "color": "sky" },
     "Backend": { "beadLabel": "backend", "repo": "jr_be", "color": "purple" },
-    "Marketing": { "beadLabel": "marketing", "color": "pink" }
+    "Marketing": { "beadLabel": "marketing", "color": "pink" },
+    "Launch blocker": { "beadLabel": "launch-blocker", "color": "red" },
+    "Needs decision": { "beadLabel": "needs-decision", "color": "orange" }
   },
   "roleDefaults": {
     "sprint": { "type": "task", "priority": 1, "status": "open" },

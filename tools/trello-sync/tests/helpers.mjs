@@ -206,7 +206,7 @@ export function linkedScenario() {
   const db = loadBeads();
   const done = addList(board, "Done");
   const blocked = addList(board, "Blocked");
-  for (const n of ["Mobile", "Web", "Backend", "Marketing"]) addLabel(board, n);
+  for (const n of ["Mobile", "Web", "Backend", "Marketing", "Launch blocker", "Needs decision"]) addLabel(board, n);
   addLabel(board, "Linked to beads");
   const link = (cardPrefix, beadId) => {
     const card = cardByName(board, cardPrefix);
