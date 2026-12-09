@@ -8,7 +8,7 @@
  * Source: apps/mobile/components/arena/challenge-sent-screen.tsx
  */
 import * as React from "react";
-import { act, fireEvent, render } from "@testing-library/react-native";
+import { act, fireEvent, render, within } from "@testing-library/react-native";
 
 jest.mock("react-native-reanimated", () => require("react-native-reanimated/mock"));
 jest.mock("lucide-react-native", () => {
@@ -51,6 +51,7 @@ jest.mock("@/components/arena/pre-pick-list", () => {
 import { ChallengeSentScreen, SENT_SCREEN_CLOSE_MS } from "@/components/arena/challenge-sent-screen";
 import { CANCEL_CHALLENGE, waitingForText } from "@/components/arena/arena-plates";
 import { TIMEKEEPER_COPY as C } from "@/lib/match-flow/timekeeper-copy";
+import { typeStep } from "@/lib/typography";
 
 const NOW = Date.parse("2026-12-05T12:00:00.000Z");
 const ME = { id: "me-1", displayName: "Marco Reyes" };
@@ -78,6 +79,22 @@ describe("frame 1: the sent challenge, pushed", () => {
     const style = s.getByTestId("challenge-sent-scroll").props.contentContainerStyle;
     expect(style.paddingTop).toBe(mockInsets.top + 8);
     expect(style.paddingBottom).toBe(16 + mockInsets.bottom);
+  });
+
+  it("item 7: the title is an accessible header View carrying the testID and the label; the Text inside is unchanged", () => {
+    const s = render(<ChallengeSentScreen challengeId="ch-1" me={ME} />);
+    const title = s.getByTestId("challenge-sent-title");
+    expect(title.type).toBe("View");
+    expect(title.props).toMatchObject({ accessible: true, accessibilityRole: "header", accessibilityLabel: waitingForText("D. Okafor") });
+    // No layout change: the wrapper adds no style, and the line keeps its font and size.
+    expect(title.props.style).toBeUndefined();
+    const text = within(title).getByTestId("challenge-sent-title-text");
+    expect(text.type).toBe("Text");
+    expect(text.props.className).toBe("font-heading");
+    expect(Object.assign({}, ...[text.props.style].flat(3).filter(Boolean))).toMatchObject({ fontSize: typeStep("title-l").fontSize });
+    // Negative: the header role moved to the wrapper; the Text no longer claims one of its own.
+    expect(text.props.accessibilityRole).toBeUndefined();
+    expect(s.getAllByRole("header")).toHaveLength(1);
   });
 
   it("draws the top bar, the kicker with its countdown, the title, the plate, the list and Cancel challenge", () => {
