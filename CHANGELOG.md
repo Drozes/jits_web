@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Mobile: Home feed, winner reels for everyone, source badges, timekeeper first look (home feed contract 2026-12-09)
+
+JS-only (OTA-eligible on runtime 1.1), no native, `app.json` / `app.config.js` or dependency change. Ships dark: it needs the jr_be `get_public_highlights` / `get_public_highlight_detail` migration and the fail-closed `public_highlights_enabled` flag. With the RPC missing, `enabled = false`, or `get_highlight_flags` not sending `public_enabled`, Home is exactly today's own carousel. Ported from the never-merged `feat/public-winner-highlights` branch, without its multi-angle player server flag, its `WIN` chip or its one-reel-per-match dedupe.
+
+**Added**
+- `packages/shared/src/api/highlight-share.ts`: `getPublicHighlights(client, { limit, before, beforeId, circle })` (`p_circle` `all` | `close` | `others`, a missing RPC reads as the disabled empty result), `getPublicHighlightDetail(client, id)` (a missing RPC reads as not found), `toPublicHighlightItem` (a malformed item drops only itself), `PublicHighlightItem.relation` (`friend` | `timed_by_you` | `other`; unknown or missing reads as `other`), and `HighlightFlags.publicEnabled` (`public_enabled`, false when absent). `packages/shared/src/types/database.ts` gains the two RPC signatures by hand until `npm run db:types` regenerates it.
+- `apps/mobile/lib/highlight/use-public-reel-lane.ts`: one paged slice of the public feed per hook (`usePublicReelLane(athleteId, "close" | "others")`, `fetchPublicPage`), fail closed on the flags (no RPC call), posters signed in one batch for 900 s and re-signed past 12 minutes, the block filter on the subject AND the opponent, silent failures, the server kill switch, cleared on sign-out.
+- `apps/mobile/components/highlight-viewer/public-reel-page.tsx`, `apps/mobile/lib/highlight/use-public-reel-playback.ts`, `apps/mobile/lib/highlight/use-public-highlight-fallback.ts`, `apps/mobile/components/highlight-viewer/viewer-subject-line.tsx`, `apps/mobile/components/highlight-viewer/reel-top-line.tsx`: another athlete's reel plays from its lane item (or, opened by link or push, from `get_public_highlight_detail` after the own read answers not found), signed for 900 s, with Report as the only action: no share, save, improve, seen marking or own-funnel telemetry. The meta shows the subject's name with its source tag.
+- `apps/mobile/lib/notifications/handlers.ts`: the `timekeeper_reel_ready` push (`data = { type, id, route: '/highlight/<id>?source=push' }`) opens the viewer like `highlight_ready`, is held during a match and shows no foreground banner while in one. It is not in the in-app bell.
+
+**Changed**
+- Home's one Highlights carousel (`apps/mobile/lib/highlight/use-home-highlights.ts`, `homeFeedOrder` in `apps/mobile/lib/highlight/reel-lane.ts`) merges own reels with the public feed read as two slices: building tiles, own unseen (the stable unseen group: a watched reel never moves), then close reels (friend and timed by you) newest first, then everything else (other athletes' winner reels and own seen reels) newest first. Everything after the close tier waits until the close slice has no more pages. De-duplicated by reel only, so a timekeeper keeps both athletes' reels of a match they timed. The swipe viewer pages all three sources in the same order (`laneLoadMore` in `apps/mobile/components/reels/open-reel.ts`); a failed public read never holds up own paging.
+- Source chips (`apps/mobile/components/reels/reel-tile-copy.ts`, `reel-tile-ready.tsx`): `FRIEND`, `YOU TIMED` (VoiceOver ", from a match you timed"), no chip on anyone else's reel, and `YOU` on own tiles only when the visible Home row also shows another athlete's reel (never on the Matches tab). The first-highlight celebration counts own reels only. Tile taps on another athlete's reel are not logged to the own-only funnel.
+
+**Tests**
+- New: `apps/mobile/__tests__/lib/highlight/use-public-reel-lane.test.tsx`. Extended: `packages/shared/src/api/highlight-share.test.ts` (relation, `p_circle`, missing RPC), `reel-lane.test.ts` (D6 tiers, both timed reels survive, YOU chip), `lane-carousels.test.tsx` (three-source paging), `reel-tile(-copy)` tests, `reel-types.test.ts`, `dashboard.test.tsx` (mixed sources, chips, blocks, public disabled or missing unchanged), `reel-pager.test.tsx` and `viewer-screen.test.tsx` (non-own pages via the public detail, the timekeeper push), `handlers.test.ts` (`timekeeper_reel_ready`).
+
 ### Mobile: film save with Photos access denied (owner demo 2026-12-09)
 
 **Fixed**
