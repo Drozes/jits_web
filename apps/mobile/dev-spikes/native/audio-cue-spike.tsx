@@ -7,7 +7,7 @@ import { View } from "react-native";
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from "expo-camera";
 import type { Candidate } from "./cue-players";
 import { useCueRun, type RunOptions } from "./use-cue-run";
-import { sendToMac } from "./spike-files";
+import { sendToMac, type Helper } from "./spike-files";
 import { Btn, Choice, LogLines, Mono, Section } from "./spike-ui";
 
 const LENGTHS = [
@@ -16,7 +16,7 @@ const LENGTHS = [
   { label: "10 min match", value: 600_000 },
 ];
 
-export function AudioCueSpike({ helperBase }: { helperBase: string }) {
+export function AudioCueSpike({ helper }: { helper: Helper }) {
   const cameraRef = React.useRef<CameraView | null>(null);
   const [camPerm, requestCam] = useCameraPermissions();
   const [micPerm, requestMic] = useMicrophonePermissions();
@@ -35,8 +35,8 @@ export function AudioCueSpike({ helperBase }: { helperBase: string }) {
     setSent("sending...");
     try {
       const codes: number[] = [];
-      if (run.result.videoUri) codes.push(await sendToMac(helperBase, run.result.videoUri));
-      codes.push(await sendToMac(helperBase, run.result.logUri));
+      if (run.result.videoUri) codes.push(await sendToMac(helper, run.result.videoUri));
+      codes.push(await sendToMac(helper, run.result.logUri));
       setSent(`sent, HTTP ${codes.join(", ")}`);
     } catch (err) {
       setSent(`send failed: ${String(err)}`);

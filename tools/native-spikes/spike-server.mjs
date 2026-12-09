@@ -4,10 +4,15 @@
  * LOCAL ONLY: it refuses any Supabase URL that is not on this Mac.
  *
  *   node tools/native-spikes/spike-server.mjs serve   [--port 8099] [--rate-mbps 4] [--lan-host <ip>] [--out <dir>] [--stack-env <file>]
- *   node tools/native-spikes/spike-server.mjs verify  <runId> [--out <dir>] [--stack-env <file>]
+ *   node tools/native-spikes/spike-server.mjs verify  <runId> [--unlocked-at <ISO time>] [--out <dir>] [--stack-env <file>]
  *   node tools/native-spikes/spike-server.mjs cleanup <runId>  [--stack-env <file>]
  *
- * serve, for the phone on the same Wi-Fi:
+ * serve, for the phone on the same Wi-Fi. It listens on every interface (the
+ * phone needs the LAN), so it prints a random token when it starts and
+ * refuses every request without it (403): header `x-spike-token` or query
+ * `token`. The owner types the token into the spike screen. Anyone else on the
+ * network gets nothing. `--token <t>` fixes it (tests only).
+
  *   GET  /health               who am I (no secrets)
  *   GET  /blob?bytes=N&seed=S  N deterministic bytes (AES-128-CTR keystream of S): the test file
  *   POST /ticket               {runId, bytes, mode}: a Supabase signed upload URL for
@@ -25,11 +30,16 @@
  * verify: downloads the stored object with the service key, hashes it, reads
  * its storage.objects row, and judges it against the expected bytes and the
  * phone's log (plan section 6 pass criteria; printed and written to
- * <out>/runs/<runId>.verify.json). Exit 0 PASS, 1 FAIL, 2 not measurable.
+ * <out>/runs/<runId>.verify.json). Exit 0 PASS, 1 FAIL, 2 NOT MEASURABLE.
+ * The lock is the LONGEST background period that ends after the upload
+ * started (clipped to the start). A period still open at the end of the log
+ * (iOS ended the app while locked) ends at the earliest of: the owner's
+ * `--unlocked-at <ISO time>` if given, the relaunch the next process recorded,
+ * the object's landing; with none of them it is not measurable.
  *
  * cleanup: deletes match-videos/native-spike/<runId>.mp4 (never anything else).
  */
-import { createCipheriv, createHash } from "node:crypto";
+import { createCipheriv, createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { appendFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -44,6 +54,20 @@ const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/;
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const DEFAULT_ENV = "/Users/msponagle/code/EloRated/jr_be-tks-integ/.env.jr_be_tks_integ";
 const LOCK_MIN_S = 600;
+const TOKEN_HEADER = "x-spike-token";
+const TOKEN_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+
+/** Six characters, easy to type on a phone (no 0/o, 1/l/i). */
+export function newToken() {
+  return Array.from(randomBytes(6), (b) => TOKEN_ALPHABET[b % TOKEN_ALPHABET.length]).join("");
+}
+
+export function tokenOk(expected, given) {
+  if (typeof given !== "string") return false;
+  const a = Buffer.from(expected);
+  const b = Buffer.from(given.trim().toLowerCase());
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 function today() {
   return new Date().toISOString().slice(0, 10);
@@ -163,7 +187,42 @@ function relayLog(out, runId) {
     .map((l) => JSON.parse(l));
 }
 
-export async function verify(stack, out, runId) {
+/**
+ * The lock to judge (F2, F4): the longest background period that ends after
+ * the upload started, clipped to the start. An open period (no `active`
+ * after it: the app process ended while locked) ends at the earliest known
+ * bound: the owner's unlock time, the next process's relaunch, the landing.
+ */
+export function lockPeriod(phone, landedAt, unlockedAt = null) {
+  const started = phone?.uploadStartedAtMs ?? null;
+  if (started === null) return { lock: null, unmeasurable: "the phone log has no upload start" };
+  let best = null;
+  let unmeasurable = null;
+  for (const i of backgroundIntervals(phone.events)) {
+    let to = i.to;
+    let endSource = "appstate active";
+    if (to === null) {
+      const bounds = [
+        [unlockedAt, "owner unlock time"],
+        [phone.relaunchedAtMs, "relaunch of the app"],
+        [landedAt, "object landed"],
+      ].filter(([t]) => Number.isFinite(t) && t > i.from);
+      if (!bounds.length) {
+        unmeasurable = "a background period never ended in the log and nothing bounds it (no --unlocked-at, no relaunch, no landing)";
+        continue;
+      }
+      [to, endSource] = bounds.reduce((m, b) => (b[0] < m[0] ? b : m));
+    }
+    if (to <= started) continue;
+    const from = Math.max(i.from, started);
+    const seconds = (to - from) / 1000;
+    if (!best || seconds > best.seconds) best = { from, to, seconds, endSource, open: i.to === null };
+  }
+  if (best && best.seconds >= LOCK_MIN_S) return { lock: best, unmeasurable: null };
+  return { lock: best, unmeasurable };
+}
+
+export async function verify(stack, out, runId, opts = {}) {
   const phoneFile = join(out, "runs", `${runId}.phone.json`);
   const phone = existsSync(phoneFile) ? JSON.parse(readFileSync(phoneFile, "utf8")) : null;
   const res = await fetch(`${stack.api}/storage/v1/object/${BUCKET}/${objectPath(runId)}`, {
@@ -174,41 +233,42 @@ export async function verify(stack, out, runId) {
   const bytes = phone?.file?.size ?? phone?.sizeBytes ?? stored?.size ?? 0;
   const expected = bytes ? await expectedDigest(runId, bytes) : null;
   const relay = relayLog(out, runId);
-  const bg = backgroundIntervals(phone?.events);
   const landedAt = row ? Date.parse(row.updated_at ?? row.created_at) : null;
-  const started = phone?.uploadStartedAtMs ?? null;
-  const lock = bg.find((i) => started !== null && (i.to === null || i.to > started)) ?? null;
-  const lockS = lock ? ((lock.to ?? Date.now()) - lock.from) / 1000 : 0;
+  const unlockedAt = opts.unlockedAt ? Date.parse(opts.unlockedAt) : null;
+  const { lock, unmeasurable } = lockPeriod(phone, landedAt, unlockedAt);
   const bytesAt = (t) => relay.filter((r) => r.kind === "progress" && r.at <= t).reduce((m, r) => Math.max(m, r.bytes), 0);
-  const relayWhileLocked = lock && relay.length ? bytesAt(lock.to ?? Date.now()) - bytesAt(lock.from) : null;
+  const relayWhileLocked = lock && relay.length ? bytesAt(lock.to) - bytesAt(lock.from) : null;
   const relayAttempts = relay.filter((r) => r.kind === "start").length;
-  const landedWhileLocked = !!(lock && landedAt && landedAt >= lock.from && (lock.to === null || landedAt <= lock.to));
+  const landedWhileLocked = !!(lock && landedAt && landedAt >= lock.from && landedAt <= lock.to);
 
   const checks = {
     B1_object_complete: !!stored && !!expected && stored.size === expected.size && stored.md5 === expected.md5 && stored.sha256 === expected.sha256,
     B1_phone_md5_matches: phone?.file?.md5 ? phone.file.md5 === expected?.md5 : null,
-    B2_locked_10_min: lockS >= LOCK_MIN_S,
-    B3_progress_while_locked: relayWhileLocked === null ? landedWhileLocked : relayWhileLocked > 0 || landedWhileLocked,
+    B2_locked_10_min: unmeasurable ? null : !!lock && lock.seconds >= LOCK_MIN_S,
+    B3_progress_while_locked: !lock ? false : relayWhileLocked === null ? landedWhileLocked : relayWhileLocked > 0 || landedWhileLocked,
     B4_app_saw_completion: phone ? phone.result?.status === 200 : null,
   };
-  const verdict = checks.B1_object_complete && checks.B1_phone_md5_matches !== false && checks.B2_locked_10_min && checks.B3_progress_while_locked ? "PASS" : "FAIL";
+  const core = checks.B1_object_complete && checks.B1_phone_md5_matches !== false && checks.B3_progress_while_locked;
+  const verdict = checks.B2_locked_10_min === null ? (core ? "NOT MEASURABLE" : "FAIL") : core && checks.B2_locked_10_min ? "PASS" : "FAIL";
   const report = {
     runId,
     object: `${BUCKET}/${objectPath(runId)}`,
     verdict,
     checks,
+    unmeasurable,
+    processEnded: !!phone?.relaunchedAtMs,
     stored,
     expected,
     row,
     phone: phone
-      ? { mode: phone.mode, device: phone.device, file: phone.file, uploadStartedAtMs: started, uploadResolvedAtMs: phone.uploadResolvedAtMs, result: phone.result, error: phone.error }
+      ? { mode: phone.mode, device: phone.device, file: phone.file, uploadStartedAtMs: phone.uploadStartedAtMs ?? null, uploadResolvedAtMs: phone.uploadResolvedAtMs, relaunchedAtMs: phone.relaunchedAtMs ?? null, result: phone.result, error: phone.error }
       : null,
-    lock: lock ? { from: new Date(lock.from).toISOString(), to: lock.to ? new Date(lock.to).toISOString() : null, seconds: Math.round(lockS) } : null,
+    lock: lock ? { from: new Date(lock.from).toISOString(), to: new Date(lock.to).toISOString(), seconds: Math.round(lock.seconds), endSource: lock.endSource, open: lock.open } : null,
     landedAt: landedAt ? new Date(landedAt).toISOString() : null,
     landedWhileLocked,
     relay: relay.length ? { attempts: relayAttempts, bytesWhileLocked: relayWhileLocked, end: relay.filter((r) => r.kind === "end") } : null,
     note:
-      "B4 is informational: if iOS ended the app process while it was locked, the upload can still land (B1) but the JS promise never resolves, because the legacy module's background session cannot be re-attached after a relaunch.",
+      "B4 is informational. B1 to B3 passing with B4 missing and processEnded true means iOS ended the app while it was locked: the upload landed anyway, but the JS promise never resolved, because the legacy module's background session cannot be re-attached after a relaunch. An open lock ended by 'object landed' or 'relaunch of the app' is an inference; pass --unlocked-at from the owner checklist to pin it.",
   };
   mkdirSync(join(out, "runs"), { recursive: true });
   writeFileSync(join(out, "runs", `${runId}.verify.json`), JSON.stringify(report, null, 2));
@@ -232,7 +292,7 @@ class Throttle extends Transform {
 }
 
 function serve(opts) {
-  const { stack, out, port, rateBps, host } = opts;
+  const { stack, out, port, rateBps, host, token } = opts;
   const targets = new Map();
   mkdirSync(join(out, "runs"), { recursive: true });
   mkdirSync(join(out, "files"), { recursive: true });
@@ -255,6 +315,11 @@ function serve(opts) {
   const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, "http://x");
     const seg = u.pathname.split("/").filter(Boolean);
+    if (!tokenOk(token, req.headers[TOKEN_HEADER] ?? u.searchParams.get("token"))) {
+      say(`refused ${req.method} ${u.pathname} from ${req.socket.remoteAddress}: no or wrong token`);
+      req.resume();
+      return json(res, 403, { error: "token required" });
+    }
     try {
       if (req.method === "GET" && u.pathname === "/health") return json(res, 200, { ok: true, host, port, stack: stack.api, out, rateMbps: rateBps / 1e6 });
       if (req.method === "GET" && u.pathname === "/blob") {
@@ -272,7 +337,8 @@ function serve(opts) {
         const signed = await mintSignedUpload(stack, body.runId);
         const storageUrl = `${stack.api}/storage/v1${signed.path}`;
         targets.set(body.runId, storageUrl);
-        const uploadUrl = mode === "direct" ? `http://${host}:${stack.apiPort}/storage/v1${signed.path}` : `http://${host}:${port}/relay/${body.runId}`;
+        const uploadUrl =
+          mode === "direct" ? `http://${host}:${stack.apiPort}/storage/v1${signed.path}` : `http://${host}:${port}/relay/${body.runId}?token=${token}`;
         writeFileSync(join(out, "runs", `${body.runId}.ticket.json`), JSON.stringify({ runId: body.runId, mode, bytes: body.bytes, objectPath: objectPath(body.runId), at: new Date().toISOString() }, null, 2));
         say(`ticket ${body.runId} ${mode} ${body.bytes} bytes`);
         return json(res, 200, { uploadUrl, objectPath: objectPath(body.runId), expiresAt: null, mode });
@@ -326,7 +392,12 @@ function serve(opts) {
         const name = decodeURIComponent(seg[1]);
         if (!FILE_NAME.test(name)) return json(res, 400, { error: "bad file name" });
         const dest = join(out, "files", name);
-        await pipeline(req, createWriteStream(dest));
+        if (existsSync(dest)) {
+          req.resume();
+          say(`file ${name} refused: already saved (evidence is never overwritten)`);
+          return json(res, 409, { error: "already saved", saved: dest });
+        }
+        await pipeline(req, createWriteStream(dest, { flags: "wx" }));
         say(`file ${name} saved`);
         return json(res, 200, { saved: dest });
       }
@@ -340,7 +411,7 @@ function serve(opts) {
       }
       if (req.method === "GET" && seg[0] === "verify" && seg[1]) {
         if (!RUN_ID.test(seg[1])) return json(res, 400, { error: "bad runId" });
-        return json(res, 200, await verify(stack, out, seg[1]));
+        return json(res, 200, await verify(stack, out, seg[1], { unlockedAt: u.searchParams.get("unlockedAt") }));
       }
       return json(res, 404, { error: "not found" });
     } catch (err) {
@@ -352,6 +423,7 @@ function serve(opts) {
   server.headersTimeout = 60_000;
   server.listen(port, "0.0.0.0", () => {
     say(`spike server on http://${host}:${port} (stack ${stack.api}, relay ${rateBps / 1e6} Mbps, out ${out})`);
+    console.log(`\n  TOKEN: ${token}   (type it into the spike screen; health check: http://${host}:${port}/health?token=${token})\n`);
   });
   return server;
 }
@@ -372,14 +444,17 @@ async function main() {
   const stack = loadStack(a["stack-env"] ?? DEFAULT_ENV);
   const out = a.out ?? `/Users/msponagle/code/EloRated/tks-evidence/${today()}/native-spikes`;
   if (cmd === "serve") {
-    serve({ stack, out, port: Number(a.port ?? 8099), rateBps: Number(a["rate-mbps"] ?? 4) * 1e6, host: a["lan-host"] ?? lanHost() });
+    const token = typeof a.token === "string" ? a.token.toLowerCase() : newToken();
+    serve({ stack, out, port: Number(a.port ?? 8099), rateBps: Number(a["rate-mbps"] ?? 4) * 1e6, host: a["lan-host"] ?? lanHost(), token });
     return;
   }
   if (cmd === "verify") {
-    const r = await verify(stack, out, a._[1] ?? "");
-    console.log(JSON.stringify({ verdict: r.verdict, checks: r.checks, lock: r.lock, landedAt: r.landedAt, relay: r.relay && { attempts: r.relay.attempts, bytesWhileLocked: r.relay.bytesWhileLocked } }, null, 2));
+    const r = await verify(stack, out, a._[1] ?? "", { unlockedAt: typeof a["unlocked-at"] === "string" ? a["unlocked-at"] : null });
+    console.log(
+      JSON.stringify({ verdict: r.verdict, checks: r.checks, unmeasurable: r.unmeasurable, processEnded: r.processEnded, lock: r.lock, landedAt: r.landedAt, relay: r.relay && { attempts: r.relay.attempts, bytesWhileLocked: r.relay.bytesWhileLocked } }, null, 2),
+    );
     console.log(`report: ${join(out, "runs", `${a._[1]}.verify.json`)}`);
-    process.exit(r.verdict === "PASS" ? 0 : 1);
+    process.exit(r.verdict === "PASS" ? 0 : r.verdict === "FAIL" ? 1 : 2);
   }
   if (cmd === "cleanup") {
     console.log(JSON.stringify(await cleanup(stack, a._[1] ?? "")));

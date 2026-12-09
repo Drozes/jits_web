@@ -3,12 +3,19 @@
  * Self-test of measure-audio-cues.mjs on synthetic recordings (no phone):
  * a quicktime file with H.264 video and AAC audio (room noise at about -45
  * dBFS plus the spike's cue tones at known places), and a run log like the
- * spike screen writes. Four cases, each with the verdict it must produce:
- *   pass      every cue present, 15 ms jitter, 200 ms start latency
- *   late      one cue 180 ms late                      -> FAIL (A3)
- *   dropout   2 s of digital silence and a lost cue     -> FAIL (A1, A2)
- *   control   no tones, candidate control               -> PASS
- * Usage: node tools/native-spikes/selftest-measure.mjs   (exit 0 when all four behave)
+ * spike screen writes. Each case has the verdict it must produce:
+ *   pass           every cue present, 15 ms jitter, 30 ms true lateness   -> PASS
+ *   late           one cue 180 ms late (jitter rule)                      -> FAIL (A3)
+ *   uniform-late   every cue 250 ms late (absolute lateness rule)         -> FAIL (A3)
+ *   margin-late    every cue 45 ms later (lower bound about 78 ms, over the
+ *                  +50 ms edge that leaves room for the stop latency)     -> FAIL (A3)
+ *   early          every cue 150 ms early (two-sided window)              -> FAIL (A3)
+ *   dropout        2 s of digital silence and a lost cue                  -> FAIL (A1, A2)
+ *   control        no tones, candidate control                            -> PASS
+ *   control-stray  control with one stray 1 kHz beep (control rule)       -> FAIL (A2)
+ * The extra cases came from review F5: without them, removing the lateness
+ * rule or the control rule left the self-test green.
+ * Usage: node tools/native-spikes/selftest-measure.mjs   (exit 0 when every case behaves)
  * Writes into a fresh folder under $TMPDIR and prints it.
  */
 import { execFileSync } from "node:child_process";
@@ -46,7 +53,7 @@ const TONES = {
   ],
 };
 
-function makeCase(dir, name, { tones, shiftMs = {}, zero = null, drop = [] }) {
+function makeCase(dir, name, { tones, shiftMs = {}, allShiftMs = 0, zero = null, drop = [], strayS = [] }) {
   const durS = (LEAD + MATCH + TAIL) / 1000 - START_LATENCY_S;
   const n = Math.floor(durS * SR);
   const x = new Float32Array(n);
@@ -60,13 +67,17 @@ function makeCase(dir, name, { tones, shiftMs = {}, zero = null, drop = [] }) {
     cues.forEach((c, idx) => {
       if (drop.includes(idx)) return;
       const jitter = ((idx * 7) % 31) - 15;
-      const onset = (c.plannedAtMs - T0) / 1000 - START_LATENCY_S + 0.03 + (jitter + (shiftMs[idx] ?? 0)) / 1000;
+      const onset = (c.plannedAtMs - T0) / 1000 - START_LATENCY_S + 0.03 + (jitter + allShiftMs + (shiftMs[idx] ?? 0)) / 1000;
       for (const t of TONES[c.cue]) {
         const a = Math.floor((onset + t.at) * SR);
         const len = Math.floor(t.len * SR);
         for (let i = 0; i < len && a + i < n; i++) x[a + i] += 0.5 * Math.sin((2 * Math.PI * t.f * i) / SR);
       }
     });
+  }
+  for (const at of strayS) {
+    const a = Math.floor(at * SR);
+    for (let i = 0; i < Math.floor(0.15 * SR) && a + i < n; i++) x[a + i] += 0.5 * Math.sin((2 * Math.PI * 1000 * i) / SR);
   }
   if (zero) for (let i = Math.floor(zero[0] * SR); i < Math.floor(zero[1] * SR); i++) x[i] = 0;
   const pcm = Buffer.alloc(n * 2);
@@ -98,8 +109,12 @@ const dir = mkdtempSync(join(tmpdir(), "spike-selftest-"));
 const cases = [
   { name: "pass", spec: { tones: true }, expect: { verdict: "PASS" } },
   { name: "late", spec: { tones: true, shiftMs: { 3: 180 } }, expect: { verdict: "FAIL", A3_timing: false, A1_continuity: true } },
+  { name: "uniform-late", spec: { tones: true, allShiftMs: 250 }, expect: { verdict: "FAIL", A1_continuity: true, A2_presence: true, A3_timing: false } },
+  { name: "margin-late", spec: { tones: true, allShiftMs: 45 }, expect: { verdict: "FAIL", A1_continuity: true, A2_presence: true, A3_timing: false } },
+  { name: "early", spec: { tones: true, allShiftMs: -150 }, expect: { verdict: "FAIL", A1_continuity: true, A2_presence: true, A3_timing: false } },
   { name: "dropout", spec: { tones: true, zero: [9.0, 11.0], drop: [4] }, expect: { verdict: "FAIL", A1_continuity: false, A2_presence: false } },
   { name: "control", spec: { tones: false }, expect: { verdict: "PASS", A2_presence: true } },
+  { name: "control-stray", spec: { tones: false, strayS: [12.0] }, expect: { verdict: "FAIL", A1_continuity: true, A2_presence: false } },
 ];
 let ok = true;
 for (const c of cases) {

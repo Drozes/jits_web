@@ -14,6 +14,18 @@ import { env } from "@/lib/env";
 export const SPIKE_DIR_NAME = "native-spikes";
 /** The Mac helper (`tools/native-spikes/spike-server.mjs`) listens here. */
 export const HELPER_PORT = 8099;
+/** The helper refuses every request without its per-run token (printed when it starts). */
+export const HELPER_TOKEN_HEADER = "x-spike-token";
+
+/** Where the helper is and the token it printed. */
+export interface Helper {
+  base: string;
+  token: string;
+}
+
+export function helperHeaders(helper: Helper, extra: Record<string, string> = {}): Record<string, string> {
+  return { ...extra, [HELPER_TOKEN_HEADER]: helper.token.trim() };
+}
 
 export function spikeDir(): Directory {
   const dir = new Directory(Paths.document, SPIKE_DIR_NAME);
@@ -36,6 +48,14 @@ export function defaultHelperBase(): string {
   } catch {
     return `http://127.0.0.1:${HELPER_PORT}`;
   }
+}
+
+/** The saved run logs whose file name starts with `prefix` (for example `bg-`), newest first. */
+export function savedRunLogs(prefix: string): File[] {
+  return spikeDir()
+    .list()
+    .filter((e): e is File => e instanceof File && e.name.startsWith(prefix) && e.name.endsWith(".json"))
+    .sort((a, b) => b.name.localeCompare(a.name));
 }
 
 /** Write a run's JSON log next to its media. Returns the file uri. */
@@ -67,13 +87,13 @@ export async function fileInfo(uri: string): Promise<{ size: number | null; md5:
  * Send one file to the Mac helper (`POST /files/<name>`), in the foreground,
  * as a raw body. Returns the helper's HTTP status.
  */
-export async function sendToMac(helperBase: string, uri: string): Promise<number> {
+export async function sendToMac(helper: Helper, uri: string): Promise<number> {
   const name = uri.split("/").pop() ?? "file.bin";
-  const res = await Legacy.uploadAsync(`${helperBase}/files/${encodeURIComponent(name)}`, uri, {
+  const res = await Legacy.uploadAsync(`${helper.base}/files/${encodeURIComponent(name)}`, uri, {
     httpMethod: "POST",
     uploadType: Legacy.FileSystemUploadType.BINARY_CONTENT,
     sessionType: Legacy.FileSystemSessionType.FOREGROUND,
-    headers: { "content-type": "application/octet-stream" },
+    headers: helperHeaders(helper, { "content-type": "application/octet-stream" }),
   });
   return res.status;
 }

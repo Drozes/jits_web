@@ -18,14 +18,19 @@
  *     also ports the transport into `video-upload-manager.ts`);
  *  2. the native capability, detected at run time (iOS, and the legacy native
  *     method present), so a bundle on a binary without it reads false;
- *  3. the server kill switch, the inverted `feature_flags` row
- *     `match_background_upload_off` read through the existing
- *     `getFeatureFlag` (the pattern of `match_capture_bitrate_off`): a missing
- *     row or `false` allows, `true` turns background upload off for every
- *     phone at its next read, with no OTA. No migration is needed: the
- *     operator path `admin_set_feature_flag` upserts the row.
+ *  3. the server switch, the `feature_flags` row `match_background_upload`,
+ *     read through the existing `getFeatureFlag`. It FAILS CLOSED (review
+ *     ruling F6, REVIEW-NATIVE-r1): background upload is on only when a read
+ *     succeeded and the row says on. A missing row is off. A read error or a
+ *     timeout keeps the last successful answer, which is persisted, so a cold
+ *     start offline stays off unless the last read said on; with nothing
+ *     persisted (or storage failing) it is off. Turning it off for every
+ *     phone is `admin_set_feature_flag('match_background_upload', false)`, no
+ *     OTA; no migration is needed (the setter upserts the row, and a missing
+ *     row already means off).
  */
 import { Platform } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import { getFeatureFlag } from "@jits/shared/api/location";
 
@@ -34,25 +39,30 @@ type Client = Parameters<typeof getFeatureFlag>[0];
 /** The spike's verdict (plan section 6). Flip only with the manager port; see the header. */
 export const BACKGROUND_UPLOAD_SPIKE_PASSED: boolean = false;
 
-/** Inverted kill switch: a missing row or `false` allows background upload; `true` turns it off. */
-export const BACKGROUND_UPLOAD_OFF_FLAG = "match_background_upload_off";
+/** The server switch: on only when the row exists and says on (fail closed). */
+export const BACKGROUND_UPLOAD_FLAG = "match_background_upload";
 
-/** The kill-switch read; a slower answer keeps the last value read (as `CAPTURE_FLAG_TIMEOUT_MS`). */
+/** Where the last successful answer is kept across launches. */
+export const BACKGROUND_UPLOAD_FLAG_KEY = "elo-background-upload-flag::v1";
+
+/** The switch read; a slower answer counts as a failed read. */
 export const BACKGROUND_UPLOAD_FLAG_TIMEOUT_MS = 1_500;
 
-/** The kill switch as last read in this process. Default: not killed (a missing row allows). */
-let lastKnownOff = false;
+/** The switch as last known in this process. Default off. */
+let lastKnownOn = false;
+/** A successful read landed in this process; the disk value is older. */
+let readThisProcess = false;
 
 export interface BackgroundUploadInputs {
   spikePassed: boolean;
   os: string;
   nativeTask: boolean;
-  killSwitchOff: boolean;
+  serverOn: boolean;
 }
 
 /** Pure: all three parts of the header must allow. */
 export function resolveBackgroundUploadSupport(p: BackgroundUploadInputs): boolean {
-  return p.spikePassed && p.os === "ios" && p.nativeTask && !p.killSwitchOff;
+  return p.spikePassed && p.os === "ios" && p.nativeTask && p.serverOn;
 }
 
 /**
@@ -70,42 +80,60 @@ export function hasNativeBackgroundUploadTask(): boolean {
   }
 }
 
-/** The kill switch as last read in this process (no read yet: false, allowed). */
-export function backgroundUploadKilled(): boolean {
-  return lastKnownOff;
+/** The server switch as last known (no answer yet: off). */
+export function backgroundUploadServerOn(): boolean {
+  return lastKnownOn;
+}
+
+/** Load the persisted answer (no network). Call once at app start; never throws. Nothing stored: off. */
+export async function primeBackgroundUploadFlag(): Promise<void> {
+  try {
+    const raw = await AsyncStorage.getItem(BACKGROUND_UPLOAD_FLAG_KEY);
+    const parsed = raw ? (JSON.parse(raw) as { on?: unknown } | null) : null;
+    if (!readThisProcess) lastKnownOn = parsed?.on === true;
+  } catch {
+    /* default: off */
+  }
 }
 
 /**
- * One read of `match_background_upload_off`, bounded by
- * `BACKGROUND_UPLOAD_FLAG_TIMEOUT_MS`; a failed or slow read keeps the last
- * value read. Never throws. Who calls it once the spike passes: the upload
- * manager, before it picks the transport for a new job.
+ * One read of `match_background_upload`, bounded by
+ * `BACKGROUND_UPLOAD_FLAG_TIMEOUT_MS`. A successful read sets and persists the
+ * answer (a missing row is off). A failed or slow read keeps the last known
+ * answer (off unless the last successful read said on). Never throws. Who
+ * calls it once the spike passes: the upload manager, before it picks the
+ * transport for a new job.
  */
-export async function readBackgroundUploadOff(client: Client): Promise<boolean> {
+export async function readBackgroundUploadFlag(client: Client): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | null = null;
   try {
     const timeout = new Promise<null>((resolve) => {
       timer = setTimeout(() => resolve(null), BACKGROUND_UPLOAD_FLAG_TIMEOUT_MS);
     });
-    const res = await Promise.race([getFeatureFlag(client, BACKGROUND_UPLOAD_OFF_FLAG), timeout]);
-    if (res?.ok) lastKnownOff = res.data;
+    const res = await Promise.race([getFeatureFlag(client, BACKGROUND_UPLOAD_FLAG), timeout]);
+    if (res?.ok) {
+      lastKnownOn = res.data === true;
+      readThisProcess = true;
+      AsyncStorage.setItem(BACKGROUND_UPLOAD_FLAG_KEY, JSON.stringify({ on: lastKnownOn })).catch(() => undefined);
+    }
   } catch {
-    /* keep the last value read */
+    /* keep the last known answer */
   } finally {
     if (timer) clearTimeout(timer);
   }
-  return lastKnownOff;
+  return lastKnownOn;
 }
 
-/** Test seam: forget the last kill-switch read. */
+/** Test seam: forget the switch (as a fresh install). */
 export function __resetBackgroundUploadForTests(): void {
-  lastKnownOff = false;
+  lastKnownOn = false;
+  readThisProcess = false;
 }
 
 /**
  * Whether a match upload may continue in the background. False in this build:
  * `BACKGROUND_UPLOAD_SPIKE_PASSED` is false, so neither the native check nor
- * the kill switch is consulted and every caller keeps today's foreground
+ * the server switch is consulted and every caller keeps today's foreground
  * behaviour.
  */
 export function isBackgroundUploadSupported(): boolean {
@@ -114,6 +142,6 @@ export function isBackgroundUploadSupported(): boolean {
     spikePassed: BACKGROUND_UPLOAD_SPIKE_PASSED,
     os: Platform.OS,
     nativeTask: hasNativeBackgroundUploadTask(),
-    killSwitchOff: lastKnownOff,
+    serverOn: lastKnownOn,
   });
 }

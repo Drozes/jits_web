@@ -9,7 +9,8 @@
  *      the file is not cut short.
  *   A2 presence: every planned cue is in the file (none for the control).
  *   A3 timing: each cue within 100 ms of its plan once one constant offset is
- *      removed, and the estimated absolute lateness within 100 ms.
+ *      removed (the jitter), and the absolute lateness inside a two-sided
+ *      window (below).
  *
  * Usage:
  *   node tools/native-spikes/measure-audio-cues.mjs --video <file.mov> --log <run.json> [--out <report.json>]
@@ -24,8 +25,12 @@
  * lateness (sound vs plan) is offset + startLatency; startLatency is not in
  * the file, so the script uses its lower bound (stopCalled - recordCalled)
  * minus the file duration. The true lateness is larger by the stop latency
- * (unknown, usually tens of ms). Both numbers are printed; the owner's ear
- * check in NATIVE-SPIKES.md covers the rest.
+ * (unknown, usually tens of ms). The pass criterion is "on time within
+ * 100 ms" both ways, so with an allowance of 50 ms for the stop latency the
+ * lower bound must lie in [-100, +50] ms: then the true lateness lies in
+ * [-100, +100] ms whenever the stop latency is at most 50 ms (review F3). A
+ * stop latency above 50 ms would go unseen; the owner's "in time" ear check
+ * in NATIVE-SPIKES.md is the second guard.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -33,7 +38,9 @@ import { basename, dirname, join } from "node:path";
 
 export const LIMITS = {
   residualMs: 100,
-  latenessMs: 100,
+  /** The window for the lateness LOWER BOUND, ms: [-100, 100 - stopLatencyAllowanceMs]. */
+  latenessWindowMs: [-100, 50],
+  stopLatencyAllowanceMs: 50,
   durationAgreeS: 0.25,
   audioGapS: 0.1,
   dropoutS: 0.3,
@@ -286,7 +293,8 @@ export function measure(videoFile, log) {
   const maxResid = aligned.cues.reduce((m, c) => (c.residualMs === null ? m : Math.max(m, Math.abs(c.residualMs))), 0);
 
   const a2 = control ? totalDetections === 0 : planned.length > 0 && missing === 0;
-  const a3 = control ? null : missing === 0 && maxResid <= LIMITS.residualMs && latenessLowerMs !== null && latenessLowerMs <= LIMITS.latenessMs;
+  const [lo, hi] = LIMITS.latenessWindowMs;
+  const a3 = control ? null : missing === 0 && maxResid <= LIMITS.residualMs && latenessLowerMs !== null && latenessLowerMs >= lo && latenessLowerMs <= hi;
   const verdict = a1 && a2 && (control || a3) ? "PASS" : "FAIL";
   return {
     runId: log.runId,
@@ -321,7 +329,7 @@ function summary(r) {
     `run ${r.runId} candidate ${r.candidate} on ${r.device?.modelName ?? "?"} iOS ${r.device?.osVersion ?? "?"}: ${r.verdict}`,
     `  A1 continuity ${yes(r.checks.A1_continuity)}: file ${r.continuity.durations.file?.toFixed(2)} s (log ${r.continuity.durations.expectedFromLog.toFixed(2)} s), video ${r.continuity.durations.video?.toFixed(2)} s, audio ${r.continuity.durations.audio?.toFixed(2)} s, video gaps ${r.continuity.videoGaps.length}, audio gaps ${r.continuity.audioGaps.length}, dropouts ${r.continuity.audioDropouts.length}`,
     `  A2 presence ${yes(r.checks.A2_presence)}: missing ${r.timing.missing} of ${r.timing.cues.length}, extra detections ${r.timing.extraDetections}`,
-    `  A3 timing ${yes(r.checks.A3_timing)}: max residual ${r.timing.maxResidualMs} ms, offset ${r.timing.offsetMs} ms, lateness lower bound ${r.timing.latenessLowerBoundMs} ms (start latency >= ${r.timing.startLatencyLowerBoundMs} ms)`,
+    `  A3 timing ${yes(r.checks.A3_timing)}: max residual ${r.timing.maxResidualMs} ms, offset ${r.timing.offsetMs} ms, lateness lower bound ${r.timing.latenessLowerBoundMs} ms (window ${r.limits.latenessWindowMs[0]} to ${r.limits.latenessWindowMs[1]} ms: true lateness within 100 ms if the stop latency is at most ${r.limits.stopLatencyAllowanceMs} ms; start latency >= ${r.timing.startLatencyLowerBoundMs} ms)`,
   ];
   for (const c of r.timing.cues) {
     lines.push(
