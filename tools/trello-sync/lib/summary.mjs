@@ -9,13 +9,17 @@
 //   ## How it works
 //   Two to four sentences on what a user sees and how to use it (written when it ships).
 //
-// A section runs from its heading line to the next markdown heading (any level) or the end of
-// the description. Everything else in the description is engineering text and is never
-// changed: setSection rewrites only the body of one section, or appends the section at the
-// end. `bd update --description` replaces the whole field, so a write is read, setSection,
-// write back (Beads.setDescription).
+// A section is its heading line plus ONE paragraph: the lines after the heading (blank lines
+// right after it skipped) up to the first blank line, markdown heading or code fence. Anything
+// after that paragraph is engineering text again, even without a heading of its own, so a
+// write can never swallow notes or acceptance criteria that follow a section. Headings inside
+// ``` / ~~~ code fences are ignored. setSection rewrites only that paragraph, or appends the
+// section at the end, and refuses multi-paragraph text. `bd update --description` replaces
+// the whole field, so a write is read, setSection, write back (trello-sync summary).
 //
-// The card shows the summaries of one ANCHOR bead (see pickAnchor).
+// The card shows the summaries of one ANCHOR bead (see pickAnchor). There is no fallback text:
+// without a "## What it is" the card shows only the engineering footer and the plan lists the
+// card as summary-missing.
 
 import { repoForBeadId } from "./beads.mjs";
 import { compareIds } from "./block.mjs";
@@ -28,103 +32,115 @@ const HEADING_RE = {
   what: /^##[ \t]+What it is[ \t]*:?[ \t]*$/i,
   how: /^##[ \t]+How it works[ \t]*:?[ \t]*$/i,
 };
-const ANY_HEADING = /^#{1,6}[ \t]/;
+const ANY_HEADING = /^\s{0,3}#{1,6}[ \t]/;
+const FENCE = /^\s{0,3}(```|~~~)/;
 
 /** Caps on what reaches the card (the card description has a hard 16384 limit). */
 export const WHAT_MAX = 500;
 export const HOW_MAX = 1000;
-export const FALLBACK_MAX = 200;
 
-/** Line ranges of a section: { head, start, end } (line indexes; body is lines[start..end)) or null. */
-function locate(lines, key) {
-  const head = lines.findIndex((l) => HEADING_RE[key].test(l.replace(/\r$/, "")));
-  if (head === -1) return null;
-  let end = head + 1;
-  while (end < lines.length && !ANY_HEADING.test(lines[end])) end++;
-  return { head, start: head + 1, end };
+/** Which lines sit inside a code fence (the fence lines themselves count as inside). */
+function fenced(lines) {
+  let open = false;
+  return lines.map((l) => {
+    if (FENCE.test(l)) {
+      open = !open;
+      return true;
+    }
+    return open;
+  });
 }
 
-/** { what, how }: the trimmed text of each section, or null when it is absent or empty. */
+/**
+ * Line ranges of a section, or null: { head, bodyStart, end }; the body (one paragraph) is
+ * lines[bodyStart..end), and lines[head + 1..bodyStart) are blank lines after the heading.
+ */
+function locate(lines, key) {
+  const inFence = fenced(lines);
+  const head = lines.findIndex((l, i) => !inFence[i] && HEADING_RE[key].test(l));
+  if (head === -1) return null;
+  let bodyStart = head + 1;
+  while (bodyStart < lines.length && !lines[bodyStart].trim()) bodyStart++;
+  let end = bodyStart;
+  while (end < lines.length && lines[end].trim() && !ANY_HEADING.test(lines[end]) && !FENCE.test(lines[end])) end++;
+  return { head, bodyStart, end };
+}
+
+const toLines = (text) => String(text ?? "").replace(/\r\n/g, "\n").split("\n");
+
+/** { what, how }: the trimmed paragraph of each section, or null when absent or empty. */
 export function parseSummary(description) {
-  const lines = String(description ?? "").split("\n");
+  const lines = toLines(description);
   const out = {};
   for (const key of Object.keys(SECTIONS)) {
     const at = locate(lines, key);
-    const text = at ? lines.slice(at.start, at.end).join("\n").trim() : "";
+    const text = at ? lines.slice(at.bodyStart, at.end).join("\n").trim() : "";
     out[key] = text || null;
   }
   return out;
 }
 
-/** The description without the summary sections (the engineering text). */
-export function engineeringText(description) {
-  let lines = String(description ?? "").split("\n");
-  for (const key of Object.keys(SECTIONS)) {
-    const at = locate(lines, key);
-    if (at) lines = [...lines.slice(0, at.head), ...lines.slice(at.end)];
-  }
-  return lines.join("\n").trim();
+/** Validate summary text: one non-empty paragraph, no headings, no code fences. */
+export function checkSummaryText(key, text) {
+  if (!SECTIONS[key]) throw new Error(`unknown summary section "${key}"`);
+  const body = String(text ?? "").replace(/\r\n/g, "\n").trim();
+  if (!body) throw new Error(`summary text for "${SECTIONS[key]}" is empty`);
+  const lines = body.split("\n");
+  if (lines.some((l) => !l.trim())) throw new Error(`summary text for "${SECTIONS[key]}" must be one paragraph (no blank lines)`);
+  if (lines.some((l) => ANY_HEADING.test(l))) throw new Error("summary text must not contain markdown headings");
+  if (lines.some((l) => FENCE.test(l))) throw new Error("summary text must not contain code fences");
+  return lines;
 }
 
 /**
- * Return `description` with section `key` ("what" | "how") set to `text`. An existing
- * section keeps its heading and gets the new body; a missing "how" goes right after "what"
- * when that exists; otherwise the section is appended at the end. Text outside the section
- * is kept byte for byte.
+ * Return `description` with section `key` ("what" | "how") set to `text` (one paragraph). An
+ * existing section keeps its heading and gets the new paragraph; a missing "how" goes right
+ * after "what" when that exists; otherwise the section is appended at the end. Everything
+ * outside the section's paragraph is kept as is, and CRLF line endings are preserved.
  */
 export function setSection(description, key, text) {
-  if (!SECTIONS[key]) throw new Error(`unknown summary section "${key}"`);
-  const body = String(text ?? "").trim();
-  if (!body) throw new Error(`summary text for "${SECTIONS[key]}" is empty`);
-  if (body.split("\n").some((l) => ANY_HEADING.test(l))) throw new Error("summary text must not contain markdown headings");
+  const body = checkSummaryText(key, text);
   const desc = String(description ?? "");
-  const lines = desc.split("\n");
+  const crlf = desc.includes("\r\n");
+  const lines = toLines(desc);
+  const out = (ls) => (crlf ? ls.join("\r\n") : ls.join("\n"));
   const at = locate(lines, key);
   if (at) {
-    // Keep one blank line before whatever followed the section.
+    // An empty section followed directly by a heading or fence: keep a blank line before it.
     const rest = lines.slice(at.end);
-    const tail = rest.length ? ["", ...rest] : [];
-    return [...lines.slice(0, at.start), ...body.split("\n"), ...tail].join("\n");
+    const gap = at.bodyStart === at.end && rest.length ? [""] : [];
+    return out([...lines.slice(0, at.head + 1), ...body, ...gap, ...rest]);
   }
-  const block = [SECTIONS[key], ...body.split("\n")];
+  const block = [SECTIONS[key], ...body];
   if (key === "how") {
     const what = locate(lines, "what");
     if (what) {
       const rest = lines.slice(what.end);
-      // Trim the blank lines at the end of "what" so the spacing stays one blank line.
-      let e = what.end;
-      while (e > what.start && !lines[e - 1].trim()) e--;
-      return [...lines.slice(0, e), "", ...block, ...(rest.length ? ["", ...rest] : [])].join("\n");
+      const tail = rest.length ? (rest[0].trim() ? ["", ...rest] : rest) : [];
+      return out([...lines.slice(0, what.end), "", ...block, ...tail]);
     }
   }
-  const trimmed = desc.replace(/\s+$/, "");
-  return trimmed ? `${trimmed}\n\n${block.join("\n")}` : block.join("\n");
+  const trimmed = lines.join("\n").replace(/\s+$/, "");
+  return out(trimmed ? [...trimmed.split("\n"), "", ...block] : block);
 }
 
-/** Strip common markdown so a description reads as plain text. */
-export function plainText(md) {
-  return String(md ?? "")
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
-    .replace(/^\s{0,3}>\s?/gm, "")
-    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/gm, "")
-    .replace(/(\*\*|__)(.+?)\1/g, "$2")
-    .replace(/(^|[^\w*])[*_]([^*_\n]+)[*_](?=[^\w*]|$)/g, "$1$2")
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/\s+/g, " ")
-    .trim();
+/** Lines removed and added between two descriptions (one changed region), for a dry run. */
+export function changedLines(before, after) {
+  const a = toLines(before);
+  const b = toLines(after);
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  let j = 0;
+  while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+  return { removed: a.slice(i, a.length - j), added: b.slice(i, b.length - j) };
 }
 
-const clip = (t, max) => (t.length > max ? t.slice(0, max - 1).trimEnd() + "…" : t);
-
-/** First sentence of the engineering text, plain, at most FALLBACK_MAX characters; "" if none. */
-export function fallbackWhat(description) {
-  const text = plainText(engineeringText(description));
-  if (!text) return "";
-  const m = text.match(/^(.+?[.!?])(?:\s|$)/);
-  return clip(m ? m[1] : text, FALLBACK_MAX);
+/** Cut at a word boundary, with an ellipsis. */
+export function clip(t, max) {
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max - 1);
+  const word = cut.replace(/\s+\S*$/, "");
+  return (word.length >= max / 2 ? word : cut).trimEnd() + "…";
 }
 
 /**
@@ -137,8 +153,9 @@ export function fallbackWhat(description) {
  *      jits_web: the user-facing side) wins, else the one with most linked children, else
  *      the lowest id. A single linked bead never anchors on its parent: one child of a broad
  *      epic is usually a slice of it, and the epic's summary would describe the wrong thing.
- *   2. Otherwise the linked bead (lowest id) whose description has "## What it is".
- *   3. Otherwise the linked bead with the lowest id.
+ *   2. Otherwise the linked bead whose description has "## What it is" (preferred repo
+ *      first, then lowest id).
+ *   3. Otherwise the linked bead with the lowest id (preferred repo first).
  *
  * Returns { bead, reason } (bead null only when `linked` is empty).
  */
@@ -174,7 +191,8 @@ export function pickAnchor(linked, allBeads, { preferRepo = null, prefixes = {} 
     const c = candidates[0];
     return { bead: c.bead, reason: `parent of ${c.children} linked ${c.repo} bead${c.children === 1 ? "" : "s"}` };
   }
-  const sorted = [...linked].sort((a, b) => compareIds(a.id, b.id));
+  // Steps 2 and 3 also prefer the preferred repo's beads (the user-facing side).
+  const sorted = [...linked].sort((a, b) => (repoOf(b) === preferRepo) - (repoOf(a) === preferRepo) || compareIds(a.id, b.id));
   const withWhat = sorted.find((b) => parseSummary(b.description).what);
   if (withWhat) return { bead: withWhat, reason: "linked bead with a summary" };
   return { bead: sorted[0], reason: "lowest linked id" };
@@ -182,8 +200,7 @@ export function pickAnchor(linked, allBeads, { preferRepo = null, prefixes = {} 
 
 /**
  * Everything the card section needs from the summaries:
- *   { anchor, anchorReason, anchorLinked, what, whatSource ("section"|"fallback"|null), how,
- *     missing: ["what"?, "how"?] }
+ *   { anchor, anchorRepo, anchorReason, anchorLinked, what, how, missing: ["what"?, "how"?] }
  * `closed` is the card's aggregate status being closed: only then is "how" shown or missed.
  */
 export function cardSummary(linked, allBeads, { closed = false, preferRepo = null, prefixes = {} } = {}) {
@@ -191,16 +208,8 @@ export function cardSummary(linked, allBeads, { closed = false, preferRepo = nul
   if (!anchor) return null;
   const parsed = parseSummary(anchor.description);
   const missing = [];
-  let what = parsed.what ? clip(oneParagraph(parsed.what), WHAT_MAX) : null;
-  let whatSource = what ? "section" : null;
-  if (!what) {
-    missing.push("what");
-    const fb = fallbackWhat(anchor.description);
-    if (fb) {
-      what = fb;
-      whatSource = "fallback";
-    }
-  }
+  const what = parsed.what ? clip(oneParagraph(parsed.what), WHAT_MAX) : null;
+  if (!what) missing.push("what");
   let how = null;
   if (closed) {
     if (parsed.how) how = clip(oneParagraph(parsed.how), HOW_MAX);
@@ -212,7 +221,6 @@ export function cardSummary(linked, allBeads, { closed = false, preferRepo = nul
     anchorReason: reason,
     anchorLinked: linked.some((b) => b.id === anchor.id),
     what,
-    whatSource,
     how,
     missing,
   };

@@ -71,8 +71,14 @@ export const compareIds = (a, b) => a.localeCompare(b, "en", { numeric: true });
  */
 function safeText(text) {
   let t = String(text ?? "").replace(/\s+/g, " ").trim();
-  for (const m of [...STARTS, END]) t = t.split(m).join("");
-  return t.replace(/\s+/g, " ").trim();
+  // Repeat until stable: removing one marker can join the pieces of a nested one
+  // ("**Summ**Summary (synced from beads)**ary ...").
+  for (let prev = null; prev !== t; ) {
+    prev = t;
+    for (const m of [...STARTS, END]) t = t.split(m).join("");
+    t = t.replace(/\s+/g, " ").trim();
+  }
+  return t;
 }
 
 /**

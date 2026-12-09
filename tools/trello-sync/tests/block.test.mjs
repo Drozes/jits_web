@@ -215,3 +215,14 @@ test("a maximal summary still fits well under Trello's description limit", () =>
   const block = renderBlock(many, { summary: { what: "w".repeat(500), how: "h".repeat(1000), anchor: "jits-epic", anchorLinked: false }, placedIn: { list: "Done", actionId: "x".repeat(24) } });
   assert.ok(block.length < DESC_MAX / 4, `block is ${block.length} chars`);
 });
+
+test("B4: nested markers in summary text are stripped until stable (the section stays parseable)", () => {
+  const nested = `**Summ${START}ary (synced from beads)** and _Synced from beads by trello-sync. ${END}Edits in this section are overwritten._ ${LEGACY_STARTS[0].slice(0, 5)}${LEGACY_STARTS[0]}${LEGACY_STARTS[0].slice(5)}`;
+  const block = renderBlock(kids, { summary: { what: nested, how: nested, anchorLinked: true } });
+  const desc = upsertBlock("notes", block);
+  assert.equal(findBlock(desc).state, "ok");
+  assert.equal(desc.split(START).length, 2, "exactly one start marker");
+  assert.equal(desc.split(END).length, 2, "exactly one end marker");
+  assert.ok(!desc.includes(LEGACY_STARTS[0]));
+  assert.equal(upsertBlock(desc, block), desc, "re-rendering is stable");
+});

@@ -33,7 +33,7 @@ import { loadConfig } from "./lib/config.mjs";
 import { buildPlan } from "./lib/plan.mjs";
 import { formatEntry, formatPlan } from "./lib/report.mjs";
 import { setupBoard } from "./lib/setup.mjs";
-import { parseSummary, SECTIONS, setSection } from "./lib/summary.mjs";
+import { changedLines, parseSummary, SECTIONS, setSection } from "./lib/summary.mjs";
 import { attachLatestListMoves, FixtureTrello, loadCredentials, parseShortLink, TrelloClient } from "./lib/trello.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -195,6 +195,9 @@ export async function main(argv, deps = {}) {
  * `summary <beadId>`: print the bead's "## What it is" / "## How it works" sections, or set
  * them (--what / --how) leaving the rest of the description untouched. Dry run unless --apply.
  */
+/** bd stores a description in a text column of at most this many bytes. */
+const BD_DESC_MAX_BYTES = 65535;
+
 function runSummary({ beadId, values, beads, config, apply, out, log }) {
   if (!beadId) throw new UsageError('summary needs <beadId> [--what "..."] [--how "..."]');
   const repo = repoForBeadId(beadId, config.prefixes);
@@ -222,7 +225,19 @@ function runSummary({ beadId, values, beads, config, apply, out, log }) {
     log({ action: "skip", id, detail: `${beadId} summary already says that` });
     return 0;
   }
-  if (apply) beads.setDescription(repo, beadId, next);
+  // Show exactly what changes in the description (the rest is untouched).
+  const { removed, added } = changedLines(desc, next);
+  for (const l of removed) out(`  - ${l}`);
+  for (const l of added) out(`  + ${l}`);
+  if (Buffer.byteLength(next, "utf8") > BD_DESC_MAX_BYTES) {
+    throw new Error(`${beadId}: the description would be ${Buffer.byteLength(next, "utf8")} bytes, over bd's ${BD_DESC_MAX_BYTES}-byte limit; shorten the summary or the description`);
+  }
+  if (apply) {
+    // Compare-and-swap: abort when someone changed the description since it was read.
+    const now = beads.show(repo, beadId)?.description ?? "";
+    if (now !== desc) throw new Error(`${beadId}: the description changed while the summary was being prepared; nothing written, run the command again`);
+    beads.setDescription(repo, beadId, next);
+  }
   const what = [values.what !== undefined && '"What it is"', values.how !== undefined && '"How it works"'].filter(Boolean).join(" and ");
   log({ ts: new Date().toISOString(), action: "bead.summary", id, dryRun: !apply, detail: `set ${what} on ${beadId} (rest of the description unchanged)`, bead: beadId, repo });
   return 0;

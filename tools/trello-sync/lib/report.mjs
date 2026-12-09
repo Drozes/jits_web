@@ -92,7 +92,7 @@ export function formatPlan(plan) {
   if (!info.length) p("  none");
   for (const i of info) {
     const missing = i.missing.map((m) => (m === "what" ? '"## What it is"' : '"## How it works"')).join(" + ");
-    p(`  i ${trunc(i.card.name, 45)} [${i.card.shortLink}]: anchor ${i.anchor} (${i.anchorReason}) needs ${missing}${i.fallback ? "; card shows a first-sentence fallback" : ""}`);
+    p(`  i ${trunc(i.card.name, 45)} [${i.card.shortLink}]: anchor ${i.anchor} (${i.anchorReason}) needs ${missing}`);
   }
 
   p();

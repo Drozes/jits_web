@@ -1,27 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { cardSummary, engineeringText, FALLBACK_MAX, fallbackWhat, HOW_MAX, parseSummary, pickAnchor, plainText, setSection, WHAT_MAX } from "../lib/summary.mjs";
+import { cardSummary, changedLines, clip, HOW_MAX, parseSummary, pickAnchor, setSection, WHAT_MAX } from "../lib/summary.mjs";
 
 const ENG = "Owner decisions 2026-12-09. Backend: jr_be-2n8.\n\n- D1 Home = own reels\n- D2 chips";
-
-test("parseSummary reads both sections; absent or empty sections are null", () => {
-  const desc = `${ENG}\n\n## What it is\nPlayers see winners' reels on Home.\n\n## How it works\nOpen Home.\nTap a reel.\n`;
-  assert.deepEqual(parseSummary(desc), { what: "Players see winners' reels on Home.", how: "Open Home.\nTap a reel." });
-  assert.deepEqual(parseSummary(ENG), { what: null, how: null });
-  assert.deepEqual(parseSummary("## What it is\n\n## How it works\n  \n"), { what: null, how: null });
-  assert.deepEqual(parseSummary(undefined), { what: null, how: null });
-});
 
 test("parseSummary: headings are case-insensitive, allow a colon, CRLF, and a section stops at any heading", () => {
   const desc = "## what it is:\r\nA thing.\r\n### Notes\r\nengineering detail\r\n## HOW IT WORKS\r\nUse it.";
   assert.deepEqual(parseSummary(desc), { what: "A thing.", how: "Use it." });
   assert.equal(parseSummary("# What it is\nnot a level-2 heading").what, null);
-});
-
-test("engineeringText drops only the summary sections", () => {
-  const desc = `${ENG}\n\n## What it is\nX.\n\n## Design\nkeep me`;
-  assert.equal(engineeringText(desc), `${ENG}\n\n## Design\nkeep me`);
 });
 
 test("setSection appends a missing section and keeps the engineering text byte for byte", () => {
@@ -30,40 +17,6 @@ test("setSection appends a missing section and keeps the engineering text byte f
   assert.ok(next.startsWith(ENG));
   assert.equal(setSection("", "what", "X."), "## What it is\nX.");
   assert.equal(setSection(`${ENG}\n\n\n`, "what", "X."), `${ENG}\n\n## What it is\nX.`, "trailing blank lines collapse to one separator");
-});
-
-test("setSection replaces an existing section's body only", () => {
-  const desc = `Intro.\n\n## What it is\nOld text.\nSecond old line.\n\n## Design\nkeep me`;
-  const next = setSection(desc, "what", "New text.");
-  assert.equal(next, "Intro.\n\n## What it is\nNew text.\n\n## Design\nkeep me");
-  assert.equal(setSection(next, "what", "New text."), next, "idempotent");
-});
-
-test("setSection puts a new How it works right after What it is", () => {
-  const desc = `Intro.\n\n## What it is\nA thing.\n\n## Design\nkeep me`;
-  assert.equal(setSection(desc, "how", "Use it."), "Intro.\n\n## What it is\nA thing.\n\n## How it works\nUse it.\n\n## Design\nkeep me");
-  const tail = setSection("Intro.\n\n## What it is\nA thing.\n", "how", "Use it.");
-  assert.equal(tail, "Intro.\n\n## What it is\nA thing.\n\n## How it works\nUse it.");
-  assert.deepEqual(parseSummary(tail), { what: "A thing.", how: "Use it." });
-});
-
-test("setSection refuses empty text, headings in the text and unknown sections", () => {
-  assert.throws(() => setSection(ENG, "what", "  "), /empty/);
-  assert.throws(() => setSection(ENG, "how", "ok\n## sneaky"), /headings/);
-  assert.throws(() => setSection(ENG, "why", "x"), /unknown/);
-});
-
-test("plainText strips markdown", () => {
-  assert.equal(plainText("## Title\n**Bold** and _it_ with `code` and [a link](http://x).\n- item"), "Title Bold and it with code and a link. item");
-});
-
-test("fallbackWhat: first sentence of the engineering text, plain, capped", () => {
-  assert.equal(fallbackWhat("**Players** can save film to Photos. Uses expo-media-library."), "Players can save film to Photos.");
-  assert.equal(fallbackWhat("No period here\n\n## What it is\n\n## How it works\nUse it."), "No period here", "summary sections are not engineering text");
-  assert.equal(fallbackWhat(""), "");
-  const long = fallbackWhat("word ".repeat(100));
-  assert.equal(long.length, FALLBACK_MAX);
-  assert.ok(long.endsWith("…"));
 });
 
 // ---- anchor selection ---------------------------------------------------------------
@@ -119,7 +72,6 @@ test("cardSummary: sections from the anchor; How only when closed; missing flags
   assert.equal(closed.anchor, "jits-kpyo");
   assert.equal(closed.anchorLinked, false);
   assert.equal(closed.what, "Winners' reels on Home.", "collapsed to one paragraph");
-  assert.equal(closed.whatSource, "section");
   assert.equal(closed.how, "Open Home.");
   assert.deepEqual(closed.missing, []);
   const open = cardSummary(linked, [anchor, ...linked], { ...opts, closed: false });
@@ -127,20 +79,91 @@ test("cardSummary: sections from the anchor; How only when closed; missing flags
   assert.deepEqual(open.missing, []);
 });
 
-test("cardSummary: fallback What, no How fallback, both flagged", () => {
-  const s = cardSummary([b("jits-1", { description: "Saves film to Photos. Details." })], [], { ...opts, closed: true });
-  assert.equal(s.what, "Saves film to Photos.");
-  assert.equal(s.whatSource, "fallback");
-  assert.equal(s.how, null);
-  assert.deepEqual(s.missing, ["what", "how"]);
-  const empty = cardSummary([b("jits-1")], [], opts);
-  assert.equal(empty.what, null);
-  assert.equal(empty.whatSource, null);
-});
-
 test("cardSummary caps long sections", () => {
   const d = `## What it is\n${"w".repeat(2000)}\n## How it works\n${"h ".repeat(2000)}`;
   const s = cardSummary([b("jits-1", { description: d })], [], { ...opts, closed: true });
   assert.equal(s.what.length, WHAT_MAX);
   assert.ok(s.how.length <= HOW_MAX);
+});
+
+// ---- one-paragraph sections (review round 1) -------------------------------------------
+
+test("parseSummary reads one paragraph per section; absent or empty sections are null", () => {
+  const desc = `${ENG}\n\n## What it is\nPlayers see winners' reels\non Home.\n\nNotes after it, no heading.\n\n## How it works\n\nOpen Home.\n`;
+  assert.deepEqual(parseSummary(desc), { what: "Players see winners' reels\non Home.", how: "Open Home." });
+  assert.deepEqual(parseSummary(ENG), { what: null, how: null });
+  assert.deepEqual(parseSummary("## What it is\n\n## How it works\n  \n"), { what: null, how: null });
+  assert.deepEqual(parseSummary(undefined), { what: null, how: null });
+});
+
+test("headings inside code fences are ignored, and a fence ends a section", () => {
+  const desc = "Intro.\n\n```md\n## What it is\nexample in a fence\n```\n\n## What it is\nReal.\n```\ncode\n```";
+  assert.equal(parseSummary(desc).what, "Real.");
+  const next = setSection(desc, "what", "New.");
+  assert.equal(next, "Intro.\n\n```md\n## What it is\nexample in a fence\n```\n\n## What it is\nNew.\n```\ncode\n```");
+});
+
+test("B2 repro: replacing What it is keeps the notes and acceptance criteria that follow it", () => {
+  const desc = "Intro.\n\n## What it is\nOld what.\n\nEngineering notes paragraph, no heading.\n- acceptance 1";
+  const next = setSection(desc, "what", "New what.");
+  assert.equal(next, "Intro.\n\n## What it is\nNew what.\n\nEngineering notes paragraph, no heading.\n- acceptance 1");
+  assert.deepEqual(changedLines(desc, next), { removed: ["Old what."], added: ["New what."] });
+  assert.equal(setSection(next, "what", "New what."), next, "idempotent");
+});
+
+test("setSection appends a missing section and keeps the engineering text byte for byte", () => {
+  const next = setSection(ENG, "what", "Players see winners' reels on Home.");
+  assert.equal(next, `${ENG}\n\n## What it is\nPlayers see winners' reels on Home.`);
+  assert.equal(setSection("", "what", "X."), "## What it is\nX.");
+  assert.equal(setSection(`${ENG}\n\n\n`, "what", "X."), `${ENG}\n\n## What it is\nX.`);
+});
+
+test("setSection fills an empty section that sits right before a heading", () => {
+  assert.equal(setSection("## What it is\n## Design\nkeep", "what", "X."), "## What it is\nX.\n\n## Design\nkeep");
+  assert.equal(setSection("## What it is\n\n## Design\nkeep", "what", "X."), "## What it is\nX.\n\n## Design\nkeep");
+});
+
+test("setSection puts a new How it works right after What it is, before any notes", () => {
+  const desc = "Intro.\n\n## What it is\nA thing.\n\nNotes.\n\n## Design\nkeep me";
+  const next = setSection(desc, "how", "Use it.");
+  assert.equal(next, "Intro.\n\n## What it is\nA thing.\n\n## How it works\nUse it.\n\nNotes.\n\n## Design\nkeep me");
+  assert.deepEqual(parseSummary(next), { what: "A thing.", how: "Use it." });
+  assert.equal(setSection("## What it is\nA thing.", "how", "Use it."), "## What it is\nA thing.\n\n## How it works\nUse it.");
+});
+
+test("setSection refuses empty or multi-paragraph text, headings, fences and unknown sections", () => {
+  assert.throws(() => setSection(ENG, "what", "  "), /empty/);
+  assert.throws(() => setSection(ENG, "what", "One.\n\nTwo."), /one paragraph/);
+  assert.throws(() => setSection(ENG, "how", "ok\n## sneaky"), /headings/);
+  assert.throws(() => setSection(ENG, "how", "ok\n```\nx"), /fences/);
+  assert.throws(() => setSection(ENG, "why", "x"), /unknown/);
+  assert.equal(setSection("", "how", "Line one\nline two."), "## How it works\nLine one\nline two.", "single newlines are one paragraph");
+});
+
+test("setSection preserves CRLF line endings", () => {
+  const desc = "Intro.\r\n\r\n## What it is\r\nOld.\r\n\r\nNotes.";
+  assert.equal(setSection(desc, "what", "New."), "Intro.\r\n\r\n## What it is\r\nNew.\r\n\r\nNotes.");
+  assert.equal(setSection("Intro.\r\nMore.", "what", "X."), "Intro.\r\nMore.\r\n\r\n## What it is\r\nX.");
+  assert.equal(setSection("Intro.\nMore.", "what", "X."), "Intro.\nMore.\n\n## What it is\nX.", "LF stays LF");
+});
+
+test("clip cuts at a word boundary", () => {
+  assert.equal(clip("short", 10), "short");
+  assert.equal(clip("alpha beta gamma delta", 12), "alpha beta…");
+  assert.equal(clip("x".repeat(30), 10), "x".repeat(9) + "…", "one long word is cut mid-word");
+});
+
+test("cardSummary: no fallback text without a What it is section", () => {
+  const s = cardSummary([b("jits-1", { description: "Saves film to Photos. From Trello card: https://trello.com/c/abc" })], [], { ...opts, closed: true });
+  assert.equal(s.what, null);
+  assert.equal(s.how, null);
+  assert.deepEqual(s.missing, ["what", "how"]);
+});
+
+test("anchor steps 2 and 3 prefer the jits_web bead", () => {
+  const linked = [b("jits-z", { description: "## What it is\nW." }), b("jr_be-a", { description: "## What it is\nB." })];
+  assert.equal(pickAnchor(linked, linked, opts).bead.id, "jits-z");
+  const bare = [b("jr_be-a"), b("jits-z")];
+  assert.equal(pickAnchor(bare, bare, opts).bead.id, "jits-z");
+  assert.equal(pickAnchor(bare, bare, { ...opts, preferRepo: null }).bead.id, "jits-z", "natural id order: jits- before jr_be-");
 });

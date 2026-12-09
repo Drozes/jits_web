@@ -163,21 +163,19 @@ function homeFeed() {
   return { board, db, card };
 }
 
-test("summary-missing: the anchor (jits_web parent) lacks both sections -> info, fallback shown", () => {
+test("summary-missing: the anchor (jits_web parent) lacks both sections -> info; no fallback text on the card", () => {
   const { board, db, card } = homeFeed();
   const p = plan(board, db);
   const info = p.info.find((i) => i.card.shortLink === card.shortLink);
   assert.equal(info.kind, "summary-missing");
   assert.equal(info.anchor, "jits-kpyo");
   assert.deepEqual(info.missing, ["what", "how"]);
-  assert.equal(info.fallback, true);
   assert.match(info.message, /trello-sync summary jits-kpyo --what "\.\.\." --how "\.\.\."/);
   assert.equal(p.counts.info, p.info.length);
   assert.ok(!p.warnings.some((w) => w.kind === "summary-missing"), "info, not a warning");
   const block = byId(p, `block:${card.shortLink}`).block;
-  assert.match(block, /\*\*What it is:\*\* Owner decisions 2026-12-09 \(Mattie\)\./);
-  assert.doesNotMatch(block, /How it works/);
-  assert.match(block, /Engineering: Done: `jits-kpyo\.1`, `jits-kpyo\.2`, `jr_be-2n8\.1`, `jr_be-2n8\.2`, `jr_be-2n8\.4` \(summary from `jits-kpyo`\)/);
+  assert.doesNotMatch(block, /What it is|How it works|Owner decisions/, "engineering text never reaches the card as a summary");
+  assert.match(block, /Engineering: Done: `jits-kpyo\.1`, `jits-kpyo\.2`, `jr_be-2n8\.1`, `jr_be-2n8\.2`, `jr_be-2n8\.4`$/m, "no 'summary from' while there is no summary text");
   assert.match(formatPlan(p), /\(e\) Card summaries to write in beads/);
 });
 
@@ -221,7 +219,7 @@ test("an old-format section on the board is upgraded by a block: refresh, keepin
   board.toolMemberId = "memTOOL";
   const u = byId(plan(board, db), `block:${card.shortLink}`);
   assert.equal(u.replaces, true);
-  assert.ok(u.block.startsWith(`---\n${START}\n**What it is:** `));
+  assert.ok(u.block.startsWith(`---\n${START}\nEngineering: Open: \`jits-mafl.4\``), u.block);
   assert.match(u.block, /Placed by sync: Current Sprint \(move actTOOL\)/, "the old placement claim carries over");
   assert.ok(!u.block.includes(LEGACY_STARTS[0]));
 });
@@ -234,4 +232,36 @@ test("desc limit: a summary that would push the description past 16384 is a warn
   const p = plan(board, db);
   assert.equal(byId(p, `block:${card.shortLink}`), undefined);
   assert.ok(p.warnings.some((w) => w.kind === "desc-too-long" && w.card === card.shortLink));
+});
+
+test("B1: the token owner (same member as the tool) drags a card out of In Progress: it stays put", () => {
+  const { board, db } = linkedScenario();
+  const card = cardByName(board, "Android version"); // Current Sprint
+  bead(db, "jits-mafl.4").status = "in_progress";
+  // Placed in In Progress by the tool (actTOOL); Mattie, whose token the tool uses, moved it.
+  place(board, db, card, "In Progress", { latest: "actMATTIE", by: "memTOOL" });
+  let p = plan(board, db);
+  assert.equal(byId(p, `move:${card.shortLink}`), undefined, "never dragged back");
+  assert.ok(!p.proposals.some((x) => x.id.startsWith(`status:${card.shortLink}`)));
+  const d = p.drift.find((x) => x.card.shortLink === card.shortLink);
+  assert.equal(d.resolution, "kept");
+  assert.match(d.note, /cannot confirm it moved it/);
+  assert.doesNotMatch(d.note, /moving back/);
+  // The placement line is kept (unknown), so every later plan decides the same way.
+  assert.equal(byId(p, `block:${card.shortLink}`), undefined);
+  p = plan(board, db);
+  assert.equal(byId(p, `move:${card.shortLink}`), undefined);
+});
+
+test("B1: closed and blocked still pull a card back; the note claims a person only on evidence", () => {
+  const { board, db } = linkedScenario();
+  const card = cardByName(board, "Android version"); // Current Sprint
+  bead(db, "jits-mafl.4").status = "closed";
+  place(board, db, card, "Done", { latest: "actMATTIE", by: "memTOOL" });
+  let d = plan(board, db).drift.find((x) => x.card.shortLink === card.shortLink);
+  assert.equal(d.resolution, "update");
+  assert.equal(d.note, 'card moved out of "Done"; beads still closed; moving back');
+  place(board, db, card, "Done", { latest: "actHUMAN", by: "memHUMAN" });
+  d = plan(board, db).drift.find((x) => x.card.shortLink === card.shortLink);
+  assert.equal(d.note, 'card moved out of "Done" by a person; beads still closed; moving back');
 });

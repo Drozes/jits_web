@@ -910,7 +910,7 @@ test("apply all-updates upgrades an old-format section on the board, then is ide
   await h.run("plan", "--json");
   assert.ok(h.plan().updates.some((u) => u.id === `block:${card.shortLink}` && u.replaces));
   assert.equal(await h.run("apply", "--approve", "all-updates", "--apply"), 0);
-  assert.match(card.desc, /^Thomas: needs Play Store listing too\.\n\n---\n\*\*Summary \(synced from beads\)\*\*\n\*\*What it is:\*\* /);
+  assert.match(card.desc, /^Thomas: needs Play Store listing too\.\n\n---\n\*\*Summary \(synced from beads\)\*\*\nEngineering: /, "no What it is until it is written (no fallback)");
   assert.doesNotMatch(card.desc, /Engineering \(synced from beads\)/);
   assert.match(card.desc, /Engineering: Open: `jits-mafl\.4`/);
   await h.run("plan", "--json");
@@ -934,4 +934,43 @@ test("in progress round trip through apply: Current Sprint -> In Progress -> (re
   assert.equal(await h.run("apply", "--approve", "all-updates", "--apply"), 0);
   assert.equal(card.idList, listId("Current Sprint"));
   assert.equal(h.bd.writes().length, 0, "beads are never written by all-updates");
+});
+
+test("summary dry run prints the removed and added lines and keeps text after the section", async () => {
+  const db = loadBeads();
+  const bead = db.jits_web.find((b) => b.id === "jits-mafl.4");
+  bead.description = "Intro.\n\n## What it is\nOld what.\n\nEngineering notes paragraph, no heading.\n- acceptance 1";
+  const before = bead.description;
+  const h = harness({ db });
+  assert.equal(await h.run("summary", "jits-mafl.4", "--what", "New what."), 0);
+  assert.match(h.output(), /\n {2}- Old what\.\n {2}\+ New what\./);
+  assert.equal(bead.description, before, "dry run");
+  assert.equal(await h.run("summary", "jits-mafl.4", "--what", "New what.", "--apply"), 0);
+  assert.equal(bead.description, "Intro.\n\n## What it is\nNew what.\n\nEngineering notes paragraph, no heading.\n- acceptance 1");
+  assert.equal(await h.run("summary", "jits-mafl.4", "--how", "One.\n\nTwo.", "--apply"), 2, "multi-paragraph text is refused");
+});
+
+test("summary --apply aborts when the description changed after it was read (compare-and-swap)", async () => {
+  const db = loadBeads();
+  const bead = db.jits_web.find((b) => b.id === "jits-mafl.4");
+  const h = harness({ db });
+  const inner = h.deps.runner;
+  let shows = 0;
+  h.deps.runner = (args, o) => {
+    if (args[0] === "show" && ++shows === 2) bead.description += "\n\nTyped by someone else.";
+    return inner(args, o);
+  };
+  assert.equal(await h.run("summary", "jits-mafl.4", "--what", "X.", "--apply"), 1);
+  assert.match(h.output(), /changed while the summary was being prepared; nothing written/);
+  assert.equal(h.bd.writes().length, 0);
+  assert.match(bead.description, /Typed by someone else\.$/);
+});
+
+test("summary refuses a description over bd's 65535-byte limit with a clear error", async () => {
+  const db = loadBeads();
+  db.jits_web.find((b) => b.id === "jits-mafl.4").description = "é".repeat(32760); // 65520 bytes
+  const h = harness({ db });
+  assert.equal(await h.run("summary", "jits-mafl.4", "--what", "A short summary.", "--apply"), 1);
+  assert.match(h.output(), /over bd's 65535-byte limit/);
+  assert.equal(h.bd.writes().length, 0);
 });

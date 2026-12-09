@@ -218,16 +218,23 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
         // The tool put the card in this list (its placement line says so) and the beads have
         // since moved on (reopened, unblocked, ...): beads win, the card follows them.
         // Otherwise a person chose this list and the bead change is only proposed.
-        // The list the tool had placed the card in, if a person has since moved it out.
-        const leftList = pstate === "person" ? (placement.personMoved ? placement.from : placement.list) : null;
-        const outOfInProgress = Boolean(leftList) && leftList.trim().toLowerCase() === inProgressName();
+        // The card left In Progress after the tool put it there (the line names In Progress, or
+        // says a person moved it out of In Progress) and the tool did not move it out itself
+        // (pstate is not "tool"): whoever moved it, the work is still going on, so the card is
+        // left where it is rather than dragged back.
+        const placedList = placement?.personMoved ? placement.from : placement?.list;
+        const outOfInProgress =
+          pstate !== "tool" && Boolean(placedList) && placedList.trim().toLowerCase() === inProgressName() && list.name.trim().toLowerCase() !== inProgressName();
         const r = toolPlaced ? { move: impliedRole(agg) } : resolve(role, agg, bs, outOfInProgress);
         if (r.keep) {
           drift.push({
             card: ref,
             beadStatus: agg,
             resolution: "kept",
-            note: `card moved out of "${listFor("in_progress").name}" by a person; beads still ${agg}; left where the person put it`,
+            note:
+              pstate === "person"
+                ? `card moved out of "${listFor("in_progress").name}" by a person; beads still ${agg}; left where the person put it`
+                : `card left "${listFor("in_progress").name}" and the tool cannot confirm it moved it; beads still ${agg}; left where it is`,
           });
         } else if (r.to) {
           const id = `status:${card.shortLink}:${r.to}`;
@@ -263,7 +270,7 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
             // beads stayed closed/blocked: show the tug-of-war rather than hide it.
             const tug = Boolean(placement?.list) && placement.list.trim().toLowerCase() === toList.name.trim().toLowerCase();
             const note = tug
-              ? `card moved out of "${toList.name}" by a person; beads still ${agg}; moving back`
+              ? `card moved out of "${toList.name}"${pstate === "person" ? " by a person" : ""}; beads still ${agg}; moving back`
               : `beads say ${agg}; card belongs in "${toList.name}"`;
             drift.push({ card: ref, beadStatus: agg, resolution: "update", id, note, ...(tug ? { tugOfWar: true } : {}) });
           }
@@ -288,8 +295,7 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
             anchorRepo: summary.anchorRepo,
             anchorReason: summary.anchorReason,
             missing: summary.missing,
-            fallback: summary.whatSource === "fallback",
-            message: `Card ${card.shortLink} "${card.name}": anchor ${summary.anchor} (${summary.anchorReason}) has no ${parts}${what && summary.whatSource === "fallback" ? "; the card shows the first sentence of its description meanwhile" : ""}. Write it with: trello-sync summary ${summary.anchor}${what ? ' --what "..."' : ""}${how ? ' --how "..."' : ""}`,
+            message: `Card ${card.shortLink} "${card.name}": anchor ${summary.anchor} (${summary.anchorReason}) has no ${parts}${what ? "; the card shows no plain-language text until it is written" : ""}. Write it with: trello-sync summary ${summary.anchor}${what ? ' --what "..."' : ""}${how ? ' --how "..."' : ""}`,
           });
         }
         const current = found.state === "ok" ? card.desc.slice(found.start, found.end) : null;
