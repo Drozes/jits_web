@@ -64,9 +64,7 @@ export function useSetupSubmit({
 }: UseSetupSubmitArgs) {
   const router = useRouter();
   const { athlete: authAthlete, refreshAthlete } = useAuth();
-  // Read at submit time: an athlete already active before this submit is not activated by it.
-  const wasActiveRef = React.useRef(false);
-  wasActiveRef.current = authAthlete?.status === ATHLETE_STATUS.ACTIVE;
+  const authStatus = authAthlete?.status ?? null;
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -101,7 +99,8 @@ export function useSetupSubmit({
 
   const submit = React.useCallback(
     async (values: WizardValues) => {
-      const wasActive = wasActiveRef.current;
+      // Read at submit start: an athlete already active before this submit is not activated by it.
+      const wasActive = authStatus === ATHLETE_STATUS.ACTIVE;
       setLoading(true);
       setError(null);
 
@@ -250,7 +249,7 @@ export function useSetupSubmit({
         router.replace("/");
       }
     },
-    [athleteId, authUserId, waiverId, isEditing, refreshAthlete, router, gymInstagramFor, analyticsSource],
+    [athleteId, authUserId, waiverId, isEditing, refreshAthlete, router, gymInstagramFor, analyticsSource, authStatus],
   );
 
   return { loading, error, acceptTos, submit };

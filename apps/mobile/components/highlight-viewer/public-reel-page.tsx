@@ -43,7 +43,7 @@ export function PublicReelPage({ item, binding, onClose }: { item: ReelItem; bin
     pool.onError(index, onPlayerError);
     return () => pool.onError(index, null);
   }, [pool, index, onPlayerError]);
-  usePublicReelViewed(item.highlightId, page.active, !!src && !notFound);
+  usePublicReelViewed(item.highlightId, page.active, !!src && !notFound, page.firstOpen);
   const { onReport, sheet: reportSheet } = useReelReport(false, item.highlightId, page);
   const subject = React.useMemo(() => ({ isOwn: false, name: item.opponentName }), [item.opponentName]);
   const meta = React.useMemo(

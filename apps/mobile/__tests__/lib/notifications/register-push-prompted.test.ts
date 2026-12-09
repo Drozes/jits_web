@@ -26,7 +26,16 @@ jest.mock("@jits/shared/api/mutations", () => ({
   removePushDeviceByToken: jest.fn(),
 }));
 
+import { Platform } from "react-native";
 import { registerForPushNotifications } from "@/lib/notifications/register-push";
+
+const realOS = Platform.OS;
+const realVersion = Platform.Version;
+function setPlatform(os: string, version: number | string) {
+  Object.defineProperty(Platform, "OS", { configurable: true, get: () => os });
+  Object.defineProperty(Platform, "Version", { configurable: true, get: () => version });
+}
+afterEach(() => setPlatform(realOS, realVersion));
 
 const SB = {} as never;
 
@@ -72,10 +81,32 @@ describe("registerForPushNotifications prompted", () => {
     });
   });
 
-  it("denied but still askable (Android 13+): prompted", async () => {
+  it("iOS denied, even if canAskAgain were reported: not prompted (iOS asks only while undetermined)", async () => {
+    setPlatform("ios", "17.0");
     mockExisting = { status: "denied", canAskAgain: true };
-    const res = await registerForPushNotifications(SB, "a1");
-    expect(res).toMatchObject({ ok: true, prompted: true });
+    mockRequested = { status: "denied" };
+    await expect(registerForPushNotifications(SB, "a1")).resolves.toMatchObject({ reason: "permission_denied", prompted: false });
+  });
+
+  it("Android 13 (API 33) denied but still askable: prompted", async () => {
+    setPlatform("android", 33);
+    mockExisting = { status: "denied", canAskAgain: true };
+    mockRequested = { status: "denied" };
+    await expect(registerForPushNotifications(SB, "a1")).resolves.toMatchObject({ reason: "permission_denied", prompted: true });
+  });
+
+  it("Android 13 no longer askable: not prompted", async () => {
+    setPlatform("android", 34);
+    mockExisting = { status: "denied", canAskAgain: false };
+    mockRequested = { status: "denied" };
+    await expect(registerForPushNotifications(SB, "a1")).resolves.toMatchObject({ prompted: false });
+  });
+
+  it("Android 12 (API 32) has no runtime prompt: never prompted, even undetermined and askable", async () => {
+    setPlatform("android", 32);
+    mockExisting = { status: "undetermined", canAskAgain: true };
+    mockRequested = { status: "denied" };
+    await expect(registerForPushNotifications(SB, "a1")).resolves.toMatchObject({ reason: "permission_denied", prompted: false });
   });
 
   it("simulator: not prompted", async () => {

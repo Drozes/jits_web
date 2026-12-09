@@ -365,7 +365,11 @@ function responseId(response: Notifications.NotificationResponse): string | null
   return typeof id === "string" && id.length > 0 ? id : null;
 }
 
-/** A tap counted at the point its id is claimed, so a held tap that re-enters counts once. */
+/**
+ * A tap counted at the point its id is claimed, so a held tap that re-enters
+ * counts once. Taps dropped by a sign-out (`resetNotificationRouterReady`)
+ * are deliberately not counted: they belong to the account that left.
+ */
 function trackOpened(data: unknown, outcome: "routed" | "dropped_in_match"): void {
   const d = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
   track("notification_opened", {
@@ -441,10 +445,13 @@ function holdUntilMatchExit(response: Notifications.NotificationResponse): void 
   matchUnsubscribe = subscribeArenaMatch(() => {
     // A held timekeeper-mode tap whose match the athlete opened meanwhile is
     // done: opening it after the exit would show that match a second time.
-    if (heldTap && isAboutCurrentMatch(heldTap.notification?.request?.content?.data)) {
+    const heldData = heldTap?.notification?.request?.content?.data;
+    if (heldTap && isAboutCurrentMatch(heldData)) {
       const id = responseId(heldTap);
       if (id) handledIds.add(id);
       heldTap = null;
+      // The athlete is on the match the tap opens: counted as routed.
+      trackOpened(heldData, "routed");
     }
     if (isInArenaMatch()) return;
     stopWatchingMatch();
@@ -484,6 +491,7 @@ function holdUntilModalCloses(response: Notifications.NotificationResponse): voi
       if (isInArenaMatch()) {
         const id = responseId(held);
         if (id) handledIds.add(id);
+        trackOpened(held.notification?.request?.content?.data, "dropped_in_match");
         return;
       }
       handleResponse(held);

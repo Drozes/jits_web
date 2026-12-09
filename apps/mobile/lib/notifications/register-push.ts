@@ -101,8 +101,12 @@ async function ensureAndroidChannel(): Promise<void> {
 async function ensurePermission(): Promise<{ granted: boolean; prompted: boolean }> {
   const existing = await Notifications.getPermissionsAsync();
   if (existing.status === "granted") return { granted: true, prompted: false };
-  // iOS shows the prompt only while undetermined; Android 13+ while it can ask again.
-  const prompted = existing.status === "undetermined" || existing.canAskAgain === true;
+  // iOS shows the prompt only while undetermined. Android has a runtime
+  // prompt only from 13 (API 33), shown while it can ask again; below 13 the
+  // request resolves silently, so it never counts as a prompt.
+  const androidPrompt =
+    Platform.OS === "android" && Number(Platform.Version) >= 33 && existing.canAskAgain === true;
+  const prompted = Platform.OS === "android" ? androidPrompt : existing.status === "undetermined";
   const { status } = await Notifications.requestPermissionsAsync();
   return { granted: status === "granted", prompted };
 }

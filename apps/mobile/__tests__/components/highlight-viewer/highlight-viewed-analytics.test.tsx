@@ -88,6 +88,21 @@ describe("highlight_viewed, public reels (PublicReelPage)", () => {
     expect(viewed()).toHaveLength(1);
   });
 
+  it("pager: once per reel per session, so swiping away and back (a remount) does not re-send", () => {
+    const opened = new Set<string>();
+    const firstOpen = jest.fn((id: string) => {
+      if (opened.has(id)) return false;
+      opened.add(id);
+      return true;
+    });
+    const b = { ...(binding(true) as object), firstOpen } as never;
+    const first = render(<PublicReelPage item={item} binding={b} onClose={jest.fn()} />);
+    first.unmount(); // swiped away: the pager unmounts the page
+    render(<PublicReelPage item={item} binding={b} onClose={jest.fn()} />); // and back
+    expect(viewed()).toEqual([{ highlight_id: "p-1", own: false, source: "public" }]);
+    expect(firstOpen).toHaveBeenCalledTimes(2);
+  });
+
   it("sends nothing for a reel that is not found or has no render yet", () => {
     mockPub = { ...mockPub, notFound: true };
     render(<PublicReelPage item={item} binding={binding(true)} onClose={jest.fn()} />);
