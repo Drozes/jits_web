@@ -3,7 +3,8 @@ import { useTimekeeperEnabled } from "@/lib/match-flow/use-timekeeper-enabled";
 import { Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { Timer } from "lucide-react-native";
-import { getMyTimekeeping, getIncomingTimekeeperRequest, getTimekeeperRequest } from "@jits/shared/api/timekeeper";
+import { getIncomingTimekeeperRequest, getTimekeeperRequest } from "@jits/shared/api/timekeeper";
+import { useMyEndedSeat } from "@/lib/match-flow/timekeeping-match-store";
 import { supabase } from "@/lib/supabase/client";
 import { useScreenFocused } from "@/lib/navigation/use-screen-focused";
 import { Button } from "@/components/ui/elo-system/button";
@@ -40,13 +41,14 @@ import { useIsTimekeepSheetOpen, isTimekeepSheetOpenFor } from "@/lib/match-flow
  * text, icon and rule only, never a fill.
  *
  * `refreshKey` changes on every match exit (`useMatchExitCount`): the seat
- * that just ended is read again then, as it is on mount and on focus.
+ * that just ended is posted again then (the open-match store re-reads it on
+ * that exit, as on mount and on focus).
  */
 export function TimekeeperBanners({ athleteId, refreshKey }: { athleteId: string; refreshKey: number }) {
   const focused = useScreenFocused();
   // Timekeeper mode only: with the flag off or unknown nothing is read or drawn (review A r1 m-5).
   const enabled = useTimekeeperEnabled().enabled;
-  useEndedSeatRead(athleteId, focused && enabled, refreshKey);
+  useEndedSeatNotice(athleteId, focused && enabled, refreshKey);
   if (!enabled) return null;
   return (
     <>
@@ -272,23 +274,21 @@ function ReopenRequestBanner({ athleteId, focused }: { athleteId: string; focuse
 
 /**
  * The seat that ended before the start within the server's 10 minutes
- * (`get_my_timekeeping_match().ended_seat`, B-44): read on mount, on focus and
- * on every match exit, so a cold start and the return from the match both
- * show the reason. The notice store shows each one once.
+ * (`get_my_timekeeping_match().ended_seat`, B-44), from the open-match
+ * store's read (`useMyEndedSeat`), which Home refreshes on mount, on focus
+ * and on every match exit, so a cold start and the return from the match
+ * both show the reason. Posted while Home is focused (and again on each
+ * match exit); the notice store shows each one once. Home made a read of its
+ * own here until the F-final cleanup (slice A deviation 14).
  */
-function useEndedSeatRead(athleteId: string, focused: boolean, refreshKey: number): void {
+function useEndedSeatNotice(athleteId: string, focused: boolean, refreshKey: number): void {
+  const seat = useMyEndedSeat(athleteId);
+  const matchId = seat?.matchId ?? null;
+  const reason = seat?.reason ?? null;
   React.useEffect(() => {
-    if (!focused) return;
-    void Promise.resolve()
-      .then(() => getMyTimekeeping(supabase))
-      .then(
-        (res) => {
-          const seat = res.ok ? res.data.endedSeat : null;
-          if (seat) postTimekeeperNotice({ kind: "seat_ended", matchId: seat.matchId, reason: seat.reason });
-        },
-        () => undefined,
-      );
-  }, [athleteId, focused, refreshKey]);
+    if (!focused || !matchId || !reason) return;
+    postTimekeeperNotice({ kind: "seat_ended", matchId, reason });
+  }, [focused, matchId, reason, refreshKey]);
 }
 
 function NoticeBanner({ focused }: { focused: boolean }) {

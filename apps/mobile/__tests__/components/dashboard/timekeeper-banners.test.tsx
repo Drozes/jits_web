@@ -63,6 +63,7 @@ import {
   notePendingTimekeeperRequest,
 } from "@/lib/match-flow/use-incoming-timekeeper-requests";
 import { __resetServerClockForTests } from "@/lib/arena/incoming-challenges";
+import { __resetTimekeepingMatchStoreForTests, refreshMyTimekeepingMatch } from "@/lib/match-flow/timekeeping-match-store";
 
 const ME = "me-1";
 const MATCH = "11111111-1111-4111-8111-111111111111";
@@ -73,10 +74,17 @@ function StandbyOwner() {
   return null;
 }
 
-function Home({ withOwner = false }: { withOwner?: boolean }) {
+/** Home's open-match refresh (`useMyActiveMatch`): the timekeeping slot's read, which carries the ended seat. */
+function SlotRead() {
+  React.useEffect(() => refreshMyTimekeepingMatch({} as never, ME), []);
+  return null;
+}
+
+function Home({ withOwner = false, withSlot = false }: { withOwner?: boolean; withSlot?: boolean }) {
   return (
     <>
       {withOwner ? <StandbyOwner /> : null}
+      {withSlot ? <SlotRead /> : null}
       <TimekeeperBanners athleteId={ME} refreshKey={0} />
     </>
   );
@@ -100,6 +108,7 @@ const STANDBY = {
 beforeEach(() => {
   jest.useRealTimers();
   __resetTimekeeperNoticesForTests();
+  __resetTimekeepingMatchStoreForTests();
   __resetTimekeeperStandbyForTests();
   __resetIncomingTimekeeperRequestsForTests();
   __resetServerClockForTests();
@@ -196,7 +205,7 @@ describe("frames 2c and 2d: the released timekeeper", () => {
       ok: true,
       data: { match: null, endedSeat: { matchId: MATCH, reason: "away_prestart", endedAt: "", athletes: [] } },
     });
-    const s = render(<Home />);
+    const s = render(<Home withSlot />);
     await flush();
     expect(s.getByTestId("home-tk-notice-title")).toHaveTextContent(C["TK-K17"]);
     expect(s.getByTestId("home-tk-notice-body")).toHaveTextContent(C["TKS-113"]);
@@ -217,7 +226,7 @@ describe("frames 2c and 2d: the released timekeeper", () => {
       ok: true,
       data: { match: null, endedSeat: { matchId: MATCH, reason, endedAt: "", athletes: [] } },
     });
-    const s = render(<Home />);
+    const s = render(<Home withSlot />);
     await flush();
     expect(s.getByTestId("home-tk-notice-body")).toHaveTextContent(`${line} ${C["TKS-V08"]}`);
     expect(s.queryByTestId("home-tk-notice-go-live")).toBeNull();
@@ -311,6 +320,15 @@ describe("frame 4: reopen a pending request from Home", () => {
     });
     await flush();
     expect(s.queryByTestId("home-tk-request")).toBeNull();
+  });
+});
+
+describe("one read for the ended seat (F-final, slice A deviation 14)", () => {
+  it("the banners make no read of their own: the ended seat is the open-match store's", async () => {
+    const s = render(<Home />);
+    await flush();
+    expect(mockGetMyTimekeeping).not.toHaveBeenCalled();
+    expect(s.queryByTestId("home-tk-notice")).toBeNull();
   });
 });
 
