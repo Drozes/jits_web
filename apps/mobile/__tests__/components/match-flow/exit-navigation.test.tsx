@@ -135,6 +135,8 @@ jest.mock("@jits/shared/api/timekeeper", () => ({
   ...jest.requireActual("@jits/shared/api/timekeeper"),
   getTimekeeperMatchState: (...a: unknown[]) => mockGetTimekeeperState(...a),
   touchMatchTimekeeper: (...a: unknown[]) => mockTouchTimekeeper(...a),
+  // The lost seat's reason read answers with no ended seat (a failed read is retried after 1 s, W2).
+  getMyTimekeeping: async () => ({ ok: true, data: { match: null, endedSeat: null } }),
 }));
 jest.mock("@jits/shared/api/match-rank-change", () => ({
   getMatchRankChange: jest.fn(() => Promise.resolve({ ok: false, error: { code: "UNKNOWN", message: "n/a" } })),
