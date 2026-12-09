@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Mobile: App Store version gate (force store update), runtime 1.0 production OTA
+
+Release branch `release/1.0-store-gate`: the reviewed code commits `65fa283f` and `2af0ac40` (from `feat/store-version-gate`) cherry-picked onto `a149053f` (`release/1.0-rank-hide`, the base of production OTA group `15094766`), so the OTA carries everything already live on runtime 1.0 plus the gate. JS-only, OTA-eligible: it uses only RN core (`AppState`, `Linking`, `Platform`), `expo-application`, `expo-constants` and `@react-native-async-storage/async-storage`, all compiled into the 1.0 binary. No dependency, `app.json` or native config change; non-critical (`update-critical-index.json` unchanged). Needs the jr_be `public.app_version_policy` table (migration `20261210100200`, applied on prod 2026-12-09, seed `ios` = `1.0` minimum, no recommended version, so nobody is blocked or nudged yet); without the table or row the gate fails open (nothing shows).
+
+**Added**
+- `packages/shared/src/api/app-version-policy.ts` (export `@jits/shared/api/app-version-policy`): `getAppVersionPolicy(client, platform)` reads `min_supported_version`, `recommended_version` and `message` for one platform; no row is `{ ok: true, data: null }`, never throws. Untyped table read until `npm run db:types` runs against the migration.
+- `apps/mobile/lib/updates/store-version-policy.ts`: pure `compareVersions` (numeric dotted, 1.10 > 1.9, 1.1 == 1.1.0, garbage is unknown), `normalizeStoreVersionPolicy`, `decideStoreGate` (required below min, recommended below recommended unless that version was dismissed, else none; fails open on any unknown) and `decideUpdateSurface` (one surface at a time: store required, then the OTA critical modal, then store recommended, then the OTA banner; nothing behind the splash or while an Arena match screen is mounted).
+- `apps/mobile/lib/updates/use-store-version-gate.ts`: reads the policy on mount and on every background to active (throttled to 5 min except while required, so a lowered min unblocks on the next foreground; a failed read, or one that has not settled in 10 s, does not count), keeps the last good policy, is iOS only for now (no Play listing wired, so an `android` row gates nothing) and off in dev and Expo Go, and persists Later in AsyncStorage (`store-version-gate.dismissed-recommended`). Update opens `itms-apps://apps.apple.com/app/id6774629438`, falling back to `https://apps.apple.com/app/id6774629438`.
+- `apps/mobile/components/updates/store-update-required-modal.tsx` ("Update required", full-screen, not dismissible, one Update button; the server `message` replaces the body) and `store-update-recommended-modal.tsx` ("New version available", Update and Later), in the critical OTA modal's shell with the present watchdog.
+
+**Changed**
+- `apps/mobile/components/updates/ota-update-bootstrap.tsx` hosts both the OTA prompts and the store gate and renders at most one of them, so modals never stack; it stays mounted in the root layout outside `AuthProvider`, so signed-out and login screens are covered.
+
 ### Mobile: hide athletes from rankings (jits-022u)
 
 JS-only (OTA-eligible on runtime 1.1 from `development`, and on runtime 1.0 as a cherry-pick onto a 1.0 base such as `6dce0d25`), no native, `app.json` / `app.config.js` or dependency change. Needs the jr_be `get_leaderboard`, `admin_set_ranking_hidden` and `admin_list_ranking_hidden` migration for the hiding to take effect; until it is on prod the Rankings tab falls back to the old direct select and the admin tool says the backend is outdated. First use: the App Store review accounts.
