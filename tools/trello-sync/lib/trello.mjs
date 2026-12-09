@@ -192,8 +192,9 @@ export class TrelloClient {
     return this.memberId;
   }
 
-  moveCard(cardId, idList) {
-    return this.write("PUT", `/cards/${cardId}`, { body: { idList } });
+  /** Move a card; with `desc`, the new description goes in the same PUT (one write). */
+  moveCard(cardId, idList, desc) {
+    return this.write("PUT", `/cards/${cardId}`, { body: desc === undefined ? { idList } : { idList, desc } });
   }
   setCardDesc(cardId, desc) {
     return this.write("PUT", `/cards/${cardId}`, { body: { desc } });
@@ -231,8 +232,8 @@ export class FixtureTrello extends TrelloClient {
     return this.board.cards.find((c) => c.id === cardId)?.desc ?? "";
   }
   async getLatestListMove(cardId) {
-    const id = this.board.cards.find((c) => c.id === cardId)?.latestListMoveId;
-    return id ? { id } : null;
+    const c = this.board.cards.find((x) => x.id === cardId);
+    return c?.latestListMoveId ? { id: c.latestListMoveId, idMemberCreator: c.latestListMoveMember ?? null } : null;
   }
   async getMemberId() {
     return null;
@@ -243,23 +244,34 @@ export class FixtureTrello extends TrelloClient {
 }
 
 /**
- * For each card whose placement marker names the list it is in now, fetch the id of its
- * latest list move into `card.latestListMoveId` (one small request per such card; cards
- * without a matching marker never need it). Plan and apply use it to tell a list the tool
- * chose from one a person chose (block.mjs placementState). A failed read for one card does
- * not stop the run: that card gets `latestListMoveError` (placement "unknown", so never
- * tool-placed) and the plan warns about it.
+ * Fetch what placementState needs, one small request per card that has a placement marker
+ * naming a list (cards without one never need it):
+ *   - when the marker has a verified action id and names the card's current list: the id of
+ *     the card's latest list move (`card.latestListMoveId`), to see whether it is still the
+ *     tool's move;
+ *   - when the marker names a different list: who made the card's latest list move
+ *     (`card.latestListMoveMember`), so a tool move whose marker write failed is not taken
+ *     for a person's move.
+ * Also sets `board.toolMemberId` (the token's member, read once). A failed read for one card
+ * does not stop the run: that card gets `latestListMoveError` (placement "unknown", so never
+ * tool-placed nor person-moved) and the plan warns about it.
  */
 export async function attachLatestListMoves(board, client) {
   const listName = new Map((board.lists ?? []).map((l) => [l.id, l.name]));
   for (const card of board.cards ?? []) {
     const p = readPlacement(card.desc);
     const here = listName.get(card.idList);
-    if (!p?.list || !p.actionId || !here || p.list.trim().toLowerCase() !== here.trim().toLowerCase()) continue;
+    if (!p?.list || !here) continue;
+    const sameList = p.list.trim().toLowerCase() === here.trim().toLowerCase();
+    if (sameList && !p.actionId) continue;
+    if (board.toolMemberId === undefined) board.toolMemberId = await client.getMemberId();
     try {
-      card.latestListMoveId = (await client.getLatestListMove(card.id))?.id ?? null;
+      const latest = await client.getLatestListMove(card.id);
+      card.latestListMoveId = latest?.id ?? null;
+      card.latestListMoveMember = latest?.idMemberCreator ?? null;
     } catch {
       card.latestListMoveId = null;
+      card.latestListMoveMember = null;
       card.latestListMoveError = true;
     }
   }

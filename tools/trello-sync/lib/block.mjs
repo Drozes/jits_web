@@ -89,16 +89,24 @@ export function readPlacement(desc) {
  *   "tool"    the tool put the card here and nobody has moved it since: the marker names
  *             this list, its action id is verified, and the card's latest list move
  *             (card.latestListMoveId, from attachLatestListMoves) is that action;
- *   "person"  a person evidently chose the list: the line already says so, the card is in a
- *             different list than the marker, or a newer list move than the tool's exists;
- *   "unknown" the marker names this list but cannot be checked (no verified action id, or
- *             the latest move could not be read): neither tool-placed nor person-moved;
+ *   "person"  a person evidently chose the list: the line already says so, a newer list move
+ *             than the tool's verified one exists, or the card is in a different list than
+ *             the marker AND its latest list move was made by someone other than the token's
+ *             member (`toolMemberId`);
+ *   "unknown" cannot be checked: the marker names this list without a verified action id,
+ *             the latest move could not be read, or the card left the marker's list through
+ *             a move by the token's own member (or a move whose author is unknown), which is
+ *             what a tool move whose marker write failed looks like;
  *   null      no placement line.
+ * `card.latestListMoveId` / `card.latestListMoveMember` come from attachLatestListMoves.
  */
-export function placementState(placement, card, listName) {
+export function placementState(placement, card, listName, toolMemberId = null) {
   if (!placement) return null;
   if (placement.personMoved) return "person";
-  if (!listName || placement.list.trim().toLowerCase() !== listName.trim().toLowerCase()) return "person";
+  if (!listName || placement.list.trim().toLowerCase() !== listName.trim().toLowerCase()) {
+    const by = card.latestListMoveError ? null : card.latestListMoveMember;
+    return by && toolMemberId && by !== toolMemberId ? "person" : "unknown";
+  }
   if (!placement.actionId) return "unknown";
   const latest = card.latestListMoveId;
   if (card.latestListMoveError || latest == null) return "unknown";

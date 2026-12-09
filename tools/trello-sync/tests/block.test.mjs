@@ -95,9 +95,13 @@ test("placementState: person only on evidence, unknown keeps the marker", () => 
   const p = { list: "Done", actionId: "a1" };
   assert.equal(placementState(p, { latestListMoveId: "a1" }, "Done"), "tool");
   assert.equal(placementState(p, { latestListMoveId: "a2" }, "Done"), "person", "newer move");
-  assert.equal(placementState(p, { latestListMoveId: "a1" }, "Ideas"), "person", "other list");
+  assert.equal(placementState(p, { latestListMoveId: "h1", latestListMoveMember: "human" }, "Ideas", "me"), "person", "other list, moved by a person");
+  assert.equal(placementState(p, { latestListMoveId: "t1", latestListMoveMember: "me" }, "Ideas", "me"), "unknown", "other list, moved by the token's member");
+  assert.equal(placementState(p, { latestListMoveId: "h1", latestListMoveMember: "human" }, "Ideas", null), "unknown", "tool member unknown");
+  assert.equal(placementState(p, { latestListMoveMember: "human", latestListMoveError: true }, "Ideas", "me"), "unknown", "read failed");
+  assert.equal(placementState(p, {}, "Ideas", "me"), "unknown", "author unknown");
   assert.equal(placementState({ list: "Done", actionId: null }, { latestListMoveId: "a9" }, "Done"), "unknown", "no verified id");
-  assert.equal(placementState({ list: "Done", actionId: null }, {}, "Ideas"), "person", "other list even without an id");
+  assert.equal(placementState({ list: "Done", actionId: null }, { latestListMoveMember: "human" }, "Ideas", "me"), "person", "other list even without an id");
   assert.equal(placementState(p, { latestListMoveId: null, latestListMoveError: true }, "Done"), "unknown", "read failed");
   assert.equal(placementState(p, {}, "Done"), "unknown", "never fetched");
   assert.equal(placementState({ personMoved: true }, {}, "Done"), "person");

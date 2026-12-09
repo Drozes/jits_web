@@ -263,11 +263,13 @@ test("aggregateStatus", () => {
  * move action "actTOOL". `latest` is the card's current latest list-move action
  * (default: still the tool's, i.e. nobody moved it since).
  */
-function placeCard(board, db, cardPrefix, list, { latest = "actTOOL" } = {}) {
+function placeCard(board, db, cardPrefix, list, { latest = "actTOOL", by = latest === "actTOOL" ? "memTOOL" : "memHUMAN" } = {}) {
   const card = cardByName(board, cardPrefix);
   const bs = allBeads(db).filter((b) => b.external_ref === `trello:${card.shortLink}`);
   card.desc = upsertBlock("Thomas's note.", renderBlock(bs, { placedIn: { list, actionId: "actTOOL" } }));
   card.latestListMoveId = latest;
+  card.latestListMoveMember = by;
+  board.toolMemberId = "memTOOL";
   return card;
 }
 
@@ -294,7 +296,7 @@ test("placement: a card the tool put in Done whose bead was reopened moves back 
 
 test("placement: a person moved the card after the tool (marker names another list): recommended status proposal", () => {
   const { board, db } = linkedScenario();
-  const card = placeCard(board, db, "Erase dummy data", "Current Sprint"); // tool placed it in the sprint; it is now in Done
+  const card = placeCard(board, db, "Erase dummy data", "Current Sprint", { latest: "actHUMAN" }); // tool placed it in the sprint; a person moved it to Done
   const plan = buildPlan({ board, beads: allBeads(db), config: testConfig() });
   const p = byId(plan, `status:${card.shortLink}:closed`);
   assert.equal(p.recommended, true);
@@ -338,13 +340,30 @@ test("placement: a person moved the card out and back into the placed list (newe
 
 test("placement: a card that left the placed list gets a block update that clears the stale marker", () => {
   const { board, db } = linkedScenario();
-  const card = placeCard(board, db, "Android version", "Done"); // marker says Done, card is in Current Sprint
+  const card = placeCard(board, db, "Android version", "Done", { latest: "actHUMAN" }); // marker says Done, a person moved it to Current Sprint
   const plan = buildPlan({ board, beads: allBeads(db), config: testConfig() });
   assert.equal(byId(plan, `move:${card.shortLink}`), undefined);
   const block = byId(plan, `block:${card.shortLink}`);
   assert.ok(block, "a block update is planned");
   assert.doesNotMatch(block.block, /Placed by sync: Done/);
   assert.match(block.block, /Placed by sync: none \(a person has moved this card since\)/);
+});
+
+test("placement: a marker naming another list whose latest move is the tool's own member (or unknown) is unknown, not a person's move", () => {
+  for (const by of ["memTOOL", null]) {
+    const { board, db } = linkedScenario();
+    // The tool moved Erase dummy data into Done but its marker write failed: the old marker
+    // still says Current Sprint and the latest move was made by the token's member.
+    const card = placeCard(board, db, "Erase dummy data", "Current Sprint", { latest: "actX", by });
+    const before = card.desc;
+    const plan = buildPlan({ board, beads: allBeads(db), config: testConfig() });
+    assert.equal(byId(plan, `move:${card.shortLink}`), undefined, String(by));
+    const p = byId(plan, `status:${card.shortLink}:closed`);
+    assert.equal(p.recommended, false, String(by));
+    assert.match(p.note, /could not be confirmed/);
+    assert.equal(byId(plan, `block:${card.shortLink}`), undefined, "marker kept, never rewritten to person-moved");
+    assert.equal(card.desc, before);
+  }
 });
 
 test("placement: a marker without an action id (or no fetched action) is unknown: no move, unrecommended proposal, marker kept", () => {

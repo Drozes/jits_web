@@ -468,7 +468,7 @@ test("N5: the board request does not ask for members", async () => {
   assert.equal(h.trello.calls[0].query.members, undefined);
 });
 
-test("PUT bodies only ever carry idList or desc", async () => {
+test("PUT bodies only ever carry idList, desc, or exactly {idList, desc} (a move with its placement line)", async () => {
   const { board, db } = linkedScenario();
   const h = harness({ board, db });
   await h.run("plan", "--json");
@@ -477,11 +477,17 @@ test("PUT bodies only ever carry idList or desc", async () => {
   assert.equal(await h.run("apply", "--approve", approve, "--apply"), 0);
   const puts = h.trello.calls.filter((c) => c.method === "PUT");
   assert.ok(puts.length > 0);
+  const allowed = new Set(["desc", "idList", "desc,idList"]);
+  let combined = 0;
   for (const c of puts) {
-    const keys = Object.keys(c.body);
-    assert.equal(keys.length, 1, JSON.stringify(c.body));
-    assert.ok(["idList", "desc"].includes(keys[0]), keys[0]);
+    const keys = Object.keys(c.body).sort().join(",");
+    assert.ok(allowed.has(keys), JSON.stringify(c.body));
+    if (keys === "desc,idList") {
+      combined++;
+      assert.match(c.body.desc, /Placed by sync: .+ \(move unknown\)/, "the move carries its placement line");
+    }
   }
+  assert.ok(combined > 0, "moves send the placement line in the same PUT");
 });
 
 test("placement round trip: a sync move records the list; once the bead is unblocked the card moves back", async () => {
@@ -526,7 +532,7 @@ test("placement: a card a person moved into Blocked keeps a status proposal and 
   await h.run("apply", "--approve", "all-updates", "--apply");
   assert.match(card.desc, /Placed by sync: Current Sprint/);
   // Thomas drags it into Blocked.
-  card.idList = h.board.lists.find((l) => l.name === "Blocked").id;
+  h.trello.humanMove(card.id, h.board.lists.find((l) => l.name === "Blocked").id);
   await h.run("plan", "--json");
   const p = h.plan();
   assert.ok(!p.updates.some((u) => u.id === `move:${card.shortLink}`));
@@ -670,6 +676,97 @@ test("a failed latest-move read during plan warns, treats the placement as unkno
   const prop = p.proposals.find((x) => x.id === `status:${card.shortLink}:blocked`);
   assert.equal(prop.recommended, false);
   for (const u of p.updates.filter((x) => x.kind === "block")) assert.doesNotMatch(u.block, PERSON_LINE);
+});
+
+// ---- re-review 4: move and placement line are one write ----------------------------------
+
+test("marker write skipped (live description unreadable): the card still moves, the old marker is not taken for a person's move", async () => {
+  let failDescRead = false;
+  const wrapFetch = (f) => async (url, init = {}) => {
+    const u = new URL(url);
+    // Only the read before the move fails; later reads (the block item) work again.
+    if (init.method === "PUT" && init.body?.includes('"idList"')) failDescRead = false;
+    if (failDescRead && (init.method ?? "GET") === "GET" && /^\/1\/cards\/[^/]+$/.test(u.pathname)) {
+      return { status: 500, ok: false, headers: { get: () => null }, text: async () => "server error" };
+    }
+    return f(url, init);
+  };
+  const { h, card, bead, listId } = moveScenario({ wrapFetch });
+  // Two verified tool moves: into Blocked, then back to Current Sprint (marker: Current Sprint).
+  bead.status = "blocked";
+  await h.run("plan", "--json");
+  await h.run("apply", "--approve", "all-updates", "--apply");
+  bead.status = "open";
+  await h.run("plan", "--json");
+  await h.run("apply", "--approve", "all-updates", "--apply");
+  assert.match(card.desc, /Placed by sync: Current Sprint \(move act\d+\)/);
+  // Blocked again, but the description cannot be read: move without the marker.
+  bead.status = "blocked";
+  await h.run("plan", "--json");
+  failDescRead = true;
+  const putsBefore = h.trello.calls.filter((c) => c.method === "PUT").length;
+  assert.equal(await h.run("apply", "--approve", "all-updates", "--apply"), 0);
+  failDescRead = false;
+  assert.equal(card.idList, listId("Blocked"));
+  const movePut = h.trello.calls.filter((c) => c.method === "PUT").slice(putsBefore).find((c) => c.path === `/1/cards/${card.id}`);
+  assert.deepEqual(Object.keys(movePut.body), ["idList"]);
+  assert.match(h.output(), /placement line not written .*could not read the live description/);
+  assert.match(card.desc, /Placed by sync: Current Sprint \(move act\d+\)/, "the old marker is still there");
+  // Engineering unblocks: card in Blocked, marker says Current Sprint, latest move by the
+  // token's member -> unknown: no move, no recommended re-block, marker not rewritten.
+  bead.status = "in_progress";
+  await h.run("plan", "--json");
+  const p = h.plan();
+  assert.ok(!p.updates.some((u) => u.id === `move:${card.shortLink}`));
+  const prop = p.proposals.find((x) => x.id === `status:${card.shortLink}:blocked`);
+  assert.equal(prop.recommended, false);
+  for (const u of p.updates.filter((x) => x.kind === "block")) assert.doesNotMatch(u.block, PERSON_LINE);
+});
+
+test("marker write skipped (description over Trello's limit): the card moves with an idList-only PUT and later proposals are not recommended", async () => {
+  const { h, card, bead, listId } = moveScenario();
+  card.desc = "x".repeat(16384 - 40); // room for no synced section
+  bead.status = "blocked";
+  await h.run("plan", "--json");
+  const putsBefore = h.trello.calls.filter((c) => c.method === "PUT").length;
+  assert.equal(await h.run("apply", "--approve", "all-updates", "--apply"), 0);
+  assert.equal(card.idList, listId("Blocked"));
+  const puts = h.trello.calls.filter((c) => c.method === "PUT").slice(putsBefore).filter((c) => c.path === `/1/cards/${card.id}`);
+  assert.deepEqual(Object.keys(puts[0].body), ["idList"]);
+  assert.ok(puts.every((c) => !("desc" in c.body)), "no description write");
+  assert.match(h.output(), /placement line not written .*exceed/);
+  bead.status = "in_progress";
+  await h.run("plan", "--json");
+  const prop = h.plan().proposals.find((x) => x.id === `status:${card.shortLink}:blocked`);
+  assert.equal(prop.recommended, false);
+});
+
+test("marker write failed: a failed combined PUT moves nothing; a failed id fill-in leaves (move unknown)", async () => {
+  // 1. The one PUT carrying idList + desc fails: the card is not moved and nothing is half-done.
+  {
+    const { h, card, bead, listId } = moveScenario({ failWrite: (m, _p, body) => m === "PUT" && body.idList && body.desc !== undefined });
+    const before = card.desc;
+    bead.status = "blocked";
+    await h.run("plan", "--json");
+    assert.equal(await h.run("apply", "--approve", "all-updates", "--apply"), 1);
+    assert.equal(card.idList, listId("Current Sprint"));
+    assert.equal(card.desc, before);
+  }
+  // 2. The follow-up desc write with the verified id fails: the move stands, marker unknown.
+  {
+    const { h, card, bead, listId } = moveScenario({ failWrite: (m, _p, body) => m === "PUT" && !body.idList && /\(move act\d+\)/.test(body.desc ?? "") });
+    bead.status = "blocked";
+    await h.run("plan", "--json");
+    assert.equal(await h.run("apply", "--approve", "all-updates", "--apply"), 0);
+    assert.equal(card.idList, listId("Blocked"));
+    assert.match(card.desc, /Placed by sync: Blocked \(move unknown\)/);
+    assert.match(h.output(), /could not write the move id/);
+    bead.status = "in_progress";
+    await h.run("plan", "--json");
+    const p = h.plan();
+    assert.ok(!p.updates.some((u) => u.id === `move:${card.shortLink}`));
+    assert.equal(p.proposals.find((x) => x.id === `status:${card.shortLink}:blocked`).recommended, false);
+  }
 });
 
 test("N-c: a create whose description changed since the plan was saved is skipped", async () => {

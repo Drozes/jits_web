@@ -192,7 +192,7 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
       const placement = readPlacement(card.desc);
       // "tool": the marker names this list, its move action is verified and still the card's
       // latest list move. "person": a person evidently chose the list. "unknown": cannot tell.
-      const pstate = placementState(placement, card, list.name);
+      const pstate = placementState(placement, card, list.name, board.toolMemberId ?? null);
       const toolPlaced = pstate === "tool";
       if (card.latestListMoveError) {
         warn("move-read-failed", `Card ${card.shortLink} "${card.name}": could not read its latest list move; treated as placement unknown.`, {

@@ -65,13 +65,36 @@ export class Executor {
   async moveCard(id, card, toListId, toName) {
     if (card.idList === toListId) return this.skip(id, `card already in "${toName}"`);
     const since = this.now();
-    if (this.apply) await this.trello.moveCard(card.id, toListId);
+    // Move and placement line travel in ONE write: the section is rebuilt from the live
+    // description with "Placed by sync: <list> (move unknown)" and sent in the same PUT as
+    // idList, so a moved card can never keep an older marker naming another list. If the
+    // section cannot be built (malformed, over the limit, unreadable), the card still moves
+    // and later plans treat its placement as unknown (block.mjs placementState).
+    const prevList = card.idList;
+    let built = null;
+    try {
+      const desc = this.apply ? await this.trello.getCardDesc(card.id) : card.desc ?? "";
+      card.desc = desc;
+      card.idList = toListId; // the section is rendered for the card's new list
+      built = this.sectionFor(card, desc, { list: toName, actionId: null });
+    } catch {
+      built = { skip: "could not read the live description" };
+    } finally {
+      card.idList = prevList;
+    }
+    const withDesc = built.next !== undefined && built.next !== card.desc ? built.next : undefined;
+    if (this.apply) await this.trello.moveCard(card.id, toListId, withDesc);
     card.idList = toListId;
-    this.record("trello.move", id, `move card ${card.shortLink} "${card.name}" to "${toName}"`, { card: card.shortLink });
-    // The id of the list-move action this PUT created, accepted only if the newest action is
-    // provably this move (verifiedMoveId); a later run compares it with the card's latest list
-    // move to know nobody has moved the card since. Anything else, including a failed read,
-    // records the placement as unknown: the move itself still succeeded.
+    if (withDesc !== undefined) card.desc = withDesc;
+    this.record("trello.move", id, `move card ${card.shortLink} "${card.name}" to "${toName}"${built.skip ? "" : " (with placement line)"}`, {
+      card: card.shortLink,
+    });
+    if (built.skip) {
+      this.skip(`${id}#placement`, `placement line not written for card ${card.shortLink} (${built.skip}); later runs treat its placement as unknown`);
+    }
+    // Then fill in the id of the list-move action this PUT created, accepted only if the
+    // newest action is provably this move (verifiedMoveId). Anything else, including a failed
+    // read or a failed second write, leaves the line at "(move unknown)": safe.
     let actionId = null;
     if (this.apply) {
       try {
@@ -80,13 +103,17 @@ export class Executor {
       } catch {
         actionId = null;
       }
-      if (!actionId) this.skip(`${id}#placement`, `could not confirm the move action for card ${card.shortLink}; placement recorded as unknown`);
+      if (!actionId) this.skip(`${id}#placement-id`, `could not confirm the move action for card ${card.shortLink}; placement recorded as unknown`);
     }
     card.latestListMoveId = actionId;
     card.latestListMoveError = false;
-    // Record the placement inside the synced section so a later run knows the tool, not a
-    // person, chose this list.
-    await this.syncCardBlock(`${id}#block`, card, { placedIn: { list: toName, actionId } });
+    if (actionId && !built.skip) {
+      try {
+        await this.syncCardBlock(`${id}#placement-id`, card, { placedIn: { list: toName, actionId } });
+      } catch {
+        this.skip(`${id}#placement-id`, `could not write the move id on card ${card.shortLink}; placement stays unknown`);
+      }
+    }
   }
 
   listName(card) {
@@ -94,23 +121,32 @@ export class Executor {
   }
 
   /**
-   * Write the synced section for the card's current beads. `placedIn` overrides the
-   * "Placed by sync" line (set by a move); otherwise the existing line is kept only while it
-   * still holds (isToolPlaced) and is cleared when it has gone stale.
+   * The description with the synced section for the card's current beads: { next }, or
+   * { skip: reason } when it cannot be written. `placedIn` overrides the "Placed by sync"
+   * line (set by a move); otherwise the existing line is kept while it holds or cannot be
+   * checked, and becomes the "moved by a person" line once a person evidently moved the card.
    */
+  sectionFor(card, desc, placedIn) {
+    const bs = this.linkedTo(card.shortLink);
+    if (findBlock(desc).state === "malformed") return { skip: `card ${card.shortLink} has a malformed synced section` };
+    const existing = readPlacement(desc);
+    const placement = placedIn ?? keptPlacement(existing, placementState(existing, card, this.listName(card), this.state.board.toolMemberId ?? null));
+    const next = bs.length ? upsertBlock(desc, renderBlock(bs, { placedIn: placement })) : removeBlock(desc);
+    if (next !== desc && next.length > DESC_MAX) {
+      return { skip: `card ${card.shortLink}: description would exceed Trello's ${DESC_MAX} characters` };
+    }
+    return { next, bs };
+  }
+
+  /** Write the synced section for the card's current beads (see sectionFor). */
   async syncCardBlock(id, card, { placedIn } = {}) {
     // Real runs start from the live description, not the snapshot taken at the start.
     if (this.apply) card.desc = await this.trello.getCardDesc(card.id);
     const desc = card.desc ?? "";
-    const bs = this.linkedTo(card.shortLink);
-    if (findBlock(desc).state === "malformed") return this.skip(id, `card ${card.shortLink} has a malformed synced section`);
-    const existing = readPlacement(desc);
-    const placement = placedIn ?? keptPlacement(existing, placementState(existing, card, this.listName(card)));
-    const next = bs.length ? upsertBlock(desc, renderBlock(bs, { placedIn: placement })) : removeBlock(desc);
+    const built = this.sectionFor(card, desc, placedIn);
+    if (built.skip) return this.skip(id, `${built.skip}; synced section not written`);
+    const { next, bs } = built;
     if (next === desc) return this.skip(id, `card ${card.shortLink} synced section already current`);
-    if (next.length > DESC_MAX) {
-      return this.skip(id, `card ${card.shortLink}: description would exceed Trello's ${DESC_MAX} characters; synced section not written`);
-    }
     if (this.apply) await this.trello.setCardDesc(card.id, next);
     card.desc = next;
     this.record("trello.desc", id, `${bs.length ? "write" : "remove"} synced section on card ${card.shortLink} (${bs.map((b) => b.id).join(", ") || "no beads"})`, {
