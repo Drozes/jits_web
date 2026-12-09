@@ -35,11 +35,11 @@ const HEADING_RE = {
 };
 const ANY_HEADING = /^\s{0,3}#{1,6}([ \t]|$)/;
 const FENCE = /^\s{0,3}(```|~~~)/;
-// Lines that start another markdown block: a list item, a thematic break (or setext
-// underline), a block quote, a table row or an HTML block. A summary paragraph ends before
+// Lines that start another markdown block: a list item, a thematic break (or a setext
+// underline, `---` or `===`), a block quote, a table row or an HTML block. A summary paragraph ends before
 // any of them, so the block is kept as engineering text, and summary text may not start a
 // line with one.
-const BLOCK_START = /^\s{0,3}(?:[-*+][ \t]|\d{1,9}[.)][ \t]|(?:[-*_][ \t]*){3,}$|>|\||<)/;
+const BLOCK_START = /^\s{0,3}(?:[-*+][ \t]|\d{1,9}[.)][ \t]|(?:[-*_][ \t]*){3,}$|=+[ \t]*$|>|\||<)/;
 const ends = (text) => ANY_HEADING.test(text) || FENCE.test(text) || BLOCK_START.test(text);
 
 /** Caps on what reaches the card (the card description has a hard 16384 limit). */

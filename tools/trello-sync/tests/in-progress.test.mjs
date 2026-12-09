@@ -265,3 +265,21 @@ test("B1: closed and blocked still pull a card back; the note claims a person on
   d = plan(board, db).drift.find((x) => x.card.shortLink === card.shortLink);
   assert.equal(d.note, 'card moved out of "Done" by a person; beads still closed; moving back');
 });
+
+test("round 3: an unreadable latest move keeps a Current Sprint card out of In Progress (no move, no proposal)", () => {
+  const { board, db } = linkedScenario();
+  const card = cardByName(board, "Android version"); // Current Sprint, no placement line
+  bead(db, "jits-mafl.4").status = "in_progress";
+  card.latestListMoveId = null;
+  card.latestListMoveError = true;
+  const p = plan(board, db);
+  assert.equal(byId(p, `move:${card.shortLink}`), undefined);
+  assert.ok(!p.proposals.some((x) => x.id.startsWith(`status:${card.shortLink}`)));
+  const d = p.drift.find((x) => x.card.shortLink === card.shortLink);
+  assert.equal(d.resolution, "kept");
+  assert.match(d.note, /could not read the card's latest list move/);
+  assert.ok(p.warnings.some((w) => w.kind === "move-read-failed" && w.card === card.shortLink));
+  // Closed still wins over an unreadable move (unchanged).
+  bead(db, "jits-mafl.4").status = "closed";
+  assert.equal(byId(plan(board, db), `move:${card.shortLink}`).to, "Done");
+});

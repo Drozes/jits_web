@@ -192,3 +192,10 @@ test("mixed line endings outside the section are kept byte for byte; LF is used 
   assert.equal(setSection("A\r\nB", "what", "X\nY"), "A\r\nB\r\n\r\n## What it is\r\nX\r\nY", "all-CRLF stays CRLF");
   assert.equal(setSection("## What it is\r\nA.\r\n\r\nNotes", "how", "Use."), "## What it is\r\nA.\r\n\r\n## How it works\r\nUse.\r\n\r\nNotes");
 });
+
+test("round 3: a setext === underline ends the summary paragraph and is kept", () => {
+  const desc = "## What it is\nOld\n===\nx";
+  assert.equal(parseSummary(desc).what, "Old");
+  assert.equal(setSection(desc, "what", "New."), "## What it is\nNew.\n===\nx");
+  assert.throws(() => setSection("", "what", "Title\n==="), /plain sentences/);
+});

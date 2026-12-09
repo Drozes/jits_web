@@ -232,16 +232,21 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
         const moveSaysIp =
           Boolean(ipList) && !card.latestListMoveError && card.latestListMoveFrom === ipList.id && card.latestListMoveId !== (placement?.actionId ?? null);
         const outOfInProgress = pstate !== "tool" && notInIp && (lineSaysIp || moveSaysIp);
-        const r = toolPlaced ? { move: impliedRole(agg) } : resolve(role, agg, bs, outOfInProgress);
+        // The latest move could not be read: the tool cannot rule out that a person took the
+        // card out of In Progress, so it does not move it in (fails safe; the plan warns).
+        const moveUnreadable = Boolean(ipList) && notInIp && Boolean(card.latestListMoveError);
+        const r = toolPlaced ? { move: impliedRole(agg) } : resolve(role, agg, bs, outOfInProgress || moveUnreadable);
         if (r.keep) {
           drift.push({
             card: ref,
             beadStatus: agg,
             resolution: "kept",
             note:
-              pstate === "person"
-                ? `card moved out of "${listFor("in_progress").name}" by a person; beads still ${agg}; left where the person put it`
-                : `card left "${listFor("in_progress").name}" and the tool cannot confirm it moved it; beads still ${agg}; left where it is`,
+              !outOfInProgress
+                ? `could not read the card's latest list move, so a person may have taken it out of "${listFor("in_progress").name}"; beads ${agg}; left where it is`
+                : pstate === "person"
+                  ? `card moved out of "${listFor("in_progress").name}" by a person; beads still ${agg}; left where the person put it`
+                  : `card left "${listFor("in_progress").name}" and the tool cannot confirm it moved it; beads still ${agg}; left where it is`,
           });
         } else if (r.to) {
           const id = `status:${card.shortLink}:${r.to}`;
