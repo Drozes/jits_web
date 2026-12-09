@@ -8,9 +8,14 @@ import { Plate } from "@/components/ui/elo-system";
 import { NativeSelect } from "@/components/ui/native-select";
 import { MemberRoleSection } from "@/components/admin/member-role-section";
 import { MemberGymOwnerSection } from "@/components/admin/member-gym-owner-section";
+import {
+  MemberRankingSection,
+  RankingHiddenList,
+} from "@/components/admin/ranking-visibility";
 import { useAuth, useIsAdmin, useIsFounder } from "@/lib/auth/hooks";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 import { useAdminMembers } from "@/lib/admin/use-admin-members";
+import { useRankingHidden } from "@/lib/admin/use-ranking-hidden";
 import type { AdminAthlete } from "@jits/shared/api/queries";
 
 type PlatformRole = AdminAthlete["platform_role"];
@@ -18,8 +23,10 @@ type PlatformRole = AdminAthlete["platform_role"];
 /**
  * Admin > Members. Browse the FULL member roster via the gym/city-style
  * autocomplete, then manage one member: founders set the platform role; any
- * admin grants / revokes gym-owner (gym_managers) status at any gym. Self-guards
- * like the hub; the platform-role section is founder-only (admins see a notice).
+ * admin grants / revokes gym-owner (gym_managers) status at any gym and hides or
+ * shows them on the Rankings ladder (jits-022u; the hidden list sits below).
+ * Self-guards like the hub; the platform-role section is founder-only (admins
+ * see a notice).
  */
 export default function AdminMembersScreen() {
   const { isLoading: authLoading } = useAuth();
@@ -44,6 +51,7 @@ function MembersManager() {
   const tokens = useThemedTokens();
   const isFounder = useIsFounder();
   const { members, gyms, isLoading, patchRole } = useAdminMembers();
+  const ranking = useRankingHidden();
   const [selectedId, setSelectedId] = React.useState("");
 
   const memberOptions = React.useMemo(
@@ -93,9 +101,12 @@ function MembersManager() {
             isFounder={isFounder}
             onChanged={patchRole}
           />
+          <MemberRankingSection member={selected} ranking={ranking} />
           <MemberGymOwnerSection member={selected} gyms={gyms} />
         </>
       ) : null}
+
+      <RankingHiddenList ranking={ranking} />
     </>
   );
 }
