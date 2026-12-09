@@ -90,6 +90,11 @@ describe("getLeaderboard (jits-022u)", () => {
     expect(r.data.map((a) => [a.id, a.rank, a.gym_name])).toEqual([["a", 1, "Alliance"], ["b", 2, null]]);
   });
 
+  it("fallback numbering skips dropped malformed rows (no gap)", () => {
+    const rows = parseLeaderboardRows([{ id: "a" }, { id: null }, { id: "c" }], true);
+    expect(rows.map((r) => [r.id, r.rank])).toEqual([["a", 1], ["c", 2]]);
+  });
+
   it("does not fall back on any other RPC error", async () => {
     const m = client({ data: null, error: { code: "57014", message: "timeout", details: "", hint: "" } });
     const r = await getLeaderboard(m.supabase);

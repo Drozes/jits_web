@@ -83,11 +83,12 @@ function toGender(value: unknown): "M" | "F" | null {
 export function parseLeaderboardRows(data: unknown, fallbackRank = false): LeaderboardRow[] {
   if (!Array.isArray(data)) return [];
   const out: LeaderboardRow[] = [];
-  data.forEach((value, i) => {
+  for (const value of data) {
     const raw = (value ?? {}) as Record<string, unknown>;
     const id = str(raw.id);
-    const rank = fallbackRank ? i + 1 : num(raw.rank);
-    if (!id || rank == null) return;
+    // Fallback: number the rows actually kept, so a dropped malformed row leaves no gap.
+    const rank = fallbackRank ? out.length + 1 : num(raw.rank);
+    if (!id || rank == null) continue;
     out.push({
       id,
       rank,
@@ -98,7 +99,7 @@ export function parseLeaderboardRows(data: unknown, fallbackRank = false): Leade
       profile_photo_url: str(raw.profile_photo_url),
       gender: toGender(raw.gender),
     });
-  });
+  }
   return out;
 }
 

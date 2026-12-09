@@ -57,7 +57,7 @@ it("reads get_leaderboard and uses the server rank, not the row position", async
   mockRpc = {
     data: [
       { id: "a", rank: 1, display_name: "Ana", current_elo: 1700, primary_gym_id: "g1", gyms: { name: "Alliance" }, profile_photo_url: null, gender: "F" },
-      // Rank 3 after a gap: a hidden athlete sat at 2 for someone else's view; never renumber.
+      // Fixture gap (no rank 2): proves the client keeps the server's rank verbatim instead of renumbering by position.
       { id: "viewer-1", rank: 3, display_name: "Me", current_elo: 1650, primary_gym_id: "g1", gyms: { name: "Alliance" }, profile_photo_url: null, gender: "M" },
     ],
     error: null,
@@ -99,7 +99,7 @@ it("falls back to the old direct select when the RPC is not deployed yet (PGRST2
 
 it("toasts on any other RPC error and does not fall back", async () => {
   mockRpc = { data: null, error: { code: "57014", message: "timeout", details: "", hint: "" } };
-  renderHook(() => useLeaderboardData("viewer-2"));
+  renderHook(() => useLeaderboardData("viewer-3"));
   await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("Failed to load leaderboard"));
   expect(mockCalls.find((c) => c.method === "from")).toBeUndefined();
 });
