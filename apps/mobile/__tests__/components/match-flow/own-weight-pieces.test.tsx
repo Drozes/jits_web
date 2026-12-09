@@ -43,7 +43,8 @@ import { OwnWeightEditSheet } from "@/components/match-flow/faceoff/own-weight-e
 import { WeightDisputeNoContest } from "@/components/match-flow/faceoff/weight-dispute-no-contest";
 import { OwnWeightRaceStrip } from "@/components/match-flow/faceoff/own-weight-race-strip";
 import { OwnWeightFilmCard } from "@/components/match-flow/faceoff/own-weight-film-card";
-import { TIMEKEEPER_COPY as C } from "@/lib/match-flow/timekeeper-copy";
+import { TIMEKEEPER_COPY as C, SHIPPED_COPY } from "@/lib/match-flow/timekeeper-copy";
+import { MatchSyncProvider } from "@/lib/match-flow/match-sync-context";
 import { deriveMatchRoles, type MatchAthleteView } from "@/lib/match-flow/match-roles";
 import { __resetRaceLostForTests, noteRaceLost } from "@/lib/match-flow/own-weight-race";
 import { __resetFilmCardStoreForTests, entryOf, patchFilmCard } from "@/lib/match-flow/own-weight-film-store";
@@ -174,6 +175,44 @@ describe("the own-weight edit sheet", () => {
     await flush();
     s.getByTestId("own-weight-edit-locked");
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  /** REVIEW-HOLISTIC-MOBILE MINOR-4 (PM-TKS-93): the finder's refusals mapped as the face-off maps them. */
+  const inSync = (el: React.ReactElement, reconcileNow: jest.Mock) => (
+    <MatchSyncProvider value={{ onChannelStatus: jest.fn(), reconcileNow, markExiting: jest.fn(), subscribeSnapshot: () => () => undefined }}>{el}</MatchSyncProvider>
+  );
+  const saveRefused = async (code: string) => {
+    mockReweigh.mockResolvedValue({ ok: false, error: { code, message: "server words" } });
+    const onClose = jest.fn();
+    const reconcileNow = jest.fn();
+    const s = render(inSync(sheet({ onClose }), reconcileNow));
+    fireEvent.changeText(s.getByTestId("own-weight-edit-input"), "171");
+    fireEvent.press(s.getByTestId("own-weight-edit-save"));
+    await flush();
+    return { s, onClose, reconcileNow };
+  };
+
+  it("MINOR-4: the opponent's flag says Match on hold (the face-off's toast), closes the sheet and re-reads", async () => {
+    const { onClose, reconcileNow } = await saveRefused("WEIGHT_FLAGGED");
+    expect(toast.info).toHaveBeenCalledWith({ text1: SHIPPED_COPY.matchOnHold });
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
+    expect(reconcileNow).toHaveBeenCalled();
+  });
+
+  it.each(["MATCH_STARTED", "MATCH_NOT_PENDING", "NOT_PARTICIPANT"])("MINOR-4: %s (the match moved on) closes the sheet and re-reads, with no connection toast", async (code) => {
+    const { onClose, reconcileNow } = await saveRefused(code);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
+    expect(reconcileNow).toHaveBeenCalled();
+  });
+
+  it("negative (MINOR-4): an unknown refusal still says check your connection, keeps the sheet open and never shows the server's words", async () => {
+    const { onClose, reconcileNow } = await saveRefused("UNKNOWN");
+    expect(toast.error).toHaveBeenCalledWith({ text1: C["TKS-N43"], description: SHIPPED_COPY.checkConnection });
+    expect(JSON.stringify((toast.error as jest.Mock).mock.calls)).not.toContain("server words");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(reconcileNow).not.toHaveBeenCalled();
   });
 
   it("an invalid weight cannot be saved (negative)", () => {

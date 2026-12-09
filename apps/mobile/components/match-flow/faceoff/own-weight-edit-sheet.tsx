@@ -11,6 +11,7 @@ import { OWN_WEIGHT_SHIPPED } from "@/lib/match-flow/own-weight-copy";
 import { bigChange } from "@/lib/match-flow/own-weight-rules";
 import { isValidReweigh } from "@/lib/match-flow/use-weight-check-actions";
 import { useSendCeiling } from "@/lib/match-flow/send-timing";
+import { useMatchSyncContext } from "@/lib/match-flow/match-sync-context";
 import { Button } from "@/components/ui/elo-system/button";
 import { FIGHT_RADIUS } from "../fight/fight-tokens";
 import { Mono } from "../fight/fight-ui";
@@ -52,12 +53,20 @@ export function OwnWeightEditSheet(props: OwnWeightEditSheetProps): React.ReactE
 
 type Step = { kind: "field" } | { kind: "big"; lbs: number; direction: "less" | "more" } | { kind: "locked" };
 
+/**
+ * The finder's refusals that mean the match moved on (REVIEW-HOLISTIC-MOBILE MINOR-4): the face-off's own-weight
+ * presses read them the same way (`use-own-weight-faceoff.ts`). The sheet closes and the wizard re-reads; the DB
+ * moves the screen.
+ */
+const FINDER_MOVED_ON: ReadonlySet<string> = new Set(["MATCH_STARTED", "MATCH_NOT_PENDING", "NOT_PARTICIPANT", "TIMEKEEPER_REQUIRED"]);
+
 function SheetBody(props: OwnWeightEditSheetProps) {
   const { matchId, origin, currentLbs, opponentName, editsLeft, onSaved, onClose } = props;
   const p = usePalette();
   const faceoff = useOptionalFaceoffContext();
   const ow = origin === "faceoff" ? (faceoff?.ownWeight ?? null) : null;
   const { within } = useSendCeiling();
+  const { reconcileNow } = useMatchSyncContext();
   const [text, setText] = React.useState(currentLbs != null ? formatLbs(currentLbs) : "");
   const [step, setStep] = React.useState<Step>(editsLeft === 0 ? { kind: "locked" } : { kind: "field" });
   const [saving, setSaving] = React.useState(false);
@@ -83,6 +92,19 @@ function SheetBody(props: OwnWeightEditSheetProps) {
         return;
       }
       if (res.error.code === "WEIGHT_EDIT_LIMIT") return setStep({ kind: "locked" });
+      // The opponent's flag holds the match: the face-off's hold toast, and the sheet closes on the re-read (MINOR-4).
+      if (res.error.code === "WEIGHT_FLAGGED") {
+        toast.info({ text1: SHIPPED_COPY.matchOnHold });
+        onClose();
+        reconcileNow();
+        return;
+      }
+      if (FINDER_MOVED_ON.has(res.error.code)) {
+        onClose();
+        reconcileNow();
+        return;
+      }
+      // Only no reply or an unknown refusal is a connection problem.
       toast.error({ text1: TIMEKEEPER_COPY["TKS-N43"], description: SHIPPED_COPY.checkConnection });
     } finally {
       setSaving(false);
