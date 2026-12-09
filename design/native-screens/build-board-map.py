@@ -434,6 +434,9 @@ BOARDS = {
     "33-Video-Player.dc.html": dict(seeds=APP + ["app/(app)/video/[id].tsx"]),
     "34-Highlight-Viewer.dc.html": dict(seeds=APP + ["app/(app)/highlight/[id].tsx"],
                                         exclude=SHARE_ONLY + [HV + "viewer-improve-sheet.tsx"]),
+    # Someone else's reel (public Home feed, 2026-12-09, jits-kpyo): Report only, FRIEND /
+    # YOU TIMED subject tag. Drawn from the public page the pager renders for non-own items.
+    "34b-Highlight-Viewer-Public.dc.html": dict(seeds=APP + [HV + "public-reel-page.tsx"]),
     # The pre-share caption is built by use-highlight-share (a hook, so not traversed) from
     # the shared highlight-caption util; list it explicitly.
     "35-Highlight-Share.dc.html": dict(seeds=APP + ["app/(app)/highlight/[id].tsx", "lib/highlight-share/share-copy.ts"],
