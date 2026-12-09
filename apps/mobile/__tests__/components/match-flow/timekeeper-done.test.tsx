@@ -103,6 +103,7 @@ import { paletteFor } from "@/lib/theme/palette";
 import { formatLocalTime } from "@/lib/video/film-status";
 import { COMPACT_COPY } from "@/lib/video/video-status-copy";
 import { TK_STATE_ADDITIONS } from "../../support/timekeeper-state-additions";
+import { __resetServerClockForTests, noteServerTime } from "@/lib/arena/incoming-challenges";
 
 /** The DISPUTED tag is an attention state: amber, never the plate's default text2. */
 const DARK = paletteFor("dark");
@@ -647,6 +648,37 @@ describe("Edit result (A8, A24, D-10)", () => {
     const s = render(screenFor(matchOf(), null));
     expect(s.queryByTestId("result-edit-open")).toBeNull();
     expect(s.queryByTestId("result-edit-closed")).toBeNull();
+  });
+
+  describe("on the server's clock, not this phone's (holistic review MINOR-3)", () => {
+    /** This phone's clock minus the server's: positive runs ahead, negative behind. */
+    const phoneAhead = (ms: number) => noteServerTime(iso(-ms), NOW, "roundtrip");
+    afterEach(() => __resetServerClockForTests());
+
+    it("a phone 2 minutes behind: Edit result closes at the server's close (TK-ED8), not 2 minutes later", () => {
+      phoneAhead(-120_000);
+      // One minute left on the server's clock, three on this phone's.
+      const s = render(screenFor(matchOf(), tkStateOf({ editClosesAt: iso(120_000 + 60_000) })));
+      s.getByTestId("result-edit-open");
+      act(() => {
+        jest.advanceTimersByTime(61_000);
+      });
+      expect(s.queryByTestId("result-edit-open")).toBeNull();
+      expect(s.getByTestId("result-edit-closed")).toHaveTextContent(C["TK-ED8"]);
+    });
+
+    it("a phone 2 minutes ahead: Edit result stays open until the server's close, though this clock is past it", () => {
+      phoneAhead(120_000);
+      // One minute left on the server's clock; a minute gone already on this phone's.
+      const s = render(screenFor(matchOf(), tkStateOf({ editClosesAt: iso(-120_000 + 60_000) })));
+      s.getByTestId("result-edit-open");
+      expect(s.queryByTestId("result-edit-closed")).toBeNull();
+      act(() => {
+        jest.advanceTimersByTime(61_000);
+      });
+      expect(s.queryByTestId("result-edit-open")).toBeNull();
+      expect(s.getByTestId("result-edit-closed")).toHaveTextContent(C["TK-ED8"]);
+    });
   });
 });
 

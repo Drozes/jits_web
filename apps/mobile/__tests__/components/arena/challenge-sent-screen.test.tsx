@@ -23,8 +23,9 @@ const mockInsets = { top: 47, bottom: 34, left: 0, right: 0 };
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => mockInsets }));
 
 const mockBack = jest.fn();
+const mockReplace = jest.fn();
 const mockCanGoBack = jest.fn(() => true);
-jest.mock("expo-router", () => ({ useRouter: () => ({ back: mockBack, canGoBack: mockCanGoBack, push: jest.fn() }) }));
+jest.mock("expo-router", () => ({ useRouter: () => ({ back: mockBack, replace: mockReplace, canGoBack: mockCanGoBack, push: jest.fn() }) }));
 
 let mockFocused = true;
 jest.mock("@/lib/navigation/use-screen-focused", () => ({ useScreenFocused: () => mockFocused }));
@@ -51,6 +52,8 @@ jest.mock("@/components/arena/pre-pick-list", () => {
 import { ChallengeSentScreen, SENT_SCREEN_CLOSE_MS } from "@/components/arena/challenge-sent-screen";
 import { CANCEL_CHALLENGE, waitingForText } from "@/components/arena/arena-plates";
 import { TIMEKEEPER_COPY as C } from "@/lib/match-flow/timekeeper-copy";
+import { ARENA_HREF } from "@/lib/arena/constants";
+import { StyleSheet } from "react-native";
 import { typeStep } from "@/lib/typography";
 
 const NOW = Date.parse("2026-12-05T12:00:00.000Z");
@@ -69,6 +72,8 @@ beforeEach(() => {
   mockInMatch = false;
   mockFocused = true;
   mockBack.mockClear();
+  mockReplace.mockClear();
+  mockCanGoBack.mockImplementation(() => true);
   mockCancel.mockClear();
 });
 afterEach(() => jest.useRealTimers());
@@ -164,5 +169,63 @@ describe("the challenge ended", () => {
     mockOutgoing = { ...SENT!, challengeId: "ch-2" };
     const s = render(<ChallengeSentScreen challengeId="ch-1" me={ME} />);
     expect(s.queryByTestId("mock-pre-pick-list")).toBeNull();
+  });
+});
+
+describe("always a way back (holistic review NOTE-2)", () => {
+  it("a cold or stale link (nothing under it, no challenge of this id): the top bar is drawn, and the screen replaces itself with the Arena tab", () => {
+    mockCanGoBack.mockImplementation(() => false);
+    mockOutgoing = null;
+    const s = render(<ChallengeSentScreen challengeId="ch-1" me={ME} />);
+    expect(s.getByTestId("challenge-sent-top-label")).toHaveTextContent(C["TKS-002"]);
+    expect(s.getByTestId("challenge-sent-back").props.accessibilityLabel).toBe(C["TKS-A001"]);
+    expect(s.queryByTestId("mock-pre-pick-list")).toBeNull();
+    expect(StyleSheet.flatten(s.getByTestId("challenge-sent-screen").props.style)).toMatchObject({ paddingTop: mockInsets.top + 8 });
+    act(() => {
+      jest.advanceTimersByTime(SENT_SCREEN_CLOSE_MS);
+    });
+    expect(mockReplace).toHaveBeenCalledWith(ARENA_HREF);
+    expect(mockBack).not.toHaveBeenCalled();
+  });
+
+  it("the back control with nothing under it replaces the screen with the Arena tab", () => {
+    mockCanGoBack.mockImplementation(() => false);
+    const s = render(<ChallengeSentScreen challengeId="ch-1" me={ME} />);
+    fireEvent.press(s.getByTestId("challenge-sent-back"));
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+    expect(mockReplace).toHaveBeenCalledWith(ARENA_HREF);
+    expect(mockBack).not.toHaveBeenCalled();
+  });
+
+  it("the top bar's back works on the ended screen too, before it leaves by itself", () => {
+    const s = render(<ChallengeSentScreen challengeId="ch-1" me={ME} />);
+    mockOutgoing = null;
+    s.rerender(<ChallengeSentScreen challengeId="ch-1" me={ME} />);
+    fireEvent.press(s.getByTestId("challenge-sent-back"));
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it("negative: with a back stack it pops, never replaces (the in-app push)", () => {
+    const s = render(<ChallengeSentScreen challengeId="ch-1" me={ME} />);
+    mockOutgoing = null;
+    s.rerender(<ChallengeSentScreen challengeId="ch-1" me={ME} />);
+    act(() => {
+      jest.advanceTimersByTime(SENT_SCREEN_CLOSE_MS);
+    });
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it("negative: nothing under it but a match entered over it: no replace", () => {
+    mockCanGoBack.mockImplementation(() => false);
+    mockOutgoing = null;
+    mockInMatch = true;
+    render(<ChallengeSentScreen challengeId="ch-1" me={ME} />);
+    act(() => {
+      jest.advanceTimersByTime(SENT_SCREEN_CLOSE_MS * 3);
+    });
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(mockBack).not.toHaveBeenCalled();
   });
 });

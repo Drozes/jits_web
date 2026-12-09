@@ -28,6 +28,7 @@
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { getMyTimekeeping, type EndedSeat, type MyTimekeepingMatch } from "@jits/shared/api/timekeeper";
+import { serverNow } from "@/components/match-flow/crew/use-seconds-left";
 
 /** The app's Supabase client, passed in by the caller (this module reads no env). */
 type Client = Parameters<typeof getMyTimekeeping>[0];
@@ -107,8 +108,9 @@ export function refreshMyTimekeepingMatch(client: Client, athleteId: string | nu
  * within the resume window, or `completed` with the 30-minute edit window
  * open (A24). Null when none, or not read yet.
  *
- * A `completed` match leaves the moment its edit window closes on this
- * device's clock, even though the slot still holds it: nothing on the
+ * A `completed` match leaves the moment its edit window closes on the
+ * server's clock (the shared estimate, `serverNow`; holistic review
+ * MINOR-3), even though the slot still holds it: nothing on the
  * `matches` row changes then, so no read or realtime event would drop it
  * before the next refresh. Every reader therefore agrees with Home's card
  * (`isTimekeepingMatchOffered`), and Home's invite card can come back.
@@ -117,14 +119,15 @@ export function useMyTimekeepingMatch(athleteId: string | null | undefined): MyT
   const snap = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   const match = athleteId && snap.athleteId === athleteId ? snap.match : null;
   useRerenderAt(match ? editWindowClosesAt(match) : null);
-  return match && isTimekeepingMatchOffered(match, Date.now()) ? match : null;
+  return match && isTimekeepingMatchOffered(match, serverNow()) ? match : null;
 }
 
 /**
  * Whether the slot's match still has something to offer at `now`: always
  * while seated, running or waiting on the result; once `completed`, only
- * while the server says its edit window is open and it has not closed on
- * this clock (A24, TK-H8). Home's card and every slot reader share it.
+ * while the server says its edit window is open and it has not closed at
+ * `now`, a server-clock instant (`serverNow()`; A24, TK-H8). Home's card and
+ * every slot reader share it.
  */
 export function isTimekeepingMatchOffered(match: MyTimekeepingMatch, now: number): boolean {
   if (match.status !== "completed") return true;
@@ -140,14 +143,15 @@ function editWindowClosesAt(match: MyTimekeepingMatch): number | null {
 }
 
 /**
- * Re-renders the reader once `at` (epoch ms) has passed. Re-armed after each
- * firing (`tick`), so a timer that fires a little early waits out the rest.
+ * Re-renders the reader once `at` (epoch ms on the server's clock) has
+ * passed there. Re-armed after each firing (`tick`), so a timer that fires a
+ * little early waits out the rest.
  */
 function useRerenderAt(at: number | null): void {
   const [tick, setTick] = useState(0);
   useEffect(() => {
     if (at === null) return;
-    const ms = at - Date.now();
+    const ms = at - serverNow();
     if (ms <= 0) return;
     const id = setTimeout(() => setTick((n) => n + 1), ms);
     return () => clearTimeout(id);

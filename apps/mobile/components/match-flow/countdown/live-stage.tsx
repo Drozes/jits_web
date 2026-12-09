@@ -6,8 +6,9 @@ import { LEGACY_COUNTDOWN_SECONDS } from "@/lib/match-flow/step-seams";
 import { TIMEKEEPER_COPY } from "@/lib/match-flow/timekeeper-copy";
 import { shortName } from "@/lib/match-flow/short-name";
 import { LiveStep, type LiveStepProps } from "../steps/live-step";
+import { serverNow } from "../crew/use-seconds-left";
 import { VsPlate } from "../faceoff/vs-plate";
-import { COUNTDOWN_MS, Countdown, GoFlash } from "./countdown";
+import { COUNTDOWN_MS, Countdown, GoFlash, countdownNow } from "./countdown";
 
 /** How long "GRAPPLE" stays over the live screen after GO. */
 export const GO_FLASH_MS = 700;
@@ -27,7 +28,7 @@ export function clockStartFor(startedAt: string, countdownMs: number = COUNTDOWN
 }
 
 /**
- * GO on this device: the server's GO (`started_at` plus the countdown), but
+ * GO on the stage's clock: the server's GO (`started_at` plus the countdown), but
  * never more than one countdown after `knownAt`, when this stage first had
  * the countdown's length (its mount, when known at mount): a phone whose
  * clock runs behind the server's must not sit on the first numeral for
@@ -84,6 +85,11 @@ type LiveStageProps = Pick<
  * GO on this device is the server's GO, but never more than one countdown
  * after this step mounted: a phone whose clock runs behind the server's must
  * not sit on "3" for longer than the countdown lasts.
+ *
+ * The clock (holistic review NOTE-1): in timekeeper mode GO and the numerals
+ * run on the server estimate (`serverNow`), the clock the live step runs on
+ * after GO, so a phone whose clock is off still reaches GO as the match clock
+ * reads 0:00. A two-athlete match keeps the device clock, as shipped.
  */
 export function LiveStage(props: LiveStageProps) {
   const {
@@ -98,13 +104,15 @@ export function LiveStage(props: LiveStageProps) {
     ...liveProps
   } = props;
   const countdownMs = countdownSeconds == null ? null : countdownSeconds * 1000;
+  // The live step's clock: `clockNow` in `steps/live-step.tsx` (undefined: the device clock).
+  const clockNow = liveProps.timekeeper ? serverNow : undefined;
   // When this stage first had the countdown's length: its mount when known at
   // mount, else the value's arrival (section 7.3). Set once, in render, so
   // the first frame with a value already has its GO.
   const knownAtRef = React.useRef<number | null>(null);
-  if (countdownMs != null && knownAtRef.current == null) knownAtRef.current = Date.now();
+  if (countdownMs != null && knownAtRef.current == null) knownAtRef.current = countdownNow(clockNow);
   const goAt = countdownMs == null || knownAtRef.current == null ? null : goInstant(startedAt, countdownMs, knownAtRef.current);
-  const [phase, setPhase] = React.useState<"countdown" | "live">(() => (goAt != null && Date.now() >= goAt ? "live" : "countdown"));
+  const [phase, setPhase] = React.useState<"countdown" | "live">(() => (goAt != null && countdownNow(clockNow) >= goAt ? "live" : "countdown"));
   // True once this stage is counting numerals toward a known GO; a length
   // that arrives after GO already passed skips straight to live, as a mount
   // past GO does.
@@ -119,7 +127,7 @@ export function LiveStage(props: LiveStageProps) {
   React.useEffect(() => {
     if (phase !== "countdown" || goAt == null) return;
     if (!countingRef.current) {
-      if (goAt - Date.now() <= 0) {
+      if (goAt - countdownNow(clockNow) <= 0) {
         setPhase("live");
         return;
       }
@@ -130,9 +138,9 @@ export function LiveStage(props: LiveStageProps) {
       setCountedDown(true);
       setPhase("live");
       setFlash(true);
-    }, Math.max(0, goAt - Date.now()));
+    }, Math.max(0, goAt - countdownNow(clockNow)));
     return () => clearTimeout(t);
-  }, [phase, goAt]);
+  }, [phase, goAt, clockNow]);
 
   React.useEffect(() => {
     if (!flash) return;
@@ -172,6 +180,7 @@ export function LiveStage(props: LiveStageProps) {
         myWeight={myWeight}
         opponentWeight={opponentWeight}
         caption={countdownCaption}
+        now={clockNow}
       />
     );
   }

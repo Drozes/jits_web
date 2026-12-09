@@ -24,7 +24,7 @@ import {
   type CandidateSections,
 } from "@jits/shared/api/timekeeper";
 import { supabase } from "@/lib/supabase/client";
-import { SEND_CEILING_MS } from "@/lib/match-flow/send-timing";
+import { withinCeiling } from "@/lib/match-flow/send-timing";
 import { defaultPrePicks, togglePrePick } from "./pre-pick";
 
 export const PRE_PICK_POLL_MS = 10_000;
@@ -41,24 +41,6 @@ export interface PrePicks {
   /** The challenge is no longer pending: draw nothing. */
   gone: boolean;
   toggle: (athleteId: string) => void;
-}
-
-function bounded<T>(call: () => PromiseLike<T>): Promise<T | null> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(null), SEND_CEILING_MS);
-    Promise.resolve()
-      .then(call)
-      .then(
-        (v) => {
-          clearTimeout(timer);
-          resolve(v);
-        },
-        () => {
-          clearTimeout(timer);
-          resolve(null);
-        },
-      );
-  });
 }
 
 export function usePrePicks(challengeId: string, active: boolean): PrePicks {
@@ -88,7 +70,7 @@ export function usePrePicks(challengeId: string, active: boolean): PrePicks {
       saveSeq.current += 1;
       savingRef.current = true;
       setSaving(true);
-      const res = await bounded(() => setChallengeTimekeeperPicks(supabase, challengeId, next));
+      const res = await withinCeiling(() => setChallengeTimekeeperPicks(supabase, challengeId, next));
       savingRef.current = false;
       if (!alive.current) return;
       setSaving(false);
@@ -118,7 +100,7 @@ export function usePrePicks(challengeId: string, active: boolean): PrePicks {
    * ids in pick order, or null when the read failed or timed out.
    */
   const readStored = React.useCallback(async (): Promise<string[] | null> => {
-    const stored = await bounded(() => getChallengeTimekeeperPicks(supabase, challengeId));
+    const stored = await withinCeiling(() => getChallengeTimekeeperPicks(supabase, challengeId));
     if (!stored?.ok) return null;
     return [...stored.data]
       .sort((a, b) => a.position - b.position)
@@ -131,7 +113,7 @@ export function usePrePicks(challengeId: string, active: boolean): PrePicks {
   readStoredRef.current = readStored;
 
   const load = React.useCallback(async () => {
-    const res = await bounded(() => getChallengeTimekeeperCandidates(supabase, challengeId));
+    const res = await withinCeiling(() => getChallengeTimekeeperCandidates(supabase, challengeId));
     if (!alive.current || !res) return;
     if (!res.ok) {
       if (res.error.code === "CHALLENGE_NOT_PENDING") setGone(true);

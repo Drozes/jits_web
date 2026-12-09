@@ -321,6 +321,78 @@ describe("frame 2: Who's timing? (challenger, nobody queued)", () => {
     expect(reconcileNow).toHaveBeenCalled();
   });
 
+  describe("Ask with two picks: a refusal about one person goes on to the next (holistic review MINOR-5)", () => {
+    /** Ticks S. Patel then J. Cruz, the first add answered with `first`, and presses Ask. */
+    async function askBoth(first: unknown) {
+      mockAdd.mockResolvedValueOnce(first);
+      const s = await mount();
+      fireEvent.press(s.getByTestId("crew-pick-patel"));
+      fireEvent.press(s.getByTestId("crew-pick-cruz"));
+      fireEvent.press(s.getByTestId("crew-ask"));
+      await flush();
+      return s;
+    }
+    const refusal = (code: string, extra: Record<string, unknown> = {}) => ({ ok: false, error: { code, message: "Server words", ...extra } });
+    // A press that stops early leaves queued answers behind; clearAllMocks keeps them, so they go here.
+    afterEach(() => mockAdd.mockReset());
+
+    it.each([
+      ["timekeeper", "TK-P8"],
+      ["competitor", "TK-P9"],
+    ] as const)("busy as %s: the second pick is still added, the deck's busy words say why, and the tick goes", async (busyAs, id) => {
+      const s = await askBoth(refusal("TIMEKEEPER_BUSY", { busyAs }));
+      expect(mockAdd.mock.calls.map((c) => c[2])).toEqual(["patel", "cruz"]);
+      expect(toast.info).toHaveBeenCalledTimes(1);
+      expect(toast.info).toHaveBeenCalledWith(C[id]);
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(s.queryByTestId("crew-ask")).toBeNull();
+      expect(reconcileNow).toHaveBeenCalled();
+    });
+
+    it("unavailable (no deck words for it): the second pick is added, the refused one stays ticked and named, and no text is added", async () => {
+      const s = await askBoth(refusal("TIMEKEEPER_UNAVAILABLE"));
+      expect(mockAdd.mock.calls.map((c) => c[2])).toEqual(["patel", "cruz"]);
+      expect(s.getByTestId("crew-pick-patel").props.accessibilityState).toEqual(expect.objectContaining({ checked: true }));
+      expect(s.getByTestId("crew-pick-cruz").props.accessibilityState).toEqual(expect.objectContaining({ checked: false }));
+      expect(s.getByTestId("crew-ask")).toHaveTextContent(C["TKS-068"]({ hereNow: "S. Patel" }));
+      expect(toast.info).not.toHaveBeenCalled();
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(s.queryByText("Server words")).toBeNull();
+    });
+
+    it.each(["ALREADY_QUEUED", "ALREADY_ASKED"])("%s: the second pick is added and the tick goes (the queue card shows that person)", async (code) => {
+      const s = await askBoth(refusal(code));
+      expect(mockAdd.mock.calls.map((c) => c[2])).toEqual(["patel", "cruz"]);
+      expect(s.queryByTestId("crew-ask")).toBeNull();
+      expect(toast.info).not.toHaveBeenCalled();
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    it.each(["MATCH_NOT_PENDING", "NOT_TIMEKEEPER_MODE", "QUEUE_FULL", "QUEUE_ADDER_LIMIT"])(
+      "negative: %s is about the match, so the press still stops at the first pick and says nothing",
+      async (code) => {
+        const s = await askBoth(refusal(code));
+        expect(mockAdd).toHaveBeenCalledTimes(1);
+        expect(toast.info).not.toHaveBeenCalled();
+        expect(toast.error).not.toHaveBeenCalled();
+        expect(s.queryByTestId("crew-ask")).toBeNull();
+        expect(reconcileNow).toHaveBeenCalled();
+      },
+    );
+
+    it("negative: a failure after a skipped pick still says check your connection", async () => {
+      mockAdd.mockResolvedValueOnce(refusal("TIMEKEEPER_UNAVAILABLE"));
+      mockAdd.mockResolvedValueOnce({ ok: false, error: { code: "UNKNOWN", message: "" } });
+      const s = await mount();
+      fireEvent.press(s.getByTestId("crew-pick-patel"));
+      fireEvent.press(s.getByTestId("crew-pick-cruz"));
+      fireEvent.press(s.getByTestId("crew-ask"));
+      await flush();
+      expect(mockAdd).toHaveBeenCalledTimes(2);
+      expect(toast.error).toHaveBeenCalledWith(SHIPPED_COPY.checkConnection);
+    });
+  });
+
   it("an add with no reply within the ceiling says check your connection", async () => {
     mockAdd.mockReturnValueOnce(new Promise(() => undefined));
     const s = await mount();
