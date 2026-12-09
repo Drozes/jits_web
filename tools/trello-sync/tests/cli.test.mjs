@@ -208,6 +208,7 @@ const APPROVED_SETUP = [
   "label Marketing pink",
   "label Launch blocker red",
   "label Needs decision orange",
+  "label Bug yellow",
   "label Linked to beads black",
 ];
 

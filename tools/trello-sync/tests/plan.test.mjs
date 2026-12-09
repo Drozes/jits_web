@@ -22,7 +22,7 @@ test("today's board: missing lists and labels are reported, not fatal", () => {
   assert.ok(plan.warnings.some((w) => w.kind === "missing-list" && w.list === "Done"));
   assert.ok(plan.warnings.some((w) => w.kind === "missing-list" && w.list === "Blocked"));
   const labels = plan.warnings.find((w) => w.kind === "missing-label");
-  assert.deepEqual(labels.labels, ["Mobile", "Web", "Backend", "Marketing", "Launch blocker", "Needs decision", "Linked to beads"]);
+  assert.deepEqual(labels.labels, ["Mobile", "Web", "Backend", "Marketing", "Launch blocker", "Needs decision", "Bug", "Linked to beads"]);
   assert.equal(plan.updates.length, 0, "no linked pairs yet, so nothing is pushed to Trello");
 });
 

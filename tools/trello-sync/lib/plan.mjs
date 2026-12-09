@@ -9,6 +9,8 @@
 //   move:<card>             beads->Trello: move a linked card to the list its beads' status implies
 //   block:<card>            beads->Trello: refresh the tool-owned description section
 //   label:<card>            beads->Trello: add the "Linked to beads" label
+//   label:<card>:<label>    beads->Trello: add a type label (config labels with a beadType,
+//                           e.g. "Bug") because a linked bead has that type; never removed
 //   link:<card>:<beadId>    Trello->beads: link an unlinked card to an existing bead
 //   create:<card>           Trello->beads: create a bead for an unlinked card and link it
 //   status:<card>:<status>  Trello->beads: a person put a linked card in a list that disagrees
@@ -84,7 +86,13 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
   for (const l of lists) {
     if (!roleByListId.has(l.id)) warn("unmapped-list", `Board list "${l.name}" has no role in config; its cards are skipped.`, { list: l.name });
   }
-  const labelByName = new Map((board.labels ?? []).filter((l) => l.name).map((l) => [l.name.trim().toLowerCase(), l]));
+  // Labels are matched by trimmed, case-insensitive name; unnamed labels (Trello's default
+  // colour-only labels) never match. With duplicate names the first one wins, as in apply.
+  const labelByName = new Map();
+  for (const l of board.labels ?? []) {
+    const key = (l.name ?? "").trim().toLowerCase();
+    if (key && !labelByName.has(key)) labelByName.set(key, l);
+  }
   const missingLabels = [];
   for (const name of [...Object.keys(config.labels), config.linkedLabel.name]) {
     if (!labelByName.has(name.trim().toLowerCase())) missingLabels.push(name);
@@ -95,6 +103,10 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
     });
   }
   const linkedLabel = labelByName.get(config.linkedLabel.name.trim().toLowerCase()) ?? null;
+  // Configured labels that stand for a bead type (beadType), with their board label if present.
+  const typeLabels = Object.entries(config.labels)
+    .filter(([, spec]) => spec.beadType)
+    .map(([name, spec]) => ({ name, beadType: spec.beadType, label: labelByName.get(name.trim().toLowerCase()) ?? null }));
   const configLabel = (name) => {
     const hit = Object.entries(config.labels).find(([n]) => n.trim().toLowerCase() === String(name ?? "").trim().toLowerCase());
     return hit ? hit[1] : null;
@@ -324,6 +336,22 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
       if (linkedLabel && !(card.idLabels ?? []).includes(linkedLabel.id)) {
         updates.push({ id: `label:${card.shortLink}`, kind: "label", card: ref, label: linkedLabel.name, labelId: linkedLabel.id });
       }
+      // Type labels (e.g. "Bug"): added when any linked bead has the label's type. Never
+      // removed here or anywhere else: people may put the label on cards without such a bead.
+      for (const t of typeLabels) {
+        if (!t.label || (card.idLabels ?? []).includes(t.label.id)) continue;
+        const matching = bs.filter((b) => String(b.issue_type ?? "").trim().toLowerCase() === t.beadType.toLowerCase());
+        if (!matching.length) continue;
+        updates.push({
+          id: `label:${card.shortLink}:${labelSlug(t.name)}`,
+          kind: "label",
+          card: ref,
+          label: t.label.name,
+          labelId: t.label.id,
+          beadType: t.beadType,
+          beads: matching.map((b) => b.id),
+        });
+      }
       overlapFor(card, list, role, bs);
       cardSummaries.push({ card: ref, linked: bs.map(beadRef), recommendation: "LINKED" });
       continue;
@@ -426,13 +454,28 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
   };
 }
 
+/** The id segment for a type label: "Bug" -> "bug", "Needs decision" -> "needs-decision". */
+export const labelSlug = (name) =>
+  String(name ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
 function createSpec({ card, role, cardLabels, candidates, config, configLabel }) {
   const d = config.roleDefaults[role];
   const labels = new Set([...(d.labels ?? []), ...config.beadLabelsOnCreate]);
   let repo = null;
   let repoReason = null;
+  // A card label with a beadType (e.g. "Bug") sets the bead type whatever list the card is in.
+  let type = d.type;
+  let typeReason = null;
   for (const n of cardLabels) {
     const m = configLabel(n);
+    if (!typeReason && m?.beadType) {
+      type = m.beadType;
+      typeReason = `card label "${n}"`;
+    }
     if (m?.beadLabel) labels.add(m.beadLabel);
     if (!repo && m?.repo) {
       repo = m.repo;
@@ -464,7 +507,8 @@ function createSpec({ card, role, cardLabels, candidates, config, configLabel })
     repo,
     repoReason,
     title: card.name.trim(),
-    type: d.type,
+    type,
+    ...(typeReason ? { typeReason } : {}),
     priority: d.priority,
     status: d.status,
     labels: [...labels].sort(),

@@ -39,9 +39,14 @@ export class Executor {
     const ref = this.ref(shortLink);
     return this.state.beads.filter((b) => b.external_ref === ref);
   }
-  linkedLabel() {
-    const n = this.config.linkedLabel.name.trim().toLowerCase();
+  /** The board label with this name (trimmed, case-insensitive; first match), or null. */
+  boardLabel(name) {
+    const n = String(name ?? "").trim().toLowerCase();
+    if (!n) return null;
     return (this.state.board.labels ?? []).find((l) => (l.name ?? "").trim().toLowerCase() === n) ?? null;
+  }
+  linkedLabel() {
+    return this.boardLabel(this.config.linkedLabel.name);
   }
 
   record(kind, id, detail, extra = {}) {
@@ -156,9 +161,13 @@ export class Executor {
     });
   }
 
-  async ensureLabel(id, card, present) {
-    const label = this.linkedLabel();
-    if (!label) return this.skip(id, `label "${this.config.linkedLabel.name}" is not on the board (run setup-board)`);
+  /**
+   * Add (present) or remove the label named `name` (default: the "Linked to beads" label).
+   * Only the linked label is ever removed (unlink); type labels such as "Bug" are add-only.
+   */
+  async ensureLabel(id, card, present, name = this.config.linkedLabel.name) {
+    const label = this.boardLabel(name);
+    if (!label) return this.skip(id, `label "${name}" is not on the board (run setup-board)`);
     const has = (card.idLabels ?? []).includes(label.id);
     if (has === present) return this.skip(id, `card ${card.shortLink} label already ${present ? "set" : "absent"}`);
     if (this.apply) {
@@ -279,7 +288,7 @@ export class Executor {
       case "block":
         return this.syncCardBlock(item.id, this.card(item.card.shortLink));
       case "label":
-        return this.ensureLabel(item.id, this.card(item.card.shortLink), true);
+        return this.ensureLabel(item.id, this.card(item.card.shortLink), true, item.label);
       case "link":
         return this.link(item.id, item.card.shortLink, item.bead.id);
       case "create":
