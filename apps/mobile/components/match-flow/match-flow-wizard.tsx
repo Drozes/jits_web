@@ -25,6 +25,7 @@ import { FaceoffProvider } from "./faceoff/faceoff-context";
 import { refreshCrew, useCrewRefreshing } from "./crew/crew-refresh";
 import { FaceoffTop } from "./faceoff/faceoff-top";
 import { SeatEndedExit } from "./faceoff/seat-ended-exit";
+import { CrewPinnedFooter } from "./crew/crew-step";
 import { OwnWeightFaceoffAboveCamera, OwnWeightFaceoffActions, OwnWeightFaceoffTop, type OwnWeightFaceoffProps } from "./faceoff/own-weight-faceoff";
 import { useOwnWeightFilming } from "@/lib/match-flow/own-weight-filming";
 import { FaceoffTimekeeperTop } from "./faceoff/faceoff-timekeeper";
@@ -456,6 +457,8 @@ export function MatchFlowWizard({
                   starterCountdownSeconds={starterCountdownSeconds}
                 />
         </ScrollView>
+        {/* The finder's picks footer, pinned under the scroll (VISUAL-CONFORMANCE m-8); null unless the finder publishes picks. */}
+        {step === "crew" ? <CrewPinnedFooter /> : null}
         {ownWeightProps ? (
           // The own-weight face-off's action block, pinned under the scroll (VISUAL-CONFORMANCE M-2, m-7, m-10;
           // PM-TKS-91): nothing in the scroll can move Ready. Every other step and the legacy face-off: nothing here.

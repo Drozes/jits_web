@@ -457,6 +457,20 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+describe("the finder's pinned picks footer (VISUAL-CONFORMANCE m-8)", () => {
+  // The slot's behaviour is pinned in crew-step.test.tsx; here, that the wizard mounts it under its scroll, on crew only.
+  const src = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../../components/match-flow/match-flow-wizard.tsx"), "utf8") as string;
+
+  it("is mounted after the ScrollView closes, never inside it, and only on the crew step", () => {
+    const close = src.indexOf("</ScrollView>");
+    const slot = src.indexOf('{step === "crew" ? <CrewPinnedFooter /> : null}');
+    expect(close).toBeGreaterThan(0);
+    expect(slot).toBeGreaterThan(close);
+    // Negative: no other mount of the slot (inside the scroll it would move with the lists again).
+    expect(src.split("<CrewPinnedFooter").length - 1).toBe(1);
+  });
+});
+
 describe("timekeeper mode: the athletes", () => {
   it("pick on crew while nobody is seated", async () => {
     const screen = await mount(ME, tkRow("pending", { timekeeperId: null }));
