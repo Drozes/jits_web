@@ -1,7 +1,7 @@
 import * as React from "react";
 import { supabase } from "@/lib/supabase/client";
 import { getAthletesStatsRpc } from "@jits/shared/api/queries";
-import { extractGymName } from "@jits/shared/utils";
+import { getLeaderboard } from "@jits/shared/api/rankings";
 import { toast } from "@/components/ui";
 import { useCachedResource } from "@/lib/cache/use-cached-resource";
 
@@ -42,38 +42,30 @@ async function fetchLeaderboard(
   currentAthleteId: string,
 ): Promise<LeaderboardPayload> {
   // SEQUENTIAL BY NECESSITY: the stats RPC keys off the athlete IDs returned by
-  // the athletes SELECT, so these two stay chained (no Promise.all). There is
+  // the ladder read, so these two stay chained (no Promise.all). There is
   // no wasted await between them — the second fires the instant IDs land.
-  const { data, error } = await supabase
-    .from("athletes")
-    .select(
-      "id, display_name, current_elo, primary_gym_id, profile_photo_url, gender, gyms!fk_athletes_primary_gym(name)",
-    )
-    .eq("status", "active")
-    // Rating V9 ranks everyone who has played: a never-rated athlete sits at
-    // the 1500 start, mid-ladder, so they stay off it until their first match.
-    .gt("rated_match_count", 0)
-    .order("current_elo", { ascending: false })
-    .limit(50);
-  if (error) throw error;
+  // The server owns the ladder (jits-022u): Rating V9 eligibility (active, at
+  // least one rated match), athletes an admin hid from rankings, and each
+  // row's `rank`. Never renumber rows here.
+  const result = await getLeaderboard(supabase);
+  if (!result.ok) throw new Error(result.error.message);
 
-  const rows = data ?? [];
+  const rows = result.data;
   const statsMap = await getAthletesStatsRpc(
     supabase,
     rows.map((a) => a.id),
   );
 
-  const athletes: RankedAthlete[] = rows.map((a, i) => {
+  const athletes: RankedAthlete[] = rows.map((a) => {
     const stats = statsMap.get(a.id) ?? { wins: 0, losses: 0, draws: 0 };
     return {
       id: a.id,
-      rank: i + 1,
+      rank: a.rank,
       displayName: a.display_name,
       currentElo: a.current_elo,
-      gymName:
-        extractGymName(a.gyms as unknown as { name: string } | null) ?? undefined,
+      gymName: a.gym_name ?? undefined,
       profilePhotoUrl: a.profile_photo_url,
-      gender: a.gender as "M" | "F" | null,
+      gender: a.gender,
       wins: stats.wins,
       losses: stats.losses,
       isCurrentUser: a.id === currentAthleteId,
@@ -87,8 +79,7 @@ async function fetchLeaderboard(
   >();
   for (const a of rows) {
     if (!a.primary_gym_id) continue;
-    const name =
-      extractGymName(a.gyms as unknown as { name: string } | null) ?? "Unknown";
+    const name = a.gym_name ?? "Unknown";
     const entry = gymMap.get(a.primary_gym_id) ?? {
       name,
       totalElo: 0,
