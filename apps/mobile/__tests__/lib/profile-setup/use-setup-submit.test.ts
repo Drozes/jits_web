@@ -16,6 +16,13 @@ const mockCalls: string[] = [];
 const mockUpdates: Record<string, unknown>[] = [];
 let mockRpcResult: { data: unknown; error: unknown } = { data: null, error: null };
 const VERIFIED = { id: "me-1", auth_user_id: "u-1", status: "active", display_name: "A B" };
+let mockVerifiedStatus = "active";
+let mockAuthAthlete: { status: string } | null = null;
+const mockTrackOnce = jest.fn();
+jest.mock("@/lib/analytics", () => ({
+  track: jest.fn(),
+  trackOnce: (...a: unknown[]) => mockTrackOnce(...a),
+}));
 
 function mockChain(result: unknown) {
   const chain: Record<string, unknown> = {};
@@ -37,7 +44,7 @@ jest.mock("@/lib/supabase/client", () => ({
       insert: () => mockChain({ error: null }),
       select: (cols: string) => {
         mockSelectArgs.push(`${table}:${cols}`);
-        if (table === "athletes") return mockChain({ data: VERIFIED, error: null });
+        if (table === "athletes") return mockChain({ data: { ...VERIFIED, status: mockVerifiedStatus }, error: null });
         return mockChain({ data: { id: "ack-1" }, error: null });
       },
     }),
@@ -50,7 +57,7 @@ jest.mock("@/lib/supabase/client", () => ({
 
 const mockRefreshAthlete = jest.fn((_fallback?: unknown) => Promise.resolve(false));
 jest.mock("@/lib/auth/hooks", () => ({
-  useAuth: () => ({ refreshAthlete: mockRefreshAthlete }),
+  useAuth: () => ({ refreshAthlete: mockRefreshAthlete, athlete: mockAuthAthlete }),
 }));
 const mockReplace = jest.fn();
 jest.mock("expo-router", () => ({
@@ -88,7 +95,11 @@ const MEMBER_BLANK_GYM: GymInstagramField = {
   canManage: false,
 };
 
-function renderSubmit(isEditing: boolean, field: GymInstagramField = MEMBER_BLANK_GYM) {
+function renderSubmit(
+  isEditing: boolean,
+  field: GymInstagramField = MEMBER_BLANK_GYM,
+  analyticsSource?: "profile_setup" | "invite_setup",
+) {
   return renderHook(() =>
     useSetupSubmit({
       athleteId: "me-1",
@@ -97,12 +108,15 @@ function renderSubmit(isEditing: boolean, field: GymInstagramField = MEMBER_BLAN
       isEditing,
       onAfterTos: jest.fn(),
       gymInstagramFor: () => field,
+      analyticsSource,
     }),
   );
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockVerifiedStatus = "active";
+  mockAuthAthlete = null;
   mockCalls.length = 0;
   mockUpdates.length = 0;
   mockSelectArgs.length = 0;
@@ -233,5 +247,58 @@ describe("useSetupSubmit Instagram handles (jits-02vo.5)", () => {
 
     expect(mockCalls.some((c) => c.startsWith("rpc:"))).toBe(false);
     expect(mockUpdates[1]).toMatchObject({ free_agent: true, primary_gym_id: null });
+  });
+});
+
+describe("athlete_activated (PostHog, spec posthog-analytics row 5)", () => {
+  it("fires once via trackOnce keyed by the athlete id after the verified activation", async () => {
+    mockAuthAthlete = { status: "pending" };
+    const { result } = renderSubmit(false);
+    await act(async () => {
+      await result.current.submit(VALUES);
+    });
+    expect(mockTrackOnce).toHaveBeenCalledTimes(1);
+    expect(mockTrackOnce).toHaveBeenCalledWith("athlete_activated:me-1", "athlete_activated", {
+      source: "profile_setup",
+      free_agent: false,
+    });
+    // Before the context refresh (the refresh can fail; activation already happened).
+    expect(mockTrackOnce.mock.invocationCallOrder[0]).toBeLessThan(
+      mockRefreshAthlete.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("carries invite_setup and free_agent from the invite screen", async () => {
+    const { result } = renderSubmit(false, MEMBER_BLANK_GYM, "invite_setup");
+    await act(async () => {
+      await result.current.submit({ ...VALUES, gymId: "free_agent" });
+    });
+    expect(mockTrackOnce).toHaveBeenCalledWith("athlete_activated:me-1", "athlete_activated", {
+      source: "invite_setup",
+      free_agent: true,
+    });
+  });
+
+  it("sends nothing when activation is not verified", async () => {
+    mockVerifiedStatus = "pending";
+    const { result } = renderSubmit(false);
+    await act(async () => {
+      await result.current.submit(VALUES);
+    });
+    expect(result.current.error).toBe("Profile saved but activation failed. Please try again.");
+    expect(mockTrackOnce).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing in Edit Profile or for an athlete who was already active", async () => {
+    const edit = renderSubmit(true);
+    await act(async () => {
+      await edit.result.current.submit(VALUES);
+    });
+    mockAuthAthlete = { status: "active" };
+    const again = renderSubmit(false);
+    await act(async () => {
+      await again.result.current.submit(VALUES);
+    });
+    expect(mockTrackOnce).not.toHaveBeenCalled();
   });
 });

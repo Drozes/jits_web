@@ -68,8 +68,13 @@ export function __getRegisteredPushTokenForTests(): string | null {
   return registeredToken;
 }
 
+/**
+ * `prompted` is true only when this call showed the OS permission prompt
+ * (the permission was still askable), so callers can tell a fresh answer
+ * from a silent re-check.
+ */
 export type RegisterPushResult =
-  | { ok: true; token: string }
+  | { ok: true; token: string; prompted: boolean }
   | {
       ok: false;
       reason:
@@ -78,6 +83,7 @@ export type RegisterPushResult =
         | "no_project_id"
         | "register_failed";
       message?: string;
+      prompted: boolean;
     };
 
 async function ensureAndroidChannel(): Promise<void> {
@@ -92,11 +98,13 @@ async function ensureAndroidChannel(): Promise<void> {
   });
 }
 
-async function ensurePermission(): Promise<boolean> {
-  const { status: existingStatus } = await Notifications.getPermissionsAsync();
-  if (existingStatus === "granted") return true;
+async function ensurePermission(): Promise<{ granted: boolean; prompted: boolean }> {
+  const existing = await Notifications.getPermissionsAsync();
+  if (existing.status === "granted") return { granted: true, prompted: false };
+  // iOS shows the prompt only while undetermined; Android 13+ while it can ask again.
+  const prompted = existing.status === "undetermined" || existing.canAskAgain === true;
   const { status } = await Notifications.requestPermissionsAsync();
-  return status === "granted";
+  return { granted: status === "granted", prompted };
 }
 
 function deviceLabel(): string | undefined {
@@ -120,13 +128,13 @@ export async function registerForPushNotifications(
 ): Promise<RegisterPushResult> {
   const generation = signOutGeneration;
   if (!Device.isDevice) {
-    return { ok: false, reason: "not_a_device" };
+    return { ok: false, reason: "not_a_device", prompted: false };
   }
 
   await ensureAndroidChannel();
 
-  const granted = await ensurePermission();
-  if (!granted) return { ok: false, reason: "permission_denied" };
+  const { granted, prompted } = await ensurePermission();
+  if (!granted) return { ok: false, reason: "permission_denied", prompted };
 
   const projectId = resolveProjectId();
 
@@ -141,6 +149,7 @@ export async function registerForPushNotifications(
       ok: false,
       reason: "no_project_id",
       message: err instanceof Error ? err.message : String(err),
+      prompted,
     };
   }
 
@@ -156,10 +165,11 @@ export async function registerForPushNotifications(
       ok: false,
       reason: "register_failed",
       message: result.error.message,
+      prompted,
     };
   }
 
   // Signed out while this was in flight: the token is not this session's.
   if (generation === signOutGeneration) registeredToken = token;
-  return { ok: true, token };
+  return { ok: true, token, prompted };
 }

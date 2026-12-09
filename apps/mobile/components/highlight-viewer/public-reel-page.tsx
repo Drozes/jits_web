@@ -13,20 +13,20 @@ import { ReelOverlay } from "./reel-overlay";
 import { ReelScrims } from "./reel-scrims";
 import { reelTopLine } from "./reel-top-line";
 import { VIEWER_COPY } from "./viewer-copy";
+import { usePublicReelViewed } from "./use-public-reel-viewed";
 import type { ReelBinding } from "./reel-binding";
 
 const NOT_FOUND = { code: "HIGHLIGHT_NOT_FOUND" } as const;
 
 /**
- * Another athlete's reel from the public Home feed (jr_be spec 025 section 14,
- * home feed contract): a friend's or anyone's winner reel, or either reel of
- * a match you timed. Plays the
- * lane item's render signed for 900 s (`usePublicReelPlayback`) and makes
- * NONE of the own-only calls (no detail or progress read, nothing marked
- * seen, no `viewer_opened`, no share or save). Report is the only rail
- * action; the meta is the subject with its source tag (`FRIEND`, `YOU
- * TIMED`, none for anyone else), the date line and the `@handle`. A reel that
- * stopped being public shows not found, so the pager keeps working.
+ * Another athlete's reel from the public Home feed (jr_be spec 025 section 14, home
+ * feed contract): a friend's or anyone's winner reel, or either reel of a match you
+ * timed. Plays the lane item's render signed for 900 s (`usePublicReelPlayback`) and
+ * makes NONE of the own-only calls (no detail or progress read, nothing marked seen,
+ * no `viewer_opened`, no share or save; only `usePublicReelViewed` analytics).
+ * Report is the only rail action; the meta is the subject with its source tag
+ * (`FRIEND`, `YOU TIMED`, none for anyone else), the date line and the `@handle`.
+ * A reel that stopped being public shows not found, so the pager keeps working.
  */
 export function PublicReelPage({ item, binding, onClose }: { item: ReelItem; binding: ReelBinding; onClose: () => void }) {
   const pub = usePublicReelPlayback(item, { preferCached: binding.prefetched });
@@ -43,6 +43,7 @@ export function PublicReelPage({ item, binding, onClose }: { item: ReelItem; bin
     pool.onError(index, onPlayerError);
     return () => pool.onError(index, null);
   }, [pool, index, onPlayerError]);
+  usePublicReelViewed(item.highlightId, page.active, !!src && !notFound);
   const { onReport, sheet: reportSheet } = useReelReport(false, item.highlightId, page);
   const subject = React.useMemo(() => ({ isOwn: false, name: item.opponentName }), [item.opponentName]);
   const meta = React.useMemo(

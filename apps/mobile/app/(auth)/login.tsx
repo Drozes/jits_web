@@ -17,6 +17,7 @@ import { AppVersionLabel } from "@/components/layout/app-version-label";
 import { useAuth } from "@/lib/auth/hooks";
 import { AppleSignInButton } from "@/components/auth/AppleSignInButton";
 import { APPLE_SIGN_IN_ENABLED } from "@/lib/env";
+import { track } from "@/lib/analytics";
 
 /**
  * Mobile login screen. Mirrors the wireframe A1 visual pattern:
@@ -53,6 +54,7 @@ export default function LoginScreen() {
       toast.error(error.message);
       return;
     }
+    track("signed_in", { method: "email", surface: "login" });
     router.replace("/");
   };
 
@@ -66,6 +68,7 @@ export default function LoginScreen() {
       toast.error(error.message);
       return;
     }
+    track("signed_in", { method: "google", surface: "login" });
     router.replace("/");
   };
 

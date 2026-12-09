@@ -113,6 +113,7 @@ export default function InviteSetupScreen() {
     isEditing: false,
     onAfterTos: () => {},
     gymInstagramFor: () => ({ visible: false, readOnly: false, storedHandle: null, canManage: false }),
+    analyticsSource: "invite_setup",
   });
 
   if (!user) return <Redirect href="/signup" />;

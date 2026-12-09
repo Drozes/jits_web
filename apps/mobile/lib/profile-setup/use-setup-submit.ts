@@ -7,6 +7,7 @@ import { formatInstagramHandle, normalizeInstagramHandle } from "@jits/shared/ut
 import { supabase } from "@/lib/supabase/client";
 import { useAuth } from "@/lib/auth/hooks";
 import { toast } from "@/components/ui/toast";
+import { trackOnce } from "@/lib/analytics";
 import {
   FREE_AGENT_OPTION,
   type WizardValues,
@@ -32,6 +33,8 @@ interface UseSetupSubmitArgs {
   onAfterTos: () => void;
   /** Gym Instagram field state for the gym picked at submit time. */
   gymInstagramFor: (gymId: string) => GymInstagramField;
+  /** Which setup screen activates the athlete (analytics only). */
+  analyticsSource?: "profile_setup" | "invite_setup";
 }
 
 /**
@@ -57,9 +60,13 @@ export function useSetupSubmit({
   isEditing,
   onAfterTos,
   gymInstagramFor,
+  analyticsSource = "profile_setup",
 }: UseSetupSubmitArgs) {
   const router = useRouter();
-  const { refreshAthlete } = useAuth();
+  const { athlete: authAthlete, refreshAthlete } = useAuth();
+  // Read at submit time: an athlete already active before this submit is not activated by it.
+  const wasActiveRef = React.useRef(false);
+  wasActiveRef.current = authAthlete?.status === ATHLETE_STATUS.ACTIVE;
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -94,6 +101,7 @@ export function useSetupSubmit({
 
   const submit = React.useCallback(
     async (values: WizardValues) => {
+      const wasActive = wasActiveRef.current;
       setLoading(true);
       setError(null);
 
@@ -213,6 +221,13 @@ export function useSetupSubmit({
         return;
       }
 
+      if (!isEditing && !wasActive) {
+        trackOnce(`athlete_activated:${resolvedAthleteId}`, "athlete_activated", {
+          source: analyticsSource,
+          free_agent: freeAgent,
+        });
+      }
+
       // Never navigate with a stale "pending" athlete in the context: that
       // routes a just-activated athlete back into setup (as Edit Profile).
       await refreshAthlete(updated as unknown as AthleteGuardRow);
@@ -235,7 +250,7 @@ export function useSetupSubmit({
         router.replace("/");
       }
     },
-    [athleteId, authUserId, waiverId, isEditing, refreshAthlete, router, gymInstagramFor],
+    [athleteId, authUserId, waiverId, isEditing, refreshAthlete, router, gymInstagramFor, analyticsSource],
   );
 
   return { loading, error, acceptTos, submit };

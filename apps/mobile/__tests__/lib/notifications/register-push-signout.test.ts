@@ -82,7 +82,7 @@ describe("sign-out generation (a registration racing a sign-out)", () => {
     mockGetToken.mockResolvedValue({ data: "tok-1" });
     mockRegister.mockResolvedValue({ ok: true, data: undefined });
     const res = await registerForPushNotifications(SB, "a1");
-    expect(res).toEqual({ ok: true, token: "tok-1" });
+    expect(res).toEqual({ ok: true, token: "tok-1", prompted: false });
     expect(__getRegisteredPushTokenForTests()).toBe("tok-1");
   });
 

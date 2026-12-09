@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth/hooks";
 import { useSetupSubmit } from "@/lib/profile-setup/use-setup-submit";
 import { gymInstagramField, type GymAccess } from "@/lib/profile-setup/gym-instagram";
 import { formatInstagramHandle } from "@jits/shared/utils";
+import { track } from "@/lib/analytics";
 import type { GymOption, SetupAthleteRow } from "@/lib/profile-setup/use-setup-data";
 import { IdentityStep } from "./identity-step";
 import { TosStep } from "./tos-step";
@@ -98,6 +99,20 @@ export function SetupWizard({
     ),
   });
   const currentIdx = steps.indexOf(currentStep);
+
+  // One view per step shown (a step revisited with Back counts again). Not
+  // for Edit Profile, which is not part of the activation funnel.
+  const lastViewedStep = React.useRef<WizardStep | null>(null);
+  React.useEffect(() => {
+    if (isEditing || lastViewedStep.current === currentStep) return;
+    lastViewedStep.current = currentStep;
+    track("setup_step_viewed", {
+      step: currentStep,
+      step_index: currentIdx,
+      step_count: steps.length,
+      source: "profile_setup",
+    });
+  }, [isEditing, currentStep, currentIdx, steps.length]);
 
   const goNext = React.useCallback(() => {
     if (currentIdx < steps.length - 1) setCurrentStep(steps[currentIdx + 1]);

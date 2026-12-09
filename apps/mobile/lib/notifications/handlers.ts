@@ -79,6 +79,7 @@ import {
   standbyTimekeeperName,
   type SeatEndedReason,
 } from "@/lib/match-flow/timekeeper-notices";
+import { track } from "@/lib/analytics";
 
 let configured = false;
 let responseSubscription: Notifications.EventSubscription | null = null;
@@ -364,6 +365,16 @@ function responseId(response: Notifications.NotificationResponse): string | null
   return typeof id === "string" && id.length > 0 ? id : null;
 }
 
+/** A tap counted at the point its id is claimed, so a held tap that re-enters counts once. */
+function trackOpened(data: unknown, outcome: "routed" | "dropped_in_match"): void {
+  const d = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
+  track("notification_opened", {
+    type: typeof d.type === "string" ? d.type : null,
+    kind: typeof d.kind === "string" ? d.kind : null,
+    outcome,
+  });
+}
+
 function navigate(response: Notifications.NotificationResponse): void {
   const data = response?.notification?.request?.content?.data;
   const target = notificationTarget(data);
@@ -394,6 +405,7 @@ function handleResponse(response: Notifications.NotificationResponse | null): vo
   feedTimekeeperNotice(data);
   if (isInArenaMatch() && dropsDuringMatch(data)) {
     if (id) handledIds.add(id);
+    trackOpened(data, "dropped_in_match");
     return;
   }
   if (isInArenaMatch() && holdsDuringMatch(data)) {
@@ -411,6 +423,7 @@ function handleResponse(response: Notifications.NotificationResponse | null): vo
     return;
   }
   if (id) handledIds.add(id);
+  trackOpened(data, "routed");
   // A timekeeper-mode push opening the match (or the timekeep sheet) already on screen: it is there.
   if (isAboutCurrentMatch(data)) return;
   navigate(response);
