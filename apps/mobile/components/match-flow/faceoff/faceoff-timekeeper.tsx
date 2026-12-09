@@ -166,7 +166,7 @@ export function FaceoffTimekeeper({ matchId }: FaceoffTimekeeperProps) {
   const [stepDone, setStepDone] = React.useState(() => seatKey != null && postAcceptDoneSeats.has(seatKey));
   const [stepReleased, setStepReleased] = React.useState(false);
   const permsKnown = recorder.permission != null && recorder.micPermission != null;
-  const stepActive =
+  const stepEntry =
     match.status === "pending" &&
     seatKey != null &&
     !stepDone &&
@@ -174,11 +174,30 @@ export function FaceoffTimekeeper({ matchId }: FaceoffTimekeeperProps) {
     permsKnown &&
     !(recorder.permission!.granted === false && recorder.permission!.canAskAgain === false) &&
     postAcceptNeeded(recorder.permission!, recorder.micPermission!);
+  // Latched (REVIEW-INTEG-MOBILE-r1 M-1): once open, the step stays mounted
+  // until it calls onDone or onSeatReleased. The recorder re-reads the camera
+  // when the OS prompt closes (refused, no re-ask), often before the step's
+  // own release answers; recomputing from that read would unmount the step
+  // mid-release and let the face-off release the seat a second time.
+  const [stepOpen, setStepOpen] = React.useState(false);
+  if (stepEntry && !stepOpen) setStepOpen(true);
+  const stepActive = match.status === "pending" && (stepEntry || stepOpen) && !stepDone && !stepReleased;
+  const doneKeyRef = React.useRef<string | null>(null);
   const finishStep = React.useCallback(() => {
     if (seatKey) postAcceptDoneSeats.add(seatKey);
+    doneKeyRef.current = seatKey;
     setStepDone(true);
   }, [seatKey]);
-  useCameraDeniedRelease(matchId, camera, seat.release, stepActive || stepReleased);
+  // Review note n-3: a step finished before the first state read named the
+  // seat (`seatedAt` unknown) counts for that seat once it is named, so a
+  // remount of the same seat does not ask again.
+  React.useEffect(() => {
+    const doneKey = doneKeyRef.current;
+    if (!seatKey || !doneKey || doneKey === seatKey || !doneKey.endsWith(":") || !seatKey.startsWith(doneKey)) return;
+    postAcceptDoneSeats.add(seatKey);
+    doneKeyRef.current = seatKey;
+  }, [seatKey]);
+  useCameraDeniedRelease(matchId, camera, seat.release, stepActive || (stepOpen && !stepDone) || stepReleased);
   usePermissionTelemetry(matchId, recorder.permission, recorder.micPermission ?? null);
   // The heartbeat carries the camera (B-14): READY on the athletes' seat footer once it is up.
   const cameraReady = recorder.cameraReady ?? null;
@@ -186,7 +205,8 @@ export function FaceoffTimekeeper({ matchId }: FaceoffTimekeeperProps) {
     noteTimekeeperSeat(matchId, { phase: "before_start", cameraReady });
   }, [matchId, cameraReady]);
   const gate: StartGate =
-    seat.status === "idle" ? deriveStartGate({ state: tkState, rows, camera }) : { canStart: false, reason: { kind: "camera" } };
+    // A seat the post-accept step released is gone too: Start stays off under frame 5.
+    seat.status === "idle" && !stepReleased ? deriveStartGate({ state: tkState, rows, camera }) : { canStart: false, reason: { kind: "camera" } };
   const { starting, start } = useTimekeeperStart({
     matchId,
     timekeeperId,

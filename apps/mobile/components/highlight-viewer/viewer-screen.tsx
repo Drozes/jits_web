@@ -23,13 +23,13 @@ export { ReelPager } from "./reel-pager";
  * ship, a deep link to a reel that is not yours must set `canManage` false
  * and pass the lane item, so the page offers Report instead (jits-rog5.11).
  */
-export function ViewerScreen({ id, source }: { id: string | undefined; source: HighlightShareSourceTag }) {
+export function ViewerScreen({ id, source, arrivalShare = false }: { id: string | undefined; source: HighlightShareSourceTag; arrivalShare?: boolean }) {
   const close = useViewerClose();
   const pool = useReelPlayerPool();
   React.useEffect(() => pool.setActive(0, 1), [pool]);
   const binding = React.useMemo<ReelBinding>(
-    () => ({ pool, index: 0, active: true, canManage: true, swiped: false, prefetched: false }),
-    [pool],
+    () => ({ pool, index: 0, active: true, canManage: true, swiped: false, prefetched: false, arrivalShare }),
+    [pool, arrivalShare],
   );
   return (
     <ForceDarkTheme style={{ backgroundColor: ON_MEDIA.black }}>

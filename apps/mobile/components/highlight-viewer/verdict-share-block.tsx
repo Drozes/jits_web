@@ -1,11 +1,14 @@
 import * as React from "react";
 
 /**
- * STUB by Foundation (CONTRACT.md part 2 section 6.8), owned by slice E from
- * the commit that added it: the one slot slice D gives slice E on the
- * verdict for the share block (P-TKS-08). Slice D mounts it once, where the
- * shipped highlight note sits, and passes the shipped note and the "Share
- * match" row as `shipped`. Stub: renders `shipped` unchanged.
+ * The one slot slice D gives slice E on the verdict for the share block
+ * (CONTRACT.md part 2 section 6.8, P-TKS-08; created as a Foundation stub,
+ * owned by slice E). Slice D mounts it once, where the shipped highlight note
+ * sits, and passes the shipped note and the "Share match" row as `shipped`.
+ * Slice E's body: `shipped` unchanged for every outcome. The winner's payoff
+ * is the reel push and the viewer's arrival bar, and the loser keeps the
+ * shipped Share and Save in the viewer (C9), so the verdict adds no control of
+ * its own; this file must stay free of the share module (the guard's 3b).
  */
 export interface VerdictShareBlockProps {
   matchId: string;

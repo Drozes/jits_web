@@ -11,6 +11,8 @@ interface ReelOverlayProps {
   top?: React.ReactNode;
   meta: React.ReactNode;
   rail: React.ReactNode;
+  /** The full-width arrival share bar, under the meta and rail and above the progress bar. */
+  bar?: React.ReactNode;
 }
 
 /**
@@ -20,7 +22,7 @@ interface ReelOverlayProps {
  * wrapper passes touches through (`box-none`): only the controls take taps,
  * anything else reaches the video (tap to pause).
  */
-export function ReelOverlay({ pool, index, top, meta, rail }: ReelOverlayProps) {
+export function ReelOverlay({ pool, index, top, meta, rail, bar }: ReelOverlayProps) {
   const insets = useSafeAreaInsets();
   return (
     <View
@@ -34,6 +36,7 @@ export function ReelOverlay({ pool, index, top, meta, rail }: ReelOverlayProps) 
         <View pointerEvents="box-none" className="flex-1">{meta}</View>
         {rail}
       </View>
+      {bar ? <View pointerEvents="box-none" style={{ paddingHorizontal: 16, paddingBottom: 12 }}>{bar}</View> : null}
       <ReelProgressBar pool={pool} index={index} />
     </View>
   );

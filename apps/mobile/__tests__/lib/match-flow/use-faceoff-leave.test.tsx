@@ -290,22 +290,20 @@ describe("no Leave (none)", () => {
  * that failed); without the callbacks the alert is the shipped one.
  */
 describe("the hold around the Leave alert (r2-1)", () => {
-  it("reports the alert opening, then Keep Waiting and a dismiss as staying", async () => {
+  it("reports the alert opening, then Keep Waiting as staying (the alert stays not cancelable: no options)", async () => {
     const onAlertOpen = jest.fn();
     const onKeepWaiting = jest.fn();
     const { result } = setup({ onAlertOpen, onKeepWaiting } as never);
     let buttons: { onPress?: () => void }[] = [];
-    let options: { onDismiss?: () => void } | undefined;
-    jest.spyOn(Alert, "alert").mockImplementation((_t, _m, b, o) => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation((_t, _m, b) => {
       buttons = (b ?? []) as typeof buttons;
-      options = o as typeof options;
     });
     act(() => result.current.leave());
+    expect(alert.mock.calls[0]).toHaveLength(3);
     expect(onAlertOpen).toHaveBeenCalledTimes(1);
     expect(onKeepWaiting).not.toHaveBeenCalled();
     buttons[0].onPress?.();
-    options?.onDismiss?.();
-    expect(onKeepWaiting).toHaveBeenCalledTimes(2);
+    expect(onKeepWaiting).toHaveBeenCalledTimes(1);
     expect(mockCancel).not.toHaveBeenCalled();
   });
 

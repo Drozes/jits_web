@@ -55,7 +55,22 @@ jest.mock("@/lib/match-flow/use-keep-awake", () => ({ useMatchKeepAwake: () => u
 const mockRecorderPermission: { current: { granted: boolean; canAskAgain: boolean } } = { current: { granted: true, canAskAgain: true } };
 jest.mock("@/components/match-flow/match-recorder-context", () => ({
   MatchRecorderProvider: ({ children }: { children: React.ReactNode }) => children,
-  useMatchRecorder: () => ({ permission: mockRecorderPermission.current, state: "idle", stop: jest.fn(() => Promise.resolve()) }),
+  useMatchRecorder: () => ({
+    permission: mockRecorderPermission.current,
+    // The microphone answer (integration review M-1): with it the post-accept step can mount on the timekeeper's face-off.
+    micPermission: { granted: true, canAskAgain: true },
+    state: "idle",
+    stop: jest.fn(() => Promise.resolve()),
+  }),
+}));
+/** The permission source the post-accept step reads and asks through: the camera askable, then refused with no re-ask. */
+jest.mock("@/lib/video/capture-permissions", () => ({
+  capturePermissionSource: () => ({
+    getCamera: async () => ({ granted: false, canAskAgain: true }),
+    getMicrophone: async () => ({ granted: true, canAskAgain: true }),
+    requestCamera: async () => ({ granted: false, canAskAgain: false }),
+    requestMicrophone: async () => ({ granted: true, canAskAgain: true }),
+  }),
 }));
 jest.mock("@/components/match-flow/match-recorder-surface", () => {
   const R = jest.requireActual("react");
@@ -119,6 +134,7 @@ const mockBroadcast = Object.fromEntries(
 jest.mock("@jits/shared/hooks/use-session-match-sync", () => ({ useSessionMatchSync: () => mockBroadcast }));
 
 import { MatchFlowWizard } from "@/components/match-flow/match-flow-wizard";
+import { __resetPostAcceptSeatsForTests } from "@/components/match-flow/faceoff/faceoff-timekeeper";
 import { TIMEKEEPER_COPY as C } from "@/lib/match-flow/timekeeper-copy";
 import { __resetAiConsentForTests } from "@/lib/moderation/ai-consent";
 import { __resetRecordingOptInForTests } from "@/lib/match-flow/recording-optin";
@@ -305,6 +321,63 @@ describe("the timekeeper's camera refused: frame 5 until Back to Home (M-2)", ()
     screen.getByText("We asked the next person in the queue. M. Reyes and D. Okafor stay ready. Nothing counts against you.");
     screen.getByText("To timekeep another match, allow the camera for ELO RATED in Settings.");
     screen.getByTestId("faceoff-open-settings");
+    expect(mockDismissTo).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByTestId("faceoff-back-home"));
+    expect(mockDismissTo).toHaveBeenCalledWith("/");
+  });
+});
+
+/**
+ * REVIEW-INTEG-MOBILE-r1 M-1, through the wizard: the camera refused inside
+ * the post-accept step, and the recorder's foreground re-read (refused, no
+ * re-ask) lands while the step's release is in flight. The step stays up, the
+ * seat is released once, and frame 5 shows at once and stays through the
+ * NOT_PARTICIPANT polls until Back to Home.
+ */
+describe("the timekeeper's camera refused inside the post-accept step (integration review M-1)", () => {
+  it("one release, no Start under the release, frame 5 at once and through four polls", async () => {
+    __resetPostAcceptSeatsForTests();
+    __resetAiConsentForTests({ athleteId: TK, consentAt: "2026-10-14T12:00:00Z", known: true });
+    mockRecorderPermission.current = { granted: false, canAskAgain: true };
+    let resolveRelease: (v: unknown) => void = () => undefined;
+    mockRelease.mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          resolveRelease = r;
+        }),
+    );
+    mockRelease.mockResolvedValue({ ok: false, error: { code: "NOT_PARTICIPANT", message: "x" } });
+    mockMyTimekeeping.mockResolvedValue({
+      ok: true,
+      data: { match: null, endedSeat: { matchId: "M1", reason: "camera_denied", endedAt: "T", athletes: [] } },
+    });
+    const screen = await mount(TK, tkMatch());
+    screen.getByTestId("post-accept-permissions");
+    expect(mockRelease).toHaveBeenCalledTimes(1);
+    // The OS prompt closed: the recorder re-reads the camera, and a state poll re-renders the face-off.
+    mockRecorderPermission.current = { granted: false, canAskAgain: false };
+    await act(async () => {
+      jest.advanceTimersByTime(4_000);
+    });
+    await flush();
+    screen.getByTestId("post-accept-permissions");
+    expect(screen.queryByTestId("faceoff-start")).toBeNull();
+    await act(async () => {
+      resolveRelease({ ok: true, data: { status: "pending", reason: "camera_denied" } });
+    });
+    await flush();
+    expect(screen.getAllByTestId("faceoff-camera-denied-exit")).toHaveLength(1);
+    // Under frame 5 the face-off behind it can never start the match.
+    expect(screen.getByTestId("faceoff-start").props.accessibilityState.disabled).toBe(true);
+    mockGetTkState.mockResolvedValue({ ok: false, error: { code: "NOT_PARTICIPANT", message: "x" } });
+    for (let i = 0; i < 4; i++) {
+      await act(async () => {
+        jest.advanceTimersByTime(4_000);
+      });
+      await flush();
+    }
+    expect(mockRelease).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByTestId("faceoff-camera-denied-exit")).toHaveLength(1);
     expect(mockDismissTo).not.toHaveBeenCalled();
     fireEvent.press(screen.getByTestId("faceoff-back-home"));
     expect(mockDismissTo).toHaveBeenCalledWith("/");

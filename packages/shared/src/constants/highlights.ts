@@ -61,6 +61,12 @@ export const HIGHLIGHT_SHARE_STEPS = [
   // Rejected server side (and swallowed) until B4 is applied.
   "matches_reel_tapped",
   "viewer_swiped",
+  // Timekeeper mode, simplified (PM-TKS-6, M11): the one-time Instagram
+  // handle sheet before the share sheet. The arrival bar and the rail log the
+  // existing `share_tapped` with `detail.surface`.
+  "ig_handle_prompt_shown",
+  "ig_handle_saved",
+  "ig_handle_skipped",
 ] as const;
 
 export type HighlightShareStep = (typeof HIGHLIGHT_SHARE_STEPS)[number];

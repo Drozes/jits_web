@@ -72,6 +72,19 @@ describe("highlight viewer route", () => {
     expect(mockViewer).toHaveBeenCalledWith({ id: "h1", source: expected });
   });
 
+  it("PM-TKS-82: arrival=share is handed to the viewer, and only that exact value", () => {
+    mockParams = { id: "h1", source: "push", arrival: "share" };
+    mockViewer.mockClear();
+    render(<HighlightViewerRoute />);
+    expect(mockViewer).toHaveBeenCalledWith({ id: "h1", source: "push", arrivalShare: true });
+    for (const arrival of ["", "other", "SHARE"]) {
+      mockParams = { id: "h1", source: "push", arrival };
+      mockViewer.mockClear();
+      render(<HighlightViewerRoute />);
+      expect(mockViewer).toHaveBeenCalledWith({ id: "h1", source: "push" });
+    }
+  });
+
   it("parseHighlightSource takes the first of a repeated param", () => {
     expect(parseHighlightSource(["profile", "push"])).toBe("profile");
   });
