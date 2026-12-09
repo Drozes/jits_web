@@ -92,40 +92,9 @@ describe("the chip", () => {
 });
 
 describe("on the face-off, all three roles, from the seat", () => {
-  function AthleteTop({ viewer, timeoutAt }: { viewer: string; timeoutAt: string | null }) {
-    const flow = tkFlow(viewer, { state: tkState({ timeoutAt }) });
-    const me = flow.roles.me!;
-    const opponent = flow.roles.opponent!;
-    return (
-      <FaceoffProvider
-        active
-        phase="weight"
-        matchId="M1"
-        exitHref="/arena"
-        meId={me.athleteId}
-        opponentId={opponent.athleteId}
-        myWeight={170}
-        opponentWeight={167}
-        weightsRated
-        onWeighedIn={jest.fn()}
-        onStarted={jest.fn()}
-        onCancelledRemotely={jest.fn()}
-        flow={flow}
-      >
-        <FaceoffTop phase="weight" me={me} opponent={opponent} />
-      </FaceoffProvider>
-    );
-  }
-
-  it.each([
-    ["the challenger", CH],
-    ["the opponent", OP],
-  ])("%s sees it under the face-off bar", async (_who, viewer) => {
-    const s = render(<AthleteTop viewer={viewer} timeoutAt={FACEOFF_TIMEOUT} />);
-    await tick(0);
-    expect(s.getByTestId("timeout-chip-text").props.children).toBe("NO CONTEST IN 8:30");
-  });
-
+  // The athletes' TK-D9 on the shipped merged face-off (`FaceoffTop`) left with
+  // it in the F-final cleanup (R-B9): a timekeeper-mode athlete is on the
+  // own-weight face-off, whose countdown chip slice B pins.
   /** The timekeeper's header for a face-off timeout `timeoutAt`. */
   const timekeeperTop = (timeoutAt: string) => {
     const flow = tkFlow(TK, { state: tkState({ timeoutAt }) });
@@ -149,12 +118,6 @@ describe("on the face-off, all three roles, from the seat", () => {
     const s = timekeeperTop(FACEOFF_TIMEOUT);
     expect(s.queryByTestId("timeout-chip-text")).toBeNull();
     expect(s.getByTestId("faceoff-start-within").props.children).toBe("START WITHIN 10 MIN");
-  });
-
-  it("an athlete before the state names the timeout sees no chip", async () => {
-    const s = render(<AthleteTop viewer={OP} timeoutAt={null} />);
-    await tick(0);
-    expect(s.queryByTestId("timeout-chip")).toBeNull();
   });
 
   it("a two-athlete face-off never shows it", async () => {

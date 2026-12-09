@@ -229,14 +229,15 @@ const TK_ATHLETE: MatchCaps = {
   canEditResult: false,
   leave: "cancel_for_all",
   recordingRequired: false,
-  readyPolicy: "server_merged",
-  weightVerdicts: "opponent",
+  // F-final (R-B9): the shipped "server_merged" and the opponent verdict are retired.
+  readyPolicy: "server",
+  weightVerdicts: "none",
   showsRatingOnConfirm: false,
   submissionLayout: "chips",
   weightRules: "own_only",
 };
 
-/** ARCHITECTURE 2.1, TK timekeeper column, with the timekeeper weight check on (A19). */
+/** ARCHITECTURE 2.1, TK timekeeper column (F-final: no weight verdicts, whatever the A19 snapshot). */
 const TK_TIMEKEEPER: MatchCaps = {
   autoStart: false,
   canStart: true,
@@ -248,8 +249,8 @@ const TK_TIMEKEEPER: MatchCaps = {
   canEditResult: true,
   leave: "timekeeper_seat",
   recordingRequired: true,
-  readyPolicy: "server_merged",
-  weightVerdicts: "both_athletes",
+  readyPolicy: "server",
+  weightVerdicts: "none",
   showsRatingOnConfirm: false,
   submissionLayout: "list",
   weightRules: "own_only",
@@ -308,10 +309,8 @@ describe("deriveMatchRoles: timekeeper mode, the timekeeper", () => {
     }
   });
 
-  it("has no weight verdicts when the match snapshot has the timekeeper weight check off (A19)", () => {
-    const caps = deriveMatchRoles(tkMatch({ tk_weight_check_required: false }), CRUZ)!.caps;
-    expect(caps).toEqual({ ...TK_TIMEKEEPER, weightVerdicts: "none" });
-    expect(deriveMatchRoles(tkMatch({ tk_weight_check_required: undefined }), CRUZ)!.caps.weightVerdicts).toBe("none");
+  it.each([true, false, undefined])("the timekeeper row is the same whatever the weight-check snapshot (%s; F-final)", (required) => {
+    expect(deriveMatchRoles(tkMatch({ tk_weight_check_required: required }), CRUZ)!.caps).toEqual(TK_TIMEKEEPER);
   });
 
   it("keeps the seat's id when the timekeeper identity is missing from the read", () => {

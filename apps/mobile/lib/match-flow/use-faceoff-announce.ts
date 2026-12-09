@@ -17,9 +17,10 @@ interface FaceoffAnnounceParams {
   repeatMs: number;
   /**
    * Where ready lives (`roles.caps.readyPolicy`): "broadcast" (the default,
-   * the two-athlete flow) announces weighed in and ready too; "server_merged"
-   * (timekeeper mode) announces the recording choice only, since ready is the
-   * server's `match_ready` row and nothing on another phone reads a weigh-in.
+   * the two-athlete flow) announces weighed in and ready too; "server"
+   * (own-weight rules, both modes) announces the recording choice only, since
+   * ready is the server's `match_ready` row and nothing on another phone reads
+   * a weigh-in.
    */
   readyPolicy?: MatchCaps["readyPolicy"];
   broadcastRecordingOptIn: (athleteId: string, on: boolean) => Promise<unknown>;
@@ -45,7 +46,7 @@ export function useFaceoffAnnounce(p: FaceoffAnnounceParams): void {
     const s = pRef.current;
     if (!s.active || s.startedRef.current || s.cancelledRef.current) return;
     void broadcastRecordingOptIn(s.meId, s.recording);
-    if (s.readyPolicy === "server_merged") return;
+    if (s.readyPolicy === "server") return;
     if (s.myWeighed) void broadcastWeighedIn(s.meId, s.myWeight);
     if (s.myReady) void broadcastReady(s.meId);
   }, [broadcastRecordingOptIn, broadcastWeighedIn, broadcastReady]);

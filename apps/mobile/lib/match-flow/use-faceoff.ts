@@ -13,15 +13,25 @@ import { useWeightCheckActions } from "./use-weight-check-actions";
 import { useFaceoffAnnounce } from "./use-faceoff-announce";
 import { useDualAutoStart } from "./use-dual-auto-start";
 import { useFaceoffLeave } from "./use-faceoff-leave";
-import { useMergedReady, type FaceoffTimekeeperView } from "./use-merged-ready";
 import { useStartClaim, type StartClaim } from "./use-timekeeper-start";
 import { PRESS_COPY } from "./press-copy";
 import { useOwnWeightFaceoff, type OwnWeightFaceoff } from "./use-own-weight-faceoff";
 import { useFilmCard } from "./own-weight-film-store";
 
 export type { WeightCheckView } from "./weight-check-view";
-export type { FaceoffTimekeeperView } from "./use-merged-ready";
 export { isValidReweigh } from "./use-weight-check-actions";
+
+/**
+ * What `FaceoffTop`'s timekeeper-mode branch reads. Always null since the
+ * F-final cleanup retired the shipped merged ready (R-B9): a timekeeper-mode
+ * athlete is on the own-weight face-off. The branch stays only because the
+ * harness pins that line of `faceoff-top.tsx` by its source; it leaves with
+ * H's pin update.
+ */
+export interface FaceoffTimekeeperView {
+  timeoutAt: string | null;
+  offlineName: string | null;
+}
 
 /** How often face-off state is repeated until the match starts. A broadcast
  * sent before the other side's channel joined is simply gone, and none of
@@ -107,11 +117,7 @@ export interface Faceoff {
   timekeeperStart: StartClaim;
   /** The opponent weight check (jr_be-ahn.4). */
   weightCheck: WeightCheckView;
-  /**
-   * Timekeeper mode, for an athlete: the seated timekeeper and the server's
-   * face-off (ready rows, the timekeeper's checks, the face-off timeout),
-   * plus the merged ready's busy state. Null in a two-athlete match.
-   */
+  /** Always null (F-final, R-B9); see `FaceoffTimekeeperView`. */
   timekeeper: FaceoffTimekeeperView | null;
   /**
    * An athlete on the own-weight rules (D-9; timekeeper mode and a
@@ -146,11 +152,11 @@ function policyOf(flow: FaceoffFlow | null | undefined) {
  *    retry of A29); weighed-in, ready and recording are broadcast-only and
  *    repeated, and the DB stays the truth for everything that has a column
  *    (the wizard's reconciler).
- *  - Timekeeper mode, an athlete (`readyPolicy` "server_merged"): no
- *    auto-start (the timekeeper's Start, `faceoff-timekeeper.tsx`); ready is
- *    the server's, merged with the opponent check (`useMergedReady`); only
- *    the recording choice is broadcast; a received `timer_started` only
- *    re-reads (M-R8).
+ *  - Timekeeper mode, an athlete (`readyPolicy` "server"): no auto-start
+ *    (the timekeeper's Start, `faceoff-timekeeper.tsx`); ready is the
+ *    own-weight face-off's server row (`useOwnWeightFaceoff`); only the
+ *    recording choice is broadcast; a received `timer_started` only re-reads
+ *    (M-R8). The shipped merged ready left in the F-final cleanup (R-B9).
  * The timekeeper's own face-off is `faceoff-timekeeper.tsx`: this provider
  * stays mounted for them, inactive, and gives them only Leave (the seat's
  * drop-out, `roles.caps.leave`) and the claim their Start takes against it.
@@ -183,24 +189,14 @@ export function useFaceoff(p: FaceoffParams): Faceoff {
   const { reconcileNow, timekeeperModeSelfId } = useMatchSyncContext();
   const timekeeperModeRef = React.useRef(false);
   timekeeperModeRef.current = timekeeperModeSelfId != null;
-  // Timekeeper mode: ready is server state, merged with the opponent check.
-  const merged = useMergedReady({
-    flow: p.flow,
-    matchId: p.matchId,
-    onRefused: () => {
-      checks.refetch();
-      reconcileNow();
-    },
-  });
-  const tk = merged.view;
-  const serverReadyRef = React.useRef(tk != null);
-  serverReadyRef.current = tk != null;
-  const markReadyRef = React.useRef(merged.markReady);
-  markReadyRef.current = merged.markReady;
-  // What this athlete is shown: the server's ready rows in timekeeper mode
-  // (ready implies weighed in there too), the broadcasts otherwise.
-  const myReadyNow = tk ? tk.meReady : myReady;
-  const opponentReadyNow = tk ? tk.opponentReady : opponentReady;
+  // A timekeeper-mode athlete: ready is the own-weight face-off's server row,
+  // and the timekeeper's start is only a hint to re-read (M-R8). Before the
+  // F-final cleanup this was the shipped merged ready's view (R-B9).
+  const timekeeperModeAthlete = p.flow?.roles.mode === "timekeeper" && p.flow.roles.me != null;
+  const serverReadyRef = React.useRef(timekeeperModeAthlete);
+  serverReadyRef.current = timekeeperModeAthlete;
+  const myReadyNow = myReady;
+  const opponentReadyNow = opponentReady;
   const canStartRef = React.useRef(checkState.canStart);
   canStartRef.current = checkState.canStart;
 
@@ -347,16 +343,15 @@ export function useFaceoff(p: FaceoffParams): Faceoff {
   // Ready once my weight is in and my check of theirs is confirmed; with no
   // checks for this match, once my weight is in (the pre-check flow).
   const myCheckDone = checkState.mine?.status === "confirmed";
-  const mergedCheck = tk != null;
   React.useEffect(() => {
     if (p.phase !== "weight" || !myWeighed) return;
-    // Timekeeper mode: the check is merged into ready (TK-F4), so at once.
-    if (mergedCheck) {
+    // Timekeeper mode: no opponent check (own-weight rules), so at once.
+    if (timekeeperModeAthlete) {
       pRef.current.onWeighedIn();
       return;
     }
     if (checks.status === "unavailable" || checks.status === "idle" || myCheckDone) pRef.current.onWeighedIn();
-  }, [p.phase, myWeighed, checks.status, myCheckDone, mergedCheck]);
+  }, [p.phase, myWeighed, checks.status, myCheckDone, timekeeperModeAthlete]);
 
   const confirmWeight = React.useCallback(async () => {
     if (weightEditorOpenRef.current) return;
@@ -367,11 +362,8 @@ export function useFaceoff(p: FaceoffParams): Faceoff {
 
   const tapReady = React.useCallback(() => {
     if (myReadyRef.current) return;
-    // Timekeeper mode: the merged ready (the server holds the weight gate).
-    if (serverReadyRef.current) {
-      markReadyRef.current();
-      return;
-    }
+    // Timekeeper mode: ready is the own-weight face-off's (its own press), never this one.
+    if (serverReadyRef.current) return;
     if (!canStartRef.current) return;
     setMyReady(true);
   }, []);
@@ -410,7 +402,7 @@ export function useFaceoff(p: FaceoffParams): Faceoff {
     weightEditorOpen,
     setWeightEditorOpen,
     myWeighed,
-    opponentWeighed: tk ? tk.opponentReady : opponentWeighed,
+    opponentWeighed,
     myReady: myReadyNow,
     opponentReady: opponentReadyNow,
     opponentRecording,
@@ -425,7 +417,7 @@ export function useFaceoff(p: FaceoffParams): Faceoff {
     leave,
     timekeeperStart: seat.claim,
     weightCheck: { ...checkState, busy: actions.busy, check: actions.check, reweigh: actions.reweigh },
-    timekeeper: tk,
+    timekeeper: null,
     ownWeight: ownWeight ? ow : null,
   };
 }
