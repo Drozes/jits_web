@@ -114,9 +114,18 @@ export const WEIGHT_CHANGED_REPEAT_EVENT = "tk.weight_changed_repeat";
 const STALE = new Set(["WEIGHT_CHANGED", "WEIGHT_SEEN_REQUIRED", "ATHLETES_NOT_READY"]);
 const MOVED_ON = new Set(["MATCH_NOT_PENDING", "TIMEKEEPER_REQUIRED", "NOT_PARTICIPANT"]);
 
-function newer(a: TimekeeperMatchState | null | undefined, b: TimekeeperMatchState | null | undefined): TimekeeperMatchState | null {
+/**
+ * The fresher of two state documents. Two sources feed the face-off (the wizard's poll and this hook's own reads and
+ * press replies), so the order is the server's (REVIEW-HOLISTIC-MOBILE MINOR-1): when both carry `serverNow` (the
+ * server clock at the read, CONTRACT part 1 3.1) the later read wins, so a poll sent before a press committed never
+ * replaces the press's reply. Without it on either side, the landing time (`readAt`), as before.
+ */
+export function newer(a: TimekeeperMatchState | null | undefined, b: TimekeeperMatchState | null | undefined): TimekeeperMatchState | null {
   if (!a) return b ?? null;
   if (!b) return a;
+  const at = a.serverNow != null ? Date.parse(a.serverNow) : NaN;
+  const bt = b.serverNow != null ? Date.parse(b.serverNow) : NaN;
+  if (Number.isFinite(at) && Number.isFinite(bt)) return bt > at ? b : a;
   return b.readAt > a.readAt ? b : a;
 }
 
@@ -170,19 +179,21 @@ export function useOwnWeightFaceoff(p: OwnWeightFaceoffParams): OwnWeightFaceoff
   }, [meReady, updatedByOpponent, oppEditAt, clearedAt]);
   const cleared = !meReady && ((updatedByOpponent && clearedAt === oppEditAt) || forced);
 
-  const [rereading, setRereading] = React.useState(false);
+  // A stale refusal's re-read (MAJOR-2): Ready waits from the refusal (the client time it landed) until any state
+  // that landed after it, from either source, or the re-read itself ends, which `within` bounds by the ceiling.
+  const [rereadSince, setRereadSince] = React.useState<number | null>(null);
+  const rereading = rereadSince != null && !(state != null && state.readAt > rereadSince);
   const reread = React.useCallback((): Promise<void> => {
     if (!pRef.current.active) return Promise.resolve();
-    return Promise.resolve()
-      .then(() => getTimekeeperMatchState(supabase, pRef.current.matchId))
+    return within(Promise.resolve().then(() => getTimekeeperMatchState(supabase, pRef.current.matchId)))
       .then((res) => {
         if (res.ok && res.data) {
-          const fresh = res.data;
+          const fresh = res.data as TimekeeperMatchState;
           setLocal((cur) => newer(cur, fresh));
         }
       })
       .catch(() => undefined);
-  }, []);
+  }, [within]);
 
   const apply = React.useCallback((fresh: TimekeeperMatchState | null | undefined) => {
     if (fresh) setLocal((cur) => newer(cur, fresh));
@@ -202,8 +213,9 @@ export function useOwnWeightFaceoff(p: OwnWeightFaceoffParams): OwnWeightFaceoff
         }
       }
       setForced(true);
-      setRereading(true);
-      void reread().then(() => setRereading(false));
+      const since = Date.now();
+      setRereadSince(since);
+      void reread().then(() => setRereadSince((cur) => (cur === since ? null : cur)));
     },
     [mode, reread],
   );
