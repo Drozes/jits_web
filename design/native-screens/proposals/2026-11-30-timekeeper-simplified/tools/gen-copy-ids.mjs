@@ -12,7 +12,9 @@
 // `TKS-Vnn` (an item that is also an entry uses the entry's id); no-source items `TKS-Nnn`, except
 // item 4 (TK-W2's description, changed in place in timekeeper-copy.ts) and an item equal to a
 // variant (it shares the variant's id); accessibility templates `TKS-Ann` over the distinct
-// templates in deck order. A placeholder becomes a key of one object argument: the name before
+// templates in deck order (PM-TKS-88: an item with `placeholderTemplate` renders from it, so
+// several ids may share one function; a `notALabel` item keeps its number and gets no id). A
+// placeholder becomes a key of one object argument: the name before
 // any `:` modifier, in camel case; values are strings the caller formats; `:upper` is applied here.
 // `--check` exits 1 when the committed file differs from what this script would write.
 
@@ -124,7 +126,10 @@ for (const [frame, labels] of Object.entries(deck.accessibility.frames)) {
     if (seen.has(l.template)) continue;
     seen.add(l.template);
     a += 1;
-    add(`TKS-A${String(a).padStart(3, '0')}`, valueOf(l.template), `${l.attr} first on ${frame}`);
+    if (l.notALabel) continue; // PM-TKS-88: an input value drawn on the board, not a label: no id (the number stays taken)
+    const tpl = l.placeholderTemplate ?? l.template;
+    const note = l.placeholderTemplate ? `; placeholderTemplate (PM-TKS-88), board sample ${lit(l.text)}` : '';
+    add(`TKS-A${String(a).padStart(3, '0')}`, valueOf(tpl), `${l.attr} first on ${frame}${note}`);
   }
 }
 
