@@ -21,7 +21,7 @@ import { SKIP_THE_RELEASE } from "../scenarios/tks/ts27-camera-denied";
 import { checklistFrames, frameFileName, frameIndex, isChecklistFrame } from "../lib/frames";
 import { jsLocationOf, metroPortProblem, openInAlertCancel, parseSimsEnv, simsFrom } from "../sim/fleet";
 import { BE_MIGRATION_VERSIONS, quotesId, readAppSources, tksSlicesIn, FOUNDATION_MARKER, TKS_SLICE_MARKER_IDS } from "../scenarios/tks/needs";
-import { exitCodeFor, negativeControlVerdict, notRunReason, notRunResult } from "../lib/results";
+import { droppedRoleResult, exitCodeFor, negativeControlVerdict, notRunReason, notRunResult } from "../lib/results";
 import { pendingReason, type MobileSlice } from "../scenarios/timekeeper/integration";
 import type { Need } from "../scenarios/context";
 import { TKS_SCENARIOS, TKS_STUBS } from "../scenarios/tks";
@@ -740,7 +740,7 @@ test("REVIEW-H-r10 m1: a delayed-pause take is retaken only when the slow tap ma
   assert.equal(judgeTapTake(10_100, null), "inconclusive", "no tap record: nothing measured");
 });
 
-test("REVIEW-H-r13 m1: TS-07, TS-09 and TS-13 keep the stub's roles and record each dropped one not_run with a reason citing its coverage", () => {
+test("REVIEW-H-r13 m1: TS-07, TS-09 and TS-13 keep the stub's roles and declare each dropped one with a reason citing its coverage", () => {
   const by = (id: string) => TKS_SCENARIOS.find((s) => s.id === id)!;
   for (const [id, dropped] of [["TS-07", ["challenger", "challenged"]], ["TS-09", ["timekeeper"]], ["TS-13", ["timekeeper"]]] as const) {
     const s = by(id);
@@ -748,5 +748,19 @@ test("REVIEW-H-r13 m1: TS-07, TS-09 and TS-13 keep the stub's roles and record e
     for (const r of dropped) assert.match(s.notRunRoles?.[r] ?? "", /TS-\d\d/, `${id}@${r} cites where it is proven`);
   }
   const run = readFileSync(resolve(__dirname, "../run.ts"), "utf8");
-  assert.match(run, /const dropped = mode && mode\.kind === "single" \? s\.notRunRoles\?\.\[mode\.role\] : undefined;[^]*?results\.push\(notRunResult\(\{ \.\.\.s, id \}, dropped\)\);/);
+  assert.match(run, /const dropped = mode && mode\.kind === "single" \? s\.notRunRoles\?\.\[mode\.role\] : undefined;[^]*?const res = droppedRoleResult\(\{ \.\.\.s, id \}, dropped, args\.simRole \?\? "all"\);[^]*?results\.push\(res\);/);
+});
+
+test("REVIEW-H-r13 round 14: a declared dropped role is not_applicable under --sim-role all (not failing, listed), not_run when asked by name, and an undeclared missing role stays failing not_run", () => {
+  const s = { id: "TS-09@timekeeper", title: "t" };
+  const all = droppedRoleResult(s, "the seat states are drawn on the athletes' plates (TS-01@timekeeper)", "all");
+  assert.equal(all.status, "not_applicable");
+  assert.match(all.error ?? "", /PM-TKS-102/);
+  assert.equal(exitCodeFor([all, { status: "pass" }]), 0, "--sim-role all is not failed by a declared dropped role");
+  const named = droppedRoleResult(s, "reason", "timekeeper");
+  assert.equal(named.status, "not_run");
+  assert.equal(exitCodeFor([named]), 1, "asking for the dropped role by name fails");
+  const undeclared = notRunResult({ id: "TS-29", title: "t" }, "it has no UI for --sim-role challenger");
+  assert.equal(exitCodeFor([undeclared]), 1, "an undeclared missing role still fails");
+  assert.deepEqual(castRunsFor({ simRoles: ["timekeeper"] }, { simRole: "challenger", threeSims: false }), [], "an undeclared missing role yields no run (recorded not_run by the runner)");
 });

@@ -58,7 +58,8 @@ export interface Scenario {
   retired?: string;
   /**
    * REVIEW-H-r13 m1: roles of the stub this scenario does not play, each with the one-line reason citing
-   * where that role's behaviour is proven; recorded `not_run` (failing the run) whenever the role is asked.
+   * where that role's behaviour is proven (PM-TKS-102); `not_applicable` under `--sim-role all` (listed,
+   * not failing), `not_run` (failing) when that role is asked for by name.
    */
   notRunRoles?: Partial<Record<"challenger" | "challenged" | "timekeeper", string>>;
   /** Default status when the scenario fails on a documented hypothesis. */

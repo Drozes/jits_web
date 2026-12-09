@@ -58,7 +58,7 @@ import { castFor, castRunsFor, castTag, parseSimRole, uiAccounts, type CastAccou
 import { simDriver, type SimDriver } from "./sim/fleet";
 import { clearAtLaunch } from "./sim/dev-sim";
 import type { Need } from "./scenarios/context";
-import { exitCodeFor, notRunReason, notRunResult, pendingResult, scenarioResult, type ScenarioResult, type Status } from "./lib/results";
+import { droppedRoleResult, exitCodeFor, notRunReason, notRunResult, pendingResult, scenarioResult, type ScenarioResult, type Status } from "./lib/results";
 import { armedControl, controlOutcome } from "./scenarios/tks/controls";
 import { bootedUdids } from "./sim/sims-config";
 
@@ -481,11 +481,13 @@ async function main(): Promise<number> {
         }
         for (const mode of runs) {
           const id = castTag(s.id, mode);
-          // REVIEW-H-r13 m1: a role the scenario does not play is recorded not_run with its reason.
+          // REVIEW-H-r13 m1 and round 14: a role the scenario declares it does not play (PM-TKS-102) is
+          // not_applicable under --sim-role all (listed, not failing) and not_run when asked for by name.
           const dropped = mode && mode.kind === "single" ? s.notRunRoles?.[mode.role] : undefined;
           if (dropped) {
-            log(`== ${id}: NOT RUN (${dropped})`);
-            results.push(notRunResult({ ...s, id }, dropped));
+            const res = droppedRoleResult({ ...s, id }, dropped, args.simRole ?? "all");
+            log(`== ${id}: ${res.status === "not_applicable" ? "NOT APPLICABLE" : "NOT RUN"} (${dropped})`);
+            results.push(res);
             continue;
           }
           const tag = args.repeat > 1 ? `${id}-r${rep + 1}` : id;

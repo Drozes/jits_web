@@ -36,7 +36,7 @@ export function notRunReason(s: Pick<Scenario, "needs" | "stub">, present: Reado
  * not run. It does not fail the run while the build is still partial;
  * on a build with M8, or with `--no-pending`, it is recorded `fail` instead.
  */
-export type Status = "pass" | "fail" | "flake" | "harness_error" | "env_error" | "known" | "pending" | "not_run";
+export type Status = "pass" | "fail" | "flake" | "harness_error" | "env_error" | "known" | "pending" | "not_run" | "not_applicable";
 
 export interface ScenarioResult {
   id: string;
@@ -101,6 +101,37 @@ export function errorFingerprint(scenarioId: string, error: string): string {
  * over a scenario that never ran (`--sim-role challenger` over a
  * timekeeper-only scenario, `--three-sims` over a one-simulator scenario).
  */
+/**
+ * REVIEW-H-r13 round 14: a role a scenario declares it does not play (`Scenario.notRunRoles`, PM-TKS-102),
+ * met under `--sim-role all`: recorded with its reason, listed in the summary, and never failing the run.
+ * Asking for that role by name still fails (`notRunResult`), as does a missing role nobody declared.
+ */
+export function notApplicableResult(s: Pick<Scenario, "id" | "title">, reason: string): ScenarioResult {
+  return {
+    id: s.id,
+    title: s.title,
+    status: "not_applicable",
+    attempts: 0,
+    steps: [],
+    oracles: [],
+    artifacts: {},
+    fingerprint: null,
+    fingerprints: [],
+    knownBeads: [],
+    skippedOracles: [],
+    error: `not applicable (PM-TKS-102): ${reason}`,
+    ms: 0,
+  };
+}
+
+/**
+ * How a declared dropped role is recorded (pure, for tests): `not_applicable` when the run asked for every
+ * role, `not_run` (failing) when the run asked for exactly that role.
+ */
+export function droppedRoleResult(s: Pick<Scenario, "id" | "title">, reason: string, asked: "all" | string): ScenarioResult {
+  return asked === "all" ? notApplicableResult(s, reason) : notRunResult(s, `--sim-role ${asked} asks for a role this scenario does not play: ${reason}`);
+}
+
 export function notRunResult(s: Pick<Scenario, "id" | "title">, reason: string): ScenarioResult {
   const error = `not run: ${reason}`;
   const fingerprint = errorFingerprint(s.id, error);
