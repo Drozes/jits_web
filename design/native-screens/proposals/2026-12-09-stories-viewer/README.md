@@ -1,4 +1,4 @@
-# Proposed (Dec 9 Stories viewer): boards, decisions, open questions
+# Proposed (Dec 9 Stories viewer): boards, decisions, open points
 
 Status: **PROPOSED, PREPARED, NOT PUBLISHED, NOT YET REVIEWED.** Boards for a new canvas page
 "Proposed (Dec 9 Stories viewer)" on "ELO RATED Native Screens"
@@ -7,40 +7,26 @@ Nothing is published until an independent reviewer has checked the boards (works
 section 5) and the coordinator publishes them.
 
 Decision (Mattie, 2026-12-09): replace the vertical Reels-style highlight viewer with "Option B: Flat
-Stories". Interactive prototype (Option B column): https://claude.ai/artifact/QuHauXrqUXLHNU7M1dcdwz.
-This reverses the vertical paging of `specs/matches-tab/spec.md` section 8.3. Current app boards it
-would replace once shipped: 34 Highlight viewer and 34b Highlight viewer, public; Main (Home) changes
-only in its rings.
+Stories", everywhere the viewer opens, and go straight to build. Prototype (Option B column):
+https://claude.ai/artifact/QuHauXrqUXLHNU7M1dcdwz.
 
-## Behaviour drawn
-
-- Each reel is one story segment; the story is the Home Highlights row in feed order, starting at the
-  tapped reel and running into later feed pages.
-- Horizontal, interactive 3D cube between reels (commit past 25% or on a flick, else spring back).
-- Tap the right two thirds for the next reel, the left third for the previous one (reel 1 restarts).
-- Hold pauses and fades every overlay; release resumes.
-- Segmented progress bars at the top, a sliding window of 10 (current reel held at slot 6, edge bars
-  faded when more exist); the 2 pt bottom bar is removed.
-- Reels play once and auto-advance; no loop. The next page is preloaded (no spinner); the viewer closes
-  only when there is truly nothing more.
-- Zoom open from the tile; swipe down (or X, or back) shrinks the card back into the tile of the reel you
-  are on; Home's row follows the last watched reel.
-- Every watched reel loses its ring, other athletes' reels included.
-- Sound on by default, last mute choice remembered per device (shipped). Right rail kept: Share (Signal
-  Red) on your own reels, Save, Improve; Report only on others'. Mute top right, Close top left (both
-  10 pt lower to make room for the bars).
+**Spec:** `specs/matches-tab/spec.md` sections 2.4, 8, 17.4 (S1 to S41) and 21, as amended 2026-12-09
+(branch `spec/stories-viewer`, commit `36863f89`). The spec wins wherever a board differs; the boards were
+aligned to it on 2026-12-09. Build: mobile epic `jits-19w7` (slices `.1` viewer core, `.2` transitions, row
+and seen state, `.3` integrate) plus `jr_be-iirf` (public seen state). Current app boards it replaces once
+shipped: 34 Highlight viewer and 34b Highlight viewer, public; Main (Home) changes only in its rings.
 
 ## Files
 
 | File | What it is |
 |---|---|
 | `project/P-SV-*.dc.html` | 13 board files (Design type format: the exact `support.js` line, root size equal to the board's w/h and `$preview`, static markup only; 390 px dark, the map is 1440 px). |
-| `gen.py` | Writes every board and `boards.json`. Edit boards here, never the output. |
+| `gen.py` | Writes every board and `boards.json`. Edit boards here, never the output. Spec numbers (bars, window, thresholds, springs, scale formula) are computed or quoted from 8.2 to 8.11. |
 | `measure.sh` | Measures each board's natural height with headless Chrome into `heights.json`. |
 | `heights.json` | Measured heights used by the final generator pass. |
 | `boards.json` | File, title, w and h of every board (read by `build_canvas.py`). |
 | `build_canvas.py` | Merges the page into a FRESH copy of `project/canvas.json`: adds page `stories-viewer`, the 13 boards, row notes `sv-row-0..3` and order entries; refuses on any id collision; every other key is copied unchanged. |
-| `COPY-DECK.md` | Every string on the boards: new (C-SV1 to C-SV4), retired (C-V1, C-V2), unchanged with its source. |
+| `COPY-DECK.md` | Every string on the boards by spec id (C-V3, C-V4, C-V10 to C-V15), the retired C-V1 and C-V2, and how the earlier draft ids map to the spec. |
 | `src/Main.dc.html`, `src/34-Highlight-Viewer.dc.html`, `src/34b-Highlight-Viewer-Public.dc.html` | Snapshots of the live Current app boards at `1796856766-7d51`. The Home frames are rebuilt from `src/Main.dc.html` (header, Recent Activity, tab bar byte for byte; only the Highlights row is redrawn). 34 and 34b are the chrome reference. |
 
 Regenerate: `python3 gen.py && ./measure.sh && python3 gen.py heights.json`, then
@@ -50,19 +36,19 @@ Regenerate: `python3 gen.py && ./measure.sh && python3 gen.py heights.json`, the
 
 | Board | One line |
 |---|---|
-| `P-SV-00-Map` | Map: decision, 7-step flow, gesture map, what changes, what stays, board list, assumptions, open questions. |
-| `P-SV-01-Home-Row-Tap` | Home row tap: press scale on the tapped tile, ring on every unwatched reel (public ones included). |
-| `P-SV-02-Zoom-Open` | Zoom open from the tile, mid frame: poster card growing over dimming Home, chrome not yet shown. |
-| `P-SV-03-Viewer-Own` | Your own reel: segmented bars, X top left, mute top right, rail with red Share, Save, Improve, first-open hint. |
-| `P-SV-04-Viewer-Friend` | A friend's reel: subject line with FRIEND tag, Report only, no rail scrim. |
-| `P-SV-05-Tap-Zones` | Tap zones annotated: left third back, right two thirds next, top band and controls excluded. |
-| `P-SV-06-Cube-Swipe` | Cube mid transition (about 40%) from reel 3 to reel 4. |
-| `P-SV-07-Hold-To-Pause` | Hold to pause: every overlay hidden. |
-| `P-SV-08-Swipe-Down-Dismiss` | Swipe down mid drag: card shrinking over dimmed Home, row already scrolled to the empty target slot. |
-| `P-SV-09-Home-After-Close` | Home after close: row follows the last watched reel, watched rings cleared including public reels. |
-| `P-SV-10-Next-Page-And-End` | Next page preloaded (window of 10 bars, faded edges, no spinner) and the end of the story (auto close). |
-| `P-SV-11-Accessibility` | VoiceOver focus order and actions, no auto-advance under VoiceOver, Reduce Motion substitutes. |
-| `P-SV-12-Playback-Error` | Reel fails: shipped message and Try again, plus "Skipping in a moment" auto-skip after 3 s. |
+| `P-SV-00-Map` | Map: decision, 7-step flow, gesture map with spec thresholds, what changes, what stays, what is decided, what is still open. |
+| `P-SV-01-Home-Row-Tap` | Home row tap: press scale, ring on every unwatched reel (public rings from `unseen`, jr_be-iirf), order unchanged. |
+| `P-SV-02-Zoom-Open` | Zoom open, mid frame: the full-screen card scaled out of the tile over a void backdrop, tile hidden. |
+| `P-SV-03-Viewer-Own` | Your own reel: spec bars, mute then Close top-right, empty top-left, rail with red Share. |
+| `P-SV-04-Viewer-Friend` | A friend's reel: subject line with FRIEND tag, Report only, public seen marking. |
+| `P-SV-05-Tap-Zones` | Tap zones between the top row and the bottom meta: left third back, right two thirds next; 220 ms / 8 pt rules. |
+| `P-SV-06-Cube-Swipe` | Cube at q = 0.4 with the spec's dimming, commit and spring values. |
+| `P-SV-07-Hold-To-Pause` | Hold (220 ms) pauses and fades all chrome over 150 ms; scrims stay. |
+| `P-SV-08-Swipe-Down-Dismiss` | Dismiss at dy 350 (scale 0.83, backdrop 0.55), chrome on, tapped tile hidden; commit rules and the close / fallback sequence. |
+| `P-SV-09-Home-After-Close` | Home after close: the row centred on the last watched reel, watched rings cleared incl. public. |
+| `P-SV-10-Next-Page-And-End` | 10-segment window (current fifth), page-ahead at 5 remaining, hold on the last frame, retries, the true end, single-reel mode. |
+| `P-SV-11-Accessibility` | Screen readers (C-V11 to C-V15, no auto-advance) and Reduce Motion. |
+| `P-SV-12-Playback-Error` | C-V10 over the poster for 1.5 s, then skip; not marked watched; single-reel mode keeps the retry state. |
 
 Layout on the page: the map at (0, 0); three rows of four boards at a 510 px pitch (390 + 120 gap),
 340 px between rows with a title note 280 px above each row (same rule as the Nov 30 page).
@@ -73,20 +59,17 @@ Numbered ink marks (20 px, void numerals) on the frames, keyed to a legend under
 outlines for zones and finger positions. These are proposal annotations, never app UI, and live only on
 this proposed page (no sticky notes on Current app).
 
-## Assumptions
+## Decided (spec 2.4 and the 2026-12-09 decisions)
 
-1. The story is the Home feed list itself, starting at the tapped reel.
-2. Watched = on screen and playing for at least 1 s.
-3. Window of 10 bars, current reel at slot 6, edge bars at 40% when more exist.
-4. Next page requested with 3 reels left; the last loaded reel holds on its last frame if the page is late; a failed page ends the story.
-5. No haptics in the viewer; VoiceOver turns auto-advance off.
-6. Timings (320 ms open, 200 ms fades, 25% or 500 pt/s cube commit, 120 pt or 800 pt/s dismiss) come from the prototype and platform norms and are to be tuned on device.
+1. Public seen state is server-side: a new table plus `mark_public_highlight_seen` (`jr_be-iirf`); the client fails safe without it.
+2. Stories applies everywhere the viewer opens, the Film (Matches) tab included; single-reel mode is the same page with one segment and holds at the end (PM14).
+3. Auto-advance does not pause after your own reel.
+4. At the true end the viewer closes with no caught-up message (C-V2 retired).
+5. Watched = the tapped reel at open, or 1 s of cumulative playback, or reaching the end; at most once per session; a failed reel keeps its ring.
 
-## Open questions
+## Still open
 
-1. Where does the seen state for other athletes' reels live: device only, or a new server record (public reels make no own-only calls today)?
-2. Matches tab carousel: same Stories viewer, or keep the vertical pager there? Drawn as Stories wherever the viewer opens from a row.
-3. Keep an end-of-story moment (C-V2 as a Home toast after the auto close), or close silently as drawn?
-4. Should auto-advance wait after your own reel so Share gets a beat?
-5. Is the 3 s auto-skip on error right?
-6. Which epic carries the build (mobile, plus jr_be if Q1 needs a server record)?
+1. Spec Q10: should Home's order lift unwatched public reels? Default no.
+2. Spec Q11: can many bars read as one long story? Default the 10-segment window.
+3. Design gap A: 8.2 puts "the reel's top line" on the left of the top row, but its only contents (C-V1, C-V2) are removed. Drawn empty; the subject and tag stay in the bottom meta (S10).
+4. Design gap B: the spec fixes C-V10's copy and timing but not its position, and does not say how the chrome enters at the end of the zoom. Drawn: C-V10 centred on the on-media badge under the middle; no chrome mid-open.
