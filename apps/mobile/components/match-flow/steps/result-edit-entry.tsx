@@ -15,6 +15,7 @@ import { useResultForm, type ResultFormInitial, type ResultSubmission } from "@/
 import { usePalette } from "@/lib/theme/palette";
 import { TRACKING, typeStep } from "@/lib/typography";
 import { formatLocalTime } from "@/lib/video/film-status";
+import { serverNow } from "../crew/use-seconds-left";
 import { FightButton, Mono } from "../fight/fight-ui";
 import { FinishTimeField } from "./result-form";
 import { OutcomeTiles, TkFinishPicker } from "./result-form-tk";
@@ -89,7 +90,9 @@ interface UseEditEntryParams {
 
 /**
  * `editEntryFor` on the done screen: re-evaluated the moment the window
- * passes, with the last `edit_closes_at` the state had (it reads null once
+ * passes on the server's clock (the shared estimate, `serverNow`, as every
+ * timekeeper-mode countdown; holistic review MINOR-3), with the last
+ * `edit_closes_at` the state had (it reads null once
  * closed), and the disputing athlete named by their `match_disputed`
  * broadcast, which also re-reads the match. A named M-R8 exception
  * (jits-o47s.33): no read gives the timekeeper the disputer, so the
@@ -115,7 +118,7 @@ export function useEditEntry({ matchId, canEdit, status, recordedByAdmin, tkStat
   const closesAt = liveClosesAt ?? lastClosesAt;
   const [, tick] = React.useReducer((n: number) => n + 1, 0);
   React.useEffect(() => {
-    const ms = closesAt != null ? Date.parse(closesAt) - Date.now() : NaN;
+    const ms = closesAt != null ? Date.parse(closesAt) - serverNow() : NaN;
     if (!Number.isFinite(ms) || ms < 0) return;
     const t = setTimeout(tick, ms + 50);
     return () => clearTimeout(t);
@@ -128,7 +131,7 @@ export function useEditEntry({ matchId, canEdit, status, recordedByAdmin, tkStat
     editOpen: tkState ? tkState.editOpen : null,
     closesAt,
     disputerName: disputer?.shortName ?? null,
-    now: Date.now(),
+    now: serverNow(),
   });
 }
 

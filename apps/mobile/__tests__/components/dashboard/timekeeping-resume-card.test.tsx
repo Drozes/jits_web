@@ -17,6 +17,7 @@ import {
 import { ResumeMatchCard } from "@/components/dashboard/resume-match-card";
 import type { MyTimekeepingMatch } from "@jits/shared/api/timekeeper";
 import { TIMEKEEPER_COPY as T } from "@/lib/match-flow/timekeeper-copy";
+import { __resetServerClockForTests, noteServerTime } from "@/lib/arena/incoming-challenges";
 
 const NOW = Date.parse("2026-10-20T16:10:00Z");
 
@@ -129,6 +130,33 @@ describe("TimekeepingResumeCard", () => {
   it("renders nothing after the edit window", () => {
     const s = render(<TimekeepingResumeCard match={editWindow({ editClosesAt: "2026-10-20T16:00:00Z" })} primary={false} />);
     expect(s.queryByTestId("timekeeping-resume-card")).toBeNull();
+  });
+});
+
+describe("the edit window on the server's clock (holistic review MINOR-3)", () => {
+  /** This phone's clock minus the server's: positive runs ahead, negative behind. */
+  const phoneAhead = (ms: number) => noteServerTime(new Date(NOW - ms).toISOString(), NOW, "roundtrip");
+  beforeEach(() => __resetServerClockForTests());
+  afterEach(() => __resetServerClockForTests());
+
+  it("a phone 30 minutes behind: the window closed on the server's clock, so the card is gone, not lingering", () => {
+    // CLOSES is 25 minutes ahead on this phone, already 5 minutes past on the server.
+    phoneAhead(-30 * 60_000);
+    const s = render(<TimekeepingResumeCard match={editWindow()} primary={false} />);
+    expect(s.queryByTestId("timekeeping-resume-card")).toBeNull();
+  });
+
+  it("a phone 30 minutes ahead: still open on the server's clock, so the card stays though this clock is past it", () => {
+    // Closes 10 minutes ago on this phone, 20 minutes from now on the server.
+    phoneAhead(30 * 60_000);
+    const s = render(<TimekeepingResumeCard match={editWindow({ editClosesAt: "2026-10-20T16:00:00Z" })} primary={false} />);
+    expect(s.getByTestId("timekeeping-resume-line")).toHaveTextContent(T["TK-H8"](formatEditDeadline("2026-10-20T16:00:00Z")));
+  });
+
+  it("negative: with no offset learned the card judges as before (open now, gone at the close)", () => {
+    expect(render(<TimekeepingResumeCard match={editWindow()} primary={false} />).queryByTestId("timekeeping-resume-card")).not.toBeNull();
+    jest.spyOn(Date, "now").mockReturnValue(Date.parse(CLOSES));
+    expect(render(<TimekeepingResumeCard match={editWindow()} primary={false} />).queryByTestId("timekeeping-resume-card")).toBeNull();
   });
 });
 
