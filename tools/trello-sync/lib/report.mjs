@@ -74,7 +74,8 @@ export function formatPlan(plan) {
     p(`  ${d.id ? `[${d.id}] ` : ""}${trunc(d.card.name, 50)}: ${d.note}. ${how}`);
     if (d.resolution === "proposal") {
       const pr = plan.proposals.find((x) => x.id === d.id);
-      if (pr?.beads?.length) p(`      would set ${pr.beads.map((b) => `${b.id} (${b.status})`).join(", ")} -> ${pr.to}`);
+      if (pr?.beads?.length) p(`      would set ${pr.beads.map((b) => `${b.id} (${b.status})`).join(", ")} -> ${pr.to}${pr.recommended ? " (recommended)" : ""}`);
+      if (pr?.note) p(`      note: ${pr.note}`);
     }
   }
 

@@ -18,6 +18,7 @@ Dev tooling only; no app, backend or OTA impact. A plain-Node CLI that keeps the
 - Approved create/link/status/move ids are skipped when their substance changed since the saved plan; description writes re-read the live description first and respect Trello's 16384-character limit.
 - POSTs are not retried on 5xx (no duplicate lists or labels); a duplicate label add counts as success; `members` dropped from the board read.
 - Drift: only closed (and blocked, with a Blocked list) beads move cards; a card a person put in Ideas, Done, Blocked or a working list becomes a `status:` proposal. `hooked`/`pinned` map to in progress/open, unknown statuses warn. Closed beads are never the recommended link for a card outside Done. CRLF descriptions are handled.
+- Re-review: a `Placed by sync: <list>` line in the synced section records where the tool moved a card; a card still in that list follows its beads back when they are reopened or unblocked (`reopenRole`, default Current Sprint) instead of the plan proposing to undo the bead change. Status proposals with no placement record are not recommended and carry a note. Cards whose only strong matches are closed beads are recommended IGNORE ("looks shipped"); the CREATE repo reason no longer cites closed beads; an edited card description requires re-approving its create.
 
 ### Mobile: dynamic capture bitrate (jits-n2im.33.1)
 

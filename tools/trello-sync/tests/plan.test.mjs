@@ -3,7 +3,8 @@ import { test } from "node:test";
 
 import { aggregateStatus, buildPlan, normalizeStatus } from "../lib/plan.mjs";
 import { formatPlan } from "../lib/report.mjs";
-import { addLabel, allBeads, cardByName, linkedScenario, loadBoard, testConfig } from "./helpers.mjs";
+import { renderBlock, upsertBlock } from "../lib/block.mjs";
+import { addLabel, allBeads, cardByName, linkedScenario, loadBeads, loadBoard, testConfig } from "./helpers.mjs";
 
 const plan0 = () => buildPlan({ board: loadBoard(), beads: allBeads(), config: testConfig() });
 const planLinked = () => {
@@ -253,6 +254,91 @@ test("aggregateStatus", () => {
   assert.equal(aggregateStatus([{ status: "closed" }, { status: "open" }]), "open");
   assert.equal(aggregateStatus([{ status: "in_progress" }, { status: "blocked" }]), "blocked");
   assert.equal(aggregateStatus([{ status: "deferred" }]), "deferred");
+});
+
+// ---- placement (re-review SHOULD-FIX) --------------------------------------------------
+
+/** Give a linked card a synced section whose placement line names `placedIn`. */
+function placeCard(board, db, cardPrefix, placedIn) {
+  const card = cardByName(board, cardPrefix);
+  const bs = allBeads(db).filter((b) => b.external_ref === `trello:${card.shortLink}`);
+  card.desc = upsertBlock("Thomas's note.", renderBlock(bs, { placedIn }));
+  return card;
+}
+
+test("placement: a card the tool put in Blocked whose bead was unblocked moves back to Current Sprint", () => {
+  const { board, db } = linkedScenario(); // Statistics page in Blocked, jits-r75.2 open
+  const card = placeCard(board, db, "Statistics page", "Blocked");
+  const plan = buildPlan({ board, beads: allBeads(db), config: testConfig() });
+  assert.equal(byId(plan, `move:${card.shortLink}`).to, "Current Sprint");
+  assert.equal(byId(plan, `status:${card.shortLink}:blocked`), undefined, "no proposal to re-block the bead");
+});
+
+test("placement: a card the tool put in Done whose bead was reopened moves back (reopenRole configurable)", () => {
+  const { board, db } = linkedScenario(); // Erase dummy data in Done, jr_be-p9x open
+  const card = placeCard(board, db, "Erase dummy data", "Done");
+  let plan = buildPlan({ board, beads: allBeads(db), config: testConfig() });
+  assert.equal(byId(plan, `move:${card.shortLink}`).to, "Current Sprint");
+  assert.equal(byId(plan, `status:${card.shortLink}:closed`), undefined, "no proposal to re-close the bead");
+  plan = buildPlan({ board, beads: allBeads(db), config: testConfig({ reopenRole: "bug" }) });
+  assert.equal(byId(plan, `move:${card.shortLink}`).to, "Bug Fixes");
+  db.jr_be.find((b) => b.id === "jr_be-p9x").status = "deferred";
+  plan = buildPlan({ board, beads: allBeads(db), config: testConfig() });
+  assert.equal(byId(plan, `move:${card.shortLink}`).to, "Ideas", "a deferred bead goes back to Ideas");
+});
+
+test("placement: a person moved the card after the tool (marker names another list): recommended status proposal", () => {
+  const { board, db } = linkedScenario();
+  const card = placeCard(board, db, "Erase dummy data", "Current Sprint"); // tool placed it in the sprint; it is now in Done
+  const plan = buildPlan({ board, beads: allBeads(db), config: testConfig() });
+  const p = byId(plan, `status:${card.shortLink}:closed`);
+  assert.equal(p.recommended, true);
+  assert.equal(p.note, undefined);
+  assert.equal(byId(plan, `move:${card.shortLink}`), undefined);
+});
+
+test("placement: no placement line means uncertain: the status proposal is not recommended and carries a note", () => {
+  const { plan, board } = planLinked();
+  for (const prefix of ["Erase dummy data", "Statistics page", "Gi version", "Merit based"]) {
+    const p = plan.proposals.find((x) => x.kind === "status" && x.card.shortLink === cardByName(board, prefix).shortLink);
+    assert.equal(p.recommended, false, prefix);
+    assert.match(p.note, /placement uncertain/);
+  }
+  assert.match(formatPlan(plan), /note: placement uncertain/);
+});
+
+test("placement: the block update keeps an existing placement line", () => {
+  const { board, db } = linkedScenario();
+  const card = placeCard(board, db, "Android version", "Current Sprint");
+  db.jits_web.find((b) => b.id === "jits-mafl.4").title = "Android QA (renamed)";
+  const plan = buildPlan({ board, beads: allBeads(db), config: testConfig() });
+  assert.match(byId(plan, `block:${card.shortLink}`).block, /Placed by sync: Current Sprint/);
+});
+
+// ---- re-review nits ---------------------------------------------------------------------
+
+test("N-a: when only a closed bead matches strongly, recommend IGNORE (looks shipped) and keep the options", () => {
+  const db = loadBeads();
+  db.jits_web.push({ id: "jits-st1", title: "Statistics page", description: "", status: "closed", priority: 2, issue_type: "feature", labels: [], close_reason: "Shipped" });
+  const plan = buildPlan({ board: loadBoard(), beads: allBeads(db), config: testConfig() });
+  const sl = cardByName(loadBoard(), "Statistics page").shortLink;
+  const s = summary(plan, "Statistics page");
+  assert.equal(s.recommendation, "IGNORE");
+  assert.match(s.reason, /^looks shipped \(jits-st1 closed/);
+  assert.equal(s.recommendedId, null);
+  assert.equal(byId(plan, `create:${sl}`).recommended, false);
+  assert.equal(byId(plan, `link:${sl}:jits-st1`).recommended, false);
+});
+
+test("N-b: the CREATE repo reason never cites a closed bead", () => {
+  const plan = plan0();
+  const closed = new Set(allBeads().filter((b) => b.status === "closed").map((b) => b.id));
+  for (const p of plan.proposals.filter((x) => x.kind === "create")) {
+    for (const id of closed) assert.ok(!p.repoReason.includes(id), `${p.id}: ${p.repoReason}`);
+  }
+  // "User profiles" used to cite closed jits-a4fw; now it is routed by an open candidate.
+  const up = byId(plan, `create:${cardByName(loadBoard(), "User profiles").shortLink}`);
+  assert.doesNotMatch(up.repoReason, /jits-a4fw/);
 });
 
 test("formatPlan renders all four sections", () => {

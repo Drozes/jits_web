@@ -20,7 +20,7 @@
 // disagreement is a person's planning decision on the board and becomes a status proposal;
 // the card is never moved back out of a list someone put it in.
 
-import { DESC_MAX, findBlock, renderBlock, upsertBlock, userText } from "./block.mjs";
+import { DESC_MAX, findBlock, readPlacement, renderBlock, upsertBlock, userText } from "./block.mjs";
 import { rankBeads } from "./similarity.mjs";
 
 const ACTIVE = new Set(["open", "in_progress", "blocked"]);
@@ -156,6 +156,13 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
     });
     return affected.length ? { to, affected } : {};
   };
+  /** The list role the beads' status implies, for a card the tool itself placed. */
+  const impliedRole = (agg) => {
+    if (agg === "closed") return "done";
+    if (agg === "deferred") return "idea";
+    if (agg === "blocked" && listFor("blocked")) return "blocked";
+    return config.reopenRole;
+  };
 
   const updates = [];
   const proposals = [];
@@ -182,16 +189,32 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
 
     if (bs.length) {
       const agg = aggregateStatus(bs);
+      const placement = readPlacement(card.desc);
+      const toolPlaced = Boolean(placement) && placement.trim().toLowerCase() === list.name.trim().toLowerCase();
       if (agg === null) {
         const odd = bs.filter((b) => normalizeStatus(b.status) === null).map((b) => `${b.id} (${b.status})`);
         warn("unknown-status", `Card ${card.shortLink} "${card.name}": unknown bead status ${odd.join(", ")}; list left as is.`, {
           card: card.shortLink,
         });
       } else if (!acceptable(agg).includes(role)) {
-        const r = resolve(role, agg, bs);
+        // The tool put the card in this list (its placement line says so) and the beads have
+        // since moved on (reopened, unblocked, ...): beads win, the card follows them.
+        // Otherwise a person chose this list and the bead change is only proposed.
+        const r = toolPlaced ? { move: impliedRole(agg) } : resolve(role, agg, bs);
         if (r.to) {
           const id = `status:${card.shortLink}:${r.to}`;
-          proposals.push({ id, kind: "status", card: ref, to: r.to, beads: r.affected.map(beadRef), recommended: true });
+          // A placement line naming another list means a person moved the card after the
+          // tool did: a deliberate choice. No placement line: we cannot tell who moved it.
+          const certain = Boolean(placement);
+          proposals.push({
+            id,
+            kind: "status",
+            card: ref,
+            to: r.to,
+            beads: r.affected.map(beadRef),
+            recommended: certain,
+            ...(certain ? {} : { note: "placement uncertain: no record of the tool moving this card; check whether a person moved it before approving" }),
+          });
           drift.push({ card: ref, beadStatus: agg, resolution: "proposal", id, note: `card is in "${list.name}" but beads say ${agg}` });
         } else if (r.move) {
           const toList = listFor(r.move);
@@ -208,7 +231,8 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
       if (found.state === "malformed") {
         warn("malformed-block", `Card ${card.shortLink} "${card.name}": ${found.reason}; fix the description by hand.`, { card: card.shortLink });
       } else {
-        const desired = renderBlock(bs);
+        // Keep the placement line; only a move (see apply.mjs) rewrites it.
+        const desired = renderBlock(bs, { placedIn: placement });
         const current = found.state === "ok" ? card.desc.slice(found.start, found.end) : null;
         if (current !== desired) {
           if (upsertBlock(card.desc ?? "", desired).length > DESC_MAX) {
@@ -250,7 +274,9 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
     }
     let create = null;
     if (role !== "done") {
-      create = createSpec({ card, role, cardLabels, candidates, config, configLabel });
+      // Repo routing never cites a closed bead that was ranked down.
+      const openCandidates = candidates.filter((c) => !isClosed(c.bead));
+      create = createSpec({ card, role, cardLabels, candidates: openCandidates, config, configLabel });
       proposals.push({ id: `create:${card.shortLink}`, kind: "create", card: ref, ...create });
       ids.push(`create:${card.shortLink}`);
     }
@@ -258,6 +284,7 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
     const ignoredLabel = cardLabels.find((n) => config.ignore.labels.some((x) => x.toLowerCase() === n.toLowerCase()));
     const ignoredTitle = config.ignore.titlePatterns.find((re) => re.test(card.name));
     const top = candidates.find((c) => role === "done" || !isClosed(c.bead)) ?? null;
+    const shipped = role !== "done" ? candidates.find((c) => isClosed(c.bead) && c.score >= config.similarity.linkThreshold) : null;
     let recommendation;
     let reason;
     let recommendedId = null;
@@ -271,13 +298,18 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
       recommendation = "LINK";
       recommendedId = `link:${card.shortLink}:${top.bead.id}`;
       reason = `strong match with ${top.bead.id} (score ${top.score})`;
+    } else if (shipped) {
+      // Only closed work matches strongly: probably already shipped. Nothing is recommended;
+      // CREATE and the closed links stay listed as options.
+      recommendation = "IGNORE";
+      reason = `looks shipped (${shipped.bead.id} closed, score ${shipped.score})`;
     } else if (role === "done") {
       recommendation = "IGNORE";
       reason = "already in Done and no strong bead match";
     } else {
       recommendation = "CREATE";
       recommendedId = `create:${card.shortLink}`;
-      reason = top ? `best match ${top.bead.id} is weak (score ${top.score})` : candidates.length ? "only closed beads match" : "no similar bead";
+      reason = top ? `best match ${top.bead.id} is weak (score ${top.score})` : candidates.length ? "only weak closed beads match" : "no similar bead";
     }
     for (const p of proposals) if (p.card.shortLink === card.shortLink && p.kind !== "status") p.recommended = p.id === recommendedId;
     cardSummaries.push({ card: ref, linked: [], recommendation, reason, recommendedId, proposalIds: ids });

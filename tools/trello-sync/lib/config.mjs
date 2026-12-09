@@ -45,6 +45,8 @@ export function normalizeConfig(raw, { repoOverrides = {} } = {}) {
   }
   const roleDefaults = {};
   for (const role of ROLES) roleDefaults[role] = { ...ROLE_DEFAULTS[role], ...(raw.roleDefaults?.[role] ?? {}) };
+  const reopenRole = raw.reopenRole ?? "sprint";
+  if (!["sprint", "bug", "marketing"].includes(reopenRole)) errors.push(`reopenRole must be sprint, bug or marketing`);
   if (errors.length) throw new Error("Invalid trello-sync config:\n  " + errors.join("\n  "));
 
   return {
@@ -52,6 +54,9 @@ export function normalizeConfig(raw, { repoOverrides = {} } = {}) {
     repos,
     prefixes,
     defaultRepo,
+    // Where the tool moves a card it had put in Done/Blocked once its beads are reopened or
+    // unblocked.
+    reopenRole,
     externalRefPrefix: raw.externalRefPrefix ?? "trello:",
     linkedLabel: { name: raw.linkedLabel?.name ?? "Linked to beads", color: raw.linkedLabel?.color ?? "sky" },
     beadLabelsOnCreate: raw.beadLabelsOnCreate ?? ["trello"],

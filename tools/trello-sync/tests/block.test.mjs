@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { END, findBlock, removeBlock, renderBlock, shortReason, START, upsertBlock, userText } from "../lib/block.mjs";
+import { END, findBlock, readPlacement, removeBlock, renderBlock, shortReason, START, upsertBlock, userText } from "../lib/block.mjs";
 
 const beads = [
   { id: "jits-b", title: "Second", status: "closed", priority: 2, close_reason: "Shipped in OTA be389c6c.\nMore detail." },
@@ -64,6 +64,15 @@ test("N1: CRLF descriptions: the rule and separator are recognised and user text
 test("a --- line that is not right before the heading is user text", () => {
   const desc = `Notes\n---\nmore notes\n\n${renderBlock(beads)}`;
   assert.equal(removeBlock(desc), "Notes\n---\nmore notes");
+});
+
+test("placement line: rendered inside the section and read back (LF and CRLF)", () => {
+  const block = renderBlock(beads, { placedIn: "Done" });
+  assert.equal(block.split("\n").at(-2), "Placed by sync: Done");
+  assert.equal(readPlacement(upsertBlock("notes", block)), "Done");
+  assert.equal(readPlacement(upsertBlock("notes", block).split("\n").join("\r\n")), "Done");
+  assert.equal(readPlacement(upsertBlock("notes", renderBlock(beads))), null);
+  assert.equal(readPlacement("Placed by sync: Done"), null, "outside the section it means nothing");
 });
 
 test("shortReason takes the first non-empty line and truncates", () => {

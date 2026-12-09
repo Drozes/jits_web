@@ -9,6 +9,7 @@
     "jr_be": "jr_be-"
   },
   "defaultRepo": "jits_web",
+  "reopenRole": "sprint",
   "externalRefPrefix": "trello:",
   "linkedLabel": { "name": "Linked to beads", "color": "sky" },
   "beadLabelsOnCreate": ["trello"],

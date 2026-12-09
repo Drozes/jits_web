@@ -481,3 +481,63 @@ test("PUT bodies only ever carry idList or desc", async () => {
     assert.ok(["idList", "desc"].includes(keys[0]), keys[0]);
   }
 });
+
+test("placement round trip: a sync move records the list; once the bead is unblocked the card moves back", async () => {
+  const { board, db } = linkedScenario();
+  const card = cardByName(board, "Android version");
+  const bead = db.jits_web.find((b) => b.id === "jits-mafl.4");
+  bead.status = "blocked";
+  const h = harness({ board, db });
+  await h.run("plan", "--json");
+  assert.equal(h.plan().updates.find((u) => u.id === `move:${card.shortLink}`).to, "Blocked");
+  assert.equal(await h.run("apply", "--approve", "all-updates", "--apply"), 0);
+  assert.equal(card.idList, h.board.lists.find((l) => l.name === "Blocked").id);
+  assert.match(card.desc, /Placed by sync: Blocked/);
+
+  bead.status = "in_progress"; // engineering unblocked it
+  await h.run("plan", "--json");
+  const p = h.plan();
+  assert.equal(p.updates.find((u) => u.id === `move:${card.shortLink}`).to, "Current Sprint");
+  assert.ok(!p.proposals.some((x) => x.id === `status:${card.shortLink}:blocked`), "never proposes undoing the unblock");
+  assert.equal(await h.run("apply", "--approve", "all-updates", "--apply"), 0);
+  assert.equal(card.idList, h.board.lists.find((l) => l.name === "Current Sprint").id);
+  assert.match(card.desc, /Placed by sync: Current Sprint/);
+  assert.equal(bead.status, "in_progress", "the bead was not touched");
+
+  const n = writeCount(h);
+  await h.run("plan", "--json");
+  assert.equal(await h.run("apply", "--approve", "all-updates", "--apply"), 0);
+  assert.equal(writeCount(h), n, "idempotent");
+});
+
+test("placement: a card a person moved into Blocked keeps a status proposal and is not moved", async () => {
+  const { board, db } = linkedScenario();
+  const h = harness({ board, db });
+  const card = cardByName(h.board, "Android version");
+  card.desc = "";
+  // First sync places the card in Current Sprint.
+  db.jits_web.find((b) => b.id === "jits-mafl.4").status = "blocked";
+  await h.run("plan", "--json");
+  await h.run("apply", "--approve", "all-updates", "--apply");
+  db.jits_web.find((b) => b.id === "jits-mafl.4").status = "open";
+  await h.run("plan", "--json");
+  await h.run("apply", "--approve", "all-updates", "--apply");
+  assert.match(card.desc, /Placed by sync: Current Sprint/);
+  // Thomas drags it into Blocked.
+  card.idList = h.board.lists.find((l) => l.name === "Blocked").id;
+  await h.run("plan", "--json");
+  const p = h.plan();
+  assert.ok(!p.updates.some((u) => u.id === `move:${card.shortLink}`));
+  const prop = p.proposals.find((x) => x.id === `status:${card.shortLink}:blocked`);
+  assert.equal(prop.recommended, true, "the marker names another list, so a person moved it");
+});
+
+test("N-c: a create whose description changed since the plan was saved is skipped", async () => {
+  const h = harness();
+  await h.run("plan", "--json");
+  const card = cardByName(h.board, "Bluetooth");
+  card.desc = "Thomas added details after the plan.";
+  assert.equal(await h.run("apply", "--approve", `create:${card.shortLink}`, "--apply"), 0);
+  assert.equal(writeCount(h), 0);
+  assert.match(h.output(), /changed since the plan was saved/);
+});

@@ -9,7 +9,7 @@
 // person typed after the board was fetched is kept. One failing action is recorded as
 // `failed` and the rest still run.
 
-import { DESC_MAX, findBlock, removeBlock, renderBlock, upsertBlock } from "./block.mjs";
+import { DESC_MAX, findBlock, readPlacement, removeBlock, renderBlock, upsertBlock } from "./block.mjs";
 import { repoForBeadId, TRELLO_CLOSE_REASON } from "./beads.mjs";
 import { buildPlan, isUpdateId } from "./plan.mjs";
 
@@ -66,15 +66,23 @@ export class Executor {
     if (this.apply) await this.trello.moveCard(card.id, toListId);
     card.idList = toListId;
     this.record("trello.move", id, `move card ${card.shortLink} "${card.name}" to "${toName}"`, { card: card.shortLink });
+    // Record the placement inside the synced section so a later run knows the tool, not a
+    // person, chose this list.
+    await this.syncCardBlock(`${id}#block`, card, { placedIn: toName });
   }
 
-  async syncCardBlock(id, card) {
+  /**
+   * Write the synced section for the card's current beads. `placedIn` overrides the
+   * "Placed by sync" line (set by a move); otherwise the existing line is kept.
+   */
+  async syncCardBlock(id, card, { placedIn } = {}) {
     // Real runs start from the live description, not the snapshot taken at the start.
     if (this.apply) card.desc = await this.trello.getCardDesc(card.id);
     const desc = card.desc ?? "";
     const bs = this.linkedTo(card.shortLink);
     if (findBlock(desc).state === "malformed") return this.skip(id, `card ${card.shortLink} has a malformed synced section`);
-    const next = bs.length ? upsertBlock(desc, renderBlock(bs)) : removeBlock(desc);
+    const placement = placedIn ?? readPlacement(desc);
+    const next = bs.length ? upsertBlock(desc, renderBlock(bs, { placedIn: placement })) : removeBlock(desc);
     if (next === desc) return this.skip(id, `card ${card.shortLink} synced section already current`);
     if (next.length > DESC_MAX) {
       return this.skip(id, `card ${card.shortLink}: description would exceed Trello's ${DESC_MAX} characters; synced section not written`);
@@ -255,7 +263,7 @@ export function resolveApprovals(savedPlan, approve) {
 export function substance(item) {
   switch (item.kind) {
     case "create":
-      return JSON.stringify([item.repo, item.type, item.status, item.priority, item.title, [...(item.labels ?? [])].sort()]);
+      return JSON.stringify([item.repo, item.type, item.status, item.priority, item.title, [...(item.labels ?? [])].sort(), item.description]);
     case "link":
       return JSON.stringify([item.bead?.id, item.bead?.status]);
     case "status":

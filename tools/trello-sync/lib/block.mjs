@@ -12,8 +12,16 @@
 //   - `jits-abc` · In progress · P1 · Android QA, testing and tuning
 //   _Synced from beads by trello-sync. Edits in this section are overwritten._
 
-/** Trello rejects card descriptions longer than this many characters. */
+/**
+ * Trello rejects card descriptions longer than this many characters. Compared against the
+ * JavaScript string length (UTF-16 code units), which is at least the character count, so
+ * the check errs on the safe side for emoji and other astral characters. If Trello still
+ * rejects a write, apply records it as a `failed` item and moves on (fails safe).
+ */
 export const DESC_MAX = 16384;
+
+/** Line inside the synced section recording the list the tool last moved the card into. */
+export const PLACED_PREFIX = "Placed by sync: ";
 
 export const START ="**Engineering (synced from beads)**";
 export const END = "_Synced from beads by trello-sync. Edits in this section are overwritten._";
@@ -37,7 +45,7 @@ export function shortReason(reason, max = 160) {
 }
 
 /** Render the owned section body (START..END inclusive) for a set of linked beads. */
-export function renderBlock(beads) {
+export function renderBlock(beads, { placedIn = null } = {}) {
   const lines = [RULE, START];
   const sorted = [...beads].sort((a, b) => a.id.localeCompare(b.id));
   for (const b of sorted) {
@@ -49,8 +57,20 @@ export function renderBlock(beads) {
       if (why) lines.push(`  Shipped: ${why}`);
     }
   }
+  // Where the tool last moved the card. It travels with the card (unlike the local sync log),
+  // so a later run can tell a list the tool chose from one a person chose.
+  if (placedIn) lines.push(`${PLACED_PREFIX}${placedIn}`);
   lines.push(END);
   return lines.join("\n");
+}
+
+/** The list name recorded by the tool's last move, or null (no section or never moved). */
+export function readPlacement(desc) {
+  const text = desc ?? "";
+  const found = findBlock(text);
+  if (found.state !== "ok") return null;
+  const m = text.slice(found.start, found.end).match(new RegExp(`^${PLACED_PREFIX}(.+?)\\r?$`, "m"));
+  return m ? m[1].trim() : null;
 }
 
 /**
