@@ -45,7 +45,7 @@ jest.mock("@/components/reels/reel-motion", () => ({
 const mockRevealHaptic = jest.fn(() => Promise.resolve());
 jest.mock("@/lib/motion/haptics", () => ({ haptics: { reelRevealed: () => mockRevealHaptic() } }));
 
-import { ReelCarousel } from "@/components/reels/reel-carousel";
+import { OPEN_GUARD_MS, ReelCarousel } from "@/components/reels/reel-carousel";
 import { buildLaneTiles, __resetSessionPulses, type ReelTileModel } from "@/lib/highlight/reel-lane";
 import type { ReelItem, ReelLaneKey } from "@/lib/highlight/reel-types";
 import { __setReduceMotionForTests } from "@/lib/motion";
@@ -264,5 +264,50 @@ describe("ReelCarousel: the row side of the stories viewer (spec 8.4, S26, S29 t
   it("snapping is unchanged: one column on Home (S31)", () => {
     const { UNSAFE_getByType } = renderCarousel(tilesFor("home", { items: [reelItem("a")] }));
     expect(UNSAFE_getByType(FlatList).props.snapToInterval).toBe(112);
+  });
+});
+
+describe("ReelCarousel: one viewer per tap (review N4)", () => {
+  afterEach(() => jest.useRealTimers());
+
+  it("a second tap right after an open never stacks a second viewer; taps work again after OPEN_GUARD_MS on a focused screen", async () => {
+    jest.useFakeTimers();
+    const { getByTestId, onOpenReel } = renderCarousel(tilesFor("home", { items: [reelItem("a"), reelItem("b")] }));
+    fireEvent.press(getByTestId("reel-tile-ready:a"));
+    await act(async () => {
+      jest.advanceTimersByTime(100);
+    });
+    expect(onOpenReel).toHaveBeenCalledTimes(1);
+    fireEvent.press(getByTestId("reel-tile-ready:b"));
+    await act(async () => {
+      jest.advanceTimersByTime(300);
+    });
+    expect(onOpenReel).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      jest.advanceTimersByTime(OPEN_GUARD_MS);
+    });
+    fireEvent.press(getByTestId("reel-tile-ready:b"));
+    await act(async () => {
+      jest.advanceTimersByTime(100);
+    });
+    expect(onOpenReel).toHaveBeenCalledTimes(2);
+  });
+
+  it("while the viewer covers the screen (blurred) the guard holds past OPEN_GUARD_MS", async () => {
+    jest.useFakeTimers();
+    const { getByTestId, onOpenReel } = renderCarousel(tilesFor("home", { items: [reelItem("a"), reelItem("b")] }));
+    fireEvent.press(getByTestId("reel-tile-ready:a"));
+    await act(async () => {
+      jest.advanceTimersByTime(100);
+    });
+    act(() => mockBlur?.());
+    await act(async () => {
+      jest.advanceTimersByTime(OPEN_GUARD_MS * 2);
+    });
+    fireEvent.press(getByTestId("reel-tile-ready:b"));
+    await act(async () => {
+      jest.advanceTimersByTime(100);
+    });
+    expect(onOpenReel).toHaveBeenCalledTimes(1);
   });
 });

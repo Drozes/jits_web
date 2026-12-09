@@ -4,9 +4,11 @@ import * as tracking from "@/lib/error-tracking/sentry";
  * `reels.viewer_closed` (specs/matches-tab 8.10, S24): one Sentry funnel
  * event per stories viewer session, the pattern of
  * `lib/match-flow/timekeeper-telemetry.ts` (tags plus a numeric `extra`,
- * never throws). Tag keys start with `reels.` so the funnel scrubbing in
- * `lib/error-tracking/sentry.ts` can recognise them (see the integration
- * note on jits-19w7.3: `reels.` joins `TELEMETRY_TAG_PREFIXES`).
+ * never throws). Tag keys start with `reels.`, one of the
+ * `TELEMETRY_TAG_PREFIXES` in `lib/error-tracking/sentry.ts`, so the event
+ * carries only the athlete id (no email, username, name or IP). Playback
+ * error skips are not counted here: the viewer logs each one as
+ * `reels.viewer_error_skip` (S22).
  */
 export const VIEWER_CLOSED_EVENT = "reels.viewer_closed";
 
@@ -22,14 +24,12 @@ export interface ViewerSessionStats {
   watched: Set<string>;
   /** Distinct reels of other athletes landed on. */
   publicViewed: Set<string>;
-  /** Reels skipped after a playback error (reported by the viewer; 0 until it reports them). */
-  errorSkips: number;
   /** Highest lane index landed on. */
   maxIndex: number;
 }
 
 export function newViewerSessionStats(): ViewerSessionStats {
-  return { viewed: new Set(), watched: new Set(), publicViewed: new Set(), errorSkips: 0, maxIndex: 0 };
+  return { viewed: new Set(), watched: new Set(), publicViewed: new Set(), maxIndex: 0 };
 }
 
 export function logViewerClosed(p: { lane: ViewerLaneTag; reason: ViewerCloseReason; transition: ViewerCloseTransition; stats: ViewerSessionStats }): void {
@@ -39,9 +39,8 @@ export function logViewerClosed(p: { lane: ViewerLaneTag; reason: ViewerCloseRea
       tags: { "reels.lane": p.lane, "reels.reason": p.reason, "reels.transition": p.transition },
       extra: {
         reels_viewed: p.stats.viewed.size,
-        reels_completed: p.stats.watched.size,
+        reels_watched: p.stats.watched.size,
         public_viewed: p.stats.publicViewed.size,
-        error_skips: p.stats.errorSkips,
         max_index: p.stats.maxIndex,
       },
     });

@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Gesture, type PanGesture } from "react-native-gesture-handler";
-import { runOnJS, useSharedValue } from "react-native-reanimated";
+import { runOnJS, useSharedValue, type SharedValue } from "react-native-reanimated";
 import { dismissAxis, dismissPose, shouldCommitDismiss } from "@/lib/highlight/viewer-transition-math";
 import type { CardValues } from "./use-zoom-transition";
 
@@ -11,6 +11,8 @@ export interface DismissGestureOptions {
   width: number;
   height: number;
   card: CardValues;
+  /** True once the shell has started a close: the pan fails, and ignores any event still in flight. */
+  closing: SharedValue<boolean>;
   /** The drag took over (playback and the timer pause). */
   onDragStart: () => void;
   /** Released past the commit rule: run the close. */
@@ -27,7 +29,7 @@ export interface DismissGestureOptions {
  * so the cube keeps horizontal drags and an upward drag does nothing. Every
  * update runs on the UI thread and sets no React state.
  */
-export function useDismissGesture({ enabled, reduceMotion, width, height, card, onDragStart, onCommit, onCancel }: DismissGestureOptions): PanGesture {
+export function useDismissGesture({ enabled, reduceMotion, width, height, card, closing, onDragStart, onCommit, onCancel }: DismissGestureOptions): PanGesture {
   const startX = useSharedValue(0);
   const startY = useSharedValue(0);
   const latest = React.useRef({ onDragStart, onCommit, onCancel });
@@ -49,6 +51,10 @@ export function useDismissGesture({ enabled, reduceMotion, width, height, card, 
         startY.value = t.absoluteY;
       })
       .onTouchesMove((e, manager) => {
+        if (closing.value) {
+          manager.fail();
+          return;
+        }
         const t = e.allTouches[0];
         if (!t) return;
         const axis = dismissAxis(t.absoluteX - startX.value, t.absoluteY - startY.value);
@@ -56,9 +62,11 @@ export function useDismissGesture({ enabled, reduceMotion, width, height, card, 
         else if (axis === "fail") manager.fail();
       })
       .onStart(() => {
+        if (closing.value) return;
         runOnJS(dragStart)();
       })
       .onUpdate((e) => {
+        if (closing.value) return;
         const pose = dismissPose(e.translationX, e.translationY, width, height, reduceMotion);
         x.value = pose.frame.x;
         y.value = pose.frame.y;
@@ -67,11 +75,14 @@ export function useDismissGesture({ enabled, reduceMotion, width, height, card, 
         radius.value = pose.radius;
         backdrop.value = pose.backdrop;
       })
-      .onEnd((e) => {
-        if (shouldCommitDismiss(e.translationY, e.velocityY)) runOnJS(commit)();
+      .onEnd((e, success) => {
+        if (closing.value) return;
+        // RNGH also ends a CANCELLED pan here (success false): never commit on
+        // one; spring back so the card is not left mid-drag.
+        if (success && shouldCommitDismiss(e.translationY, e.velocityY)) runOnJS(commit)();
         else runOnJS(cancel)();
       });
     // `card` holds stable shared values; listing its fields would only re-list the same refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, reduceMotion, width, height, dragStart, commit, cancel, startX, startY]);
+  }, [enabled, reduceMotion, width, height, dragStart, commit, cancel, startX, startY, closing]);
 }

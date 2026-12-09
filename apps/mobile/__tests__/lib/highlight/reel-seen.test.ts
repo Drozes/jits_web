@@ -47,11 +47,17 @@ describe("countsAsWatched (S32, PM19)", () => {
 
 describe("markReelWatched (S33, S34)", () => {
   it("an own reel: mark_highlight_seen, the own lanes' local set, and a re-read once it lands", async () => {
-    await markReelWatched({ highlightId: "h1", version: 3, isOwn: true });
+    await expect(markReelWatched({ highlightId: "h1", version: 3, isOwn: true })).resolves.toBe(true);
     expect(mockOwnLocal).toHaveBeenCalledWith("h1");
     expect(mockOwnMark).toHaveBeenCalledWith({ tag: "sb" }, "h1", 3);
     expect(mockPublicMark).not.toHaveBeenCalled();
     expect(mockNotify).toHaveBeenCalledTimes(1);
+  });
+
+  it("notify false (the viewer's tracker) records the own mark but leaves the re-read to the caller", async () => {
+    await expect(markReelWatched({ highlightId: "h1", version: 3, isOwn: true }, { notify: false })).resolves.toBe(true);
+    expect(mockOwnMark).toHaveBeenCalled();
+    expect(mockNotify).not.toHaveBeenCalled();
   });
 
   it("an unknown owner (single-reel mode) takes the own path", async () => {
@@ -60,13 +66,13 @@ describe("markReelWatched (S33, S34)", () => {
     expect(mockPublicMark).not.toHaveBeenCalled();
   });
 
-  it("another athlete's reel: mark_public_highlight_seen and the public lanes' local set, never the own RPC", async () => {
-    await markReelWatched({ highlightId: "p1", version: 2, isOwn: false });
+  it("another athlete's reel: mark_public_highlight_seen and the public lanes' local set, never the own RPC, and never a re-read (the bell is own-only)", async () => {
+    await expect(markReelWatched({ highlightId: "p1", version: 2, isOwn: false })).resolves.toBe(false);
     expect(mockPublicLocal).toHaveBeenCalledWith("p1", 2);
     expect(mockPublicMark).toHaveBeenCalledWith({ tag: "sb" }, "p1", 2);
     expect(mockOwnMark).not.toHaveBeenCalled();
     expect(mockOwnLocal).not.toHaveBeenCalled();
-    expect(mockNotify).toHaveBeenCalledTimes(1);
+    expect(mockNotify).not.toHaveBeenCalled();
   });
 
   it("without jr_be-iirf (not recorded) the ring still clears locally, and no re-read is asked for", async () => {
@@ -82,7 +88,7 @@ describe("markReelWatched (S33, S34)", () => {
     for (const res of [{ ok: true, data: false }, { ok: false, error: { code: "HIGHLIGHT_NOT_FOUND", message: "gone" } }]) {
       jest.clearAllMocks();
       mockPublicMark.mockResolvedValue(res);
-      await expect(markReelWatched({ highlightId: "p1", version: 2, isOwn: false })).resolves.toBeUndefined();
+      await expect(markReelWatched({ highlightId: "p1", version: 2, isOwn: false })).resolves.toBe(false);
       expect(mockPublicLocal).toHaveBeenCalledWith("p1", 2);
       expect(mockNotify).not.toHaveBeenCalled();
       expect(mockCapture).not.toHaveBeenCalled();
@@ -91,9 +97,9 @@ describe("markReelWatched (S33, S34)", () => {
 
   it("a failed or throwing mark never rejects and asks for no re-read", async () => {
     mockOwnMark.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "x" } });
-    await expect(markReelWatched({ highlightId: "h1", version: 1, isOwn: true })).resolves.toBeUndefined();
+    await expect(markReelWatched({ highlightId: "h1", version: 1, isOwn: true })).resolves.toBe(false);
     mockPublicMark.mockRejectedValue(new Error("network"));
-    await expect(markReelWatched({ highlightId: "p1", version: 1, isOwn: false })).resolves.toBeUndefined();
+    await expect(markReelWatched({ highlightId: "p1", version: 1, isOwn: false })).resolves.toBe(false);
     expect(mockNotify).not.toHaveBeenCalled();
   });
 
@@ -107,31 +113,67 @@ describe("markReelWatched (S33, S34)", () => {
   });
 });
 
-describe("createWatchedTracker (at most once per viewer session)", () => {
-  it("marks each reel once", () => {
-    const mark = jest.fn(async () => undefined);
-    const track = createWatchedTracker(mark);
-    expect(track({ highlightId: "a", version: 1, isOwn: true })).toBe(true);
-    expect(track({ highlightId: "a", version: 1, isOwn: true })).toBe(false);
-    expect(track({ highlightId: "b", version: 1, isOwn: false })).toBe(true);
-    expect(track({ highlightId: "a", version: 2, isOwn: true })).toBe(false);
+describe("createWatchedTracker (at most once per viewer session, one re-read at close)", () => {
+  const flushPromises = () => new Promise((r) => setTimeout(r, 0));
+
+  it("marks each reel once, without a per-reel re-read", () => {
+    const mark = jest.fn(async () => true);
+    const t = createWatchedTracker(mark);
+    expect(t.track({ highlightId: "a", version: 1, isOwn: true })).toBe(true);
+    expect(t.track({ highlightId: "a", version: 1, isOwn: true })).toBe(false);
+    expect(t.track({ highlightId: "b", version: 1, isOwn: false })).toBe(true);
+    expect(t.track({ highlightId: "a", version: 2, isOwn: true })).toBe(false);
     expect(mark).toHaveBeenCalledTimes(2);
+    expect(mark).toHaveBeenCalledWith({ highlightId: "a", version: 1, isOwn: true }, { notify: false });
   });
 
   it("a reel first reported without a version may be marked once more when its version is known", () => {
-    const mark = jest.fn(async () => undefined);
-    const track = createWatchedTracker(mark);
-    expect(track({ highlightId: "s", version: null, isOwn: null })).toBe(true);
-    expect(track({ highlightId: "s", version: null, isOwn: null })).toBe(false);
-    expect(track({ highlightId: "s", version: 4, isOwn: null })).toBe(true);
-    expect(track({ highlightId: "s", version: 4, isOwn: null })).toBe(false);
+    const mark = jest.fn(async () => false);
+    const t = createWatchedTracker(mark);
+    expect(t.track({ highlightId: "s", version: null, isOwn: null })).toBe(true);
+    expect(t.track({ highlightId: "s", version: null, isOwn: null })).toBe(false);
+    expect(t.track({ highlightId: "s", version: 4, isOwn: null })).toBe(true);
+    expect(t.track({ highlightId: "s", version: 4, isOwn: null })).toBe(false);
     expect(mark).toHaveBeenCalledTimes(2);
   });
 
   it("each tracker is its own viewer session", () => {
-    const mark = jest.fn(async () => undefined);
-    createWatchedTracker(mark)({ highlightId: "a", version: 1, isOwn: true });
-    createWatchedTracker(mark)({ highlightId: "a", version: 1, isOwn: true });
+    const mark = jest.fn(async () => false);
+    createWatchedTracker(mark).track({ highlightId: "a", version: 1, isOwn: true });
+    createWatchedTracker(mark).track({ highlightId: "a", version: 1, isOwn: true });
     expect(mark).toHaveBeenCalledTimes(2);
+  });
+
+  it("flush re-reads once after every mark settles, only if an own mark was recorded, and only once", async () => {
+    const mark = jest.fn(async (r: { isOwn: boolean | null }) => r.isOwn !== false);
+    const t = createWatchedTracker(mark);
+    t.track({ highlightId: "a", version: 1, isOwn: true });
+    t.track({ highlightId: "b", version: 1, isOwn: true });
+    t.track({ highlightId: "p", version: 1, isOwn: false });
+    await flushPromises();
+    expect(mockNotify).not.toHaveBeenCalled();
+    t.flush();
+    t.flush();
+    await flushPromises();
+    expect(mockNotify).toHaveBeenCalledTimes(1);
+  });
+
+  it("flush asks for nothing when only public reels (or failed marks) were watched, or nothing at all", async () => {
+    const t = createWatchedTracker(jest.fn(async () => false));
+    t.track({ highlightId: "p", version: 1, isOwn: false });
+    t.flush();
+    await flushPromises();
+    expect(mockNotify).not.toHaveBeenCalled();
+    createWatchedTracker(jest.fn(async () => true)).flush();
+    await flushPromises();
+    expect(mockNotify).not.toHaveBeenCalled();
+  });
+
+  it("an own mark tracked after the flush re-reads on its own", async () => {
+    const t = createWatchedTracker(jest.fn(async () => true));
+    t.flush();
+    t.track({ highlightId: "late", version: 1, isOwn: true });
+    await flushPromises();
+    expect(mockNotify).toHaveBeenCalledTimes(1);
   });
 });

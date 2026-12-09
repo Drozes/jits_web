@@ -22,6 +22,10 @@ const mockOpen = jest.fn();
 const mockClose = jest.fn();
 const mockSpringBack = jest.fn();
 let mockOpenDone: (() => void) | null = null;
+// The zoom close's completion. With mockAutoClose it lands at once; otherwise
+// a test lands it (or a springBack cancels it, as a real spring on the same values would).
+let mockCloseDone: (() => void) | null = null;
+let mockAutoClose = true;
 jest.mock("@/components/highlight-viewer/transition/use-zoom-transition", () => ({
   useZoomTransition: () => ({
     card: {},
@@ -34,11 +38,13 @@ jest.mock("@/components/highlight-viewer/transition/use-zoom-transition", () => 
     },
     close: (target: unknown, done: () => void) => {
       mockClose(target);
-      done();
+      if (mockAutoClose) done();
+      else mockCloseDone = done;
       return target ? "zoom" : "fade";
     },
     springBack: (done: () => void) => {
       mockSpringBack();
+      mockCloseDone = null;
       done();
     },
   }),
@@ -53,7 +59,8 @@ jest.mock("@/components/highlight-viewer/transition/use-dismiss-gesture", () => 
 const mockPop = jest.fn();
 jest.mock("@/components/highlight-viewer/use-viewer-close", () => ({ useViewerClose: () => mockPop }));
 const mockTrack = jest.fn();
-jest.mock("@/lib/highlight/reel-seen", () => ({ createWatchedTracker: () => mockTrack }));
+const mockFlush = jest.fn();
+jest.mock("@/lib/highlight/reel-seen", () => ({ createWatchedTracker: () => ({ track: mockTrack, flush: mockFlush }) }));
 const mockCapture = jest.fn();
 jest.mock("@/lib/error-tracking/sentry", () => ({ captureMessage: (...a: unknown[]) => mockCapture(...a) }));
 
@@ -72,6 +79,8 @@ beforeEach(() => {
   __resetReelRowsForTests();
   __resetReelSessionsForTests();
   mockOpenDone = null;
+  mockCloseDone = null;
+  mockAutoClose = true;
   row = { follow: jest.fn(async () => TILE), setHidden: jest.fn() };
 });
 
@@ -133,7 +142,7 @@ describe("ViewerShell: close (S24, S29, S30)", () => {
     expect(mockCapture).toHaveBeenCalledWith("reels.viewer_closed", {
       level: "info",
       tags: { "reels.lane": "home", "reels.reason": "button", "reels.transition": "zoom" },
-      extra: { reels_viewed: 3, reels_completed: 2, public_viewed: 1, error_skips: 0, max_index: 2 },
+      extra: { reels_viewed: 3, reels_watched: 2, public_viewed: 1, max_index: 2 },
     });
   });
 
@@ -227,5 +236,124 @@ describe("ViewerShell: watched path (S32, S33)", () => {
     render(<ViewerShell mode={{ kind: "single", highlightId: "s1", source: "push" }} />);
     act(() => mockViewerProps.onReelWatched({ highlightId: "s1", version: 2, item: null }));
     expect(mockTrack).toHaveBeenCalledWith({ highlightId: "s1", version: 2, isOwn: null });
+  });
+});
+
+describe("ViewerShell: closing is final (review S1)", () => {
+  function backHandlers() {
+    const handlers: (() => boolean)[] = [];
+    const spy = jest.spyOn(BackHandler, "addEventListener").mockImplementation((_e, h) => {
+      handlers.push(h as () => boolean);
+      return { remove: jest.fn() };
+    });
+    return { press: () => handlers[handlers.length - 1](), spy };
+  }
+
+  it("Android back during a drag closes; the pan's late cancel cannot spring the card back over the close", async () => {
+    mockAutoClose = false;
+    const back = backHandlers();
+    registerReelRow("home", row);
+    render(<ViewerShell mode={laneMode()} />);
+    act(() => mockOpenDone?.());
+    act(() => mockDismissOpts.onDragStart());
+    act(() => {
+      back.press();
+    });
+    expect(mockDismissOpts.closing.value).toBe(true);
+    expect(mockDismissOpts.enabled).toBe(false);
+    await flush();
+    // The finger lifts after the close started: RNGH ends (or cancels) the pan.
+    act(() => mockDismissOpts.onCancel());
+    act(() => mockDismissOpts.onCommit());
+    act(() => mockDismissOpts.onDragStart());
+    expect(mockSpringBack).not.toHaveBeenCalled();
+    expect(mockViewerProps.chromeHidden).toBe(true);
+    expect(mockViewerProps.suspended).toBe(true);
+    act(() => mockCloseDone?.());
+    expect(mockPop).toHaveBeenCalledTimes(1);
+    expect(mockCapture).toHaveBeenCalledTimes(1);
+    expect(mockCapture.mock.calls[0][1].tags["reels.reason"]).toBe("system_back");
+    back.spy.mockRestore();
+  });
+
+  it("a close during the open stays a close: the open settling never returns the viewer to idle", async () => {
+    mockAutoClose = false;
+    registerReelRow("home", row);
+    render(<ViewerShell mode={laneMode()} />);
+    act(() => mockViewerProps.onRequestClose("end_of_list"));
+    await flush();
+    act(() => mockOpenDone?.());
+    expect(mockViewerProps.suspended).toBe(true);
+    expect(mockViewerProps.chromeHidden).toBe(true);
+    expect(mockDismissOpts.enabled).toBe(false);
+    act(() => mockCloseDone?.());
+    expect(mockPop).toHaveBeenCalledTimes(1);
+    expect(mockCapture).toHaveBeenCalledTimes(1);
+  });
+
+  it("a cancel, drag or second commit after a committed dismiss does nothing; the close is logged once", async () => {
+    mockAutoClose = false;
+    registerReelRow("home", row);
+    render(<ViewerShell mode={laneMode()} />);
+    act(() => mockOpenDone?.());
+    act(() => mockDismissOpts.onDragStart());
+    act(() => mockDismissOpts.onCommit());
+    await flush();
+    act(() => {
+      mockDismissOpts.onCancel();
+      mockDismissOpts.onDragStart();
+      mockDismissOpts.onCommit();
+      mockViewerProps.onRequestClose("button");
+    });
+    await flush();
+    expect(mockSpringBack).not.toHaveBeenCalled();
+    expect(row.follow).toHaveBeenCalledTimes(1);
+    act(() => mockCloseDone?.());
+    expect(mockPop).toHaveBeenCalledTimes(1);
+    expect(mockCapture).toHaveBeenCalledTimes(1);
+    expect(mockCapture.mock.calls[0][1].tags["reels.reason"]).toBe("swipe_down");
+  });
+
+  it("while a sheet is open, Android back is left to the sheet (N5): not consumed, no close", async () => {
+    const back = backHandlers();
+    render(<ViewerShell mode={laneMode()} />);
+    act(() => mockOpenDone?.());
+    act(() => mockViewerProps.onGesturesBlockedChange(true));
+    let consumed = true;
+    act(() => {
+      consumed = back.press();
+    });
+    await flush();
+    expect(consumed).toBe(false);
+    expect(mockClose).not.toHaveBeenCalled();
+    act(() => mockViewerProps.onGesturesBlockedChange(false));
+    act(() => {
+      consumed = back.press();
+    });
+    await flush();
+    expect(consumed).toBe(true);
+    expect(mockPop).toHaveBeenCalledTimes(1);
+    back.spy.mockRestore();
+  });
+});
+
+describe("ViewerShell: one re-read at close (8.9, review S3)", () => {
+  it("flushes the session's own marks when the close lands, not per reel", async () => {
+    mockAutoClose = false;
+    registerReelRow("home", row);
+    render(<ViewerShell mode={laneMode()} />);
+    act(() => mockViewerProps.onReelWatched({ highlightId: "h1", version: 1, item: reel(1) }));
+    expect(mockFlush).not.toHaveBeenCalled();
+    act(() => mockViewerProps.onRequestClose("button"));
+    await flush();
+    expect(mockFlush).not.toHaveBeenCalled();
+    act(() => mockCloseDone?.());
+    expect(mockFlush).toHaveBeenCalled();
+  });
+
+  it("an unmount without a close still flushes", () => {
+    const { unmount } = render(<ViewerShell mode={laneMode()} />);
+    unmount();
+    expect(mockFlush).toHaveBeenCalled();
   });
 });

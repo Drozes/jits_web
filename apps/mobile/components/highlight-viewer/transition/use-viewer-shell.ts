@@ -1,5 +1,6 @@
 import * as React from "react";
 import { BackHandler, useWindowDimensions } from "react-native";
+import { useSharedValue } from "react-native-reanimated";
 import { useReduceMotion } from "@/lib/motion";
 import { followReelRow, setReelRowHidden } from "@/lib/highlight/reel-row-registry";
 import { createWatchedTracker } from "@/lib/highlight/reel-seen";
@@ -35,14 +36,31 @@ export function useViewerShell(mode: StoriesViewerMode) {
   const lane = mode.kind === "lane" ? mode.session.lane : null;
   const [phase, setPhaseState] = React.useState<ShellPhase>("opening");
   const phaseRef = React.useRef<ShellPhase>("opening");
-  const setPhase = React.useCallback((next: ShellPhase) => {
-    phaseRef.current = next;
-    setPhaseState(next);
+  // Closing is final (S1 of the review): mirrored to the UI thread so the
+  // dismiss pan fails or ignores every event once a close has started.
+  const closingSV = useSharedValue(false);
+  const setPhase = React.useCallback(
+    (next: ShellPhase) => {
+      if (phaseRef.current === "closing") return;
+      phaseRef.current = next;
+      if (next === "closing") closingSV.value = true;
+      setPhaseState(next);
+    },
+    [closingSV],
+  );
+  const [blocked, setBlockedState] = React.useState(false);
+  const blockedRef = React.useRef(false);
+  const setBlocked = React.useCallback((b: boolean) => {
+    blockedRef.current = b;
+    setBlockedState(b);
   }, []);
-  const [blocked, setBlocked] = React.useState(false);
   const activeId = React.useRef(startReelId(mode));
   const stats = React.useRef(newViewerSessionStats());
-  const [markWatched] = React.useState(() => createWatchedTracker());
+  const [tracker] = React.useState(() => createWatchedTracker());
+
+  // Own marks re-read the lanes and the bell once, when the viewer is gone
+  // (8.9), not per reel; an unmount without our close still flushes.
+  React.useEffect(() => () => tracker.flush(), [tracker]);
 
   // Open once: lift the tapped tile out of the row and zoom (or fade) in.
   React.useEffect(() => {
@@ -66,15 +84,18 @@ export function useViewerShell(mode: StoriesViewerMode) {
         const transition = zoomClose(target, () => {
           setReelRowHidden(lane, null);
           pop();
+          tracker.flush();
         });
         logViewerClosed({ lane: lane ?? "single", reason, transition, stats: stats.current });
       });
     },
-    [lane, width, height, zoomClose, pop, setPhase],
+    [lane, width, height, zoomClose, pop, setPhase, tracker],
   );
 
   React.useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      // An open sheet or alert owns back (N5): it closes itself, the viewer stays.
+      if (blockedRef.current) return false;
       close("system_back");
       return true;
     });
@@ -87,9 +108,21 @@ export function useViewerShell(mode: StoriesViewerMode) {
     width,
     height,
     card: zoom.card,
-    onDragStart: () => setPhase("dragging"),
-    onCommit: () => close("swipe_down"),
-    onCancel: () => springBack(() => setPhase("idle")),
+    closing: closingSV,
+    // Every drag callback is a no-op once a close has started: a late cancel
+    // would spring the card back over the close and the screen would never pop.
+    onDragStart: () => {
+      if (phaseRef.current !== "closing") setPhase("dragging");
+    },
+    onCommit: () => {
+      if (phaseRef.current !== "closing") close("swipe_down");
+    },
+    onCancel: () => {
+      if (phaseRef.current === "closing") return;
+      springBack(() => {
+        if (phaseRef.current === "dragging") setPhase("idle");
+      });
+    },
   });
 
   const onActiveChange = React.useCallback(
@@ -107,9 +140,9 @@ export function useViewerShell(mode: StoriesViewerMode) {
     ({ highlightId, version, item }: StoriesWatched) => {
       stats.current.watched.add(highlightId);
       if (item && !item.isOwn) stats.current.publicViewed.add(highlightId);
-      markWatched({ highlightId, version: version ?? item?.version ?? null, isOwn: item ? item.isOwn : null });
+      tracker.track({ highlightId, version: version ?? item?.version ?? null, isOwn: item ? item.isOwn : null });
     },
-    [markWatched],
+    [tracker],
   );
 
   const viewerProps: Omit<StoriesViewerProps, "mode"> = {

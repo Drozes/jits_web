@@ -14,6 +14,9 @@ import { tileColumnWidth } from "./reel-tile-frame";
 import { useReelMoments } from "./use-reel-moments";
 import { ROW_GUTTER, useReelRow } from "./use-reel-row";
 
+/** The least time a tile tap blocks the next one (N4: a double tap never opens two viewers). */
+export const OPEN_GUARD_MS = 500;
+
 /** `originRect`: the tapped tile's poster rect in window coordinates (the zoom open), null when it could not be measured. */
 export type OpenReelHandler = (items: ReelItem[], startIndex: number, lane: ReelLaneKey, originRect: Rect | null) => void;
 
@@ -69,8 +72,22 @@ export function ReelCarousel({ title, laneKey, tiles, onOpenReel, onEndReached, 
   // memoised tiles receive never changes identity.
   const latest = React.useRef({ tiles, onOpenReel, onCtaPress, laneKey, router, measureTapped });
   latest.current = { tiles, onOpenReel, onCtaPress, laneKey, router, measureTapped };
-  // One open at a time: a double tap during the measure never opens twice.
+  // One open at a time: the guard holds from the tap until the viewer has
+  // covered this screen and closed again (the screen blurs, then refocuses),
+  // and for at least OPEN_GUARD_MS, so a second tap never stacks a second viewer.
   const opening = React.useRef(false);
+  const guardTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const focusedRef = React.useRef(focused);
+  focusedRef.current = focused;
+  const releaseIfFocused = React.useCallback(() => {
+    if (guardTimer.current == null && focusedRef.current) opening.current = false;
+  }, []);
+  React.useEffect(() => {
+    if (focused) releaseIfFocused();
+  }, [focused, releaseIfFocused]);
+  React.useEffect(() => () => {
+    if (guardTimer.current) clearTimeout(guardTimer.current);
+  }, []);
   const onPress = React.useCallback((tile: ReelTileModel) => {
     const { tiles: all, onOpenReel: open, onCtaPress: cta, laneKey: lane, router: r, measureTapped: measure } = latest.current;
     switch (tile.kind) {
@@ -80,7 +97,10 @@ export function ReelCarousel({ title, laneKey, tiles, onOpenReel, onEndReached, 
         if (index < 0 || opening.current) return;
         opening.current = true;
         void measure(tile.item.highlightId).then((rect) => {
-          opening.current = false;
+          guardTimer.current = setTimeout(() => {
+            guardTimer.current = null;
+            releaseIfFocused();
+          }, OPEN_GUARD_MS);
           open(items, index, lane, rect);
         });
         return;
@@ -99,7 +119,7 @@ export function ReelCarousel({ title, laneKey, tiles, onOpenReel, onEndReached, 
       default:
         return;
     }
-  }, []);
+  }, [releaseIfFocused]);
 
   const renderItem = React.useCallback(
     ({ item: tile }: ListRenderItemInfo<ReelTileModel>) => {

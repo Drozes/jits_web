@@ -11,13 +11,15 @@ import { markPublicSeenLocally } from "./use-public-reel-lane";
  * viewer's shell hands each one to a per-session tracker from
  * `createWatchedTracker`, which marks it here:
  *
- * - own reel: `mark_highlight_seen` plus the own lanes' local seen set, then
- *   `notifyHighlightsChanged()` once the server took it (the bell, Home and
- *   the Film tab re-read; the bell's dot stays own-only);
+ * - own reel: `mark_highlight_seen` plus the own lanes' local seen set. The
+ *   re-read it needs (`notifyHighlightsChanged()`: the bell, Home and the
+ *   Film tab) is coalesced by the tracker into ONE call when the viewer is
+ *   gone, so watching ten reels never refetches every lane ten times while
+ *   the viewer is open;
  * - another athlete's reel: `mark_public_highlight_seen` (jr_be-iirf) plus
- *   the public lanes' local seen set. A backend without that function is
- *   fail-safe: the call resolves "not recorded" and only the local ring
- *   clears for the session (no re-read is asked for).
+ *   the public lanes' local seen set, and never a re-read: the bell is
+ *   own-only and the local set already cleared the ring. A backend without
+ *   that function, or a `highlight_not_found`, is swallowed (S34).
  *
  * Never throws and never blocks the viewer: every failure only leaves the
  * ring on.
@@ -44,38 +46,70 @@ export interface WatchedReel {
   isOwn: boolean | null;
 }
 
-/** Marks one watched reel seen, locally at once and on the server. Resolves when the server call settles; never rejects. */
-export async function markReelWatched({ highlightId, version, isOwn }: WatchedReel): Promise<void> {
+/**
+ * Marks one watched reel seen, locally at once and on the server. Resolves
+ * true when the server recorded an OWN mark (a re-read is due); never
+ * rejects. `notify` (default true, the match-detail card) re-reads at once
+ * after an own mark; the viewer's tracker passes false and re-reads once at
+ * close instead.
+ */
+export async function markReelWatched({ highlightId, version, isOwn }: WatchedReel, opts: { notify?: boolean } = {}): Promise<boolean> {
   const sendable = version != null && version >= 1;
   try {
     if (isOwn === false) {
       markPublicSeenLocally(highlightId, version);
-      if (!sendable) return;
-      const res = await markPublicHighlightSeen(supabase, highlightId, version);
-      // `data: false`: the backend has no jr_be-iirf yet; the local set already cleared the ring.
-      if (res.ok && res.data) notifyHighlightsChanged();
-      return;
+      if (sendable) await markPublicHighlightSeen(supabase, highlightId, version);
+      return false;
     }
     markOwnSeenLocally(highlightId);
-    if (!sendable) return;
+    if (!sendable) return false;
     const res = await markHighlightSeen(supabase, highlightId, version);
-    if (res.ok) notifyHighlightsChanged();
+    if (!res.ok) return false;
+    if (opts.notify !== false) notifyHighlightsChanged();
+    return true;
   } catch {
     // Seen state is best effort: a failure only leaves the ring on.
+    return false;
   }
+}
+
+export interface WatchedTracker {
+  /** Marks a reel watched unless it already was this session; true when it marked. */
+  track: (reel: WatchedReel) => boolean;
+  /** Once the viewer is gone: one `notifyHighlightsChanged()` after every mark settles, if any own mark was recorded. Idempotent. */
+  flush: () => void;
 }
 
 /**
  * One viewer session's marker: each reel is marked at most once (S32). A
  * reel first reported without a version (single-reel mode before its detail
- * loads) may be reported once more when its version is known.
+ * loads) may be reported once more when its version is known. Own marks do
+ * not re-read per reel; `flush()` re-reads once (8.9). A mark that settles
+ * after the flush re-reads on its own.
  */
-export function createWatchedTracker(mark: (reel: WatchedReel) => Promise<void> = markReelWatched): (reel: WatchedReel) => boolean {
+export function createWatchedTracker(mark: (reel: WatchedReel, opts: { notify?: boolean }) => Promise<boolean> = markReelWatched): WatchedTracker {
   const marked = new Map<string, number | null>();
-  return (reel) => {
-    if (marked.has(reel.highlightId) && (marked.get(reel.highlightId) != null || reel.version == null)) return false;
-    marked.set(reel.highlightId, reel.version);
-    void mark(reel);
-    return true;
+  const inflight: Promise<boolean>[] = [];
+  let flushed = false;
+  return {
+    track(reel) {
+      if (marked.has(reel.highlightId) && (marked.get(reel.highlightId) != null || reel.version == null)) return false;
+      marked.set(reel.highlightId, reel.version);
+      const p = mark(reel, { notify: false }).catch(() => false);
+      if (flushed) {
+        void p.then((recorded) => {
+          if (recorded) notifyHighlightsChanged();
+        });
+      } else inflight.push(p);
+      return true;
+    },
+    flush() {
+      if (flushed) return;
+      flushed = true;
+      if (inflight.length === 0) return;
+      void Promise.all(inflight).then((results) => {
+        if (results.some(Boolean)) notifyHighlightsChanged();
+      });
+    },
   };
 }
