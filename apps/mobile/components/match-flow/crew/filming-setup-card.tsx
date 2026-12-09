@@ -7,7 +7,8 @@ import { usePalette } from "@/lib/theme/palette";
 import { typeStep } from "@/lib/typography";
 import { TIMEKEEPER_COPY as C } from "@/lib/match-flow/timekeeper-copy";
 import { AI_CONSENT_COPY } from "@/lib/moderation/moderation-copy";
-import { useFilmingSetup } from "@/lib/moderation/use-filming-setup";
+import { useFilmingSetup, type FilmingSetup } from "@/lib/moderation/use-filming-setup";
+import { AiConsentSheet } from "@/components/moderation/ai-consent-sheet";
 import { FIGHT_RADIUS } from "../fight/fight-tokens";
 import { Mono } from "../fight/fight-ui";
 
@@ -46,6 +47,11 @@ export interface FilmingSetupOffer {
   running: boolean;
   run: () => void;
   dismiss: () => void;
+  /**
+   * The shipped "Before you film" sheet's props: the setup waits on its answer, so the card renders it (harness
+   * TS-31 run 177: without it, Set up filming spun for good and consent was never asked).
+   */
+  sheet: FilmingSetup["sheet"];
 }
 
 /** The finder's offer of the one-time setup for this match (slice B's `useFilmingSetup` underneath). */
@@ -75,7 +81,7 @@ export function useFilmingSetupOffer(matchId: string, athleteId: string): Filmin
         runningRef.current = false;
       });
   }, [setup, dismiss]);
-  return { show: setup.needed && !isDismissed, running: setup.running, run, dismiss };
+  return { show: setup.needed && !isDismissed, running: setup.running, run, dismiss, sheet: setup.sheet };
 }
 
 /**
@@ -87,8 +93,18 @@ export function useFilmingSetupOffer(matchId: string, athleteId: string): Filmin
  * finder's one Signal Red primary stays the Ask.
  */
 export function FilmingSetupCard({ offer }: { offer: FilmingSetupOffer }) {
-  const p = usePalette();
   if (!offer.show) return null;
+  return (
+    <>
+      <OfferCard offer={offer} />
+      <AiConsentSheet {...offer.sheet} />
+    </>
+  );
+}
+
+/** The offer card itself. */
+function OfferCard({ offer }: { offer: FilmingSetupOffer }) {
+  const p = usePalette();
   return (
     <View testID="crew-filming-setup" style={{ gap: 10, padding: 14, backgroundColor: p.plate, borderWidth: 1, borderColor: p.strong, borderRadius: FIGHT_RADIUS.plate }}>
       <View accessible accessibilityLabel={C["TKS-A016"]} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>

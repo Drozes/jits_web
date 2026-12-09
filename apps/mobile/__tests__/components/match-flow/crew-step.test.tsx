@@ -48,7 +48,25 @@ jest.mock("@/components/match-flow/faceoff/own-weight-edit-sheet", () => ({
 }));
 
 const mockSetup = { needed: false, running: false, run: jest.fn() };
-jest.mock("@/lib/moderation/use-filming-setup", () => ({ useFilmingSetup: () => mockSetup }));
+// Harness TS-31: a few cases run slice B's real setup under the real crew step (the consent sheet, the prompts).
+let mockRealSetup = false;
+jest.mock("@/lib/moderation/use-filming-setup", () => ({
+  useFilmingSetup: (id: string) => (mockRealSetup ? jest.requireActual("@/lib/moderation/use-filming-setup").useFilmingSetup(id) : mockSetup),
+}));
+const mockRecorder: { permission: { granted: boolean; canAskAgain: boolean }; requestPermission: jest.Mock } = {
+  permission: { granted: false, canAskAgain: true },
+  requestPermission: jest.fn(),
+};
+jest.mock("@/components/match-flow/match-recorder-context", () => ({
+  ...jest.requireActual("@/components/match-flow/match-recorder-context"),
+  useMatchRecorder: () => mockRecorder,
+}));
+const mockConsentApi = { getAiProcessingConsent: jest.fn(), recordAiProcessingConsent: jest.fn() };
+jest.mock("@jits/shared/api/moderation", () => ({
+  ...jest.requireActual("@jits/shared/api/moderation"),
+  getAiProcessingConsent: (...a: unknown[]) => mockConsentApi.getAiProcessingConsent(...a),
+  recordAiProcessingConsent: (...a: unknown[]) => mockConsentApi.recordAiProcessingConsent(...a),
+}));
 // The pinned picks footer (m-8) pads by the safe area; there is no provider in a unit render.
 jest.mock("react-native-safe-area-context", () => ({
   ...jest.requireActual("react-native-safe-area-context"),
@@ -919,5 +937,92 @@ describe("the deadline chip", () => {
   it("falls back to the match's deadline before the state carries a finder", async () => {
     const s = await mount(state({ find: null }));
     expect(s.getByTestId("crew-deadline-text")).toHaveTextContent(C["TKS-029"]({ m: "9:58" }));
+  });
+});
+
+/**
+ * Harness TS-31 run 177: a first-time athlete taps Set up filming and the button spun for good, because the finder
+ * never rendered the "Before you film" sheet the setup waits on. Through the real crew step and slice B's real setup.
+ */
+describe("frame 3c with the real setup: the consent sheet shows and the run always ends", () => {
+  const { __resetAiConsentForTests } = jest.requireActual("@/lib/moderation/ai-consent") as typeof import("@/lib/moderation/ai-consent");
+  const { SEND_CEILING_MS } = jest.requireActual("@/lib/match-flow/send-timing") as typeof import("@/lib/match-flow/send-timing");
+  const { AI_CONSENT_COPY } = jest.requireActual("@/lib/moderation/moderation-copy") as typeof import("@/lib/moderation/moderation-copy");
+  const NEVER = () => new Promise<never>(() => undefined);
+  beforeEach(() => {
+    mockRealSetup = true;
+    __resetAiConsentForTests({ athleteId: REYES, consentAt: null, known: true });
+    mockRecorder.permission = { granted: false, canAskAgain: true };
+    mockRecorder.requestPermission.mockImplementation(async () => {
+      mockRecorder.permission.granted = true;
+    });
+    mockConsentApi.getAiProcessingConsent.mockResolvedValue({ ok: true, data: { consentAt: null, version: null } });
+    mockConsentApi.recordAiProcessingConsent.mockResolvedValue({ ok: true, data: "2026-12-09T12:00:00.000Z" });
+  });
+  afterEach(() => {
+    mockRealSetup = false;
+  });
+  const busy = (s: ReturnType<typeof render>) => s.getByTestId("crew-filming-setup-run").props.accessibilityState?.busy === true;
+  const pass = async (ms: number) => {
+    await act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+    await flush();
+  };
+
+  it("Set up filming opens the Before you film sheet; Allow records consent, asks the prompts, and the offer goes", async () => {
+    const s = await mount(state({ queue: [] }));
+    fireEvent.press(s.getByTestId("crew-filming-setup-run"));
+    await flush();
+    s.getByTestId("ai-consent-allow");
+    fireEvent.press(s.getByTestId("ai-consent-allow"));
+    await flush();
+    expect(mockConsentApi.recordAiProcessingConsent).toHaveBeenCalledTimes(1);
+    expect(mockRecorder.requestPermission).toHaveBeenCalledTimes(1);
+    expect(s.queryByTestId("crew-filming-setup")).toBeNull();
+    expect(s.queryByTestId("ai-consent-allow")).toBeNull();
+  });
+
+  it("Not now in the sheet ends the run: the button is idle again, nothing recorded, no prompt (F01.3c-b: put away)", async () => {
+    const s = await mount(state({ queue: [] }));
+    fireEvent.press(s.getByTestId("crew-filming-setup-run"));
+    await flush();
+    expect(busy(s)).toBe(true);
+    fireEvent.press(s.getByTestId("ai-consent-not-now"));
+    await flush();
+    expect(s.queryByTestId("ai-consent-allow")).toBeNull();
+    expect(mockConsentApi.recordAiProcessingConsent).not.toHaveBeenCalled();
+    expect(mockRecorder.requestPermission).not.toHaveBeenCalled();
+    // A declined setup is not offered again on this finder (F01.3c-b, "offered once"): no spinner is left behind.
+    expect(s.queryByTestId("crew-filming-setup")).toBeNull();
+  });
+
+  it("bounded: Allow whose consent write never answers stops spinning at the ceiling, says so, and Not now works", async () => {
+    mockConsentApi.recordAiProcessingConsent.mockImplementation(NEVER);
+    const s = await mount(state({ queue: [] }));
+    fireEvent.press(s.getByTestId("crew-filming-setup-run"));
+    await flush();
+    fireEvent.press(s.getByTestId("ai-consent-allow"));
+    await flush();
+    expect(s.getByTestId("ai-consent-not-now").props.accessibilityState?.disabled).toBe(true);
+    await pass(SEND_CEILING_MS);
+    s.getByText(AI_CONSENT_COPY.failed);
+    expect(s.getByTestId("ai-consent-not-now").props.accessibilityState?.disabled).not.toBe(true);
+    fireEvent.press(s.getByTestId("ai-consent-not-now"));
+    await flush();
+    expect(s.queryByTestId("ai-consent-allow")).toBeNull();
+    expect(s.queryByTestId("crew-filming-setup")).toBeNull();
+  });
+
+  it("bounded: a permission request that never settles ends the run at the ceiling (no spinner left)", async () => {
+    __resetAiConsentForTests({ athleteId: REYES, consentAt: "2026-10-14T12:00:00Z", known: true });
+    mockRecorder.requestPermission.mockImplementation(NEVER);
+    const s = await mount(state({ queue: [] }));
+    fireEvent.press(s.getByTestId("crew-filming-setup-run"));
+    await flush();
+    expect(busy(s)).toBe(true);
+    await pass(SEND_CEILING_MS);
+    await pass(2_000);
+    expect(s.queryByTestId("crew-filming-setup")).toBeNull();
   });
 });
