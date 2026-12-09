@@ -34,9 +34,8 @@ interface FaceoffBodyProps {
  * then the recording opt-in and the ready handshake. No rating stakes, in
  * either mode (timekeeper mode spec 2.3 item 1, A11, O1).
  *
- * A timekeeper-mode athlete is on the own-weight face-off instead; the
- * `f.timekeeper` arms below stay (always null since the F-final cleanup's
- * R-B9) and leave with `FaceoffTop`'s, once the harness pin on that file moves.
+ * A timekeeper-mode athlete is on the own-weight face-off instead (the
+ * shipped merged ready and its arms here left in the F-final cleanup).
  */
 export function FaceoffBody(props: FaceoffBodyProps) {
   return props.phase === "weight" ? <WeighIn {...props} /> : <ReadyCheck {...props} />;
@@ -59,9 +58,8 @@ function WeighIn({ opponent }: FaceoffBodyProps) {
   const oppName = shortName(opponent.displayName).toUpperCase();
   const cta = f.myWeight != null ? `Confirm ${Number(f.myWeight.toFixed(1))} lbs` : "Confirm weight";
   // Once my weight is in, the opponent's plate becomes my check of their
-  // weigh-in (board P-Faceoff-Weight), when this match has checks. In
-  // timekeeper mode that check is the merged ready's, on the ready phase.
-  const checking = !f.timekeeper && f.myWeighed && f.weightCheck.active;
+  // weigh-in (board P-Faceoff-Weight), when this match has checks.
+  const checking = f.myWeighed && f.weightCheck.active;
 
   return (
     <View style={{ gap: 20 }}>
@@ -122,24 +120,19 @@ function ReadyCheck({ opponent, durationSeconds }: FaceoffBodyProps) {
         </View>
       )}
       <RecordingPanel oppName={oppName} durationSeconds={durationSeconds ?? null} />
-      {/* In timekeeper mode each athlete's ready state is status text in the
-          face-off chip above (FaceoffChip `readiness`, jits-o47s.45): these
-          dashed plates read as buttons. A two-athlete match keeps them, as
-          the flag-OFF golden snapshot pins. */}
-      {f.timekeeper ? null : (
-        <View style={{ flexDirection: "row", gap: 12 }}>
-          <StatusPlate label={f.myReady ? "YOU · READY" : "YOU · NOT READY"} done={f.myReady} accessibilityLabel={`You, ${f.myReady ? "ready" : "waiting"}`} />
-          {/* The testID and the "Opponent, ready|waiting" label stay fixed: the
-              match-loop harness reads both. */}
-          <StatusPlate
-            testID="ready-panel-opponent"
-            label={`${oppName} · ${f.opponentReady ? "READY" : "NOT READY"}`}
-            done={f.opponentReady}
-            align="right"
-            accessibilityLabel={`Opponent, ${f.opponentReady ? "ready" : "waiting"}`}
-          />
-        </View>
-      )}
+      {/* The two-athlete ready plates, as the flag-OFF golden snapshot pins. */}
+      <View style={{ flexDirection: "row", gap: 12 }}>
+        <StatusPlate label={f.myReady ? "YOU · READY" : "YOU · NOT READY"} done={f.myReady} accessibilityLabel={`You, ${f.myReady ? "ready" : "waiting"}`} />
+        {/* The testID and the "Opponent, ready|waiting" label stay fixed: the
+            match-loop harness reads both. */}
+        <StatusPlate
+          testID="ready-panel-opponent"
+          label={`${oppName} · ${f.opponentReady ? "READY" : "NOT READY"}`}
+          done={f.opponentReady}
+          align="right"
+          accessibilityLabel={`Opponent, ${f.opponentReady ? "ready" : "waiting"}`}
+        />
+      </View>
       {f.weightCheck.active && !f.weightCheck.canStart && !f.starting ? (
         // The weight gate (jr_be-ahn.4): a flag or a recheck holds the match,
         // and so does a check still owed while the rollout flag is on.
@@ -180,7 +173,7 @@ function RecordingPanel({ oppName, durationSeconds }: { oppName: string; duratio
   // "Before you film" stands in front of the first ON (5.1.2(i)).
   const consent = useAiConsentGate();
   // Never in timekeeper mode: the timekeeper always records (TK-K9, D12).
-  const nobody = !f.timekeeper && !f.recording && f.opponentRecording === false;
+  const nobody = !f.recording && f.opponentRecording === false;
   const oppLabel =
     f.opponentRecording == null ? `${oppName} · CHOOSING` : f.opponentRecording ? `${oppName} RECORDING` : `${oppName} NOT RECORDING`;
   return (

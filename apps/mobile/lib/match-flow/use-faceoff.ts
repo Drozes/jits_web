@@ -20,18 +20,6 @@ import { useFilmCard } from "./own-weight-film-store";
 export type { WeightCheckView } from "./weight-check-view";
 export { isValidReweigh } from "./use-weight-check-actions";
 
-/**
- * What `FaceoffTop`'s timekeeper-mode branch reads. Always null since the
- * F-final cleanup retired the shipped merged ready (R-B9): a timekeeper-mode
- * athlete is on the own-weight face-off. The branch stays only because the
- * harness pins that line of `faceoff-top.tsx` by its source; it leaves with
- * H's pin update.
- */
-export interface FaceoffTimekeeperView {
-  timeoutAt: string | null;
-  offlineName: string | null;
-}
-
 /** How often face-off state is repeated until the match starts. A broadcast
  * sent before the other side's channel joined is simply gone, and none of
  * this state lives in the DB. */
@@ -116,8 +104,6 @@ export interface Faceoff {
   timekeeperStart: StartClaim;
   /** The opponent weight check (jr_be-ahn.4). */
   weightCheck: WeightCheckView;
-  /** Always null (F-final, R-B9); see `FaceoffTimekeeperView`. */
-  timekeeper: FaceoffTimekeeperView | null;
   /**
    * An athlete on the own-weight rules (D-9; timekeeper mode and a
    * two-athlete own-weight match): the own-weight face-off's state and
@@ -414,7 +400,6 @@ export function useFaceoff(p: FaceoffParams): Faceoff {
     leave,
     timekeeperStart: seat.claim,
     weightCheck: { ...checkState, busy: actions.busy, check: actions.check, reweigh: actions.reweigh },
-    timekeeper: null,
     ownWeight: ownWeight ? ow : null,
   };
 }
