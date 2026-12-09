@@ -8,7 +8,7 @@ import {
   swapMatchTimekeeper,
 } from "@jits/shared/api/timekeeper";
 import { useSendCeiling } from "@/lib/match-flow/send-timing";
-import { SHIPPED_COPY } from "@/lib/match-flow/timekeeper-copy";
+import { SHIPPED_COPY, TIMEKEEPER_COPY as C } from "@/lib/match-flow/timekeeper-copy";
 
 /** One person the athlete ticked on the finder, in tick order. */
 export interface Pick {
@@ -29,7 +29,7 @@ export interface CrewQueue {
   picks: Pick[];
   /** Tick or untick a person; ticking past `limit` does nothing. */
   toggle: (p: Pick, limit: number) => void;
-  /** Add every pick to the queue, in tick order; stops at the first refusal. */
+  /** Add every pick to the queue, in tick order; past a refusal about one person, on to the next. */
   addPicks: () => void;
   /** "Ask again" on a NO ANSWER row (B-49). */
   askAgain: (athleteId: string) => void;
@@ -47,12 +47,68 @@ export interface CrewQueue {
 /** A refusal that only means the screen was behind (the state is re-read; nothing to say). */
 const isRefusal = (r: { ok: boolean; error?: { code: string } }) => !r.ok && r.error?.code !== "UNKNOWN";
 
+type AddReply = { ok: boolean; error?: { code: string; busyAs?: "timekeeper" | "competitor" } };
+
+/**
+ * Refusals about one person, not the match (`add_timekeeper_to_queue`,
+ * CONTRACT part 1 2.3): busy, unavailable, an athlete of this match, already
+ * queued or already asked. "Ask" goes on to the next pick past one of these
+ * (holistic review MINOR-5). Anything else ends the press there: the match
+ * moved on (`MATCH_NOT_PENDING`, `NOT_TIMEKEEPER_MODE`), the queue has no
+ * room (`QUEUE_FULL`, `QUEUE_ADDER_LIMIT`), or a failure.
+ */
+const PER_PERSON: ReadonlySet<string> = new Set([
+  "TIMEKEEPER_BUSY",
+  "TIMEKEEPER_UNAVAILABLE",
+  "TIMEKEEPER_IS_COMPETITOR",
+  "ALREADY_QUEUED",
+  "ALREADY_ASKED",
+]);
+
+/**
+ * Per-person refusals the screen explains, so their tick goes: busy (the
+ * deck's busy words, TK-P8 or TK-P9 by `busyAs`; the lists leave a busy
+ * person out, so a kept tick could not be unticked), and already queued or
+ * asked (the re-read draws that person's queue row: QUEUED, SAID NO, NO
+ * ANSWER). The others (unavailable: a block, an inactive account or a bot;
+ * a competitor) have no words in the deck, so their tick stays and the
+ * primary still names them: a refused pick never vanishes without a trace.
+ */
+const EXPLAINED: ReadonlySet<string> = new Set(["TIMEKEEPER_BUSY", "ALREADY_QUEUED", "ALREADY_ASKED"]);
+
+interface AddOutcome {
+  /** What the press reports: the reply that ended it, else the first refusal, else ok. */
+  last: AddReply;
+  /** The picks that stay ticked. */
+  keep: Pick[];
+  /** The first busy refusal's `busyAs` (TK-P8 or TK-P9); null with none. */
+  busy: "timekeeper" | "competitor" | null;
+}
+
+/** The picks added one at a time, in tick order (one `add_timekeeper_to_queue` each). */
+async function addInOrder(matchId: string, list: readonly Pick[]): Promise<AddOutcome> {
+  const keep: Pick[] = [];
+  let refused: AddReply | null = null;
+  let busy: AddOutcome["busy"] = null;
+  for (const p of list) {
+    const res: AddReply = await addTimekeeperToQueue(supabase, matchId, p.athleteId);
+    if (res.ok) continue;
+    const code = res.error?.code ?? "";
+    if (!PER_PERSON.has(code)) return { last: res, keep, busy };
+    refused ??= res;
+    if (code === "TIMEKEEPER_BUSY") busy ??= res.error?.busyAs ?? "timekeeper";
+    if (!EXPLAINED.has(code)) keep.push(p);
+  }
+  return { last: refused ?? { ok: true }, keep, busy };
+}
+
 /**
  * The finder's writes (P-TKS-01): the picks and their Ask or Add
  * (`add_timekeeper_to_queue`, one call per pick in order), "Ask again",
  * "Ask someone else instead", and the 0:00 card's two choices. A refusal
  * (queue full, already queued, the match moved on) re-reads the state,
- * which is the truth and says what happened in its rows; a press that got
+ * which is the truth and says what happened in its rows; Ask goes on past
+ * a refusal about one person to the next pick (`PER_PERSON`); a press that got
  * no reply within the ceiling says "Check your connection and try again."
  * Never a DomainError message (M-R4).
  */
@@ -96,21 +152,18 @@ export function useCrewQueue({ matchId, onChanged }: Params): CrewQueue {
     if (list.length === 0) return;
     // One ceiling for the whole press (review A r1 m-7): a second add that lands late is
     // refused or kept consistent by the server, and the state read shows it.
-    void run("add", () =>
-      within(
-        (async () => {
-          let last: { ok: boolean; error?: { code: string } } = { ok: true };
-          for (const p of list) {
-            last = await addTimekeeperToQueue(supabase, matchId, p.athleteId);
-            if (!last.ok) break;
-          }
-          return last;
-        })(),
-      ).finally(() => {
-        // Whatever landed is in the state now; the picks start over.
+    void run("add", async () => {
+      const out = await within(addInOrder(matchId, list));
+      if (!("keep" in out)) {
+        // No reply: whatever landed is in the state now; the picks start over.
         setPicks([]);
-      }),
-    );
+        return out;
+      }
+      // Whatever landed is in the state now; a refused pick the screen cannot explain stays ticked.
+      setPicks(out.keep);
+      if (out.busy) toast.info(C[out.busy === "competitor" ? "TK-P9" : "TK-P8"]);
+      return out.last;
+    });
   }, [picks, run, within, matchId]);
 
   const askAgain = React.useCallback(
