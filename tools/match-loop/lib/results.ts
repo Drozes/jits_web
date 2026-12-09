@@ -60,6 +60,8 @@ export interface ScenarioResult {
    * `error`, the status and the fingerprints stay the scenario's own.
    */
   putBackFailures?: string[];
+  /** LogBox overlays the tap guard closed (REVIEW-H-r3 m4), next to the exit's `logBoxRetap`. */
+  logboxDismissed?: number;
   ms: number;
   previousAttempts?: { status: Status; fingerprint: string | null; dir: string }[];
 }

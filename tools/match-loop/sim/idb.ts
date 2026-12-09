@@ -132,42 +132,59 @@ export class Idb {
   onGuard: ((event: string, payload: unknown) => void) | null = null;
 
   /**
-   * The tap guard (PM-TKS-87, INVESTIGATE-OW-TAP-BROADCAST.md): before any
-   * press on an app control, a dev-build LogBox toast ("Open debugger to
-   * view warnings.") or an open LogBox inspector is closed through its own
-   * close control (never a tap on its body, which opens the debugger), and
-   * the press fails loudly if the point is still covered. TS-19@challenged's
-   * first Ready tap landed on that toast (raised by the shipped broadcast()
-   * REST-fallback warning) and opened the debugger instead. The accessibility
-   * tree has no z-order, so "covered" is judged for the overlays that are
-   * known to lie over the app: the LogBox toast and the LogBox inspector.
-   * Never applied to a press on a LogBox control itself.
+   * The tap guard (PM-TKS-87, INVESTIGATE-OW-TAP-BROADCAST.md; REVIEW-H-r3
+   * m2, m3, m5, n2): before any press on an app control,
+   *  - an open LogBox inspector or a LogBox toast ("Open debugger to view
+   *    ...") is closed through its own close control (never its body, which
+   *    opens the debugger) and the dismissal is reported (`logbox_dismissed`);
+   *  - the target is found again in the guard's last read (by testID, else
+   *    by label and type) and pressed at its CURRENT centre; a target that is
+   *    gone is refused;
+   *  - a point outside the screen (the Application frame) is refused: a press
+   *    there never reaches the app (TS-21's keep tap at y 964 on an 874 pt
+   *    screen);
+   *  - a point still covered by a LogBox overlay, or by a LogBox error toast
+   *    (a "!" band at the foot of the screen), is refused.
+   * The accessibility tree has no z-order, so "covered" is judged for the
+   * LogBox overlays, the ones known to lie over the app in a dev build.
+   * Never applied to a press on a LogBox control itself. Returns the point to
+   * press and whether it closed a LogBox overlay.
    */
-  async guardTap(el: AXElement, p: { x: number; y: number }): Promise<void> {
-    if (isLogBox(el) || el.AXLabel === "Minimize") return;
+  async guardTap(el: AXElement, p: { x: number; y: number }): Promise<{ point: { x: number; y: number }; dismissed: boolean }> {
+    if (isLogBox(el)) return { point: p, dismissed: false };
     let els = await this.describe();
+    if (el.AXLabel === "Minimize" && logBoxInspectorMinimize(els)) return { point: p, dismissed: false };
+    let dismissed = false;
     if (logBoxInspectorMinimize(els) || els.some(isLogBox)) {
       await this.dismissLogBox(els);
+      dismissed = true;
       this.onGuard?.("logbox_dismissed", { target: `${el.type}:${el.AXLabel ?? ""}${el.AXUniqueId ? `#${el.AXUniqueId}` : ""}`, at: p });
       await new Promise((r) => setTimeout(r, 400));
       els = await this.describe();
     }
-    const over = logBoxOver(els, p) ?? (logBoxInspectorMinimize(els) ? { AXLabel: "the LogBox inspector" } : undefined);
-    if (over) throw new HarnessError(`tap target ${el.AXLabel ?? el.AXUniqueId ?? "?"} at (${Math.round(p.x)},${Math.round(p.y)}) is covered by ${over.AXLabel}`);
+    const now = sameTarget(els, el);
+    if (!now) throw new HarnessError(`tap target ${describeTarget(el)} is gone from the screen at the press`);
+    const point = tapPoint(now);
+    const app = els.find((e) => e.type === "Application");
+    if (app && app.frame.height > 0 && !frameContains(app, point)) {
+      throw new HarnessError(`tap target ${describeTarget(el)} at (${Math.round(point.x)},${Math.round(point.y)}) is off screen (${Math.round(app.frame.width)} x ${Math.round(app.frame.height)}): scroll it into view first`);
+    }
+    const over = logBoxOver(els, point) ?? logBoxErrorToastOver(els, point, this.screenH) ?? (logBoxInspectorMinimize(els) ? { AXLabel: "the LogBox inspector" } : undefined);
+    if (over) throw new HarnessError(`tap target ${describeTarget(el)} at (${Math.round(point.x)},${Math.round(point.y)}) is covered by ${over.AXLabel}`);
+    return { point, dismissed };
   }
 
-  async tap(el: AXElement): Promise<void> {
-    const p = tapPoint(el);
-    await this.guardTap(el, p);
-    await this.tapXY(p.x, p.y);
+  /** Press an element through the tap guard; resolves whether the guard closed a LogBox overlay first. */
+  async tap(el: AXElement): Promise<boolean> {
+    const g = await this.guardTap(el, tapPoint(el));
+    await this.tapXY(g.point.x, g.point.y);
+    return g.dismissed;
   }
 
   /** Press and hold an element's frame centre for `seconds` (idb `ui tap --duration`), behind the tap guard. */
   async longPress(el: AXElement, seconds: number): Promise<void> {
-    const x = el.frame.x + el.frame.width / 2;
-    const y = el.frame.y + el.frame.height / 2;
-    await this.guardTap(el, { x, y });
-    await this.idb(["ui", "tap", "--duration", String(seconds), "--udid", this.udid, String(Math.round(x)), String(Math.round(y))]);
+    const g = await this.guardTap(el, tapPoint(el));
+    await this.idb(["ui", "tap", "--duration", String(seconds), "--udid", this.udid, String(Math.round(g.point.x)), String(Math.round(g.point.y))]);
   }
 
   /** Wait for an element, then tap its frame centre. */
@@ -308,7 +325,9 @@ export class Idb {
     let closed = false;
     const minimize = logBoxInspectorMinimize(all);
     if (minimize) {
-      await this.tap(minimize);
+      // A LogBox control: pressed directly, never through the tap guard (which would close LogBox first).
+      const mp = tapPoint(minimize);
+      await this.tapXY(mp.x, mp.y);
       closed = true;
       await new Promise((r) => setTimeout(r, 400));
       all = await this.describe();
@@ -451,6 +470,32 @@ export async function tapWhenStill(
     }
     if (Date.now() - start > timing.timeoutMs) return undefined;
   }
+}
+
+/** How a tap target reads in a refusal. */
+function describeTarget(el: AXElement): string {
+  return `${el.type}:${el.AXLabel ?? ""}${el.AXUniqueId ? `#${el.AXUniqueId}` : ""}`;
+}
+
+/**
+ * The target in a fresh read: the same testID, else the same label and type
+ * (pure, for tests). Undefined when it is gone.
+ */
+export function sameTarget(els: AXElement[], el: AXElement): AXElement | undefined {
+  if (el.AXUniqueId) return els.find((e) => e.AXUniqueId === el.AXUniqueId);
+  return els.find((e) => e.type === el.type && (e.AXLabel ?? "") === (el.AXLabel ?? "")) ?? (el.type === "Application" ? el : undefined);
+}
+
+/**
+ * A LogBox error toast over a point (REVIEW-H-r3 m5): RN shows a
+ * `console.error` toast labelled with the error text, a "!"-led band about
+ * 48 pt high at the foot of the screen, which `isLogBox` (the warnings
+ * toast's "Open debugger" label) does not match. Pure, for tests.
+ */
+export function logBoxErrorToastOver(els: AXElement[], p: { x: number; y: number }, screenH: number): AXElement | undefined {
+  return els.find(
+    (e) => !isLogBox(e) && /^!/.test(e.AXLabel ?? "") && e.frame.height >= 30 && e.frame.height <= 70 && e.frame.y > screenH - 160 && frameContains(e, p),
+  );
 }
 
 /** The LogBox toast lying over a point, i.e. the toast that would take a tap there. */

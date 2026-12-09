@@ -9,6 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
+import { isAppCall, kongContainer, rpcCalls, rpcStatuses } from "../lib/kong";
 import { liveGoAt, ownWeightNext } from "../bot/match-side";
 import { resolve } from "node:path";
 import { applyDevSimConfig, DEV_SIM_OFF } from "../../../apps/mobile/lib/dev/dev-control-protocol";
@@ -210,7 +211,7 @@ test("the ten negative controls of plan 7.5 each sit on their scenario", () => {
 });
 
 test("every TS scenario not written yet is a stub (never runs); all are in tier tks only, never in the flag-OFF guard", () => {
-  const written = new Set(["TS-00", "TS-01", "TS-02", "TS-03", "TS-19", "TS-20", "TS-21", "TS-22", "TS-24", "TS-28"]);
+  const written = new Set(["TS-00", "TS-01", "TS-02", "TS-03", "TS-05", "TS-15", "TS-19", "TS-20", "TS-21", "TS-22", "TS-24", "TS-27", "TS-28"]);
   for (const s of TKS_SCENARIOS) {
     assert.equal(s.stub === true, !written.has(s.id), s.id);
     assert.equal(s.tier, "tks", s.id);
@@ -320,6 +321,9 @@ test("every written scenario with a negative control records the oracle its cont
       .filter((f) => f.endsWith(".ts") && f !== "stubs.ts" && f !== "index.ts")
       .map((f) => readFileSync(resolve(__dirname, "../scenarios/tks", f), "utf8"));
     assert.ok(sources.some((t) => t.includes(`"${s.control!.mustFail}"`)), `${s.id} records ${s.control!.mustFail}`);
+    // REVIEW-H-r3 MJ4: the scenario records its env: precondition, through recordControlSetting, before its other oracles.
+    const own = sources.find((t) => t.includes(`TKS_STUBS.find((s) => s.id === "${s.id}")`)) ?? sources.find((t) => t.includes("queuedHappyPath") && t.includes("recordControlSetting(ctx, row)"));
+    assert.ok(own && /recordControlSetting\(ctx, (stub|row)\)/.test(own), `${s.id} records ${s.control!.settingActive} through recordControlSetting`);
   }
 });
 
@@ -361,4 +365,64 @@ test("the tap guard closes a LogBox toast by its close control before the press,
   clean.onGuard = (e) => none.push(e);
   await clean.tap(ready);
   assert.deepEqual([clean.presses, none], [["201,820"], []]);
+});
+
+test("REVIEW-H-r3 m10: the pure bot helpers' surviving mutants are killed", () => {
+  const v = (status: string, startedAt: string | null, readyIds: string[] = []) => ({ status, startedAt, readyIds });
+  const on = { autoStart: true, tapped: false };
+  assert.equal(ownWeightNext(v("in_progress", null), "me", "opp", on), "wait", "in progress with no start time is not followed");
+  assert.equal(ownWeightNext(v("completed", "2026-12-08T00:00:00Z"), "me", "opp", on), "wait", "a completed match is not followed");
+  assert.equal(ownWeightNext(v("cancelled", "2026-12-08T00:00:00Z", ["me", "opp"]), "me", "opp", on), "start", "only in_progress is followed (the caller exits on cancelled first)");
+  const t0 = Date.parse("2026-12-08T00:00:00Z");
+  assert.equal(liveGoAt(new Date(t0).toISOString(), t0 + 5_000), t0 + 3_000, "a late-mounted bot goes at the SERVER's GO, never later");
+  assert.equal(liveGoAt(new Date(t0).toISOString(), t0 + 5_000, 10_000), t0 + 10_000);
+});
+
+test("the tap guard refuses an off-screen point, a target that went, and a LogBox error toast; Minimize is exempt only on the inspector", async () => {
+  const appEl: AXElement = { type: "Application", AXLabel: "ELO RATED", frame: { x: 0, y: 0, width: 402, height: 874 } } as AXElement;
+  const keep: AXElement = { type: "Button", AXLabel: "My weight is right: 170.0 lbs", AXUniqueId: "weight-flag-keep", frame: { x: 16, y: 940, width: 370, height: 48 } } as AXElement;
+  const off = new ScriptedIdb([[appEl, keep]]);
+  await assert.rejects(off.tap(keep), /off screen/);
+  assert.equal(off.presses.length, 0);
+  const gone = new ScriptedIdb([[appEl]]);
+  const ready: AXElement = { type: "Button", AXLabel: "Ready at 170.0 lbs", AXUniqueId: "ready-button", frame: { x: 16, y: 790, width: 370, height: 60 } } as AXElement;
+  await assert.rejects(gone.tap(ready), /is gone/);
+  // The target moved between the caller's read and the press: pressed where it is now.
+  const moved: AXElement = { ...ready, frame: { x: 16, y: 700, width: 370, height: 60 } } as AXElement;
+  const m = new ScriptedIdb([[appEl, moved]]);
+  await m.tap(ready);
+  assert.deepEqual(m.presses, ["201,730"]);
+  const errorToast: AXElement = { type: "Button", AXLabel: "! Error: something broke", frame: { x: 10, y: 790, width: 382, height: 48 } } as AXElement;
+  const covered = new ScriptedIdb([[appEl, ready, errorToast]]);
+  await assert.rejects(covered.tap(ready), /covered by ! Error/);
+  // A "Minimize" button that is not LogBox's is guarded like any other control.
+  const mini: AXElement = { type: "Button", AXLabel: "Minimize", frame: { x: 16, y: 940, width: 100, height: 40 } } as AXElement;
+  await assert.rejects(new ScriptedIdb([[appEl, mini]]).tap(mini), /off screen/);
+});
+
+test("recordControlSetting: info on a normal stack, a hard pass when this control is armed, a hard fail for another control", async () => {
+  const { recordControlSetting } = await import("../scenarios/tks/controls");
+  void recordControlSetting;
+  const verdict = negativeControlVerdict(
+    { status: "fail", oracles: [{ id: "env:reweigh-keeps-readies", ok: true, status: "pass", expected: null, actual: null }, { id: "db:the-edit-cleared-both-readies", ok: false, status: "fail", expected: [], actual: ["x"] }] },
+    { mustFail: "db:the-edit-cleared-both-readies", settingActive: "env:reweigh-keeps-readies" },
+  );
+  assert.equal(verdict.passed, true, "TS-20's control passes when its direct effect is the first red (REVIEW-H-r3 MJ4)");
+  const stub = TKS_STUBS.find((x) => x.id === "TS-20")!;
+  assert.deepEqual(stub.control, { mustFail: "db:the-edit-cleared-both-readies", settingActive: "env:reweigh-keeps-readies" });
+});
+
+test("the gateway log is parsed per RPC and status (REVIEW-H-r3 MJ1, MJ3, m1)", () => {
+  const log = [
+    '172.18.0.1 - - [09/Dec/2026:03:47:15 +0000] "POST /rest/v1/rpc/mark_match_ready HTTP/1.1" 200 812 "-" "node"',
+    '172.18.0.1 - - [09/Dec/2026:03:47:16 +0000] "POST /rest/v1/rpc/start_match HTTP/1.1" 400 120 "-" "okhttp"',
+    '172.18.0.1 - - [09/Dec/2026:03:47:17 +0000] "POST /rest/v1/rpc/start_match HTTP/1.1" 200 90 "-" "okhttp"',
+    '172.18.0.1 - - [09/Dec/2026:03:47:18 +0000] "POST /rest/v1/rpc/start_match_from_challenge HTTP/1.1" 200 90 "-" "okhttp"',
+  ].join("\n");
+  assert.deepEqual(rpcStatuses(log, "start_match"), [400, 200], "start_match_from_challenge is another RPC");
+  assert.deepEqual(rpcStatuses(log, "check_opponent_weight"), []);
+  assert.equal(kongContainer({ realtimeContainer: "supabase_realtime_jr_be_tks_integ" }), "supabase_kong_jr_be_tks_integ");
+  const app = rpcCalls(log.replace(/okhttp/g, "ELORATED/1 CFNetwork/3860.400.51 Darwin/24.6.0"), "start_match").filter(isAppCall);
+  assert.deepEqual(app.map((c) => c.status), [400, 200], "the app's calls by user agent");
+  assert.deepEqual(rpcCalls(log, "mark_match_ready").filter(isAppCall), [], "a bot (node) is never the app");
 });

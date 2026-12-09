@@ -11,11 +11,13 @@ import { db } from "../../oracle/db";
 import { armAtLaunch, clearAtLaunch, DevSim } from "../../sim/dev-sim";
 import { TimekeeperRoleScreens } from "../../sim/timekeeper-role-screens";
 import type { Idb } from "../../sim/idb";
-import { TimekeeperBot } from "../../bot/timekeeper";
+import { TimekeeperBot, type TimekeeperSide } from "../../bot/timekeeper";
 import { AI_PROCESSING_CONSENT_VERSION } from "@jits/shared/api/moderation";
 import { prepare } from "../flows";
 import { tkCreationFlags, TK } from "../timekeeper/tk-flows";
 import { TKS_STUBS } from "./stubs";
+import { recordControlSetting } from "./controls";
+import { rpcCallsSince } from "../../lib/kong";
 import { V2_CAPS } from "./ts00-bot-protocol";
 
 /**
@@ -49,18 +51,28 @@ export interface QueuePlan {
   first: "decline" | "lapse";
 }
 
+/**
+ * Steps a scenario adds to TS-01's path once the draw is recorded (TS-15's
+ * edit window): with the simulator as the timekeeper on its done screen, or
+ * with the simulator as an athlete on its verdict.
+ */
+export interface RoleHooks {
+  afterRecordAsTimekeeper?: (h: { matchId: string; ui: TimekeeperRoleScreens; challenger: MobileOpponent; challenged: MobileOpponent }) => Promise<void>;
+  afterVerdictAsAthlete?: (h: { matchId: string; tkSide: TimekeeperSide; other: MobileOpponent; tkId: string }) => Promise<void>;
+}
+
 /** How long an ask waits for its answer before it lapses (plan 5.2, 1:00), plus margin. */
 const ASK_LAPSE_MS = 62_000;
 
 /** The queue as postgres has it, as `position:name:status:source`. */
-async function queueShape(matchId: string, name: (id: string) => string): Promise<string[]> {
+export async function queueShape(matchId: string, name: (id: string) => string): Promise<string[]> {
   const rows = await queryJson<{ position: number; invitee_id: string; status: string; source: string }>(
     `select position, invitee_id, status, source from public.match_timekeeper_queue where match_id = ${lit(matchId)} order by position`,
   );
   return rows.map((r) => `${r.position}:${name(r.invitee_id)}:${r.status}:${r.source}`);
 }
 
-async function requestOf(matchId: string, inviteeId: string): Promise<string> {
+export async function requestOf(matchId: string, inviteeId: string): Promise<string> {
   return pollUntil(
     "the ask's request",
     async () => {
@@ -87,16 +99,19 @@ async function firstPickFalls(
   nextId: string,
   name: (id: string) => string,
   tick: () => Promise<unknown>,
+  /** The simulator is an athlete: its finder ticks (and the cron is the backstop), never the harness (REVIEW-H-r3 m8). */
+  appTicks = false,
 ): Promise<void> {
+  const since = new Date(Date.now() - 1_000).toISOString();
   const goldReq = await ctx.step("Gold, the first pick, is asked first", () => requestOf(matchId, goldId));
   ctx.eq("db:the-first-pick-is-asked-first", [`1:${name(goldId)}:asking:prepick`, `2:${name(nextId)}:queued:prepick`], await queueShape(matchId, name));
   if (plan.first === "decline") {
     const r = await ctx.step("Gold declines (precondition)", () => gold.respond(goldReq, false));
     ctx.eq("bot:gold-declined", true, r.ok, r.ok ? undefined : `${r.error.code} ${r.error.message}`);
   } else {
-    await ctx.step("Gold never answers: the ask lapses after 1:00, then the tick runs", async () => {
+    await ctx.step(appTicks ? "Gold never answers: the ask lapses after 1:00 (the app's finder or the cron ticks)" : "Gold never answers: the ask lapses after 1:00, then the bot finder ticks", async () => {
       await pace(ASK_LAPSE_MS);
-      await tick();
+      if (!appTicks) await tick();
     });
   }
   const want = [`1:${name(goldId)}:${plan.first === "decline" ? "declined" : "no_answer"}:prepick`, `2:${name(nextId)}:asking:prepick`];
@@ -106,9 +121,18 @@ async function firstPickFalls(
       const q = await queueShape(matchId, name);
       return q[1]?.includes(":asking:") ? q : undefined;
     },
-    { timeoutMs: TK.db },
+    { timeoutMs: appTicks ? 90_000 : TK.db },
   ).catch(() => queueShape(matchId, name));
   ctx.eq(plan.first === "decline" ? "db:decline-advances-to-the-next-name" : "db:lapse-advances-to-the-next-name", want, got);
+  if (appTicks && plan.first === "lapse") {
+    const ticks = await rpcCallsSince(ctx.cfg, since, "tick_timekeeper_match");
+    ctx.info("app:who-ticked-the-lapse", "tick calls at the gateway since the ask (the app's finder; the bots made none)", ticks.length);
+  }
+  // R4-10: no notice to the athletes on a decline or a lapse while the queue still has a name.
+  const notices = await queryJson<{ kind: string }>(
+    `select kind from public.social_notifications where match_id = ${lit(matchId)} and kind in ('timekeeper_declined', 'timekeeper_expired')`,
+  );
+  ctx.eq("db:no-notice-while-the-queue-has-a-name", [], notices.map((n) => n.kind), "R4-10");
   ctx.skip("db:refill-of-a-freed-place", "the refill needs a fifth account (the four seeded accounts are all cast): not written yet");
 }
 
@@ -148,13 +172,14 @@ export function queuedHappyPath(id: string, plan: QueuePlan): Scenario {
     async run(ctx) {
       const cast = ctx.requireCast();
       if (ctx.castMode?.kind !== "single") throw new HarnessError(`${id} on three simulators is not written yet`);
+      await recordControlSetting(ctx, row);
       if (ctx.castMode.role === "timekeeper") await timekeeperRole(ctx, cast.challenger.account as "red", cast.challenged.account as "green", plan);
       else await athleteRole(ctx, ctx.castMode.role, plan);
     },
   };
 }
 
-async function timekeeperRole(ctx: ScenarioCtx, challengerKey: "red" | "green", challengedKey: "red" | "green", plan?: QueuePlan): Promise<void> {
+export async function timekeeperRole(ctx: ScenarioCtx, challengerKey: "red" | "green", challengedKey: "red" | "green", plan?: QueuePlan, hooks: RoleHooks = {}): Promise<void> {
   const tkAcct = ctx.requireCast().timekeeper.account;
   const sim = ctx.sim(tkAcct);
   const ui = new TimekeeperRoleScreens(sim.idb);
@@ -252,6 +277,7 @@ async function timekeeperRole(ctx: ScenarioCtx, challengerKey: "red" | "green", 
             ctx.eq("db:no-athlete-confirmation", [], (await db.confirmations(mid)).map((c) => c.athlete_id), "D-8");
             finished = true;
             ctx.skip("ui:interaction-count-14", "the interaction counter (REVIEW-H-r1 m7) is not built");
+            await hooks.afterRecordAsTimekeeper?.({ matchId: mid, ui, challenger, challenged });
             await pace(1_500);
             await ctx.step("the simulator leaves the done screen", () => ui.exitDone());
             await ctx.step("both athlete bots go offline", async () => {
@@ -308,7 +334,7 @@ export async function filmCardSettled(idb: Idb): Promise<string> {
  * pick or the accept, Blue's ready row) and Blue's own screens (the film card
  * ON with no tap, the verdict with no confirm step).
  */
-async function athleteRole(ctx: ScenarioCtx, role: "challenger" | "challenged", plan?: QueuePlan): Promise<void> {
+export async function athleteRole(ctx: ScenarioCtx, role: "challenger" | "challenged", plan?: QueuePlan, hooks: RoleHooks = {}): Promise<void> {
   const cast = ctx.requireCast();
   const otherKey = (role === "challenger" ? cast.challenged.account : cast.challenger.account) as "red";
   const tkKey = cast.timekeeper.account as "green";
@@ -412,7 +438,7 @@ async function athleteRole(ctx: ScenarioCtx, role: "challenger" | "challenged", 
                 const tickNow = () => (other.client as unknown as { rpc: (n: string, a: unknown) => Promise<unknown> }).rpc("tick_timekeeper_match", { p_match_id: mid });
                 await ctx.step("the tick asks the pick", tickNow);
                 if (plan && gold && goldId) {
-                  await firstPickFalls(ctx, plan, mid, gold, goldId, tkBase.me.id, name, tickNow);
+                  await firstPickFalls(ctx, plan, mid, gold, goldId, tkBase.me.id, name, tickNow, true);
                   // Blue's crew card shows what happened to the first ask (TKS-062 SAID NO, NO ANSWER).
                   const mark = plan.first === "decline" ? "SAID NO" : "NO ANSWER";
                   const seen = await pollUntil(`Blue's crew card marks Gold ${mark}`, async () => ((await sim.idb.describe()).some((e) => (e.AXLabel ?? "").toUpperCase() === mark) ? true : undefined), { timeoutMs: 15_000 }).catch(() => false);
@@ -458,6 +484,7 @@ async function athleteRole(ctx: ScenarioCtx, role: "challenger" | "challenged", 
                 ctx.eq("db:no-athlete-confirmation", [], (await db.confirmations(mid)).map((c) => c.athlete_id), "D-8");
                 finished = true;
                 ctx.skip("ui:interaction-count-14", "the interaction counter (REVIEW-H-r1 m7) is not built");
+                await hooks.afterVerdictAsAthlete?.({ matchId: mid, tkSide: side, other, tkId: tkBase.me.id });
                 await ctx.step("Blue leaves the verdict", () => ctx.ui.exitSummary());
                 await ctx.step("the bots go offline", async () => {
                   await other.goOffline();

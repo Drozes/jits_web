@@ -9,7 +9,7 @@ import { DevSim, sendLive } from "../../sim/dev-sim";
 import { T } from "../flows";
 import { TKS_STUBS } from "./stubs";
 import { READY_AT } from "./ts01-happy-path";
-import { finishWithADraw, bothLive, blueTapsReadyAt, expectOwnWeightMatch, ownWeightMatch } from "./ts19-own-weight-happy";
+import { tapInView, finishWithADraw, bothLive, blueTapsReadyAt, expectOwnWeightMatch, ownWeightMatch } from "./ts19-own-weight-happy";
 
 /**
  * TS-21 (plan 7.5): the two-athlete weight flag, Blue on the simulator.
@@ -52,6 +52,7 @@ const scenario: Scenario = {
     if (role !== "challenger" && role !== "challenged") throw new HarnessError(`TS-21 runs with Blue as an athlete (this run: ${role ?? "three simulators"})`);
     await ownWeightMatch(ctx, role, (side, matchId, red) => blueKeeps(ctx, side, matchId, red));
     await ownWeightMatch(ctx, role, (side, matchId, red) => blueCancels(ctx, side, matchId, red));
+    ctx.skip("db:re-weigh-then-continue", "the subject re-weighs in the answer and the flagger continues: not written yet (re-weigh is covered by the cancel case)");
     ctx.skip("db:2-00-timeout-continues", "the 2:00 decision lapse: not written yet");
     ctx.skip("ui:second-athletes-flag", "a second flag by the other athlete: not written yet");
     ctx.skip("ui:leave-during-an-unanswered-flag", "Leave with the flag unanswered: not written yet");
@@ -74,7 +75,11 @@ async function blueKeeps(ctx: ScenarioCtx, side: MatchSide, matchId: string, red
     const heldAt = Date.now();
     const flagged = await ctx.step("Red flags Blue's weight (precondition)", () => raw(red.client, "flag_opponent_weight", { p_match_id: matchId }));
     ctx.eq("bot:red-flagged", null, flagged.code);
-    await ctx.step("Blue answers on the subject panel: my weight is right", () => sim.idb.tapQ({ id: "weight-flag-keep", label: /^My weight is right: \d+\.\d lbs$/ }, T.step));
+    // REVIEW-H-r3 MJ1: from here until Red decides, the app must make NO start call. The
+    // interceptor stays armed and logs every attempt ("[dev-sim] delaying rpc start_match");
+    // the call held before the flag logged its line before this offset.
+    const flagOffset = ctx.metro.offset();
+    await ctx.step("Blue answers on the subject panel: my weight is right", () => tapInView(ctx, { id: "weight-flag-keep", label: /^My weight is right: \d+\.\d lbs$/ }, T.step));
     const answered = await pollUntil("the flag answered", async () => {
       const f = await flagRow(matchId);
       return f && f.status === "answered" ? f : undefined;
@@ -82,7 +87,9 @@ async function blueKeeps(ctx: ScenarioCtx, side: MatchSide, matchId: string, red
     ctx.eq("db:blue-kept-the-weight", { subject: ctx.ids.blue, status: "answered", answer: "kept" }, { subject: answered?.subject_id ?? null, status: answered?.status ?? null, answer: answered?.answer ?? null });
     await pace(Math.max(0, heldAt + HOLD_MS + 3_000 - Date.now()));
     const held = await tkDb.match(matchId);
-    ctx.eq("db:no-automatic-start-while-the-flag-is-open", { status: "pending", started: false }, { status: held?.status ?? null, started: !!held?.started_at });
+    ctx.eq("db:the-match-stays-pending-while-the-flag-is-open", { status: "pending", started: false }, { status: held?.status ?? null, started: !!held?.started_at });
+    const attempts = (ctx.metro.slice(flagOffset).match(/\[dev-sim\] delaying rpc start_match/g) ?? []).length;
+    ctx.eq("app:no-start-call-while-the-flag-is-open", 0, attempts, "the interceptor's log of the app's start_match attempts since the flag opened");
   } finally {
     await sendLive(red.client, ctx.ids.blue, DevSim.rpcOff).catch(() => undefined);
   }
@@ -94,11 +101,12 @@ async function blueKeeps(ctx: ScenarioCtx, side: MatchSide, matchId: string, red
   ctx.eq("bot:red-continued", null, decided.code);
   // Blue taps Ready again only if the flag cleared Blue's row (the button is back).
   const again = await pollUntil("Ready at offered again", async () => ((await sim.idb.find({ ...READY_AT, enabled: true })) ? true : undefined), { timeoutMs: 5_000 }).catch(() => false);
-  if (again) await ctx.step("Blue taps Ready at again", () => sim.idb.tapQ({ ...READY_AT, enabled: true }, 5_000));
+  if (again) await blueTapsReadyAt(ctx, "after the flag", false);
   ctx.info("ui:blue-ready-again-needed", "whether Blue had to tap Ready again after the flag", again);
   await bothLive(ctx, botRun);
+  // Red's own decide wrote this row: a bot: record; the consequence (the start) is the proof.
   const closed = await flagRow(matchId);
-  ctx.eq("db:flag-closed-continued", { status: "closed", outcome: "continued" }, { status: closed?.status ?? null, outcome: closed?.outcome ?? null });
+  ctx.eq("bot:flag-closed-continued", { status: "closed", outcome: "continued" }, { status: closed?.status ?? null, outcome: closed?.outcome ?? null });
   await finishWithADraw(ctx, side);
 }
 
@@ -106,8 +114,8 @@ async function blueCancels(ctx: ScenarioCtx, side: MatchSide, matchId: string, r
   const sim = ctx.sim("blue");
   await expectOwnWeightMatch(ctx, matchId, true);
   await ctx.step("Blue reaches the own-weight face-off (Ready at)", () => sim.idb.waitFor(READY_AT, T.step));
-  await ctx.step("Blue questions Red's weight from the opponent card", () => sim.idb.tapQ({ id: "own-weight-flag-link" }, T.step));
-  await ctx.step("Blue asks Red to re-weigh", () => sim.idb.tapQ({ id: "weight-flag-ask", label: "Ask them to re-weigh" }, T.step));
+  await ctx.step("Blue questions Red's weight from the opponent card", () => tapInView(ctx, { id: "own-weight-flag-link" }, T.step));
+  await ctx.step("Blue asks Red to re-weigh", () => tapInView(ctx, { id: "weight-flag-ask", label: "Ask them to re-weigh" }, T.step));
   const open = await pollUntil("Blue's flag", async () => {
     const f = await flagRow(matchId);
     return f ? f : undefined;
@@ -117,9 +125,14 @@ async function blueCancels(ctx: ScenarioCtx, side: MatchSide, matchId: string, r
   const blueSeen = (await side.ownWeightState())?.weights.find((w) => w.athleteId === ctx.ids.blue)?.weight ?? null;
   const answered = await ctx.step("Red re-weighs in its answer (precondition)", () => raw(red.client, "answer_weight_flag", { p_match_id: matchId, p_new_weight: 175, p_opponent_weight_seen: blueSeen }));
   ctx.eq("bot:red-answered-with-a-new-weight", null, answered.code);
-  await ctx.step("Blue decides: still not right, cancel match", () => sim.idb.tapQ({ id: "weight-flag-cancel", label: "Still not right, cancel match" }, T.step));
+  await ctx.step("Blue decides: still not right, cancel match", () => tapInView(ctx, { id: "weight-flag-cancel", label: "Still not right, cancel match" }, T.step));
   const m = await tkDb.waitMatch(matchId, "cancelled", (x) => x.status === "cancelled", T.db).catch(() => tkDb.match(matchId));
   const reason = (await queryJson<{ cancel_reason: string | null }>(`select cancel_reason from public.matches where id = ${lit(matchId)}`))[0]?.cancel_reason ?? null;
   ctx.eq("db:cancelled-as-a-weight-dispute", { status: "cancelled", reason: "weight_dispute" }, { status: m?.status ?? null, reason });
+  // B-35: the other athlete is told, subject the flagger (Blue), who gets no notice.
+  const told = await queryJson<{ recipient_athlete_id: string; subject_athlete_id: string; reason: string | null }>(
+    `select recipient_athlete_id, subject_athlete_id, reason from public.social_notifications where match_id = ${lit(matchId)} and kind = 'match_weight_dispute'`,
+  );
+  ctx.eq("db:the-other-athlete-told-of-the-cancel", [{ recipient: red.me.id, subject: ctx.ids.blue }], told.map((t) => ({ recipient: t.recipient_athlete_id, subject: t.subject_athlete_id })));
   await ctx.step("Blue is back on the Arena", () => ctx.idb.waitAny([ARENA_GO_LIVE, ARENA_GO_OFFLINE], T.step + 10_000));
 }

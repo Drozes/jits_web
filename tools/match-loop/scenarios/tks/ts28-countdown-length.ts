@@ -3,6 +3,7 @@ import type { MatchSide } from "../../bot/match-side";
 import { HarnessError, pollUntil } from "../../lib/util";
 import { T } from "../flows";
 import { TKS_STUBS } from "./stubs";
+import { tkDb } from "../../oracle/tk-db";
 import { FILM_ON, filmCardSettled, READY_AT } from "./ts01-happy-path";
 import { finishWithADraw, bothLive, blueTapsReadyAt, expectOwnWeightMatch, matchRules, ownWeightMatch } from "./ts19-own-weight-happy";
 
@@ -53,16 +54,34 @@ async function countdownCase(ctx: ScenarioCtx, side: MatchSide, matchId: string,
     ctx.eq(`ui:${tag}:film-card-off`, "Film from your phone too", off);
   }
   ctx.eq(`bot:${tag}:red-ready`, null, await side.markReadyOwnWeight());
-  const botRun = side.readyOwnWeight(T.handshake, { tapReady: false });
+  // The bot never starts (REVIEW-H-r3 MJ1): the app's auto-start starts the match.
+  const botRun = side.readyOwnWeight(T.handshake, { tapReady: false, autoStart: false });
   botRun.catch(() => undefined);
   await blueTapsReadyAt(ctx, tag, true);
-  // The phone-down line shows only during a countdown longer than 3 s.
-  const line = await pollUntil("the phone-down line", async () => ((await sim.idb.describe()).some((e) => PHONE_DOWN.test(e.AXLabel ?? "")) ? true : undefined), {
-    timeoutMs: filming ? 8_000 : 4_000,
-  }).catch(() => false);
-  await bothLive(ctx, botRun, tag);
+  // REVIEW-H-r3 MJ2: measure the countdown Blue actually waits, from the server's started_at to the
+  // first read that shows the live screen's End (mounted at GO), reading as fast as idb allows;
+  // the phone-down line (keyed on the length, not the wait) is recorded on the way.
+  const watch = (async () => {
+    let line = false;
+    const t0 = Date.now();
+    for (;;) {
+      const els = await sim.idb.describe().catch(() => []);
+      if (els.some((e) => PHONE_DOWN.test(e.AXLabel ?? ""))) line = true;
+      if (els.some((e) => e.AXUniqueId === "live-end")) return { liveAt: Date.now(), line };
+      if (Date.now() - t0 > T.handshake) return { liveAt: null as number | null, line };
+      await new Promise((r) => setTimeout(r, 120));
+    }
+  })();
+  const outcome = await bothLive(ctx, botRun, tag);
+  const w = await watch;
+  ctx.eq(`bot:${tag}:followed-the-apps-start`, "reconciler", outcome.kind === "started" ? outcome.via : outcome.kind);
+  const started = await tkDb.match(matchId);
+  const len = filming ? 10 : 3;
+  const waited = w.liveAt !== null && started?.started_at ? w.liveAt - Date.parse(started.started_at) : null;
+  ctx.info(`ui:${tag}:countdown-waited-ms`, "started_at to the first read showing the live screen", waited);
+  ctx.eq(`ui:${tag}:countdown-is-${len}s`, true, waited !== null && waited >= len * 1000 - 500 && waited <= len * 1000 + 1_500, `waited ${waited} ms; bound ${len * 1000 - 500} to ${len * 1000 + 1_500} (idb read interval)`);
   const rules = await matchRules(matchId);
-  ctx.eq(`db:${tag}:countdown-seconds`, filming ? 10 : 3, rules?.countdown_seconds ?? null, "match_weight_rules.countdown_seconds, the server's snapshot at the start");
-  ctx.eq(`ui:${tag}:phone-down-line`, filming, line);
+  ctx.eq(`db:${tag}:countdown-seconds`, len, rules?.countdown_seconds ?? null, "match_weight_rules.countdown_seconds, the server's snapshot at the start");
+  ctx.eq(`ui:${tag}:phone-down-line`, filming, w.line);
   await finishWithADraw(ctx, side);
 }

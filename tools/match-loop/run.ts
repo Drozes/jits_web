@@ -278,6 +278,7 @@ async function runOne(env: Env, s: Scenario, dir: string, known: Map<string, str
       ctx.oracle("error", false, "no error", errMsg);
     }
     protocolOracles(ctx, s);
+    ctx.checkLogBoxDismissals();
     logOracles(ctx);
     status = ctx.oracles.every((o) => o.ok) && !error ? "pass" : "fail";
   }
@@ -289,6 +290,7 @@ async function runOne(env: Env, s: Scenario, dir: string, known: Map<string, str
     { scenario: s, status, steps: ctx.steps, oracles: ctx.oracles, artifacts: ctx.artifacts, error: errMsg, putBacks, ms: Date.now() - t0 },
     known,
   );
+  if (ctx.guardDismissals) result.logboxDismissed = ctx.guardDismissals;
   const fp = result.fingerprint;
   writeFileSync(join(dir, "scenario.json"), redactJson(result, 2));
   log(`== ${result.id}: ${result.status.toUpperCase()}${fp ? ` (${fp})` : ""} in ${Math.round(result.ms / 1000)}s${errMsg ? ` - ${errMsg}` : ""}`);

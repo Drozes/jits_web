@@ -128,9 +128,36 @@ export class ScenarioCtx {
     this.cast = roles?.cast ?? null;
     this.castMode = roles?.mode ?? null;
     this.fleet = roles?.fleet ?? new Map();
-    // The tap guard's dismissals go into this scenario's trace (PM-TKS-87).
+    // The tap guard's dismissals go into this scenario's trace (PM-TKS-87) and are counted for
+    // result.json; each one marks where to look for a debugger launch (REVIEW-H-r3 m5).
     for (const d of [idb, ...[...this.fleet.values()].map((f) => f.idb)]) {
-      d.onGuard = (event, payload) => this.trace.note("idb", event, payload);
+      d.onGuard = (event, payload) => {
+        this.trace.note("idb", event, payload);
+        if (event === "logbox_dismissed") {
+          this.guardDismissals++;
+          this.dismissalOffsets.push(this.metro.offset());
+        }
+      };
+    }
+  }
+
+  /** LogBox overlays the tap guard closed in this scenario (written to result.json). */
+  guardDismissals = 0;
+  private readonly dismissalOffsets: number[] = [];
+
+  /**
+   * After the scenario (REVIEW-H-r3 m5): a dismissal whose press hit the
+   * toast's BODY opens the debugger, which Metro logs as "Launching
+   * DevTools" right after it. Any such line within the Metro output that
+   * follows a dismissal fails the run as an environment fault.
+   */
+  checkLogBoxDismissals(): void {
+    for (const at of this.dismissalOffsets) {
+      const after = this.metro.slice(at).slice(0, 4_000);
+      if (/Launching DevTools|open-debugger/.test(after)) {
+        this.oracle("env:logbox-close-hit-the-body", false, "the toast's close control", "a DevTools launch followed a dismissal");
+        return;
+      }
     }
   }
 

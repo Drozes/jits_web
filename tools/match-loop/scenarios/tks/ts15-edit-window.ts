@@ -1,0 +1,118 @@
+import type { Scenario, ScenarioCtx } from "../context";
+import { MobileOpponent, type Client } from "../../bot/opponent";
+import { lit, psql, queryJson } from "../../lib/psql";
+import { HarnessError, pollUntil } from "../../lib/util";
+import { tkDb } from "../../oracle/tk-db";
+import { TKS_STUBS } from "./stubs";
+import { recordControlSetting } from "./controls";
+import { V2_CAPS } from "./ts00-bot-protocol";
+import { athleteRole, timekeeperRole } from "./ts01-happy-path";
+
+/**
+ * TS-15 (plan 7.5, R17, PM19): the timekeeper's result edit window, per
+ * role, on TS-01's path once the draw is recorded.
+ *  - Inside 30 minutes the edit is accepted: the result changes, the edit
+ *    count is 1, `completed_at` is unchanged (postgres), and both athletes
+ *    are told (`timekeeper_result_edited`, one row each).
+ *  - Timekeeper role: the simulator edits on its done screen (Edit result,
+ *    Red wins by the first finish, Save changes). Athlete roles: Green's bot
+ *    edits to Blue's win and Blue's verdict follows to YOU WON.
+ *  - After 30 minutes (completed_at backdated 31 minutes as postgres, a
+ *    fixture write on this test match) the server refuses an edit
+ *    `edit_window_closed`.
+ *
+ * Negative control (plan 7.5): a scratch backend whose edit window is
+ * shorter than the wait must turn `db:edit-inside-30-min-accepted` red first.
+ */
+const stub = TKS_STUBS.find((s) => s.id === "TS-15")!;
+
+async function rawEdit(client: Client, matchId: string, editCount: number): Promise<string | null> {
+  const { error } = await (client as unknown as { rpc: (n: string, a: unknown) => Promise<{ error: { hint?: string | null; message?: string } | null }> }).rpc("edit_match_result", {
+    p_match_id: matchId,
+    p_result: "draw",
+    p_winner_id: null,
+    p_submission_type_code: null,
+    p_finish_time_seconds: null,
+    p_expected_edit_count: editCount,
+  });
+  return error ? error.hint || error.message || "error" : null;
+}
+
+async function insideWindow(ctx: ScenarioCtx, matchId: string, completedBefore: string | null, athletes: string[]): Promise<void> {
+  const after = await tkDb.waitMatch(matchId, "edited", (m) => (m.result_edit_count ?? 0) >= 1, 20_000).catch(() => tkDb.match(matchId));
+  ctx.eq("db:edit-inside-30-min-accepted", { result_edit_count: 1, completed_at_unchanged: true }, {
+    result_edit_count: after?.result_edit_count ?? null,
+    completed_at_unchanged: !!completedBefore && after?.completed_at === completedBefore,
+  });
+  const told = await queryJson<{ recipient_athlete_id: string }>(
+    `select recipient_athlete_id from public.social_notifications where match_id = ${lit(matchId)} and kind = 'timekeeper_result_edited' order by recipient_athlete_id`,
+  );
+  ctx.eq("db:both-athletes-told", [...athletes].sort(), told.map((t) => t.recipient_athlete_id));
+}
+
+async function outsideWindow(ctx: ScenarioCtx, matchId: string, edit: () => Promise<string | null>): Promise<void> {
+  await ctx.step("completed_at backdated 31 minutes (fixture write on this test match)", () =>
+    psql(`update public.matches set completed_at = completed_at - interval '31 minutes' where id = ${lit(matchId)}`),
+  );
+  ctx.eq("server:edit-after-30-min-refused", "edit_window_closed", await edit());
+}
+
+const scenario: Scenario = {
+  id: "TS-15",
+  tier: "tks",
+  title: `${stub.covers}: per role on TS-01's path`,
+  needs: stub.needs,
+  simRoles: stub.simRoles,
+  negativeControl: stub.negativeControl,
+  async run(ctx) {
+    const cast = ctx.requireCast();
+    if (ctx.castMode?.kind !== "single") throw new HarnessError("TS-15 on three simulators is not written yet");
+    await recordControlSetting(ctx, stub);
+    if (ctx.castMode.role === "timekeeper") {
+      await timekeeperRole(ctx, cast.challenger.account as "red", cast.challenged.account as "green", undefined, {
+        afterRecordAsTimekeeper: async ({ matchId, ui, challenger, challenged }) => {
+          const before = (await tkDb.match(matchId))?.completed_at ?? null;
+          const code = (await queryJson<{ code: string }>(`select code from public.submission_types where status = 'active' order by category, sort_order limit 1`))[0]?.code;
+          if (!code) throw new HarnessError("no active submission type");
+          await ctx.step("the simulator opens Edit result", () => ui.idb.tapQ({ id: "result-edit-open" }, 10_000));
+          await ctx.step(`the simulator picks ${challenger.me.displayName}'s win`, () => ui.idb.tapQ({ id: `result-winner-${challenger.me.id}` }, 10_000));
+          await ctx.step(`the simulator picks the finish ${code}`, () => ui.idb.tapQ({ id: `result-submission-${code}` }, 10_000));
+          await ctx.step("the simulator saves the change", () => ui.idb.tapQ({ id: "result-record", label: "Save changes", enabled: true }, 10_000));
+          await insideWindow(ctx, matchId, before, [challenger.me.id, challenged.me.id]);
+          const edited = await tkDb.match(matchId);
+          const winner = (await queryJson<{ athlete_id: string }>(`select athlete_id from public.match_participants where match_id = ${lit(matchId)} and outcome = 'win'`))[0]?.athlete_id ?? null;
+          ctx.eq("db:the-edit-the-simulator-made", { result: "submission", winner: challenger.me.id }, { result: edited?.result ?? null, winner });
+          // The server's refusal of a late edit, asked with the simulator's own account through the API.
+          const blue = new MobileOpponent(ctx.cfg, ctx.identity("blue"), ctx.trace, ctx.password, { capabilities: [...V2_CAPS] });
+          try {
+            await blue.signIn();
+            await outsideWindow(ctx, matchId, () => rawEdit(blue.client, matchId, edited?.result_edit_count ?? 1));
+          } finally {
+            await blue.close().catch(() => undefined);
+          }
+        },
+      });
+      return;
+    }
+    await athleteRole(ctx, ctx.castMode.role, undefined, {
+      afterVerdictAsAthlete: async ({ matchId, tkSide, other }) => {
+        const before = (await tkDb.match(matchId))?.completed_at ?? null;
+        const r = await ctx.step("Green's bot edits the result to Blue's win (precondition)", () =>
+          tkSide.edit({ result: "submission", winnerId: ctx.ids.blue, submissionCode: "armbar", finishTimeSeconds: 1 }, 0),
+        );
+        ctx.eq("bot:green-edit-ok", true, r.ok, r.ok ? undefined : `${r.error.code} ${r.error.message}`);
+        await insideWindow(ctx, matchId, before, [ctx.ids.blue, other.me.id]);
+        const verdict = await pollUntil("Blue's verdict follows the edit", async () => {
+          const v = (await ctx.ui.readSummary()).verdict?.toUpperCase();
+          return v === "YOU WON" ? v : undefined;
+        }, { timeoutMs: 20_000 }).catch(async () => (await ctx.ui.readSummary()).verdict);
+        ctx.eq("ui:blue-verdict-follows-the-edit", "YOU WON", verdict);
+        await outsideWindow(ctx, matchId, async () => {
+          const late = await tkSide.edit({ result: "draw" }, 1);
+          return late.ok ? null : ((late.error as { code?: string; message?: string }).message ?? late.error.code);
+        });
+      },
+    });
+  },
+};
+export default scenario;

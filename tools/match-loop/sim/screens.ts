@@ -1010,15 +1010,18 @@ export class Screens {
       const closedBefore = await this.idb.dismissLogBox();
       const el = await this.idb.scrollTo({ id: "summary-exit" }, 8, "up", LOGBOX_CLEAR_INSET);
       const point = tapPoint(el);
-      const atTap = await this.idb.describe();
-      await this.idb.tap(el);
+      let atTap = await this.idb.describe();
+      // REVIEW-H-r3 m4: the tap guard closes a toast before the press; a toast it closed took
+      // nothing, so the read the press was made on is the post-guard one (no excuse from it).
+      const guardClosed = await this.idb.tap(el);
+      if (guardClosed) atTap = await this.idb.describe();
       try {
         await this.idb.waitGone({ id: "summary-exit" }, goneMs);
         return excuse ? { taps, logBoxRetap: true, logBoxExcuse: excuse } : { taps, logBoxRetap: false };
       } catch (e) {
         if (!(e instanceof ExpectationTimeout)) throw e;
         const els = await this.idb.describe();
-        const why = logBoxExcuseFor({ closedBefore, atTap, point, after: els });
+        const why = logBoxExcuseFor({ closedBefore: closedBefore && !guardClosed, atTap, point, after: els });
         if (taps === 2 || !why) {
           throw new ExpectationTimeout(
             `the verdict to close after ${taps === 1 ? "one tap" : "two taps"} on Back to Arena (#summary-exit)${

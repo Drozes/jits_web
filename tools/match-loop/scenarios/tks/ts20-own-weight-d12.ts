@@ -7,8 +7,10 @@ import { tkDb } from "../../oracle/tk-db";
 import { DevSim, sendLive } from "../../sim/dev-sim";
 import { T } from "../flows";
 import { TKS_STUBS } from "./stubs";
+import { recordControlSetting } from "./controls";
 import { READY_AT } from "./ts01-happy-path";
-import { finishWithADraw, bothLive, blueTapsReadyAt, expectOwnWeightMatch, ownWeightMatch } from "./ts19-own-weight-happy";
+import { appCallsSince } from "../../lib/kong";
+import { botCalls, finishWithADraw, bothLive, blueTapsReadyAt, expectOwnWeightMatch, ownWeightMatch } from "./ts19-own-weight-happy";
 
 /**
  * TS-20 (plan 7.5): two-athlete D-12. Both athletes are ready, Blue's start
@@ -31,14 +33,21 @@ import { finishWithADraw, bothLive, blueTapsReadyAt, expectOwnWeightMatch, ownWe
  */
 const stub = TKS_STUBS.find((s) => s.id === "TS-20")!;
 
-/** The new weight Red's bot edits to (a small change, under the big-change threshold). */
-const RED_NEW_LBS = 172.4;
+/**
+ * The new weight Red's bot edits to: a small change, under the big-change
+ * threshold, on two decimals whose one-decimal label (172.5) differs, so
+ * Blue's second ready proves the raw weight went out (REVIEW-H-r3 MJ5).
+ */
+const RED_NEW_LBS = 172.46;
 /** How long the interceptor holds Blue's start_match. */
 const HOLD_MS = 12_000;
 
-async function rawStart(client: Client, matchId: string): Promise<string | null> {
-  const { error } = await (client as unknown as { rpc: (n: string, a: unknown) => Promise<{ error: { hint?: string | null; message?: string } | null }> }).rpc("start_match", { p_match_id: matchId });
-  return error ? error.hint || error.message || "error" : null;
+async function rawStart(ctx: ScenarioCtx, client: Client, matchId: string): Promise<string | null> {
+  // Traced as raw:start_match, so the gateway count of the app's calls can subtract it.
+  return ctx.trace.rpc("bot:red", "raw:start_match", { matchId }, async () => {
+    const { error } = await (client as unknown as { rpc: (n: string, a: unknown) => Promise<{ error: { hint?: string | null; message?: string } | null }> }).rpc("start_match", { p_match_id: matchId });
+    return error ? error.hint || error.message || "error" : null;
+  });
 }
 
 const scenario: Scenario = {
@@ -51,6 +60,7 @@ const scenario: Scenario = {
   async run(ctx) {
     const role = ctx.castMode?.kind === "single" ? ctx.castMode.role : null;
     if (role !== "challenger" && role !== "challenged") throw new HarnessError(`TS-20 runs with Blue as an athlete (this run: ${role ?? "three simulators"})`);
+    await recordControlSetting(ctx, stub);
     await ownWeightMatch(ctx, role, (side, matchId, red) => d12(ctx, side, matchId, red));
   },
 };
@@ -75,11 +85,12 @@ async function d12(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: Mobi
       pollUntil("the app's held start_match", () => (/\[dev-sim\] delaying rpc start_match/.test(ctx.metro.slice(ctx.metroStart)) ? true : undefined), { timeoutMs: 8_000 }),
     );
     const heldAt = Date.now();
+    const heldIso = new Date(heldAt - 500).toISOString();
 
     const edited = await ctx.step(`Red edits its weight to ${RED_NEW_LBS} (Not my weight? Edit)`, () => side.reweighOwnWeight(RED_NEW_LBS));
     ctx.eq("bot:red-edit-ok", null, edited);
-    ctx.eq("db:the-edit-cleared-both-readies", [], await tkDb.ready(matchId), "D-12");
-    ctx.eq("server:start-refused-athletes-not-ready-after-the-edit", "athletes_not_ready", await rawStart(red.client, matchId));
+    ctx.eq("db:the-edit-cleared-both-readies", [], await tkDb.ready(matchId), "D-12 (the control's named oracle)");
+    ctx.eq("server:start-refused-athletes-not-ready-after-the-edit", "athletes_not_ready", await rawStart(ctx, red.client, matchId));
 
     // The UPDATED block's View testID (own-weight-updated) is a container idb does not list: read its
     // two texts, the tag TKS-161 and the line TKS-160 naming Red's new weight.
@@ -94,14 +105,24 @@ async function d12(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: Mobi
       { timeoutMs: 10_000 },
     ).catch(() => null);
     ctx.eq("ui:updated-tag-and-line-shown", true, !!updated && updated.includes(`${RED_NEW_LBS.toFixed(1)} lbs`), updated ?? "no UPDATED tag and line");
-    // "Ready at" names MY weight (TKS-142, readyLabel(myWeight)); the UPDATED line above names Red's new one.
-    const again = await pollUntil("Ready at offered again", async () => (await sim.idb.find({ ...READY_AT, enabled: true }))?.AXLabel ?? undefined, { timeoutMs: 10_000 }).catch(() => null);
-    ctx.eq("ui:ready-offered-again", true, !!again, again ?? "no enabled Ready at");
 
-    // The held call lands after the edit and must start nothing.
-    await pace(Math.max(0, heldAt + HOLD_MS + 3_000 - Date.now()));
+    // The held call lands after the edit (REVIEW-H-r3 m1): proven by the gateway, where the app's
+    // start_match shows as a refused call (4xx) beyond the bot's own raw one, and it starts nothing.
+    const landed = await pollUntil(
+      "the app's held start_match at the gateway",
+      async () => {
+        const st = await appCallsSince(ctx.cfg, heldIso, "start_match");
+        return st.some((x) => x >= 400) ? st : undefined;
+      },
+      { timeoutMs: HOLD_MS + 10_000 },
+    ).catch(() => null);
+    ctx.eq("app:the-held-start-reached-the-server-and-was-refused", true, !!landed, JSON.stringify(landed));
     const still = await tkDb.match(matchId);
     ctx.eq("db:the-held-start-started-nothing", { status: "pending", started: false }, { status: still?.status ?? null, started: !!still?.started_at });
+    // Ready is hidden while this phone's start is in flight (held here); once the held call is
+    // refused, the face-off offers "Ready at" again. "Ready at" names MY weight (TKS-142).
+    const again = await pollUntil("Ready at offered again", async () => (await sim.idb.find({ ...READY_AT, enabled: true }))?.AXLabel ?? undefined, { timeoutMs: 10_000 }).catch(() => null);
+    ctx.eq("ui:ready-offered-again-after-the-held-start-is-refused", true, !!again, again ?? "no enabled Ready at");
   } finally {
     await sendLive(red.client, blueId, DevSim.rpcOff).catch(() => undefined);
   }

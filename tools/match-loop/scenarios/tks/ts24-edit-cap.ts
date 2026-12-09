@@ -6,6 +6,7 @@ import { tkDb } from "../../oracle/tk-db";
 import { DevSim, sendLive } from "../../sim/dev-sim";
 import { T } from "../flows";
 import { TKS_STUBS } from "./stubs";
+import { recordControlSetting } from "./controls";
 import { READY_AT } from "./ts01-happy-path";
 import { finishWithADraw, bothLive, blueTapsReadyAt, expectOwnWeightMatch, ownWeightMatch } from "./ts19-own-weight-happy";
 
@@ -26,7 +27,8 @@ import { finishWithADraw, bothLive, blueTapsReadyAt, expectOwnWeightMatch, ownWe
  * must turn `server:third-edit-refused-weight-edit-limit` red first.
  */
 const stub = TKS_STUBS.find((s) => s.id === "TS-24")!;
-const HOLD_MS = 60_000;
+/** The interceptor's hold on Blue's start, re-armed for each both-ready pair (REVIEW-H-r3 n3). */
+const HOLD_MS = 20_000;
 
 const scenario: Scenario = {
   id: "TS-24",
@@ -38,6 +40,7 @@ const scenario: Scenario = {
   async run(ctx) {
     const role = ctx.castMode?.kind === "single" ? ctx.castMode.role : null;
     if (role !== "challenger" && role !== "challenged") throw new HarnessError(`TS-24 runs with Blue as an athlete (this run: ${role ?? "three simulators"})`);
+    await recordControlSetting(ctx, stub);
     await ownWeightMatch(ctx, role, (side, matchId, red) => editCap(ctx, side, matchId, red));
   },
 };
@@ -49,6 +52,8 @@ async function editCap(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: 
   await expectOwnWeightMatch(ctx, matchId, true);
   await ctx.step("Blue reaches the own-weight face-off (Ready at)", () => sim.idb.waitFor(READY_AT, T.step));
   const bothReady = async (label: string) => {
+    await ctx.step(`arm the interceptor live: hold Blue's start_match (${label})`, () => sendLive(red.client, blueId, DevSim.delay("start_match", HOLD_MS, true)));
+    await pace(800);
     ctx.eq(`bot:red-ready-${label}`, null, await side.markReadyOwnWeight());
     await blueTapsReadyAt(ctx, label, true);
     const r = await pollUntil("both ready rows", async () => {
@@ -58,20 +63,20 @@ async function editCap(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: 
     ctx.eq(`env:both-ready-${label}`, [blueId, red.me.id].sort(), [...r].sort());
   };
   try {
-    await ctx.step("arm the interceptor live: hold Blue's start_match", () => sendLive(red.client, blueId, DevSim.delay("start_match", HOLD_MS, true)));
-    await pace(800);
-    ctx.eq("bot:edit-while-not-ready-accepted", null, await side.reweighOwnWeight(171.2));
+    // Two-decimal weights whose one-decimal labels differ (REVIEW-H-r3 MJ5): every ready after an
+    // edit must carry the raw weight, or it is refused weight_changed and no ready row appears.
+    ctx.eq("bot:edit-while-not-ready-accepted", null, await side.reweighOwnWeight(171.23));
     await pace(1_500);
     await bothReady("first");
-    ctx.eq("bot:first-edit-after-ready-accepted", null, await side.reweighOwnWeight(171.8));
+    ctx.eq("bot:first-edit-after-ready-accepted", null, await side.reweighOwnWeight(171.86));
     ctx.eq("db:first-edit-cleared-both-readies", [], await tkDb.ready(matchId));
     await pace(1_500);
     await bothReady("second");
-    ctx.eq("bot:second-edit-after-ready-accepted", null, await side.reweighOwnWeight(172.4));
+    ctx.eq("bot:second-edit-after-ready-accepted", null, await side.reweighOwnWeight(172.37));
     ctx.eq("db:second-edit-cleared-both-readies", [], await tkDb.ready(matchId));
     await pace(1_500);
     await bothReady("third");
-    ctx.eq("server:third-edit-refused-weight-edit-limit", "weight_edit_limit", await side.reweighOwnWeight(173.0));
+    ctx.eq("server:third-edit-refused-weight-edit-limit", "weight_edit_limit", await side.reweighOwnWeight(173.04));
     ctx.eq("db:the-refused-edit-keeps-both-readies", [blueId, red.me.id].sort(), [...(await tkDb.ready(matchId))].sort());
   } finally {
     await sendLive(red.client, blueId, DevSim.rpcOff).catch(() => undefined);

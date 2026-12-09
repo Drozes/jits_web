@@ -1,14 +1,15 @@
 import type { Scenario, ScenarioCtx } from "../context";
 import type { MatchSide } from "../../bot/match-side";
-import type { MobileOpponent } from "../../bot/opponent";
 import { withAthleteColumns, CONSENT_COLUMNS } from "../../fixtures/timekeeper";
 import { lit, queryJson } from "../../lib/psql";
 import { HarnessError, pollUntil } from "../../lib/util";
 import { onInterrupt } from "../../lib/cleanup";
 import { tkDb } from "../../oracle/tk-db";
+import { appCallsSince } from "../../lib/kong";
 import { db } from "../../oracle/db";
-import { armAtLaunch, clearAtLaunch, DevSim } from "../../sim/dev-sim";
-import { matches } from "../../sim/idb";
+import { armAtLaunch, clearAtLaunch, DevSim, sendLive } from "../../sim/dev-sim";
+import { MobileOpponent } from "../../bot/opponent";
+import { matches, type Query } from "../../sim/idb";
 import { AI_PROCESSING_CONSENT_VERSION } from "@jits/shared/api/moderation";
 import { blueChallengesRed, blueEnds, blueRecordsDraw, bothConfirm, checkSummary, exitToArena, prepare, redChallengesBlue, T } from "../flows";
 import { TKS_STUBS } from "./stubs";
@@ -33,8 +34,47 @@ import { FILM_ON, filmCardSettled, READY_AT } from "./ts01-happy-path";
  */
 const stub = TKS_STUBS.find((s) => s.id === "TS-19")!;
 
+/** Red's rated weight for TS-19: two decimals whose one-decimal label (172.4) differs (REVIEW-H-r3 MJ5). */
+const RED_RAW_LBS = 172.37;
+
+/** The trace's own calls of an RPC by the bots (wrapper or raw), to subtract from the gateway's count. */
+export function botCalls(ctx: ScenarioCtx, rpc: string): number {
+  const wrappers: Record<string, string[]> = {
+    start_match: ["startMatch", "startMatchAsTimekeeper"],
+    check_opponent_weight: ["checkOpponentWeight"],
+    mark_match_ready: ["markReady", "markMatchReady"],
+  };
+  const names = new Set([...(wrappers[rpc] ?? []), `raw:${rpc}`]);
+  return ctx.trace.entries.filter((e) => e.kind === "rpc" && names.has(e.name)).length;
+}
+
+/**
+ * Watch Blue's screen for the legacy check controls on every read until
+ * stopped (REVIEW-H-r3 m9); resolves the ids seen. Only buttons: the plate's
+ * container testID is not in idb's tree.
+ */
+export function watchLegacyControls(ctx: ScenarioCtx): { stop: () => Promise<string[]> } {
+  const seen = new Set<string>();
+  let on = true;
+  const loop = (async () => {
+    while (on) {
+      for (const e of await ctx.sim("blue").idb.describe().catch(() => [])) {
+        if ((LEGACY_CHECK_IDS as readonly string[]).includes(e.AXUniqueId ?? "")) seen.add(e.AXUniqueId!);
+      }
+      await new Promise((r) => setTimeout(r, 600));
+    }
+  })();
+  return {
+    stop: async () => {
+      on = false;
+      await loop;
+      return [...seen].sort();
+    },
+  };
+}
+
 /** The plate and the controls of the legacy weigh-in, none of which an own-weight face-off may show. */
-export const LEGACY_CHECK_IDS = ["faceoff-weight-check-plate", "weight-check-confirm", "weight-check-flag", "weight-confirm"] as const;
+export const LEGACY_CHECK_IDS = ["weight-check-confirm", "weight-check-flag", "weight-confirm"] as const;
 
 export async function legacyCheckOnScreen(ctx: ScenarioCtx): Promise<string[]> {
   const els = await ctx.idb.describe();
@@ -50,8 +90,8 @@ const scenario: Scenario = {
   async run(ctx) {
     const role = ctx.castMode?.kind === "single" ? ctx.castMode.role : null;
     if (role !== "challenger" && role !== "challenged") throw new HarnessError(`TS-19 runs with Blue as an athlete (this run: ${role ?? "three simulators"})`);
-    await ownWeightMatch(ctx, role, async (side, matchId) => {
-      await happyPath(ctx, side, matchId);
+    await ownWeightMatch(ctx, role, async (side, matchId, red) => {
+      await happyPath(ctx, side, matchId, red);
     });
   },
 };
@@ -101,16 +141,13 @@ export async function ownWeightMatch(
           matchId = outcome.matchId;
           const ms = await db.matchesForChallenge(id);
           ctx.eq("db:the-accept-the-simulator-made-created-the-match", [matchId], ms.map((m) => m.id));
-          // PM-TKS-87: the accepter's arena broadcast is judged only when the bot entered by it (a bot
-          // that entered by the started UPDATE closes its channel at once); else its path is recorded.
-          if (outcome.via === "broadcast") {
-            await ctx.expect("bot:match_started-broadcast-received", matchId, async () => {
-              const ev = await red.events.waitFor("match_started broadcast", (e) => e.kind === "match_started" && e.challengeId === id, 8_000, 0);
-              return (ev as { matchId: string }).matchId;
-            });
-          } else {
-            ctx.info("bot:match_started-entry-path", "how the challenger bot entered the match", outcome.via);
-          }
+          // REVIEW-H-r3 m6: the accepter's arena broadcast, always judged (the bot keeps the topic
+          // open for a 2 s grace window after it enters); the entry path is recorded alongside.
+          ctx.info("bot:match_started-entry-path", "how the challenger bot entered the match", outcome.via);
+          await ctx.expect("bot:match_started-broadcast-received", matchId, async () => {
+            const ev = await red.events.waitFor("match_started broadcast", (e) => e.kind === "match_started" && e.challengeId === id, 8_000, 0);
+            return (ev as { matchId: string }).matchId;
+          });
         }
         note("match_rules", (await matchRules(matchId)) ?? null);
         const side = await ctx.matchSide(red, matchId);
@@ -124,6 +161,8 @@ export async function ownWeightMatch(
     const removed = await clearAtLaunch(sim.udid, ctx.cfg.bundleId).catch(() => "clear failed");
     note("dev_sim_default_cleared", { removed });
     unhook();
+    // A running app keeps the simulated camera and any live interceptor fault it was sent: close it.
+    await sim.simctl.terminate();
   }
 }
 
@@ -197,7 +236,7 @@ export async function blueTapsReadyAt(ctx: ScenarioCtx, label: string, opponentR
       "the face-off settled",
       async () => {
         const els = await sim.idb.describe();
-        if (opponentReady && !els.some((e) => e.AXLabel === "READY")) return undefined;
+        if (opponentReady && !els.some((e) => e.AXUniqueId === "vs-plate-right-readiness" && e.AXLabel === "READY")) return undefined;
         return els.find((e) => matches(e, { ...READY_AT, enabled: true }));
       },
       { timeoutMs: 15_000 },
@@ -205,7 +244,18 @@ export async function blueTapsReadyAt(ctx: ScenarioCtx, label: string, opponentR
   );
   // The tree at the tap, for the investigation of dropped taps (INVESTIGATE-OW-TAP-BROADCAST.md).
   ctx.trace.note("harness", "ready_tap_tree", (await sim.idb.describe()).map((e) => `${e.type}|${e.AXUniqueId ?? ""}|${e.AXLabel ?? ""}|${JSON.stringify(e.frame ?? null)}`));
-  await ctx.step(`Blue taps Ready at (${label})`, () => sim.idb.tap(button));
+  await ctx.step(`Blue taps Ready at (${label})`, async () => sim.idb.tap(sim.idb.onScreen(button) ? button : await sim.idb.scrollTo({ ...READY_AT, enabled: true })));
+}
+
+/**
+ * Wait for a control, scroll it into view when it sits below the fold (the
+ * face-off's flag panels push their buttons off screen: TS-21's first keep
+ * tap landed at y 964 on an 874 pt screen), then tap it once.
+ */
+export async function tapInView(ctx: ScenarioCtx, q: Query, timeoutMs = 15_000): Promise<void> {
+  const sim = ctx.sim("blue");
+  const el = await sim.idb.waitFor(q, timeoutMs);
+  await sim.idb.tap(sim.idb.onScreen(el) ? el : await sim.idb.scrollTo(q));
 }
 
 /** The own-weight stamp on the match row (both phones sent `own_weight_v1`): the server's effect, read as postgres. */
@@ -214,17 +264,47 @@ export async function expectOwnWeightMatch(ctx: ScenarioCtx, matchId: string, wa
   ctx.eq(want ? "db:own-weight-rules-from-both-capabilities" : "db:legacy-rules", { own_weight_only: want, requires_timekeeper: false }, m ? { own_weight_only: m.own_weight_only, requires_timekeeper: m.requires_timekeeper } : null);
 }
 
-async function happyPath(ctx: ScenarioCtx, side: MatchSide, matchId: string): Promise<void> {
+async function happyPath(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: MobileOpponent): Promise<void> {
   const sim = ctx.sim("blue");
+  const windowStart = new Date(Date.now() - 1_000).toISOString();
   await expectOwnWeightMatch(ctx, matchId, true);
   await ctx.step("Blue reaches the own-weight face-off (Ready at)", () => sim.idb.waitFor(READY_AT, T.step));
-  ctx.eq("ui:no-check-plate-at-the-face-off", [], await legacyCheckOnScreen(ctx));
+  // REVIEW-H-r3 m9: the legacy check controls are watched on every read until live, not once.
+  const plate = watchLegacyControls(ctx);
   ctx.eq("ui:film-card-on-with-no-tap", FILM_ON.label, await filmCardSettled(sim.idb), "simulated camera, consent seeded current");
 
-  // Red readies first (its row is a precondition); Blue's tap is the second ready row.
+  // REVIEW-H-r3 MJ5 (PM-TKS-38): Red's rated weight on a two-decimal value whose one-decimal label
+  // differs (an edit while not ready, not counted), so a ready that sends the drawn label instead of
+  // the raw weight is refused weight_changed and Blue's ready row never appears.
+  ctx.eq("bot:red-weight-on-two-decimals", null, await ctx.step(`Red edits its weight to ${RED_RAW_LBS} (precondition)`, () => side.reweighOwnWeight(RED_RAW_LBS)));
+  await pollUntil("Blue's face-off shows Red's new weight", async () => ((await sim.idb.describe()).some((e) => (e.AXLabel ?? "").includes(RED_RAW_LBS.toFixed(1))) ? true : undefined), { timeoutMs: 15_000 }).catch(() => false);
+  // The control for that proof, in place: the server refuses a ready carrying the DRAWN label at
+  // this weight (asked as Blue through the API, a refusal writes no row), so Blue's accepted ready
+  // below can only have carried the raw weight.
+  const blueApi = new MobileOpponent(ctx.cfg, ctx.identity("blue"), ctx.trace, ctx.password, { capabilities: [...V2_CAPS] });
+  try {
+    await blueApi.signIn();
+    const label = Number(RED_RAW_LBS.toFixed(1));
+    const r = await ctx.trace.rpc("probe:blue-api", "raw:mark_match_ready", { seen: label }, async () => {
+      const { error } = await (blueApi.client as unknown as { rpc: (n: string, a: unknown) => Promise<{ error: { hint?: string | null; message?: string } | null }> }).rpc("mark_match_ready", { p_match_id: matchId, p_opponent_weight_seen: label });
+      return error ? error.hint || error.message || "error" : null;
+    });
+    ctx.eq("server:a-ready-with-the-drawn-label-is-refused", "weight_changed", r, `${label} sent against Red's rated ${RED_RAW_LBS}`);
+  } finally {
+    await blueApi.close().catch(() => undefined);
+  }
+  // A negative control of the app-start proof (REVIEW-H-r3 MJ1), run on request only: the
+  // interceptor drops every start_match of the app, and TS-19 must then go red.
+  if (process.env.MATCH_LOOP_PROBE === "drop-app-start") {
+    await sendLive(red.client, ctx.ids.blue, DevSim.drop("start_match", true));
+    ctx.info("env:probe-drop-app-start", "PROBE: the app's start_match calls are dropped; this run must be red", true);
+  }
+
+  // Red readies first (its row is a precondition); Blue's tap is the second ready row. The bot
+  // never starts (REVIEW-H-r3 MJ1): only the app's own auto-start can start this match.
   const redReady = await ctx.step("Red taps Ready at (precondition)", () => side.markReadyOwnWeight());
   ctx.eq("bot:red-ready", null, redReady);
-  const botRun = side.readyOwnWeight(T.handshake, { tapReady: false });
+  const botRun = side.readyOwnWeight(T.handshake, { tapReady: false, autoStart: false });
   botRun.catch(() => undefined);
   await blueTapsReadyAt(ctx, "one tap", true);
   const rows = await pollUntil(
@@ -235,16 +315,21 @@ async function happyPath(ctx: ScenarioCtx, side: MatchSide, matchId: string): Pr
     },
     { timeoutMs: T.db },
   ).catch(() => [] as { athlete_id: string; ready_at: string }[]);
-  ctx.eq("db:blue-ready-row-from-the-simulator", true, rows.some((r) => r.athlete_id === ctx.ids.blue));
+  ctx.eq("db:blue-ready-accepted-at-the-raw-two-decimal-weight", true, rows.some((r) => r.athlete_id === ctx.ids.blue), `Red rated at ${RED_RAW_LBS}, drawn ${RED_RAW_LBS.toFixed(1)}`);
   const outcome = await bothLive(ctx, botRun);
-  ctx.info("bot:start-outcome", "who started and the countdown's length", { via: outcome.kind === "started" ? outcome.via : outcome.kind, countdownSeconds: outcome.countdownSeconds ?? null, refusals: outcome.refusals });
+  ctx.eq("bot:followed-the-apps-start", "reconciler", outcome.kind === "started" ? outcome.via : outcome.kind, "the bot made no start_match call");
+  ctx.info("bot:countdown-seconds", "the countdown's length the bot followed", outcome.countdownSeconds ?? null);
   const live = await tkDb.match(matchId);
   const second = Math.max(...rows.map((r) => Date.parse(r.ready_at)));
   const gap = live?.started_at ? Date.parse(live.started_at) - second : null;
   ctx.eq("db:start-within-2s-of-the-second-ready", true, gap !== null && gap >= 0 && gap <= 2_000, `started_at minus the second ready_at: ${gap} ms`);
+  const starts = await appCallsSince(ctx.cfg, windowStart, "start_match");
+  ctx.eq("app:started-the-match", true, starts.includes(200), `the app's start_match statuses at the gateway ${JSON.stringify(starts)}; the bot made ${botCalls(ctx, "start_match")}`);
+  ctx.eq("ui:no-check-plate-at-any-point", [], await plate.stop());
   const checks = await tkDb.athleteChecks(matchId);
   ctx.eq("db:zero-weight-check-rows", 0, checks.length);
-  ctx.eq("trace:no-check-opponent-weight-call", 0, ctx.trace.entries.filter((i) => i.name === "checkOpponentWeight" || i.name === "raw:check_opponent_weight").length);
+  const appChecks = (await appCallsSince(ctx.cfg, windowStart, "check_opponent_weight")).length;
+  ctx.eq("app:no-check-opponent-weight-call", 0, appChecks, "the app's calls at the stack's gateway (user agent ELORATED/...), REVIEW-H-r3 MJ3");
   ctx.skip("ui:interaction-count", "the interaction counter (REVIEW-H-r1 m7) is not built");
 
   await finishWithADraw(ctx, side);

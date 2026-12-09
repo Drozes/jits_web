@@ -73,6 +73,8 @@ const scenario: Scenario = {
     }
     ctx.skip("ui:timekeeper-v2-flag-on-is-a-timekeeper-match", "flag-ON timekeeper_v2 is TS-01's ground (a timekeeper match); not repeated here");
     ctx.skip("ui:pre-reset-invite-booking-is-legacy", "needs an invite booking made before the reset; not built");
+    ctx.skip("server:legacy-refusals-opponent-not-checked-and-weight-recheck-pending", "the legacy re-weigh and recheck refusals (REVIEW-H-r3 m9) need the legacy recheck flow driven to them: not written yet");
+    ctx.skip("db:legacy-match-completes", "each legacy case cancels before the start (the capability read is the point): not written yet");
   },
 };
 export default scenario;
