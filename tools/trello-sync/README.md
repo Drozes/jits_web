@@ -68,7 +68,7 @@ Shared options: `--config <file>` (default `config.json` here), `--repo <name>=<
   - card in Done, beads not closed: `status:<card>:closed`;
   - card in Blocked, beads not blocked: `status:<card>:blocked`;
   - card in Ideas, beads open, in progress or blocked: `status:<card>:deferred`;
-  - card in Current Sprint, Bug Fixes or Marketing, beads deferred: `status:<card>:open`.
+  - card in Current Sprint, Critical Bug Fixes or Marketing, beads deferred: `status:<card>:open`.
 
   bd's extra statuses map as `hooked` -> in progress and `pinned` -> open. Any other status is a warning and the card's list is left alone.
 - **Desc limit:** a synced section that would push a description past Trello's 16384 characters is a warning and is not written (checked in the plan and again right before the write).
@@ -110,7 +110,7 @@ No secrets. Board list and label names are still pending owner approval, so all 
 | `boardId` | Trello board short link or id. |
 | `beadsRepos`, `beadPrefixes`, `defaultRepo` | Canonical paths of the beads repos (always the main checkouts, never worktrees; `~` is expanded) and their id prefixes. |
 | `reopenRole` | List role (`sprint`, `bug` or `marketing`; default `sprint`) a card goes back to when the tool had placed it in Done or Blocked and its beads were reopened or unblocked. |
-| `lists` | List name -> `{role}`; roles: `sprint` (bead open / in_progress), `bug` (type bug), `idea` (status deferred + label `idea`), `marketing` (label `marketing`, type task), `blocked` (status blocked), `done` (closed). `"create": false` keeps `setup-board` from creating it. The owner-approved board has Current Sprint, Bug Fixes, Ideas, "Social Media, Marketing & Community", Blocked and Done; `setup-board` creates Blocked and Done. |
+| `lists` | List name -> `{role}`; roles: `sprint` (bead open / in_progress), `bug` (type bug), `idea` (status deferred + label `idea`), `marketing` (label `marketing`, type task), `blocked` (status blocked), `done` (closed). `"create": false` keeps `setup-board` from creating it. The owner-approved board has Current Sprint, Critical Bug Fixes, Ideas, "Social Media, Marketing & Community", Blocked and Done; `setup-board` creates Blocked and Done. |
 | `labels` | Trello label -> `{beadLabel, repo, color}` (Trello color names): adds the bead label on create and routes the new bead to a repo. Approved set: Mobile (blue) and Web (sky) route to jits_web, Backend (purple) to jr_be, Marketing (pink) adds `marketing`, Launch blocker (red) adds `launch-blocker`, Needs decision (orange) adds `needs-decision`. `setup-board` creates any that are missing. |
 | `linkedLabel` | Name and color of the tool-managed "Linked to beads" label (black). |
 | `roleDefaults` | Bead type, priority, status and labels per role for CREATE proposals. |

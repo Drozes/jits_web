@@ -233,7 +233,7 @@ test("config: approved board structure (lists with roles, labels with routing)",
     Object.entries(raw.lists).map(([n, s]) => [n, s.role]),
     [
       ["Current Sprint", "sprint"],
-      ["Bug Fixes", "bug"],
+      ["Critical Bug Fixes", "bug"],
       ["Ideas", "idea"],
       ["Social Media, Marketing & Community", "marketing"],
       ["Blocked", "blocked"],

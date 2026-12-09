@@ -15,7 +15,7 @@
   "beadLabelsOnCreate": ["trello"],
   "lists": {
     "Current Sprint": { "role": "sprint" },
-    "Bug Fixes": { "role": "bug" },
+    "Critical Bug Fixes": { "role": "bug" },
     "Ideas": { "role": "idea" },
     "Social Media, Marketing & Community": { "role": "marketing" },
     "Blocked": { "role": "blocked", "create": true },

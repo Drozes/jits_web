@@ -288,7 +288,7 @@ test("placement: a card the tool put in Done whose bead was reopened moves back 
   assert.equal(byId(plan, `move:${card.shortLink}`).to, "Current Sprint");
   assert.equal(byId(plan, `status:${card.shortLink}:closed`), undefined, "no proposal to re-close the bead");
   plan = buildPlan({ board, beads: allBeads(db), config: testConfig({ reopenRole: "bug" }) });
-  assert.equal(byId(plan, `move:${card.shortLink}`).to, "Bug Fixes");
+  assert.equal(byId(plan, `move:${card.shortLink}`).to, "Critical Bug Fixes");
   db.jr_be.find((b) => b.id === "jr_be-p9x").status = "deferred";
   plan = buildPlan({ board, beads: allBeads(db), config: testConfig() });
   assert.equal(byId(plan, `move:${card.shortLink}`).to, "Ideas", "a deferred bead goes back to Ideas");

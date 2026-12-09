@@ -192,7 +192,7 @@ export function mockBd(db = loadBeads(), { failStatusUpdate = false } = {}) {
  * card/bead pairs covering every list role and every drift case:
  *   Android version        Current Sprint  <- jits-mafl.4 open          in sync, needs block+label
  *   User profiles...       Current Sprint  <- jits-a4fw closed           beads win: move to Done
- *   Registration...        Bug Fixes       <- jits-nvw3 open bug         in sync
+ *   Registration...        Critical Bug Fixes       <- jits-nvw3 open bug         in sync
  *   ELO RATED Seasons      Ideas           <- jits-02vo.9 deferred       in sync
  *   Gi version...          Ideas           <- jits-k3m1 in_progress      beads win: move to Current Sprint
  *   Automation pathways... Marketing       <- jr_be-dd4 open             in sync
