@@ -227,12 +227,13 @@ export function FaceoffTimekeeper({ matchId }: FaceoffTimekeeperProps) {
       ) : (
         <>
           <LockedRecordLine />
+          {/* P-TKS-05 frame 6: the consent fallback under the camera, above the rows (VISUAL-CONFORMANCE m-1). */}
+          <TimekeeperConsentGate timekeeperId={timekeeperId} onRefuse={() => seat.release("consent_refused")} />
           <View>
             {rows.map((row) => (
               <FaceoffAthleteRow key={row.athleteId} row={row} />
             ))}
           </View>
-          <TimekeeperConsentGate timekeeperId={timekeeperId} onRefuse={() => seat.release("consent_refused")} />
           <StartControl gate={gate} starting={starting} onStart={start} />
         </>
       )}
@@ -303,6 +304,9 @@ function usePermissionTelemetry(
   }, [matchId, cameraResult, micResult]);
 }
 
+/** Two lines of the reason's type: the longest reason ("{B} UPDATED WEIGHT · ASK {A} TO TAP READY") wraps to two at 390 pt. */
+export const START_REASON_SLOT_MIN_HEIGHT = typeStep("body").lineHeight * 2;
+
 /** The locked record line (TKS-208, TKS-150): the timekeeper always records; recording starts with the match. */
 function LockedRecordLine() {
   const p = usePalette();
@@ -349,8 +353,9 @@ function StartControl({ gate, starting, onStart }: { gate: StartGate; starting: 
   }
   return (
     <View style={{ gap: 10 }}>
-      {gate.reason ? (
-        <View style={{ alignItems: "center" }}>
+      {/* The reason's slot is always there, two lines tall (VISUAL-CONFORMANCE M-1): Start never moves when the reason goes and it turns red. */}
+      <View testID="faceoff-start-reason-slot" style={{ alignItems: "center", justifyContent: "center", minHeight: START_REASON_SLOT_MIN_HEIGHT }}>
+        {gate.reason ? (
           <Text
             testID="faceoff-start-reason"
             className="font-mono-bold"
@@ -358,8 +363,8 @@ function StartControl({ gate, starting, onStart }: { gate: StartGate; starting: 
           >
             {startReasonText(gate.reason)}
           </Text>
-        </View>
-      ) : null}
+        ) : null}
+      </View>
       <FightButton testID="faceoff-start" label={TIMEKEEPER_COPY["TK-K6"]} height={72} disabled={!gate.canStart} onPress={onStart} />
       {gate.reason?.kind === "hold" ? (
         // P-TKS-04 frame 6 draws only this line under Start during a weight hold (PM-TKS-88 M-3).
