@@ -23,7 +23,7 @@
 - Closing the viewer is final: a drag callback or a late pan end after a close started (Android back mid-drag, an end-of-list close as a drag starts) can no longer spring the card back over the close, leave the screen unpopped or log the close twice; the dismiss pan reads the closing flag on the UI thread and never commits on a cancelled pan.
 - The viewer no longer refetches every lane and the bell per watched reel: public marks never re-read, and own marks re-read once when the viewer is gone (`createWatchedTracker().flush()`).
 - A quick second tap on a reel tile can no longer stack a second viewer (the guard holds until the viewer closed, at least 500 ms, `OPEN_GUARD_MS`).
-- Android back while a sheet is open is left to the sheet instead of closing the viewer.
+- Android back while a sheet is open is consumed and does nothing (no viewer close, and no instant pop of the modal by React Navigation); a viewer sheet that should close on back registers its own handler.
 
 ### Tooling: Trello <-> beads sync (`tools/trello-sync/`)
 

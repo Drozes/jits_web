@@ -314,18 +314,20 @@ describe("ViewerShell: closing is final (review S1)", () => {
     expect(mockCapture.mock.calls[0][1].tags["reels.reason"]).toBe("swipe_down");
   });
 
-  it("while a sheet is open, Android back is left to the sheet (N5): not consumed, no close", async () => {
+  it("while a sheet is open, Android back is consumed and does nothing (N5): no pop by React Navigation, no close", async () => {
     const back = backHandlers();
     render(<ViewerShell mode={laneMode()} />);
     act(() => mockOpenDone?.());
     act(() => mockViewerProps.onGesturesBlockedChange(true));
-    let consumed = true;
+    let consumed = false;
     act(() => {
       consumed = back.press();
     });
     await flush();
-    expect(consumed).toBe(false);
+    expect(consumed).toBe(true);
     expect(mockClose).not.toHaveBeenCalled();
+    expect(mockPop).not.toHaveBeenCalled();
+    expect(mockCapture).not.toHaveBeenCalled();
     act(() => mockViewerProps.onGesturesBlockedChange(false));
     act(() => {
       consumed = back.press();
