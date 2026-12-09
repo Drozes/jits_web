@@ -113,7 +113,7 @@ def caption(t):
 
 def sheet_title(t, sub):
     return (f'<div style="display: flex; flex-direction: column; gap: 6px; padding: 0 16px">'
-            f'{heading(t, 18, INK, "h1")}<p style="margin: 0">{body(sub, 12, INK2)}</p></div>')
+            f'{heading(t, 18, INK, "h1", "text-wrap: balance")}<p style="margin: 0; text-wrap: pretty">{body(sub, 12, INK2)}</p></div>')
 
 
 def sheet(inner):
@@ -276,8 +276,10 @@ def tile(r, ring, pressed=False, empty=False, href="P-SV-03-Viewer-Own.dc.html")
     if empty:  # the slot the card left (open) or flies back into (close)
         poster = f'<div style="width: 104px; height: 185px; border-radius: 4px; background: {VOID}"></div>'
     border = INK if ring else "transparent"
-    scale = "transform: scale(0.97); " if pressed else ""
-    label = "Watch " + r["who"][0].lower() + r["who"][1:] + (", unwatched" if ring else "")
+    scale = ""  # shipped tile: plain Pressable, no press feedback
+    who = r["who"]
+    who = "your" + who[4:] if who.startswith("Your") else who
+    label = "Watch " + who + (", unwatched" if ring else "")
     return (f'<a href="{href}" role="listitem" aria-label="{q(label)}" style="flex-shrink: 0; width: 112px; display: flex; flex-direction: column; gap: 6px; color: {INK}; {scale}">'
             f'<div style="width: 112px; height: 193px; box-sizing: border-box; padding: 2px; border: 2px solid {border}; border-radius: 6px">{poster}</div>'
             f'<div style="padding: 0 4px; min-height: 30px; display: flex; flex-direction: column; gap: 2px"><span style="font-family: {DM}; font-weight: 700; font-size: 12px; line-height: 16px; color: {INK}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{q(r["cap"])}</span></div></a>')
@@ -346,10 +348,10 @@ RING0 = {1, 2, 3, 4, 5, 6, 8}  # every reel not yet watched (own reel 7 was watc
 sv(1, "Home-Row-Tap", "Home row: tap a tile to open the story",
    "The Highlights row keeps its layout, order, snapping and copy (8.4, PM18). One thing changes: every unwatched reel carries the ring, "
    "other athletes' reels included (8.9, D-S3; today only your own reels can be unseen). The tapped tile is where the zoom open starts.",
-   [caption("Home, row at rest, finger down on your reel vs Dana Okafor"),
+   [caption("Home, row at rest; tapping your reel vs Dana Okafor"),
     phone(home(RING0, pressed=1) + mark(1, 20, 150) + mark(2, 136, 150) + mark(3, 360, 160), HOME_H, "Home with the Highlights row"),
     legend([
-        (1, "Press: the shipped Press scale (0.97, PressableScale; 0.85 opacity under Reduce Motion). Release measures this tile's poster rect (measureInWindow) and opens the viewer at this reel. Building, ghost, CTA, see-all and skeleton tiles are never stories (S1)."),
+        (1, "Tap: the shipped tile is a plain Pressable with no press feedback (reel-tile-ready.tsx), unchanged. Release measures this tile's poster rect (measureInWindow) and opens the viewer at this reel. Building, ghost, CTA, see-all and skeleton tiles are never stories (S1)."),
         (2, "Ring on other athletes' reels (new, 8.9). Same token (`unseen-ring`, ink, 2 pt, never Signal Red). Public rings come from the new `unseen` key of `get_public_highlights` (jr_be-iirf); a missing key reads as no ring, so the client can ship first. Your reel 7 (vs Leo Tanaka, off screen) was watched before, so it has no ring."),
         (3, "The story is this lane in feed order (8 reels on page 1 here), opened at the tapped reel and paging on through `loadMore`. Home's order is unchanged: a public reel's ring does not move it (8.9)."),
     ]),
@@ -376,15 +378,16 @@ sv(2, "Zoom-Open", "Zoom open from the tile",
    "The full-screen card starts scaled down onto the tapped tile and springs to full screen while the void backdrop fades in (8.4, S26). "
    "The poster is drawn in the first render, so the zoom starts on a picture, never on black; playback starts when the card lands.",
    [caption("Mid open, about 55% through"),
-    phone(home(RING0, empty=1) + dim + card + mark(1, cx + cw - 28, cy + 8) + mark(2, 20, 150) + mark(3, 340, 30), 844, "Zoom open, mid frame"),
+    phone(home(RING0, empty=1) + dim + card + mark(1, cx + cw - 28, cy + 8) + mark(2, 20, 150) + mark(3, 340, 30) + mark(4, cx + 8, cy + 8), HOME_H, "Zoom open, mid frame"),
     legend([
         (1, "The card: the full-screen page scaled so the 9:16 poster fills the tile, corners starting at the tile's 4 pt radius, sprung to full screen (stiffness 250, damping 28; about 300 ms). Poster from the shared cache key (8.5), so it is there in the first frame."),
         (2, "The tapped tile is hidden (opacity 0) for as long as the viewer is open, so the reel reads as lifted out of the row (under the card here)."),
         (3, "The `void` backdrop goes from 0 to 1 over the open. Taps and gestures are ignored until the open settles."),
+        (4, "No chrome during the open: the card is the bare poster. When the open settles and playback starts, the chrome (bars, top row, rail, meta) fades in over 150 ms (CHROME_FADE_MS); under Reduce Motion it appears instantly. Decided 2026-12-09 (was design gap B)."),
     ]),
     notes_block("Edge cases", [
         "Presentation: a transparentModal with no native animation and no native swipe-back, so Home stays mounted behind the zoom (8.1, S25).",
-        "Opened without a tile (single-reel mode: push, bell, match detail, summary, deep link): the page opens without the zoom.",
+        "Opened without a tile (single-reel mode: push, bell, match detail, summary, deep link): no zoom; a 200 ms fade in (as Reduce Motion).",
         "Reduce Motion: a 200 ms fade in instead of the zoom (8.7).",
     ])])
 
@@ -398,13 +401,13 @@ sv(3, "Viewer-Own", "Viewer: your own reel (bars on top, close top-right, rail w
     legend([
         (1, "Segmented bars (8.2, S9): 8 pt below the top inset, 8 pt side margins, 2 pt tall, 2 pt gaps, square ends; track ON_MEDIA ink at 35%, fill ON_MEDIA ink. Earlier reels full, later ones empty, the current one filling with playback. Not tappable; hidden from accessibility."),
         (2, "Mute (44 pt, C-V3 Mute / Unmute), left of Close. Sound on by default; the last choice is remembered per device in `reels:muted:v1` (D-S4, unchanged)."),
-        (3, "Close (44 pt, C-V4), top-right. Runs the close transition: zoom back into the tile (P-SV-08)."),
-        (4, "Left side of the top row: empty. Its old contents (the swipe hint C-V1 and the caught-up caption C-V2) are removed (S10)."),
+        (3, "Close (44 pt, C-V4), top-right. Runs the same close as swipe down (P-SV-08) and lands on Home (P-SV-09)."),
+        (4, "Left side of the top row: empty, decided 2026-12-09 (was design gap A). Its old contents (the swipe hint C-V1 and the caught-up caption C-V2) are removed (S10); the subject stays in the bottom meta."),
         (5, "Rail (unchanged, your reel): Share (Signal Red; \"Share to Instagram\" or \"Share reel\"), Save, Improve; Settings joins after a refused Photos permission. Any sheet or alert suspends the viewer: playback, the timer and every gesture, the dismiss included (S20)."),
         (6, "Meta (unchanged): no title on your own reel, then the date line and your @handle. Taps here go to the controls, never to a tap zone."),
     ]),
     notes_block("Playback", [
-        "The reel plays once (players never loop). At its end the story cuts to the next reel, exactly as a right tap does, with no pause after your own reel (S8).",
+        "The reel plays once (players never loop). At its end the story cuts to the next reel, exactly as a right tap does. There is no pause after your own reel: this follows from S8, not a separate decision.",
         "Your own reel still marks itself seen and sends viewer_opened (now with layout \"stories\" and method), as today (S23).",
     ])])
 
@@ -498,12 +501,12 @@ scale8 = 1 - 0.34 * d8
 back8 = 1 - 0.9 * d8
 rad8 = round(8 * d8, 1)
 dismiss_card = (f'<div style="position: absolute; z-index: 10; left: 0; top: 0; width: 390px; height: 844px; transform-origin: 50% 50%; transform: translateY({DY8}px) scale({scale8:.2f}); border-radius: {rad8 / scale8:.1f}px; overflow: hidden; background: #000">'
-                f'{viewer_face(R[5], seg_window(8, 5, 0.5), state="PAUSED, DRAGGED", bg=PLATE)}</div>')
+                f'{viewer_face(R[5], seg_window(14, 5, 0.5), state="PAUSED, DRAGGED", bg=PLATE)}</div>')
 dim8 = f'<div aria-hidden="true" style="position: absolute; inset: 0; z-index: 9; background: {VOID}; opacity: {back8:.2f}"></div>'
 sv(8, "Swipe-Down-Dismiss", "Swipe down to close (card shrinks, flies back into the tile)",
    "A downward drag moves the page as a card with the finger (x and y), shrinks it, rounds its corners and fades the backdrop to show Home (8.4, S27). "
    "Release past the threshold and the card flies into the current reel's tile; release early and it springs back.",
-   [caption(f"Mid drag on reel 5 (Jordan Cruz), dy = {DY8} pt, past the commit point"),
+   [caption(f"Mid drag on reel 5 (Jordan Cruz), dy = {DY8} pt, past the commit point; page 2 loaded (14 reels)"),
     phone(home({5, 6, 8}, empty=1) + dim8 + dismiss_card + mark(1, 300, 440) + mark(2, 20, 150) + mark(3, 330, 40), HOME_H, "Swipe down to dismiss, mid drag"),
     legend([
         (1, f"The card: scale = 1 - 0.34 x d with d = clamp(dy / 700, 0, 1) ({scale8:.2f} here), corners rounding up to 8 pt (the brand maximum; {rad8:g} pt drawn), playback and timer paused, chrome on. Upward movement during the drag is resisted at 15%."),
@@ -512,6 +515,7 @@ sv(8, "Swipe-Down-Dismiss", "Swipe down to close (card shrinks, flies back into 
     ]),
     notes_block("On commit (S29, S30)", [
         "The row scrolls without animation so the current reel's tile (Jordan Cruz) is fully visible: left alone if it already is, otherwise centred, clamped to the row's ends. The card then flies into that tile (spring stiffness 320, critically damped, about 300 ms) while the backdrop fades out; the tile shows again. Result: P-SV-09.",
+        "At commit the chrome fades out over 150 ms (CHROME_FADE_MS), so the card lands in the tile as a bare poster; instant under Reduce Motion. Decided 2026-12-09 (was design gap B).",
         "Every close runs this: swipe down, Close, end of list, Android back, the accessibility escape.",
         "No tile to fly into (single-reel mode, a deep link, a reel paged in beyond the row's tiles, an unmounted row): the card fades out while scaling to 0.92 over 200 ms. A cold-start close goes to Home.",
         "Reduce Motion: the card moves vertically only (no scale, no corners) and a commit fades it out over 200 ms.",
@@ -556,7 +560,7 @@ sv(10, "Next-Page-And-End", "Paging ahead (no spinner) and the true end",
     ])])
 
 # 11 Reduce motion and screen readers -----------------------------------------------------------------------
-vo = mark(1, 186, 400) + mark(2, 270, 108) + mark(3, 360, 118) + mark(4, 120, 758) + mark(5, 290, 590)
+vo = mark(1, 60, 300) + mark(2, 270, 108) + mark(3, 360, 118) + mark(4, 120, 758) + mark(5, 290, 590)
 sv(11, "Accessibility", "Screen readers and Reduce Motion",
    "Stories gestures are not discoverable with a screen reader, so each has an accessible equivalent, and every motion has a still alternative (8.7, S36 to S38). The numbers on the frame are the focus order.",
    [caption("VoiceOver on your own reel (reel 1 of 8)"),
@@ -576,25 +580,24 @@ sv(11, "Accessibility", "Screen readers and Reduce Motion",
         "Zoom open: a 200 ms fade in. Close: a 200 ms fade out.",
         "Swipe down: the card moves vertically only (no scale, no corners); a commit fades it out over 200 ms.",
         "Hold: the chrome fade is instant. The progress fill still moves (it conveys information).",
-        "The tile press dips to 0.85 opacity instead of scaling (shipped PressableScale).",
     ])])
 
 # 12 Error -------------------------------------------------------------------------------------------------
-segs12 = [1, 1, 1, 0, 0, 0, 0, 0]
-poster12 = (f'<div role="img" aria-label="Priya Shah&#39;s highlight, poster" style="position: absolute; inset: 0; background: {BRIGHT}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px">'
+segs12 = seg_window(14, 4, 0)  # page 2 loaded by reel 4: 10 segments
+poster12 = (f'<div role="img" aria-label="Priya Shah&#39;s highlight, poster" style="position: absolute; inset: 0; box-sizing: border-box; padding-bottom: 160px; background: {BRIGHT}; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px">'
             f'{ic("clapper", 22, INK3)}<span style="font-family: {MONO}; font-weight: 500; font-size: 10px; line-height: 16px; letter-spacing: 2px; color: {PH}">REEL 4 · PRIYA SHAH · POSTER</span></div>')
-msg = (f'<div style="position: absolute; z-index: 4; left: 0; right: 0; top: 520px; display: flex; justify-content: center">'
-       f'<span role="status" style="height: 26px; box-sizing: border-box; padding: 0 10px; border-radius: 2px; background: {OM_BADGE}; display: flex; align-items: center; font-family: {MONO}; font-weight: 500; font-size: 12px; line-height: 16px; letter-spacing: 1.12px; color: {OM_TEXT}">Couldn&#39;t play this one</span></div>')
+msg = (f'<div style="position: absolute; z-index: 4; left: 0; right: 0; top: 409px; display: flex; justify-content: center; pointer-events: none">'
+       f'<span role="status" aria-live="polite" style="height: 26px; box-sizing: border-box; padding: 0 10px; border-radius: 2px; background: {OM_BADGE}; display: flex; align-items: center; font-family: {MONO}; font-weight: 500; font-size: 12px; line-height: 16px; letter-spacing: 1.12px; color: {OM_TEXT}">Couldn&#39;t play this one</span></div>')
 err = (poster12 + scrims(False) + msg + bars(segs12) + header()
        + f'<div style="position: absolute; z-index: 5; left: 0; right: 0; bottom: 0; padding-bottom: {SAFE_BOTTOM}px; display: flex; flex-direction: column">'
        + f'<div style="display: flex; flex-direction: row; align-items: flex-end; gap: 10.5px; padding: 0 12px 10.5px 16px">{meta(R[4])}{rail(R[4])}</div></div>')
 sv(12, "Playback-Error", "Error: a reel fails to play (skips after 1.5 s)",
    "When the current reel fails (player error, or its page resolves to failed, replaced or not found), the page shows its poster with the mono line C-V10 for 1.5 s, then advances as a right tap would (8.3, S22).",
-   [caption("Reel 4 (Priya Shah) failed to play"),
-    phone(err + mark(1, 112, 64) + mark(2, 70, 523) + mark(3, 290, 726), 844, "Playback error"),
+   [caption("Reel 4 (Priya Shah) failed to play; page 2 loaded (14 reels)"),
+    phone(err + mark(1, 112, 64) + mark(2, 70, 412) + mark(3, 290, 726), 844, "Playback error"),
     legend([
-        (1, "The failed reel's segment stays empty. The reel is not marked watched and keeps its ring; `reels.viewer_error_skip` is logged."),
-        (2, "C-V10 \"Couldn't play this one\" over the poster for 1.5 s (ERROR_SKIP_MS), then the cut to reel 5, or the close at the true end. A held or sheet-suspended viewer waits. Drawn as a mono line on the on-media badge, centred under the middle; the spec fixes the copy and the timing, not the position."),
+        (1, "Segment empty while C-V10 shows; full once the story moves on."),
+        (2, "C-V10 \"Couldn't play this one\" over the poster for 1.5 s (ERROR_SKIP_MS), then the cut to reel 5, or the close at the true end. A held or sheet-suspended viewer waits. An on-media badge centred on the video area, outside the tap zones, not tappable, a polite live region (decided 2026-12-09, was design gap B). The reel is not marked watched and keeps its ring; `reels.viewer_error_skip` is logged."),
         (3, "Meta and rail stay on the page."),
     ]),
     notes_block("Single-reel mode", [
@@ -628,7 +631,7 @@ flow = arrow().join([
     flow_step(2, "Zoom open", "Card springs out of the tile, about 300 ms. P-SV-02.", "P-SV-02-Zoom-Open.dc.html"),
     flow_step(3, "Watch", "Bars on top, plays once, cuts to the next. P-SV-03, 04.", "P-SV-03-Viewer-Own.dc.html"),
     flow_step(4, "Move", "Tap left 1/3 or right 2/3, drag for the cube, hold to pause. P-SV-05 to 07.", "P-SV-05-Tap-Zones.dc.html"),
-    flow_step(5, "Keep going", "Pages load 5 ahead; holds, never spins; ends only when out. P-SV-10.", "P-SV-10-Next-Page-And-End.dc.html"),
+    flow_step(5, "Keep going", "Next page requested when 5 or fewer remain; holds, never spins; ends only when out. P-SV-10.", "P-SV-10-Next-Page-And-End.dc.html"),
     flow_step(6, "Close", "Swipe down, Close, back or the end: flies into the tile. P-SV-08.", "P-SV-08-Swipe-Down-Dismiss.dc.html"),
     flow_step(7, "Home", "Row rests on the last reel watched; rings gone. P-SV-09.", "P-SV-09-Home-After-Close.dc.html"),
 ])
@@ -677,7 +680,7 @@ map_inner = (
     + map_col("Gesture map (8.3, 8.4)", f'<div style="display: flex; flex-direction: column">{grows}</div>')
     + map_col("What changes vs today", plist([
         "The vertical pager becomes a horizontal story with an interactive cube between reels.",
-        "Reels stop looping: play once, then cut to the next; no pause after your own reel.",
+        "Reels stop looping: play once, then cut to the next; no pause after your own reel (follows from S8).",
         "Tap to pause becomes tap to move; hold pauses and fades the chrome.",
         "The 2 pt bottom bar becomes segmented bars at the top (at most 10, current fifth from the left).",
         "Close moves top-right with mute to its left (PM16).",
@@ -699,16 +702,16 @@ map_inner = (
     + map_col("Decided (2.4, owner and PM, 2026-12-09)", plist([
         "Public seen state is server-side: a new table plus `mark_public_highlight_seen` (jr_be-iirf); the client fails safe without it.",
         "Stories applies everywhere the viewer opens, the Film (Matches) tab included; single-reel mode is the same page with one segment (PM14).",
-        "Auto-advance does not pause after your own reel.",
+        "Auto-advance does not pause after your own reel: follows from S8.",
+        "Top row: the left side stays empty; Close and mute sit right-aligned; the subject stays in the bottom meta (was design gap A).",
+        "C-V10 is an on-media badge centred on the video area, not tappable, a polite live region. Chrome is hidden during the zoom open and fades in over 150 ms when playback starts (instant under Reduce Motion); at dismiss commit it fades out over 150 ms (was design gap B).",
         "At the true end the viewer closes with no caught-up message (C-V2 retired).",
         "Watched = the tapped reel at open, or 1 s of playback, or reaching the end; once per session; a failed reel keeps its ring.",
         "Errors: C-V10 for 1.5 s, then skip. Timings are the 8.11 constants, tuned on device in jits-19w7.3.",
     ]))
     + map_col("Still open", plist([
         "Spec Q10. Should Home's order lift unwatched public reels the way it lifts unwatched own reels? Default: no.",
-        "Spec Q11. Can many bars read as one long story rather than separate matches? Default: the 10-segment window; revisit after device QA.",
-        "Design gap A. The top row's left side: 8.2 says the reel's top line goes there, but its only contents (C-V1, C-V2) are removed. Drawn empty; the subject and tag stay in the bottom meta (S10).",
-        "Design gap B. The spec does not place the C-V10 line or say how the chrome enters at the end of the zoom. Drawn: C-V10 centred on a badge under the middle; chrome absent mid-open.",
+        "Spec Q11. Can many bars read as one long story rather than separate matches? Default: the 10-segment window; revisit after device QA."
     ]))
     + '</div></div>')
 

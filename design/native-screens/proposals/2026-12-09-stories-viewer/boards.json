@@ -3,7 +3,7 @@
     "file": "P-SV-00-Map.dc.html",
     "title": "Proposed (Dec 9): Stories viewer map (Flat Stories, Option B): flow, gestures, what changes, decisions, open points",
     "w": 1440,
-    "h": 1504
+    "h": 1542
   },
   {
     "file": "P-SV-01-Home-Row-Tap.dc.html",
@@ -15,13 +15,13 @@
     "file": "P-SV-02-Zoom-Open.dc.html",
     "title": "Proposed (Dec 9): Zoom open from the tile",
     "w": 390,
-    "h": 1521
+    "h": 1653
   },
   {
     "file": "P-SV-03-Viewer-Own.dc.html",
     "title": "Proposed (Dec 9): Viewer: your own reel (bars on top, close top-right, rail with red Share)",
     "w": 390,
-    "h": 1780
+    "h": 1820
   },
   {
     "file": "P-SV-04-Viewer-Friend.dc.html",
@@ -51,7 +51,7 @@
     "file": "P-SV-08-Swipe-Down-Dismiss.dc.html",
     "title": "Proposed (Dec 9): Swipe down to close (card shrinks, flies back into the tile)",
     "w": 390,
-    "h": 1764
+    "h": 1863
   },
   {
     "file": "P-SV-09-Home-After-Close.dc.html",
@@ -69,12 +69,12 @@
     "file": "P-SV-11-Accessibility.dc.html",
     "title": "Proposed (Dec 9): Screen readers and Reduce Motion",
     "w": 390,
-    "h": 1781
+    "h": 1735
   },
   {
     "file": "P-SV-12-Playback-Error.dc.html",
     "title": "Proposed (Dec 9): Error: a reel fails to play (skips after 1.5 s)",
     "w": 390,
-    "h": 1475
+    "h": 1508
   }
 ]

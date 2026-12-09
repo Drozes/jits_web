@@ -63,13 +63,13 @@ this proposed page (no sticky notes on Current app).
 
 1. Public seen state is server-side: a new table plus `mark_public_highlight_seen` (`jr_be-iirf`); the client fails safe without it.
 2. Stories applies everywhere the viewer opens, the Film (Matches) tab included; single-reel mode is the same page with one segment and holds at the end (PM14).
-3. Auto-advance does not pause after your own reel.
+3. Auto-advance does not pause after your own reel: this follows from S8, not a separate decision.
 4. At the true end the viewer closes with no caught-up message (C-V2 retired).
 5. Watched = the tapped reel at open, or 1 s of cumulative playback, or reaching the end; at most once per session; a failed reel keeps its ring.
+6. Top row (was design gap A): the left side stays empty; Close and mute sit right-aligned; the subject stays in the bottom meta.
+7. C-V10 and chrome entry (was design gap B): C-V10 is an on-media badge centred on the video area, outside the tap zones, not tappable, and a polite live region. Chrome stays hidden during the zoom open, then fades in over 150 ms (CHROME_FADE_MS) when the open settles and playback starts; it appears instantly under Reduce Motion. At dismiss commit the chrome fades out over 150 ms, so the card lands in the tile as a bare poster. Drawn on P-SV-02, P-SV-08 and P-SV-12.
 
 ## Still open
 
 1. Spec Q10: should Home's order lift unwatched public reels? Default no.
 2. Spec Q11: can many bars read as one long story? Default the 10-segment window.
-3. Design gap A: 8.2 puts "the reel's top line" on the left of the top row, but its only contents (C-V1, C-V2) are removed. Drawn empty; the subject and tag stay in the bottom meta (S10).
-4. Design gap B: the spec fixes C-V10's copy and timing but not its position, and does not say how the chrome enters at the end of the zoom. Drawn: C-V10 centred on the on-media badge under the middle; no chrome mid-open.

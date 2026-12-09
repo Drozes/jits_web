@@ -8,7 +8,7 @@ zone labels) is not app copy.
 
 | Id | String | Where | Board |
 |---|---|---|---|
-| C-V10 | Couldn't play this one | Mono line over the poster of a reel that fails to play, 1.5 s, then the story skips (8.3, S22). | P-SV-12 |
+| C-V10 | Couldn't play this one | Mono line on an on-media badge centred on the video area (not tappable, polite live region) over the poster of a reel that fails to play, 1.5 s, then the story skips (8.3, S22). | P-SV-12 |
 | C-V11 | Reel {n} of {total}, {subject line} | Label of the video area (adjustable); `{total}` is the loaded count with `+` while more may load (8.7, S36). | P-SV-11 |
 | C-V12 | Next reel | Accessibility action (8.7). | P-SV-11 |
 | C-V13 | Previous reel | Accessibility action (8.7). | P-SV-11 |

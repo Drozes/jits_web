@@ -122,7 +122,7 @@ def main(src, out):
         y += row_h + ROW_GAP
     unplaced = set(boards) - used
     assert not unplaced, f"boards not placed in any row: {unplaced}"
-    Path(out).write_text(json.dumps(canvas, indent=1, ensure_ascii=False) + "\n")
+    Path(out).write_text(json.dumps(canvas, ensure_ascii=False))  # one line, like the live file
     print(f"page {PAGE_ID}: {len(used)} boards, {len(ROWS)} rows, height {y}")
 
 
