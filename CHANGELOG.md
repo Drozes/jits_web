@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+### Mobile: Flat Stories viewer core (jits-19w7.1, specs/matches-tab section 8)
+
+OTA-eligible (no native dependency, no `app.json` change). The full-screen reel viewer becomes horizontal Stories: tap zones, press and hold, a 3D cube swipe, segmented progress bars and auto-advance. The shell (zoom open and close, swipe-down dismiss, seen marking, route) is jits-19w7.2; until that merges, the route keeps today's entry points (`ViewerScreen` / `ReelPager` in `viewer-screen.tsx` now render the stories viewer with no zoom and no swipe-down).
+
+**Added**
+- `apps/mobile/components/highlight-viewer/stories/`: `stories-viewer.tsx` (`StoriesViewer`, standalone over `StoriesViewerProps`), `stories-viewer-types.ts` (the slice 1 / slice 2 interface, byte-identical to spec 20.5), `use-stories-viewer.ts` (lane, landings, end-of-list rule with page retries after 2 s and 5 s, page-ahead at 5 remaining, preload of the next two reels with posters warmed, auto-advance on `playToEnd`, watched rule, error skip, landing telemetry), `use-stories-gestures.ts` (tap, 220 ms hold, cube pan on the UI thread raced against the shell's `dismissGesture`), `stories-cube.tsx`, `stories-face.tsx`, `stories-progress-bars.tsx` (10-segment window, current fifth from the left), `stories-gesture-layer.tsx` (the gesture layer behind the faces and the screen reader's one adjustable element with C-V11 to C-V15), `stories-chrome.tsx` (chrome fade on hold and on the shell's `chromeHidden`, 150 ms, instant under Reduce Motion), `stories-cannot-play.tsx` (C-V10 on-media badge, a polite live region), `stories-a11y.ts`, `stories-telemetry.ts` (`reels.viewer_error_skip` Sentry funnel event).
+- `apps/mobile/lib/highlight/stories-math.ts` (tap zones, axis lock, cube drag, release and face transforms, segment window, end-of-list decision, retry delays, watched rule), `apps/mobile/lib/highlight/poster-cache-key.ts` (one poster cache key for tile and viewer), `apps/mobile/lib/motion/stories-motion.ts` (cube springs, `CHROME_FADE_MS`), `apps/mobile/components/highlight-viewer/use-page-status.ts`.
+- `useHighlightProgress` (`packages/shared/src/hooks/use-highlight-progress.ts`) takes `{ live, seed }`: a neighbour page reads nothing and subscribes to nothing until it is current, starting from the prefetched progress.
+- Player pool: players no longer loop; `playToEnd` holds the last frame and tells the viewer; `setHeld`, `restart`, cumulative played seconds; Android uses `surfaceType="textureView"`.
+- Tests: `__tests__/components/highlight-viewer/stories-viewer.test.tsx`, `__tests__/lib/highlight/stories-math.test.ts`, stories cases in `reel-player-pool.test.ts`, `use-highlight-progress.test.ts` and `use-my-highlight.test.tsx`.
+
+**Changed**
+- Top row: mute then Close, right-aligned at the top right; the left side is empty. `viewer_opened` and `viewer_swiped` carry `layout: "stories"` and the landing `method` (`open`, `tap`, `swipe`, `auto`).
+- `viewer_opened` no longer marks the reel seen: the viewer emits `onReelWatched` (the tapped reel at open, any other after 1 s of playback or at its end, never a reel that failed) and the shell marks it.
+- The viewer lays out from `useWindowDimensions` on its first render (no blank first frame); page-ahead threshold `REEL_LOAD_MORE_THRESHOLD` is 5.
+
+**Removed**
+- The vertical pager (`reel-pager.tsx`, `reel-pager-page.tsx`, `use-reel-pager.ts`), the 2 pt bottom progress bar (`reel-progress-bar.tsx`), the tap-to-pause glyph, the swipe hint C-V1 (`swipe-hint.tsx`, `lib/highlight/swipe-hint.ts`, `lib/highlight/use-swipe-hint.ts`; `reels:swipe-hint:v1` is no longer read or written), the caught-up caption C-V2 and `reel-top-line.tsx`, with their tests.
+
 ### Tooling: Trello <-> beads sync (`tools/trello-sync/`)
 
 Dev tooling only; no app, backend or OTA impact. A plain-Node CLI that keeps the team's Trello planning board ("ELO RATED LANNING", `1WBeyrpN`) and the two beads databases (jits_web, jr_be) in step. Everything is a dry run unless `--apply` is passed; Trello-to-beads changes (links, new beads, status changes) run only for explicitly approved proposal ids.
