@@ -342,10 +342,10 @@ describe("Start (TK-K6) and its reason (frames 1, 2, 3, 6; P-TKS-04 frame 6)", (
     expect(textOf(s, "faceoff-stay-in-app")).toBe("Stay in the app. Away for more than 30 s, we ask someone else.");
   });
 
-  it("the locked record line: You always record, Recording starts with the match.", async () => {
+  it("the locked record line is the camera slot's now, beside the preview (VISUAL-CONFORMANCE m-2): never in the body", async () => {
     const s = render(<Screen />);
     await flush();
-    expect(s.getByTestId("faceoff-record-locked").props.accessibilityLabel).toBe("You always record. Recording starts with the match.");
+    expect(s.queryByTestId("faceoff-record-locked")).toBeNull();
     expect(s.queryByText("Record from my phone")).toBeNull();
   });
 
@@ -484,7 +484,7 @@ function structureAboveStart(s: ReturnType<typeof render>): string[] {
     const node = n as { props?: { testID?: string }; children?: unknown[] | null };
     const id = node.props?.testID;
     if (id === "faceoff-start") throw ids;
-    if (id && /^(faceoff-record-locked|faceoff-consent-slot|faceoff-start-reason-slot|faceoff-athlete-row-.+)$/.test(id)) ids.push(id);
+    if (id && /^(faceoff-consent-slot|faceoff-start-reason-slot|faceoff-athlete-row-.+)$/.test(id)) ids.push(id);
     (node.children ?? []).forEach(walk);
   };
   try {

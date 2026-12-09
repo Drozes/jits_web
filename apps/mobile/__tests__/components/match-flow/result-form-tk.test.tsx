@@ -321,6 +321,26 @@ describe("frame 2: time up, Draw preselected (P-TKS-07/2)", () => {
     expect(selected(chosen, "result-outcome-draw")).toBe(false);
   });
 
+  it("VISUAL-CONFORMANCE m-9: Record is bottom-anchored, the last block of a form that fills the screen, before and after the late Draw preselect", () => {
+    const anchored = (r: ReturnType<typeof renderTk>) => {
+      const form = r.getByTestId("result-form-tk");
+      const block = r.getByTestId("result-record-block");
+      expect(form.props.style.flexGrow).toBe(1);
+      expect(block.props.style.marginTop).toBe("auto");
+      // Nothing below the Record block, so content changes above it are absorbed by the auto margin.
+      const kids = (form.children as unknown as { props?: { testID?: string } }[]).filter((c) => typeof c !== "string");
+      expect(kids[kids.length - 1]?.props?.testID).toBe("result-record-block");
+      within(block).getByTestId("result-record");
+    };
+    const s = renderTk({ finalElapsedS: null, initialFinishSeconds: 300 });
+    anchored(s);
+    s.rerender(
+      <ResultStep matchId="M1" durationSeconds={360} me={REYES} opponent={OKAFOR} submissionTypes={TYPES} onRecorded={jest.fn()} entryPolicy="sole" finalElapsedS={360} />,
+    );
+    expect(selected(s, "result-outcome-draw")).toBe(true);
+    anchored(s);
+  });
+
   it("negative: one second short of full time is not time up", () => {
     const s = renderTk({ finalElapsedS: 359 });
     expect(selected(s, "result-outcome-draw")).toBe(false);

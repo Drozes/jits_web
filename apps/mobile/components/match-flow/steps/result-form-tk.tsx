@@ -279,7 +279,7 @@ export function ResultFormTk(props: ResultFormTkProps) {
     if (value) onSubmit(value);
   }
   return (
-    <View testID="result-form-tk" style={{ gap: 20 }}>
+    <View testID="result-form-tk" style={{ gap: 20, flexGrow: 1 }}>
       <ResultFormHeader endedAtSeconds={endedAtSeconds} title={RESULT_FORM_WORDS.title} notice={notice} kicker={timeUp ? C["TKS-274"] : null} />
       <OutcomeTiles athletes={athletes} outcome={form.outcome} winnerId={form.winnerId} onPickWinner={form.pickWinner} onPickDraw={form.pickDraw} />
       {form.outcome === "draw" ? (
@@ -296,7 +296,9 @@ export function ResultFormTk(props: ResultFormTkProps) {
           />
         </>
       )}
-      <View style={{ gap: 12 }}>
+      {/* Bottom-anchored (P-TKS-07 frames 1 and 2 draw Record low with a spacer): the late Draw preselect swapping the
+          finish picker for the match length above it never moves Record (VISUAL-CONFORMANCE m-9). */}
+      <View testID="result-record-block" style={{ gap: 12, marginTop: "auto" }}>
         <FightButton testID="result-record" label={busy ? RESULT_FORM_WORDS.busy : label} onPress={handleSubmit} disabled={!form.canSubmit} busy={busy} />
         <Text testID="result-recording-for" className="font-body" style={[typeStep("body"), { textAlign: "center", color: p.text2 }]}>
           {C["TKS-273"]({ athleteA: shortName(a.displayName), athleteB: shortName(b.displayName) })}

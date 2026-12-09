@@ -197,7 +197,8 @@ export function MatchStepRenderer(props: MatchStepRendererProps) {
   }
   if (step === "result") {
     return (
-      <View style={{ gap: 12 }}>
+      // The timekeeper's form fills the screen so its Record block sits low (VISUAL-CONFORMANCE m-9); others as shipped.
+      <View style={roles.viewer === "timekeeper" ? { gap: 12, flexGrow: 1 } : { gap: 12 }}>
         <ResultStep
           matchId={matchId}
           durationSeconds={durationSeconds}

@@ -2,7 +2,7 @@ import * as React from "react";
 import { ActivityIndicator, Linking, Modal, Text, View } from "react-native";
 import { useRouter, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Lock, Video } from "lucide-react-native";
+import { Video } from "lucide-react-native";
 import { HOME_HREF } from "@/lib/deep-links/retired-routes";
 import { exitMatchTo } from "@/lib/match-flow/exit-to";
 import { useMatchSyncContext, useStepMatchSync } from "@/lib/match-flow/match-sync-context";
@@ -226,7 +226,6 @@ export function FaceoffTimekeeper({ matchId }: FaceoffTimekeeperProps) {
         />
       ) : (
         <>
-          <LockedRecordLine />
           {/* P-TKS-05 frame 6: the consent fallback under the camera, above the rows (VISUAL-CONFORMANCE m-1). */}
           <TimekeeperConsentGate timekeeperId={timekeeperId} onRefuse={() => seat.release("consent_refused")} />
           <View>
@@ -307,28 +306,6 @@ function usePermissionTelemetry(
 /** Two lines of the reason's type: the longest reason ("{B} UPDATED WEIGHT · ASK {A} TO TAP READY") wraps to two at 390 pt. */
 export const START_REASON_SLOT_MIN_HEIGHT = typeStep("body").lineHeight * 2;
 
-/** The locked record line (TKS-208, TKS-150): the timekeeper always records; recording starts with the match. */
-function LockedRecordLine() {
-  const p = usePalette();
-  return (
-    <View
-      testID="faceoff-record-locked"
-      accessible
-      accessibilityLabel={`${TIMEKEEPER_COPY["TKS-208"]}. ${TIMEKEEPER_COPY["TKS-150"]}`}
-      style={{ gap: 4 }}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <Lock size={12} color={p.text2} />
-        <Mono bold color={p.text2}>
-          {TIMEKEEPER_COPY["TKS-208"].toUpperCase()}
-        </Mono>
-      </View>
-      <Mono spacing="caps" color={p.text3}>
-        {TIMEKEEPER_COPY["TKS-150"]}
-      </Mono>
-    </View>
-  );
-}
 
 /**
  * Start (TK-K6), the screen's one primary, with the reason it is disabled

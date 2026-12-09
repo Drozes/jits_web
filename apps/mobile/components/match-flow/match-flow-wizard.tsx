@@ -398,6 +398,8 @@ export function MatchFlowWizard({
                   paddingRight: Math.max(16, insets.right),
                   paddingBottom: 32 + insets.bottom,
                   gap: 16,
+                  // The timekeeper's result form is bottom-anchored (VISUAL-CONFORMANCE m-9): a late Draw preselect never moves Record.
+                  ...(step === "result" && roles.viewer === "timekeeper" ? { flexGrow: 1 } : {}),
                 }
           }
           keyboardShouldPersistTaps="handled"
@@ -420,7 +422,14 @@ export function MatchFlowWizard({
                   )
                 ) : null}
                 {ownWeightProps ? <OwnWeightFaceoffAboveCamera {...ownWeightProps} /> : null}
-                <MatchRecorderCamera step={cameraStep} optedIn={recording} capture={capture} matchId={matchId} />
+                <MatchRecorderCamera
+                  step={cameraStep}
+                  optedIn={recording}
+                  capture={capture}
+                  matchId={matchId}
+                  // The timekeeper's face-off: the locked record line sits beside the preview (VISUAL-CONFORMANCE m-2).
+                  recordLock={faceoff && roles.viewer === "timekeeper"}
+                />
                 <MatchStepRenderer
                   step={step}
                   exitHref={exitHref}
