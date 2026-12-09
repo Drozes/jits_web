@@ -25,12 +25,12 @@ export type NoReply = typeof NO_REPLY;
 /**
  * The ceiling for a call that belongs to no screen (a module store's read,
  * a one-shot press outside a component): resolves with the call's reply, or
- * null once it threw or `SEND_CEILING_MS` passed without one. A later reply
- * is dropped, so a lost call can never land over a newer one.
+ * null once it threw or `ms` (default `SEND_CEILING_MS`) passed without one.
+ * A later reply is dropped, so a lost call can never land over a newer one.
  */
-export function withinCeiling<T>(call: () => PromiseLike<T>): Promise<T | null> {
+export function withinCeiling<T>(call: () => PromiseLike<T>, ms: number = SEND_CEILING_MS): Promise<T | null> {
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(null), SEND_CEILING_MS);
+    const timer = setTimeout(() => resolve(null), ms);
     Promise.resolve()
       .then(call)
       .then(

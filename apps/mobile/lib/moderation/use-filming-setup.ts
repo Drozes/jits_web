@@ -1,6 +1,7 @@
 import * as React from "react";
 import { toast } from "@/components/ui/toast";
 import { useMatchRecorder } from "@/components/match-flow/match-recorder-context";
+import { withinCeiling } from "@/lib/match-flow/send-timing";
 import { consentedIn, giveAiConsent, useAiConsent } from "./ai-consent";
 import { AI_CONSENT_COPY } from "./moderation-copy";
 
@@ -34,6 +35,13 @@ export interface FilmingSetup {
     onDismiss: () => void;
   };
 }
+
+/**
+ * How long the setup waits on the OS camera and microphone prompts, one after the other (REVIEW-FIX-SETUP-r1 n-2):
+ * a person reading two system prompts needs longer than a network reply's `SEND_CEILING_MS`, but a request that
+ * never settles still ends the run.
+ */
+export const PERMISSION_PROMPTS_BOUND_MS = 60_000;
 
 /** How long the setup waits for the recorder to show the OS answer after the prompts closed. */
 export const PERMISSION_SETTLE_MS = 1_500;
@@ -76,7 +84,9 @@ export function useFilmingSetup(athleteId: string): FilmingSetup {
   const onAllow = React.useCallback(() => {
     setBusy(true);
     setError(null);
-    void giveAiConsent().then((ok) => {
+    // Bounded (harness TS-31): a write with no reply by SEND_CEILING_MS is a failure, so the sheet's Allow never
+    // spins for good and its Not now comes back; a late landing is the same consent (idempotent).
+    void withinCeiling(() => giveAiConsent()).then((ok) => {
       if (!aliveRef.current) return;
       setBusy(false);
       if (!ok) {
@@ -110,7 +120,9 @@ export function useFilmingSetup(athleteId: string): FilmingSetup {
       }
       const grantedNow = () => permRef.current?.granted === true;
       if (!grantedNow()) {
-        await requestRef.current();
+        // Bounded too, longer (the person is reading the prompts): a request that never settles ends the run
+        // (camera denied, if nothing was granted by then).
+        await withinCeiling(() => requestRef.current(), PERMISSION_PROMPTS_BOUND_MS);
         // The recorder's permission state lands on a later render; wait for it, bounded.
         const deadline = Date.now() + PERMISSION_SETTLE_MS;
         while (!grantedNow() && Date.now() < deadline && aliveRef.current) {
