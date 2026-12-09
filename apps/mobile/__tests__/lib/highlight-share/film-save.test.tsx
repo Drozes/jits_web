@@ -36,9 +36,11 @@ jest.mock("expo-file-system/legacy", () => ({
   }),
 }));
 const mockMedia = { requestPermissionsAsync: jest.fn(), saveToLibraryAsync: jest.fn() };
+const mockSharing: { current: { shareAsync: jest.Mock } | null } = { current: { shareAsync: jest.fn() } };
 jest.mock("@/lib/highlight-share/native-modules", () => ({
   ...jest.requireActual("@/lib/highlight-share/native-modules"),
   loadMediaLibrary: () => mockMedia,
+  loadSharing: () => mockSharing.current,
 }));
 const mockSign = jest.fn();
 jest.mock("@jits/shared/api/queries", () => ({
@@ -64,6 +66,7 @@ beforeEach(() => {
   mockMedia.requestPermissionsAsync.mockResolvedValue({ granted: true });
   mockMedia.saveToLibraryAsync.mockResolvedValue(undefined);
   mockSign.mockResolvedValue({ ok: true, data: "https://signed.example/v1.mp4" });
+  mockSharing.current = { shareAsync: jest.fn().mockResolvedValue(undefined) };
 });
 
 describe("saveMatchFilm: every outcome", () => {
@@ -75,12 +78,32 @@ describe("saveMatchFilm: every outcome", () => {
     expect(progress).toEqual([0.5, 1]);
     expect(mockMedia.saveToLibraryAsync).toHaveBeenCalledWith(TARGET);
     expect(mockDeleted).toContain(TARGET);
+    // Negative: granted access never opens the share sheet (the granted path is unchanged).
+    expect(mockSharing.current!.shareAsync).not.toHaveBeenCalled();
   });
 
-  it("permission refused: no sign, no download, nothing saved", async () => {
+  it("Photos access denied (iOS asks no more): the film still downloads, then goes to the share sheet, and the file goes when it closes", async () => {
     mockMedia.requestPermissionsAsync.mockResolvedValue({ granted: false });
+    const progress: (number | null)[] = [];
+    expect(await saveMatchFilm("V1", (f) => progress.push(f), NEVER)).toBe("shared");
+    expect(mockSign).toHaveBeenCalledWith({ tag: "client" }, "V1", 3600);
+    expect(progress).toEqual([0.5, 1]);
+    expect(mockSharing.current!.shareAsync).toHaveBeenCalledWith(TARGET, expect.objectContaining({ mimeType: "video/mp4", UTI: "public.mpeg-4", dialogTitle: FILM_SAVE_COPY.shareTitle }));
+    expect(mockMedia.saveToLibraryAsync).not.toHaveBeenCalled();
+    expect(mockDeleted).toContain(TARGET);
+  });
+
+  it("denied, and the share sheet fails or is dismissed with an error: the Settings line, and the file still goes", async () => {
+    mockMedia.requestPermissionsAsync.mockResolvedValue({ granted: false });
+    mockSharing.current!.shareAsync.mockRejectedValue(new Error("dismissed"));
     expect(await saveMatchFilm("V1", () => undefined, NEVER)).toBe("permission");
-    expect(mockSign).not.toHaveBeenCalled();
+    expect(mockDeleted).toContain(TARGET);
+  });
+
+  it("denied, with no share module: the Settings line (nothing else to offer)", async () => {
+    mockMedia.requestPermissionsAsync.mockResolvedValue({ granted: false });
+    mockSharing.current = null;
+    expect(await saveMatchFilm("V1", () => undefined, NEVER)).toBe("permission");
     expect(mockMedia.saveToLibraryAsync).not.toHaveBeenCalled();
   });
 

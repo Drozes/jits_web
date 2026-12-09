@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Mobile: film save with Photos access denied (owner demo 2026-12-09)
+
+**Fixed**
+- With Photos add access denied (iOS asks no more), Save to Photos no longer stops at the Settings toast: the film still downloads, then opens the system share sheet on the file ("Save Video" needs no app permission, or AirDrop), the cached file is deleted when the sheet closes on iOS, and a toast "Save straight to Photos next time" opens Settings on a tap. Both entry points (the film player and match detail's angle rows); the granted path is unchanged (`lib/highlight-share/film-save.ts`, `components/match-detail/film-save-button.tsx`).
 ### Mobile: hide athletes from rankings (jits-022u)
 
 JS-only (OTA-eligible on runtime 1.1 from `development`, and on runtime 1.0 as a cherry-pick onto a 1.0 base such as `6dce0d25`), no native, `app.json` / `app.config.js` or dependency change. Needs the jr_be `get_leaderboard`, `admin_set_ranking_hidden` and `admin_list_ranking_hidden` migration for the hiding to take effect; until it is on prod the Rankings tab falls back to the old direct select and the admin tool says the backend is outdated. First use: the App Store review accounts.
