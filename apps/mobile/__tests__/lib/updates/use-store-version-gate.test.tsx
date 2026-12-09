@@ -216,6 +216,56 @@ describe("useStoreVersionGate", () => {
     expect(third.result.current.gate).toBe("recommended");
   });
 
+  it("while required, a re-read that lowers min clears the block on the very next foreground", async () => {
+    read.mockResolvedValue(row("1.1"));
+    const { result } = await mount();
+    expect(result.current.gate).toBe("required");
+    read.mockResolvedValue(row("1.0"));
+    now += 1;
+    await foreground();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(result.current.gate).toBe("none");
+  });
+
+  it("skips the throttle while required, and applies it again once not required", async () => {
+    read.mockResolvedValue(row("1.1"));
+    const { result } = await mount();
+    expect(result.current.gate).toBe("required");
+
+    // Still required: every foreground re-reads, no matter how soon.
+    now += 1;
+    await foreground();
+    now += 1;
+    await foreground();
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(result.current.gate).toBe("required");
+
+    // Cleared: the 5 min throttle is back.
+    read.mockResolvedValue({ ok: true, data: null });
+    now += 1;
+    await foreground();
+    expect(read).toHaveBeenCalledTimes(4);
+    expect(result.current.gate).toBe("none");
+    now += 1;
+    await foreground();
+    expect(read).toHaveBeenCalledTimes(4);
+    now += STORE_GATE_CHECK_MIN_INTERVAL_MS;
+    await foreground();
+    expect(read).toHaveBeenCalledTimes(5);
+  });
+
+  it("while required, an in-flight read still blocks a second one", async () => {
+    read.mockResolvedValue(row("1.1"));
+    const { result } = await mount();
+    expect(result.current.gate).toBe("required");
+    read.mockImplementation(() => new Promise(() => {}));
+    now += 1;
+    await foreground();
+    now += 1;
+    await foreground();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
   it("a row deleted on the server clears a required gate", async () => {
     read.mockResolvedValue(row("1.1"));
     const { result } = await mount();
