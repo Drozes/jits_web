@@ -51,6 +51,24 @@ export function sheetNeedsConsent(request: Pick<TimekeeperRequest, "consentCurre
   return refusedForConsent || !request.consentCurrent;
 }
 
+/**
+ * Frame 1 or frame 2 for the sheet on screen, decided once (PM-TKS-91 m-11:
+ * nothing mounts or unmounts above Accept). `atOpen` is `sheetNeedsConsent`
+ * of the read that first showed the request; a later read never changes it,
+ * so a poll that finds `consentCurrent` changed (consent given or withdrawn on
+ * another device, a new consent version) leaves the block and its slot as
+ * they are. Only a `consent_required` refusal of an Accept turns it on: the
+ * server's answer to that tap, as the consent error is. Nothing turns it off
+ * while the sheet is open, not even the consent this sheet saves.
+ */
+export function sheetConsentShown(
+  atOpen: boolean | null,
+  request: Pick<TimekeeperRequest, "consentCurrent">,
+  refusedForConsent: boolean,
+): boolean {
+  return refusedForConsent || (atOpen ?? sheetNeedsConsent(request, false));
+}
+
 /** Decline asks first only inside the window after the request showed; never before it showed. */
 export function declineNeedsConfirm(shownAt: number | null, now: number): boolean {
   return shownAt != null && now - shownAt < DECLINE_CONFIRM_WINDOW_MS;
@@ -77,7 +95,10 @@ export interface TimekeepSheetState {
   /** TK-T5, to `expires_at`, on the server's clock. */
   secondsLeft: number | null;
   answering: "accept" | "decline" | null;
-  /** Frame 1 (consent block, "Accept and film", the must-allow line) rather than frame 2. */
+  /**
+   * Frame 1 (consent block, "Accept and film", the must-allow line) rather than frame 2.
+   * Decided when the request shows and held while the sheet is open (`sheetConsentShown`, m-11).
+   */
   needsConsent: boolean;
   /** The consent could not be saved (`AI_CONSENT_COPY.failed`); Accept stays available. */
   consentError: string | null;
@@ -117,7 +138,10 @@ export function useTimekeepSheet({ matchId, requestId }: Params): TimekeepSheetS
   const { within } = useSendCeiling();
   const [request, setRequest] = React.useState<TimekeeperRequest | null>(null);
   const [answering, setAnswering] = React.useState<"accept" | "decline" | null>(null);
+  /** Latched for the request on screen: once an Accept came back `consent_required`, the block stays. */
   const [refusedForConsent, setRefusedForConsent] = React.useState(false);
+  /** `sheetNeedsConsent` of the read that first showed the request (m-11); null before one shows. */
+  const [consentAtOpen, setConsentAtOpen] = React.useState<boolean | null>(null);
   const [consentError, setConsentError] = React.useState<string | null>(null);
   const alive = React.useRef(true);
   const closed = React.useRef(false);
@@ -226,7 +250,12 @@ export function useTimekeepSheet({ matchId, requestId }: Params): TimekeepSheetS
       ) {
         return;
       }
-      if (shownAtRef.current == null || prev?.requestId !== res.data.requestId) shownAtRef.current = Date.now();
+      if (shownAtRef.current == null || prev?.requestId !== res.data.requestId) {
+        shownAtRef.current = Date.now();
+        // Frame 1 or frame 2 is decided here, once per request shown (m-11).
+        setConsentAtOpen(sheetNeedsConsent(res.data, false));
+        setRefusedForConsent(false);
+      }
       requestRef.current = res.data;
       setRequest(res.data);
     } else if (res.ok && res.data.status === "accepted") await accepted();
@@ -293,7 +322,7 @@ export function useTimekeepSheet({ matchId, requestId }: Params): TimekeepSheetS
     [leave, over, matchId, within, release],
   );
 
-  const needsConsent = request ? sheetNeedsConsent(request, refusedForConsent) : false;
+  const needsConsent = request ? sheetConsentShown(consentAtOpen, request, refusedForConsent) : false;
 
   const accept = React.useCallback(() => {
     if (!requestRef.current || answeringRef.current || closed.current) return;
@@ -310,7 +339,8 @@ export function useTimekeepSheet({ matchId, requestId }: Params): TimekeepSheetS
             setConsentError(AI_CONSENT_COPY.failed);
             return release();
           }
-          setRefusedForConsent(false);
+          // The block stays after the consent is saved (m-11): it never unmounts above the busy
+          // Accept, and a retry after a failed accept records the consent again in the same tap.
         }
         await respond(true);
       } catch {

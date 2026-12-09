@@ -3,10 +3,11 @@
  * 4.2 Seat, 11): opened from a push (match only) or the realtime row (with
  * the request), it reads `get_timekeeper_request`, stamps `opened_at` once
  * (SEEN), counts down `ANSWER IN {m:ss}` (TK-T5) on the server clock, shows
- * who asked, the matchup on the compact VS plate, the match length and the
+ * who asked, the stacked matchup (PM-TKS-91 m-12), the match length and the
  * job in one line. When the timekeeper consent version is not current the
  * consent sits in the sheet and the primary is "Accept and film" (records
- * consent, then accepts); otherwise plain Accept. Decline is one tap, except
+ * consent, then accepts); otherwise plain Accept. Which frame is decided when
+ * the sheet opens and held while it is open (m-11). Decline is one tap, except
  * within 2 s of the request showing, when it asks first. It seats the
  * timekeeper on Accept and opens the match, closes on Decline, closes with
  * TK-T6 when the request is no longer open, and with TKS-N10 on
@@ -147,6 +148,31 @@ afterEach(() => {
 });
 
 const t6 = () => expect(toast.info).toHaveBeenCalledWith(C["TK-T6"]);
+const HIDDEN = { includeHiddenElements: true } as const;
+
+/**
+ * The child indices from the rendered root down to the node with this testID:
+ * its place in the tree. Anything that mounts or unmounts before it, in its
+ * parent or in any ancestor, changes the path.
+ */
+type JsonNode = { props: { testID?: string }; children: (JsonNode | string)[] | null };
+function pathTo(json: unknown, id: string, at: number[] = []): number[] | null {
+  if (!json || typeof json !== "object") return null;
+  const node = json as Partial<JsonNode>;
+  if (node.props?.testID === id) return at;
+  const kids = node.children ?? [];
+  for (let i = 0; i < kids.length; i++) {
+    const hit = pathTo(kids[i], id, [...at, i]);
+    if (hit) return hit;
+  }
+  return null;
+}
+function nodeAt(json: unknown, path: number[]): JsonNode {
+  return path.reduce((n, i) => n.children![i] as JsonNode, json as JsonNode);
+}
+function textOf(n: JsonNode | string): string {
+  return typeof n === "string" ? n : (n.children ?? []).map(textOf).join("");
+}
 /** Past the 2 s in which Decline asks first (DECLINE_CONFIRM_WINDOW_MS). */
 function pastConfirmWindow() {
   act(() => jest.advanceTimersByTime(DECLINE_CONFIRM_WINDOW_MS));
@@ -165,10 +191,10 @@ describe("timekeep sheet", () => {
     expect(s.getByTestId("timekeep-answer-in").props.accessibilityLabel).not.toBe(C["TK-T5"](102));
     s.getByText(C["TK-T1"]);
     s.getByLabelText(C["TKS-A022"]);
-    // Challenger first, on the compact VS plate, read as one element.
+    // Challenger first, on the stacked matchup (m-12), read as one element.
     expect(s.getByTestId("timekeep-matchup").props.accessibilityLabel).toBe(C["TKS-A002"]({ athleteA: "M. Reyes", athleteB: "D. Okafor" }));
-    expect(s.getByTestId("vs-plate-left-name")).toHaveTextContent("M. Reyes");
-    expect(s.getByTestId("vs-plate-right-name")).toHaveTextContent("D. Okafor");
+    expect(s.getByTestId("timekeep-matchup-left-name")).toHaveTextContent("M. Reyes");
+    expect(s.getByTestId("timekeep-matchup-right-name")).toHaveTextContent("D. Okafor");
     expect(s.getByTestId("timekeep-minutes")).toHaveTextContent(C["TKS-100"]({ n: "6" }));
     expect(s.getByTestId("timekeep-what")).toHaveTextContent(C["TKS-101"]);
     expect(s.getByTestId("timekeep-decline")).toHaveTextContent(C["TK-T4"]);
@@ -192,10 +218,58 @@ describe("timekeep sheet", () => {
     ]) {
       expect(s.queryByText(words)).toBeNull();
     }
-    expect(s.queryByText(/LBS|ELO|\d+\.\d/)).toBeNull();
-    expect(s.queryByTestId("vs-plate-left-weight")).toBeNull();
-    expect(s.queryByTestId("vs-plate-left-rating")).toBeNull();
-    expect(s.queryByTestId("vs-plate-your-side")).toBeNull();
+    expect(s.queryByText(/LBS|ELO|UNRATED|\d+\.\d/)).toBeNull();
+    // The matchup's halves hold the initials and the name, nothing else (X-02).
+    for (const side of ["left", "right"]) {
+      expect(s.getByTestId(`timekeep-matchup-${side}`)).toHaveTextContent(side === "left" ? "MRM. Reyes" : "DOD. Okafor");
+    }
+  });
+
+  describe("m-12: the matchup is the board's stacked matchup, not the compact row plate", () => {
+    it("each side stacks the initials over the name, and the large display VS sits between the sides", async () => {
+      const s = await open();
+      for (const [side, initials, name] of [
+        ["left", "MR", "M. Reyes"],
+        ["right", "DO", "D. Okafor"],
+      ] as const) {
+        expect(s.getByTestId(`timekeep-matchup-${side}`)).toHaveStyle({ flexDirection: "column" });
+        // The half draws exactly two things: the initials block first, then the name under it.
+        const half = nodeAt(s.toJSON(), pathTo(s.toJSON(), `timekeep-matchup-${side}`)!);
+        expect(half.children).toHaveLength(2);
+        expect(textOf(half.children![0])).toBe(initials);
+        expect((half.children![1] as JsonNode).props.testID).toBe(`timekeep-matchup-${side}-name`);
+        expect(s.getByTestId(`timekeep-matchup-${side}-name`)).toHaveTextContent(name);
+      }
+      // The VS band is decoration: hidden from screen readers, which read the group's TKS-A002 label.
+      const vs = s.getByTestId("timekeep-matchup-vs", HIDDEN);
+      expect(vs).toHaveTextContent(SHIPPED_COPY.vs);
+      expect(vs.props.className).toContain("font-display");
+      expect(vs).toHaveStyle({ fontSize: 48 });
+      s.getByTestId("timekeep-matchup-slash", HIDDEN);
+      expect(s.queryByTestId("timekeep-matchup-vs")).toBeNull();
+      expect(s.getByTestId("timekeep-matchup").props.accessible).toBe(true);
+      // Left half, right half, then the VS band drawn over the split between them.
+      const json = s.toJSON();
+      const left = pathTo(json, "timekeep-matchup-left")!;
+      const right = pathTo(json, "timekeep-matchup-right")!;
+      const band = pathTo(json, "timekeep-matchup-vs")!;
+      expect(left.slice(0, -1)).toEqual(right.slice(0, -1));
+      expect(left[left.length - 1]).toBeLessThan(right[right.length - 1]);
+      expect(band.slice(0, left.length - 1)).toEqual(left.slice(0, -1));
+    });
+
+    it("negative: the compact VS plate (the old row) is no longer drawn on the sheet", async () => {
+      const s = await open();
+      expect(s.queryByTestId("vs-plate")).toBeNull();
+      expect(s.queryByTestId("vs-plate-left")).toBeNull();
+      expect(s.queryByTestId("vs-plate-left-name")).toBeNull();
+      expect(s.queryByTestId("vs-plate-right-name")).toBeNull();
+      // The sources agree: no VsPlate import, no compact size on the asked person's sheet.
+      const fs = jest.requireActual<typeof import("node:fs")>("node:fs");
+      const path = jest.requireActual<typeof import("node:path")>("node:path");
+      const text = fs.readFileSync(path.resolve(__dirname, "../../../components/match-flow/crew/timekeep-sheet.tsx"), "utf8");
+      expect(text).not.toMatch(/VsPlate|size="compact"/);
+    });
   });
 
   it("frame 1 (consent not current): the consent block with the shipped words, Accept and film, and the must-allow line", async () => {
@@ -387,6 +461,85 @@ describe("timekeep sheet", () => {
     await flush();
     expect(mockGive).toHaveBeenCalledWith("timekeeper");
     expect(mockRespond).toHaveBeenCalledTimes(2);
+  });
+
+  describe("m-11: the consent block is decided when the sheet opens; nothing mounts or unmounts above Accept while it is open", () => {
+    const acceptAt = (s: Awaited<ReturnType<typeof open>>) => pathTo(s.toJSON(), "timekeep-accept");
+    async function poll() {
+      act(() => jest.advanceTimersByTime(TIMEKEEP_SHEET_POLL_MS));
+      await flush();
+    }
+
+    it("consent given on another device (a poll reads it current): frame 1 stays, Accept keeps its place and its words", async () => {
+      mockGetRequest.mockResolvedValue(consentNotCurrent);
+      const s = await open();
+      const before = acceptAt(s);
+      expect(before).not.toBeNull();
+      mockGetRequest.mockResolvedValue(pending);
+      await poll();
+      expect(mockGetRequest).toHaveBeenCalledTimes(2);
+      s.getByTestId("timekeep-consent");
+      expect(s.getByTestId("timekeep-must-allow")).toHaveTextContent(C["TKS-107"]);
+      expect(s.getByTestId("timekeep-accept")).toHaveTextContent(C["TKS-106"]);
+      expect(acceptAt(s)).toEqual(before);
+    });
+
+    it("consent withdrawn or a new consent version (a poll reads it not current): no block mounts above Accept", async () => {
+      const s = await open();
+      const before = acceptAt(s);
+      mockGetRequest.mockResolvedValue(consentNotCurrent);
+      await poll();
+      expect(mockGetRequest).toHaveBeenCalledTimes(2);
+      expect(s.queryByTestId("timekeep-consent")).toBeNull();
+      expect(s.getByTestId("timekeep-accept")).toHaveTextContent(C["TK-T3"]);
+      expect(acceptAt(s)).toEqual(before);
+    });
+
+    it("the consent this sheet saves never unmounts the block above the busy Accept, nor after an accept with no reply", async () => {
+      // Frame 2 at open, then the server's consent_required backstop brings the block (the tap's answer).
+      mockRespond.mockResolvedValueOnce({ ok: false, error: { code: "CONSENT_REQUIRED", message: "x" } });
+      mockRespond.mockReturnValueOnce(new Promise(() => undefined));
+      const s = await open();
+      fireEvent.press(s.getByTestId("timekeep-accept"));
+      await flush();
+      s.getByTestId("timekeep-consent");
+      const before = acceptAt(s);
+      // Accept and film: the consent is saved, the accept is in flight.
+      fireEvent.press(s.getByTestId("timekeep-accept"));
+      await flush();
+      expect(mockGive).toHaveBeenCalledWith("timekeeper");
+      expect(mockRespond).toHaveBeenCalledTimes(2);
+      s.getByTestId("timekeep-consent");
+      expect(acceptAt(s)).toEqual(before);
+      // No reply within the ceiling: Accept is available again, in the same place, with the same words.
+      act(() => jest.advanceTimersByTime(SEND_CEILING_MS));
+      await flush();
+      s.getByTestId("timekeep-consent");
+      expect(s.getByTestId("timekeep-accept")).toHaveTextContent(C["TKS-106"]);
+      expect(acceptAt(s)).toEqual(before);
+    });
+
+    it("negative: a sheet opened after the change takes the new frame (the decision is per open, not sticky)", async () => {
+      mockGetRequest.mockResolvedValue(consentNotCurrent);
+      const first = await open();
+      first.getByTestId("timekeep-consent");
+      first.unmount();
+      mockGetRequest.mockResolvedValue(pending);
+      const second = await open();
+      expect(second.queryByTestId("timekeep-consent")).toBeNull();
+      expect(second.getByTestId("timekeep-accept")).toHaveTextContent(C["TK-T3"]);
+    });
+
+    it("negative: the path check sees a line mounting above Accept (the failed-consent error, acceptable feedback after a tap)", async () => {
+      mockGetRequest.mockResolvedValue(consentNotCurrent);
+      mockConsent.giveOk = false;
+      const s = await open();
+      const before = acceptAt(s);
+      fireEvent.press(s.getByTestId("timekeep-accept"));
+      await flush();
+      s.getByTestId("timekeep-consent-error");
+      expect(acceptAt(s)).not.toEqual(before);
+    });
   });
 
   it("update_required (this version cannot timekeep): TKS-N10 and close, not TK-T6", async () => {
