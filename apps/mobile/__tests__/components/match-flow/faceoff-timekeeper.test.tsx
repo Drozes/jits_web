@@ -15,7 +15,7 @@
  *    start (TK-K14), gone while Start is in flight and after it went through.
  */
 import * as React from "react";
-import { Alert, BackHandler, Linking } from "react-native";
+import { Alert, BackHandler, Dimensions, Linking } from "react-native";
 import { act, fireEvent, render, within } from "@testing-library/react-native";
 
 jest.mock("lucide-react-native", () => {
@@ -102,7 +102,14 @@ jest.mock("@jits/shared/hooks/use-session-match-sync", () => ({ useSessionMatchS
 
 import type { TimekeeperMatchState } from "@jits/shared/api/timekeeper";
 import { FaceoffProvider } from "@/components/match-flow/faceoff/faceoff-context";
-import { FaceoffTimekeeper, FaceoffTimekeeperTop, START_REASON_SLOT_MIN_HEIGHT, __resetPostAcceptSeatsForTests } from "@/components/match-flow/faceoff/faceoff-timekeeper";
+import {
+  FaceoffTimekeeper,
+  FaceoffTimekeeperTop,
+  START_REASON_SLOT_MIN_HEIGHT,
+  __resetPostAcceptSeatsForTests,
+  startReasonCandidates,
+  type StartReasonCandidateMap,
+} from "@/components/match-flow/faceoff/faceoff-timekeeper";
 import { toast } from "@/components/ui/toast";
 import { MatchFlowProvider } from "@/lib/match-flow/match-flow-context";
 import { MatchSyncProvider } from "@/lib/match-flow/match-sync-context";
@@ -113,7 +120,8 @@ import { SEND_CEILING_MS } from "@/lib/match-flow/send-timing";
 import { __resetAiConsentForTests } from "@/lib/moderation/ai-consent";
 import { AI_CONSENT_COPY } from "@/lib/moderation/moderation-copy";
 import { AI_PROCESSING_CONSENT_VERSION, TIMEKEEPER_CONSENT_VERSION } from "@jits/shared/api/moderation";
-import { CH, OP, TK, timekeeperFaceoffProps, tkFlow, tkState } from "../../support/timekeeper-faceoff";
+import { CH, OP, TK, timekeeperFaceoffProps, tkFlow, tkMatch, tkState } from "../../support/timekeeper-faceoff";
+import { deriveMatchRoles } from "@/lib/match-flow/match-roles";
 
 const mockReconcile = jest.fn();
 
@@ -285,7 +293,7 @@ describe("Start (TK-K6) and its reason (frames 1, 2, 3, 6; P-TKS-04 frame 6)", (
   const reasonFor = async (state: TimekeeperMatchState) => {
     const s = render(<Screen state={state} />);
     await flush();
-    const reason = s.queryByTestId("faceoff-start-reason")?.props.children ?? null;
+    const reason = s.queryByTestId("faceoff-start-reason")?.props.accessibilityLabel ?? null;
     const disabled = s.getByTestId("faceoff-start").props.accessibilityState.disabled;
     s.unmount();
     return { reason, disabled };
@@ -294,7 +302,8 @@ describe("Start (TK-K6) and its reason (frames 1, 2, 3, 6; P-TKS-04 frame 6)", (
   it("frame 1: WAITING FOR D. OKAFOR at 13 px (C6)", async () => {
     const s = render(<Screen state={tkState({ ready: [CH], startBlockers: ["athletes_not_ready"] })} />);
     await flush();
-    const reason = s.getByTestId("faceoff-start-reason");
+    expect(s.getByTestId("faceoff-start-reason").props.accessibilityLabel).toBe("WAITING FOR D. OKAFOR");
+    const reason = s.getByTestId("faceoff-start-reason-text");
     expect(reason.props.children).toBe("WAITING FOR D. OKAFOR");
     const style = Object.assign({}, ...[reason.props.style].flat(3).filter(Boolean));
     expect(style.fontSize).toBeGreaterThanOrEqual(13);
@@ -500,19 +509,178 @@ function structureAboveStart(s: ReturnType<typeof render>): string[] {
   throw new Error("no Start on screen");
 }
 
+/**
+ * VISUAL-CONFORMANCE Round 2 r2-2: the reason slot holds the tallest reason it can show for these names at this
+ * text size, so a long name or the largest Dynamic Type size never moves Start when the reason changes or goes.
+ * Jest lays nothing out, so the test plays the layout pass: each laid-out candidate reports a height that grows
+ * with its length, as wrapping does.
+ */
+describe("r2-2: the reason slot holds at the largest text size and with long names", () => {
+  const LONG = { [CH]: "Maximiliana Vandersloot-Kowalczyk", [OP]: "Bartholomew Okafor-Abernathy" } as const;
+  const LARGEST = 3.1; // iOS accessibility XXXL, as React Native reports it
+  let undo: (() => void) | null = null;
+  const setFontScale = (fontScale: number) => {
+    const window = Dimensions.get("window");
+    const screen = Dimensions.get("screen");
+    act(() => Dimensions.set({ window: { ...window, fontScale }, screen }));
+    undo = () => act(() => Dimensions.set({ window, screen }));
+  };
+  afterEach(() => {
+    undo?.();
+    undo = null;
+  });
+
+  function LongScreen({ state }: { state: TimekeeperMatchState | null }) {
+    const match = tkMatch();
+    const named = {
+      ...match,
+      participants: match.participants.map((x) => ({ ...x, display_name: LONG[x.athlete_id as keyof typeof LONG] })),
+    } as typeof match;
+    const roles = deriveMatchRoles(named, TK)!;
+    const flow = { match: named, roles, tkState: state };
+    return (
+      <MatchFlowProvider match={flow.match} roles={flow.roles} tkState={flow.tkState}>
+        <MatchSyncProvider value={{ onChannelStatus: () => {}, reconcileNow: mockReconcile, markExiting: () => {}, subscribeSnapshot: () => () => {}, timekeeperModeSelfId: TK }}>
+          <FaceoffProvider {...timekeeperFaceoffProps(flow)}>
+            <FaceoffTimekeeper matchId="M1" durationSeconds={300} exitHref="/arena" />
+          </FaceoffProvider>
+        </MatchSyncProvider>
+      </MatchFlowProvider>
+    );
+  }
+  type ReactTestInstance = ReturnType<ReturnType<typeof render>["getByTestId"]>;
+  const textIn = (n: ReactTestInstance | string): string => (typeof n === "string" ? n : n.children.map(textIn).join(""));
+  /** The sizer's laid-out candidates (hidden from VoiceOver, so RNTL needs includeHiddenElements). */
+  const sizerRows = (s: ReturnType<typeof render>) =>
+    s.getByTestId("faceoff-start-reason-slot-sizer", { includeHiddenElements: true }).children.filter((c: ReactTestInstance | string): c is ReactTestInstance => typeof c !== "string");
+  /** The layout pass: 14 mono characters to a line at this size, 17 pt lines times the text size. */
+  const layOut = (s: ReturnType<typeof render>, scale: number) => {
+    const heights: number[] = [];
+    for (const row of sizerRows(s)) {
+      const h = Math.ceil(textIn(row).length / 14) * 17 * scale;
+      heights.push(h);
+      act(() => row.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 358, height: h } } }));
+    }
+    return Math.max(...heights);
+  };
+  const slotHeight = (s: ReturnType<typeof render>) => s.getByTestId("faceoff-start-reason-slot").props.style.minHeight as number;
+  const edited = (updater: string) => ({
+    ...tkState({ ready: [updater], startBlockers: ["athletes_not_ready"] }),
+    weightUpdates: [{ athleteId: updater, at: "2026-10-21T12:01:00Z", source: "reweigh" as const }],
+  });
+
+  it("every reason the gate can show is among the laid-out candidates (both names in both places)", async () => {
+    const states: (TimekeeperMatchState | null)[] = [
+      null,
+      tkState({ ready: [CH], startBlockers: ["athletes_not_ready"] }),
+      tkState({ ready: [OP], startBlockers: ["athletes_not_ready"] }),
+      edited(CH),
+      edited(OP),
+      tkState({ ready: [CH, OP], startBlockers: ["weight_flagged"] }),
+    ];
+    const seen = new Set<string>();
+    for (const state of states) {
+      const s = render(<LongScreen state={state} />);
+      await flush();
+      const shown = s.getByTestId("faceoff-start-reason").props.accessibilityLabel as string;
+      seen.add(shown);
+      expect([shown, sizerRows(s).map(textIn).includes(shown)]).toEqual([shown, true]);
+      s.unmount();
+    }
+    expect(seen).toContain("M. VANDERSLOOT-KOWALCZYK UPDATED WEIGHT · ASK B. OKAFOR-ABERNATHY TO TAP READY");
+    expect(seen).toContain("B. OKAFOR-ABERNATHY UPDATED WEIGHT · ASK M. VANDERSLOOT-KOWALCZYK TO TAP READY");
+    // The camera and consent lines too (frames 6 and the camera gate), without rendering those states here.
+    const all = startReasonCandidates(["M. Vandersloot-Kowalczyk", "B. Okafor-Abernathy"]);
+    for (const id of ["TK-K7", "TK-K10", "TKS-209", "TKS-239"] as const) expect(all).toContain(C[id]);
+    expect(all).toHaveLength(4 + 2 + 2);
+  });
+
+  it("m-1: the candidate map is keyed by every StartReason kind, so a new kind fails typecheck until it is listed", () => {
+    const one = () => [];
+    // @ts-expect-error a map without the camera kind (or any other) is not a StartReasonCandidateMap
+    const missing: StartReasonCandidateMap = { waiting_both: one, waiting_for: one, ask_ready: one, hold: one, allow_recording: one };
+    const complete: StartReasonCandidateMap = { waiting_both: one, waiting_for: one, ask_ready: one, hold: one, allow_recording: one, camera: one };
+    expect(Object.keys(complete).sort()).toEqual(["allow_recording", "ask_ready", "camera", "hold", "waiting_both", "waiting_for"]);
+    expect(missing).toBeDefined();
+  });
+
+  it("at the largest text size with long names: the floor scales, the slot takes the tallest candidate, and Start never moves", async () => {
+    setFontScale(LARGEST);
+    const s = render(<LongScreen state={tkState({ ready: [CH], startBlockers: ["athletes_not_ready"] })} />);
+    await flush();
+    // Before the layout pass: two lines at this text size.
+    expect(slotHeight(s)).toBeCloseTo(START_REASON_SLOT_MIN_HEIGHT * LARGEST);
+    const tallest = layOut(s, LARGEST);
+    // The long "UPDATED WEIGHT · ASK" line is far taller than two lines here.
+    expect(tallest).toBeGreaterThan(START_REASON_SLOT_MIN_HEIGHT * LARGEST * 2);
+    expect(slotHeight(s)).toBe(tallest);
+    const before = structureAboveStart(s);
+    // The reason changes to the tallest one, then clears as Start opens: the slot holds.
+    s.rerender(<LongScreen state={edited(OP)} />);
+    await flush();
+    expect(slotHeight(s)).toBe(tallest);
+    s.rerender(<LongScreen state={tkState(OPEN)} />);
+    await flush();
+    expect(s.queryByTestId("faceoff-start-reason")).toBeNull();
+    expect(s.getByTestId("faceoff-start").props.accessibilityState.disabled).toBe(false);
+    expect(slotHeight(s)).toBe(tallest);
+    expect(structureAboveStart(s)).toEqual(before);
+  });
+
+  it("negative: a later, shorter layout never shrinks the slot", async () => {
+    const s = render(<LongScreen state={tkState({ ready: [CH], startBlockers: ["athletes_not_ready"] })} />);
+    await flush();
+    const tallest = layOut(s, 1);
+    expect(slotHeight(s)).toBe(Math.max(tallest, START_REASON_SLOT_MIN_HEIGHT * Dimensions.get("window").fontScale));
+    const held = slotHeight(s);
+    for (const row of sizerRows(s)) act(() => row.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 358, height: 1 } } }));
+    expect(slotHeight(s)).toBe(held);
+  });
+
+  it("the sizer is invisible, inert and hidden from VoiceOver and TalkBack", async () => {
+    const s = render(<LongScreen state={tkState({ ready: [CH], startBlockers: ["athletes_not_ready"] })} />);
+    await flush();
+    const sizer = s.getByTestId("faceoff-start-reason-slot-sizer", { includeHiddenElements: true });
+    expect(sizer.props).toMatchObject({ pointerEvents: "none", accessibilityElementsHidden: true, importantForAccessibility: "no-hide-descendants" });
+    expect(sizer.props.style).toMatchObject({ position: "absolute", opacity: 0 });
+    // Negative: the default (VoiceOver's) query does not see it.
+    expect(s.queryByTestId("faceoff-start-reason-slot-sizer")).toBeNull();
+  });
+});
+
+describe("item 7: the reason is an accessible View with the testID, the line unchanged inside it", () => {
+  it("the wrapper carries the testID and the label; the Text keeps its type; the wrapper adds no style", async () => {
+    const s = render(<Screen state={tkState({ ready: [CH, OP], startBlockers: ["weight_flagged"] })} />);
+    await flush();
+    const wrapper = s.getByTestId("faceoff-start-reason");
+    expect(wrapper.type).toBe("View");
+    expect(wrapper.props.accessible).toBe(true);
+    expect(wrapper.props.accessibilityLabel).toBe("ON HOLD · WEIGHT CHECK");
+    expect(wrapper.props.style).toBeUndefined();
+    const text = within(wrapper).getByTestId("faceoff-start-reason-text");
+    expect(text.type).toBe("Text");
+    expect(text.props.children).toBe("ON HOLD · WEIGHT CHECK");
+    expect(Object.assign({}, ...[text.props.style].flat(3).filter(Boolean))).toMatchObject({ textAlign: "center" });
+    // Negative: no reason, no wrapper.
+    s.rerender(<Screen state={tkState(OPEN)} />);
+    await flush();
+    expect(s.queryByTestId("faceoff-start-reason")).toBeNull();
+  });
+});
+
 describe("Start never moves when it turns red (VISUAL-CONFORMANCE M-1)", () => {
   it("the reason slot stays, two lines tall, when the reason goes", async () => {
     const s = render(<Screen state={tkState({ ready: [CH] })} />);
     await flush();
     const before = structureAboveStart(s);
     s.getByTestId("faceoff-start-reason");
-    expect(s.getByTestId("faceoff-start-reason-slot").props.style.minHeight).toBe(START_REASON_SLOT_MIN_HEIGHT);
+    expect(s.getByTestId("faceoff-start-reason-slot").props.style.minHeight).toBe(START_REASON_SLOT_MIN_HEIGHT * Dimensions.get("window").fontScale);
     s.rerender(<Screen state={tkState(OPEN)} />);
     await flush();
     expect(s.getByTestId("faceoff-start").props.accessibilityState.disabled).toBe(false);
     // Negative: the reason itself is gone, its slot is not.
     expect(s.queryByTestId("faceoff-start-reason")).toBeNull();
-    expect(s.getByTestId("faceoff-start-reason-slot").props.style.minHeight).toBe(START_REASON_SLOT_MIN_HEIGHT);
+    expect(s.getByTestId("faceoff-start-reason-slot").props.style.minHeight).toBe(START_REASON_SLOT_MIN_HEIGHT * Dimensions.get("window").fontScale);
     expect(structureAboveStart(s)).toEqual(before);
   });
 
@@ -552,7 +720,7 @@ describe("the consent fallback (frame 6; B-43 consent_refused)", () => {
     await flush();
     s.getByText(C["TK-T8"]);
     s.getByTestId("faceoff-consent-open");
-    expect(textOf(s, "faceoff-start-reason")).toBe("ALLOW RECORDING TO START");
+    expect(s.getByTestId("faceoff-start-reason").props.accessibilityLabel).toBe("ALLOW RECORDING TO START");
     expect(s.getByTestId("faceoff-start").props.accessibilityState.disabled).toBe(true);
   });
 

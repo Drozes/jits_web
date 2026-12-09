@@ -98,6 +98,7 @@ deck.variants.items.forEach((v, i) => {
 deck.proposedNoSource.items.forEach((n, i) => {
   const num = i + 1;
   if (/\(TK-W2\)/.test(n.ref)) return; // changed in place: TK-W2.description
+  if (n.status === 'RETIRED') return; // PM-TKS-90: retired in the deck; its number stays taken, no id
   if (variantIdByTemplate.has(n.template) || entryIdByTemplate.has(n.template)) return;
   const id = `TKS-N${String(num).padStart(2, '0')}`;
   const comment = `no-source ${num} (${n.ref}; ${n.flag || n.status}); ${n.when}`;

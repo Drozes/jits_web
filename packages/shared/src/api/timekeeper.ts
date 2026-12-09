@@ -728,32 +728,6 @@ export async function getTimekeeperMatchState(
 // Picker and seat (BE-B, jr_be 024 4.3)
 // ---------------------------------------------------------------------------
 
-/**
- * The answer of a wrapper whose RPC the server no longer has (CONTRACT.md
- * part 2 section 2.6): no request is made, and the caller gets the code a
- * backend without the function gives.
- */
-function rpcRemoved<T>(): Promise<TkResult<T>> {
-  return Promise.resolve({ ok: false, error: { code: "RPC_MISSING", message: "This needs the latest backend." } });
-}
-
-/**
- * Ask someone to timekeep (R4).
- * @deprecated The server dropped `request_match_timekeeper` (PM-TKS-35; the
- * generated types of backend 1b42227 have no such function); the queue
- * (`addTimekeeperToQueue`) replaces it. A stub that makes no request and
- * returns `RPC_MISSING` (Part 2 2.6). No app code calls it; the F-final
- * cleanup keeps it only for the harness bot (`tools/match-loop/bot/timekeeper.ts`
- * on `tks/harness`), and it goes once H moves the bot to the queue.
- */
-export function requestMatchTimekeeper(
-  _supabase: Client,
-  _matchId: string,
-  _inviteeId: string,
-): Promise<TkResult<{ requestId: string; expiresAt: string }>> {
-  return rpcRemoved();
-}
-
 /** The asked person accepts (seats them) or declines (R6). */
 export function respondTimekeeperRequest(
   supabase: Client,
@@ -950,22 +924,6 @@ export function markMatchReady(
     () => supabase.rpc("mark_match_ready", { p_match_id: matchId, p_confirm_opponent_weight: confirmOpponentWeight }),
     parseTimekeeperMatchState,
   );
-}
-
-export type TimekeeperWeightVerdict = "confirm" | "flag" | "withdraw";
-
-/**
- * @deprecated The timekeeper weight verdict is retired (B-27, PM-TKS-35) and
- * the server dropped `check_athlete_weight_as_timekeeper`; a stub returning
- * `RPC_MISSING`. No app code calls it; the F-final cleanup keeps it only for
- * the harness bot (`verdict()` in `tools/match-loop/bot/timekeeper.ts` on
- * `tks/harness`), and it goes once H drops the verdicts.
- */
-export function checkAthleteWeightAsTimekeeper(
-  _supabase: Client,
-  _params: { matchId: string; subjectId: string; verdict: TimekeeperWeightVerdict; weightSeen?: number | null },
-): Promise<TkResult<TimekeeperMatchState>> {
-  return rpcRemoved();
 }
 
 /**

@@ -10,7 +10,6 @@ import {
   addTimekeeperToQueue,
   adminListTimekeeperReviews,
   adminResolveTimekeeperReview,
-  checkAthleteWeightAsTimekeeper,
   editMatchResult,
   endMatchClock,
   getMyTimekeepingMatch,
@@ -21,7 +20,6 @@ import {
   markMatchReady,
   parseTimekeeperMatchState,
   ratedWeightOf,
-  requestMatchTimekeeper,
   respondTimekeeperRequest,
   startMatchAsTimekeeper,
   touchMatchTimekeeper,
@@ -266,12 +264,12 @@ describe("error mapping", () => {
 });
 
 describe("picker and seat (BE-B)", () => {
-  it("the RPCs the server dropped are stubs: no request, RPC_MISSING (Part 2 2.6; generated types of backend 1b42227)", async () => {
-    const { client, rpc } = rpcClient({ data: { ok: true, request_id: "q1", expires_at: "E" } });
-    const missing = { ok: false, error: { code: "RPC_MISSING", message: "This needs the latest backend." } };
-    expect(await requestMatchTimekeeper(client, "M1", "c")).toEqual(missing);
-    expect(await checkAthleteWeightAsTimekeeper(client, { matchId: "M1", subjectId: "a", verdict: "confirm", weightSeen: 170.2 })).toEqual(missing);
-    expect(rpc).not.toHaveBeenCalled();
+  it("PM-TKS-90 (R-FF2): the stubs for the RPCs the server dropped are gone once the harness bot stopped calling them", async () => {
+    const api = await import("./timekeeper");
+    for (const name of ["requestMatchTimekeeper", "checkAthleteWeightAsTimekeeper"]) expect(Object.keys(api)).not.toContain(name);
+    // Negative: their replacements stay (the queue, the merged ready).
+    expect(typeof api.addTimekeeperToQueue).toBe("function");
+    expect(typeof api.markMatchReady).toBe("function");
   });
 
   it.each([

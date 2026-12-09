@@ -540,7 +540,7 @@ describe("ChallengePromptSheet without rating stakes (timekeeper mode A11, O1)",
     const line = screen.getByTestId("challenge-prompt-fallback");
     expect(line).toHaveTextContent(SHIPPED);
     expect([paletteFor("light").text2, paletteFor("dark").text2]).toContain(colorOf(line));
-    expect(screen.queryByText(TIMEKEEPER_COPY["TK-AR1"])).toBeNull();
+    expect(screen.queryByText("Accept, then pick a timekeeper together.")).toBeNull(); // the retired TK-AR1
   });
 
   it("the flag known ON, no pre-pick (P-TKS-02 frame 5): TKS-V01 then TKS-128, in ink, and no rating", () => {
@@ -553,7 +553,7 @@ describe("ChallengePromptSheet without rating stakes (timekeeper mode A11, O1)",
     expect([paletteFor("light").text, paletteFor("dark").text]).toContain(colorOf(line));
     expect(screen.getByTestId("challenge-prompt-leave-line")).toHaveTextContent(TIMEKEEPER_COPY["TKS-128"]);
     expect(screen.queryByText(SHIPPED)).toBeNull();
-    expect(screen.queryByText(TIMEKEEPER_COPY["TK-AR1"])).toBeNull();
+    expect(screen.queryByText("Accept, then pick a timekeeper together.")).toBeNull(); // the retired TK-AR1
     expect(screen.queryByTestId("challenge-prompt-stakes")).toBeNull();
     // D-11, X-02: the stated weight only, never a rating.
     expect(screen.getByTestId("challenge-prompt-meta")).toHaveTextContent("190 LBS");

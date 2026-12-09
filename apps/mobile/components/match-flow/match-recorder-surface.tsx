@@ -11,6 +11,7 @@ import { CameraOverlay, type Viewfinder } from "./camera-overlay";
 import { useMatchRecorder, useMatchRecordingCapture } from "./match-recorder-context";
 import { useFilmCard } from "@/lib/match-flow/own-weight-film-store";
 import { LockedRecordLine } from "./faceoff/timekeeper-record-lock";
+import { TallestLineSlot } from "./faceoff/tallest-line-slot";
 
 /** The framing hint under the ready preview (the match-loop label contract reads it by this id). */
 export const READY_HINT_TEST_ID = "ready-capture-hint";
@@ -115,6 +116,8 @@ export function MatchRecorderCamera({
   // The timekeeper's hint waits for the lens lookup, so an iPhone with an
   // ultrawide never shows the step-back hint first.
   const hint = lens.settled ? readyHintFor(capture, lens.lens) : null;
+  // Every hint this lens lookup can give: the timekeeper's hint slot holds the tallest from the first frame (r2-4).
+  const hintOptions = recordLock ? READY_LENSES.map((l) => readyHintFor(capture, l)).filter((h): h is ReadyHintId => h != null) : [];
 
   return (
     <View
@@ -131,7 +134,7 @@ export function MatchRecorderCamera({
         layout={fullscreen ? "fullscreen" : "card"}
         viewfinder={viewfinder}
       />
-      {notes ? <ReadyNotes hint={hint} beside={beside} previewLine={!ownWeightCard && !recordLock} lock={recordLock} /> : null}
+      {notes ? <ReadyNotes hint={hint} hintOptions={hintOptions} beside={beside} previewLine={!ownWeightCard && !recordLock} lock={recordLock} /> : null}
     </View>
   );
 }
@@ -142,20 +145,33 @@ export function MatchRecorderCamera({
  * stays upright, `MatchOrientationController`). Beside the narrow 9:16 card,
  * else under the card.
  */
-function ReadyNotes({ hint, beside, previewLine, lock = false }: { hint: ReadyHintId | null; beside: boolean; previewLine: boolean; lock?: boolean }) {
-  const lines = (
+function ReadyNotes({
+  hint,
+  hintOptions,
+  beside,
+  previewLine,
+  lock = false,
+}: {
+  hint: ReadyHintId | null;
+  hintOptions: readonly ReadyHintId[];
+  beside: boolean;
+  previewLine: boolean;
+  lock?: boolean;
+}) {
+  const lines = lock ? (
+    // The timekeeper (P-TKS-05 frames 1 to 3): the framing hint, then YOU ALWAYS RECORD (VISUAL-CONFORMANCE Round 2
+    // r2-4). The hint waits for the lens lookup, so its slot holds the tallest hint that lookup can give from the
+    // first frame: the hint arriving moves nothing under it (the lock line, Start).
     <>
-      {lock ? <LockedRecordLine /> : null}
-      {previewLine ? (
-        <Text className="font-mono tabular-nums text-micro text-ink-3 uppercase tracking-caps-l">
-          Preview only. Recording starts with the match.
-        </Text>
-      ) : null}
-      {hint ? (
-        <Text testID={READY_HINT_TEST_ID} className="font-mono tabular-nums text-micro text-ink-3 uppercase tracking-caps-l">
-          {CAPTURE_COPY[hint]}
-        </Text>
-      ) : null}
+      <TallestLineSlot testID="ready-hint-slot" floor={0} candidates={hintOptions.map((id) => CAPTURE_COPY[id])} renderLine={(text) => <HintText text={text} />}>
+        {hint ? <HintText testID={READY_HINT_TEST_ID} text={CAPTURE_COPY[hint]} /> : null}
+      </TallestLineSlot>
+      <LockedRecordLine />
+    </>
+  ) : (
+    <>
+      {previewLine ? <HintText text="Preview only. Recording starts with the match." /> : null}
+      {hint ? <HintText testID={READY_HINT_TEST_ID} text={CAPTURE_COPY[hint]} /> : null}
     </>
   );
   return beside ? (
@@ -164,6 +180,18 @@ function ReadyNotes({ hint, beside, previewLine, lock = false }: { hint: ReadyHi
     </View>
   ) : (
     lines
+  );
+}
+
+/** The lenses the lens lookup can settle on. */
+const READY_LENSES = ["ultrawide", "default"] as const;
+
+/** One of the ready notes' mono lines (the preview line, the framing hint). */
+function HintText({ text, testID }: { text: string; testID?: string }) {
+  return (
+    <Text testID={testID} className="font-mono tabular-nums text-micro text-ink-3 uppercase tracking-caps-l">
+      {text}
+    </Text>
   );
 }
 

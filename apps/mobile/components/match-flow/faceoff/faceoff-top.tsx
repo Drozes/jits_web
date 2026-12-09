@@ -8,8 +8,6 @@ import { FIGHT_RADIUS, TABULAR } from "../fight/fight-tokens";
 import { TRACKING, typeSize, typeStep } from "@/lib/typography";
 import { InitialsBlock, Mono, shortName } from "../fight/fight-ui";
 import { useFaceoffContext } from "./faceoff-context";
-import { TimeoutChip } from "./timeout-chip";
-import { TimekeeperOfflineBanner } from "../live/timekeeper-offline-banner";
 import { FaceoffTopBar, LeaveButton, TOP_BAR_FONT_CAP, useLeaveOnBack } from "./faceoff-top-bar";
 import type { MatchAthleteView } from "@/lib/match-flow/match-roles";
 
@@ -67,9 +65,6 @@ export function FaceoffTop({ phase, me, opponent }: FaceoffTopProps) {
           ) : null
         }
       />
-      {f.timekeeper ? <TimeoutChip timeoutAt={f.timekeeper.timeoutAt} /> : null}
-      {/* TK-D7 before the start, with no chip of its own: TK-D9 above already counts down (spec 4.3). */}
-      {f.timekeeper?.offlineName != null ? <TimekeeperOfflineBanner name={f.timekeeper.offlineName} tone="themed" /> : null}
       {phase === "weight" ? (
         <FightCard me={me} opponent={opponent} />
       ) : (
@@ -79,7 +74,6 @@ export function FaceoffTop({ phase, me, opponent }: FaceoffTopProps) {
           myWeight={f.myWeight}
           opponentWeight={f.opponentWeight}
           // Timekeeper mode only: a two-athlete match keeps its ready plates in the body (jits-o47s.45).
-          readiness={f.timekeeper ? { me: f.myReady, opponent: f.opponentReady } : undefined}
         />
       )}
     </View>
