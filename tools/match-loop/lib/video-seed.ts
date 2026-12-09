@@ -22,6 +22,7 @@ import { buildMatchVideoStoragePath, upsertMatchVideo } from "@jits/shared/api/m
 import { assertBotKey, type Config } from "../config";
 import { lit, psql, queryJson } from "./psql";
 import { EnvError, HarnessError } from "./util";
+import { stackForApi } from "./stacks";
 
 export const VIDEO_BUCKET = "match-videos";
 export const FIXTURE_VIDEO = join(__dirname, "../fixtures/video/sample-3s.mp4");
@@ -64,9 +65,10 @@ export function seedVideoPath(matchId: string, athleteId: string): string {
  */
 export function seedClient(cfg: Config): Client {
   assertBotKey(cfg.publishableKey);
-  const api = new URL(cfg.supabaseUrl);
-  if (!["127.0.0.1", "localhost"].includes(api.hostname) || api.port !== "54321") {
-    throw new EnvError(`REFUSING: video seed against ${cfg.supabaseUrl}, not the local stack`);
+  try {
+    stackForApi(cfg.supabaseUrl);
+  } catch {
+    throw new EnvError(`REFUSING: video seed against ${cfg.supabaseUrl}, not an allowed local stack`);
   }
   return createClient<Database>(cfg.supabaseUrl, cfg.publishableKey, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },

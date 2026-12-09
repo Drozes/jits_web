@@ -6,15 +6,37 @@
  * scenario that must fail does fail, and fails the run (M7 review).
  */
 import { createHash } from "node:crypto";
-import type { OracleRecord, Scenario, StepRecord } from "../scenarios/context";
+import type { Need, OracleRecord, Scenario, StepRecord } from "../scenarios/context";
+import { pendingReason, type MobileSlice } from "../scenarios/timekeeper/integration";
+import { needWhat, type BeMigration, type TksSlice } from "../scenarios/tks/needs";
 import { normaliseError } from "./util";
+
+/**
+ * Why a scenario does not run on this build (pure, for tests): a stub never
+ * runs, even with every need in; otherwise the needs still missing, or null.
+ * For the shipped slices (M2 to M10) the text is `pendingReason`'s, byte for
+ * byte, so the T scenarios' pending fingerprints do not move.
+ */
+export function notRunReason(s: Pick<Scenario, "needs" | "stub">, present: ReadonlySet<Need>): string | null {
+  const needs = s.needs ?? [];
+  const isMobile = (n: Need): n is MobileSlice => /^M\d+$/.test(n);
+  const mobile = needs.filter(isMobile);
+  const other = needs.filter((n): n is TksSlice | BeMigration => !isMobile(n));
+  const parts: string[] = [];
+  const m = pendingReason(mobile, present as ReadonlySet<MobileSlice>);
+  if (m) parts.push(m.replace(/^pending: /, ""));
+  const missing = other.filter((n) => !present.has(n));
+  if (missing.length) parts.push(`needs ${missing.map(needWhat).join("; ")}, not yet in this build or on the stack`);
+  if (s.stub) return `pending: stub, not written yet${parts.length ? ` (${parts.join("; ")})` : " (every need is in: write it)"}`;
+  return parts.length ? `pending: ${parts.join("; ")}` : null;
+}
 
 /**
  * `pending`: a timekeeper scenario whose slices are not in this build yet;
  * not run. It does not fail the run while the build is still partial;
  * on a build with M8, or with `--no-pending`, it is recorded `fail` instead.
  */
-export type Status = "pass" | "fail" | "flake" | "harness_error" | "env_error" | "known" | "pending";
+export type Status = "pass" | "fail" | "flake" | "harness_error" | "env_error" | "known" | "pending" | "not_run";
 
 export interface ScenarioResult {
   id: string;
@@ -38,6 +60,10 @@ export interface ScenarioResult {
    * `error`, the status and the fingerprints stay the scenario's own.
    */
   putBackFailures?: string[];
+  /** LogBox overlays the tap guard closed (REVIEW-H-r3 m4), next to the exit's `logBoxRetap`. */
+  logboxDismissed?: number;
+  /** Board frames saved under `--frames` (`ctx.frame`), for `collect-frames.ts`. */
+  frames?: { frame: string; path: string; note?: string }[];
   ms: number;
   previousAttempts?: { status: Status; fingerprint: string | null; dir: string }[];
 }
@@ -69,6 +95,54 @@ export function errorFingerprint(scenarioId: string, error: string): string {
  * this build: `pending`, or `fail` when this run may not leave one pending
  * (`pendingFails`).
  */
+/**
+ * A selected scenario the run's cast does not cover (REVIEW-H-r1 M3): it is
+ * recorded, counted in the summary and fails the run, so no run reads green
+ * over a scenario that never ran (`--sim-role challenger` over a
+ * timekeeper-only scenario, `--three-sims` over a one-simulator scenario).
+ */
+export function notRunResult(s: Pick<Scenario, "id" | "title">, reason: string): ScenarioResult {
+  const error = `not run: ${reason}`;
+  const fingerprint = errorFingerprint(s.id, error);
+  return {
+    id: s.id,
+    title: s.title,
+    status: "not_run",
+    attempts: 0,
+    steps: [],
+    oracles: [],
+    artifacts: {},
+    fingerprint,
+    fingerprints: [fingerprint],
+    knownBeads: [],
+    skippedOracles: [],
+    error,
+    ms: 0,
+  };
+}
+
+/**
+ * A negative control's verdict (plan 7.5; REVIEW-H-r1 M4), pure: the control
+ * passes only when the run is a plain `fail` (never an env or harness error,
+ * never pending), the precondition oracle proving the breaking setting is
+ * active passed, the FIRST failing oracle is the one the control names, and
+ * every oracle before it passed. A red for any other reason is a failed
+ * control. (The paired positive run, the same scenario green on the same
+ * stack once the setting is put back, is the caller's second check.)
+ */
+export function negativeControlVerdict(
+  r: Pick<ScenarioResult, "status" | "oracles">,
+  control: { mustFail: string; settingActive: string },
+): { passed: boolean; why: string } {
+  if (r.status !== "fail") return { passed: false, why: `status ${r.status}, not fail` };
+  const pre = r.oracles.find((o) => o.id === control.settingActive);
+  if (!pre || pre.status !== "pass") return { passed: false, why: `the breaking setting was not proven active (${control.settingActive})` };
+  const firstFail = r.oracles.findIndex((o) => o.status === "fail");
+  if (firstFail < 0) return { passed: false, why: "no oracle failed" };
+  if (r.oracles[firstFail].id !== control.mustFail) return { passed: false, why: `the first red is ${r.oracles[firstFail].id}, not ${control.mustFail}` };
+  return { passed: true, why: `${control.mustFail} went red as required` };
+}
+
 export function pendingResult(s: Pick<Scenario, "id" | "title">, reason: string, fails: boolean): ScenarioResult {
   const error = fails ? `${reason} (a build with M8, or --no-pending, must run every timekeeper scenario)` : reason;
   const fingerprint = fails ? errorFingerprint(s.id, error) : null;
@@ -154,7 +228,7 @@ export function scenarioResult(run: ScenarioRun, known: ReadonlyMap<string, stri
 }
 
 /** The statuses that fail a run (`known` and `flake` do not; nor does a `pending` the run may leave). */
-const FAILS_THE_RUN: ReadonlySet<Status> = new Set<Status>(["fail", "harness_error", "env_error"]);
+const FAILS_THE_RUN: ReadonlySet<Status> = new Set<Status>(["fail", "harness_error", "env_error", "not_run"]);
 
 /** The run's exit code from its scenario results: 1 when any of them fails the run, else 0. */
 export function exitCodeFor(results: readonly Pick<ScenarioResult, "status">[]): 0 | 1 {

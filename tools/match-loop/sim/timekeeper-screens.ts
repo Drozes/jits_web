@@ -68,9 +68,39 @@ export function countdownSeconds(label: string | null): number | null {
   return spoken ? Number(spoken[1]) * 60 + Number(spoken[2]) : null;
 }
 
-/** `CANCELS IN m:ss` (TK-W1), the pick deadline chip on crew (slice M2). */
+/**
+ * The retired deck text the T tier still reads (R-FF1, SLICE-FOUNDATION):
+ * frozen here, word for word as the deck had it, so Foundation can delete
+ * the ids from `timekeeper-copy.ts`. The screens that drew them are gone
+ * (slices A and B), so a T scenario that waits on one is red on the merged
+ * build: the T tier is superseded by the TS set and is no gate tier.
+ */
+export const RETIRED_COPY = {
+  "TK-AR2": "You'll both pick a timekeeper the moment they accept.",
+  "TK-P7": { a11y: (name: string) => `Ask ${name} to timekeep` },
+  "TK-P17": (name: string) => `Asked ${name}`,
+  "TK-P20": (p: { athlete: string; name: string }) => `${p.athlete} asked ${p.name}`,
+  "TK-P21": (name: string) => `${name} can't timekeep. Pick someone else.`,
+  "TK-P22": (name: string) => `${name} didn't answer. Pick someone else.`,
+  "TK-F2": "CHECKING WEIGHTS",
+  "TK-F3": "WEIGHTS CONFIRMED",
+  "TK-F4": "Weight looks right, I'm ready",
+  "TK-F7": (name: string) => `${name} says your weight doesn't look right. Re-weigh to continue.`,
+  // The retired picker chip (successor TKS-029), with the deck's m:ss and spoken forms frozen here too.
+  "TK-W1": {
+    text: (seconds: number) => `CANCELS IN ${Math.floor(Math.max(0, Math.floor(seconds)) / 60)}:${String(Math.max(0, Math.floor(seconds)) % 60).padStart(2, "0")}`,
+    a11y: (seconds: number) => `Match cancels in ${Math.floor(Math.max(0, Math.floor(seconds)) / 60)} minutes ${Math.max(0, Math.floor(seconds)) % 60} seconds`,
+  },
+} as const;
+const R = RETIRED_COPY;
+
+/**
+ * The finder's deadline chip (R-CF1): its text is TKS-029 (`m:ss TO FIND A
+ * TIMEKEEPER`) and it speaks TKS-N46 (`{m} minutes {s} seconds to find a
+ * timekeeper`), read here from the deck, so a copy change fails the pins.
+ */
 export const DEADLINE_CHIP_RE = new RegExp(
-  `^(?:${escapeRe(C["TK-W1"].text(0)).replace("0:00", "\\d+:\\d{2}")}|${escapeRe(C["TK-W1"].a11y(0)).replace("0 minutes 0 seconds", "\\d+ minutes \\d+ seconds")})$`,
+  `^(?:${escapeRe(C["TKS-029"]({ m: "0:00" })).replace("0:00", "\\d+:\\d{2}")}|${escapeRe(C["TKS-N46"]({ spoken: "0 minutes 0 seconds" })).replace("0 minutes 0 seconds", "\\d+ minutes \\d+ seconds")})$`,
   "i",
 );
 
@@ -86,15 +116,15 @@ export const TK_UI = {
   /** The crew step's Leave (M2's `crew/crew-top-bar.tsx`; the face-off's Leave, A2). */
   crewLeave: { id: "crew-leave", label: SHIPPED_COPY.leave.a11y } satisfies Query,
   /** TK-P7: `Ask {name} to timekeep`, a picker row's action. */
-  ask: (displayName: string) => deckRe(C["TK-P7"].a11y, nameForms(displayName)),
+  ask: (displayName: string) => deckRe(R["TK-P7"].a11y, nameForms(displayName)),
   /** TK-P17: `Asked {name}` (my own open request). */
-  asked: (displayName: string) => deckRe(C["TK-P17"], nameForms(displayName)),
+  asked: (displayName: string) => deckRe(R["TK-P17"], nameForms(displayName)),
   /** TK-P20: `{athlete} asked {name}` (the other athlete's open request). */
-  otherAsked: (athlete: string, timekeeper: string) => deckRe2((a, b) => C["TK-P20"]({ athlete: a, name: b }), nameForms(athlete), nameForms(timekeeper)),
+  otherAsked: (athlete: string, timekeeper: string) => deckRe2((a, b) => R["TK-P20"]({ athlete: a, name: b }), nameForms(athlete), nameForms(timekeeper)),
   /** TK-P21: declined. */
-  declined: (displayName: string) => deckRe(C["TK-P21"], nameForms(displayName)),
+  declined: (displayName: string) => deckRe(R["TK-P21"], nameForms(displayName)),
   /** TK-P22: lapsed. */
-  lapsed: (displayName: string) => deckRe(C["TK-P22"], nameForms(displayName)),
+  lapsed: (displayName: string) => deckRe(R["TK-P22"], nameForms(displayName)),
   /** TK-D1: the timekeeper left before the start; pick again. */
   timekeeperLeft: (displayName: string) => deckRe(C["TK-D1"], nameForms(displayName)),
   /**
@@ -110,15 +140,15 @@ export const TK_UI = {
    * at the end of the row's merged label. Only on a match with the
    * timekeeper check (A19).
    */
-  verdictState: new RegExp(`(?:^|, )(?:${escapeRe(C["TK-F2"])}|${escapeRe(C["TK-F3"])})$`, "i"),
+  verdictState: new RegExp(`(?:^|, )(?:${escapeRe(R["TK-F2"])}|${escapeRe(R["TK-F3"])})$`, "i"),
   /** TK-AR2: the line under the Arena's waiting strip, only while the flag is known ON (slice M6). */
-  arenaWaitingHelper: new RegExp(`^${escapeRe(C["TK-AR2"])}$`, "i"),
+  arenaWaitingHelper: new RegExp(`^${escapeRe(R["TK-AR2"])}$`, "i"),
   /** TK-F4: the athlete's merged ready ("Weight looks right, I'm ready"). */
-  readyButton: new RegExp(`^${escapeRe(C["TK-F4"])}$`, "i"),
+  readyButton: new RegExp(`^${escapeRe(R["TK-F4"])}$`, "i"),
   /** TK-F5: `{NAME} STARTS THE MATCH`. */
   startsTheMatch: (displayName: string) => deckRe(C["TK-F5"], nameForms(displayName)),
   /** TK-F7: the timekeeper flagged my weight. */
-  weightFlagged: (displayName: string) => deckRe(C["TK-F7"], nameForms(displayName)),
+  weightFlagged: (displayName: string) => deckRe(R["TK-F7"], nameForms(displayName)),
   /** TK-L2: `{NAME} RUNS THE CLOCK` (athletes have no clock controls). */
   runsTheClock: (displayName: string) => deckRe(C["TK-L2"], nameForms(displayName)),
   /** TK-D7: `{NAME} IS OFFLINE`. */
@@ -152,7 +182,6 @@ export const TK_UI = {
    * own ready status (`You, ready`, the face-off chip in faceoff-top.tsx).
    */
   readyHonoured: [
-    { id: "merged-ready-waiting" },
     { label: /^WAITING FOR .+\.\.\.$/i },
     { label: anyNameRe(C["TK-F5"]) },
     { label: /^You, ready$/i },
@@ -160,6 +189,50 @@ export const TK_UI = {
   /** The confirm step's Confirm (the shipped testID, `components/match-flow/steps/confirm-step.tsx`). */
   confirm: { id: "confirm-result" } satisfies Query,
 } as const;
+
+/**
+ * The 26 deck ids the harness consumes and their fate in "Timekeeper mode,
+ * simplified" (CONTRACT part 2 section 9.4, SLICE-FOUNDATION's change
+ * report): `kept` ids stay; a `successor` id is what the harness reads once
+ * the named slice draws it (until then the shipped screen still shows the
+ * shipped id, so the selectors above keep it); a `retired` id leaves the
+ * deck in F-final, after the harness has moved off it with that slice. The
+ * table is pinned by `tests/timekeeper.test.ts`, so a deck change that
+ * drops one of these ids fails without a simulator.
+ */
+export const CONSUMED_IDS: ReadonlyArray<{
+  id: string;
+  fate: "kept" | "successor" | "retired" | "changed_in_place";
+  successor?: string;
+  slice?: "A" | "B";
+}> = [
+  { id: "TK-D9", fate: "kept" },
+  { id: "TK-W1", fate: "successor", successor: "TKS-029", slice: "A" },
+  { id: "TK-P7", fate: "successor", successor: "TKS-040", slice: "A" },
+  { id: "TK-P17", fate: "retired", slice: "A" },
+  { id: "TK-P20", fate: "retired", slice: "A" },
+  { id: "TK-P21", fate: "successor", successor: "TKS-081", slice: "A" },
+  { id: "TK-P22", fate: "retired", slice: "A" },
+  { id: "TK-D1", fate: "kept" },
+  { id: "TK-F1", fate: "kept" },
+  { id: "TK-F2", fate: "retired", slice: "B" },
+  { id: "TK-F3", fate: "retired", slice: "B" },
+  { id: "TK-AR2", fate: "successor", successor: "TKS-009", slice: "A" },
+  { id: "TK-F4", fate: "retired", successor: "TKS-142", slice: "B" },
+  { id: "TK-F5", fate: "kept" },
+  { id: "TK-F7", fate: "retired", slice: "B" },
+  { id: "TK-L2", fate: "kept" },
+  { id: "TK-D7", fate: "kept" },
+  { id: "TK-D8", fate: "kept" },
+  { id: "TK-R5", fate: "kept" },
+  { id: "TK-RC1", fate: "kept" },
+  { id: "TK-W2", fate: "changed_in_place" },
+  { id: "TK-NC1", fate: "kept" },
+  { id: "TK-NC2", fate: "kept" },
+  { id: "TK-NC5", fate: "kept" },
+  { id: "TK-NC7", fate: "kept" },
+  { id: "TK-AR1", fate: "successor", successor: "TKS-V01", slice: "A" },
+];
 
 /**
  * How long after Blue's one Confirm press the verdict may take (PM29 (5)):
@@ -216,11 +289,18 @@ function labelled(re: RegExp): Query {
 }
 
 /**
- * TK-F4 as a control (`type: "Button"` takes any interactive element, never
- * its text), only while it is enabled: a busy or disabled TK-F4 is never
- * pressed, on screen or once scrolled into view (`tapControl`).
+ * TK-F4 as a control, by its testID AND its exact label, never by element
+ * type, only while it is enabled: a busy or disabled TK-F4 is never pressed,
+ * on screen or once scrolled into view (`tapControl`). idb sometimes reports
+ * an `accessibilityRole="button"` Pressable as StaticText, as it does the
+ * prompt's Accept and the face-off's Leave (`PROMPT_BUTTONS`,
+ * `FACEOFF_LEAVE` in screens.ts): seen on TK-F4 itself in the baseline's T5
+ * (`StaticText:Weight looks right, I'm ready#ready-button`, 2026-12-03 run
+ * 20-52-27-304Z), where a `type: "Button"` filter never pressed it. The
+ * testID plus the label is unique: the two-athlete face-off's `ready-button`
+ * reads "I'm ready", never TK-F4.
  */
-const READY_CONTROL: Query = { label: TK_UI.readyButton, enabled: true, type: "Button" };
+export const READY_CONTROL: Query = { id: "ready-button", label: TK_UI.readyButton, enabled: true };
 
 /**
  * Every `TimekeeperScreens` tap goes through `tapWhenStill` (or
@@ -351,7 +431,7 @@ export class TimekeeperScreens {
       const ready = els.find((e) => matches(e, READY_CONTROL));
       // A press counts only when it was made: TK-F4 moving, going or turning
       // busy under the harness is read again, never tapped where it was.
-      if (ready && (presses === 0 || (retapDue && presses < TK_READY_MAX_PRESSES)) && (await this.tapControl(READY_CONTROL, ready, at, { label: TK_UI.readyButton }))) {
+      if (ready && (presses === 0 || (retapDue && presses < TK_READY_MAX_PRESSES)) && (await this.tapControl(READY_CONTROL, ready, at, { id: READY_CONTROL.id, label: TK_UI.readyButton }))) {
         presses++;
         lastTap = Date.now();
       }
