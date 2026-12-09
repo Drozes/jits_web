@@ -7,11 +7,10 @@ import { athleteRole } from "./ts01-happy-path";
 import { tapInView } from "./ts19-own-weight-happy";
 
 import { TIMEKEEPER_COPY as C } from "../../../../apps/mobile/lib/match-flow/timekeeper-copy";
-import { escapeRe } from "../../sim/timekeeper-screens";
 /**
  * TS-32 (plan 7.5, PM-TKS-20): NO ANSWER re-ask. On TS-03's path (the first
  * pick, Gold, lets its ask lapse; the next pick is asked), Blue adds Gold
- * again from the crew screen (Queue D. Gold, then Add): the queue holds Gold
+ * again from the queue card (its row's "Ask D. Gold again", TKS-A015): the queue holds Gold
  * once more, as a re-ask (the simulator's write, read as postgres); a second
  * re-add of Gold (Red's bot, through the API) is refused `already_asked`.
  * Not covered yet (recorded skipped): Gold actually asked again when its
@@ -38,10 +37,12 @@ const scenario: Scenario = {
     if (role !== "challenger" && role !== "challenged") throw new HarnessError(`TS-32 runs with Blue as an athlete (this run: ${role ?? "three simulators"})`);
     await athleteRole(ctx, role, { first: "lapse" }, {
       afterFirstPickAsAthlete: async ({ matchId, goldId, other }) => {
-        await ctx.step("Blue picks Gold again on the crew screen", () => tapInView(ctx, { id: `crew-pick-${goldId}` }, 15_000));
-        // REVIEW-H-r5 R7 n-1: the primary's label by deck id: "Add D. Gold" (TKS-068) or "Ask D. Gold + {n}" (TKS-040).
-        const addOrAsk = new RegExp(`^(?:${escapeRe(C["TKS-068"]({ hereNow: "D. Gold" }))}|${escapeRe(C["TKS-040"]({ timekeeper: "D. Gold", n: "0" })).replace(/0$/, "\\d+")})$`);
-        await ctx.step("Blue adds Gold", () => tapInView(ctx, { id: "crew-ask", label: addOrAsk }, 10_000));
+        // The lapsed row's own re-ask (P-TKS-01 frame 3b, TKS-A015 "Ask {bench} again", 44 pt secondary), on
+        // the queue card since the fe6bea1e build (run 140: Gold was no longer offered in the crew list).
+        await ctx.frame("P-TKS-01/3b", "ask again");
+        await ctx.step("Blue taps Ask D. Gold again on the queue row", () =>
+          tapInView(ctx, { id: `crew-queue-${goldId}-ask-again`, label: C["TKS-A015"]({ bench: "D. Gold" }) }, 15_000),
+        );
         const rows = await pollUntil("Gold queued again", async () => {
           const r = await queryJson<{ status: string; source: string }>(
             `select status, source from public.match_timekeeper_queue where match_id = ${lit(matchId)} and invitee_id = ${lit(goldId)} order by position`,

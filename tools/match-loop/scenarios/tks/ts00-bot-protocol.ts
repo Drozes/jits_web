@@ -336,7 +336,16 @@ async function protocol(
   ctx.eq("db:resumed", null, resumed ? resumed.paused_at : "no row");
   const late = await rpcRaw(ctx, "bot:gold", b.gold.client, "pause_match_at", { p_match_id: matchId, p_tapped_at: new Date(Date.now() - 120_000).toISOString() });
   ctx.eq("server:a-tap-before-the-resume-is-too-late", "pause_too_late", late.code);
-  await pace(1_500);
+  // The match clock runs only after the countdown and outside pauses: end it once it shows at least 3 s,
+  // so the 0:01 finish of the edit below is inside the match (run 140: ended at clock 0, invalid_finish_time).
+  await ctx.step("the match clock has run 3 s (database clock)", () =>
+    pollUntil("the clock at 3 s", async () => {
+      const r = (await queryJson<{ clock: number | null }>(
+        `select extract(epoch from clock_timestamp() - started_at)::float8 - public._match_countdown_seconds() - coalesce(total_paused_duration, 0) as clock from public.matches where id = ${lit(matchId)}`,
+      ))[0];
+      return r?.clock != null && r.clock >= 3 ? r.clock : undefined;
+    }, { timeoutMs: 30_000 }),
+  );
   const end = await ctx.step("Gold ends the clock", () => side.endClock());
   note("ended", end);
   const rec = await ctx.step("Gold records a draw", () => side.record({ result: "draw" }));

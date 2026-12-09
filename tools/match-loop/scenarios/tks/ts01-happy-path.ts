@@ -1,4 +1,4 @@
-import type { Scenario, ScenarioCtx } from "../context";
+import type { FrameSource, Scenario, ScenarioCtx } from "../context";
 import type { Client, MobileOpponent } from "../../bot/opponent";
 import { markReady } from "@jits/shared/api/timekeeper";
 import { cancelSessionMatch } from "@jits/shared/api/mutations";
@@ -156,13 +156,19 @@ async function opponentWeightSeen(client: Client, matchId: string, opponentId: s
 const scenario: Scenario = {
   id: "TS-01",
   tier: "tks",
-  title: `${stub.covers} [one-simulator roles written; the three-simulator run is a harness_error until written]`,
+  title: `${stub.covers} [per one-simulator role and on three simulators]`,
   needs: stub.needs,
   simRoles: stub.simRoles,
   threeSims: stub.threeSims ?? false,
   async run(ctx) {
     const cast = ctx.requireCast();
-    if (ctx.castMode?.kind !== "single") throw new HarnessError("TS-01 on three simulators is not written yet");
+    if (ctx.castMode?.kind === "three") {
+      // Imported at run time: three-sims.ts imports this module's helpers.
+      const { threeSimPath } = await import("./three-sims");
+      await threeSimPath(ctx);
+      return;
+    }
+    if (ctx.castMode?.kind !== "single") throw new HarnessError("TS-01 needs a cast");
     if (ctx.castMode.role === "timekeeper") await timekeeperRole(ctx, cast.challenger.account as "red", cast.challenged.account as "green");
     else await athleteRole(ctx, ctx.castMode.role);
   },
@@ -367,13 +373,13 @@ export const READY_AT = { id: "ready-button", label: /^Ready at \d+\.\d lbs$/ };
  * (KEEP ELO RATED OPEN, frame 7) or the film up (frame 8b), read from the
  * screen; neither is saved when the done screen is not up.
  */
-export async function doneFrame(ctx: ScenarioCtx): Promise<void> {
+export async function doneFrame(ctx: ScenarioCtx, on?: FrameSource): Promise<void> {
   if (!ctx.opts.frames) return;
-  const els = await ctx.idb.describe();
+  const els = await (on?.idb ?? ctx.idb).describe();
   const has = (id: string) => els.some((e) => e.AXUniqueId === id);
-  if (has("timekeeper-done-keep-open") || has("timekeeper-done-still-uploading")) await ctx.frame("P-TKS-07/7");
-  else if (has("timekeeper-done-film-up")) await ctx.frame("P-TKS-07/8b");
-  else await ctx.frameWhen("P-TKS-07/7", { id: "timekeeper-done-exit" }, 5_000, "no upload on screen");
+  if (has("timekeeper-done-keep-open") || has("timekeeper-done-still-uploading")) await ctx.frame("P-TKS-07/7", undefined, on);
+  else if (has("timekeeper-done-film-up")) await ctx.frame("P-TKS-07/8b", undefined, on);
+  else await ctx.frameWhen("P-TKS-07/7", { id: "timekeeper-done-exit" }, 5_000, "no upload on screen", on);
 }
 
 export const FILM_ON = { id: "own-weight-film-switch", label: "Film from your phone too, on" };

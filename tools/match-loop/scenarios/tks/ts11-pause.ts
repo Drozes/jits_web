@@ -39,6 +39,20 @@ async function rawPauseAt(ctx: ScenarioCtx, client: Client, matchId: string, act
   });
 }
 
+/**
+ * Whether `paused_at` is the TAP time (B-16), on the host clock: within 1 s
+ * of the idb tap command itself (`Idb.lastTap`: issued to returned), never
+ * the call's arrival, which the interceptor holds 2 s after the tap. Run
+ * 140 timed it from the start of the tap step, which took about 10 s under
+ * load (the guard's reads), so a pause that landed at the tap looked 6.6 s
+ * late. With no tap record the check fails.
+ */
+function tapTimeCheck(pausedAt: string | null, skew: number, tap: { issuedAt: number; doneAt: number } | null, stepAt: number, stepDone: number): [boolean, string] {
+  const at = pausedAt ? Date.parse(pausedAt) + skew : null;
+  const ok = at !== null && tap !== null && at >= tap.issuedAt - 1_000 && at <= tap.doneAt + 1_000;
+  return [ok, `paused_at on the host clock ${at === null || !tap ? null : Math.round(at - tap.issuedAt)} ms after the tap command (returned after ${tap ? tap.doneAt - tap.issuedAt : null} ms; the tap step ran ${stepDone - stepAt} ms); the held call arrives about 2 s after the tap; skew ${Math.round(skew)} ms`];
+}
+
 /** Backdate started_at past full time (duration + countdown + 5 s), as postgres, before the tick ends it. */
 async function pastFullTime(ctx: ScenarioCtx, matchId: string): Promise<void> {
   await ctx.step("started_at backdated past full time (fixture write on this test match)", () =>
@@ -55,18 +69,88 @@ async function timeUpRefused(ctx: ScenarioCtx, matchId: string, tkClient: Client
   ctx.eq("server:pause-refused-after-time-up", "match_not_live", await rawPauseAt(ctx, tkClient, matchId, actor), "the control's named oracle");
 }
 
+/**
+ * TS-11 on three simulators (plan 7.5): Red (the timekeeper's UI) pauses and
+ * resumes, both athletes' screens show the pause within the cross-screen
+ * bound; the dropped and delayed pauses through Red's interceptor; the
+ * time-up refusal asked with Red's account through the API; the auto end
+ * and Red's draw (UI).
+ */
+async function pauseOnThree(ctx: ScenarioCtx, r: import("./three-sims").ThreeRun): Promise<"stop"> {
+  const { CROSS_SCREEN_MS } = await import("./three-sims");
+  const tkId = ctx.ids[r.tk.account];
+  const ui = r.tkUi;
+  const pausedOn = async (d: typeof r.ch, t0: number) =>
+    pollUntil(`${d.account} paused`, async () => ((await d.idb.describe()).some((e) => /^PAUSED$|^Paused, /.test(e.AXLabel ?? "")) ? Date.now() - t0 : undefined), { timeoutMs: 8_000, intervalMs: 100 }).catch(() => null);
+  await pace(2_500);
+  const t0 = Date.now();
+  await ctx.step("Red taps Pause (UI)", () => ui.tapPause());
+  const [a, b] = await Promise.all([pausedOn(r.ch, t0), pausedOn(r.cd, t0)]);
+  const paused = await tkDb.waitMatch(r.matchId, "paused", (m) => !!m.paused_at, 15_000).catch(() => tkDb.match(r.matchId));
+  ctx.eq("db:a-synced-pause-red-made", true, !!paused?.paused_at);
+  ctx.eq("ui:both-athletes-see-the-pause-within-2s", true, a !== null && b !== null && a <= CROSS_SCREEN_MS && b <= CROSS_SCREEN_MS, `ms from Red's tap: ${r.ch.account} ${a}, ${r.cd.account} ${b} (bound ${CROSS_SCREEN_MS})`);
+  await ctx.frame("P-TKS-06/3", "three simulators", r.tk);
+  await pace(1_500);
+  await ctx.step("Red resumes (UI)", () => ui.tapPause());
+  await tkDb.waitMatch(r.matchId, "resumed", (m) => !m.paused_at, 15_000).catch(() => undefined);
+  const probe = new MobileOpponent(ctx.cfg, ctx.identity(r.tk.account as "red"), ctx.trace, ctx.password, { capabilities: [...V2_CAPS] });
+  try {
+    await probe.signIn();
+    try {
+      await pace(1_500);
+      await ctx.step("arm Red's interceptor live: drop the next pause_match_at", () => sendLive(probe.client, tkId, DevSim.drop("pause_match_at")));
+      await pace(800);
+      await ctx.step("Red taps Pause (dropped)", () => ui.tapPause());
+      await pace(3_000);
+      ctx.eq("db:a-dropped-pause-never-reached-the-server", null, (await tkDb.match(r.matchId))?.paused_at ?? null);
+      await ctx.expect("ui:the-pause-toggle-rolls-back", PAUSE_LABEL.running, () =>
+        pollUntil("the toggle back to Pause", async () => ((await ui.pauseLabel()) === PAUSE_LABEL.running ? PAUSE_LABEL.running : undefined), { timeoutMs: 8_000 }),
+      );
+      await ctx.step("arm Red's interceptor live: delay pause_match_at 2 s", () => sendLive(probe.client, tkId, DevSim.delay("pause_match_at", 2_000)));
+      await pace(800);
+      const c0 = Date.now();
+      const dbNow = Number((await queryJson<{ ms: number }>(`select (extract(epoch from clock_timestamp()) * 1000)::float8 as ms`))[0]?.ms);
+      const skew = (c0 + Date.now()) / 2 - dbNow;
+      const tapAt = Date.now();
+      await ctx.step("Red taps Pause (delayed)", () => ui.tapPause());
+      const tapDone = Date.now();
+      const tap = ui.idb.lastTap;
+      const late = await tkDb.waitMatch(r.matchId, "paused", (m) => !!m.paused_at, 15_000).catch(() => tkDb.match(r.matchId));
+      ctx.eq("db:the-delayed-pause-takes-the-tap-time", true, ...tapTimeCheck(late?.paused_at ?? null, skew, tap && tap.issuedAt >= tapAt ? tap : null, tapAt, tapDone));
+      await pace(1_500);
+      await ctx.step("Red resumes (UI)", () => ui.tapPause());
+      await tkDb.waitMatch(r.matchId, "resumed", (m) => !m.paused_at, 15_000).catch(() => undefined);
+    } finally {
+      await sendLive(probe.client, tkId, DevSim.rpcOff).catch(() => undefined);
+    }
+    await timeUpRefused(ctx, r.matchId, probe.client, "probe:red-api");
+  } finally {
+    await probe.close().catch(() => undefined);
+  }
+  await ctx.step("the tick ends the match at full time; Red records a draw (UI)", async () => {
+    await ui.idb.waitFor({ id: "result-outcome-draw" }, 100_000);
+    await ui.recordDraw();
+  });
+  return "stop";
+}
+
 const scenario: Scenario = {
   id: "TS-11",
   tier: "tks",
-  title: `${stub.covers} [one-simulator roles; the three-simulator run not written yet]`,
+  title: `${stub.covers} [per one-simulator role and on three simulators]`,
   needs: stub.needs,
   simRoles: stub.simRoles,
   threeSims: stub.threeSims ?? false,
   negativeControl: stub.negativeControl,
   async run(ctx) {
     const cast = ctx.requireCast();
-    if (ctx.castMode?.kind !== "single") throw new HarnessError("TS-11 on three simulators is not written yet");
     await recordControlSetting(ctx, stub);
+    if (ctx.castMode?.kind === "three") {
+      const { threeSimPath } = await import("./three-sims");
+      await threeSimPath(ctx, { duringLive: (r) => pauseOnThree(ctx, r) });
+      return;
+    }
+    if (ctx.castMode?.kind !== "single") throw new HarnessError("TS-11 needs a cast");
     if (ctx.castMode.role === "timekeeper") {
       await timekeeperRole(ctx, cast.challenger.account as "red", cast.challenged.account as "green", undefined, {
         duringLiveAsTimekeeper: async ({ matchId, ui, challenger }) => {
@@ -106,14 +190,15 @@ const scenario: Scenario = {
             await ctx.step("the simulator taps Pause (delayed)", async () => {
               await ui.tapPause();
             });
+            const tapDone = Date.now();
+            const tap = ui.idb.lastTap;
             // --frames only: inside the held 2 s, before the SYNCING read (that read is info).
             await ctx.frame("P-TKS-06/2");
             const syncing = await pollUntil("PAUSED · SYNCING", async () => ((await ui.idb.describe()).some((e) => /PAUSED · SYNCING/.test(e.AXLabel ?? "")) ? true : undefined), { timeoutMs: 1_800 }).catch(() => false);
             ctx.info("ui:paused-syncing-shown-while-held", "the band's PAUSED · SYNCING (TKS-242) while the call is held (a 2 s window, read at idb's pace)", syncing);
             const late = await tkDb.waitMatch(matchId, "paused", (m) => !!m.paused_at, 15_000).catch(() => tkDb.match(matchId));
             ctx.eq("db:a-delayed-pause-lands", true, !!late?.paused_at);
-            const offBy = late?.paused_at ? Date.parse(late.paused_at) + skew - tapAt : null;
-            ctx.eq("db:the-delayed-pause-takes-the-tap-time", true, offBy !== null && Math.abs(offBy) <= 1_000, `paused_at minus the tap on the host clock: ${offBy === null ? null : Math.round(offBy)} ms (skew ${Math.round(skew)} ms)`);
+            ctx.eq("db:the-delayed-pause-takes-the-tap-time", true, ...tapTimeCheck(late?.paused_at ?? null, skew, tap && tap.issuedAt >= tapAt ? tap : null, tapAt, tapDone));
             await pace(1_500);
             await ctx.step("the simulator resumes", () => ui.tapPause());
             await tkDb.waitMatch(matchId, "resumed", (m) => !m.paused_at, 15_000).catch(() => undefined);

@@ -9,7 +9,7 @@ import { T } from "../flows";
 import { TKS_STUBS } from "./stubs";
 import { appAbsenceIn, appCallsIn, openGatewayWindow, type GatewayWindow } from "../../lib/kong";
 import { READY_AT } from "./ts01-happy-path";
-import { blueLeavesTheCancelVerdict, tapInView, finishWithADraw, bothLive, blueTapsReadyAt, expectOwnWeightMatch, ownWeightMatch } from "./ts19-own-weight-happy";
+import { blueLeavesTheCancelVerdict, clearBlueFlagCancelLimit, tapInView, finishWithADraw, bothLive, blueTapsReadyAt, expectOwnWeightMatch, ownWeightMatch } from "./ts19-own-weight-happy";
 
 import { TIMEKEEPER_COPY as C } from "../../../../apps/mobile/lib/match-flow/timekeeper-copy";
 /**
@@ -52,6 +52,7 @@ const scenario: Scenario = {
     if (role !== "challenger" && role !== "challenged") throw new HarnessError(`TS-21 runs with Blue as an athlete (this run: ${role ?? "three simulators"})`);
     await ownWeightMatch(ctx, role, (side, matchId, red) => blueKeeps(ctx, side, matchId, red));
     await ownWeightMatch(ctx, role, (side, matchId, red, gateway) => flagHoldsTheStart(ctx, side, matchId, red, gateway));
+    await clearBlueFlagCancelLimit(ctx);
     await ownWeightMatch(ctx, role, (side, matchId, red) => blueCancels(ctx, side, matchId, red));
     ctx.skip("db:re-weigh-then-continue", "the subject re-weighs in the answer and the flagger continues: not written yet (re-weigh is covered by the cancel case)");
     ctx.skip("db:2-00-timeout-continues", "the 2:00 decision lapse: not written yet");

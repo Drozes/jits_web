@@ -213,7 +213,7 @@ test("the ten negative controls of plan 7.5 each sit on their scenario", () => {
 });
 
 test("every TS scenario not written yet is a stub (never runs); all are in tier tks only, never in the flag-OFF guard", () => {
-  const written = new Set(["TS-00", "TS-01", "TS-02", "TS-03", "TS-05", "TS-10", "TS-11", "TS-12", "TS-15", "TS-16", "TS-19", "TS-20", "TS-21", "TS-22", "TS-24", "TS-25", "TS-27", "TS-28", "TS-32"]);
+  const written = new Set(["TS-00", "TS-01", "TS-02", "TS-03", "TS-05", "TS-06", "TS-10", "TS-11", "TS-12", "TS-14", "TS-15", "TS-16", "TS-19", "TS-20", "TS-21", "TS-22", "TS-24", "TS-25", "TS-27", "TS-28", "TS-32"]);
   for (const s of TKS_SCENARIOS) {
     assert.equal(s.stub === true, !written.has(s.id), s.id);
     assert.equal(s.tier, "tks", s.id);
@@ -487,6 +487,8 @@ const UNAFFECTED_BEFORE_MUSTFAIL: Record<string, Record<string, string>> = {
   },
   "TS-10": { "db:the-simulator-reported-backgrounded": "the app's own beat, before the limit runs" },
   "TS-11": {
+    "db:a-synced-pause-red-made": "a pause before full time, three simulators (the control accepts only taps AT or after full time)",
+    "ui:both-athletes-see-the-pause-within-2s": "the athletes' screens on a pause before full time (three simulators)",
     "env:still-in-progress-at-the-tap": "the precondition of the tap, not the pause rule",
     "db:a-synced-pause-the-simulator-made": "a pause before full time (the control accepts only taps AT or after full time)",
     "db:the-resume-the-simulator-made": "a resume",
@@ -504,6 +506,8 @@ const UNAFFECTED_BEFORE_MUSTFAIL: Record<string, Record<string, string>> = {
     "db:blue-flagged-red": "the flag opens before the decision time can lapse",
     "bot:red-kept": "the answer, before the decision time",
     "ui:blue-sees-the-decision-card-while-the-flag-waits": "the card shows once the answer is in, before the decision time can lapse",
+    "db:blue-flagged-green": "the flag opens before the decision time can lapse (three simulators)",
+    "db:green-kept-from-the-ui": "the answer, before the decision time (three simulators)",
   },
   "TS-20": {
     "bot:red-ready": "Red's ready, before the edit",
@@ -534,6 +538,16 @@ const BLOCKED_CONTROLS: Record<string, string> = {};
  * judged once here against every control whose scenario runs through it.
  */
 const RUNNER_PRE_HOOK_UNAFFECTED: Record<string, string> = {
+  "env:simulator-seated-before-the-denied-camera": "the seat, before the camera's release (TS-27's runner)",
+  "env:simulator-seated-before-leaving": "the seat, before the Leave (TS-05's timekeeper role)",
+  "db:the-pick-the-challenger-saved": "the pre-pick, before the match exists (three simulators)",
+  "db:timekeeper-mode-match": "the match's mode (three simulators)",
+  "db:the-timekeeper-seated-by-the-ui": "the seat (three simulators)",
+  "ui:blue-film-card-on-with-no-tap": "the film card (three simulators)",
+  "ui:green-film-card-on-with-no-tap": "the film card (three simulators)",
+  "db:both-ready-from-the-ui": "the readies, before any flag or pause (three simulators)",
+  "db:started-by-the-timekeeper-ui": "the start, before any pause (three simulators)",
+  "ui:both-athletes-live-within-2s-of-start": "the start's cross-screen time, before any pause (three simulators)",
   "db:simulator-seated-as-timekeeper": "the seat (no control touches the seat itself)",
   "db:the-pick-is-the-seat": "the seat",
   "env:timekeeper-mode-match": "the match's mode",
@@ -556,14 +570,22 @@ const RUNNER_PRE_HOOK_UNAFFECTED: Record<string, string> = {
 };
 
 /** Which runner hook each hook-based controlled scenario uses (its runner file and the call). */
-const HOOKS_OF: Record<string, { file: string; calls: string[] }> = {
-  "TS-10": { file: "ts01-happy-path.ts", calls: ["hooks.duringLiveAsTimekeeper?.(", "hooks.duringLiveAsAthlete?.("] },
-  "TS-11": { file: "ts01-happy-path.ts", calls: ["hooks.duringLiveAsTimekeeper?.(", "hooks.duringLiveAsAthlete?.("] },
-  "TS-12": { file: "ts01-happy-path.ts", calls: ["hooks.beforeReadiesAsTimekeeper?.(", "hooks.beforeReadyAsAthlete?.("] },
-  "TS-15": { file: "ts01-happy-path.ts", calls: ["hooks.afterRecordAsTimekeeper?.(", "hooks.afterVerdictAsAthlete?.("] },
-  "TS-20": { file: "ts19-own-weight-happy.ts", calls: ["await body(side, matchId, red, gateway)"] },
-  "TS-24": { file: "ts19-own-weight-happy.ts", calls: ["await body(side, matchId, red, gateway)"] },
-  "TS-25": { file: "ts19-own-weight-happy.ts", calls: ["await body(side, matchId, red, gateway)"] },
+const HOOKS_OF: Record<string, { file: string; calls: string[] }[]> = {
+  "TS-10": [{ file: "ts01-happy-path.ts", calls: ["hooks.duringLiveAsTimekeeper?.(", "hooks.duringLiveAsAthlete?.("] }],
+  "TS-11": [
+    { file: "ts01-happy-path.ts", calls: ["hooks.duringLiveAsTimekeeper?.(", "hooks.duringLiveAsAthlete?.("] },
+    { file: "three-sims.ts", calls: ["hooks.duringLive?.("] },
+  ],
+  "TS-12": [
+    { file: "ts01-happy-path.ts", calls: ["hooks.beforeReadiesAsTimekeeper?.(", "hooks.beforeReadyAsAthlete?.("] },
+    { file: "three-sims.ts", calls: ["hooks.beforeReadies?.("] },
+  ],
+  "TS-15": [{ file: "ts01-happy-path.ts", calls: ["hooks.afterRecordAsTimekeeper?.(", "hooks.afterVerdictAsAthlete?.("] }],
+  "TS-05": [{ file: "ts27-camera-denied.ts", calls: ["await body({ mid, tkId"] }],
+  "TS-27": [{ file: "ts27-camera-denied.ts", calls: ["await body({ mid, tkId"] }],
+  "TS-20": [{ file: "ts19-own-weight-happy.ts", calls: ["await body(side, matchId, red, gateway)"] }],
+  "TS-24": [{ file: "ts19-own-weight-happy.ts", calls: ["await body(side, matchId, red, gateway)"] }],
+  "TS-25": [{ file: "ts19-own-weight-happy.ts", calls: ["await body(side, matchId, red, gateway)"] }],
 };
 
 test("REVIEW-H-r5 R5-M1 and R6-m1: in every controlled scenario the named oracle is the first possible red under its control (literal ids, callers and runners included)", () => {
@@ -612,14 +634,13 @@ test("REVIEW-H-r5 R5-M1 and R6-m1: in every controlled scenario the named oracle
     const allowed = UNAFFECTED_BEFORE_MUSTFAIL[s.id] ?? {};
     assert.deepEqual([...before].filter((id) => !(id in allowed)).sort(), [], `${s.id}: oracles that run before ${s.control!.mustFail} and that its control could turn red`);
     // The runner's oracles before the scenario's hook.
-    const hooks = HOOKS_OF[s.id];
-    if (hooks) {
+    for (const hooks of HOOKS_OF[s.id] ?? []) {
       const runner = readFileSync(resolve(dir, hooks.file), "utf8");
       for (const call of hooks.calls) {
         const c = runner.indexOf(call);
         assert.ok(c >= 0, `${hooks.file} still calls ${call}`);
         const pre = oracleIds(runner.slice(enclosingStart(runner, c), c));
-        assert.deepEqual(pre.filter((id) => !(id in RUNNER_PRE_HOOK_UNAFFECTED)).sort(), [], `${s.id}: the runner's oracles before ${call} must be judged`);
+        assert.deepEqual(pre.filter((id) => !(id in RUNNER_PRE_HOOK_UNAFFECTED)).sort(), [], `${s.id}: the runner's oracles before ${call} (${hooks.file}) must be judged`);
       }
     }
   }

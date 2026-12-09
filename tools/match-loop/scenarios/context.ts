@@ -98,6 +98,13 @@ export interface FrameShot {
   note?: string;
 }
 
+/** Another simulator to save a frame from (three-simulator runs); Blue's by default. */
+export interface FrameSource {
+  account: string;
+  idb: Idb;
+  simctl: { screenshot(path: string): Promise<void> };
+}
+
 export class ScenarioCtx {
   readonly steps: StepRecord[] = [];
   readonly oracles: OracleRecord[] = [];
@@ -251,11 +258,11 @@ export class ScenarioCtx {
    * a no-op otherwise, so normal runs keep their timing. Never fails the
    * scenario: a frame that could not be saved is simply not in the set.
    */
-  async frame(frame: string, note?: string): Promise<void> {
+  async frame(frame: string, note?: string, on?: FrameSource): Promise<void> {
     if (!this.opts.frames) return;
-    const path = join(this.dir, `FRAME-${frame.replace(/[^a-z0-9-]+/gi, "_")}${note ? `-${note.replace(/[^a-z0-9-]+/gi, "_")}` : ""}.png`);
+    const path = join(this.dir, `FRAME-${frame.replace(/[^a-z0-9-]+/gi, "_")}${note ? `-${note.replace(/[^a-z0-9-]+/gi, "_")}` : ""}${on ? `-${on.account}` : ""}.png`);
     try {
-      await this.simctl.screenshot(path);
+      await (on?.simctl ?? this.simctl).screenshot(path);
       this.frames.push({ frame, path, ...(note ? { note } : {}) });
       this.trace.note("harness", "frame", { frame, note: note ?? null });
     } catch {
@@ -268,10 +275,10 @@ export class ScenarioCtx {
    * save frame `frame`; a no-op otherwise (normal runs neither wait nor
    * screenshot). A frame whose state never shows is not saved.
    */
-  async frameWhen(frame: string, q: Query, timeoutMs = 15_000, note?: string): Promise<void> {
+  async frameWhen(frame: string, q: Query, timeoutMs = 15_000, note?: string, on?: FrameSource): Promise<void> {
     if (!this.opts.frames) return;
-    const seen = await this.idb.waitFor(q, timeoutMs).then(() => true, () => false);
-    if (seen) await this.frame(frame, note);
+    const seen = await (on?.idb ?? this.idb).waitFor(q, timeoutMs).then(() => true, () => false);
+    if (seen) await this.frame(frame, note, on);
     else this.trace.note("harness", "frame_not_reached", { frame, query: q });
   }
 

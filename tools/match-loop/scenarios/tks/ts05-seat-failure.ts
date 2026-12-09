@@ -17,7 +17,9 @@ import { tkCreationFlags, TK } from "../timekeeper/tk-flows";
 import { TKS_STUBS } from "./stubs";
 import { recordControlSetting } from "./controls";
 import { V2_CAPS } from "./ts00-bot-protocol";
-import { READY_AT, requestOf, setPrePicks } from "./ts01-happy-path";
+import { queueShape, READY_AT, requestOf, setPrePicks } from "./ts01-happy-path";
+import { simulatorSeated, type SeatedSim } from "./ts27-camera-denied";
+import { TIMEKEEPER_COPY as C } from "../../../../apps/mobile/lib/match-flow/timekeeper-copy";
 import { blueTapsReadyAt } from "./ts19-own-weight-happy";
 
 /**
@@ -54,21 +56,63 @@ const queueRow = async (matchId: string, inviteeId: string) =>
 const scenario: Scenario = {
   id: "TS-05",
   tier: "tks",
-  title: `${stub.covers} [athlete roles: camera_denied and left; away, camera not ready, consent refused and the timekeeper role not written yet]`,
+  title: `${stub.covers} [athlete roles: camera_denied and left; timekeeper role: the simulator leaves; away, camera not ready and consent refused not written yet]`,
   needs: stub.needs,
   simRoles: stub.simRoles,
   negativeControl: stub.negativeControl,
   async run(ctx) {
     const role = ctx.castMode?.kind === "single" ? ctx.castMode.role : null;
-    if (role === "timekeeper") throw new HarnessError("TS-05 with the simulator as the timekeeper is not written yet");
-    if (role !== "challenger" && role !== "challenged") throw new HarnessError(`TS-05 on three simulators is not written yet`);
+    if (role !== "challenger" && role !== "challenged" && role !== "timekeeper") throw new HarnessError("TS-05 runs one simulator per role");
     await recordControlSetting(ctx, stub);
+    if (role === "timekeeper") {
+      const cast = ctx.requireCast();
+      await simulatorSeated(
+        ctx,
+        { challenger: cast.challenger.account as "red", challenged: cast.challenged.account as "green" },
+        { config: DevSim.cameraReady, label: "the simulated camera", seatedOracle: "leave" },
+        (seated) => simulatorLeaves(ctx, seated),
+      );
+      ctx.skip("db:the-simulators-other-causes", "the simulator's camera_denied is TS-27; away, camera not ready and consent refused from the simulator: not written yet");
+      return;
+    }
     await seatFailures(ctx, role);
     ctx.skip("db:away-and-camera-not-ready-causes", "the away and camera-not-ready causes need the sweeps' time: not written yet");
     ctx.skip("db:consent-refused-cause", "consent_refused needs a third timekeeper account: not written yet");
   },
 };
 export default scenario;
+
+/**
+ * TS-05 with the simulator as the timekeeper: seated, both athletes ready
+ * (bots), the simulator taps Leave on its face-off and confirms TK-K14's
+ * Leave (the simulator's write, `leave_match_as_timekeeper`). Both readies
+ * must survive (postgres, the control's named oracle), the seat end as
+ * `left_prestart`, and Gold is asked next.
+ */
+async function simulatorLeaves(ctx: ScenarioCtx, s: SeatedSim): Promise<void> {
+  const sim = ctx.sim("blue");
+  const leave = C["TK-K14"]({ a: "D. Red", b: "D. Green" });
+  await ctx.step("the simulator taps Leave on its face-off", () => sim.idb.tapQ({ id: "faceoff-leave" }, 10_000));
+  await ctx.step(`the simulator confirms "${leave.confirm}" (TK-K14)`, () => sim.idb.tapQ({ label: leave.confirm, type: "Button" }, 10_000));
+  const ended = await pollUntil("the simulator's seat ended", async () => {
+    const r = (await queryJson<{ status: string; seat_end_reason: string | null }>(
+      `select status, seat_end_reason from public.match_timekeeper_queue where match_id = ${lit(s.mid)} and invitee_id = ${lit(s.tkId)}`,
+    ))[0];
+    return r && r.status === "seat_ended" ? r : undefined;
+  }, { timeoutMs: 20_000 }).catch(() => null);
+  const rows = await tkDb.ready(s.mid);
+  ctx.eq("db:readies-survive-the-seat-failure", [s.challenger.me.id, s.challenged.me.id].sort(), [...rows].sort(), "the control's named oracle");
+  ctx.eq("db:the-simulator-left-prestart", { status: "seat_ended", seat_end_reason: "left_prestart" }, ended);
+  const q = await pollUntil("Gold asked next", async () => {
+    const shape = await queueShape(s.mid, s.name);
+    return shape.some((x) => x.startsWith("2:gold:asking")) ? shape : undefined;
+  }, { timeoutMs: TK.db }).catch(() => queueShape(s.mid, s.name));
+  ctx.eq("db:the-next-name-is-asked", true, q.some((x) => x.startsWith("2:gold:asking")), JSON.stringify(q));
+  const home = await pollUntil("the simulator off the match", async () => ((await sim.idb.describe()).some((e) => e.AXUniqueId === "header-elo") ? true : undefined), { timeoutMs: 15_000 }).catch(() => false);
+  ctx.eq("ui:the-simulator-is-back-on-a-tab", true, home);
+  const cancel = await ctx.step("Red cancels the match (cleanup)", () => cancelSessionMatch(s.challenger.client, s.mid));
+  ctx.eq("bot:red-cancelled", true, cancel.ok);
+}
 
 /** Both athletes ready: Red's bot (precondition) and Blue's tap on "Ready at" (the simulator's write). */
 async function bothReady(ctx: ScenarioCtx, matchId: string, red: MobileOpponent): Promise<void> {

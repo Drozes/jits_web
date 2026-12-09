@@ -2045,9 +2045,10 @@ test("TK-F4 is pressed when idb reports it as StaticText (the T5 flake), by test
 
 // --- the 26 deck ids the harness consumes (CONTRACT part 2 section 9.4) -----------
 
-test("the harness's 26 consumed deck ids: each exists in the deck now, each successor exists, the fate totals are Foundation's", () => {
-  assert.equal(CONSUMED_IDS.length, 26);
-  assert.equal(new Set(CONSUMED_IDS.map((c) => c.id)).size, 26);
+test("the harness's 27 consumed deck ids: each exists in the deck now, each successor exists, the fate totals are Foundation's", () => {
+  // 26 at the deck freeze, plus TK-K14 read since (TS-05's timekeeper role; TK-NC1 was already in the list).
+  assert.equal(CONSUMED_IDS.length, 27);
+  assert.equal(new Set(CONSUMED_IDS.map((c) => c.id)).size, 27);
   const deck = C as Record<string, unknown>;
   for (const c of CONSUMED_IDS) {
     // R-FF1: the harness has moved off the retired and replaced ids (RETIRED_COPY, the successors), so
@@ -2056,7 +2057,7 @@ test("the harness's 26 consumed deck ids: each exists in the deck now, each succ
     if (c.successor) assert.ok(c.successor in deck, `${c.id}'s successor ${c.successor} is in the deck`);
   }
   const count = (f: string) => CONSUMED_IDS.filter((c) => c.fate === f).length;
-  assert.equal(count("kept") + count("changed_in_place"), 14);
+  assert.equal(count("kept") + count("changed_in_place"), 15);
   assert.equal(count("successor"), 5);
   assert.equal(count("retired"), 7);
   // PM-TKS-9 changed TK-W2's description in place; t04 reads it by id.

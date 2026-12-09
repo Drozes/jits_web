@@ -60,18 +60,72 @@ async function autoContinued(ctx: ScenarioCtx, matchId: string): Promise<void> {
   ctx.eq("db:flag-continues-at-2-00", { status: "closed", outcome: "auto_continued" }, { status: closed?.status ?? null, outcome: closed?.outcome ?? null }, "the control's named oracle");
 }
 
+/** Tap `q` on another simulator once its frame holds still (the three-simulator run). */
+async function tapOn(d: import("../../sim/fleet").SimDriver, q: import("../../sim/idb").Query, timeoutMs = 15_000): Promise<void> {
+  await d.idb.waitFor(q, timeoutMs);
+  const el = (await d.idb.settled(q)) ?? (await d.idb.waitFor(q, timeoutMs));
+  await d.idb.tap(d.idb.onScreen(el) ? el : await d.idb.scrollTo(q));
+}
+
+/**
+ * TS-12 on three simulators: Blue flags Green from its opponent card (UI),
+ * Red's face-off holds Start with the hold line (UI read), Green keeps its
+ * weight on the subject panel (UI), Blue's decision card shows and nobody
+ * decides: the tick continues the match at 2:00 (the control's named
+ * oracle); then Blue's card and Red's hold line are gone.
+ */
+async function flagOnThree(ctx: ScenarioCtx, r: import("./three-sims").ThreeRun): Promise<void> {
+  const blueId = ctx.ids[r.ch.account];
+  const greenId = ctx.ids[r.cd.account];
+  await ctx.frameWhen("P-TKS-04/1", { id: "own-weight-flag-link" }, 15_000, "three simulators", r.ch);
+  await ctx.step("Blue questions Green's weight from the opponent card (UI)", () => tapOn(r.ch, { id: "own-weight-flag-link" }));
+  await ctx.step("Blue asks Green to re-weigh (UI)", () => tapOn(r.ch, { id: "weight-flag-ask", label: "Ask them to re-weigh" }));
+  const open = await pollUntil("Blue's flag", async () => (await flagRow(r.matchId)) ?? undefined, { timeoutMs: 15_000 }).catch(() => null);
+  ctx.eq("db:blue-flagged-green", { flagger: blueId, subject: greenId, status: "open" }, { flagger: open?.flagger_id ?? null, subject: open?.subject_id ?? null, status: open?.status ?? null });
+  const hold = await pollUntil("Red's hold line under Start", async () => {
+    const els = await r.tk.idb.describe();
+    const line = els.find((e) => e.AXUniqueId === "faceoff-hold-line");
+    return line ? { line: line.AXLabel ?? null, stayInApp: els.some((e) => e.AXLabel === C["TKS-228"]), startDisabled: els.some((e) => e.AXUniqueId === "faceoff-start" && e.enabled === false) } : undefined;
+  }, { timeoutMs: 15_000 }).catch(() => null);
+  ctx.eq("ui:tks-211-under-start-during-the-hold", { line: C["TKS-211"], stayInApp: false, startDisabled: true }, hold);
+  await ctx.frame("P-TKS-04/6", "three simulators", r.tk);
+  await ctx.frameWhen("P-TKS-04/3", { id: "weight-flag-keep" }, 15_000, "three simulators", r.cd);
+  await ctx.step("Green keeps its weight on the subject panel (UI)", () => tapOn(r.cd, { id: "weight-flag-keep", label: /^My weight is right: \d+\.\d lbs$/ }));
+  const answered = await pollUntil("the flag answered", async () => {
+    const f = await flagRow(r.matchId);
+    return f && f.status !== "open" ? f : undefined;
+  }, { timeoutMs: 15_000 }).catch(() => flagRow(r.matchId));
+  ctx.eq("db:green-kept-from-the-ui", "answered", answered?.status ?? null);
+  const card = await pollUntil("Blue's decision card", async () => ((await r.ch.idb.find({ id: "weight-flag-continue" })) ? true : undefined), { timeoutMs: 15_000 }).catch(() => false);
+  ctx.eq("ui:blue-sees-the-decision-card-while-the-flag-waits", true, card);
+  await ctx.frame("P-TKS-04/5", "three simulators", r.ch);
+  await autoContinued(ctx, r.matchId);
+  const after = await pollUntil("the flag gone from Blue's and Red's screens", async () => {
+    const [b, t] = await Promise.all([r.ch.idb.describe(), r.tk.idb.describe()]);
+    const cardGone = !b.some((e) => e.AXUniqueId === "weight-flag-continue") && b.some((e) => e.AXUniqueId === READY_AT.id);
+    const holdGone = !t.some((e) => e.AXUniqueId === "faceoff-hold-line");
+    return cardGone && holdGone ? true : undefined;
+  }, { timeoutMs: 20_000 }).catch(() => false);
+  ctx.eq("ui:no-decision-card-and-no-hold-line-after-the-auto-continue", true, after);
+}
+
 const scenario: Scenario = {
   id: "TS-12",
   tier: "tks",
-  title: `${stub.covers} [the 2:00 auto continue per role; the other flag branches and three simulators not written yet]`,
+  title: `${stub.covers} [the 2:00 auto continue per role and on three simulators; the other flag branches not written yet]`,
   needs: stub.needs,
   simRoles: stub.simRoles,
   threeSims: stub.threeSims ?? false,
   negativeControl: stub.negativeControl,
   async run(ctx) {
     const cast = ctx.requireCast();
-    if (ctx.castMode?.kind !== "single") throw new HarnessError("TS-12 on three simulators is not written yet");
     await recordControlSetting(ctx, stub);
+    if (ctx.castMode?.kind === "three") {
+      const { threeSimPath } = await import("./three-sims");
+      await threeSimPath(ctx, { beforeReadies: (r) => flagOnThree(ctx, r) });
+      return;
+    }
+    if (ctx.castMode?.kind !== "single") throw new HarnessError("TS-12 needs a cast");
     ctx.skip("db:re-weigh-then-continue-kept-then-continue-cancel", "the decided branches in timekeeper mode: not written yet (TS-21 covers them two-athlete)");
     if (ctx.castMode.role === "timekeeper") {
       await timekeeperRole(ctx, cast.challenger.account as "red", cast.challenged.account as "green", undefined, {

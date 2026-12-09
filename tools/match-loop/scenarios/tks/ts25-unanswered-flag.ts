@@ -9,7 +9,7 @@ import { TKS_STUBS } from "./stubs";
 import { appCallsIn, type GatewayWindow } from "../../lib/kong";
 import { recordControlSetting } from "./controls";
 import { READY_AT } from "./ts01-happy-path";
-import { blueLeavesTheCancelVerdict, expectOwnWeightMatch, ownWeightMatch, tapInView } from "./ts19-own-weight-happy";
+import { blueLeavesTheCancelVerdict, clearBlueFlagCancelLimit, expectOwnWeightMatch, ownWeightMatch, tapInView } from "./ts19-own-weight-happy";
 
 import { TIMEKEEPER_COPY as C } from "../../../../apps/mobile/lib/match-flow/timekeeper-copy";
 /**
@@ -50,6 +50,7 @@ const scenario: Scenario = {
     const role = ctx.castMode?.kind === "single" ? ctx.castMode.role : null;
     if (role !== "challenger" && role !== "challenged") throw new HarnessError(`TS-25 runs with Blue as an athlete (this run: ${role ?? "three simulators"})`);
     await recordControlSetting(ctx, stub);
+    await clearBlueFlagCancelLimit(ctx);
     await ownWeightMatch(ctx, role, (side, matchId, red, gateway) => unanswered(ctx, side, matchId, red, gateway));
     ctx.skip("ui:play-anyway", "Continue at {w} after the lapse: not written yet");
     ctx.skip("db:neutral-no-answer-cancel", "the flagger lets the decision lapse too (outcome no_answer): not written yet");

@@ -121,8 +121,13 @@ export class Idb {
     return cy > topInset && cy < this.screenH - bottomInset && el.frame.width > 0;
   }
 
+  /** When the last tap command was issued and when it returned (host clock), for oracles timed to the tap (TS-11). */
+  lastTap: { issuedAt: number; doneAt: number } | null = null;
+
   async tapXY(x: number, y: number): Promise<void> {
+    const issuedAt = Date.now();
     await this.idb(["ui", "tap", "--udid", this.udid, String(Math.round(x)), String(Math.round(y))]);
+    this.lastTap = { issuedAt, doneAt: Date.now() };
   }
 
   /**

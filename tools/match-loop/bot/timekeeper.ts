@@ -383,11 +383,16 @@ export class TimekeeperSide {
     );
   }
 
-  /** R23: `touch_match_timekeeper` now and every 15 s, while seated. */
+  /**
+   * R23: `touch_match_timekeeper` now and every 15 s, while seated, reporting
+   * the camera ready (B-14) as a phone with a working camera does. Run 140:
+   * without it the seat failed (`seat_failed`) 60 s after the seat while
+   * TS-12's flag held the face-off for 2:00.
+   */
   startHeartbeat(): void {
     if (this.beat || this.closed) return;
     const once = () =>
-      void touchMatchTimekeeper(this.client, this.matchId).then(
+      void touchMatchTimekeeper(this.client, this.matchId, { cameraReady: true }).then(
         (r) => {
           if (r.ok) this.beats.sent++;
           else this.beats.failed++;

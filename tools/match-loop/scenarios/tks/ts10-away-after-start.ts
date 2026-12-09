@@ -29,7 +29,17 @@ const stub = TKS_STUBS.find((s) => s.id === "TS-10")!;
 /** The live away limit (30 s) plus a minute's tick plus margin. */
 const NO_CONTEST_WAIT_MS = 120_000;
 
-async function expectNoContest(ctx: ScenarioCtx, matchId: string, athletes: string[]): Promise<void> {
+/** The away beat's time on the database (`backgrounded_at`), read when it lands: the no contest clears the presence row. */
+async function backgroundedAt(matchId: string): Promise<string | null> {
+  return pollUntil("the backgrounded beat", async () => {
+    const r = (await queryJson<{ at: string | null }>(
+      `select backgrounded_at as at from public.match_timekeeper_presence where match_id = ${lit(matchId)} and backgrounded_at is not null order by backgrounded_at desc limit 1`,
+    ))[0];
+    return r?.at ?? undefined;
+  }, { timeoutMs: 20_000 }).catch(() => null);
+}
+
+async function expectNoContest(ctx: ScenarioCtx, matchId: string, athletes: string[], bg: string | null): Promise<void> {
   const m = await tkDb.waitMatch(matchId, "no contest", (x) => x.status === "cancelled", NO_CONTEST_WAIT_MS).catch(() => tkDb.match(matchId));
   const reason = (await queryJson<{ cancel_reason: string | null }>(`select cancel_reason from public.matches where id = ${lit(matchId)}`))[0]?.cancel_reason ?? null;
   ctx.eq("db:away-30s-is-a-no-contest", { status: "cancelled", reason: "timekeeper_left" }, { status: m?.status ?? null, reason }, "the control's named oracle");
@@ -39,9 +49,7 @@ async function expectNoContest(ctx: ScenarioCtx, matchId: string, athletes: stri
   ctx.eq("db:the-athletes-told-no-contest", true, athletes.every((a) => told.some((t) => t.recipient_athlete_id === a)), JSON.stringify(told));
   // REVIEW-H-r5 m-1: the no contest comes no earlier than the 30 s away limit after the background
   // beat, and within the limit plus one tick (1:00) plus margin; both times on the database's clock.
-  const bg = (await queryJson<{ at: string | null }>(
-    `select backgrounded_at as at from public.match_timekeeper_presence where match_id = ${lit(matchId)} order by backgrounded_at desc nulls last limit 1`,
-  ))[0]?.at ?? null;
+  // `bg` was read when the beat landed (run 140: read here, after the no contest, it was already gone).
   const gapS = bg && told[0] ? (Date.parse(told[0].created_at) - Date.parse(bg)) / 1000 : null;
   ctx.eq("db:no-contest-30s-to-a-tick-after-the-background", true, gapS !== null && gapS >= 30 && gapS <= 105, `${gapS} s from backgrounded_at to the no-contest notice (bound 30 s to 105 s: the 30 s away limit, plus at most one run of the integ stack's every-minute cron timekeeper-mode-tick, plus 15 s margin; a slower cron schedule needs a wider bound)`);
 }
@@ -70,7 +78,7 @@ const scenario: Scenario = {
             return r?.backgrounded ? true : undefined;
           }, { timeoutMs: 20_000 }).catch(() => false);
           ctx.eq("db:the-simulator-reported-backgrounded", true, bg, "the app's own heartbeat on going to the background");
-          await expectNoContest(ctx, matchId, [challenger.me.id, challenged.me.id]);
+          await expectNoContest(ctx, matchId, [challenger.me.id, challenged.me.id], await backgroundedAt(matchId));
           await ctx.step("the simulator's app comes back", () => run("xcrun", ["simctl", "launch", sim.udid, ctx.cfg.bundleId]));
           return "stop";
         },
@@ -80,12 +88,12 @@ const scenario: Scenario = {
         duringLiveAsAthlete: async ({ matchId, tkSide, other }) => {
           await pace(2_000);
           await ctx.step("Green's bot reports itself backgrounded and goes silent (precondition)", () => tkSide.background());
-          await expectNoContest(ctx, matchId, [ctx.ids.blue, other.me.id]);
+          await expectNoContest(ctx, matchId, [ctx.ids.blue, other.me.id], await backgroundedAt(matchId));
           // REVIEW-H-r5 m-1: Blue's actual destination, a tab root (the no-contest exit) or the verdict, never an error.
           const dest = await pollUntil("Blue's destination after the no contest", async () => {
             const els = await ctx.idb.describe();
-            const tab = els.find((e) => (e.AXUniqueId ?? "").startsWith("tab-header-title-"))?.AXUniqueId;
-            if (tab) return tab;
+            // A tab root: the header's rating button (every tab root's BrandHeader; the tab heading's testID is not listed by idb).
+            if (els.some((e) => e.AXUniqueId === "header-elo")) return `tab root (${els.find((e) => e.type === "Heading")?.AXLabel ?? "?"})`;
             return (await ctx.ui.currentStep(els)) === "summary" ? "summary" : undefined;
           }, { timeoutMs: 30_000 }).catch(() => null);
           ctx.eq("ui:blue-lands-on-a-tab-or-the-verdict", true, dest !== null, dest ?? JSON.stringify((await ctx.ui.screen()).slice(0, 12)));

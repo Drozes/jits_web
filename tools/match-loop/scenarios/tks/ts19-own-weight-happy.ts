@@ -17,7 +17,7 @@ import { TKS_STUBS } from "./stubs";
 import { V2_CAPS } from "./ts00-bot-protocol";
 import { FILM_ON, filmCardSettled, READY_AT } from "./ts01-happy-path";
 
-import { TIMEKEEPER_COPY } from "../../../../apps/mobile/lib/match-flow/timekeeper-copy";
+import { TIMEKEEPER_COPY as C } from "../../../../apps/mobile/lib/match-flow/timekeeper-copy";
 /**
  * TS-19 (plan 7.5): the two-athlete own-weight happy path. Flag OFF; the
  * simulator's build and the bot both send `own_weight_v1`, so the server
@@ -204,13 +204,32 @@ export async function finishWithADraw(ctx: ScenarioCtx, side: MatchSide): Promis
 }
 
 /**
+ * The flag soft limit (B-42, `_tk_flag_cancel_limited_until`): two flags
+ * Blue cancelled within 7 days hide Blue's Cancel on every flag for the rest
+ * of the window, so the harness's own earlier cancels (TS-21, run to run)
+ * would block TS-21 and TS-25 (run 140: TS-25's no-answer card showed the
+ * soft-limit line instead of Cancel). A fixture step on the harness's
+ * accounts: Blue's `cancelled` flags of the last 7 days are aged out of the
+ * window (closed_at moved back 8 days, as postgres), so a run starts with
+ * Blue's Cancel allowed. The rule itself is pgTAP's.
+ */
+export async function clearBlueFlagCancelLimit(ctx: ScenarioCtx): Promise<void> {
+  const aged = await ctx.step("fixture: Blue's recent cancelled flags aged out of the 7-day soft-limit window", () =>
+    queryJson<{ n: number }>(
+      `with u as (update public.match_weight_flags set closed_at = closed_at - interval '8 days' where flagger_id = ${lit(ctx.ids.blue)} and outcome = 'cancelled' and closed_at > now() - interval '8 days' returning 1) select count(*)::int as n from u`,
+    ),
+  );
+  ctx.trace.note("harness", "flag_cancel_limit_cleared", { aged: aged[0]?.n ?? 0 });
+}
+
+/**
  * After a weight-dispute cancel Blue's match ends on the NO CONTEST verdict
  * ("MATCH CANCELLED", the reason line, Back to Arena), seen on the integ
  * build: read its verdict, then leave by its exit to the Arena.
  */
 export async function blueLeavesTheCancelVerdict(ctx: ScenarioCtx, line: string): Promise<void> {
   // REVIEW-H-r5 R7 n-1: copy by deck id: the heading is TK-NC1's title (drawn in caps), the line the caller's deck line.
-  const heading = TIMEKEEPER_COPY["TK-NC1"]("").title.toUpperCase();
+  const heading = C["TK-NC1"]("").title.toUpperCase();
   const seen = await pollUntil("the NO CONTEST verdict", async () => {
     const els = await ctx.idb.describe();
     const verdict = els.some((e) => (e.AXLabel ?? "").toUpperCase() === heading);
@@ -218,7 +237,8 @@ export async function blueLeavesTheCancelVerdict(ctx: ScenarioCtx, line: string)
     return verdict && reason ? reason : undefined;
   }, { timeoutMs: 20_000 }).catch(() => null);
   ctx.eq("ui:blue-sees-no-contest-after-cancelling", true, seen !== null, seen ?? JSON.stringify((await ctx.ui.screen()).slice(0, 12)));
-  await ctx.step("Blue leaves the verdict (Back to Arena)", () => ctx.ui.exitSummary());
+  // The weight-dispute NO CONTEST screen's own exit (`weight-dispute-exit`, weight-dispute-no-contest.tsx), not the verdict's summary-exit.
+  await ctx.step("Blue leaves the verdict (Back to Arena)", () => tapInView(ctx, { id: "weight-dispute-exit" }));
   await ctx.step("Blue is back on the Arena", () => ctx.idb.waitAny([ARENA_GO_LIVE, ARENA_GO_OFFLINE], T.step + 10_000));
 }
 
