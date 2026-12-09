@@ -109,7 +109,11 @@
    ],
    "noSourceItems": 48,
    "mixedUpper": 9,
-   "entriesWithoutDerivedSamples": []
+   "entriesWithoutDerivedSamples": [],
+   "retiredNoSourceItems": [
+    "TKS-N15",
+    "TKS-N45"
+   ]
   },
   "placeholderNotes": {
    "{athlete_a}": "M. Reyes (challenger)",
@@ -12694,11 +12698,11 @@
    },
    {
     "ref": "PM-TKS-23 (TK-RC3)",
-    "status": "CHANGED",
-    "ruling": "PM-TKS-23",
+    "status": "RETIRED",
+    "ruling": "PM-TKS-90",
     "flag": "NOSRC",
     "template": "{timekeeper} corrected the result. You can still dispute it.",
-    "when": "TK-RC3 description on the athletes' phones"
+    "when": "TK-RC3 description on the athletes' phones RETIRED by PM-TKS-90: no surface since D-11; the athletes are told by the TK-N9 push. The item stays in place so the TKS-N numbering does not move."
    },
    {
     "ref": "PM-TKS-40 (flagger)",
@@ -12907,15 +12911,15 @@
    },
    {
     "ref": "PM-TKS-88 (edit toast, no name)",
-    "status": "RULED_INTERIM",
-    "ruling": "PM-TKS-88",
+    "status": "RETIRED",
+    "ruling": "PM-TKS-90",
     "flag": "NOSRC",
     "template": "Result changed / The result was corrected. You can still dispute it.",
     "parts": [
      "Result changed",
      "The result was corrected. You can still dispute it."
     ],
-    "when": "athletes' toast after a timekeeper edit when the timekeeper name is unknown (replaces the retired TK-RC2 fallback; with a name, TKS-N15)"
+    "when": "athletes' toast after a timekeeper edit when the timekeeper name is unknown (replaces the retired TK-RC2 fallback; with a name, TKS-N15) RETIRED by PM-TKS-90: no surface since D-11; the athletes are told by the TK-N9 push. The item stays in place so the TKS-N numbering does not move."
    },
    {
     "ref": "PM-TKS-88 (finder chip spoken label)",

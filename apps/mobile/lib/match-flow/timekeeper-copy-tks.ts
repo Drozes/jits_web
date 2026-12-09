@@ -536,8 +536,6 @@ export const TKS_COPY = {
   "TKS-N13": (p: { athleteA: string; athleteB: string }) => `${p.athleteA} and ${p.athleteB} stay ready while we find someone else.`,
   /** no-source 14 (PM-TKS-23 (TK-ED4); NOSRC); TK-ED4 description after an edit */
   "TKS-N14": (p: { athleteA: string; athleteB: string }) => `${p.athleteA} and ${p.athleteB} are told and can still dispute it.`,
-  /** no-source 15 (PM-TKS-23 (TK-RC3); NOSRC); TK-RC3 description on the athletes' phones */
-  "TKS-N15": (p: { timekeeper: string }) => `${p.timekeeper} corrected the result. You can still dispute it.`,
   /** no-source 16 (PM-TKS-40 (flagger); NOSRC); flagger cancels on the no-answer card (two-athlete); layout as P-TKS-04/7 */
   "TKS-N16": (p: { athleteB: string }) => `You cancelled after ${p.athleteB} didn't answer. No rating change.`,
   /** no-source 17 (PM-TKS-40 (flagged); NOSRC); the flagged athlete, same case; layout as P-TKS-04/7 */
@@ -596,8 +594,6 @@ export const TKS_COPY = {
   "TKS-N43": "Couldn't save that",
   /** no-source 44 (SLICE-B R-B4 (TA-S28); Foundation merge window 2026-12-05 (copy owner); NOSRC); the own-weight edit sheet's button from the face-off (P-TKS-03 frame 1 note) */
   "TKS-N44": "Save and ready",
-  /** no-source 45 (PM-TKS-88 (edit toast, no name); NOSRC); athletes' toast after a timekeeper edit when the timekeeper name is unknown (replaces the retired TK-RC2 fallback; with a name, TKS-N15) */
-  "TKS-N45": { title: "Result changed", body: "The result was corrected. You can still dispute it." },
   /** no-source 46 (PM-TKS-88 (finder chip spoken label); NOSRC); accessibility label of the finder deadline chip (TKS-029); {spoken} uses the shipped duration formatter that TK-W1.a11y uses */
   "TKS-N46": (p: { spoken: string }) => `${p.spoken} to find a timekeeper`,
   /** no-source 47 (PM-TKS-88 (own-weight, seat ready, me not ready); NOSRC); athlete status line in timekeeper mode when the seat is READY and I am not ready (replaces retired TK-F6); mirrors P-TKS-03/1 "READY WHEN YOU ARE · J. CRUZ IS GETTING THE CAMERA UP" */
