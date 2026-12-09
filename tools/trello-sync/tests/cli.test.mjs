@@ -688,13 +688,16 @@ for (const [name, actions] of [
 test("verified move: the action is checked against /members/me, the target list and the time of the PUT", async () => {
   const { h, card, bead } = moveScenario();
   bead.status = "blocked";
+  const me = () => h.trello.calls.filter((c) => c.path === "/1/members/me").length;
   await h.run("plan", "--json");
+  assert.ok(me() <= 1, "at most once in the plan run");
+  const before = me();
   await h.run("apply", "--approve", "all-updates", "--apply");
   assert.match(card.desc, /Placed by sync: Blocked \(move act\d+\)/);
   const q = h.trello.calls.find((c) => c.path.endsWith("/actions")).query;
   assert.equal(q.filter, "updateCard:idList,moveCardToBoard");
   assert.equal(q.limit, "1");
-  assert.equal(h.trello.calls.filter((c) => c.path === "/1/members/me").length, 1, "member id read once per run");
+  assert.equal(me() - before, 1, "member id read once per run");
 });
 
 test("a round trip through another board (moveCardToBoard) counts as a newer move: recommended proposal", async () => {
@@ -873,7 +876,7 @@ test("summary: shows the sections; --what/--how dry run writes nothing; --apply 
   assert.match(h.output(), /## What it is\n\(missing\)/);
   assert.equal(await h.run("summary", "jits-mafl.4", "--what", "The app on Android phones."), 0);
   assert.equal(h.bd.writes().length, 0);
-  assert.match(h.output(), /WOULD \[summary:jits-mafl\.4\] set "What it is" on jits-mafl\.4/);
+  assert.match(h.output(), /WOULD \[summary:jits-mafl\.4\] set "What it is" on jits-mafl\.4: 0 line\(s\) removed, 3 added/);
   assert.equal(await h.run("summary", "jits-mafl.4", "--what", "The app on Android phones.", "--how", "Install it from Google Play.", "--apply"), 0);
   const w = h.bd.writes();
   assert.equal(w.length, 1);
@@ -973,4 +976,66 @@ test("summary refuses a description over bd's 65535-byte limit with a clear erro
   assert.equal(await h.run("summary", "jits-mafl.4", "--what", "A short summary.", "--apply"), 1);
   assert.match(h.output(), /over bd's 65535-byte limit/);
   assert.equal(h.bd.writes().length, 0);
+});
+
+// Re-review blocker: a card a PERSON put into In Progress and later took out stays out.
+for (const variant of ["no placement line", "old person-moved line", "no synced section"]) {
+  test(`person in, person out of In Progress (${variant}): the card is not dragged back`, async () => {
+    const { board, db } = linkedScenario();
+    const card = cardByName(board, "Android version"); // Current Sprint, jits-mafl.4 open
+    const bead = db.jits_web.find((b) => b.id === "jits-mafl.4");
+    if (variant === "old person-moved line") {
+      card.desc = `Thomas's note.\n\n---\n**Summary (synced from beads)**\nEngineering: Open: \`jits-mafl.4\`\nPlaced by sync: none (a person moved this card out of "Done")\n_Synced from beads by trello-sync. Edits in this section are overwritten._`;
+    }
+    const h = harness({ board, db });
+    const listId = (name) => h.board.lists.find((l) => l.name === name).id;
+    // 1. Thomas drags the card into In Progress; the proposal is approved.
+    h.trello.humanMove(card.id, listId("In Progress"));
+    if (variant === "no synced section") {
+      bead.status = "in_progress"; // engineering started it; nothing was ever written on the card
+    } else {
+      await h.run("plan", "--json");
+      assert.ok(h.plan().proposals.some((x) => x.id === `status:${card.shortLink}:in_progress`));
+      assert.equal(await h.run("apply", "--approve", `status:${card.shortLink}:in_progress`, "--apply"), 0);
+      assert.equal(bead.status, "in_progress");
+    }
+    // 2. Thomas takes it back out to Current Sprint (the same member as the token in one case).
+    h.trello.humanMove(card.id, listId("Current Sprint"), variant === "no placement line" ? "memTOOL" : "memHUMAN");
+    await h.run("plan", "--json");
+    const p = h.plan();
+    assert.ok(!p.updates.some((u) => u.id === `move:${card.shortLink}`), "no move back to In Progress");
+    const d = p.drift.find((x) => x.card.shortLink === card.shortLink);
+    assert.equal(d.resolution, "kept");
+    assert.equal(await h.run("apply", "--approve", "all-updates", "--apply"), 0);
+    assert.equal(card.idList, listId("Current Sprint"), "all-updates leaves it where Thomas put it");
+  });
+}
+
+test("a linked sprint card's latest move is read only while an In Progress list exists", async () => {
+  const { board, db } = linkedScenario();
+  const card = cardByName(board, "Android version");
+  const h = harness({ board, db });
+  await h.run("plan", "--json");
+  assert.ok(h.trello.calls.some((c) => c.path === `/1/cards/${card.id}/actions`));
+  const { board: b2, db: d2 } = linkedScenario();
+  b2.lists = b2.lists.filter((l) => l.name !== "In Progress");
+  const h2 = harness({ board: b2, db: d2 });
+  await h2.run("plan", "--json");
+  assert.ok(!h2.trello.calls.some((c) => c.path.endsWith("/actions")), "no extra reads without In Progress");
+});
+
+test("a move out of In Progress that is the tool's own verified move does not block following the work", async () => {
+  const { board, db } = linkedScenario();
+  const card = cardByName(board, "Android version");
+  const bead = db.jits_web.find((b) => b.id === "jits-mafl.4");
+  const h = harness({ board, db });
+  bead.status = "in_progress";
+  await h.run("plan", "--json");
+  await h.run("apply", "--approve", "all-updates", "--apply"); // tool: Sprint -> In Progress
+  bead.status = "open";
+  await h.run("plan", "--json");
+  await h.run("apply", "--approve", "all-updates", "--apply"); // tool: In Progress -> Sprint
+  bead.status = "in_progress";
+  await h.run("plan", "--json");
+  assert.equal(h.plan().updates.find((u) => u.id === `move:${card.shortLink}`).to, "In Progress");
 });

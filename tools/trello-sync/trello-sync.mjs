@@ -116,13 +116,15 @@ export async function main(argv, deps = {}) {
     const loadState = async ({ needBeads = true, strict = false } = {}) => {
       const board = await trello.getBoard(config.boardId);
       board.cards ??= [];
-      if (needBeads) await attachLatestListMoves(board, trello);
       let beadState = { beads: [], errors: [] };
       if (needBeads) {
         beadState = beads.listAll();
         if (strict && beadState.errors.length) {
           throw new Error(`refusing to write with incomplete beads data: ${beadState.errors.map((e) => `${e.repo}: ${e.message}`).join("; ")}`);
         }
+        const p = config.externalRefPrefix;
+        const linked = new Set(beadState.beads.filter((b) => typeof b.external_ref === "string" && b.external_ref.startsWith(p)).map((b) => b.external_ref.slice(p.length)));
+        await attachLatestListMoves(board, trello, { alsoListIds: sprintListIdsWhileInProgress(board, config), linkedShortLinks: linked });
       }
       return { board, beads: beadState.beads, beadErrors: beadState.errors };
     };
@@ -195,6 +197,17 @@ export async function main(argv, deps = {}) {
  * `summary <beadId>`: print the bead's "## What it is" / "## How it works" sections, or set
  * them (--what / --how) leaving the rest of the description untouched. Dry run unless --apply.
  */
+/**
+ * Ids of the board's Current Sprint (role sprint) lists, when the board also has the In
+ * Progress list: cards there may have been dragged out of In Progress by a person, which only
+ * their latest list move shows (see attachLatestListMoves). Empty otherwise (no extra reads).
+ */
+function sprintListIdsWhileInProgress(board, config) {
+  const byName = new Map((board.lists ?? []).filter((l) => !l.closed).map((l) => [l.name.trim().toLowerCase(), l]));
+  const ids = (role) => Object.entries(config.lists).filter(([, s]) => s.role === role).map(([n]) => byName.get(n.trim().toLowerCase())?.id).filter(Boolean);
+  return ids("in_progress").length ? ids("sprint") : [];
+}
+
 /** bd stores a description in a text column of at most this many bytes. */
 const BD_DESC_MAX_BYTES = 65535;
 
@@ -239,7 +252,7 @@ function runSummary({ beadId, values, beads, config, apply, out, log }) {
     beads.setDescription(repo, beadId, next);
   }
   const what = [values.what !== undefined && '"What it is"', values.how !== undefined && '"How it works"'].filter(Boolean).join(" and ");
-  log({ ts: new Date().toISOString(), action: "bead.summary", id, dryRun: !apply, detail: `set ${what} on ${beadId} (rest of the description unchanged)`, bead: beadId, repo });
+  log({ ts: new Date().toISOString(), action: "bead.summary", id, dryRun: !apply, detail: `set ${what} on ${beadId}: ${removed.length} line(s) removed, ${added.length} added (shown above)`, bead: beadId, repo });
   return 0;
 }
 

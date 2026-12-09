@@ -222,9 +222,16 @@ export function buildPlan({ board, beads, config, beadErrors = [] }) {
         // says a person moved it out of In Progress) and the tool did not move it out itself
         // (pstate is not "tool"): whoever moved it, the work is still going on, so the card is
         // left where it is rather than dragged back.
+        // Also when the card's latest list move came out of In Progress (data.listBefore, read by
+        // attachLatestListMoves) and is not the tool's verified move: a person put it in In
+        // Progress and took it out again, which no placement line records.
         const placedList = placement?.personMoved ? placement.from : placement?.list;
-        const outOfInProgress =
-          pstate !== "tool" && Boolean(placedList) && placedList.trim().toLowerCase() === inProgressName() && list.name.trim().toLowerCase() !== inProgressName();
+        const ipList = listFor("in_progress");
+        const notInIp = list.id !== ipList?.id;
+        const lineSaysIp = Boolean(placedList) && placedList.trim().toLowerCase() === inProgressName();
+        const moveSaysIp =
+          Boolean(ipList) && !card.latestListMoveError && card.latestListMoveFrom === ipList.id && card.latestListMoveId !== (placement?.actionId ?? null);
+        const outOfInProgress = pstate !== "tool" && notInIp && (lineSaysIp || moveSaysIp);
         const r = toolPlaced ? { move: impliedRole(agg) } : resolve(role, agg, bs, outOfInProgress);
         if (r.keep) {
           drift.push({

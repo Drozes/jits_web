@@ -167,3 +167,28 @@ test("anchor steps 2 and 3 prefer the jits_web bead", () => {
   assert.equal(pickAnchor(bare, bare, opts).bead.id, "jits-z");
   assert.equal(pickAnchor(bare, bare, { ...opts, preferRepo: null }).bead.id, "jits-z", "natural id order: jits- before jr_be-");
 });
+
+// ---- re-review: other block starts and line endings ------------------------------------
+
+test("a summary paragraph ends at a list item, rule, quote, table row or HTML line (kept as engineering text)", () => {
+  for (const tail of ["- bullet", "* bullet", "+ bullet", "1. step", "2) step", "---\nrule then text", "***", "> quote", "| a | b |", "<details>"]) {
+    const desc = `## What it is\nOld line\n${tail}`;
+    assert.equal(parseSummary(desc).what, "Old line", tail);
+    assert.equal(setSection(desc, "what", "New."), `## What it is\nNew.\n${tail}`, tail);
+  }
+});
+
+test("summary text may not start a line with a list item, rule, quote, table or HTML", () => {
+  for (const bad of ["Intro\n- item", "Intro\n---", "> quoted", "| a |", "<b>x</b>", "Intro\n3. third"]) {
+    assert.throws(() => setSection("", "what", bad), /plain sentences/, bad);
+  }
+  assert.equal(setSection("", "what", "Costs 3.5 dollars - cheap."), "## What it is\nCosts 3.5 dollars - cheap.", "mid-line markers are fine");
+});
+
+test("mixed line endings outside the section are kept byte for byte; LF is used for new lines", () => {
+  const desc = "A\r\nB\n\n## What it is\nOld.\r\n\r\nNotes\r\n";
+  assert.equal(setSection(desc, "what", "New."), "A\r\nB\n\n## What it is\nNew.\r\n\r\nNotes\r\n");
+  assert.equal(setSection("A\r\nB\nC", "what", "X\nY"), "A\r\nB\nC\n\n## What it is\nX\nY");
+  assert.equal(setSection("A\r\nB", "what", "X\nY"), "A\r\nB\r\n\r\n## What it is\r\nX\r\nY", "all-CRLF stays CRLF");
+  assert.equal(setSection("## What it is\r\nA.\r\n\r\nNotes", "how", "Use."), "## What it is\r\nA.\r\n\r\n## How it works\r\nUse.\r\n\r\nNotes");
+});

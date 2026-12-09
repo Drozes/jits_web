@@ -11,7 +11,7 @@
 
 import { spawnSync } from "node:child_process";
 
-import { readPlacement } from "./block.mjs";
+import { findBlock, readPlacement } from "./block.mjs";
 
 export const API = "https://api.trello.com/1";
 export { DESC_MAX } from "./block.mjs";
@@ -244,7 +244,9 @@ export class FixtureTrello extends TrelloClient {
   }
   async getLatestListMove(cardId) {
     const c = this.board.cards.find((x) => x.id === cardId);
-    return c?.latestListMoveId ? { id: c.latestListMoveId, idMemberCreator: c.latestListMoveMember ?? null } : null;
+    return c?.latestListMoveId
+      ? { id: c.latestListMoveId, idMemberCreator: c.latestListMoveMember ?? null, data: { listBefore: c.latestListMoveFrom ? { id: c.latestListMoveFrom } : undefined } }
+      : null;
   }
   async getMemberId() {
     return null;
@@ -263,26 +265,37 @@ export class FixtureTrello extends TrelloClient {
  *   - when the marker names a different list: who made the card's latest list move
  *     (`card.latestListMoveMember`), so a tool move whose marker write failed is not taken
  *     for a person's move.
+ * - `alsoListIds`: linked cards (`linkedShortLinks`; when not given, cards with a synced
+ *   section) in these lists (the Current Sprint list, while an In Progress list exists) are
+ *   fetched too, even with no marker needing a read, for
+ *   the list their latest move came from (`card.latestListMoveFrom`): a card a person dragged
+ *   out of In Progress is left alone (plan.mjs), even when no placement line says so.
+ * Every fetched card also gets `card.latestListMoveFrom` (data.listBefore.id, or null).
  * Also sets `board.toolMemberId` (the token's member, read once). A failed read for one card
  * does not stop the run: that card gets `latestListMoveError` (placement "unknown", so never
  * tool-placed nor person-moved) and the plan warns about it.
  */
-export async function attachLatestListMoves(board, client) {
+export async function attachLatestListMoves(board, client, { alsoListIds = [], linkedShortLinks = null } = {}) {
   const listName = new Map((board.lists ?? []).map((l) => [l.id, l.name]));
+  const also = new Set(alsoListIds);
   for (const card of board.cards ?? []) {
     const p = readPlacement(card.desc);
     const here = listName.get(card.idList);
-    if (!p?.list || !here) continue;
-    const sameList = p.list.trim().toLowerCase() === here.trim().toLowerCase();
-    if (sameList && !p.actionId) continue;
+    if (!here) continue;
+    let need = false;
+    if (p?.list) need = p.list.trim().toLowerCase() !== here.trim().toLowerCase() || Boolean(p.actionId);
+    if (!need && also.has(card.idList)) need = linkedShortLinks ? linkedShortLinks.has(card.shortLink) : findBlock(card.desc).state === "ok";
+    if (!need) continue;
     if (board.toolMemberId === undefined) board.toolMemberId = await client.getMemberId();
     try {
       const latest = await client.getLatestListMove(card.id);
       card.latestListMoveId = latest?.id ?? null;
       card.latestListMoveMember = latest?.idMemberCreator ?? null;
+      card.latestListMoveFrom = latest?.data?.listBefore?.id ?? null;
     } catch {
       card.latestListMoveId = null;
       card.latestListMoveMember = null;
+      card.latestListMoveFrom = null;
       card.latestListMoveError = true;
     }
   }

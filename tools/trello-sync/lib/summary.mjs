@@ -10,7 +10,8 @@
 //   Two to four sentences on what a user sees and how to use it (written when it ships).
 //
 // A section is its heading line plus ONE paragraph: the lines after the heading (blank lines
-// right after it skipped) up to the first blank line, markdown heading or code fence. Anything
+// right after it skipped) up to the first blank line, markdown heading, code fence, list item,
+// rule, quote, table row or HTML line. Anything
 // after that paragraph is engineering text again, even without a heading of its own, so a
 // write can never swallow notes or acceptance criteria that follow a section. Headings inside
 // ``` / ~~~ code fences are ignored. setSection rewrites only that paragraph, or appends the
@@ -32,18 +33,38 @@ const HEADING_RE = {
   what: /^##[ \t]+What it is[ \t]*:?[ \t]*$/i,
   how: /^##[ \t]+How it works[ \t]*:?[ \t]*$/i,
 };
-const ANY_HEADING = /^\s{0,3}#{1,6}[ \t]/;
+const ANY_HEADING = /^\s{0,3}#{1,6}([ \t]|$)/;
 const FENCE = /^\s{0,3}(```|~~~)/;
+// Lines that start another markdown block: a list item, a thematic break (or setext
+// underline), a block quote, a table row or an HTML block. A summary paragraph ends before
+// any of them, so the block is kept as engineering text, and summary text may not start a
+// line with one.
+const BLOCK_START = /^\s{0,3}(?:[-*+][ \t]|\d{1,9}[.)][ \t]|(?:[-*_][ \t]*){3,}$|>|\||<)/;
+const ends = (text) => ANY_HEADING.test(text) || FENCE.test(text) || BLOCK_START.test(text);
 
 /** Caps on what reaches the card (the card description has a hard 16384 limit). */
 export const WHAT_MAX = 500;
 export const HOW_MAX = 1000;
 
+/** The description's lines: { text (no line ending), start, end } offsets into the string. */
+function splitLines(desc) {
+  const out = [];
+  let start = 0;
+  for (;;) {
+    const nl = desc.indexOf("\n", start);
+    const stop = nl === -1 ? desc.length : nl;
+    const end = stop > start && desc[stop - 1] === "\r" ? stop - 1 : stop;
+    out.push({ text: desc.slice(start, end), start, end });
+    if (nl === -1) return out;
+    start = nl + 1;
+  }
+}
+
 /** Which lines sit inside a code fence (the fence lines themselves count as inside). */
 function fenced(lines) {
   let open = false;
-  return lines.map((l) => {
-    if (FENCE.test(l)) {
+  return lines.map(({ text }) => {
+    if (FENCE.test(text)) {
       open = !open;
       return true;
     }
@@ -52,82 +73,85 @@ function fenced(lines) {
 }
 
 /**
- * Line ranges of a section, or null: { head, bodyStart, end }; the body (one paragraph) is
+ * Line indexes of a section, or null: { head, bodyStart, end }; the body (one paragraph) is
  * lines[bodyStart..end), and lines[head + 1..bodyStart) are blank lines after the heading.
  */
 function locate(lines, key) {
   const inFence = fenced(lines);
-  const head = lines.findIndex((l, i) => !inFence[i] && HEADING_RE[key].test(l));
+  const head = lines.findIndex((l, i) => !inFence[i] && HEADING_RE[key].test(l.text));
   if (head === -1) return null;
   let bodyStart = head + 1;
-  while (bodyStart < lines.length && !lines[bodyStart].trim()) bodyStart++;
+  while (bodyStart < lines.length && !lines[bodyStart].text.trim()) bodyStart++;
   let end = bodyStart;
-  while (end < lines.length && lines[end].trim() && !ANY_HEADING.test(lines[end]) && !FENCE.test(lines[end])) end++;
+  while (end < lines.length && lines[end].text.trim() && !ends(lines[end].text)) end++;
   return { head, bodyStart, end };
 }
 
-const toLines = (text) => String(text ?? "").replace(/\r\n/g, "\n").split("\n");
-
 /** { what, how }: the trimmed paragraph of each section, or null when absent or empty. */
 export function parseSummary(description) {
-  const lines = toLines(description);
+  const lines = splitLines(String(description ?? ""));
   const out = {};
   for (const key of Object.keys(SECTIONS)) {
     const at = locate(lines, key);
-    const text = at ? lines.slice(at.bodyStart, at.end).join("\n").trim() : "";
+    const text = at ? lines.slice(at.bodyStart, at.end).map((l) => l.text).join("\n").trim() : "";
     out[key] = text || null;
   }
   return out;
 }
 
-/** Validate summary text: one non-empty paragraph, no headings, no code fences. */
+/** Validate summary text: one non-empty paragraph, no headings, fences or other block starts. */
 export function checkSummaryText(key, text) {
   if (!SECTIONS[key]) throw new Error(`unknown summary section "${key}"`);
   const body = String(text ?? "").replace(/\r\n/g, "\n").trim();
   if (!body) throw new Error(`summary text for "${SECTIONS[key]}" is empty`);
-  const lines = body.split("\n");
+  const lines = body.split("\n").map((l) => l.trimEnd());
   if (lines.some((l) => !l.trim())) throw new Error(`summary text for "${SECTIONS[key]}" must be one paragraph (no blank lines)`);
   if (lines.some((l) => ANY_HEADING.test(l))) throw new Error("summary text must not contain markdown headings");
   if (lines.some((l) => FENCE.test(l))) throw new Error("summary text must not contain code fences");
+  if (lines.some((l) => BLOCK_START.test(l))) {
+    throw new Error("summary text must be plain sentences: no line may start a list item, rule, quote, table or HTML");
+  }
   return lines;
 }
 
 /**
  * Return `description` with section `key` ("what" | "how") set to `text` (one paragraph). An
  * existing section keeps its heading and gets the new paragraph; a missing "how" goes right
- * after "what" when that exists; otherwise the section is appended at the end. Everything
- * outside the section's paragraph is kept as is, and CRLF line endings are preserved.
+ * after "what" when that exists; otherwise the section is appended at the end. Only the
+ * section's paragraph (or the inserted lines) change: every other byte, line endings
+ * included, is kept. New lines use CRLF only when every line break in the description is CRLF.
  */
 export function setSection(description, key, text) {
   const body = checkSummaryText(key, text);
   const desc = String(description ?? "");
-  const crlf = desc.includes("\r\n");
-  const lines = toLines(desc);
-  const out = (ls) => (crlf ? ls.join("\r\n") : ls.join("\n"));
+  const breaks = desc.match(/\r?\n/g) ?? [];
+  const eol = breaks.length && breaks.every((b) => b === "\r\n") ? "\r\n" : "\n";
+  const paragraph = body.join(eol);
+  const lines = splitLines(desc);
+  const splice = (at, endAt, insert) => desc.slice(0, at) + insert + desc.slice(endAt);
+  // A blank line is added before whatever directly follows an inserted section.
+  const gapAfter = (i) => (i + 1 < lines.length && lines[i + 1].text.trim() ? eol : "");
   const at = locate(lines, key);
   if (at) {
-    // An empty section followed directly by a heading or fence: keep a blank line before it.
-    const rest = lines.slice(at.end);
-    const gap = at.bodyStart === at.end && rest.length ? [""] : [];
-    return out([...lines.slice(0, at.head + 1), ...body, ...gap, ...rest]);
+    if (at.end > at.bodyStart) return splice(lines[at.bodyStart].start, lines[at.end - 1].end, paragraph);
+    return splice(lines[at.head].end, lines[at.head].end, eol + paragraph + gapAfter(at.head));
   }
-  const block = [SECTIONS[key], ...body];
+  const block = SECTIONS[key] + eol + paragraph;
   if (key === "how") {
     const what = locate(lines, "what");
     if (what) {
-      const rest = lines.slice(what.end);
-      const tail = rest.length ? (rest[0].trim() ? ["", ...rest] : rest) : [];
-      return out([...lines.slice(0, what.end), "", ...block, ...tail]);
+      const last = what.end > what.bodyStart ? what.end - 1 : what.head;
+      return splice(lines[last].end, lines[last].end, eol + eol + block + gapAfter(last));
     }
   }
-  const trimmed = lines.join("\n").replace(/\s+$/, "");
-  return out(trimmed ? [...trimmed.split("\n"), "", ...block] : block);
+  const trimmed = desc.replace(/\s+$/, "");
+  return trimmed ? trimmed + eol + eol + block : block;
 }
 
 /** Lines removed and added between two descriptions (one changed region), for a dry run. */
 export function changedLines(before, after) {
-  const a = toLines(before);
-  const b = toLines(after);
+  const a = splitLines(String(before ?? "")).map((l) => l.text);
+  const b = splitLines(String(after ?? "")).map((l) => l.text);
   let i = 0;
   while (i < a.length && i < b.length && a[i] === b[i]) i++;
   let j = 0;

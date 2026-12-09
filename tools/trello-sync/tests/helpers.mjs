@@ -50,10 +50,16 @@ export function mockTrello(board, { failFirst = [], failWrite = () => false, act
   let n = 0;
   // cardId -> list-move actions, oldest first (Trello's updateCard:idList actions).
   const moves = new Map();
-  const recordMove = (cardId, listAfter, idMemberCreator = memberId) =>
+  const recordMove = (cardId, listAfter, idMemberCreator = memberId, listBefore = null) =>
     moves.set(cardId, [
       ...(moves.get(cardId) ?? []),
-      { id: `act${String(++n).padStart(6, "0")}`, type: "updateCard", date: new Date().toISOString(), idMemberCreator, data: { listAfter: { id: listAfter } } },
+      {
+        id: `act${String(++n).padStart(6, "0")}`,
+        type: "updateCard",
+        date: new Date().toISOString(),
+        idMemberCreator,
+        data: { listAfter: { id: listAfter }, ...(listBefore ? { listBefore: { id: listBefore } } : {}) },
+      },
     ]);
   const json = (status, body, headers = {}) => ({
     status,
@@ -78,8 +84,9 @@ export function mockTrello(board, { failFirst = [], failWrite = () => false, act
     if (method === "PUT" && (m = p.match(/^\/cards\/([^/]+)$/))) {
       const c = board.cards.find((x) => x.id === m[1]);
       if (!c) return json(404, "card not found");
+      const before = c.idList;
       Object.assign(c, body);
-      if (body.idList) recordMove(c.id, body.idList);
+      if (body.idList) recordMove(c.id, body.idList, memberId, before);
       return json(200, c);
     }
     if (method === "GET" && (m = p.match(/^\/cards\/([^/]+)\/actions$/))) {
@@ -125,9 +132,11 @@ export function mockTrello(board, { failFirst = [], failWrite = () => false, act
   };
   const writes = () => calls.filter((c) => c.method !== "GET");
   /** A person drags a card to another list in the Trello UI (a new list-move action). */
-  const humanMove = (cardId, listId) => {
-    board.cards.find((c) => c.id === cardId).idList = listId;
-    recordMove(cardId, listId, "memHUMAN");
+  const humanMove = (cardId, listId, member = "memHUMAN") => {
+    const c = board.cards.find((x) => x.id === cardId);
+    const before = c.idList;
+    c.idList = listId;
+    recordMove(cardId, listId, member, before);
   };
   return { fetch, calls, writes, board, humanMove, moves };
 }
