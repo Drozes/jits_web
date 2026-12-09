@@ -2352,6 +2352,7 @@
     "apps/mobile/app/(app)/settings/admin/no-match.tsx",
     "apps/mobile/app/(app)/settings/ai-processing.tsx",
     "apps/mobile/app/(app)/settings/blocked.tsx",
+    "apps/mobile/app/(app)/settings/native-spikes.tsx",
     "apps/mobile/app/(app)/settings/realtime-test.tsx",
     "apps/mobile/app/+native-intent.tsx",
     "apps/mobile/app/index.tsx",

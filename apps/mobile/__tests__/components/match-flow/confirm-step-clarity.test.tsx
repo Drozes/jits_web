@@ -12,7 +12,8 @@
  *   opponent is still pending: no "Continue without waiting" exit.
  * - A successful confirm gives a light impact (`haptics.press`); a failed one
  *   the error buzz.
- * - A submission result draws the tap marks still and silent (Adding Flare).
+ * - A submission result draws the tap marks still and silent for the winner
+ *   only; the loser sees none (Adding Flare; X-10, A1).
  * - No rating on the confirm step, in both modes (timekeeper mode A25): it
  *   shows who won, how it ended (TK-R6) and the match length (TK-R7), and
  *   the helper is TK-R8 (the shipped rating sentence is gone); the rating
@@ -208,9 +209,9 @@ describe("ConfirmStep (opponent view, match-flow redesign)", () => {
     expect(none.getByTestId("result-match-length")).toHaveTextContent("--:--");
   });
 
-  it("draws the tap marks still and silent on a submission, none on a draw (Adding Flare)", () => {
+  it("X-10: draws the tap marks still and silent for the submission winner, none on a draw (Adding Flare, A1)", () => {
     jest.useFakeTimers();
-    const sub = renderStep({ resultData: { result: "submission", winnerId: "opp-1" }, submissionName: "Armbar" });
+    const sub = renderStep({ resultData: { result: "submission", winnerId: "me-1" }, submissionName: "Armbar" });
     expect(sub.getByTestId("verdict-tap-marks", { includeHiddenElements: true })).toBeTruthy();
     act(() => {
       jest.runAllTimers();
@@ -220,6 +221,16 @@ describe("ConfirmStep (opponent view, match-flow redesign)", () => {
     sub.unmount();
     const draw = renderStep({ resultData: { result: "draw" }, finishTimeSeconds: 300 });
     expect(draw.queryByTestId("verdict-tap-marks", { includeHiddenElements: true })).toBeNull();
+  });
+
+  it("X-10: the loser of a submission sees no tap marks on the recorded-result row (A1, every match)", () => {
+    const loss = renderStep({ resultData: { result: "submission", winnerId: "opp-1" }, submissionName: "Armbar" });
+    expect(loss.getByTestId("result-how-it-ended")).toHaveTextContent("Armbar");
+    expect(loss.queryByTestId("verdict-tap-marks", { includeHiddenElements: true })).toBeNull();
+    loss.unmount();
+    // Negative control: the same fixture with me as the winner draws them.
+    const win = renderStep({ resultData: { result: "submission", winnerId: "me-1" }, submissionName: "Armbar" });
+    expect(win.getByTestId("verdict-tap-marks", { includeHiddenElements: true })).toBeTruthy();
   });
 
   it("the recorder is shown already confirmed (auto-confirmed server-side)", () => {

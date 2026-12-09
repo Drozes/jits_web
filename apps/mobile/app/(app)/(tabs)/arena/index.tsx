@@ -48,6 +48,7 @@ import { useArenaNearby } from "@/lib/arena/use-arena-nearby";
 import { OnlineCloseSection } from "@/components/arena/online-close-section";
 import { useMatchToConfirm } from "@/lib/match-flow/active-match-store";
 import { useArenaTimekeeper } from "@/lib/arena/use-arena-timekeeper";
+import { ChallengeSentLink } from "@/components/arena/challenge-sent-link";
 import { useFreshIncomingCount } from "@/lib/notifications/bell-store";
 import {
   arenaActions,
@@ -417,7 +418,7 @@ export default function ArenaScreen() {
             active={ticking}
             onCancel={() => void cancelOutgoing()}
             disabled={isBusy}
-            helper={timekeeper.waitingHelper}
+            helper={timekeeper.sentChallengeId ? <ChallengeSentLink challengeId={timekeeper.sentChallengeId} /> : null}
             closeBand={outgoingCloseBand}
           />
         ) : null}

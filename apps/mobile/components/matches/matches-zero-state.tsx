@@ -22,7 +22,7 @@ export const ZERO_COPY = {
   invite: "Challenge a friend",
   inviteA11y: "Challenge a friend to a match. Opens an invite with a QR code and link.",
   practice: "Try a practice match",
-  helper: "Turn on Record from my phone at face-off and we cut your best moments into a highlight.",
+  helper: "Turn on filming at the face-off and we cut your best moments into a highlight.",
 } as const;
 
 /** The shipped challenge invite screen, attributed to this surface (B5, jr_be-gpz). */

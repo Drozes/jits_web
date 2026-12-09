@@ -20,6 +20,7 @@ import { ExpectationTimeout, HarnessError } from "../lib/util";
 import { PROMPT_INPUT_GUARD_MS } from "../../../apps/mobile/lib/arena/constants";
 import { MATCH_STEPS, type MatchStep } from "../../../apps/mobile/lib/match-flow/step-router";
 import { DOB_REQUIRED_COPY } from "../../../packages/shared/src/utils/invite-copy";
+import { shortName } from "../../../apps/mobile/lib/match-flow/short-name";
 
 /**
  * The invite claim screen (apps/mobile/app/(app)/invite/claim.tsx): what
@@ -331,6 +332,43 @@ export const READY_CAPTURE_HINT = {
   retired: "Turn your phone sideways for a wide shot. It locks when the match starts.",
 } as const;
 
+/**
+ * The Arena's live toggle, scoped to the Arena's own control bar by testID
+ * (`components/arena/mat-board.tsx` `MatControlBar`: `arena-segment-live`
+ * carries "Go live" while offline, `arena-segment-offline` carries "Go
+ * offline" while live). Never the bare label: the timekeeper's done screen
+ * gains a secondary "Go live" (plan 5.4, TS-29) and an Arena step must never
+ * tap it (`tests/label-contract.test.ts` proves it). Practice's local Go
+ * live (`PRACTICE_UI.goLive`) is a different screen and keeps its own query.
+ */
+export const ARENA_GO_LIVE: Query = { id: "arena-segment-live", label: "Go live", type: "Button" };
+export const ARENA_GO_OFFLINE: Query = { id: "arena-segment-offline", label: "Go offline", type: "Button" };
+
+/**
+ * Blue's sent challenge, wherever the app shows it (pure, for tests): the
+ * Arena's waiting strip ("Waiting for {name}", the shipped sent state, flag
+ * off or unknown), or the challenge-sent screen the Arena pushes right after
+ * a send when `timekeeper_role` is known ON (slice A, PM-TKS-64,
+ * `components/arena/challenge-sent-screen.tsx`: its title "Waiting for {short
+ * name}" is a header). Either one means the challenge is out. idb exposes
+ * that title as a Heading WITHOUT its testID (`challenge-sent-title` is not in
+ * the tree: dumped by TS-01 on 2026-12-05, run 2026-12-05T18-11-08), so it is
+ * read by its type and the opponent's name; the screen's buttons keep theirs
+ * (`challenge-sent-back`, `challenge-sent-cancel`, `SENT_SCREEN_IDS`).
+ */
+export const SENT_SCREEN_IDS = ["challenge-sent-back", "challenge-sent-cancel"] as const;
+
+export function waitingPlateQueries(name: string): Query[] {
+  const names = [...new Set([name, shortName(name)])].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  return [
+    { label: `Waiting for ${name}`, type: "StaticText" },
+    { label: new RegExp(`^Waiting for (?:${names.join("|")})$`, "i"), type: "Heading" },
+  ];
+}
+
+/** The challenge-sent screen's own Cancel (slice A). */
+export const CHALLENGE_SENT_CANCEL: Query = { id: "challenge-sent-cancel", label: "Cancel challenge" };
+
 /** testIDs from apps/mobile/components/layout/header-status-chip.tsx / header-live-dot.tsx. */
 export const HEADER_CHIP_ID = "header-status-chip";
 export const HEADER_LIVE_DOT_ID = "header-live-dot";
@@ -491,7 +529,7 @@ export class Screens {
 
   async openArena(): Promise<void> {
     await this.tab("Arena");
-    await this.idb.waitAny([{ label: "Go live", type: "Button" }, { label: "Go offline", type: "Button" }, { label: /^Waiting for /, type: "StaticText" }], 15_000);
+    await this.idb.waitAny([ARENA_GO_LIVE, ARENA_GO_OFFLINE, { label: /^Waiting for /, type: "StaticText" }], 15_000);
   }
 
   /**
@@ -501,9 +539,9 @@ export class Screens {
    */
   async ensureLive(): Promise<void> {
     const els = await this.idb.describe();
-    if (await this.idb.find({ label: "Go live", type: "Button" }, els)) await this.tapGoLive();
+    if (await this.idb.find(ARENA_GO_LIVE, els)) await this.tapGoLive();
     await this.idb.waitFor(LIVE_CHIP, 15_000);
-    await this.idb.waitFor({ label: "Go offline", type: "Button" }, 15_000);
+    await this.idb.waitFor(ARENA_GO_OFFLINE, 15_000);
   }
 
   /**
@@ -514,15 +552,15 @@ export class Screens {
    * what it expects instead of for `Go offline`.
    */
   async tapGoLive(): Promise<void> {
-    await this.idb.tapQ({ label: "Go live", type: "Button", enabled: true }, 15_000);
+    await this.idb.tapQ({ ...ARENA_GO_LIVE, enabled: true }, 15_000);
   }
 
   async ensureOffline(): Promise<void> {
     const els = await this.idb.describe();
-    if (await this.idb.find({ label: "Go offline", type: "Button" }, els)) {
-      await this.idb.tapQ({ label: "Go offline", type: "Button", enabled: true }, 15_000);
+    if (await this.idb.find(ARENA_GO_OFFLINE, els)) {
+      await this.idb.tapQ({ ...ARENA_GO_OFFLINE, enabled: true }, 15_000);
     }
-    await this.idb.waitFor({ label: "Go live", type: "Button" }, 15_000);
+    await this.idb.waitFor(ARENA_GO_LIVE, 15_000);
     await this.idb.waitGone(LIVE_CHIP, 10_000);
   }
 
@@ -550,11 +588,43 @@ export class Screens {
     }
   }
 
+  /**
+   * Whether this run holds `timekeeper_role` ON (`--tk-flag-on`): only then
+   * does slice A push the challenge-sent screen after a send
+   * (`apps/mobile/lib/arena/use-arena-timekeeper.ts`). Set by the runner.
+   */
+  sentScreenExpected = false;
+
+  /**
+   * Blue's sent challenge. Flag OFF (the legacy tiers): only the shipped
+   * Arena strip counts, and the challenge-sent screen must be absent (slice
+   * A shows it only with the flag ON, so seeing it then is a regression).
+   * Flag held ON: the strip or the challenge-sent screen (`waitingPlateQueries`).
+   */
   async waitWaitingPlate(name: string, timeoutMs = 10_000): Promise<void> {
-    await this.idb.waitFor({ label: `Waiting for ${name}`, type: "StaticText" }, timeoutMs);
+    const qs = waitingPlateQueries(name);
+    if (this.sentScreenExpected) {
+      await this.idb.waitAny(qs, timeoutMs);
+      return;
+    }
+    await this.idb.waitFor(qs[0], timeoutMs);
+    const els = await this.idb.describe();
+    if (els.some((e) => (SENT_SCREEN_IDS as readonly string[]).includes(e.AXUniqueId ?? ""))) {
+      throw new ExpectationTimeout("no challenge-sent screen with the flag OFF (slice A shows it only when timekeeper_role is on)", 0, summarise(els));
+    }
   }
 
+  /**
+   * Withdraw Blue's sent challenge. While the challenge-sent screen is up two
+   * "Cancel challenge" controls exist (it and the Arena's strip under it), so
+   * the screen's own `challenge-sent-cancel` is tapped when it is there.
+   */
   async cancelOutgoing(): Promise<void> {
+    const sent = this.sentScreenExpected ? await this.idb.find(CHALLENGE_SENT_CANCEL) : undefined;
+    if (sent) {
+      await this.idb.tap(sent);
+      return;
+    }
     await this.idb.tapQ({ label: "Cancel challenge", type: "Button" });
   }
 
@@ -940,15 +1010,18 @@ export class Screens {
       const closedBefore = await this.idb.dismissLogBox();
       const el = await this.idb.scrollTo({ id: "summary-exit" }, 8, "up", LOGBOX_CLEAR_INSET);
       const point = tapPoint(el);
-      const atTap = await this.idb.describe();
-      await this.idb.tap(el);
+      let atTap = await this.idb.describe();
+      // REVIEW-H-r3 m4: the tap guard closes a toast before the press; a toast it closed took
+      // nothing, so the read the press was made on is the post-guard one (no excuse from it).
+      const guardClosed = await this.idb.tap(el);
+      if (guardClosed) atTap = await this.idb.describe();
       try {
         await this.idb.waitGone({ id: "summary-exit" }, goneMs);
         return excuse ? { taps, logBoxRetap: true, logBoxExcuse: excuse } : { taps, logBoxRetap: false };
       } catch (e) {
         if (!(e instanceof ExpectationTimeout)) throw e;
         const els = await this.idb.describe();
-        const why = logBoxExcuseFor({ closedBefore, atTap, point, after: els });
+        const why = logBoxExcuseFor({ closedBefore: closedBefore && !guardClosed, atTap, point, after: els });
         if (taps === 2 || !why) {
           throw new ExpectationTimeout(
             `the verdict to close after ${taps === 1 ? "one tap" : "two taps"} on Back to Arena (#summary-exit)${

@@ -10,6 +10,7 @@ import {
   type UseHighlightShareResult,
 } from "@/lib/highlight-share";
 import { toast } from "@/components/ui/toast";
+import type { ShareSurface } from "./use-share-entry";
 
 export interface ViewerShare {
   share: UseHighlightShareResult;
@@ -18,7 +19,8 @@ export interface ViewerShare {
   saving: boolean;
   /** The last Save to Photos was refused by the Photos permission (inline Settings copy). */
   savePermissionDenied: boolean;
-  openSheet: () => void;
+  /** Opens the share sheet and starts the flow; `surface` is logged on `share_tapped` ("arrival_bar" or "rail"). */
+  openSheet: (surface?: ShareSurface) => void;
   closeSheet: () => void;
   onSheetClosed: () => void;
   handoff: (path: SharePath) => void;
@@ -62,11 +64,14 @@ export function useViewerShare(
   const [savePermissionDenied, setSavePermissionDenied] = React.useState(false);
   const { start, reset, saveToPhotos, copyCaption, handoff: shareHandoff } = share;
 
-  const openSheet = React.useCallback(() => {
-    if (!detail.shareEnabled) return;
-    setSheetOpen(true);
-    start();
-  }, [detail.shareEnabled, start]);
+  const openSheet = React.useCallback(
+    (surface?: ShareSurface) => {
+      if (!detail.shareEnabled) return;
+      setSheetOpen(true);
+      start(surface ? { surface } : undefined);
+    },
+    [detail.shareEnabled, start],
+  );
 
   const closeSheet = React.useCallback(() => setSheetOpen(false), []);
 

@@ -43,7 +43,7 @@ export interface DownloadTimeouts {
   maxMs?: number;
 }
 
-export type DownloadFailure = "download_timeout" | "download_http" | "unknown";
+export type DownloadFailure = "download_timeout" | "download_http" | "cancelled" | "unknown";
 
 export type DownloadResult =
   | { ok: true; uri: string; byteCount: number; reused: boolean; elapsedMs: number; joined?: boolean }
@@ -99,6 +99,7 @@ async function runDownload(
   target: string,
   listeners: Set<DownloadProgress>,
   timeouts: Required<DownloadTimeouts>,
+  cancelled?: Promise<"cancelled">,
 ): Promise<DownloadResult> {
   const startedAt = Date.now();
   const elapsed = () => Date.now() - startedAt;
@@ -148,7 +149,12 @@ async function runDownload(
     const download = resumable.downloadAsync();
     // After a timeout the cancel may reject this later: never unhandled.
     download.catch(() => undefined);
-    const outcome = await Promise.race([download, timeout]);
+    const outcome = await Promise.race(cancelled ? [download, timeout, cancelled] : [download, timeout]);
+    if (outcome === "cancelled") {
+      await resumable.cancelAsync().catch(() => undefined);
+      await deleteQuietly(part);
+      return { ok: false, failure: "cancelled", elapsedMs: elapsed() };
+    }
     if (outcome === "timeout") {
       await resumable.cancelAsync().catch(() => undefined);
       await deleteQuietly(part);
@@ -202,6 +208,26 @@ export function downloadReel(
   });
   inFlight.set(target, { promise, listeners });
   return promise;
+}
+
+/** A match film can be far larger than a reel: no hard cap short of this, only the 30 s stall. */
+export const FILM_DOWNLOAD_MAX_MS = 20 * 60_000;
+
+/**
+ * Download one match film (an angle's full-quality file) into the share cache, for Save to Photos (owner request
+ * 2026-12-09). Cancellable: `cancelled` resolving ends the download, deletes the partial file and returns
+ * `cancelled`. Not shared with other callers (one player saves at a time). Never throws.
+ */
+export function downloadFilm(
+  fileName: string,
+  signedUrl: string,
+  onProgress: DownloadProgress | undefined,
+  cancelled: Promise<"cancelled">,
+): Promise<DownloadResult> {
+  const dir = shareCacheDir();
+  if (!dir) return Promise.resolve({ ok: false, failure: "unknown", elapsedMs: 0 });
+  const listeners = new Set<DownloadProgress>(onProgress ? [onProgress] : []);
+  return runDownload(signedUrl, dir, `${dir}${safeFileName(fileName)}`, listeners, { stallMs: DOWNLOAD_STALL_TIMEOUT_MS, maxMs: FILM_DOWNLOAD_MAX_MS }, cancelled);
 }
 
 /**

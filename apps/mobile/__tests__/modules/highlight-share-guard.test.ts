@@ -267,9 +267,15 @@ describe("3. who may import the share module", () => {
     [(rel) => rel.startsWith("components/highlight-viewer/"), null],
     [(rel) => rel.startsWith("app/(app)/settings/admin/"), new Set(["getShareCapabilities", "ShareCapabilities"])],
     [(rel) => rel.startsWith("lib/auth/"), new Set(["clearShareCache"])],
+    // Save to Photos for match film (owner request 2026-12-09): the film player's one control, for an athlete of
+    // the match only; it reaches the camera roll through the share module's save, never on its own.
+    [
+      (rel) => rel === "components/match-detail/film-save-button.tsx",
+      new Set(["FILM_DOWNLOAD_ENABLED", "FILM_SAVE_COPY", "filmSaveProgressLabel", "useFilmSave"]),
+    ],
   ];
 
-  it("only the viewer, the admin diagnostics row and sign-out import it, with the allowed names", () => {
+  it("only the viewer, the admin diagnostics row, sign-out and the film player's save import it, with the allowed names", () => {
     const offenders: string[] = [];
     let importers = 0;
     for (const file of appSourceFiles()) {
@@ -312,6 +318,7 @@ describe("3. who may import the share module", () => {
 
 const VIEWER_ROOT = path.join(MOBILE_ROOT, "components", "highlight-viewer");
 const VIEWER_ROUTE = "app/(app)/highlight/[id].tsx";
+const VERDICT_STEP = "components/match-flow/verdict/verdict-step.tsx";
 
 /** Re-exports of the share module in `source` (export * / export {..} from it). */
 function shareReExports(file: string, source: string): string[] {
@@ -343,7 +350,7 @@ describe("3b. the allowed importers do not launder the share module", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("only the viewer route imports components/highlight-viewer/, and only the screen", () => {
+  it("only the viewer route imports components/highlight-viewer/ (the screen), plus the verdict step (the share block only)", () => {
     const offenders: string[] = [];
     for (const file of appSourceFiles()) {
       if (isInside(file, VIEWER_ROOT)) continue;
@@ -351,11 +358,49 @@ describe("3b. the allowed importers do not launder the share module", () => {
         const target = resolveSpecifier(file, ref.specifier);
         if (target === null || !isInside(target, VIEWER_ROOT)) continue;
         const rel = mobileRelative(file);
-        const ok = rel === VIEWER_ROUTE && path.basename(target) === "viewer-screen";
+        const ok =
+          (rel === VIEWER_ROUTE && path.basename(target) === "viewer-screen") ||
+          // D-3 (PM-TKS-62): the verdict mounts the share block, and only that file of the viewer directory.
+          (rel === VERDICT_STEP && path.basename(target) === "verdict-share-block");
         if (!ok) offenders.push(`${rel}: imports ${ref.specifier}`);
       }
     }
     expect(offenders).toEqual([]);
+  });
+
+  /**
+   * The share block is mounted by the verdict, which may import only that
+   * one file of the viewer directory (rule above). So the block must be a
+   * leaf: it may import React and nothing else, no share module, and no other
+   * viewer file (a viewer file such as `use-viewer-share` imports the share
+   * module, which would make the verdict a way in; PM-TKS-83 M2).
+   */
+  function shareBlockImportProblems(source: string): string[] {
+    return importsOf(source)
+      .filter((ref) => ref.specifier !== "react")
+      .map((ref) => `imports ${ref.specifier}`);
+  }
+
+  it("the share block is a leaf: it imports React and nothing else, and re-exports nothing", () => {
+    const file = path.join(VIEWER_ROOT, "verdict-share-block.tsx");
+    const source = fs.readFileSync(file, "utf8");
+    expect(shareBlockImportProblems(source)).toEqual([]);
+    expect(importsOfShareModule(file)).toEqual([]);
+    expect(forbiddenHits(source)).toEqual([]);
+    expect(shareReExports(file, source)).toEqual([]);
+  });
+
+  it.each([
+    ["a viewer hook that imports the share module (probe P4)", 'import * as React from "react";\nimport { useViewerShare } from "./use-viewer-share";'],
+    ["a viewer file by alias", 'import { ViewerActions } from "@/components/highlight-viewer/viewer-actions";'],
+    ["the share module", 'import { useHighlightShare } from "@/lib/highlight-share";'],
+    ["a dynamic import", 'const m = require("./use-viewer-share");'],
+  ])("the leaf check catches %s", (_label, fixture) => {
+    expect(shareBlockImportProblems(fixture).length).toBeGreaterThan(0);
+  });
+
+  it("the leaf check does not flag React or a type-only React import", () => {
+    expect(shareBlockImportProblems('import * as React from "react";\nimport type { ReactNode } from "react";')).toEqual([]);
   });
 
   it.each([

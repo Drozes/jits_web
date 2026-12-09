@@ -15,6 +15,7 @@ import {
   targetFor,
   timekeeperDoneSettled,
   type MatchSnapshot,
+  type ReconcileRoles,
 } from "@/lib/match-flow/reconcile";
 import { MATCH_STEPS, type MatchStep } from "@/lib/match-flow/step-router";
 import { deriveMatchRoles } from "@/lib/match-flow/match-roles";
@@ -284,8 +285,10 @@ function tkMatchOf(extra: Record<string, unknown> = {}): MatchDetails {
   return { ...matchOf(ME, OPP), requires_timekeeper: true, challenger_id: ME, timekeeper_id: TK, ...extra } as MatchDetails;
 }
 
-const TK_ATHLETE = deriveMatchRoles(tkMatchOf(), ME)!;
+/** The app's roles (`deriveMatchRoles`); `caps` is required on `ReconcileRoles`, so no caller can drop it (REVIEW-FOUNDATION-r1 M3). */
+const TK_ATHLETE_OWN = deriveMatchRoles(tkMatchOf(), ME)!;
 const TK_TIMEKEEPER = deriveMatchRoles(tkMatchOf(), TK)!;
+const TK_ATHLETE: ReconcileRoles = TK_ATHLETE_OWN;
 
 function tkSnap(status: string, extra: Partial<MatchSnapshot> = {}): MatchSnapshot {
   return { status, confirmedAthleteIds: [], timekeeperId: TK, endedAt: null, cancelReason: null, resultEditCount: 0, ...extra };
@@ -296,12 +299,13 @@ describe("targetFor: timekeeper mode, one row per (server state, viewer)", () =>
   // [label, snapshot, athlete target, timekeeper target]
   const ROWS: [string, MatchSnapshot, MatchStep | "exit" | null, MatchStep | "exit" | null][] = [
     ["pending, no timekeeper", tkSnap("pending", { timekeeperId: null }), "crew", "weight"],
-    ["pending, seated", tkSnap("pending"), "weight", "weight"],
+    // The merged face-off (section 5), and no athlete confirm (D-8).
+    ["pending, seated", tkSnap("pending"), "ready", "weight"],
     ["in_progress, clock running", tkSnap("in_progress"), "live", "live"],
     ["in_progress, clock ended", tkSnap("in_progress", { endedAt: ENDED }), "result", "result"],
-    ["completed, nobody confirmed", tkSnap("completed"), "confirm", "summary"],
-    ["completed, one confirmed", tkSnap("completed", { confirmedAthleteIds: [OPP] }), "confirm", "summary"],
-    ["completed, confirmations unknown", tkSnap("completed", { confirmedAthleteIds: null }), "confirm", "summary"],
+    ["completed, nobody confirmed", tkSnap("completed"), "summary", "summary"],
+    ["completed, one confirmed", tkSnap("completed", { confirmedAthleteIds: [OPP] }), "summary", "summary"],
+    ["completed, confirmations unknown", tkSnap("completed", { confirmedAthleteIds: null }), "summary", "summary"],
     ["completed, both confirmed", tkSnap("completed", { confirmedAthleteIds: [ME, OPP] }), "summary", "summary"],
     ["disputed", tkSnap("disputed"), "summary", "summary"],
     // An admin's dispute review: the athletes leave, the timekeeper's done screen shows it.
@@ -326,8 +330,8 @@ describe("planReconcile: timekeeper mode", () => {
   const tkPlan = (current: MatchStep, s: MatchSnapshot, roles = TK_ATHLETE, initial = false) =>
     planReconcile({ current, snapshot: s, roles, initial });
 
-  it("moves picking athletes to the face-off once someone is seated", () => {
-    expect(tkPlan("crew", tkSnap("pending"))).toEqual({ type: "goto", step: "weight" });
+  it("moves picking athletes to the merged face-off once someone is seated", () => {
+    expect(tkPlan("crew", tkSnap("pending"))).toEqual({ type: "goto", step: "ready" });
   });
 
   it("moves face-off athletes back to the picker after a pre-start drop-out (A5)", () => {
@@ -345,34 +349,17 @@ describe("planReconcile: timekeeper mode", () => {
     expect(tkPlan("result", tkSnap("completed"), TK_TIMEKEEPER)).toEqual({ type: "goto", step: "summary" });
   });
 
-  it("sends a confirmed athlete back to confirm after a result edit reset their confirmation (A8)", () => {
-    const edited = tkSnap("completed", { confirmedAthleteIds: [], resultEditCount: 1, summaryEditCount: 0 });
-    expect(tkPlan("summary", edited)).toEqual({ type: "goto", step: "confirm" });
-  });
-
-  it("does not move a summary athlete back without an edit, or while their confirmation stands", () => {
-    expect(tkPlan("summary", tkSnap("completed", { resultEditCount: 1, summaryEditCount: 1 }))).toEqual({ type: "none" });
-    expect(
-      tkPlan("summary", tkSnap("completed", { confirmedAthleteIds: [ME], resultEditCount: 1, summaryEditCount: 0 })),
-    ).toEqual({ type: "none" });
-  });
-
-  it("an inconclusive read does not use the edit up: the next consistent read still moves back (A8)", () => {
-    // The baseline is the count the verdict was reached on; it does not move with each read.
-    const straddling = tkSnap("completed", { confirmedAthleteIds: [ME], resultEditCount: 1, summaryEditCount: 0 });
-    const unknown = tkSnap("completed", { confirmedAthleteIds: null, resultEditCount: 1, summaryEditCount: 0 });
-    const consistent = tkSnap("completed", { confirmedAthleteIds: [], resultEditCount: 1, summaryEditCount: 0 });
-    expect(tkPlan("summary", straddling)).toEqual({ type: "none" });
-    expect(tkPlan("summary", unknown)).toEqual({ type: "none" });
-    expect(tkPlan("summary", consistent)).toEqual({ type: "goto", step: "confirm" });
-  });
-
-  it("keeps the shipped initial correction (summary -> confirm, jits-bmei) in timekeeper mode too", () => {
-    expect(tkPlan("summary", tkSnap("completed", { confirmedAthleteIds: [OPP] }), TK_ATHLETE, true)).toEqual({
-      type: "goto",
-      step: "confirm",
-    });
-    expect(tkPlan("summary", tkSnap("completed", { confirmedAthleteIds: [ME] }), TK_ATHLETE, true)).toEqual({ type: "none" });
+  it("D-8: never sends an athlete back to confirm, after an edit or on the first snapshot", () => {
+    for (const s0 of [
+      tkSnap("completed", { confirmedAthleteIds: [], resultEditCount: 1, summaryEditCount: 0 }),
+      tkSnap("completed", { confirmedAthleteIds: [ME], resultEditCount: 1, summaryEditCount: 0 }),
+      tkSnap("completed", { confirmedAthleteIds: null, resultEditCount: 1, summaryEditCount: 0 }),
+      tkSnap("completed", { resultEditCount: 1, summaryEditCount: 1 }),
+      tkSnap("completed", { confirmedAthleteIds: [OPP] }),
+    ]) {
+      expect(tkPlan("summary", s0)).toEqual({ type: "none" });
+      expect(tkPlan("summary", s0, TK_ATHLETE, true)).toEqual({ type: "none" });
+    }
   });
 
   it("never moves the timekeeper back", () => {
@@ -408,7 +395,7 @@ describe("planReconcile: timekeeper mode", () => {
   });
 
   it("only the allowed moves go back, for every status and step", () => {
-    const allowed = new Set(["weight>crew", "ready>crew", "summary>confirm"]);
+    const allowed = new Set(["weight>crew", "ready>crew"]); // D-8 retired summary>confirm in timekeeper mode
     const statuses = ["pending", "in_progress", "completed", "disputed", "cancelled", "voided"];
     const extras: Partial<MatchSnapshot>[] = [
       {},
@@ -542,5 +529,74 @@ describe("resultFromRoles", () => {
     expect(resultFromRoles(deriveMatchRoles(withOutcome("win"), TK)!)).toEqual({ result: "submission", winnerId: ME });
     expect(resultFromRoles(deriveMatchRoles(withOutcome("loss"), TK)!)).toEqual({ result: "submission", winnerId: OPP });
     expect(resultFromRoles(deriveMatchRoles(withOutcome("draw"), TK)!)).toEqual({ result: "draw" });
+  });
+});
+
+// ---- the own-weight rules (D-9, D-8; CONTRACT.md part 2 section 5) ----
+
+describe("targetFor and planReconcile: the own-weight rules", () => {
+  const ENDED = "2026-10-20T10:05:00Z";
+  const own = (current: MatchStep, s: MatchSnapshot, roles: ReconcileRoles = TK_ATHLETE_OWN, initial = false) =>
+    planReconcile({ current, snapshot: s, roles, initial });
+  const ownTwoAthlete = deriveMatchRoles({ ...matchOf(ME, OPP), own_weight_only: true } as MatchDetails, ME)!;
+
+  it.each<[string, MatchSnapshot, MatchStep | "exit" | null]>([
+    ["pending, no timekeeper", tkSnap("pending", { timekeeperId: null }), "crew"],
+    ["pending, seated: the merged face-off", tkSnap("pending"), "ready"],
+    ["in_progress", tkSnap("in_progress"), "live"],
+    ["clock ended", tkSnap("in_progress", { endedAt: ENDED }), "result"],
+    ["completed, nobody confirmed: no athlete confirm (D-8)", tkSnap("completed"), "summary"],
+    ["completed, confirmations unknown", tkSnap("completed", { confirmedAthleteIds: null }), "summary"],
+    ["disputed", tkSnap("disputed"), "summary"],
+    ["voided", tkSnap("voided"), "exit"],
+    ["cancelled for another reason", tkSnap("cancelled", { cancelReason: "timekeeper_left" }), "exit"],
+    ["cancelled by the weight check: the NO CONTEST screen", tkSnap("cancelled", { cancelReason: "weight_dispute" }), "summary"],
+  ])("a timekeeper-mode athlete, %s", (_label, s, target) => {
+    expect(targetFor(s, TK_ATHLETE_OWN)).toBe(target);
+  });
+
+  it("the timekeeper keeps its routing; a weight-dispute cancel exits it with the reason", () => {
+    expect(targetFor(tkSnap("pending"), TK_TIMEKEEPER)).toBe("weight");
+    expect(targetFor(tkSnap("cancelled", { cancelReason: "weight_dispute" }), TK_TIMEKEEPER)).toBe("exit");
+    expect(own("weight", tkSnap("cancelled", { cancelReason: "weight_dispute" }), TK_TIMEKEEPER)).toEqual({
+      type: "exit",
+      reason: "cancelled",
+      cancelReason: "weight_dispute",
+    });
+  });
+
+  it("moves a picking athlete to the merged face-off once someone is seated, and back to crew after a drop-out", () => {
+    expect(own("crew", tkSnap("pending"))).toEqual({ type: "goto", step: "ready" });
+    expect(own("ready", tkSnap("pending", { timekeeperId: null }))).toEqual({ type: "goto", step: "crew" });
+  });
+
+  it("no confirm for a timekeeper-mode athlete: no initial correction, no A8 move back (D-8)", () => {
+    expect(own("summary", tkSnap("completed", { confirmedAthleteIds: [OPP] }), TK_ATHLETE_OWN, true)).toEqual({ type: "none" });
+    const edited = tkSnap("completed", { confirmedAthleteIds: [], resultEditCount: 1, summaryEditCount: 0 });
+    expect(own("summary", edited)).toEqual({ type: "none" });
+    expect(own("result", tkSnap("completed"))).toEqual({ type: "goto", step: "summary" });
+  });
+
+  it("an athlete on the weight-dispute no contest goes to summary from any face-off step and stays", () => {
+    const wd = tkSnap("cancelled", { cancelReason: "weight_dispute" });
+    expect(own("ready", wd)).toEqual({ type: "goto", step: "summary" });
+    expect(own("crew", wd)).toEqual({ type: "goto", step: "summary" });
+    expect(own("summary", wd)).toEqual({ type: "none" });
+  });
+
+  it("a two-athlete own-weight match: the weight-dispute no contest, every other status as shipped", () => {
+    const wd = { status: "cancelled", confirmedAthleteIds: [], cancelReason: "weight_dispute" } as MatchSnapshot;
+    expect(targetFor(wd, ownTwoAthlete)).toBe("summary");
+    expect(planReconcile({ current: "ready", snapshot: wd, roles: ownTwoAthlete })).toEqual({ type: "goto", step: "summary" });
+    for (const status of ["pending", "in_progress", "completed", "disputed", "voided"]) {
+      expect(targetFor(snap(status), ownTwoAthlete)).toBe(targetFor(snap(status), ROLES));
+    }
+    expect(targetFor(snap("completed", [ME]), ownTwoAthlete)).toBe("confirm");
+  });
+
+  it("a legacy two-athlete match exits a weight_dispute cancel as shipped (the rule needs the own-weight rules)", () => {
+    const wd = { status: "cancelled", confirmedAthleteIds: [], cancelReason: "weight_dispute" } as MatchSnapshot;
+    expect(targetFor(wd, ROLES)).toBe("exit");
+    expect(planReconcile({ current: "weight", snapshot: wd, roles: ROLES })).toEqual({ type: "exit", reason: "cancelled" });
   });
 });

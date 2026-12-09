@@ -5,6 +5,7 @@ import type { MyTimekeepingMatch } from "@jits/shared/api/timekeeper";
 import { Plate } from "@/components/ui/elo-system";
 import { Button } from "@/components/ui/elo-system/button";
 import { Label } from "@/components/ui/elo-system/label";
+import { serverNow } from "@/components/match-flow/crew/use-seconds-left";
 import { arenaMatchHref } from "@/lib/arena/constants";
 import { shortName } from "@/lib/match-flow/short-name";
 import { TIMEKEEPER_COPY as T } from "@/lib/match-flow/timekeeper-copy";
@@ -15,7 +16,7 @@ export function formatEditDeadline(iso: string): string {
   return new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
-/** What the card says, or null when it has nothing to offer. */
+/** What the card says at `now` (a server-clock instant, `serverNow()`), or null when it has nothing to offer. */
 export function timekeepingCardCopy(match: MyTimekeepingMatch, now: number): { line: string; cta: string } | null {
   if (match.status === "completed") {
     const closes = match.editClosesAt ? Date.parse(match.editClosesAt) : NaN;
@@ -38,7 +39,8 @@ export function timekeepingCardCopy(match: MyTimekeepingMatch, now: number): { l
 export function TimekeepingResumeCard({ match, primary }: { match: MyTimekeepingMatch; primary: boolean }) {
   const router = useRouter();
   const p = usePalette();
-  const copy = timekeepingCardCopy(match, Date.now());
+  // The edit window is a server instant: judged on the server's clock (holistic review MINOR-3).
+  const copy = timekeepingCardCopy(match, serverNow());
   if (!copy) return null;
   const [a, b] = match.athletes.map((x) => shortName(x.displayName));
   return (

@@ -4,7 +4,7 @@
  *
  * - A submission WIN: three `tapTick`s 180ms apart, then the roll, then ONE
  *   `ratingGain` when it lands and the delta chip with sign and arrow.
- * - The loser of a submission: the tap marks shown filled, no haptic at all.
+ * - The loser of a submission: no tap marks and no haptic at all (X-10, A1).
  * - A draw, a loss and a dispute are silent; a non-submission win skips the
  *   tap but still gains.
  * - Reduce Motion: final value at once, the winner's haptics kept.
@@ -135,15 +135,21 @@ describe("a submission win", () => {
 });
 
 describe("no haptic on a loss, a draw or a dispute", () => {
-  it("the loser of a submission sees the marks filled, silent and still", () => {
+  it("X-10: the loser of a submission sees no tap marks, and it is silent and still", () => {
     const s = render(<RatingMoment {...LOSS} />);
-    expect(s.getByTestId("verdict-tap-marks", { includeHiddenElements: true })).toBeTruthy();
+    expect(s.queryByTestId("verdict-tap-marks", { includeHiddenElements: true })).toBeNull();
     all();
     expect(mockImpact).not.toHaveBeenCalled();
     expect(mockNotify).not.toHaveBeenCalled();
     expect(s.getByTestId("verdict-rating-value", { includeHiddenElements: true })).toHaveTextContent("1489");
     expect(s.getByTestId("summary-elo-delta", { includeHiddenElements: true })).toHaveTextContent("▼ −9");
     expect(s.getByTestId("verdict-rating-card").props.accessibilityLabel).toBe("Rating 1489, down 9");
+  });
+
+  it("X-10 negative control: the same submission fixture as the winner draws the marks", () => {
+    const s = render(<RatingMoment {...LOSS} outcome="win" play={false} after={1507} delta={9} />);
+    expect(s.getByTestId("verdict-tap-marks", { includeHiddenElements: true })).toBeTruthy();
+    expect(s.getAllByTestId(/verdict-tap-mark-\d/, { includeHiddenElements: true })).toHaveLength(3);
   });
 
   it("a draw that gains is silent and has no tap", () => {

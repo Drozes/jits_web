@@ -2,6 +2,129 @@
 
 ## [Unreleased]
 
+### Mobile: save match film to Photos (owner request 2026-12-09)
+
+**Added**
+- The film player (`app/(app)/video/[id].tsx`) has a Save to Photos control on its top bar for an athlete of the match (the timekeeper and anyone else do not see it): the angle on screen at full quality (`normalized_path ?? storage_path`, signed for participants only), with a percentage while it downloads, "Saved to Photos", "We couldn't save the video. Try again." or the Photos permission line; leaving the player cancels it (`components/match-detail/film-save-button.tsx`, `lib/highlight-share/film-save.ts`, a cancellable `downloadFilm` in `lib/highlight-share/download.ts`). OTA only: expo-media-library and its `savePhotosPermission` string are in the 1.0 binary. Kill switch: `FILM_DOWNLOAD_ENABLED` (an OTA).
+
+### Mobile: timekeeper mode, simplified (Foundation)
+
+Contract `tks-handoff/CONTRACT.md` part 2 (frozen 2026-12-05). The Foundation layer the slices build on; the screens are the slices' (A to E) and their lines join this section as they land. Needs the jr_be timekeeper mode, simplified migrations before any release (the wrapper types are hand-written until the generated types replace them). Every timekeeper-mode string is a deck id; the shipped words stay until the F-final cleanup.
+
+**Added**
+- `packages/shared/src/api/timekeeper.ts`: the simplified RPC wrappers (ready with the opponent's weight seen, own-weight re-weigh, the weight flag and its answer and decision, the timekeeper queue and pre-picks, standby, swap, search extension and cancel, seat release, pause at, the client tick, candidate sections, search, stats), the new state shape (`TimekeeperMatchStateFull`, `parseTimekeeperMatchState`, `fullTimekeeperState`), 31 error codes, and the hand-written RPC types in one marked block.
+- `apps/mobile/lib/supabase/client.ts`: `CLIENT_CAPABILITIES` (`timekeeper_v1`, `timekeeper_v2`, `own_weight_v1`), sent as `x-elo-client-caps`; the D-9 rollback removes one line.
+- `apps/mobile/lib/dev/dev-sim-hooks.ts`, `dev-control-protocol.ts`, `dev-control-channel.ts`: the dev-only simulated camera and request interceptor (lifted from the simulator spike), armed by the iOS user default `devSim` or the realtime topic `dev-sim:<athleteId>`; inert in a release bundle (`__tests__/lib/dev/dev-sim-hooks-inert.test.ts`).
+- `apps/mobile/lib/match-flow/timekeeper-telemetry.ts`: the three client events of plan section 13 under the `tk.` tag prefix (scrubbed to the athlete id).
+- `apps/mobile/lib/match-flow/timekeeper-copy-tks.ts`: the 343 generated `TKS-*` copy ids, from `design/native-screens/proposals/2026-11-30-timekeeper-simplified/COPY-DECK.json` by `tools/gen-copy-ids.mjs`; conformance checks `__tests__/lib/match-flow/copy-deck-conformance.test.ts` and `__tests__/design/board-copy-walk.test.ts`.
+- `apps/mobile/components/match-flow/faceoff/vs-plate.tsx` (VsPlate, VsPlateSeatFooter, formatLbs; the red side rule only on an athlete's own phone), `faceoff-top-bar.tsx` (the top bar, Leave and Android back, moved unchanged), `countdown-chip.tsx` (every countdown on the server clock).
+- `apps/mobile/lib/match-flow/timekeeper-actions.ts`: `releaseSeatForReason` (camera or recording consent refused before the start; `use_leave` once the match has started).
+- `apps/mobile/lib/video/capture-permissions.ts`: one camera and microphone permission source for the post-accept step and the camera card, simulated-camera aware in dev builds only.
+- Pull to refresh on the timekeeper finder: the match wizard's ScrollView carries a RefreshControl on the crew step (`components/match-flow/crew/crew-refresh.ts`).
+- Copy deck: 25 more NOSRC ids (`TKS-N18` to `TKS-N42`: the finder and asked-person lines slice A needed, Home's Go live label, the Timed matches label, the Admin > Repeat flaggers strings) and `SHIPPED_COPY.cancel`, `SHIPPED_COPY.byFinish`.
+- Stubs with frozen props for the slices: `faceoff/own-weight-faceoff.tsx`, `own-weight-edit-sheet.tsx` (props in `own-weight-edit-sheet.props.ts`), `weight-dispute-no-contest.tsx`, `lib/match-flow/own-weight-filming.ts`, `lib/moderation/use-filming-setup.ts`, `components/highlight-viewer/verdict-share-block.tsx`.
+
+**Changed**
+- `apps/mobile/lib/match-flow/match-roles.ts`: `caps.weightRules` (own-weight rules for timekeeper mode and a two-athlete `own_weight_only` match), the own-weight two-athlete caps, and no athlete confirm in timekeeper mode (D-8).
+- Routing (`step-router.ts`, `reconcile.ts`, `step-transitions.ts`): a seated timekeeper-mode athlete is on one merged face-off (`ready`), a two-athlete own-weight match starts on `ready`, a weight-dispute cancel takes an athlete to the NO CONTEST screen and exits the timekeeper with its toast. A legacy match routes exactly as before.
+- `apps/mobile/lib/match-flow/use-timekeeper-state.ts`: also runs for an own-weight two-athlete match (2 s on the face-off, 1 s on live until the countdown length is known), listens to the queue and flag tables, feeds the server clock estimate, and asks the server to apply every deadline it shows once passed (`tick_timekeeper_match`; a deadline still shown after its tick is ticked again, at most three times). A timekeeper who loses the seat is told why (`get_my_timekeeping_match`).
+- `answerWeightFlag` sends the flagger's weight as seen (PM-TKS-56).
+- `TK-W2`'s description: "No timekeeper joined in time. Nothing counts for either of you." (PM-TKS-9).
+- TK-D9's chip counts down on the server clock instead of the device clock.
+- The Matches tab and Film Room helpers say "Turn on filming at the face-off" (the legacy face-off row keeps "Record from my phone").
+- `apps/mobile/lib/video/use-video-recorder.ts`: reports `cameraReady` and `micPermission` (the timekeeper's heartbeat and the film card read them).
+- DESIGN.md Motion registry (and `design/system/project/Motion.md`): "The tap" is the submission winner's only, in every match; "Countdown slam" counts the server's 3 or 10 s in a two-athlete own-weight match; new "Thanks rise" on the timekeeper's done heading.
+
+**Fixed**
+- A recording that produced no file no longer leaves its upload entry pending ("preparing upload" forever under the result step).
+- A timekeeper whose seat was released for a refused camera or refused consent stays on the reasoned exit (P-TKS-05 frame 5) until Back to Home, instead of a toast that closed it (`components/match-flow/faceoff/seat-ended-exit.tsx`, rendered by the wizard).
+- A failed pre-start Leave of the seat says "Couldn't leave" with "Check your connection and try again."
+- A slow network no longer closes the camera or consent exit (frame 5) with the one-line toast: the lost seat's reason is awaited up to 6 s, and a failed read is asked once more (`apps/mobile/lib/match-flow/use-timekeeper-state.ts`; PM-TKS-75 W2).
+
+**Changed** (copy conformance, PM-TKS-88 and PM-TKS-89)
+- The copy deck follows PM-TKS-88 (`design/native-screens/proposals/2026-11-30-timekeeper-simplified/COPY-DECK.json`, regenerated `apps/mobile/lib/match-flow/timekeeper-copy-tks.ts`): TKS-N45 to TKS-N48, accessibility labels rendered from their placeholder templates.
+- The timekeeper's Leave before the start says the athletes "stay ready while we find someone else" (TKS-N13); during a weight hold the line under Start is TKS-211; the timekeeper live HUD drops "YOU RUN THE CLOCK" (TK-L1 retired).
+- A timekeeper-mode dispute that meets an edit says TKS-N48; the own-weight athlete with the seat ready reads TKS-N47; own-weight press failures say "Couldn't save that" (TKS-N43); "Decline?" (TKS-N18); the nameless released standby notice (TKS-N22); pick tags from another gym (TKS-N24, TKS-N25).
+- Spoken labels: Home's notice Go live (TKS-N28), the finder deadline chip (TKS-N46), the asked person's countdown (TKS-A023), the Profile TIMED row (TKS-N29); the plate's marks and the face-off top bar's Leave read the deck (same words).
+- Own-weight two-athlete face-off: after the opponent's edit clears my ready, Ready and "tap Ready again" show at once, even while an earlier start call is in flight (PM-TKS-89).
+
+**Changed** (visual conformance, PM-TKS-91: nothing appears or disappears above a primary)
+- Timekeeper face-off: the reason above Start keeps a two-line slot and the consent fallback (now under the camera, above the rows) keeps its slot once shown, so Start never moves when it turns red; "YOU ALWAYS RECORD" sits beside the preview (`components/match-flow/faceoff/timekeeper-record-lock.tsx`); the hold line under Start is an accessible element.
+- Own-weight face-off: the status line, Ready, Edit and the swap are pinned under the scroll (`OwnWeightFaceoffActions` in `own-weight-faceoff.tsx`), so the film preview, the "No one is recording this match" alert and the opponent's UPDATED line never move Ready; amber panels draw the 3 pt left rule, kickers are mono caps, the flagged athlete's wait panel and the RE-WEIGHED row follow P-TKS-04.
+- The finder's picks footer is pinned under the scroll (`CrewPinnedFooter`); the timekeep sheet keeps its consent frame while open and draws the stacked matchup; the timekeeper's Record is bottom-anchored.
+- Polish (VISUAL-CONFORMANCE Round 2): the reason slot above Start holds the tallest reason it can show for the two names at the phone's text size (`components/match-flow/faceoff/tallest-line-slot.tsx`), so a long name or a large Dynamic Type size no longer moves Start; the timekeeper's framing hint comes before "YOU ALWAYS RECORD" in a slot held from the first frame; a two-athlete own-weight dock reserves one row under Ready (no swap without a timekeeper), 56 pt shorter; the reason above Start and the challenge-sent title are accessible Views carrying their testIDs.
+
+**Fixed** (robustness, REVIEW-HOLISTIC-MOBILE, PM-TKS-93; own-weight and timekeeper paths only, the legacy two-athlete face-off unchanged)
+- A hung request can no longer trap an athlete on the own-weight face-off: the auto-start's `start_match` and lost-race read (`lib/match-flow/use-dual-auto-start.ts`) and the cancel and the timekeeper's seat leave (`lib/match-flow/use-faceoff-leave.ts`) end at `SEND_CEILING_MS`, so Leave and Android back work again, with the shipped title, "Check your connection and try again." and a re-read; a lost cancel lets the failed start run wait its longest backoff so Leave stays free (MAJOR-1).
+- After a stale refusal, Ready waits only until any newer state lands (the wizard's poll or the bounded re-read), never for good (`lib/match-flow/use-own-weight-faceoff.ts`, MAJOR-2); the face-off orders its two state sources by the server clock at the read (MINOR-1).
+- The own-weight auto-start's toasts use the deck's words through `lib/match-flow/press-copy.ts`, never the server's text (MINOR-6); the finder's weight edit maps refusals as the face-off does: Match on hold for a flag, close and re-read when the match moved on, "Check your connection" only for no reply or an unknown refusal (`components/match-flow/faceoff/own-weight-edit-sheet.tsx`, MINOR-4).
+- The timekeeper standby banner keeps updating after a read that never answers: the standby read is bounded, the next trigger reads again, and a late reply is dropped (`lib/match-flow/use-timekeeper-standby.ts`; the shared `withinCeiling` helper in `lib/match-flow/send-timing.ts` also replaces the copy in `lib/arena/use-pre-picks.ts`) (MINOR-2).
+- The timekeeper's edit window (Edit result on the done screen, the timekeeping slot and Home's timekeeper card) is judged on the server clock estimate, not the phone's clock (MINOR-3).
+- "Ask" with two timekeeper picks no longer drops the second when the first is refused: a refusal about one person goes on to the next pick, a busy pick shows the deck's busy words (TK-P8 or TK-P9), a pick refused as unavailable or a competitor says "{name} can't be asked for this match." (TKS-N49, title only, PM-TKS-97), every refused pick is unticked, and a refusal about the match still stops the press (`components/match-flow/crew/use-crew-queue.ts`, MINOR-5).
+- In timekeeper mode the countdown's numerals and GO run on the server clock estimate, the clock of the live match clock (`components/match-flow/countdown/countdown.tsx`, `live-stage.tsx`, NOTE-1).
+- The own-weight film card's switch shows the athlete's choice in the same render it is made, so React Native no longer snaps the native switch back and the first press back ON after OFF is no longer lost (`components/match-flow/faceoff/own-weight-film-card.tsx`, INVESTIGATE-FILM-SWITCH section 5); the opponent's UPDATED block is one accessible element labelled with its line (`own-weight-updated`).
+- The finder's "Film your matches too" offer renders the "Before you film" sheet its setup waits on, so "Set up filming" no longer spins for good and a first-time athlete's consent is asked (harness TS-31); the setup's consent write is bounded by `SEND_CEILING_MS` and the OS camera and microphone prompts by 60 s (`components/match-flow/crew/filming-setup-card.tsx`, `lib/moderation/use-filming-setup.ts`).
+- The sent-challenge screen always has a way back: its top bar shows even with no matching challenge, and with nothing under it leaving goes to the Arena tab (`components/arena/challenge-sent-screen.tsx`, NOTE-2).
+
+**Removed** (the F-final cleanup, PM-TKS-37)
+- The shipped merged ready of a timekeeper-mode athlete, unused since the own-weight face-off: `apps/mobile/lib/match-flow/use-merged-ready.ts`, `components/match-flow/faceoff/merged-ready.tsx`, `timekeeper-row.tsx`, the weight-check view's timekeeper derivations, `readyPolicy` "server_merged", `weightVerdicts` "both_athletes" and the `tk_weight_check_required` reads (R-B9). The legacy face-off is unchanged.
+- The confirm step's timekeeper branch, dead since D-8: `apps/mobile/lib/match-flow/use-result-edit-notice.ts` (TK-RC3), the recorder header and the timekeeper arms of `use-confirm-result.ts` (D-11). The two-athlete confirm is unchanged.
+- 26 retired or replaced shipped copy ids no code used (`timekeeper-copy.ts`); the ids the harness still reads and the ones a screen still renders stay.
+- `getTimekeeperCandidates` and the `cancelTimekeeperRequest` stub (`packages/shared/src/api/timekeeper.ts`), `components/match-flow/crew/timekeep-matchup.tsx`, and the timekeeper face-off's unused `ratedWeights`.
+- Home's second `get_my_timekeeping_match` read: the released notice takes the ended seat from the open-match store's read (`lib/match-flow/timekeeping-match-store.ts`, `useMyEndedSeat`).
+- PM-TKS-90: the retired deck items TKS-N15 and TKS-N45 (no generated id); the `requestMatchTimekeeper` and `checkAthleteWeightAsTimekeeper` stubs; the face-off header's dead timekeeper branch (`Faceoff.timekeeper`); the copy ids TK-AR1, TK-AR2, TK-P17, TK-F2 and TK-F3, which the harness now reads from its own frozen copy.
+
+### Mobile: timekeeper mode, simplified (slices)
+
+Lines the slices asked for; each lands with its slice's merge.
+
+**Changed**
+- Timekeeper mode: Who's timing? asks a queue of up to 3 one at a time (RECENT, HERE NOW, FRIENDS, search from 3 letters, Ask again, Keep looking +5:00, seat-failure banner) (`apps/mobile/components/match-flow/crew/`).
+- The asked person's sheet shows who asked, the match length and consent inline with Accept and film; Decline confirms only within 2 s.
+- The timekeeper-mode challenge prompt shows no rating and the pre-pick line; the pre-pick list sits under the sent challenge.
+- Home shows the standby banner, the timekeeper request banner and the released or seat-ended notice.
+- The reel lane helper reads "Turn on filming at the face-off."
+- The timekeeper-mode athlete verdict (P-TKS-07 frames 4 to 6, `components/match-flow/verdict/verdict-timekeeper-mode.tsx`); the payoff plays on first view in timekeeper mode (X-07); the tap marks are the submission winner's only, in every match (X-10).
+- Timekeeper face-off: no weights, READY or NOT READY rows, the reason names the athlete, START WITHIN 10 MIN then the no-contest chip from 3:00, camera denied ends the seat at once with a reasoned exit; timekeeper live screen: top band with the clock counting up, PAUSE under the thumb, pause stamped at the tap and synced within 5 s or rolled back, the TIME moment; the live clock reads the server clock in timekeeper mode; the countdown length comes from the server for own-weight two-athlete matches.
+- An own-weight two-athlete match starts from the server's ready rows; the legacy face-off is unchanged.
+- The timekeeper's face-off opens with the post-accept camera and microphone step, once per seat, while a permission is still missing; a camera refused in the step releases the seat once and shows the reasoned exit, with Start off behind it (`components/match-flow/faceoff/faceoff-timekeeper.tsx`).
+- Own-weight two-athlete face-off: while Leave's "Cancel match?" alert is open, a retrying start waits, so Cancel Match always cancels; Keep Waiting lets it go on (`lib/match-flow/use-dual-auto-start.ts`, `use-faceoff-leave.ts`, `use-faceoff.ts`).
+- The race strip (Start won over this phone's weight change) shows on the live screen of a timekeeper-mode athlete and of an own-weight two-athlete match, never on the timekeeper's phone or in a legacy match (`components/match-flow/steps/live-step.tsx`, `lib/match-flow/match-flow-context.tsx` `useMatchFlowOptional`).
+
+**Added**
+- Post-accept camera and microphone step for timekeepers (`components/match-flow/crew/post-accept-permissions.tsx`).
+- The own-weight face-off (`components/match-flow/faceoff/own-weight-*.tsx`, `weight-flag-sheet.tsx`, `weight-flag-panels.tsx`), its rules and hook (`lib/match-flow/own-weight-rules.ts`, `own-weight-copy.ts`, `use-own-weight-faceoff.ts`, `own-weight-film-store.ts`, `own-weight-race.ts`): one "Ready at {w} lbs", "Not my weight? Edit" with the edit cap, the opponent's stated weight with the gap strip and the trace tag, the weight flag with one re-weigh and the flagger's 2:00 decision (and the no-answer card in a two-athlete match), the UPDATED state with a haptic, the "Film from your phone too" card (ON by default, checked for space and the upload cap at face-off open, OFF after 3 OFFs in a row on the device), the weight-dispute NO CONTEST screen.
+- Profile "Timed N matches" (`components/profile/timed-matches-row.tsx`, `lib/profile/use-timed-matches.ts`).
+- Admin > Repeat flaggers (`app/(app)/settings/admin/flaggers.tsx`, `components/admin/repeat-flaggers.tsx`, `lib/admin/use-repeat-flaggers.ts`).
+- Held by slice D until it commits: the timekeeper's result form (`result-form-tk.tsx`, `result-finish-sheet.tsx`) and done screen (`timekeeper-done-upload.tsx`).
+
+**Removed**
+- `apps/mobile/lib/match-flow/use-timekeeper-checks.ts` (the timekeeper's weight verdicts).
+
+**Fixed**
+- The header chip no longer says CONFIRM for a timekeeper-mode match (`components/layout/use-confirm-owed.ts`).
+- The sent challenge screen (`/challenge/<id>`) clears the status bar and the home indicator; "< ARENA" no longer sits under the clock (`components/arena/challenge-sent-screen.tsx`).
+- Dev builds only: the simulator's RPC fault matches the RPC name exactly, so arming `pause_match` never drops `pause_match_at` (`lib/dev/dev-sim-hooks.ts`).
+### Mobile: version 1.1 native build (runtime fork to 1.1)
+
+Needs a TestFlight build (not OTA-eligible): the marketing version moves from 1.0 to 1.1 to match App Store Connect, where 1.0 is live and 1.1 is in Prepare for Submission. `runtimeVersion` policy is `appVersion`, so this forks the OTA runtime: OTAs published from this code target runtime 1.1 only and reach nobody until the 1.1 build is installed, and 1.0 installs keep receiving only OTAs published for runtime 1.0 (from a branch still on `expo.version` 1.0). No JS, UI or dependency change.
+
+**Changed**
+- `apps/mobile/app.json`: `expo.version` 1.0 to 1.1. `ios.buildNumber` and `android.versionCode` are untouched (EAS manages build numbers remotely).
+- `apps/mobile/__tests__/app-json-native.test.ts`: the version pin expects 1.1.
+
+### Mobile: native background upload module, dormant (jits-n2im.9 groundwork)
+
+Native code, so it needs a build (it rides the 1.1 binary) and cannot ship by OTA. No behaviour change: nothing calls it, `isBackgroundUploadSupported()` still returns `false`, and there is no `app.json`, `package.json`, Info.plist, entitlement or `UIBackgroundModes` change. iOS only; the module does not exist on Android. Compiled for the iOS simulator (Debug) and for a device (Release, arm64), NOT verified on a physical device. It is in the binary so the JS on top of it can be finished, device-tested and switched on later by OTA.
+
+**Added**
+- `apps/mobile/modules/elo-background-upload/` (local Expo module, Swift, autolinked from `modules/`): one background `URLSession` with the fixed identifier `<bundle id>.bgupload` (`com.elorated.mobile.bgupload`), created lazily (nothing runs at a normal launch). `startUpload(id, fileUri, url, options)` (file-based task, https only, PUT by default, duplicate ids refused), `getUploads()` (re-attach to in-flight tasks after a relaunch), `cancelUpload(id)`, `consumeFinishedUploads()`, the non-destructive pair `peekFinishedUploads()` and `acknowledgeFinishedUploads(ids)`, and the events `onUploadProgress` (at most 2 per second per task) and `onUploadComplete`. Finished tasks are stored in `UserDefaults` (`com.elorated.bgupload.finishedUploads.v1`, the 50 most recent) so an outcome is not lost when JS is not running. A completion carries `errorDomain` and `cancelReason` (iOS's `NSURLErrorBackgroundTaskCancelledReasonKey`), so JS can tell a user force-quit (retry) from its own cancel. `startUpload` options take `allowsCellularAccess`, `allowsExpensiveNetworkAccess` and `allowsConstrainedNetworkAccess` (all default true) per upload; there is no per-upload resource timeout, because a background session only has the session-level one (iOS default, 7 days). The file is re-checked immediately before the task is created, and the task is created through the Objective-C shim `ios/EloBackgroundUploadTaskFactory.{h,m}`, so an `NSException` from `URLSession` becomes `ERR_BG_UPLOAD_START_FAILED` instead of a crash. This closes the gap in the background upload spike: `expo-file-system` names its background session with a random UUID per launch and cannot re-attach.
+- `EloBackgroundUploadAppDelegateSubscriber` handles `handleEventsForBackgroundURLSession` for its own identifier only and passes every other session straight through, so it coexists with `expo-file-system`'s handler; the reasoning, with source references, is in the module's `README.md`.
+- `apps/mobile/lib/video/native-background-upload.ts`: the typed wrapper (`requireOptionalNativeModule`, so it reads as unavailable on the 1.0 binary, on Android, in Expo Go and in Jest). No call site.
+
+**Tests**
+- New: `apps/mobile/__tests__/lib/video/native-background-upload.test.ts` (module absent, Android, module present with a mocked native module, and a dormancy guard that fails if app code imports the wrapper or `isBackgroundUploadSupported()` stops returning `false`).
+
 ### Mobile: dynamic capture bitrate (jits-n2im.33.1)
 
 JS-only (OTA-eligible on runtime 1.0), no backend change, no UI or copy change. Spec `specs/dynamic-capture-bitrate/spec.md`. Before each match recording the app picks the recording bitrate from the network at the face-off and this phone's recent upload throughput, within fixed per-platform levels that never go below the floor, and freezes it with the capture quality so it never changes mid-recording. Device verification is `jits-n2im.33.2`.

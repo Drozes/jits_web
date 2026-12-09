@@ -21,12 +21,16 @@
  *    match and applies ELO at record time; confirmations are separate rows.
  *
  * The two-athlete flow (no `mode`, or `self_run`) maps exactly as it always
- * did; timekeeper mode routes per spec 6.2.
+ * did; timekeeper mode routes per spec 6.2. The own-weight rules (D-9,
+ * `caps.weightRules` "own_only") add the weight-dispute no contest (an
+ * athlete's `summary`) and, in timekeeper mode, the merged face-off (`ready`)
+ * and no athlete confirm (D-8). Timekeeper mode routes on the mode; the
+ * weight rules pick the two-athlete own-weight flow.
  */
 import type { MatchCancelReason, MatchDetails, MatchRowStatus } from "@jits/shared/api/queries";
 import type { BroadcastResult } from "@jits/shared/hooks/use-session-match-sync";
-import type { MatchAthleteView, MatchMode, ViewerRole } from "./match-roles";
-import { MATCH_STEPS, type MatchStep } from "./step-router";
+import type { MatchAthleteView, MatchMode, ViewerRole, WeightRules } from "./match-roles";
+import { isWeightDisputeNoContest, MATCH_STEPS, type MatchStep } from "./step-router";
 import { isAllowedBackward } from "./step-transitions";
 
 export interface MatchSnapshot {
@@ -65,6 +69,12 @@ export interface ReconcileRoles {
   athletes: readonly [AthleteRef, AthleteRef];
   mode?: MatchMode;
   viewer?: ViewerRole;
+  /**
+   * The weight rules (`MatchCaps.weightRules`). Required (REVIEW-FOUNDATION-r1
+   * M3): a caller that builds roles by hand, the match-loop bots included,
+   * states them, so none falls back to another routing silently.
+   */
+  caps: { weightRules: WeightRules };
 }
 
 /** Why a terminal match leaves the wizard: the toast copy differs. */
@@ -130,6 +140,9 @@ export function pollIntervalFor(
  * statuses). `voided` is set only by an admin resolving a dispute (ELO
  * reverted, no winner), so there is nothing left for the wizard to show. */
 export function targetFor(snapshot: MatchSnapshot, roles: ReconcileRoles): MatchStep | "exit" | null {
+  if (isWeightDisputeNoContest({ status: snapshot.status, cancelReason: snapshot.cancelReason ?? null }, roles)) {
+    return "summary";
+  }
   if (roles.mode === "timekeeper") return timekeeperTargetFor(snapshot, roles);
   switch (snapshot.status) {
     case "cancelled":
@@ -175,11 +188,12 @@ export function timekeeperDoneSettled(
 }
 
 /**
- * Timekeeper mode (spec 6.2): athletes pick on `crew` while nobody is seated
- * and face off once someone is; the clock's end (`ended_at`, status still
- * `in_progress`) is `result` for everyone; a completed match is `confirm`
- * for an athlete who owes a confirmation and the done screen (`summary`)
- * for the timekeeper. A cancel exits everyone, as in the two-athlete flow; a
+ * Timekeeper mode (spec 6.2; CONTRACT.md part 2 section 5): athletes pick
+ * on `crew` while nobody is seated and face off once someone is (`ready`,
+ * the merged face-off); the clock's end (`ended_at`, status still
+ * `in_progress`) is `result` for everyone; a completed match is `summary`
+ * for everyone (the athletes' verdict with no confirm, D-8; the timekeeper's
+ * done screen). A cancel exits everyone, as in the two-athlete flow; a
  * void (an admin's dispute review) exits the athletes with the shipped
  * toast and keeps the timekeeper on the done screen, which shows it (spec
  * 6.2; the shipped toast's rating sentence is not about them).
@@ -192,11 +206,13 @@ function timekeeperTargetFor(snapshot: MatchSnapshot, roles: ReconcileRoles): Ma
     case "voided":
       return timekeeper ? "summary" : "exit";
     case "pending":
-      return timekeeper || snapshot.timekeeperId ? "weight" : "crew";
+      if (timekeeper) return "weight";
+      return snapshot.timekeeperId ? "ready" : "crew";
     case "in_progress":
       return snapshot.endedAt ? "result" : "live";
     case "completed":
-      return timekeeper || allConfirmed(snapshot, roles) ? "summary" : "confirm";
+      // D-8: the timekeeper's result stands; no athlete confirms.
+      return "summary";
     case "disputed":
       return "summary";
     default:
@@ -226,6 +242,8 @@ export function planReconcile({
   if (isAllowedBackward(current, target, snapshot, roles)) return { type: "goto", step: target };
   if (
     initial &&
+    // D-8: a timekeeper-mode athlete has no confirm to go back to.
+    roles.mode !== "timekeeper" &&
     current === "summary" &&
     target === "confirm" &&
     snapshot.confirmedAthleteIds != null &&

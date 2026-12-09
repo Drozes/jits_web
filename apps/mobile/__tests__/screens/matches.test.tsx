@@ -297,7 +297,7 @@ describe("MatchesScreen (the Matches tab, spec specs/matches-tab/spec.md section
     // No video rows at all: C-L7, and the first such card teaches C-L6 (the carousel shows reels, so no C-L6 there).
     const noFilm = utils.getByTestId("match-feed-card-m-up");
     expect(within(noFilm).getByText("NO FILM FOR THIS ONE")).toBeTruthy();
-    expect(within(noFilm).getByTestId("film-card-helper")).toHaveTextContent("Turn on Record from my phone at face-off.");
+    expect(within(noFilm).getByTestId("film-card-helper")).toHaveTextContent("Turn on filming at the face-off.");
   });
 
   it("a zero-video card still uploading on this phone is skipped: the helper moves to the next C-L7 card", async () => {
@@ -554,7 +554,8 @@ describe("MatchesScreen (the Matches tab, spec specs/matches-tab/spec.md section
     const utils = await renderLoaded();
     const slot = utils.getByTestId("matches-carousel-slot");
     expect(within(slot).getByLabelText("Record your next match to get a highlight")).toBeTruthy();
-    expect(within(slot).getByText("Turn on Record from my phone at face-off.")).toBeTruthy();
+    // The carousel's C-L6 helper is the reel lane's (lib/highlight/reel-lane.ts, slice A's rename, CONTRACT.md part 2 section 8.5).
+    expect(within(slot).getByText("Turn on filming at the face-off.")).toBeTruthy();
     expect(within(utils.getByTestId("match-feed-card-m-up")).getByText("NO FILM FOR THIS ONE")).toBeTruthy();
     expect(utils.queryByTestId("film-card-helper")).toBeNull();
   });

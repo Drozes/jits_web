@@ -67,6 +67,22 @@ const scenario: Scenario = {
 };
 export default scenario;
 
+/**
+ * How many realtime `postgres_changes` subscriptions of `athleteId`'s user
+ * filter `public.challenges` on this challenge id (the Arena's booking
+ * follow, `subscribeToChallengeStatus`). Read as postgres.
+ */
+export async function bookingSubscribers(challengeId: string, athleteId: string): Promise<number> {
+  const rows = await queryJson<{ n: number }>(
+    `select count(*)::int as n from realtime.subscription s
+       join public.athletes a on a.auth_user_id::text = s.claims->>'sub'
+      where s.entity = 'public.challenges'::regclass
+        and a.id = ${lit(athleteId)}
+        and s.filters::text like ${lit(`%(id,eq,${challengeId},%`)}`,
+  );
+  return rows[0]?.n ?? 0;
+}
+
 async function claimAndBook(ctx: ScenarioCtx, cast: TkCast): Promise<void> {
   const note = (what: string, payload: unknown) => ctx.trace.note("harness", what, payload);
   await withInviteCleanup(cast.red.me.id, () => inviteBooking(ctx, cast), note);
@@ -100,6 +116,24 @@ async function inviteBooking(ctx: ScenarioCtx, cast: TkCast): Promise<void> {
   );
   ctx.eq("db:booking-both-capable", { challenger_tk_capable: true, opponent_tk_capable: true }, await tkDb.challengeCaps(challengeId));
   await ctx.step("Blue goes to the Arena (the booking is followed live there)", () => ctx.idb.tapQ({ label: "Go to the Arena", type: "Button" }, TK.step));
+  // The Arena follows a booking only through `useBookings`
+  // (apps/mobile/lib/invites/use-bookings.ts): it loads the open bookings
+  // (`get_my_bookings`, status `accepted` only) and then subscribes to each
+  // one's challenge row, moving the athlete on its `started` UPDATE. A
+  // booking started before that list is on screen is never in it, so Red
+  // starts only once Blue's Booked strip offers Start match for THIS booking
+  // (drawn exactly when the subscription effect runs: flag known, location
+  // not required) and the realtime server holds Blue's subscription to the
+  // booking's challenge row (read as postgres from `realtime.subscription`,
+  // a state the server keeps, not a sleep). Baseline 2026-12-03 started it
+  // 0.3 s after the tap and T17 was red 3 of 3.
+  await ctx.step("Blue's Arena shows the Booked strip with Start match", () => ctx.idb.waitFor({ id: `arena-booked-start-${challengeId}` }, TK.handshake));
+  await ctx.step("Blue's app is subscribed to the booking's challenge row", () =>
+    pollUntil("Blue's postgres_changes subscription to the booked challenge", async () => ((await bookingSubscribers(challengeId, ctx.ids.blue)) > 0 ? true : undefined), {
+      timeoutMs: TK.db,
+      intervalMs: 300,
+    }),
+  );
   const started = await ctx.step("Red starts the booking (timekeeper_role on for the match's creation only)", () =>
     withFlags(tkCreationFlags(true), () => startInviteBooking(red.client, challengeId), (what, payload) => ctx.trace.note("harness", what, payload)),
   );

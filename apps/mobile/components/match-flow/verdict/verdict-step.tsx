@@ -23,7 +23,7 @@ import { FIGHT_RADIUS } from "../fight/fight-tokens";
 import { FightButton, Mono, shortName } from "../fight/fight-ui";
 import { Confetti, RiseIn, SlamIn } from "./celebration";
 import { RatingMoment } from "./rating-moment";
-import { isResultFresh, usePlayOnce } from "@/components/ui/elo-system/play-once";
+import { isPayoffEligible, usePlayOnce, type PayoffRule } from "@/components/ui/elo-system/play-once";
 import { HERO_HEIGHT, VerdictHero } from "./verdict-hero";
 import { ThemedStatusBar } from "@/lib/theme/themed-status-bar";
 import { useScrolledPast } from "../wizard-scroll";
@@ -37,6 +37,7 @@ import { videoHref } from "@/lib/film-room/href";
 import { noteRatingWatched, noteVerdictOutcome } from "@/lib/rating/header-elo";
 import type { MatchAthleteView } from "@/lib/match-flow/match-roles";
 import { TIMEKEEPER_COPY } from "@/lib/match-flow/timekeeper-copy";
+import { VerdictTimekeeperMode } from "./verdict-timekeeper-mode";
 
 /** While the opponent's confirmation is missing, re-read the match this often. */
 export const VERDICT_DISPUTE_POLL_MS = 15_000;
@@ -69,6 +70,12 @@ interface VerdictStepProps {
   resultType?: "submission" | "draw" | null;
   /** `matches.completed_at`: an old result does not celebrate. */
   completedAt?: string | null;
+  /**
+   * When the payoff plays (X-07, `verdictStepInputs`): "first_view" in
+   * timekeeper mode, which also draws the timekeeper-mode verdict (P-TKS-07
+   * frames 4 to 6); "fresh", the shipped rule and the shipped verdict.
+   */
+  payoffRule?: PayoffRule;
 }
 
 /**
@@ -88,7 +95,9 @@ interface VerdictStepProps {
  */
 export function VerdictStep(props: VerdictStepProps) {
   const p = usePalette();
-  const { matchId, exitHref, exitLabel, matchStatus, outcome, me, opponent, submissionName, finishTimeSeconds, upload, uploadedVideoId, confirmedAthleteIds = [], resultType = null, completedAt = null } = props;
+  const { matchId, exitHref, exitLabel, matchStatus, outcome, me, opponent, submissionName, finishTimeSeconds, upload, uploadedVideoId, confirmedAthleteIds = [], resultType = null, completedAt = null, payoffRule = "fresh" } = props;
+  // Timekeeper mode (the role cap behind `payoffRule`): no confirm (D-8), the board's verdict.
+  const timekeeperMode = payoffRule === "first_view";
   const router = useRouter();
   const invitesOn = useInvitesEnabled();
   const insets = useSafeAreaInsets();
@@ -130,8 +139,10 @@ export function VerdictStep(props: VerdictStepProps) {
 
   // The whole celebration (confetti, slam, roll, tap, rank strip) plays ONCE
   // per result: the first time this match's verdict is seen, on any launch,
-  // and only while the result is fresh (decided here, on mount).
-  const play = usePlayOnce(`verdict:${matchId}`, !disputed && isResultFresh(matchId, completedAt));
+  // and (two-athlete, the shipped rule) only while the result is fresh;
+  // timekeeper mode plays it on the first view whenever that is (X-07).
+  // Decided here, on mount.
+  const play = usePlayOnce(`verdict:${matchId}`, !disputed && isPayoffEligible(payoffRule, matchId, completedAt));
   const submission = resultType != null ? resultType === "submission" : submissionName != null;
   const loss = !disputed && outcome === "loss";
 
@@ -142,7 +153,8 @@ export function VerdictStep(props: VerdictStepProps) {
   const filmStatus = useFilmStatus(matchId, me.athleteId, videos.playable);
   const fsView = filmStatus.view;
   useSuppressUploadStrip({ kind: "match", matchId });
-  const rank = useRankChange(matchId, win);
+  // The rank strip is the two-athlete verdict's; P-TKS-07 draws none, so timekeeper mode reads nothing.
+  const rank = useRankChange(matchId, win && !timekeeperMode);
   const rankText = win ? rankStripText(rank, shortName) : null;
 
   // Every match is ranked (casual was retired).
@@ -213,7 +225,75 @@ export function VerdictStep(props: VerdictStepProps) {
       toast.error("Could not share this match");
     }
   }
+  // The shipped highlight note (the fallback rows' last line): the one place
+  // slice E's share block (CONTRACT.md part 2 section 6.8) mounts, once the
+  // highlight-share guard (`__tests__/modules/highlight-share-guard.test.ts`
+  // 3b, "only the viewer route imports components/highlight-viewer/") admits
+  // this file; until then the stub would render exactly this (SLICE-D.md request).
+  const shareSlot = fsView ? null : (
+    /* A reel is on its way when THIS phone's clip landed or is still
+       uploading (spec 015 section 16.6.4; the pre-redesign summary's
+       videoId || videoPending). Not on a disputed result: the match is
+       under admin review, so no reel is promised. */
+    <SummaryHighlightNote hasVideo={(uploadedVideoId != null || uploadBusy || uploadOwed) && !disputed} />
+  );
+  const filmBlock = fsView ? (
+    <>
+      {/* Recorder-only states the Film block has no row for: the
+          camera still finishing, a camera failure, a short clip. */}
+      {showRecorderBanner(upload) ? <UploadProgressBanner {...upload} onRetry={uploadActions.retry} onDiscard={uploadActions.discard} /> : null}
+      <FilmStatusPlate matchId={matchId} view={fsView} variant="verdict" testID="verdict-film" onWatch={(id) => router.push(videoHref(id))} />
+    </>
+  ) : (
+    <>
+      {upload.kind !== "hidden" ? (
+        <UploadProgressBanner {...upload} onRetry={uploadActions.retry} onDiscard={uploadActions.discard} />
+      ) : null}
 
+      {/* The other athlete's angle, live (jits-n2im.12). */}
+      <VerdictAngleRows videos={videos.others} opponentName={opponent.displayName} />
+    </>
+  );
+  const disputedNote = disputed ? (
+    <Text testID="summary-disputed-note" className="font-body" style={[typeStep("callout"), { color: p.text2 }]}>
+      An admin will review it. Your rating change stands until they do.
+    </Text>
+  ) : null;
+  const rating =
+    eloAfter != null ? (
+      <RatingMoment play={play} outcome={outcome} disputed={disputed} submission={submission} before={eloBefore} after={eloAfter} delta={eloDelta} />
+    ) : null;
+
+  if (timekeeperMode) {
+    return (
+      <>
+        {win ? <Confetti play={play} /> : null}
+        <VerdictTimekeeperMode
+          matchId={matchId}
+          exitHref={exitHref}
+          exitLabel={exitLabel}
+          me={me}
+          opponent={opponent}
+          verdict={verdict}
+          verdictColor={verdictColor}
+          how={how}
+          win={win}
+          loss={loss}
+          disputed={disputed}
+          play={play}
+          completedAt={completedAt}
+          disputedNote={disputedNote}
+          rating={rating}
+          film={filmBlock}
+          shareSlot={shareSlot}
+          onDisputed={() => {
+            setDisputedHere(true);
+            reconcileNow();
+          }}
+        />
+      </>
+    );
+  }
 
   return (
     <View style={{ paddingBottom: Math.max(insets.bottom, 16) + 16 }}>
@@ -247,24 +327,10 @@ export function VerdictStep(props: VerdictStepProps) {
             </Text>
           ) : null}
           {loss && how ? null : <Mono size="caption" spacing="caps-l">{`VS ${oppShort.toUpperCase()}`}</Mono>}
-          {disputed ? (
-            <Text testID="summary-disputed-note" className="font-body" style={[typeStep("callout"), { color: p.text2 }]}>
-              An admin will review it. Your rating change stands until they do.
-            </Text>
-          ) : null}
+          {disputedNote}
         </View>
 
-        {eloAfter != null ? (
-          <RatingMoment
-            play={play}
-            outcome={outcome}
-            disputed={disputed}
-            submission={submission}
-            before={eloBefore}
-            after={eloAfter}
-            delta={eloDelta}
-          />
-        ) : null}
+        {rating}
 
         {rankText ? (
           <RiseIn play={play}>
@@ -284,29 +350,8 @@ export function VerdictStep(props: VerdictStepProps) {
           <Mono size="micro" spacing="caps">{TIMEKEEPER_COPY["TK-WG2"](gap)}</Mono>
         ) : null}
 
-        {fsView ? (
-          <>
-            {/* Recorder-only states the Film block has no row for: the
-                camera still finishing, a camera failure, a short clip. */}
-            {showRecorderBanner(upload) ? <UploadProgressBanner {...upload} onRetry={uploadActions.retry} onDiscard={uploadActions.discard} /> : null}
-            <FilmStatusPlate matchId={matchId} view={fsView} variant="verdict" testID="verdict-film" onWatch={(id) => router.push(videoHref(id))} />
-          </>
-        ) : (
-          <>
-            {upload.kind !== "hidden" ? (
-              <UploadProgressBanner {...upload} onRetry={uploadActions.retry} onDiscard={uploadActions.discard} />
-            ) : null}
-
-            {/* The other athlete's angle, live (jits-n2im.12). */}
-            <VerdictAngleRows videos={videos.others} opponentName={opponent.displayName} />
-
-            {/* A reel is on its way when THIS phone's clip landed or is still
-                uploading (spec 015 section 16.6.4; the pre-redesign summary's
-                videoId || videoPending). Not on a disputed result: the match is
-                under admin review, so no reel is promised. */}
-            <SummaryHighlightNote hasVideo={(uploadedVideoId != null || uploadBusy || uploadOwed) && !disputed} />
-          </>
-        )}
+        {filmBlock}
+        {shareSlot}
 
         <View style={{ gap: 12 }}>
           <FightButton

@@ -4,7 +4,7 @@ import {
   checkTkDone,
   finishWithin,
   pickAndSeat,
-  tkBothConfirm,
+  tkBothOnVerdict,
   tkEnd,
   tkFaceoffToLive,
   tkPauseResume,
@@ -35,7 +35,7 @@ const scenario: Scenario = {
       const { finalElapsedS } = await tkEnd(ctx, m, side);
       const finish = finishWithin(finalElapsedS, 45);
       await tkRecord(ctx, cast, m, cast.green, side, { result: "submission", winnerId: ctx.ids.red, submissionCode: "rear_naked_choke", finishTimeSeconds: finish });
-      await tkBothConfirm(ctx, m);
+      await tkBothOnVerdict(ctx, m);
       await checkSummary(ctx, "YOU LOST", { matchId: m.matchId, stake: null });
       await checkTkDone(ctx, m, cast.green, side, { winner: ctx.ids.red, loser: ctx.ids.blue, code: "rear_naked_choke", finish });
       await exitToArena(ctx);

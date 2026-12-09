@@ -27,6 +27,21 @@ export type ResultAthlete = Pick<MatchAthleteView, "athleteId" | "displayName" |
 /** How the finishes are offered (`MatchCaps.submissionLayout`). */
 export type SubmissionLayout = MatchCaps["submissionLayout"];
 
+/**
+ * The shipped result form's words. The timekeeper's form (`result-form-tk.tsx`)
+ * reuses them: the copy deck lists them as UNCHANGED_SHIPPED with this file as
+ * their source (S253 ENDED AT, S254 Record result, S260 HOW DID IT END?), so
+ * they keep one home here.
+ */
+export const RESULT_FORM_WORDS = {
+  /** The heading and the button (the harness reads and taps "Record result"). */
+  title: "Record result",
+  busy: "Recording...",
+  howDidItEnd: "HOW DID IT END?",
+  endedAt: (seconds: number) => `ENDED AT ${formatElapsed(seconds)}`,
+  noMatches: "No submissions match",
+} as const;
+
 /** The eight finishes offered as one-tap chips, most common first. Codes
  * missing from the catalogue are skipped; the search covers everything. */
 const COMMON_CODES = [
@@ -177,7 +192,7 @@ export function SubmissionGrid({
   return (
     <View style={{ gap: 10 }}>
       <Mono bold size="caption">
-        HOW DID IT END?
+        {RESULT_FORM_WORDS.howDidItEnd}
       </Mono>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         {common.map((t) => {
@@ -224,7 +239,7 @@ export function SubmissionGrid({
         searchPlaceholder="Search submissions"
         getOptions={getOptions}
         emptyHint="No submissions available."
-        noMatchesText="No submissions match"
+        noMatchesText={RESULT_FORM_WORDS.noMatches}
         noMatchesOptions={other ? [toOption(other)] : undefined}
       />
     </View>
@@ -356,7 +371,7 @@ export function SubmissionList({
   return (
     <View style={{ gap: 10 }}>
       <Mono bold size="caption">
-        HOW DID IT END?
+        {RESULT_FORM_WORDS.howDidItEnd}
       </Mono>
       <View
         testID="result-submission-list"
@@ -449,8 +464,8 @@ export interface ResultFormCopy {
   kicker?: string | null;
 }
 
-const RECORD_RESULT = "Record result";
-const SUBMIT_COPY = { text: RECORD_RESULT, busy: "Recording..." };
+const RECORD_RESULT = RESULT_FORM_WORDS.title;
+const SUBMIT_COPY = { text: RECORD_RESULT, busy: RESULT_FORM_WORDS.busy };
 
 export interface ResultFormViewProps {
   /** The form's state (`useResultForm`), held by whoever renders it. */
@@ -544,12 +559,26 @@ export function ResultFormView({
   );
 }
 
-/** ENDED AT, the heading and, when given, a notice in the attention token. */
-function ResultFormHeader({ endedAtSeconds, title, notice }: { endedAtSeconds?: number | null; title: string; notice: string | null }) {
+/**
+ * ENDED AT (or, when given, `kicker` in its place: the timekeeper's TIME UP
+ * line), the heading and, when given, a notice in the attention token.
+ */
+export function ResultFormHeader({
+  endedAtSeconds,
+  title,
+  notice,
+  kicker,
+}: {
+  endedAtSeconds?: number | null;
+  title: string;
+  notice: string | null;
+  kicker?: string | null;
+}) {
   const p = usePalette();
+  const line = kicker ?? (endedAtSeconds != null ? RESULT_FORM_WORDS.endedAt(endedAtSeconds) : null);
   return (
     <View style={{ gap: 10 }}>
-      {endedAtSeconds != null ? <Mono>{`ENDED AT ${formatElapsed(endedAtSeconds)}`}</Mono> : null}
+      {line != null ? <Mono testID={kicker ? "result-form-kicker" : undefined}>{line}</Mono> : null}
       {/* A plain text element on purpose: the match-loop harness taps the
           StaticText "Record result" to drop the numeric keyboard. */}
       <Text className="font-heading uppercase" style={[typeStep("headline-2xl"), { letterSpacing: TRACKING.loose, color: p.text }]}>

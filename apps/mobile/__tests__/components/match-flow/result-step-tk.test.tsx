@@ -1,10 +1,11 @@
 /**
  * The result step in timekeeper mode (spec 4.2 Result, 4.3 stall; TEST-PLAN
  * 3.2 `result-step-tk`):
- *  - the timekeeper ("sole"): no claim, TK-R1 under the form, the tiles name
- *    the athletes with no YOU / OPPONENT, the full scrollable list (A12), the
- *    final clock bounds and prefills the finish, and TK-D10 once the result
- *    has stalled into admin review;
+ *  - the timekeeper ("sole"): no claim, its own form (board P-TKS-07; the
+ *    frame-by-frame state tables are `result-form-tk.test.tsx`) with TKS-273
+ *    under it, the tiles name the athletes with no YOU / OPPONENT, the final
+ *    clock bounds and prefills the finish and decides time up, and TK-D10
+ *    once the result has stalled into admin review;
  *  - the athletes ("wait"): the waiting view with no take-over, TK-D8 in
  *    place of "is recording" once the result has stalled (board B9 frame 7),
  *    and a blank recorder name reads as the role, never "Opponent"
@@ -43,6 +44,7 @@ jest.mock("@/lib/match-flow/use-record-result", () => ({
 
 import { ResultStep } from "@/components/match-flow/steps/result-step";
 import { CLAIM_TAKEOVER_MS } from "@/lib/match-flow/use-result-claim";
+import { TIMEKEEPER_COPY as C } from "@/lib/match-flow/timekeeper-copy";
 import { paletteFor } from "@/lib/theme/palette";
 
 /** The theme the tests render in (`useResolvedColorScheme` is mocked dark). */
@@ -83,9 +85,12 @@ describe("the timekeeper records (sole)", () => {
     return render(<ResultStep {...BASE} entryPolicy="sole" submissionLayout="list" finalElapsedS={228} {...extra} />);
   }
 
-  it("TK-R1 under the form, the athletes by name with no YOU / OPPONENT, no claim", () => {
+  it("its own form (P-TKS-07): TKS-273 under it in place of TK-R1, the athletes by name with no YOU / OPPONENT, no claim", () => {
     const s = renderSole();
-    s.getByText("You're recording for M. Reyes and D. Okafor. They confirm it next.");
+    s.getByTestId("result-form-tk");
+    expect(s.getByTestId("result-recording-for")).toHaveTextContent(C["TKS-273"]({ athleteA: "M. Reyes", athleteB: "D. Okafor" }));
+    // The replaced TK-R1's words (the id left in the F-final cleanup).
+    expect(s.queryByText("You're recording for M. Reyes and D. Okafor. They confirm it next.")).toBeNull();
     expect(s.queryByText("YOU")).toBeNull();
     expect(s.queryByText("OPPONENT")).toBeNull();
     fireEvent.press(s.getByTestId("result-winner-op"));
@@ -96,13 +101,13 @@ describe("the timekeeper records (sole)", () => {
     expect(s.queryByTestId("result-waiting")).toBeNull();
   });
 
-  it("the full scrollable list (A12), and the finish on the final clock (the server's, not this phone's)", () => {
+  it("the eight chips with Other finish whatever the layout input says, and the finish on the final clock (the server's, not this phone's)", () => {
     const s = renderSole();
     s.getByText("ENDED AT 03:48");
     fireEvent.press(s.getByTestId("result-winner-ch"));
-    s.getByTestId("result-submission-list");
-    s.getByTestId("result-submission-other");
-    fireEvent.press(s.getByTestId("result-submission-toe_hold"));
+    expect(s.queryByTestId("result-submission-list")).toBeNull();
+    fireEvent.press(s.getByTestId("result-other-finish"));
+    fireEvent.press(s.getByTestId("result-finish-option-toe_hold"));
     expect(s.getByTestId("result-finish-time").props.value).toBe("03:48");
     fireEvent.changeText(s.getByTestId("result-finish-time"), "3:49");
     s.getByText("WITHIN 03:48");
@@ -120,13 +125,27 @@ describe("the timekeeper records (sole)", () => {
 
   it("TK-D10 once the result has stalled into admin review, and not before", () => {
     const s = renderSole({ reviewPending: true });
-    expect(s.getByTestId("result-form-notice")).toHaveTextContent("Record the result now. Without it, an admin reviews the match.");
+    expect(s.getByTestId("result-form-notice")).toHaveTextContent(C["TK-D10"]);
     // In the attention token (amber), never red.
     expect(colorOf(s.getByTestId("result-form-notice"))).toBe(DARK.amber);
     s.rerender(<ResultStep {...BASE} entryPolicy="sole" submissionLayout="list" finalElapsedS={228} reviewPending={false} />);
     expect(s.queryByTestId("result-form-notice")).toBeNull();
   });
+
+  it("time up on the final clock (the match length): TKS-274 and Draw already chosen; not one second before", () => {
+    const up = renderSole({ finalElapsedS: 300 });
+    expectDrawChosen(up, true);
+    up.getByText(C["TKS-274"]);
+    up.unmount();
+    const early = renderSole({ finalElapsedS: 299 });
+    expectDrawChosen(early, false);
+    expect(early.queryByText(C["TKS-274"])).toBeNull();
+  });
 });
+
+function expectDrawChosen(s: ReturnType<typeof render>, chosen: boolean) {
+  expect(s.getByTestId("result-outcome-draw").props.accessibilityState?.selected === true).toBe(chosen);
+}
 
 describe("the athletes wait (wait)", () => {
   it("the waiting view, no take-over however long it takes, the ended clock from the server", () => {
@@ -171,7 +190,7 @@ describe("the athletes wait (wait)", () => {
 });
 
 describe("the two-athlete form ignores the timekeeper inputs it never gets", () => {
-  it("claim-first: YOU / OPPONENT and the claim line, no TK-R1 or TK-D10", () => {
+  it("claim-first: YOU / OPPONENT and the claim line, no TK-R1, TKS-273 or TK-D10", () => {
     const s = render(<ResultStep {...BASE} me={{ ...CHALLENGER }} reviewPending />);
     s.getByText("YOU");
     s.getByText("OPPONENT");
@@ -179,6 +198,8 @@ describe("the two-athlete form ignores the timekeeper inputs it never gets", () 
     s.getByText("You're recording for both of you. D. Okafor sees this live.");
     expect(s.queryByTestId("result-form-notice")).toBeNull();
     expect(s.queryByText(/They confirm it next/)).toBeNull();
+    expect(s.queryByTestId("result-recording-for")).toBeNull();
+    expect(s.queryByTestId("result-form-tk")).toBeNull();
     // The chips, not the list.
     expect(s.queryByTestId("result-submission-list")).toBeNull();
   });

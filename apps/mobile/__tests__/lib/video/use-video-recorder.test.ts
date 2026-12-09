@@ -471,6 +471,8 @@ describe("useVideoRecorder", () => {
     expect(cam.stopRecording).toHaveBeenCalledTimes(1);
     expect(mockStartUpload).not.toHaveBeenCalled();
     expect(result.current.state).toBe("idle");
+    // Slice D request 4: no clip, so no upload entry left "pending" forever.
+    expect(getMatchUpload("M")).toBeNull();
   });
 
   it("defers start until the camera reports ready, then records", async () => {
@@ -919,6 +921,8 @@ describe("useVideoRecorder recording cap", () => {
     expect(result.current.error).toMatch(/time limit/i);
     expect(result.current.truncation).toBe("limit");
     expect(mockStartUpload).not.toHaveBeenCalled();
+    // Slice D request 4: the entry is forgotten; the recorder still reports the truncation.
+    expect(getMatchUpload("M")).toBeNull();
 
     nowSpy.mockRestore();
   });
@@ -1437,6 +1441,8 @@ describe("capture bitrate", () => {
     expect(cam.recordAsync).toHaveBeenCalledTimes(2);
     expect(hook.result.current.error).toBe(`Recording failed: ${CODEC_ERROR}`);
     expect(mockStartUpload).not.toHaveBeenCalled();
+    // Slice D request 4: "Recording failed" leaves no pending upload entry.
+    expect(getMatchUpload("M")).toBeNull();
   });
 
   it("a codec message with no codec passed is not retried (today's error)", async () => {

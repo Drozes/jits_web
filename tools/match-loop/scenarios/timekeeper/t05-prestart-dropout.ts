@@ -10,7 +10,7 @@ import {
   finishWithin,
   seat,
   tkBlueChallengesRed,
-  tkBothConfirm,
+  tkBothOnVerdict,
   tkEnd,
   tkFaceoffToLive,
   tkRecord,
@@ -89,7 +89,7 @@ const scenario: Scenario = {
       const { finalElapsedS } = await tkEnd(ctx, m, goldSide);
       const finish = finishWithin(finalElapsedS, 30);
       await tkRecord(ctx, cast, m, gold, goldSide, { result: "submission", winnerId: ctx.ids.blue, submissionCode: "armbar", finishTimeSeconds: finish });
-      await tkBothConfirm(ctx, m);
+      await tkBothOnVerdict(ctx, m);
       await checkSummary(ctx, "YOU WON", { matchId: m.matchId, stake: null });
       await checkTkDone(ctx, m, gold, goldSide, { winner: ctx.ids.blue, loser: ctx.ids.red, code: "armbar", finish });
       await exitToArena(ctx);

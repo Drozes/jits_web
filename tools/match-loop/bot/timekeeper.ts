@@ -44,7 +44,6 @@ import { getMatchDetails, getMatchDetailsWithConfirmations } from "@jits/shared/
 import { confirmMatchResult, pauseMatch, recordMatchResult, resumeMatch } from "@jits/shared/api/mutations";
 import { composeConsentVersion, getAiProcessingConsent, hasConsentedToText, recordAiProcessingConsent } from "@jits/shared/api/moderation";
 import {
-  checkAthleteWeightAsTimekeeper,
   editMatchResult,
   endMatchClock,
   getIncomingTimekeeperRequest,
@@ -52,12 +51,12 @@ import {
   getTimekeeperMatchState,
   getTimekeeperRequest,
   leaveMatchAsTimekeeper,
-  markMatchReady,
   ratedWeightOf,
-  requestMatchTimekeeper,
   respondTimekeeperRequest,
   startMatchAsTimekeeper,
   touchMatchTimekeeper,
+  addTimekeeperToQueue,
+  markReady,
   type IncomingTimekeeperRequest,
   type TimekeeperMatchState,
   type TimekeeperStartBlocker,
@@ -129,9 +128,15 @@ export function clockSeconds(
   return Math.max(0, Math.floor(ms / 1000));
 }
 
-/** The reconcile roles of an athlete in a timekeeper-mode match (what `targetFor` reads). */
+/**
+ * The reconcile roles of an athlete in a timekeeper-mode match (what
+ * `targetFor` reads). `caps` is required by the app's routing (Foundation
+ * 33506cf1): a timekeeper-mode match is always on the own-weight rules
+ * (`weightRulesOf` in `apps/mobile/lib/match-flow/match-roles.ts`), as the
+ * app derives them. The routing itself is keyed on the mode.
+ */
 export function tkAthleteRoles(meId: string, opponentId: string, viewer: "challenger" | "opponent"): ReconcileRoles {
-  return { me: { athleteId: meId }, athletes: [{ athleteId: meId }, { athleteId: opponentId }], mode: "timekeeper", viewer };
+  return { me: { athleteId: meId }, athletes: [{ athleteId: meId }, { athleteId: opponentId }], mode: "timekeeper", viewer, caps: { weightRules: "own_only" } };
 }
 
 /**
@@ -360,11 +365,34 @@ export class TimekeeperSide {
     this.startHeartbeat();
   }
 
-  /** R23: `touch_match_timekeeper` now and every 15 s, while seated. */
+  /** This side's client, for a scenario's raw server probes (the server's typed refusals). */
+  get api(): Client {
+    return this.client;
+  }
+
+  /**
+   * The app going to the background (B-15, TS-10): one heartbeat saying so
+   * (`p_backgrounded`), then no more heartbeats, as a phone whose app is
+   * suspended.
+   */
+  async background(): Promise<void> {
+    if (this.beat) clearInterval(this.beat);
+    this.beat = null;
+    await this.trace.rpc(this.actor, "touchMatchTimekeeper", { matchId: this.matchId, backgrounded: true }, () =>
+      touchMatchTimekeeper(this.client, this.matchId, { cameraReady: true, backgrounded: true }),
+    );
+  }
+
+  /**
+   * R23: `touch_match_timekeeper` now and every 15 s, while seated, reporting
+   * the camera ready (B-14) as a phone with a working camera does. Run 140:
+   * without it the seat failed (`seat_failed`) 60 s after the seat while
+   * TS-12's flag held the face-off for 2:00.
+   */
   startHeartbeat(): void {
     if (this.beat || this.closed) return;
     const once = () =>
-      void touchMatchTimekeeper(this.client, this.matchId).then(
+      void touchMatchTimekeeper(this.client, this.matchId, { cameraReady: true }).then(
         (r) => {
           if (r.ok) this.beats.sent++;
           else this.beats.failed++;
@@ -392,13 +420,15 @@ export class TimekeeperSide {
     return r.data;
   }
 
-  /** A verdict on one athlete's weigh-in, quoting the rated weight the server holds (PM26). */
+  /**
+   * The timekeeper's verdict on a weigh-in is RETIRED (M10, R-FF2): the
+   * server has no such RPC and the shared wrapper is a stub Foundation
+   * deletes. Answers the stub's RPC_MISSING without any call, so the T-tier
+   * scenarios that still ask read the retirement, not a crash.
+   */
   async verdict(subjectId: string, verdict: "confirm" | "flag" | "withdraw"): Promise<TkResult<TimekeeperMatchState>> {
-    const st = await this.state();
-    const weightSeen = verdict === "withdraw" ? null : ratedWeightOf(st, subjectId);
-    return this.trace.rpc(this.actor, "checkAthleteWeightAsTimekeeper", { matchId: this.matchId, subjectId, verdict, weightSeen }, () =>
-      checkAthleteWeightAsTimekeeper(this.client, { matchId: this.matchId, subjectId, verdict, weightSeen }),
-    );
+    this.trace.note(this.actor, "retired_verdict", { matchId: this.matchId, subjectId, verdict });
+    return { ok: false, error: { code: "RPC_MISSING", message: "the timekeeper's weight verdict is retired (M10)" } } as unknown as TkResult<TimekeeperMatchState>;
   }
 
   /** Confirm every weigh-in still owed (none without the sub-flag); returns who was confirmed. */
@@ -613,15 +643,24 @@ export class TkAthleteSide {
     return r.ok ? r.data : null;
   }
 
-  async requestTimekeeper(inviteeId: string): Promise<TkResult<{ requestId: string; expiresAt: string }>> {
-    return this.trace.rpc(this.actor, "requestMatchTimekeeper", { matchId: this.matchId, inviteeId }, () =>
-      requestMatchTimekeeper(this.client, this.matchId, inviteeId),
+  /**
+   * Ask a timekeeper (R-FF2): into the match's queue (`add_timekeeper_to_queue`),
+   * which asks at once when nobody is being asked. The shipped
+   * `requestMatchTimekeeper` is a retired stub.
+   */
+  async requestTimekeeper(inviteeId: string): Promise<TkResult<{ entryId: number; asked: boolean }>> {
+    return this.trace.rpc(this.actor, "addTimekeeperToQueue", { matchId: this.matchId, inviteeId }, () =>
+      addTimekeeperToQueue(this.client, this.matchId, inviteeId),
     );
   }
 
-  /** TK-F4: ready, confirming my check of the opponent's weigh-in. */
+  /**
+   * Ready (R-FF2): `markReady` with the opponent's RAW rated weight from the
+   * state (PM-TKS-38), as the app's "Ready at" sends it.
+   */
   async markReady(): Promise<TkResult<TimekeeperMatchState>> {
-    return this.trace.rpc(this.actor, "markMatchReady", { matchId: this.matchId }, () => markMatchReady(this.client, this.matchId, true));
+    const seen = ratedWeightOf(await this.state(), this.opponentId);
+    return this.trace.rpc(this.actor, "markReady", { matchId: this.matchId, seen }, () => markReady(this.client, this.matchId, seen));
   }
 
   /**

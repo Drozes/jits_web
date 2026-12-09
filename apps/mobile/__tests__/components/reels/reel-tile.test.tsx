@@ -206,12 +206,12 @@ describe("ghost, CTA, See all and skeleton tiles", () => {
     const ghost = first.getByLabelText("Your first highlight lands here");
     expect(ghost.props.accessibilityRole).toBeUndefined();
     expect(ghost.props.onPress).toBeUndefined();
-    expect(first.queryByText("Turn on Record from my phone at face-off.")).toBeNull();
+    expect(first.queryByText("Turn on filming at the face-off.")).toBeNull();
     first.unmount();
 
     const next = renderTile({ kind: "ghost", key: "g", variant: "next_highlight", faint: false });
     expect(next.getByLabelText("Record your next match to get a highlight")).toBeTruthy();
-    expect(next.getByText("Turn on Record from my phone at face-off.")).toBeTruthy();
+    expect(next.getByText("Turn on filming at the face-off.")).toBeTruthy();
   });
 
   it("a faint ghost is outline only and hidden from VoiceOver", () => {

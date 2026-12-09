@@ -10,10 +10,12 @@
  *    the baseline fixed on entering `summary`). Never for a two-athlete match,
  *    never for the timekeeper;
  *  - the first timekeeper-mode state read, which may refine the mount step
- *    once: forward only, and never once the athlete moved the wizard (an
- *    athlete who taps ready before the read lands is not bounced back to the
- *    weigh-in; nothing would move them forward again, the reconciler never
- *    targets `ready`);
+ *    once, forward only. On the own-weight rules (timekeeper mode,
+ *    simplified) a seated athlete mounts on the merged face-off (`ready`) at
+ *    once, so the read never moves them, and an athlete never goes back to
+ *    `confirm` (D-8);
+ *  - the own-weight rules (D-9): the state hook's enable predicate and the
+ *    weight-dispute no contest (an athlete's `summary`, the timekeeper's toast);
  *  - the reconciler's snapshots (their routing is `reconcile.test.ts` and
  *    `wizard-timekeeper-routing.test.tsx`); here, that the A8 baseline is the
  *    count the athlete's verdict stands on (a re-confirm after an edit, or a
@@ -30,7 +32,10 @@ import { act, renderHook } from "@testing-library/react-native";
 import type { MatchDetails } from "@jits/shared/api/queries";
 
 jest.mock("expo-router", () => ({ useRouter: () => ({ dismissTo: jest.fn() }) }));
-jest.mock("@/components/ui/toast", () => ({ toast: { info: jest.fn(), success: jest.fn(), error: jest.fn() } }));
+const mockToastInfo = jest.fn();
+jest.mock("@/components/ui/toast", () => ({
+  toast: { info: (...a: unknown[]) => mockToastInfo(...a), success: jest.fn(), error: jest.fn() },
+}));
 
 // The reconciler: the hook's snapshot handler, captured so a test can deliver a snapshot.
 type OnSnapshot = (s: { match: MatchDetails; confirmedAthleteIds: string[] | null }) => void;
@@ -44,16 +49,26 @@ jest.mock("@/lib/match-flow/use-match-reconciler", () => ({
 }));
 
 // The timekeeper-mode state: null until a test lands a read.
-const mockTk: { state: { ready: { athleteId: string; readyAt: string }[] } | null } = { state: null };
+const mockTk: {
+  state: { ready: { athleteId: string; readyAt: string }[] } | null;
+  lostAccess: boolean;
+  seatEndReason: string | null;
+} = { state: null, lostAccess: false, seatEndReason: null };
 const mockTkRefresh = jest.fn();
 /** The last `doneSettled` the wizard passed to the state poll. */
 const mockTkPoll: { doneSettled: boolean | undefined } = { doneSettled: undefined };
+/** What the wizard passed the state hook and its poll last (the own-weight enable predicate, section 5.2). */
+const mockTkParams: { enabled?: boolean; rules?: unknown } = {};
 jest.mock("@/lib/match-flow/use-timekeeper-state", () => ({
-  timekeeperStatePollMs: (_step: unknown, _viewer: unknown, doneSettled?: boolean) => {
+  timekeeperStatePollMs: (_step: unknown, _viewer: unknown, doneSettled?: boolean, rules?: unknown) => {
     mockTkPoll.doneSettled = doneSettled;
+    mockTkParams.rules = rules;
     return null;
   },
-  useTimekeeperState: () => ({ state: mockTk.state, lostAccess: false, refresh: mockTkRefresh }),
+  useTimekeeperState: (p: { enabled: boolean }) => {
+    mockTkParams.enabled = p.enabled;
+    return { state: mockTk.state, lostAccess: mockTk.lostAccess, seatEndReason: mockTk.seatEndReason, refresh: mockTkRefresh };
+  },
 }));
 
 // The reconciler's plan, held on demand (see the header).
@@ -95,6 +110,9 @@ interface RowOpts {
   /** The seated timekeeper; null while the athletes pick. */
   timekeeperId?: string | null;
   resultEditCount?: number;
+  /** D-9: a two-athlete match on the own-weight rules. */
+  ownWeightOnly?: boolean;
+  cancelReason?: string | null;
 }
 
 function row(status: string, o: RowOpts = {}): MatchDetails {
@@ -121,7 +139,8 @@ function row(status: string, o: RowOpts = {}): MatchDetails {
     ended_at: null,
     final_elapsed_s: null,
     timekeeper_deadline_at: null,
-    cancel_reason: null,
+    cancel_reason: o.cancelReason ?? null,
+    own_weight_only: o.ownWeightOnly ?? false,
     result_edit_count: o.resultEditCount ?? 0,
     result_edited_at: null,
     result_recorded_by_admin: false,
@@ -160,8 +179,13 @@ beforeEach(() => {
   mockReconciler.doneSettled = undefined;
   mockTkPoll.doneSettled = undefined;
   mockTk.state = null;
+  mockTk.lostAccess = false;
+  mockTk.seatEndReason = null;
   mockPlan.hold = false;
   mockTkRefresh.mockClear();
+  mockToastInfo.mockClear();
+  mockTkParams.enabled = undefined;
+  mockTkParams.rules = undefined;
 });
 
 describe("setStep: weight or ready back to crew (A5)", () => {
@@ -177,13 +201,13 @@ describe("setStep: weight or ready back to crew (A5)", () => {
     expect(hook.result.current.step).toBe("crew");
   });
 
-  it.each<MatchStep>(["weight", "ready"])("not from %s once the last snapshot has someone seated", (from) => {
+  it("not from the merged face-off once the last snapshot has someone seated", () => {
     const hook = mount(ME, row("pending", { timekeeperId: null }));
     snapshot(row("pending"));
-    expect(hook.result.current.step).toBe("weight");
-    if (from === "ready") setStep(hook, "ready");
+    // Timekeeper mode, simplified: a seated athlete is on the one merged face-off (ready).
+    expect(hook.result.current.step).toBe("ready");
     setStep(hook, "crew");
-    expect(hook.result.current.step).toBe(from);
+    expect(hook.result.current.step).toBe("ready");
   });
 
   it("reads the LAST snapshot: a seat after the drop-out refuses the move", () => {
@@ -191,15 +215,16 @@ describe("setStep: weight or ready back to crew (A5)", () => {
     snapshot(row("pending", { timekeeperId: null }));
     setStep(hook, "weight");
     snapshot(row("pending"));
+    expect(hook.result.current.step).toBe("ready");
     setStep(hook, "crew");
-    expect(hook.result.current.step).toBe("weight");
+    expect(hook.result.current.step).toBe("ready");
   });
 
   it("not before any snapshot has proven anything", () => {
     const hook = mount(ME, row("pending"));
-    expect(hook.result.current.step).toBe("weight");
+    expect(hook.result.current.step).toBe("ready");
     setStep(hook, "crew");
-    expect(hook.result.current.step).toBe("weight");
+    expect(hook.result.current.step).toBe("ready");
   });
 
   it("never in a two-athlete match", () => {
@@ -231,11 +256,11 @@ describe("setStep: summary back to confirm (A8)", () => {
     return hook;
   }
 
-  it("once the result was edited past the baseline and their confirmation is gone", () => {
+  it("D-8: not even once the result was edited past the baseline and their confirmation is gone (no athlete confirm)", () => {
     const hook = onVerdict();
     snapshot(row("completed", { resultEditCount: 1 }), []);
     setStep(hook, "confirm");
-    expect(hook.result.current.step).toBe("confirm");
+    expect(hook.result.current.step).toBe("summary");
   });
 
   it("not while the edit count is still the baseline", () => {
@@ -251,10 +276,10 @@ describe("setStep: summary back to confirm (A8)", () => {
     snapshot(row("completed", { resultEditCount: 1 }), [ME]);
     setStep(hook, "confirm");
     expect(hook.result.current.step).toBe("summary");
-    // The next consistent read still proves it.
+    // D-8: the next consistent read proves the edit, and still no confirm for a timekeeper-mode athlete.
     snapshot(row("completed", { resultEditCount: 1 }), []);
     setStep(hook, "confirm");
-    expect(hook.result.current.step).toBe("confirm");
+    expect(hook.result.current.step).toBe("summary");
   });
 
   it("not while the confirmations are unknown", () => {
@@ -298,11 +323,11 @@ describe("setStep: nothing else moves back", () => {
   });
 });
 
-describe("the first timekeeper-mode state read refines the mount step", () => {
-  it("moves an athlete the server already has ready from the weigh-in to ready", () => {
+describe("the first timekeeper-mode state read and the mount step", () => {
+  it("a seated athlete mounts on the merged face-off at once; the state read changes nothing", () => {
     const hook = mount(ME, row("pending"));
-    expect(hook.result.current.step).toBe("weight");
-    mockTk.state = { ready: [{ athleteId: ME, readyAt: "R" }] };
+    expect(hook.result.current.step).toBe("ready");
+    mockTk.state = { ready: [] };
     hook.rerender({ m: row("pending") });
     expect(hook.result.current.step).toBe("ready");
   });
@@ -316,15 +341,11 @@ describe("the first timekeeper-mode state read refines the mount step", () => {
     expect(hook.result.current.step).toBe("ready");
   });
 
-  it("never moves an athlete who already moved the wizard, even forward (their own move wins)", () => {
-    const hook = mount(ME, row("pending"));
-    // A step's own call keeps them on the weigh-in (say a re-weigh, which
-    // clears their ready on the server) before the first read lands.
-    setStep(hook, "weight");
-    // The read was taken before that, while the server still had them ready.
+  it("an athlete still picking stays on crew whatever the read says", () => {
+    const hook = mount(ME, row("pending", { timekeeperId: null }));
     mockTk.state = { ready: [{ athleteId: ME, readyAt: "R" }] };
-    hook.rerender({ m: row("pending") });
-    expect(hook.result.current.step).toBe("weight");
+    hook.rerender({ m: row("pending", { timekeeperId: null }) });
+    expect(hook.result.current.step).toBe("crew");
   });
 
   it("never moves back: the reconciler moved on before the read landed", () => {
@@ -339,49 +360,29 @@ describe("the first timekeeper-mode state read refines the mount step", () => {
     expect(hook.result.current.step).toBe("live");
   });
 
-  it("refines once only: a later read never moves the step", () => {
+  it("a later read never moves the step", () => {
     const hook = mount(ME, row("pending"));
     mockTk.state = { ready: [] };
     hook.rerender({ m: row("pending") });
-    expect(hook.result.current.step).toBe("weight");
     mockTk.state = { ready: [{ athleteId: ME, readyAt: "R" }] };
     hook.rerender({ m: row("pending") });
-    expect(hook.result.current.step).toBe("weight");
+    expect(hook.result.current.step).toBe("ready");
   });
 });
 
-describe("the A8 baseline: the edit count the athlete's verdict stands on", () => {
-  it("re-confirming after an edit enters the verdict at that count: a stale read at it never sends them back", () => {
-    const hook = mount(ME, row("completed"));
-    expect(hook.result.current.step).toBe("summary");
-    // The timekeeper edits (count 1), resetting both confirmations: back to confirm.
-    snapshot(row("completed", { resultEditCount: 1 }), []);
-    expect(hook.result.current.step).toBe("confirm");
-    // They confirm again at count 1: the confirm step completes into the verdict.
-    setStep(hook, "summary");
-    expect(hook.result.current.step).toBe("summary");
-    // A read issued before that re-confirm committed: count 1, their confirmation not listed yet.
-    snapshot(row("completed", { resultEditCount: 1 }), []);
-    expect(hook.result.current.step).toBe("summary");
-    setStep(hook, "confirm");
-    expect(hook.result.current.step).toBe("summary");
-    // Only a second edit sends them back.
-    snapshot(row("completed", { resultEditCount: 2 }), []);
-    expect(hook.result.current.step).toBe("confirm");
-  });
-
-  it("mounting on the verdict after an edit, already re-confirmed, stands on that count too", () => {
-    const hook = mount(ME, row("completed", { resultEditCount: 1 }));
-    expect(hook.result.current.step).toBe("summary");
-    snapshot(row("completed", { resultEditCount: 1 }), [ME]);
-    expect(hook.result.current.step).toBe("summary");
-    // A stale read at the same count that misses their confirmation.
-    snapshot(row("completed", { resultEditCount: 1 }), []);
-    expect(hook.result.current.step).toBe("summary");
-    setStep(hook, "confirm");
-    expect(hook.result.current.step).toBe("summary");
-    snapshot(row("completed", { resultEditCount: 2 }), []);
-    expect(hook.result.current.step).toBe("confirm");
+describe("D-8: a timekeeper-mode athlete stays on the verdict through every edit", () => {
+  it("edits and stale reads never send them to confirm, whether they mounted before or after an edit", () => {
+    for (const mountCount of [0, 1]) {
+      const hook = mount(ME, row("completed", { resultEditCount: mountCount }));
+      expect(hook.result.current.step).toBe("summary");
+      for (const [count, ids] of [[1, []], [1, null], [2, []], [3, [OPP]]] as const) {
+        snapshot(row("completed", { resultEditCount: count }), ids === null ? null : [...ids]);
+        expect(hook.result.current.step).toBe("summary");
+      }
+      setStep(hook, "confirm");
+      expect(hook.result.current.step).toBe("summary");
+      hook.unmount();
+    }
   });
 });
 
@@ -391,7 +392,7 @@ describe("a step the reconciler moves re-reads the timekeeper-mode state at once
     expect(hook.result.current.step).toBe("crew");
     mockTkRefresh.mockClear();
     snapshot(row("pending"));
-    expect(hook.result.current.step).toBe("weight");
+    expect(hook.result.current.step).toBe("ready");
     expect(mockTkRefresh).toHaveBeenCalledTimes(1);
     snapshot(row("in_progress"));
     expect(hook.result.current.step).toBe("live");
@@ -442,5 +443,82 @@ describe("the timekeeper's done screen stops both polls once nothing on it can c
     expect(settled()).toEqual([false, false]);
     hook.rerender({ m: row("voided") });
     expect(settled()).toEqual([true, true]);
+  });
+});
+
+describe("the own-weight rules (D-9; CONTRACT.md part 2 sections 5 and 6.9)", () => {
+  it("reads the state for timekeeper mode and an own-weight two-athlete match, never for a legacy one", () => {
+    mount(ME, row("pending", { timekeeperMode: false }));
+    expect(mockTkParams.enabled).toBe(false);
+    mount(ME, row("pending", { timekeeperMode: false, ownWeightOnly: true }));
+    expect(mockTkParams.enabled).toBe(true);
+    expect(mockTkParams.rules).toEqual({ mode: "self_run", weightRules: "own_only", countdownKnown: false });
+    mount(ME, row("pending"));
+    expect(mockTkParams.enabled).toBe(true);
+  });
+
+  it("an own-weight two-athlete match mounts on the one face-off (ready) and refreshes the state on a move", () => {
+    const hook = mount(ME, row("pending", { timekeeperMode: false, ownWeightOnly: true }));
+    expect(hook.result.current.step).toBe("ready");
+    mockTkRefresh.mockClear();
+    snapshot(row("in_progress", { timekeeperMode: false, ownWeightOnly: true }));
+    expect(hook.result.current.step).toBe("live");
+    expect(mockTkRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("a weight-dispute cancel takes an athlete to the NO CONTEST screen (summary), with no toast", () => {
+    for (const o of [{ timekeeperMode: false, ownWeightOnly: true }, {}] as RowOpts[]) {
+      const hook = mount(ME, row("pending", o));
+      snapshot(row("cancelled", { ...o, cancelReason: "weight_dispute" }));
+      expect(hook.result.current.step).toBe("summary");
+      hook.unmount();
+    }
+    expect(mockToastInfo).not.toHaveBeenCalled();
+  });
+
+  it("an athlete reopening a weight-dispute no contest mounts on it", () => {
+    const hook = mount(ME, row("cancelled", { cancelReason: "weight_dispute" }));
+    expect(hook.result.current.step).toBe("summary");
+  });
+
+  it("the timekeeper exits a weight-dispute cancel with its one-line toast", () => {
+    mount(TK, row("pending"));
+    snapshot(row("cancelled", { cancelReason: "weight_dispute" }));
+    expect(mockToastInfo).toHaveBeenCalledWith({ text1: "No contest: weight check. No rating change.", description: "" });
+  });
+
+  it("a legacy two-athlete match exits a weight_dispute cancel as shipped", () => {
+    mount(ME, row("pending", { timekeeperMode: false }));
+    snapshot(row("cancelled", { timekeeperMode: false, cancelReason: "weight_dispute" }));
+    expect(mockToastInfo).toHaveBeenCalledWith({ text1: "Match cancelled", description: "This match was cancelled." });
+  });
+});
+
+describe("the timekeeper loses the seat (TK-K17, C11)", () => {
+  it("exits with the reasoned line when the state hook has a seat-end reason other than camera or consent", () => {
+    mockTk.lostAccess = true;
+    mockTk.seatEndReason = "seat_failed";
+    mount(TK, row("pending"));
+    expect(mockToastInfo).toHaveBeenCalledWith({
+      text1: "You're no longer timekeeping this match.",
+      description: "Your camera wasn't ready in time, so we asked the next person.",
+    });
+  });
+
+  it.each(["camera_denied", "consent_refused"])("%s: no exit and no toast; the reasoned exit state instead (REVIEW-C-r1 M-2)", (reason) => {
+    mockTk.lostAccess = true;
+    mockTk.seatEndReason = reason;
+    const hook = mount(TK, row("pending"));
+    expect(mockToastInfo).not.toHaveBeenCalled();
+    expect(hook.result.current.seatEndedExit).toMatchObject({ reason, athleteA: "M. Park", athleteB: "D. Okafor" });
+    // A later cancelled snapshot does not exit over it either.
+    snapshot(row("cancelled"));
+    expect(mockToastInfo).not.toHaveBeenCalled();
+  });
+
+  it("exits with the one-line toast without a reason", () => {
+    mockTk.lostAccess = true;
+    mount(TK, row("pending"));
+    expect(mockToastInfo).toHaveBeenCalledWith({ text1: "You're no longer timekeeping this match.", description: "" });
   });
 });

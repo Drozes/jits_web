@@ -95,7 +95,9 @@ import { usePendingChallengeRecovery } from "./use-pending-challenge-recovery";
 import { useActiveMatchOwner } from "../match-flow/active-match-store";
 import { useIncomingTimekeeperRequests } from "../match-flow/use-incoming-timekeeper-requests";
 import { useIsTimekeepSheetOpen, useTimekeepTapHold } from "../match-flow/timekeep-sheet-store";
+import { useTimekeeperStandby } from "../match-flow/use-timekeeper-standby";
 import { useScreenFocused } from "../navigation/use-screen-focused";
+import { useDevControlChannel } from "../dev/dev-control-channel";
 
 const ARENA_KEEP_AWAKE_TAG = "arena-live";
 
@@ -220,6 +222,9 @@ function ArenaOwner({ athlete }: { athlete: AthleteGuardRow }) {
   React.useEffect(() => {
     if (__DEV__) registerGoLiveDevHooks();
   }, []);
+  // DEV ONLY, a Foundation hook seam (lib/dev/dev-control-channel.ts, X-08):
+  // the simulator control channel (simulated camera, request interceptor).
+  useDevControlChannel(athlete.id);
   // The device location store belongs to this athlete (an athlete switch
   // clears the previous one's entry); read it into memory now.
   React.useLayoutEffect(() => {
@@ -405,6 +410,9 @@ function ArenaOwner({ athlete }: { athlete: AthleteGuardRow }) {
     live: isLive,
   });
   useTimekeepTapHold(promptUp || !!challenge.startBlocked);
+  // Timekeeper mode, the next person in a queue (P-TKS-02 frame 2b, B-09):
+  // the standby read that Home's banner shows, and its "Not needed" notice.
+  useTimekeeperStandby(athlete.id);
   const athleteId = athlete.id;
   // No reading is refreshed while live (instant go-live 4.2: the 60 s
   // refresh is gone; the server no longer expires a session for missing

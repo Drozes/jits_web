@@ -46,7 +46,7 @@ it("shows the ghost card, the progress line, the red Arena CTA and the clips-on 
   expect(u.getByText("Your first match will show up here")).toBeTruthy();
   expect(u.getByText("0 of 1 matches to your first highlight")).toBeTruthy();
   expect(u.getByTestId("matches-zero-helper")).toHaveTextContent(
-    "Turn on Record from my phone at face-off and we cut your best moments into a highlight.",
+    "Turn on filming at the face-off and we cut your best moments into a highlight.",
   );
   fireEvent.press(u.getByTestId("matches-zero-arena"));
   expect(mockPush).toHaveBeenCalledWith("/arena");
@@ -109,7 +109,7 @@ it("clips off: C-Z2b, no progress line, and C-L6 replaces C-Z6 (AC 6.11)", () =>
   const u = renderZero({ clipsEnabled: false });
   expect(u.getByText("Your first match lands here")).toBeTruthy();
   expect(u.queryByTestId("matches-zero-progress")).toBeNull();
-  expect(u.getByTestId("matches-zero-helper")).toHaveTextContent("Turn on Record from my phone at face-off.");
+  expect(u.getByTestId("matches-zero-helper")).toHaveTextContent("Turn on filming at the face-off.");
   expect(u.queryByText(/highlight/)).toBeNull();
   // The secondary rule is the same with clips off.
   expect(u.getByTestId("matches-zero-invite")).toBeTruthy();

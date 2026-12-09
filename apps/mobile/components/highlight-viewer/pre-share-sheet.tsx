@@ -9,6 +9,8 @@ interface PreShareSheetProps {
   /** Fired once the sheet has fully closed (swipe, backdrop, or `open` -> false). */
   onClosed: () => void;
   children: React.ReactNode;
+  /** The sheet holds a text field: rise with the keyboard. */
+  keyboard?: boolean;
 }
 
 /**
@@ -16,7 +18,7 @@ interface PreShareSheetProps {
  * only `dismiss()` a sheet this component presented and that has not closed
  * itself, or gorhom sticks in DISMISSING and the next `present()` is blank.
  */
-export function PreShareSheet({ open, onClosed, children }: PreShareSheetProps) {
+export function PreShareSheet({ open, onClosed, children, keyboard = false }: PreShareSheetProps) {
   const ref = React.useRef<BottomSheetModal | null>(null);
   const presentedRef = React.useRef(false);
   // Background and handle come from the opener's scheme (forced dark in the
@@ -54,6 +56,7 @@ export function PreShareSheet({ open, onClosed, children }: PreShareSheetProps) 
       enableDynamicSizing
       enablePanDownToClose
       onChange={handleChange}
+      {...(keyboard ? { keyboardBehavior: "interactive" as const, keyboardBlurBehavior: "restore" as const, android_keyboardInputMode: "adjustResize" as const } : {})}
       accessible={false} // else the whole sheet is one "Bottom Sheet" leaf to VoiceOver
       backdropComponent={renderBackdrop}
       {...chrome}

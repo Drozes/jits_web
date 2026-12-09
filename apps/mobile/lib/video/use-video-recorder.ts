@@ -15,12 +15,14 @@ import {
 } from "./recording-limits";
 import {
   beginMatchUploadAttempt,
+  clearMatchUpload,
   setMatchUpload,
   useMatchUpload,
 } from "./match-upload-store";
 import { discardLocalClip } from "./recording-file";
 import { unmanagedDecision, type CaptureBitrateDecision } from "./capture-bitrate";
 import { trackCaptureBitrate } from "./upload-telemetry";
+import { devSimCameraHandle, useDevSimCamera } from "@/lib/dev/dev-sim-hooks";
 import type { MatchVideoCaptureLens, MatchVideoCaptureQuality } from "@jits/shared/api/match-video-upload";
 
 /**
@@ -146,6 +148,21 @@ export interface UseVideoRecorderReturn {
   uploadProgress: number | null;
   error: string | null;
   permission: { granted: boolean; canAskAgain: boolean } | null;
+  /**
+   * The microphone permission (timekeeper mode, simplified: the film card and
+   * the timekeeper's microphone-denied frame read it). Simulated by the
+   * dev-only hook like the camera. Optional only so hand-built test recorders
+   * still type-check; the hook always sets it.
+   */
+  micPermission?: { granted: boolean; canAskAgain: boolean } | null;
+  /**
+   * The capture session is up and can record: true after CameraView's
+   * `onCameraReady` (or the simulated camera's), false again once the
+   * viewfinder goes away. The seated timekeeper's heartbeat reports it as
+   * `camera_ready` (B-14). Optional only so hand-built test recorders still
+   * type-check; the hook always sets it.
+   */
+  cameraReady?: boolean;
   requestPermission: () => Promise<void>;
   start: () => Promise<void>;
   stop: () => Promise<void>;
@@ -238,6 +255,12 @@ export function useVideoRecorder(
   const cameraRef = React.useRef<CameraView | null>(null);
   const [cameraPermission, requestCameraPermission, getCameraPermission] = useCameraPermissions();
   const [micPermission, requestMicPermission, getMicPermission] = useMicrophonePermissions();
+  // DEV ONLY, a Foundation hook seam (lib/dev/dev-sim-hooks.ts, X-08): a
+  // simulated camera on a simulator. Always null in a release bundle, so every
+  // line below keeps the real path. Pinned by dev-sim-hooks-inert.test.ts.
+  const sim = useDevSimCamera();
+  const cameraGranted = sim ? sim.permission.granted : cameraPermission?.granted;
+  const micGranted = sim ? sim.micGranted : micPermission?.granted;
   // expo's permission hooks read the OS status once, on mount. A user who
   // denied the camera, granted it in Settings, then came back would still
   // be shown "camera access denied" (and never record) for the rest of this
@@ -261,7 +284,11 @@ export function useVideoRecorder(
   // store, not a second copy of it.
   const upload = useMatchUpload(matchId);
   const videoId = upload?.videoId ?? null;
-  const truncation = upload?.truncation ?? null;
+  // An attempt that ended with no clip forgets its store entry (no "pending"
+  // upload for a file that will never exist), so a truncation it reported is
+  // kept here instead, for the same callers (jits-2zpe).
+  const [noClipTruncation, setNoClipTruncation] = React.useState<RecordingTruncation | null>(null);
+  const truncation = upload?.truncation ?? noClipTruncation;
   // Real byte-level progress, written by the upload manager from the tus
   // PATCH responses. It is read from the store rather than held here so it
   // keeps flowing after this hook is replaced (the wizard remounts on every
@@ -347,9 +374,11 @@ export function useVideoRecorder(
   }, [logTag, matchId, uploadEnabled]);
 
   const requestPermission = React.useCallback(async () => {
+    // A simulated permission never re-asks the OS (the denied-with-no-re-ask case).
+    if (sim) return;
     await requestCameraPermission();
     await requestMicPermission();
-  }, [requestCameraPermission, requestMicPermission]);
+  }, [requestCameraPermission, requestMicPermission, sim]);
 
   const handleUpload = React.useCallback(async (fileUri: string, timing?: RecordTiming) => {
     if (!uploadEnabled) {
@@ -427,12 +456,12 @@ export function useVideoRecorder(
 
   const start = React.useCallback(async () => {
     if (stateRef.current === "recording" || stateRef.current === "stopping") return;
-    const cam = cameraRef.current;
+    const cam = (devSimCameraHandle() as unknown as CameraView | null) ?? cameraRef.current;
     if (!cam) {
       transition("error", "Camera not ready");
       return;
     }
-    if (!cameraPermission?.granted) {
+    if (!cameraGranted) {
       transition("error", "Camera permission required");
       return;
     }
@@ -453,7 +482,7 @@ export function useVideoRecorder(
         // the "Camera not ready" branch and, because the status chip is
         // persistent, accuse the user of a camera failure for the rest of
         // the wizard over a match that was simply short.
-        if (!cameraRef.current) {
+        if (!devSimCameraHandle() && !cameraRef.current) {
           startWhenReadyRef.current = false;
           console.log(
             `[video] ${logTag} camera went away while start was deferred; nothing to record`,
@@ -485,6 +514,16 @@ export function useVideoRecorder(
     // nothing, so the previous outcome is still the truth about this match.
     truncationRef.current = null;
     if (uploadEnabled) beginMatchUploadAttempt(matchId);
+    // Every exit below that ends with no clip forgets the attempt it just
+    // began, so the match's upload entry never stays "pending" for a file
+    // that will never exist (slice D request 4, spike question 3). The
+    // recorder's own state still says what happened.
+    setNoClipTruncation(null);
+    const endWithoutClip = () => {
+      if (!uploadEnabled) return;
+      setNoClipTruncation(truncationRef.current);
+      clearMatchUpload(matchId);
+    };
     transition("recording");
     try {
       // recordAsync resolves only when stopRecording is called (or
@@ -502,7 +541,7 @@ export function useVideoRecorder(
       let crumbed: CaptureBitrateDecision | null = null;
       for (let attempt = 1; ; attempt++) {
         console.log(
-          `[video] ${logTag} recordAsync attempt ${attempt} (cam perm=${cameraPermission?.granted}, mic perm=${micPermission?.granted})`,
+          `[video] ${logTag} recordAsync attempt ${attempt} (cam perm=${cameraGranted}, mic perm=${micGranted})`,
         );
         // maxDuration is a LAST-RESORT backstop against a stopRecording the
         // hardware silently dropped, never the thing that ends a normal
@@ -545,6 +584,7 @@ export function useVideoRecorder(
               await handleUpload(result.uri, timing);
             } else {
               console.warn(`[video] ${logTag} recordAsync resolved without a URI; clip skipped`);
+              endWithoutClip();
               transition("idle");
             }
           } else {
@@ -572,6 +612,7 @@ export function useVideoRecorder(
               console.warn(
                 `[video] ${logTag} recordAsync settled while not stopping after ${Math.round(elapsedMs / 1000)}s with no URI; the recording was lost`,
               );
+              endWithoutClip();
               transition(
                 "error",
                 hitCap
@@ -589,6 +630,7 @@ export function useVideoRecorder(
               stoppingRef.current = false;
               pendingStopRef.current = false;
               console.warn(`[video] ${logTag} recorder gone before the codec retry; no clip`);
+              endWithoutClip();
               transition("idle");
               return;
             }
@@ -651,6 +693,7 @@ export function useVideoRecorder(
               console.warn(
                 `[video] ${logTag} stop requested before recording could start; no clip`,
               );
+              endWithoutClip();
               transition("idle");
               return;
             }
@@ -662,9 +705,11 @@ export function useVideoRecorder(
             stoppingRef.current = false;
             pendingStopRef.current = false;
             console.warn(`[video] ${logTag} stop requested before recording could start; no clip`);
+            endWithoutClip();
             transition("idle");
             return;
           }
+          endWithoutClip();
           transition("error", `Recording failed: ${msg}`);
           return;
         }
@@ -679,8 +724,8 @@ export function useVideoRecorder(
       }
     }
   }, [
-    cameraPermission?.granted,
-    micPermission?.granted,
+    cameraGranted,
+    micGranted,
     handleUpload,
     transition,
     logTag,
@@ -701,12 +746,16 @@ export function useVideoRecorder(
     startRef.current = start;
   }, [start]);
 
+  // The readiness callers can see (`cameraReady`); the ref above is the start path's own.
+  const [cameraReadyState, setCameraReadyState] = React.useState(false);
+
   const markCameraReady = React.useCallback(() => {
     if (cameraReadyTimeoutRef.current) {
       clearTimeout(cameraReadyTimeoutRef.current);
       cameraReadyTimeoutRef.current = null;
     }
     cameraReadyRef.current = true;
+    setCameraReadyState(true);
     if (startWhenReadyRef.current) {
       startWhenReadyRef.current = false;
       void start();
@@ -721,6 +770,7 @@ export function useVideoRecorder(
     // Readiness belongs to the capture session that just went away. Leaving
     // it true would let a later start() run recordAsync against a null ref.
     cameraReadyRef.current = false;
+    setCameraReadyState(false);
     startWhenReadyRef.current = false;
   }, []);
 
@@ -745,7 +795,7 @@ export function useVideoRecorder(
       }
       return;
     }
-    const cam = cameraRef.current;
+    const cam = (devSimCameraHandle() as unknown as CameraView | null) ?? cameraRef.current;
     if (!cam) {
       // Symmetric with start()'s own `if (!cam)`, which DOES transition.
       // Returning silently here left the machine in 'recording' with no
@@ -851,9 +901,17 @@ export function useVideoRecorder(
     state,
     uploadProgress,
     error,
-    permission: cameraPermission
-      ? { granted: cameraPermission.granted, canAskAgain: cameraPermission.canAskAgain }
-      : null,
+    permission: sim
+      ? sim.permission
+      : cameraPermission
+        ? { granted: cameraPermission.granted, canAskAgain: cameraPermission.canAskAgain }
+        : null,
+    micPermission: sim
+      ? { granted: sim.micGranted, canAskAgain: sim.micGranted }
+      : micPermission
+        ? { granted: micPermission.granted, canAskAgain: micPermission.canAskAgain }
+        : null,
+    cameraReady: sim ? sim.cameraReady : cameraReadyState,
     requestPermission,
     start,
     stop,

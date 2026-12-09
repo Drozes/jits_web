@@ -3,7 +3,7 @@ import { tkDb } from "../../oracle/tk-db";
 import { TK_UI } from "../../sim/timekeeper-screens";
 import { pollUntil } from "../../lib/util";
 import { startDecision } from "../../bot/timekeeper";
-import { blueReadyOnServer, pickAndSeat, tkBothConfirm, tkEnd, tkRecord, tkRedChallengesBlue, tkScenario, TK } from "./tk-flows";
+import { blueReadyOnServer, pickAndSeat, tkBothOnVerdict, tkEnd, tkRecord, tkRedChallengesBlue, tkScenario, TK } from "./tk-flows";
 
 const REWEIGH_LBS = 171;
 
@@ -79,7 +79,7 @@ const scenario: Scenario = {
       await ctx.step("Blue reaches the live screen", () => cast.ui.waitLabel(TK_UI.runsTheClock(cast.green.me.displayName), TK.handshake));
       await tkEnd(ctx, m, side);
       await tkRecord(ctx, cast, m, cast.green, side, { result: "draw" });
-      await tkBothConfirm(ctx, m);
+      await tkBothOnVerdict(ctx, m);
     });
   },
 };

@@ -1,5 +1,5 @@
 import * as React from "react";
-import type { MatchStep } from "@/lib/match-flow/step-router";
+import { isWeightDisputeNoContest, type MatchStep } from "@/lib/match-flow/step-router";
 import type { BroadcastResult } from "@jits/shared/hooks/use-session-match-sync";
 import type { SubmissionType } from "@jits/shared/types/submission-type";
 import type { MatchExtras } from "@/lib/match-flow/match-extras";
@@ -12,6 +12,8 @@ import { ResultStep } from "./steps/result-step";
 import { ConfirmStep } from "./steps/confirm-step";
 import { TimekeeperDone } from "./steps/timekeeper-done";
 import { FaceoffBody } from "./faceoff/faceoff-body";
+import { OwnWeightFaceoffBody } from "./faceoff/own-weight-faceoff";
+import { WeightDisputeNoContest } from "./faceoff/weight-dispute-no-contest";
 import { FaceoffTimekeeper } from "./faceoff/faceoff-timekeeper";
 import { CrewStep } from "./crew/crew-step";
 import { LiveStage } from "./countdown/live-stage";
@@ -44,7 +46,7 @@ interface MatchStepRendererProps {
   confirmedAthleteIds: string[];
   /** B3/B4 fields read from the match in hand (null on an older backend). */
   extras: MatchExtras;
-  /** "Record from my phone" (decision 5). */
+  /** This phone films the match (decision 5): the legacy face-off's opt-in, or the own-weight film card (section 6.5). */
   recording: boolean;
   /** The match's rated weights (see useMatchWeights). */
   matchWeights?: { mine: number | null; theirs: number | null };
@@ -56,6 +58,12 @@ interface MatchStepRendererProps {
   /** Records the match clock reading taken when the live step ended. */
   setFinishSeconds: (seconds: number) => void;
   refresh: () => void;
+  /**
+   * The countdown's length this phone's own `start_match` returned (an
+   * own-weight two-athlete match, CONTRACT.md part 2 section 7); null or
+   * undefined when this phone did not start it.
+   */
+  starterCountdownSeconds?: number | null;
 }
 
 /**
@@ -72,9 +80,9 @@ interface MatchStepRendererProps {
  * face-off and done screen and sees the two athletes challenger first on the
  * live and result screens. Every weight the timekeeper sees is a rated
  * weight from the timekeeper-mode state (PM26), never a profile weight: the
- * face-off gets `seams.ratedWeights`, and the live screen (countdown chip
- * and athlete bars) and the result form get `seams.pair`, whose `weightLbs`
- * is the rated weight.
+ * live screen (countdown chip and athlete bars) and the result form get
+ * `seams.pair`, whose `weightLbs` is the rated weight. The face-off shows the
+ * timekeeper no weight (B-19); its `ratedWeights` left in the F-final cleanup.
  */
 export function MatchStepRenderer(props: MatchStepRendererProps) {
   const {
@@ -100,6 +108,7 @@ export function MatchStepRenderer(props: MatchStepRendererProps) {
     initialFinishSeconds,
     setFinishSeconds,
     refresh,
+    starterCountdownSeconds = null,
   } = props;
   // One recorder for the whole wizard, owned by MatchRecorderProvider above
   // this component. The verdict reads the match-keyed upload store, which
@@ -115,7 +124,10 @@ export function MatchStepRenderer(props: MatchStepRendererProps) {
   // An athlete sees themselves and their opponent (`pair`); the timekeeper
   // sees the two athletes, challenger first.
   const athleteViewer = me != null && opponent != null;
-  const seams = React.useMemo(() => stepSeams(roles, tkState), [roles, tkState]);
+  const seams = React.useMemo(
+    () => stepSeams(roles, tkState, starterCountdownSeconds),
+    [roles, tkState, starterCountdownSeconds],
+  );
   const [left, right] = seams.pair;
   // The countdown chip's weights: an athlete's match weights as before; the
   // timekeeper's pair already holds the rated ones (PM26, no fallback).
@@ -136,7 +148,18 @@ export function MatchStepRenderer(props: MatchStepRendererProps) {
           matchId={matchId}
           durationSeconds={durationSeconds}
           exitHref={exitHref}
-          ratedWeights={seams.ratedWeights ?? []}
+        />
+      );
+    }
+    if (seams.faceoff.variant === "own_weight") {
+      // The own-weight face-off (slice B, section 6.4): one screen for the weigh-in and the ready check.
+      return (
+        <OwnWeightFaceoffBody
+          matchId={matchId}
+          mode={roles.mode === "timekeeper" ? "timekeeper" : "two_athlete"}
+          me={me}
+          opponent={opponent}
+          durationSeconds={durationSeconds}
         />
       );
     }
@@ -174,7 +197,8 @@ export function MatchStepRenderer(props: MatchStepRendererProps) {
   }
   if (step === "result") {
     return (
-      <View style={{ gap: 12 }}>
+      // The timekeeper's form fills the screen so its Record block sits low (VISUAL-CONFORMANCE m-9); others as shipped.
+      <View style={roles.viewer === "timekeeper" ? { gap: 12, flexGrow: 1 } : { gap: 12 }}>
         <ResultStep
           matchId={matchId}
           durationSeconds={durationSeconds}
@@ -233,8 +257,7 @@ export function MatchStepRenderer(props: MatchStepRendererProps) {
           finishTimeSeconds={extras.finishTimeSeconds ?? resultData?.finishTimeSeconds ?? null}
           disputeLocksAt={extras.disputeLocksAt}
           completedAt={extras.completedAt}
-          recorderName={seams.confirmRecorderName}
-          {...confirmStepInputs(match, roles, initialFinishSeconds)}
+          {...confirmStepInputs(match, initialFinishSeconds)}
           onCompleted={() => {
             refresh();
             setStep("summary");
@@ -242,6 +265,22 @@ export function MatchStepRenderer(props: MatchStepRendererProps) {
         />
         <MatchUploadLine matchId={matchId} />
       </View>
+    );
+  }
+  if (
+    step === "summary" &&
+    isWeightDisputeNoContest({ status: matchStatus, cancelReason: match.cancel_reason ?? null }, roles)
+  ) {
+    // The weight-dispute no contest, by the router's own predicate (section 5; REVIEW-FOUNDATION-r1 m1).
+    return (
+      <WeightDisputeNoContest
+        matchId={matchId}
+        me={me}
+        opponent={opponent}
+        flag={tkState?.flag ?? null}
+        exitHref={exitHref}
+        exitLabel={exitLabel}
+      />
     );
   }
   if (step === "summary") {

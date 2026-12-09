@@ -17,18 +17,33 @@ export function estimateRecordingBytes(durationSeconds: number | null | undefine
   return Math.ceil(seconds * RECORDING_BYTES_PER_SECOND * RECORDING_SPACE_MARGIN);
 }
 
-/** "1.2" GB, rounded UP to a tenth so freeing that much is always enough. */
-function gbToFree(bytes: number): string {
-  const tenths = Math.max(1, Math.ceil(bytes / (1024 * 1024 * 1024) / 0.1));
-  return (tenths / 10).toFixed(1).replace(/\.0$/, "");
+/** GB to free, rounded UP to a tenth so freeing that much is always enough. */
+function gbToFreeOf(bytes: number): number {
+  return Math.max(1, Math.ceil(bytes / (1024 * 1024 * 1024) / 0.1)) / 10;
+}
+
+/** "1.2" GB ("1" for a whole number, as shipped). */
+function gbText(gb: number): string {
+  return (Math.round(gb * 10) / 10).toFixed(1).replace(/\.0$/, "");
+}
+
+/** The shipped alert for a phone without room, for `gbToFree` GB (also inside the own-weight film card, P-TKS-03 frame 1c). */
+export function lowSpaceText(gbToFree: number): string {
+  return `Not enough space on this phone to record. Free up ${gbText(gbToFree)} GB.`;
+}
+
+/** How many GB this phone must free to hold the recording (rounded up to a tenth), or null with room or no reading. */
+export function recordingShortfallGb(freeBytes: number | null, durationSeconds: number | null | undefined): number | null {
+  if (freeBytes == null || !Number.isFinite(freeBytes)) return null;
+  const needed = estimateRecordingBytes(durationSeconds);
+  if (freeBytes >= needed) return null;
+  return gbToFreeOf(needed - freeBytes);
 }
 
 /** The warning for a phone without room for the recording, else null (deck section 8). */
 export function recordingSpaceWarning(freeBytes: number | null, durationSeconds: number | null | undefined): string | null {
-  if (freeBytes == null || !Number.isFinite(freeBytes)) return null;
-  const needed = estimateRecordingBytes(durationSeconds);
-  if (freeBytes >= needed) return null;
-  return `Not enough space on this phone to record. Free up ${gbToFree(needed - freeBytes)} GB.`;
+  const gb = recordingShortfallGb(freeBytes, durationSeconds);
+  return gb == null ? null : lowSpaceText(gb);
 }
 
 /**
@@ -56,4 +71,45 @@ export function useRecordingSpaceWarning(enabled: boolean, durationSeconds: numb
     };
   }, [enabled]);
   return enabled ? recordingSpaceWarning(freeBytes, durationSeconds) : null;
+}
+
+/**
+ * The own-weight film card's space check (timekeeper mode, simplified;
+ * P-TKS-03 frame 1c): ONCE, when the face-off opens (`enabled` turns true),
+ * whatever the switch says, so a phone without room starts the card OFF with
+ * the alert. The shipped hook above checks only while the legacy switch is
+ * on; the legacy face-off keeps it. A failed read says nothing: the check is
+ * advice, never a gate.
+ */
+export function useFreeSpaceAtOpen(enabled: boolean, durationSeconds: number | null | undefined): { gbToFree: number } | null {
+  return useFreeSpaceCheckAtOpen(enabled, durationSeconds).lowSpace;
+}
+
+/** `useFreeSpaceAtOpen` plus whether the reading is in (`checked`: read, or the read failed), so the card can wait for it. */
+export function useFreeSpaceCheckAtOpen(
+  enabled: boolean,
+  durationSeconds: number | null | undefined,
+): { checked: boolean; lowSpace: { gbToFree: number } | null } {
+  const [reading, setReading] = React.useState<{ freeBytes: number | null } | null>(null);
+  const checkedRef = React.useRef(false);
+  React.useEffect(() => {
+    if (!enabled || checkedRef.current) return;
+    checkedRef.current = true;
+    let cancelled = false;
+    void Promise.resolve()
+      .then(() => FileSystem.getFreeDiskStorageAsync())
+      .then((bytes) => {
+        if (!cancelled) setReading({ freeBytes: bytes });
+      })
+      .catch(() => {
+        if (!cancelled) setReading({ freeBytes: null });
+      });
+    return () => {
+      cancelled = true;
+      checkedRef.current = false;
+    };
+  }, [enabled]);
+  const gb = enabled && reading ? recordingShortfallGb(reading.freeBytes, durationSeconds) : null;
+  const checked = enabled && reading != null;
+  return React.useMemo(() => ({ checked, lowSpace: gb == null ? null : { gbToFree: gb } }), [checked, gb]);
 }
