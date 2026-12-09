@@ -33,6 +33,8 @@ const mockOpenViewer = jest.fn();
 jest.mock("@/lib/highlight/reel-viewer-session", () => ({ openReelViewer: (...a: unknown[]) => mockOpenViewer(...a) }));
 const mockFetchPage = jest.fn();
 jest.mock("@/lib/highlight/use-reel-lane", () => ({ fetchReelPage: (...a: unknown[]) => mockFetchPage(...a) }));
+const mockFetchPublic = jest.fn();
+jest.mock("@/lib/highlight/use-public-reel-lane", () => ({ fetchPublicPage: (...a: unknown[]) => mockFetchPublic(...a) }));
 const mockLog = jest.fn();
 jest.mock("@/lib/highlight/highlight-event", () => ({ logHighlightEvent: (...a: unknown[]) => mockLog(...a) }));
 
@@ -41,6 +43,7 @@ import { laneLoadMore, openReelFromLane } from "@/components/reels/open-reel";
 import { buildLaneTiles } from "@/lib/highlight/reel-lane";
 import type { UseReelLaneResult } from "@/lib/highlight/use-reel-lane";
 import { reelItem } from "../../support/reel-tile-fixtures";
+import { __resetBlocksForTests } from "@/lib/moderation/block-store";
 
 function lane(over: Partial<UseReelLaneResult> = {}): UseReelLaneResult {
   return {
@@ -62,6 +65,8 @@ function lane(over: Partial<UseReelLaneResult> = {}): UseReelLaneResult {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockFetchPage.mockReset();
+  mockFetchPublic.mockReset();
   mockOpenViewer.mockReturnValue("tok");
 });
 
@@ -171,7 +176,142 @@ describe("MatchesReelCarousel", () => {
   });
 });
 
+describe("laneLoadMore on Home with the public feed (contract D6)", () => {
+  const ownCursor = { before: "t-own", beforeId: "o" };
+  const closeCursor = { before: "t-close", beforeId: "c" };
+  const othersCursor = { before: "t-others", beforeId: "x" };
+  const friend = (id: string, over: Record<string, unknown> = {}) =>
+    reelItem(id, { source: "friend", isOwn: false, matchId: `fm-${id}`, ...over });
+  const other = (id: string, over: Record<string, unknown> = {}) =>
+    reelItem(id, { source: "public", isOwn: false, matchId: `pm-${id}`, ...over });
+  const home = (over: Record<string, unknown> = {}) => ({
+    own: [] as ReturnType<typeof reelItem>[],
+    close: [] as ReturnType<typeof reelItem>[],
+    others: [] as ReturnType<typeof reelItem>[],
+    closeCursor: null as typeof closeCursor | null,
+    othersCursor: null as typeof othersCursor | null,
+    wasUnseen: (i: { unseen: boolean }) => i.unseen,
+    ...over,
+  });
+  const ids = (items: { highlightId: string }[]) => items.map((i) => i.highlightId);
+
+  it("is defined with only a public cursor, undefined with nothing anywhere", () => {
+    const a = [reelItem("a")];
+    expect(laneLoadMore(a, { loaded: a, cursor: null, home: home({ own: a, closeCursor }), viewerId: "me" })).toBeDefined();
+    expect(laneLoadMore(a, { loaded: a, cursor: null, home: home({ own: a }), viewerId: "me" })).toBeUndefined();
+  });
+
+  it("reads own and close at once, never others while close has pages; new reels come in D6 order", async () => {
+    const shown = [reelItem("a", { unseen: true }), friend("f0")];
+    mockFetchPage.mockResolvedValueOnce({ items: [reelItem("o1", { readyAt: "2026-09-01T10:00:00Z" })], cursor: null });
+    mockFetchPublic.mockResolvedValueOnce({ items: [friend("f1", { readyAt: "2026-09-05T10:00:00Z" })], cursor: null });
+    const src = home({ own: [shown[0]], close: [shown[1]], others: [other("x0", { readyAt: "2026-09-03T10:00:00Z" })], closeCursor, othersCursor });
+    const more = laneLoadMore(shown, { loaded: shown, cursor: ownCursor, home: src, viewerId: "me" })!;
+    // Close ran out on this read, so tier 3 follows: own seen o1 and others x0, newest first.
+    expect(ids(await more())).toEqual(["f1", "x0", "o1"]);
+    expect(mockFetchPage).toHaveBeenCalledWith(ownCursor, undefined, "me");
+    expect(mockFetchPublic).toHaveBeenCalledTimes(1);
+    expect(mockFetchPublic).toHaveBeenCalledWith(closeCursor, "close", undefined, "me");
+    // Close is done: the others slice pages next.
+    mockFetchPublic.mockResolvedValueOnce({ items: [other("x1")], cursor: null });
+    expect(ids(await more())).toEqual(["x1"]);
+    expect(mockFetchPublic).toHaveBeenLastCalledWith(othersCursor, "others", undefined, "me");
+    expect(await more()).toEqual([]);
+  });
+
+  it("hands over tier 3 held back by the carousel once close is exhausted, without a read", async () => {
+    const shown = [reelItem("a", { unseen: true }), friend("f0")];
+    const src = home({ own: [shown[0], reelItem("s", { readyAt: "2026-09-01T10:00:00Z" })], close: [shown[1]], others: [other("x0", { readyAt: "2026-09-02T10:00:00Z" })] });
+    const more = laneLoadMore(shown, { loaded: shown, cursor: null, home: src, viewerId: "me" })!;
+    expect(ids(await more())).toEqual(["x0", "s"]);
+    expect(mockFetchPage).not.toHaveBeenCalled();
+    expect(mockFetchPublic).not.toHaveBeenCalled();
+    expect(await more()).toEqual([]);
+  });
+
+  it("keeps both reels of one match the viewer timed (never collapsed by match)", async () => {
+    const shown = [reelItem("a")];
+    mockFetchPublic.mockResolvedValueOnce({
+      items: [
+        reelItem("t-win", { source: "timed", isOwn: false, matchId: "tm", readyAt: "2026-09-05T10:00:00Z" }),
+        reelItem("t-loss", { source: "timed", isOwn: false, matchId: "tm", readyAt: "2026-09-05T10:01:00Z" }),
+      ],
+      cursor: null,
+    });
+    const more = laneLoadMore(shown, { loaded: shown, cursor: null, home: home({ own: shown, closeCursor }), viewerId: "me" })!;
+    expect(ids(await more())).toEqual(["t-loss", "t-win"]);
+  });
+
+  it("a failed public read never holds up own paging: own reels come back, the cursor is kept and retried", async () => {
+    const a = [reelItem("a")];
+    mockFetchPage.mockResolvedValueOnce({ items: [reelItem("o1")], cursor: { before: "t-own2", beforeId: "o1" } });
+    mockFetchPublic.mockResolvedValueOnce(null);
+    const more = laneLoadMore(a, { loaded: a, cursor: ownCursor, home: home({ own: a, closeCursor }), viewerId: "me" })!;
+    expect(ids(await more())).toEqual(["o1"]);
+    // A throw is the same as a failed read.
+    mockFetchPage.mockResolvedValueOnce({ items: [reelItem("o2")], cursor: null });
+    mockFetchPublic.mockRejectedValueOnce(new Error("offline"));
+    expect(ids(await more())).toEqual(["o2"]);
+    // The close cursor was kept for the retry.
+    mockFetchPublic.mockResolvedValueOnce({ items: [friend("f1")], cursor: null });
+    expect(ids(await more())).toEqual(["f1"]);
+    expect(mockFetchPublic.mock.calls.map((c) => c[0])).toEqual([closeCursor, closeCursor, closeCursor]);
+    expect(await more()).toEqual([]);
+  });
+
+  it("returns own reels at once when the close read fails while close has nothing to wait for", async () => {
+    const a = [reelItem("a")];
+    mockFetchPage.mockResolvedValueOnce({ items: [reelItem("o1", { unseen: true })], cursor: null });
+    mockFetchPublic.mockResolvedValueOnce(null);
+    const more = laneLoadMore(a, { loaded: a, cursor: ownCursor, home: home({ own: a, closeCursor }), viewerId: "me" })!;
+    // o1 entered unseen: tier 1 never waits for close.
+    expect(ids(await more())).toEqual(["o1"]);
+  });
+
+  it("rejects when the own read fails (even if public answered)", async () => {
+    mockFetchPage.mockResolvedValueOnce(null);
+    mockFetchPublic.mockResolvedValueOnce({ items: [friend("f1")], cursor: null });
+    const a = [reelItem("a")];
+    const more = laneLoadMore(a, { loaded: a, cursor: ownCursor, home: home({ own: a, closeCursor }), viewerId: "me" })!;
+    await expect(more()).rejects.toThrow();
+  });
+
+  it("rejects when public is the only source left and it fails", async () => {
+    mockFetchPublic.mockResolvedValueOnce(null);
+    const a = [reelItem("a")];
+    const more = laneLoadMore(a, { loaded: a, cursor: null, home: home({ own: a, othersCursor }), viewerId: "me" })!;
+    await expect(more()).rejects.toThrow();
+    expect(mockFetchPage).not.toHaveBeenCalled();
+  });
+
+  it("a later public page leaves out reels about, or against, someone in a block with me", async () => {
+    __resetBlocksForTests({ athleteId: "me", ids: new Set(["w-blocked", "l-blocked"]) });
+    mockFetchPublic.mockResolvedValueOnce({
+      items: [
+        other("p-ok", { subjectAthleteId: "w-ok", opponentAthleteId: "l-ok" }),
+        other("p-subject", { subjectAthleteId: "w-blocked", opponentAthleteId: "l-ok" }),
+        other("p-opponent", { subjectAthleteId: "w-ok2", opponentAthleteId: "l-blocked" }),
+      ],
+      cursor: null,
+    });
+    const a = [reelItem("a")];
+    const more = laneLoadMore(a, { loaded: a, cursor: null, home: home({ own: a, othersCursor }), viewerId: "me" })!;
+    expect(ids(await more())).toEqual(["p-ok"]);
+    __resetBlocksForTests();
+  });
+});
+
 describe("HomeHighlightsCarousel", () => {
+  it.each(["public", "friend", "timed"] as const)("a %s tile opens the viewer but logs nothing to the own-only funnel (spec 22.6)", (source) => {
+    const items = [reelItem("a"), reelItem("p", { source, isOwn: false, opponentName: "Dana" })];
+    const tiles = buildLaneTiles({ laneKey: "home", items, building: [], clipsEnabled: true, loading: false, hasMore: false });
+    const pageSource = { loaded: items, cursor: null, viewerId: "me" };
+    const { getByTestId } = render(<HomeHighlightsCarousel tiles={tiles} pageSource={pageSource} markSeenLocally={jest.fn()} />);
+    fireEvent.press(getByTestId("reel-tile-ready:p"));
+    expect(mockOpenViewer).toHaveBeenCalledWith(expect.objectContaining({ items, startIndex: 1, lane: "home" }));
+    expect(mockLog).not.toHaveBeenCalled();
+  });
+
   it("opens a reel with home_card_tapped (surface carousel, position, unseen, reel_source)", () => {
     const items = [reelItem("a"), reelItem("b", { unseen: true })];
     const tiles = buildLaneTiles({ laneKey: "home", items, building: [], clipsEnabled: true, loading: false, hasMore: false });

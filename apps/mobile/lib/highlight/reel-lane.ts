@@ -39,7 +39,13 @@ export type GhostVariant = "first_highlight" | "next_highlight";
 export type CtaVariant = "first_highlight" | "find_match";
 
 export type ReelTileModel =
-  | { kind: "ready"; key: string; item: ReelItem }
+  | {
+      kind: "ready";
+      key: string;
+      item: ReelItem;
+      /** Home only: chip this own reel `YOU`, because the carousel also shows other athletes' reels (contract D2). */
+      ownChip?: boolean;
+    }
   | { kind: "building"; key: string; reel: BuildingReel }
   | { kind: "ghost"; key: string; variant: GhostVariant; faint: boolean }
   | { kind: "cta"; key: string; variant: CtaVariant; action: "arena" }
@@ -117,11 +123,17 @@ export function appendReelPage(current: readonly ReelItem[], page: readonly Reel
 function sameReel(a: ReelItem, b: ReelItem): boolean {
   return (
     a.highlightId === b.highlightId &&
+    a.source === b.source &&
     a.version === b.version &&
     a.unseen === b.unseen &&
     a.posterUrl === b.posterUrl &&
     a.opponentName === b.opponentName &&
-    a.durationS === b.durationS
+    a.durationS === b.durationS &&
+    a.subjectInstagramHandle === b.subjectInstagramHandle &&
+    a.subjectAthleteId === b.subjectAthleteId &&
+    a.opponentAthleteId === b.opponentAthleteId &&
+    a.playedAt === b.playedAt &&
+    a.playback?.storagePath === b.playback?.storagePath
   );
 }
 
@@ -204,6 +216,109 @@ export function mergeFirstPage(current: readonly ReelItem[], firstPage: readonly
 function dedupe(items: readonly ReelItem[]): ReelItem[] {
   const seen = new Set<string>();
   return items.filter((i) => (seen.has(i.highlightId) ? false : (seen.add(i.highlightId), true)));
+}
+
+// ---- Home sources (home feed contract D6) -------------------------------------------
+
+function instant(iso: string): number {
+  const t = Date.parse(iso);
+  return Number.isFinite(t) ? t : NaN;
+}
+
+/**
+ * Newest first by `readyAt`, ties (or unparseable instants, compared as
+ * strings) by `highlightId` descending: one total order, so a merge is
+ * deterministic.
+ */
+export function newestFirst(a: ReelItem, b: ReelItem): number {
+  const ta = instant(a.readyAt);
+  const tb = instant(b.readyAt);
+  if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) return tb - ta;
+  if (!(Number.isFinite(ta) && Number.isFinite(tb)) && a.readyAt !== b.readyAt) return a.readyAt < b.readyAt ? 1 : -1;
+  if (a.highlightId === b.highlightId) return 0;
+  return a.highlightId < b.highlightId ? 1 : -1;
+}
+
+/**
+ * A reel that is not the athlete's own and whose subject OR opponent is in a
+ * block with me (spec 22.5, PA-7): hidden everywhere it would show. Own
+ * reels are never hidden this way (I am their subject).
+ */
+export function reelHiddenByBlock(item: Pick<ReelItem, "isOwn" | "subjectAthleteId" | "opponentAthleteId">, blocked: (athleteId: string) => boolean): boolean {
+  if (item.isOwn) return false;
+  return (!!item.subjectAthleteId && blocked(item.subjectAthleteId)) || (!!item.opponentAthleteId && blocked(item.opponentAthleteId));
+}
+
+/** Everything Home's one carousel has loaded, per source. */
+export interface HomeFeedSources {
+  /** The athlete's own reels, in the own lane's order. */
+  own: readonly ReelItem[];
+  /** `get_public_highlights(p_circle => 'close')`: friend and timed-by-you reels. */
+  close: readonly ReelItem[];
+  /** True once the close source has no more pages (the rest of the feed may follow it). */
+  closeDone: boolean;
+  /** `get_public_highlights(p_circle => 'others')`: everyone else's winner reels. */
+  others: readonly ReelItem[];
+}
+
+/** Home's per-source paging state for the swipe viewer (`laneLoadMore`): what each source loaded and where it goes on. */
+export interface HomeFeedPaging {
+  own: readonly ReelItem[];
+  close: readonly ReelItem[];
+  others: readonly ReelItem[];
+  closeCursor: ReelCursor | null;
+  othersCursor: ReelCursor | null;
+  /** The host's session memory of which own reels entered unseen (see `homeFeedOrder`). */
+  wasUnseen: (item: ReelItem) => boolean;
+}
+
+/**
+ * Home's one carousel order (home feed contract D6):
+ * 1. own unseen reels (building tiles go in front of these, `buildLaneTiles`);
+ * 2. "close" reels (friend and timed by you) newest first;
+ * 3. everything else, other athletes' winner reels and own seen reels, newest first.
+ *
+ * De-duplicated by `highlightId` only (own wins, then close, then others):
+ * two reels of one match are two items, so a timekeeper keeps both
+ * athletes' reels (contract O4). Never by match.
+ *
+ * Stable, like the own lane (owner decision 2026-10-06: a watched reel loses
+ * its ring but does not move): own reels always keep the own lane's relative
+ * order. The unseen group is the own lane up to and including its last reel
+ * that was unseen when it entered the carousel (`wasUnseen`, which the host
+ * remembers for the session; it defaults to the current flag), so marking
+ * one seen never moves it and no other tile ever sits in front of an own
+ * unseen reel. Other reels are merged into the rest of the own lane, each
+ * placed before the first own reel that is older.
+ *
+ * Tier 3 waits for tier 2: while the close source still has pages
+ * (`closeDone` false) nothing of tier 3 is placed yet, so a later close page
+ * never lands behind it. With no close or other reel the own list is
+ * returned AS IS (same array): Home without the public feed is today's lane.
+ */
+export function homeFeedOrder(src: HomeFeedSources, wasUnseen: (item: ReelItem) => boolean = (i) => i.unseen): ReelItem[] {
+  const { own } = src;
+  const ids = new Set(own.map((i) => i.highlightId));
+  const take = (list: readonly ReelItem[]) => list.filter((i) => (ids.has(i.highlightId) ? false : (ids.add(i.highlightId), true)));
+  const close = take(src.close).sort(newestFirst);
+  const others = take(src.others).sort(newestFirst);
+  if (close.length === 0 && others.length === 0) return own as ReelItem[];
+  // The unseen group runs through the LAST own reel that entered unseen, so a
+  // seen reel that arrived in front of an unseen one never lets another tile
+  // jump ahead of that unseen reel (PA-2).
+  let lead = own.length;
+  while (lead > 0 && !wasUnseen(own[lead - 1])) lead -= 1;
+  const out = [...own.slice(0, lead), ...close];
+  if (!src.closeDone) return out;
+  let i = lead;
+  let j = 0;
+  while (i < own.length && j < others.length) {
+    if (newestFirst(own[i], others[j]) <= 0) out.push(own[i++]);
+    else out.push(others[j++]);
+  }
+  while (i < own.length) out.push(own[i++]);
+  while (j < others.length) out.push(others[j++]);
+  return out;
 }
 
 /** A building tile is dropped when a ready reel of the same match is already in the lane. */
@@ -290,7 +405,7 @@ export interface LaneTileInputs {
   loading: boolean;
   /** True when the read failed with nothing to show. */
   failed?: boolean;
-  /** More ready reels exist past `items` (Home's `see_all`). */
+  /** More ready reels exist past `items` (Home's `see_all`); on Home, in ANY source. */
   hasMore: boolean;
   /**
    * The athlete's completed match count, when known (zero picks the
@@ -311,6 +426,10 @@ function ghost(variant: GhostVariant, i: number, faint: boolean): ReelTileModel 
  * - Home: at most 10 ready tiles, then `see_all` when more exist.
  * - no reels and nothing building: Home shows a CTA tile then one ghost; Matches one ghost then two faint ghosts.
  * - 1 to 2 ready reels: one C-L5 ghost appended (owner Q7). 3 or more: none.
+ * - Home with the public feed (contract D6): `items` is the merged list and
+ *   `hasMore` is true when any source has more. With no own reel and nothing
+ *   building: the CTA tile, then the first 10 items, no ghost. When any
+ *   visible ready tile is another athlete's, own tiles chip `YOU` (D2).
  */
 export function buildLaneTiles(input: LaneTileInputs): ReelTileModel[] {
   const { laneKey, items, building, clipsEnabled, loading, failed, hasMore } = input;
@@ -326,10 +445,23 @@ export function buildLaneTiles(input: LaneTileInputs): ReelTileModel[] {
     key: `building:${reel.matchId}`,
     reel,
   }));
+  const buildingCount = tiles.length;
   const ready = laneKey === "home" ? items.slice(0, HOME_LANE_MAX_READY) : items;
-  for (const item of ready) tiles.push({ kind: "ready", key: `ready:${item.highlightId}`, item });
+  const ownChip = laneKey === "home" && ready.some((i) => !i.isOwn);
+  for (const item of ready) {
+    const tile: ReelTileModel = { kind: "ready", key: `ready:${item.highlightId}`, item };
+    tiles.push(ownChip && item.isOwn ? { ...tile, ownChip: true } : tile);
+  }
 
   const noMatches = input.matchCount === 0;
+  // Home with only other athletes' reels (spec 22.5, PA-6): today's CTA, then
+  // those reels; no ghost, no See all (the Matches tab has nothing for them).
+  if (laneKey === "home" && buildingCount === 0 && items.length > 0 && !items.some((i) => i.isOwn)) {
+    const cta: ReelTileModel = noMatches
+      ? { kind: "cta", key: "cta:first_highlight", variant: "first_highlight", action: "arena" }
+      : { kind: "cta", key: "cta:find_match", variant: "find_match", action: "arena" };
+    return [cta, ...tiles];
+  }
   if (items.length === 0 && tiles.length === 0) {
     if (laneKey === "home") {
       return noMatches

@@ -1,15 +1,12 @@
 import * as React from "react";
-import { Text } from "react-native";
 import type { HighlightOutcome, HighlightShareSourceTag } from "@jits/shared/api/highlight-share";
 import type { HighlightProgress } from "@jits/shared/api/highlights";
 import type { ReelMetaInfo } from "@/lib/highlight/reel-meta";
-import { ON_MEDIA } from "@/lib/theme/palette";
 import { ViewerMeta } from "./viewer-meta";
 import { ViewerActions } from "./viewer-actions";
 import { ReelOverlay } from "./reel-overlay";
-import { SwipeHint } from "./swipe-hint";
+import { reelTopLine } from "./reel-top-line";
 import { ArrivalShareBar, showArrivalShareBar } from "./arrival-share-bar";
-import { VIEWER_COPY } from "./viewer-copy";
 import type { ReelBinding } from "./reel-binding";
 import type { ViewerShare } from "./use-viewer-share";
 import type { ShareEntry } from "./use-share-entry";
@@ -34,13 +31,7 @@ export function ViewerBottom(p: {
 }) {
   const { binding, progress, vs, entry, shareEnabled } = p;
   const bar = showArrivalShareBar({ source: p.source, arrivalShare: binding.arrivalShare === true, outcome: p.outcome, canManage: binding.canManage, shareEnabled, primaryPath: vs.share.activePath });
-  const top = binding.showHint ? (
-    <SwipeHint />
-  ) : binding.caughtUp ? (
-    <Text testID="viewer-caught-up" className="font-mono text-caption uppercase tracking-caps text-center tabular-nums" style={{ color: ON_MEDIA.text2 }}>
-      {VIEWER_COPY.caughtUp}
-    </Text>
-  ) : null;
+  const top = reelTopLine(binding);
   return (
     <ReelOverlay
       pool={binding.pool}

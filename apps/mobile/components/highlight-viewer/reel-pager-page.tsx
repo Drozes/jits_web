@@ -2,9 +2,10 @@ import * as React from "react";
 import { ActivityIndicator, View } from "react-native";
 import { darkTokens } from "@/lib/tokens";
 import type { HighlightShareSourceTag } from "@jits/shared/api/highlight-share";
-import { canManageReel, type ReelItem } from "@/lib/highlight/reel-types";
+import { canManageReel, playsFromItem, type ReelItem } from "@/lib/highlight/reel-types";
 import type { ReelPoolController } from "@/lib/highlight/reel-player-pool";
 import { ViewerPage } from "./viewer-page";
+import { PublicReelPage } from "./public-reel-page";
 import type { ReelBinding } from "./reel-binding";
 
 export interface ReelPagerPageProps {
@@ -25,7 +26,9 @@ export interface ReelPagerPageProps {
 /**
  * One full-screen page of the pager: today's viewer body for that reel
  * (`ViewerPage`) on its pooled player, with the not-yours rule from the
- * lane item (`canManageReel`). Memoised: a landing re-renders only the pages
+ * lane item (`canManageReel`). A public feed reel plays from the lane
+ * item itself (`PublicReelPage`): it never reads the own-only detail or
+ * progress RPCs (spec 22.7). Memoised: a landing re-renders only the pages
  * whose `active` / `swiped` / `showHint` changed.
  */
 export const ReelPagerPage = React.memo(function ReelPagerPage(props: ReelPagerPageProps) {
@@ -50,7 +53,11 @@ export const ReelPagerPage = React.memo(function ReelPagerPage(props: ReelPagerP
   );
   return (
     <View testID={`reel-page-${index}`} style={{ height, overflow: "hidden" }}>
-      <ViewerPage id={item.highlightId} source={props.source} binding={binding} onClose={props.onClose} />
+      {playsFromItem(item) ? (
+        <PublicReelPage item={item} binding={binding} onClose={props.onClose} />
+      ) : (
+        <ViewerPage id={item.highlightId} source={props.source} binding={binding} onClose={props.onClose} />
+      )}
     </View>
   );
 });

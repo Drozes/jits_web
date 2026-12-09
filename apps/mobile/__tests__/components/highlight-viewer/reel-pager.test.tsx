@@ -95,8 +95,9 @@ jest.mock("@jits/shared/api/highlights", () => ({
   retryHighlightRender: jest.fn(),
 }));
 const mockMarkSeen = jest.fn(() => Promise.resolve({ ok: true, data: null }));
-jest.mock("@jits/shared/api/highlight-share", () => ({
-  getHighlightDetail: (_s: unknown, id: string) =>
+const mockLogShare = jest.fn(() => Promise.resolve());
+const mockGetPublicDetail = jest.fn();
+const mockGetDetail = jest.fn((_s: unknown, id: string) =>
     Promise.resolve({
       ok: true,
       data: {
@@ -108,9 +109,12 @@ jest.mock("@jits/shared/api/highlight-share", () => ({
         shareEnabled: true,
         caption: { athleteName: "Me", opponentName: `Opp ${id.slice(1)}`, matchType: "ranked", outcome: "win", eloAfter: 1, eloDelta: 1, technique: null, playedAt: "2026-10-04T15:00:00Z" },
       },
-    }),
+    }));
+jest.mock("@jits/shared/api/highlight-share", () => ({
+  getHighlightDetail: (...a: unknown[]) => mockGetDetail(...(a as [unknown, string])),
+  getPublicHighlightDetail: (...a: unknown[]) => mockGetPublicDetail(...a),
   markHighlightSeen: (...a: unknown[]) => mockMarkSeen(...(a as [])),
-  logHighlightShareEvent: jest.fn(() => Promise.resolve()),
+  logHighlightShareEvent: (...a: unknown[]) => mockLogShare(...(a as [])),
   getMyHighlights: jest.fn(),
 }));
 const mockTrack = jest.fn();
@@ -136,7 +140,7 @@ jest.mock("@/lib/highlight-share", () => ({
   track: (...a: unknown[]) => mockTrack(...a),
 }));
 
-import { bufferEnd, fakePlayers, resetFakeVideo } from "../../support/fake-expo-video";
+import { bufferEnd, emitStatus, fakePlayers, resetFakeVideo } from "../../support/fake-expo-video";
 import { Platform } from "react-native";
 import { ReelPager } from "@/components/highlight-viewer/reel-pager";
 import HighlightViewerRoute from "@/app/(app)/highlight/[id]";
@@ -203,6 +207,7 @@ function pool() {
 beforeEach(async () => {
   jest.clearAllMocks();
   mockSign.mockImplementation(mockSignDefault);
+  mockGetPublicDetail.mockResolvedValue({ ok: false, error: { code: "HIGHLIGHT_NOT_FOUND", message: "x" } });
   resetFakeVideo();
   resetReelPrefetch();
   __resetReelSessionsForTests();
@@ -585,6 +590,141 @@ describe("ReelPager", () => {
     const utils = await open(session([reel(1), reel(2)], 0));
     fireEvent.press(utils.getByLabelText("Close"));
     expect(mockRouter.back).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ---- public winner reels (specs/matches-tab 22.7) ----
+
+function publicReel(n: number, over: Partial<ReelItem> = {}): ReelItem {
+  return reel(n, {
+    source: "public",
+    isOwn: false,
+    unseen: false,
+    opponentName: `Winner ${n}`,
+    subjectAthleteId: `w${n}`,
+    opponentAthleteId: `l${n}`,
+    subjectInstagramHandle: `winner${n}`,
+    playedAt: "2026-10-20T18:00:00Z",
+    durationS: 24,
+    playback: { storagePath: `pub${n}.mp4`, posterPath: `pp${n}.jpg`, version: 3, durationS: 24, readyAt: "2026-10-21T12:00:00Z" },
+    ...over,
+  });
+}
+
+describe("ReelPager: public winner reels (PA-9, PA-10)", () => {
+  it("PA-9: a public page signs item.playback at 900 s and makes none of the own-only calls", async () => {
+    const utils = await open(session([publicReel(1)], 0));
+    await flush();
+    expect(mockSign).toHaveBeenCalledWith({}, expect.objectContaining({ storagePath: "pub1.mp4", version: 3 }), 900);
+    expect(mockSign.mock.calls.every((c) => (c as unknown[])[2] === 900)).toBe(true);
+    expect(pool()[0].replaceAsync).toHaveBeenCalledWith("https://signed/pub1.mp4");
+    expect(mockGetProgress).not.toHaveBeenCalled();
+    expect(mockGetDetail).not.toHaveBeenCalled();
+    expect(mockMarkSeen).not.toHaveBeenCalled();
+    expect(mockLogShare).not.toHaveBeenCalled();
+    expect(mockTrack).not.toHaveBeenCalled();
+    expect(utils.getByTestId("viewer-public-page")).toBeTruthy();
+  });
+
+  it("PA-9: Report only (no Share, Save, Improve or sheet); meta is the subject (no tag on anyone else's reel), the date line and the handle", async () => {
+    const utils = await open(session([publicReel(1)], 0));
+    await flush();
+    expect(utils.queryByTestId("viewer-share")).toBeNull();
+    expect(utils.queryByTestId("viewer-save")).toBeNull();
+    expect(utils.queryByTestId("viewer-improve")).toBeNull();
+    expect(utils.queryByTestId("sheet")).toBeNull();
+    expect(utils.getByTestId("viewer-report").props.accessibilityLabel).toBe("Report reel");
+    expect(utils.getByTestId("viewer-subject")).toHaveTextContent("Winner 1");
+    expect(utils.queryByTestId("viewer-subject-tag")).toBeNull();
+    // Read as one element, in the tile's words.
+    expect(utils.getByTestId("viewer-subject").props.accessibilityLabel).toBe("Winner 1");
+    expect(utils.getByTestId("viewer-meta")).toHaveTextContent("OCT 20 · 0:24");
+    expect(utils.getByTestId("viewer-instagram-handle")).toHaveTextContent("@winner1");
+    expect(utils.queryByText("Open match")).toBeNull();
+    expect(utils.queryByText("View profile")).toBeNull();
+    expect(utils.getByTestId("highlight-player-toggle").props.accessibilityLabel).toMatch(/^Winner 1's highlight reel, \d+ seconds$/);
+  });
+
+  it.each([
+    ["friend", "FRIEND", ", from a friend"],
+    ["timed", "YOU TIMED", ", from a match you timed"],
+  ] as const)("a %s page plays from its item, tags %s, and offers Report only", async (source, tag, a11y) => {
+    const utils = await open(session([publicReel(1, { source })], 0));
+    await flush();
+    expect(utils.getByTestId("viewer-public-page")).toBeTruthy();
+    expect(mockGetProgress).not.toHaveBeenCalled();
+    expect(mockGetDetail).not.toHaveBeenCalled();
+    expect(mockMarkSeen).not.toHaveBeenCalled();
+    expect(utils.getByTestId("viewer-subject")).toHaveTextContent(`Winner 1${tag}`);
+    expect(utils.getByTestId("viewer-subject").props.accessibilityLabel).toBe(`Winner 1${a11y}`);
+    for (const id of ["viewer-share", "viewer-save", "viewer-improve"]) expect(utils.queryByTestId(id)).toBeNull();
+    // The tag is never red or the gain colour.
+    expect(JSON.stringify(utils.getByTestId("viewer-subject-tag").props.style)).not.toMatch(/#E63946|#22C55E|#F0556B/i);
+  });
+
+  it("prefetches a public neighbour from its playback (no progress read) and swiping to it logs no swipe or open", async () => {
+    const utils = await open(session([reel(1), publicReel(2), reel(3)], 0));
+    // i+1 is public: signed straight from the item; i+2 is own: one progress read.
+    expect(mockGetProgress.mock.calls.map((c) => c[1])).toEqual(["v3"]);
+    expect(mockSign).toHaveBeenCalledWith({}, expect.objectContaining({ storagePath: "pub2.mp4" }), 900);
+    mockTrack.mockClear();
+    mockMarkSeen.mockClear();
+    await swipeTo(utils, 1);
+    expect(steps("viewer_swiped")).toHaveLength(0);
+    expect(steps("viewer_opened")).toHaveLength(0);
+    expect(mockMarkSeen).not.toHaveBeenCalled();
+    // On to an own reel: its swipe is logged as before (pending until a frame, the next landing or unmount).
+    await swipeTo(utils, 2);
+    utils.unmount();
+    expect(steps("viewer_swiped").map((c) => c[0])).toEqual(["h3"]);
+  });
+
+  it("a non-own neighbour without a playback is never prefetched through the own-only progress read", async () => {
+    await open(session([reel(1), reel(2, { isOwn: false, source: "friend" }), reel(3)], 0));
+    expect(mockGetProgress.mock.calls.map((c) => c[1])).toEqual(["v3"]);
+  });
+
+  it("a reel that stopped being public withdraws its pool offer", async () => {
+    mockGetPublicDetail.mockResolvedValue({ ok: false, error: { code: "HIGHLIGHT_NOT_FOUND", message: "x" } });
+    const { ReelPoolController } = require("@/lib/highlight/reel-player-pool") as typeof import("@/lib/highlight/reel-player-pool");
+    const offer = jest.spyOn(ReelPoolController.prototype, "offer");
+    const utils = await open(session([publicReel(1), reel(2)], 0));
+    await flush();
+    // The public page's own offer carries the public 12-minute max age.
+    expect(offer.mock.calls.some((c) => c[0] === 0 && c[2] !== null && c[4] === 12 * 60_000)).toBe(true);
+    await act(async () => emitStatus(0, "error", "forbidden"));
+    await flush();
+    expect(within(utils.getByTestId("reel-page-0")).getByTestId("viewer-not-found")).toBeTruthy();
+    const last = offer.mock.calls.filter((c) => c[0] === 0).at(-1);
+    expect(last?.[2]).toBeNull();
+    offer.mockRestore();
+  });
+
+  it("a public page re-signs once on a player error by reading the public detail (a newer version swaps in)", async () => {
+    mockGetPublicDetail.mockResolvedValue({
+      ok: true,
+      data: { highlightId: "h1", storagePath: "pub1-v4.mp4", posterPath: "pp1.jpg", version: 4, durationS: 25, readyAt: "2026-10-22T12:00:00Z" },
+    });
+    await open(session([publicReel(1)], 0));
+    await flush();
+    await act(async () => emitStatus(0, "error", "expired"));
+    await flush();
+    expect(mockGetPublicDetail).toHaveBeenCalledWith({}, "h1");
+    expect(mockSign).toHaveBeenLastCalledWith({}, expect.objectContaining({ storagePath: "pub1-v4.mp4", version: 4 }), 900);
+    expect(mockGetDetail).not.toHaveBeenCalled();
+  });
+
+  it("PA-10: a re-sign read that answers not found shows the not-found state, and the pager keeps working", async () => {
+    mockGetPublicDetail.mockResolvedValue({ ok: false, error: { code: "HIGHLIGHT_NOT_FOUND", message: "x" } });
+    const utils = await open(session([publicReel(1), reel(2)], 0));
+    await flush();
+    await act(async () => emitStatus(0, "error", "forbidden"));
+    await flush();
+    expect(within(utils.getByTestId("reel-page-0")).getByTestId("viewer-not-found")).toBeTruthy();
+    await swipeTo(utils, 1);
+    expect(utils.getByTestId("reel-page-1")).toBeTruthy();
+    utils.unmount();
+    expect(steps("viewer_swiped").map((c) => c[0])).toEqual(["h2"]);
   });
 });
 

@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Platform, type NativeScrollEvent, type NativeSyntheticEvent, type ViewToken } from "react-native";
-import type { ReelItem } from "@/lib/highlight/reel-types";
+import { playsFromItem, type ReelItem } from "@/lib/highlight/reel-types";
 import { laneSource, type ReelViewerSession } from "@/lib/highlight/reel-viewer-session";
 import {
   isCaughtUpAttempt,
@@ -98,7 +98,9 @@ export function useReelPager(session: ReelViewerSession, pageHeight: number) {
     const item = s.items[index];
     s.footerFrom = item ? null : from;
     // The loading page after the last reel: nothing plays, nothing to log yet.
-    if (item) swipe.landed({ highlightId: item.highlightId, index, direction: index > from ? "next" : "previous" });
+    // A public feed reel is never logged (own-only funnel, spec 22.7): the swipe only ends the previous pending one.
+    if (item && playsFromItem(item)) swipe.left();
+    else if (item) swipe.landed({ highlightId: item.highlightId, index, direction: index > from ? "next" : "previous" });
     setActive(index);
   };
   const handlers = React.useRef({ land }).current;
@@ -150,7 +152,8 @@ export function useReelPager(session: ReelViewerSession, pageHeight: number) {
   React.useEffect(() => {
     const item = s.footerFrom === null ? undefined : s.items[s.active];
     if (!item || s.footerFrom === null) return;
-    swipe.landed({ highlightId: item.highlightId, index: s.active, direction: "next" });
+    if (playsFromItem(item)) swipe.left();
+    else swipe.landed({ highlightId: item.highlightId, index: s.active, direction: "next" });
     s.footerFrom = null;
   }, [items, s, swipe]);
 
@@ -170,7 +173,7 @@ export function useReelPager(session: ReelViewerSession, pageHeight: number) {
       void prefetchReel(item).then((hit) => {
         // Dropped when the athlete has moved on.
         if (hit && s.items[i] === item && prefetchTargets(s.active, s.items.length).includes(i)) {
-          pool.offer(i, `${item.highlightId}:${hit.source.version}`, hit.source, hit.signedAt);
+          pool.offer(i, `${item.highlightId}:${hit.source.version}`, hit.source, hit.signedAt, hit.maxAgeMs);
         }
       });
     }

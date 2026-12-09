@@ -1,5 +1,5 @@
 import * as React from "react";
-import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native";
 
 // ---- mocks ----
 
@@ -223,7 +223,12 @@ jest.mock("@jits/shared/api/poster-signing", () => ({
 }));
 const mockMarkSeen = jest.fn();
 const mockLogEvent = jest.fn();
+// The highlight flags and the public winner reel source (spec 22): off unless a test says so.
+const mockGetFlags = jest.fn();
+const mockGetPublic = jest.fn();
 jest.mock("@jits/shared/api/highlight-share", () => ({
+  getHighlightFlags: (...a: unknown[]) => mockGetFlags(...a),
+  getPublicHighlights: (...a: unknown[]) => mockGetPublic(...a),
   getMyHighlights: (...a: unknown[]) => mockGetMyHighlights(...a),
   markHighlightSeen: (...a: unknown[]) => mockMarkSeen(...a),
   logHighlightShareEvent: (...a: unknown[]) => mockLogEvent(...a),
@@ -300,6 +305,7 @@ let athleteSeq = 0;
 beforeEach(() => {
   resetHighlightStore();
   __setHighlightReadThrottleForTests(0);
+  (require("@/lib/highlight/use-public-reel-lane") as typeof import("@/lib/highlight/use-public-reel-lane")).__setPublicReadThrottleForTests(0);
   __resetSessionPulses();
   // Home's Resume card reads the app-wide open-match store (F10); a match
   // left there by the previous test must not show on this one's first frame.
@@ -319,6 +325,11 @@ beforeEach(() => {
   queries.getGymsWithSessionsResult.mockResolvedValue({ ok: true, data: [] });
   queries.getMyActiveMatch.mockResolvedValue({ ok: true, data: null });
   mockGetMyHighlights.mockResolvedValue(highlightsPage([]));
+  mockGetFlags.mockResolvedValue({
+    ok: true,
+    data: { clipsEnabled: true, shareEnabled: true, publicEnabled: false },
+  });
+  mockGetPublic.mockResolvedValue({ ok: true, data: { enabled: false, items: [], nextBefore: null, nextBeforeId: null } });
   mockSignPosters.mockImplementation(async (_c: unknown, keys: string[]) => keys.map((k) => `https://signed/${k}`));
   mockMarkSeen.mockResolvedValue({ ok: true, data: null });
   mockLogEvent.mockResolvedValue(undefined);
@@ -1018,6 +1029,253 @@ describe("DashboardScreen Highlights carousel (specs/matches-tab 7)", () => {
     expect(await utils.findByTestId("reel-tile-ready:h9")).toBeTruthy();
   });
 
+});
+
+describe("DashboardScreen Highlights carousel with public winner reels (specs/matches-tab 22)", () => {
+  const store = require("@/lib/arena/arena-store") as typeof import("@/lib/arena/arena-store");
+  const ON = { ok: true, data: { clipsEnabled: true, shareEnabled: true, publicEnabled: true } };
+  function own(id: string, over: Record<string, unknown> = {}) {
+    return {
+      highlightId: id,
+      matchId: `m-${id}`,
+      matchVideoId: `v-${id}`,
+      version: 2,
+      durationS: 28.4,
+      posterPath: `${id}.jpg`,
+      readyAt: "2026-10-06T10:00:00Z",
+      opponentName: "Demo Red",
+      matchType: "ranked",
+      outcome: "loss",
+      playedAt: "2026-10-06T09:00:00Z",
+      notifiedAt: null,
+      unseen: false,
+      origin: null,
+      ...over,
+    };
+  }
+  function pub(id: string, over: Record<string, unknown> = {}) {
+    return {
+      highlightId: id,
+      matchId: `pm-${id}`,
+      matchVideoId: `pv-${id}`,
+      version: 1,
+      durationS: 22,
+      storagePath: `${id}.mp4`,
+      posterPath: `${id}.jpg`,
+      readyAt: "2026-10-07T10:00:00Z",
+      playedAt: "2026-10-07T09:00:00Z",
+      matchType: "ranked",
+      subject: { athleteId: `w-${id}`, displayName: "Dana Okafor", instagramHandle: null },
+      opponent: { athleteId: `l-${id}`, displayName: "Sam Lee" },
+      scope: "match",
+      sourceVideoIds: null,
+      audioMode: null,
+      relation: "other",
+      ...over,
+    };
+  }
+  /** `get_public_highlights` answering per slice (`p_circle`). */
+  function byCircle(close: unknown, others: unknown) {
+    return async (_c: unknown, opts: { circle?: string }) => (opts.circle === "close" ? close : others);
+  }
+  function publicPage(items: unknown[], over: Record<string, unknown> = {}) {
+    return { ok: true, data: { enabled: true, items, nextBefore: null, nextBeforeId: null, ...over } };
+  }
+  function readyIds(utils: { root: { findAll: (p: (n: never) => boolean) => unknown[] } }): string[] {
+    return (utils.root.findAll(
+      (n: { type: unknown; props: Record<string, unknown> }) =>
+        typeof n.type === "string" && typeof n.props.testID === "string" && (n.props.testID as string).startsWith("reel-tile-ready:"),
+    ) as { props: { testID: string } }[])
+      .map((n) => n.props.testID.slice("reel-tile-ready:".length))
+      .filter((v, i, a) => a.indexOf(v) === i);
+  }
+
+  afterEach(() => {
+    store.__resetArenaStoreForTests();
+  });
+
+  it("PA-1: flag off (the default here): Home is the own carousel and no public read is made", async () => {
+    mockGetMyHighlights.mockResolvedValue(highlightsPage([own("h1")]));
+    const utils = render(React.createElement(DashboardScreen));
+    await utils.findByTestId("reel-tile-ready:h1");
+    await act(async () => {});
+    expect(mockGetFlags).toHaveBeenCalled();
+    expect(mockGetPublic).not.toHaveBeenCalled();
+    expect(utils.queryByTestId("reel-source-chip")).toBeNull();
+  });
+
+  it("PA-1: a failed or an older-backend flag read also makes no public read", async () => {
+    mockGetFlags.mockResolvedValue({ ok: true, data: { clipsEnabled: true, shareEnabled: true } });
+    mockGetMyHighlights.mockResolvedValue(highlightsPage([own("h1")]));
+    const utils = render(React.createElement(DashboardScreen));
+    await utils.findByTestId("reel-tile-ready:h1");
+    await act(async () => {});
+    expect(mockGetPublic).not.toHaveBeenCalled();
+  });
+
+  it("PA-1: the RPC missing (the wrapper's disabled result) with the flag on: today's own carousel, no chips", async () => {
+    mockGetFlags.mockResolvedValue(ON);
+    mockGetMyHighlights.mockResolvedValue(highlightsPage([own("h1", { unseen: true }), own("h2")]));
+    mockGetPublic.mockResolvedValue({ ok: true, data: { enabled: false, items: [], nextBefore: null, nextBeforeId: null } });
+    const utils = render(React.createElement(DashboardScreen));
+    await utils.findByTestId("reel-tile-ready:h2");
+    await waitFor(() => expect(mockGetPublic).toHaveBeenCalled());
+    await act(async () => {});
+    expect(readyIds(utils)).toEqual(["h1", "h2"]);
+    expect(utils.queryByTestId("reel-source-chip")).toBeNull();
+    expect(utils.getByLabelText("Record your next match to get a highlight")).toBeTruthy();
+  });
+
+  it("D6: own unseen, then close (friend and timed) newest first, then others and own seen newest first; both timed reels of one match show", async () => {
+    mockGetFlags.mockResolvedValue(ON);
+    mockGetMyHighlights.mockResolvedValue(
+      highlightsPage([
+        own("o-unseen", { unseen: true, readyAt: "2026-10-01T10:00:00Z" }),
+        own("o-seen", { readyAt: "2026-10-05T10:00:00Z" }),
+      ]),
+    );
+    mockGetPublic.mockImplementation(
+      byCircle(
+        publicPage([
+          pub("t-win", { relation: "timed_by_you", matchId: "TM", readyAt: "2026-10-04T10:00:01Z" }),
+          pub("t-loss", { relation: "timed_by_you", matchId: "TM", outcome: "loss", readyAt: "2026-10-04T10:00:00Z" }),
+          pub("f1", { relation: "friend", readyAt: "2026-10-02T10:00:00Z" }),
+        ]),
+        publicPage([pub("p-new", { readyAt: "2026-10-08T10:00:00Z" }), pub("p-old", { readyAt: "2026-10-03T10:00:00Z" })]),
+      ),
+    );
+    const utils = render(React.createElement(DashboardScreen));
+    await utils.findByTestId("reel-tile-ready:p-new");
+    expect(utils.getAllByTestId("reel-carousel-home")).toHaveLength(1);
+    expect(readyIds(utils)).toEqual(["o-unseen", "t-win", "t-loss", "f1", "p-new", "o-seen", "p-old"]);
+    expect(mockGetPublic).toHaveBeenCalledWith({}, { circle: "close", limit: 10 });
+    expect(mockGetPublic).toHaveBeenCalledWith({}, { circle: "others", limit: 10 });
+  });
+
+  it("D2: chips per source: YOU on own (mixed Home), FRIEND, YOU TIMED, none on anyone else's; the labels follow", async () => {
+    mockGetFlags.mockResolvedValue(ON);
+    mockGetMyHighlights.mockResolvedValue(highlightsPage([own("h1")]));
+    mockGetPublic.mockImplementation(
+      byCircle(
+        publicPage([
+          pub("f1", { relation: "friend", subject: { athleteId: "wf", displayName: "Fran Friend", instagramHandle: null } }),
+          pub("t1", { relation: "timed_by_you", subject: { athleteId: "wt", displayName: "Tim Timed", instagramHandle: null } }),
+        ]),
+        publicPage([pub("p1")]),
+      ),
+    );
+    const utils = render(React.createElement(DashboardScreen));
+    const chipOf = async (id: string) => {
+      const tile = await utils.findByTestId(`reel-tile-ready:${id}`);
+      return within(tile).queryByTestId("reel-source-chip", { includeHiddenElements: true });
+    };
+    expect(await chipOf("f1")).toHaveTextContent("FRIEND");
+    expect(await chipOf("h1")).toHaveTextContent("YOU");
+    expect(await chipOf("t1")).toHaveTextContent("YOU TIMED");
+    expect(await chipOf("p1")).toBeNull();
+    expect(utils.getByLabelText("Watch Fran Friend's highlight, from a friend")).toBeTruthy();
+    expect(utils.getByLabelText("Watch Tim Timed's highlight, from a match you timed")).toBeTruthy();
+    expect(utils.getByLabelText("Watch Dana Okafor's highlight")).toBeTruthy();
+    expect(utils.getByLabelText("Watch your highlight vs Demo Red")).toBeTruthy();
+    expect(utils.queryByLabelText(/Dana Okafor's highlight, unwatched/)).toBeNull();
+  });
+
+  it("D2: a reel whose subject or opponent is blocked never shows", async () => {
+    mockGetFlags.mockResolvedValue(ON);
+    (require("@/lib/moderation/block-store") as typeof import("@/lib/moderation/block-store")).__resetBlocksForTests({
+      athleteId: mockAthlete.id,
+      ids: new Set(["w-bad", "l-bad2"]),
+    });
+    mockGetMyHighlights.mockResolvedValue(highlightsPage([own("h1")]));
+    mockGetPublic.mockImplementation(
+      byCircle(
+        publicPage([]),
+        publicPage([
+          pub("ok"),
+          pub("bad", { subject: { athleteId: "w-bad", displayName: "X", instagramHandle: null } }),
+          pub("bad2", { opponent: { athleteId: "l-bad2", displayName: "Y" } }),
+        ]),
+      ),
+    );
+    const utils = render(React.createElement(DashboardScreen));
+    await utils.findByTestId("reel-tile-ready:ok");
+    expect(readyIds(utils)).toEqual(["ok", "h1"]);
+    (require("@/lib/moderation/block-store") as typeof import("@/lib/moderation/block-store")).__resetBlocksForTests();
+  });
+
+  it("PA-6: an athlete with no reels sees today's CTA, then the public reels, and no ghost", async () => {
+    mockGetFlags.mockResolvedValue(ON);
+    mockGetPublic.mockResolvedValue(publicPage([pub("p1"), pub("p2", { readyAt: "2026-10-06T10:00:00Z" })]));
+    const utils = render(React.createElement(DashboardScreen));
+    await utils.findByTestId("reel-tile-ready:p2");
+    expect(utils.getByLabelText("Find a match. Opens the Arena tab")).toBeTruthy();
+    expect(utils.queryByLabelText("Record your next match to get a highlight")).toBeNull();
+    expect(readyIds(utils)).toEqual(["p1", "p2"]);
+    // No public reel ever celebrates as the athlete's first highlight.
+    expect(utils.queryByTestId("milestone-banner-first_highlight")).toBeNull();
+  });
+
+  it("PA-4: See all shows when a public slice has more, even with a short merged list", async () => {
+    mockGetFlags.mockResolvedValue(ON);
+    mockGetMyHighlights.mockResolvedValue(highlightsPage([own("h1")]));
+    mockGetPublic.mockImplementation(byCircle(publicPage([]), publicPage([pub("p1")], { nextBefore: "2026-10-07T10:00:00Z", nextBeforeId: "p1" })));
+    const utils = render(React.createElement(DashboardScreen));
+    await utils.findByTestId("reel-tile-ready:p1");
+    expect(await utils.findByLabelText("See all, open Film")).toBeTruthy();
+    expect(utils.queryByLabelText("Record your next match to get a highlight")).toBeNull();
+  });
+
+  it("PA-8: a failed public read shows no error and keeps the own tiles", async () => {
+    mockGetFlags.mockResolvedValue(ON);
+    mockGetMyHighlights.mockResolvedValue(highlightsPage([own("h1"), own("h2")]));
+    mockGetPublic.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "offline" } });
+    const { toast } = require("@/components/ui/toast") as { toast: { error: jest.Mock } };
+    const utils = render(React.createElement(DashboardScreen));
+    await utils.findByTestId("reel-tile-ready:h2");
+    await waitFor(() => expect(mockGetPublic).toHaveBeenCalled());
+    await act(async () => {});
+    expect(readyIds(utils)).toEqual(["h1", "h2"]);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("M2: watching an own unseen reel clears its ring but never moves its tile, with public reels present", async () => {
+    mockGetFlags.mockResolvedValue(ON);
+    mockGetMyHighlights.mockResolvedValue(highlightsPage([own("o-unseen", { unseen: true, readyAt: "2026-10-01T10:00:00Z" }), own("o-seen", { readyAt: "2026-10-02T10:00:00Z" })]));
+    mockGetPublic.mockResolvedValue(publicPage([pub("p-new", { readyAt: "2026-10-09T10:00:00Z" })]));
+    const utils = render(React.createElement(DashboardScreen));
+    await utils.findByTestId("reel-tile-ready:p-new");
+    expect(readyIds(utils)).toEqual(["o-unseen", "p-new", "o-seen"]);
+    fireEvent.press(utils.getByTestId("reel-tile-ready:o-unseen"));
+    await act(async () => {});
+    expect(utils.queryByLabelText(/unwatched/)).toBeNull();
+    expect(readyIds(utils)).toEqual(["o-unseen", "p-new", "o-seen"]);
+  });
+
+  it("m1: an athlete with no reels never sees a CTA flash while the match count is unknown (public reels wait)", async () => {
+    mockGetFlags.mockResolvedValue(ON);
+    mockGetPublic.mockResolvedValue(publicPage([pub("p1")]));
+    const queries = require("@jits/shared/api/queries") as QueryMocks;
+    queries.getDashboardSummary.mockReturnValue(new Promise(() => {}));
+    const utils = render(React.createElement(DashboardScreen));
+    await waitFor(() => expect(mockGetMyHighlights).toHaveBeenCalled());
+    await act(async () => {
+      for (let i = 0; i < 8; i++) await Promise.resolve();
+    });
+    expect(utils.queryByLabelText(/Opens the Arena tab/)).toBeNull();
+    expect(utils.queryByTestId("reel-tile-ready:p1")).toBeNull();
+    expect(utils.getByTestId("reel-tile-skeleton:0", { includeHiddenElements: true })).toBeTruthy();
+  });
+
+  it("tapping a public tile opens the pager with it and logs nothing to the own-only funnel", async () => {
+    mockGetFlags.mockResolvedValue(ON);
+    mockGetMyHighlights.mockResolvedValue(highlightsPage([own("h1")]));
+    mockGetPublic.mockResolvedValue(publicPage([pub("p1")]));
+    const utils = render(React.createElement(DashboardScreen));
+    fireEvent.press(await utils.findByTestId("reel-tile-ready:p1"));
+    expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/highlight\/p1\?source=home&lane=home&session=.+/));
+    expect(mockLogEvent).not.toHaveBeenCalled();
+    expect(mockMarkSeen).not.toHaveBeenCalled();
+  });
 });
 
 describe("DashboardScreen practice match offer", () => {

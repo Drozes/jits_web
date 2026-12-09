@@ -17,6 +17,18 @@ export const REEL_LOAD_MORE_THRESHOLD = 3;
  * prefetched URL at least 15 min of life on screen before that renewal.
  */
 export const REEL_SIGN_REUSE_MS = 45 * 60_000;
+/** The ONE public signing TTL, reels and posters (spec 22, PC4: bounds the kill switch at 15 minutes). */
+export const PUBLIC_SIGN_TTL_S = 900;
+/** A reused signature keeps at least this much life on screen. */
+export const SIGN_REUSE_MARGIN_MS = 3 * 60_000;
+
+/** How long a signature of `ttlS` seconds may be reused: 45 min for the own hour, 12 min for the public 15. */
+export function signReuseMs(ttlS: number): number {
+  return Math.max(0, Math.min(REEL_SIGN_REUSE_MS, ttlS * 1000 - SIGN_REUSE_MARGIN_MS));
+}
+
+/** The public reuse window (12 minutes): prefetch reuse, pool offers and poster re-signs. */
+export const PUBLIC_SIGN_REUSE_MS = signReuseMs(PUBLIC_SIGN_TTL_S);
 /** Prefetched progress (to find a page's live render) is reused this long. */
 export const REEL_PROGRESS_TTL_MS = 90_000;
 

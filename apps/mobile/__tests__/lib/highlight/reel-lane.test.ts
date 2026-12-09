@@ -8,9 +8,12 @@ import {
   claimSessionPulse,
   fallbackInFlight,
   landedReels,
+  homeFeedOrder,
   mergeFirstPage,
+  newestFirst,
   nextReelCursor,
   pagerItems,
+  reelHiddenByBlock,
   reuseReels,
   unseenFirst,
   visibleBuilding,
@@ -385,5 +388,196 @@ describe("laneShowsRecordingHelper (C-L6 dedupe, spec 10.3)", () => {
     expect(shows(build({ ...base, items: [reelItem("a"), reelItem("b"), reelItem("c")] }))).toBe(false);
     expect(shows(build({ ...base, items: [], loading: true }))).toBe(false);
     expect(shows(build({ ...base, items: [], clipsEnabled: false }))).toBe(false);
+  });
+});
+
+// ---- Home sources (home feed contract D6) ------------------------------------------
+
+function pub(id: string, over: Partial<ReelItem> = {}): ReelItem {
+  return reel(id, { source: "public", isOwn: false, matchId: `pm-${id}`, opponentName: "Dana", ...over });
+}
+function friend(id: string, over: Partial<ReelItem> = {}): ReelItem {
+  return pub(id, { source: "friend", ...over });
+}
+function timed(id: string, over: Partial<ReelItem> = {}): ReelItem {
+  return pub(id, { source: "timed", ...over });
+}
+
+/** `homeFeedOrder` with close exhausted (the common first page). */
+function order(own: ReelItem[], close: ReelItem[], others: ReelItem[], wasUnseen?: (i: ReelItem) => boolean): ReelItem[] {
+  return homeFeedOrder({ own, close, closeDone: true, others }, wasUnseen);
+}
+
+describe("homeFeedOrder (contract D6)", () => {
+  it("own unseen, then close (friend and timed) newest first, then others and own seen newest first", () => {
+    const own = [
+      reel("o2", { unseen: true, readyAt: "2026-10-04T10:00:00Z" }),
+      reel("o1", { unseen: true, readyAt: "2026-10-01T10:00:00Z" }),
+      reel("o3", { readyAt: "2026-10-09T10:00:00Z" }),
+    ];
+    const close = [friend("f1", { readyAt: "2026-10-02T10:00:00Z" }), timed("t1", { readyAt: "2026-10-03T10:00:00Z" })];
+    const others = [pub("p2", { readyAt: "2026-10-02T10:00:00Z" }), pub("p1", { readyAt: "2026-10-12T10:00:00Z" })];
+    expect(ids(order(own, close, others))).toEqual(["o2", "o1", "t1", "f1", "p1", "o3", "p2"]);
+  });
+
+  it("a close reel older than an own seen reel and every other reel still comes first (tiers, not one sort)", () => {
+    const own = [reel("o-seen", { readyAt: "2026-10-10T10:00:00Z" })];
+    const close = [friend("f-old", { readyAt: "2026-01-01T10:00:00Z" })];
+    const others = [pub("p-new", { readyAt: "2026-10-11T10:00:00Z" })];
+    expect(ids(order(own, close, others))).toEqual(["f-old", "p-new", "o-seen"]);
+  });
+
+  it("keeps both reels of a match the viewer timed (dedupe by highlightId only, never by match)", () => {
+    const close = [timed("t-win", { matchId: "TM", readyAt: "2026-10-05T10:00:00Z" }), timed("t-loss", { matchId: "TM", readyAt: "2026-10-05T10:00:01Z" })];
+    expect(ids(order([reel("o1", { unseen: true })], close, []))).toEqual(["o1", "t-loss", "t-win"]);
+  });
+
+  it("two other reels of one match are both kept too", () => {
+    expect(ids(order([], [], [pub("a", { matchId: "M" }), pub("b", { matchId: "M" })]))).toEqual(["b", "a"]);
+  });
+
+  it("de-duplicates by highlightId: own wins over close, close over others", () => {
+    const merged = order([reel("x")], [friend("x"), friend("y")], [pub("y"), pub("z")]);
+    expect(ids(merged).sort()).toEqual(["x", "y", "z"]);
+    expect(merged.find((i) => i.highlightId === "x")?.source).toBe("own");
+    expect(merged.find((i) => i.highlightId === "y")?.source).toBe("friend");
+  });
+
+  it("an own reel of a match beside another athlete's reel of the same match: both show (no match dedupe)", () => {
+    const merged = order([reel("mine", { matchId: "M" })], [], [pub("theirs", { matchId: "M" })]);
+    expect(ids(merged).sort()).toEqual(["mine", "theirs"]);
+  });
+
+  it("while close still has pages, tier 3 (others and own seen) is held back", () => {
+    const own = [reel("o-unseen", { unseen: true }), reel("o-seen")];
+    const res = homeFeedOrder({ own, close: [friend("f1")], closeDone: false, others: [pub("p1")] });
+    expect(ids(res)).toEqual(["o-unseen", "f1"]);
+  });
+
+  it("M2: marking a reel seen (unseen flips) never moves its tile when the entry state is remembered", () => {
+    const entry = new Map([["o1", true], ["o2", false]]);
+    const before = [reel("o1", { unseen: true, readyAt: "2026-10-01T10:00:00Z" }), reel("o2", { readyAt: "2026-10-03T10:00:00Z" })];
+    const others = [pub("p1", { readyAt: "2026-10-05T10:00:00Z" })];
+    const close = [friend("f1", { readyAt: "2026-09-01T10:00:00Z" })];
+    const wasUnseen = (i: ReelItem) => entry.get(i.highlightId) ?? i.unseen;
+    const first = ids(order(before, close, others, wasUnseen));
+    expect(first).toEqual(["o1", "f1", "p1", "o2"]);
+    const watched = [{ ...before[0], unseen: false }, before[1]];
+    expect(ids(order(watched, close, others, wasUnseen))).toEqual(first);
+    // Without the remembered state the watched reel would drop behind the close and newer reels.
+    expect(ids(order(watched, close, others))).toEqual(["f1", "p1", "o1", "o2"]);
+  });
+
+  it("a seen reel that arrived in front of an unseen one never lets another tile jump ahead of the unseen reel (PA-2)", () => {
+    const own = [
+      reel("n-seen", { readyAt: "2026-10-06T10:00:00Z" }),
+      reel("a-unseen", { unseen: true, readyAt: "2026-10-01T10:00:00Z" }),
+      reel("b", { readyAt: "2026-09-30T10:00:00Z" }),
+    ];
+    expect(ids(order(own, [friend("f")], [pub("p", { readyAt: "2026-10-03T10:00:00Z" })]))).toEqual(["n-seen", "a-unseen", "f", "p", "b"]);
+  });
+
+  it("own reels always keep the own lane's relative order", () => {
+    const own = [reel("o-old", { readyAt: "2026-10-01T10:00:00Z" }), reel("o-new", { readyAt: "2026-10-05T10:00:00Z" })];
+    const merged = ids(order(own, [friend("f")], [pub("p", { readyAt: "2026-10-03T10:00:00Z" })]));
+    expect(merged.filter((id) => id.startsWith("o"))).toEqual(["o-old", "o-new"]);
+  });
+
+  it("with no close or other reel, returns the own list itself (Home without the public feed is today's lane)", () => {
+    const own = [reel("o-old", { readyAt: "2026-10-01T10:00:00Z" }), reel("o-new", { readyAt: "2026-10-05T10:00:00Z" })];
+    expect(order(own, [], [])).toBe(own);
+    expect(homeFeedOrder({ own, close: [], closeDone: false, others: [] })).toBe(own);
+    expect(order(own, [friend("o-old")], [])).toBe(own);
+  });
+
+  it("ties on readyAt break by highlightId descending", () => {
+    const at = "2026-10-06T10:00:00.123456+00:00";
+    expect(ids(order([reel("b", { readyAt: at })], [], [pub("c", { readyAt: at }), pub("a", { readyAt: at })]))).toEqual(["c", "b", "a"]);
+  });
+
+  it("compares microsecond instants (not string order across offsets)", () => {
+    const own = [reel("o", { readyAt: "2026-10-06T10:00:00.000001+00:00" })];
+    const later = [pub("p", { readyAt: "2026-10-06T06:00:00.5-04:00" })];
+    expect(ids(order(own, [], later))).toEqual(["p", "o"]);
+    expect(newestFirst(own[0], later[0])).toBeGreaterThan(0);
+  });
+
+  it("an own loser reel still shows for its owner beside other athletes' reels", () => {
+    expect(ids(order([reel("my-loss", { readyAt: "2026-10-01T10:00:00Z" })], [], [pub("p1")]))).toContain("my-loss");
+  });
+});
+
+describe("reelHiddenByBlock", () => {
+  const blocked = (id: string) => id === "x";
+  it("hides a non-own reel whose subject OR opponent is blocked, never an own reel", () => {
+    expect(reelHiddenByBlock(pub("a", { subjectAthleteId: "x", opponentAthleteId: "y" }), blocked)).toBe(true);
+    expect(reelHiddenByBlock(pub("a", { subjectAthleteId: "y", opponentAthleteId: "x" }), blocked)).toBe(true);
+    expect(reelHiddenByBlock(timed("a", { subjectAthleteId: "y", opponentAthleteId: "z" }), blocked)).toBe(false);
+    expect(reelHiddenByBlock(reel("a", { subjectAthleteId: "x" }), blocked)).toBe(false);
+  });
+});
+
+describe("buildLaneTiles on Home with the public feed (contract D2, D6)", () => {
+  const home = (over: Partial<LaneTileInputs>): ReturnType<typeof buildLaneTiles> =>
+    buildLaneTiles({ laneKey: "home", items: [], building: [], clipsEnabled: true, loading: false, hasMore: false, matchCount: 3, ...over });
+  const kinds = (tiles: ReturnType<typeof buildLaneTiles>) => tiles.map((t) => (t.kind === "ready" ? `ready:${t.item.highlightId}` : t.kind === "cta" ? `cta:${t.variant}` : t.kind));
+
+  it("PA-6: no own reel and nothing building: today's CTA then the public reels, no ghost, no See all", () => {
+    expect(kinds(home({ items: [pub("p1"), pub("p2")] }))).toEqual(["cta:find_match", "ready:p1", "ready:p2"]);
+    expect(kinds(home({ items: [pub("p1")], matchCount: 0 }))).toEqual(["cta:first_highlight", "ready:p1"]);
+    expect(kinds(home({ items: [pub("p1")], hasMore: true }))).toEqual(["cta:find_match", "ready:p1"]);
+  });
+
+  it("PA-6: no own reel and more than 10 public reels: CTA plus the first 10 only", () => {
+    const many = Array.from({ length: 12 }, (_, i) => pub(`p${i}`));
+    const tiles = home({ items: many });
+    expect(tiles[0].kind).toBe("cta");
+    expect(tiles.filter((t) => t.kind === "ready")).toHaveLength(10);
+  });
+
+  it("a building own reel with public items: building first, then the ready items, no CTA", () => {
+    const tiles = home({ items: [pub("p1"), pub("p2"), pub("p3")], building: [building("mb")] });
+    expect(kinds(tiles)).toEqual(["building", "ready:p1", "ready:p2", "ready:p3"]);
+  });
+
+  it("PA-4: at most 10 ready tiles, then See all when the merged list is longer", () => {
+    const items = [reel("o1"), ...Array.from({ length: 10 }, (_, i) => pub(`p${i}`))];
+    const tiles = home({ items });
+    expect(tiles.filter((t) => t.kind === "ready")).toHaveLength(10);
+    expect(tiles[tiles.length - 1].kind).toBe("see_all");
+  });
+
+  it("PA-4: See all when any source has more (the hook passes own OR public hasMore)", () => {
+    expect(kinds(home({ items: [reel("o1"), pub("p1")], hasMore: true }))).toEqual(["ready:o1", "ready:p1", "see_all"]);
+  });
+
+  it("Q7 ghost: a merged list of 1 or 2 with no source having more gets one ghost; 3 gets none", () => {
+    expect(kinds(home({ items: [reel("o1"), pub("p1")] }))).toEqual(["ready:o1", "ready:p1", "ghost"]);
+    expect(kinds(home({ items: [reel("o1"), pub("p1"), pub("p2")] }))).toEqual(["ready:o1", "ready:p1", "ready:p2"]);
+  });
+
+  it("no public items: Home is unchanged (own-only CTA and ghost, skeletons)", () => {
+    expect(kinds(home({}))).toEqual(["cta:find_match", "ghost"]);
+    expect(kinds(home({ loading: true })).every((k) => k === "skeleton")).toBe(true);
+    expect(kinds(home({ items: [reel("o1")] }))).toEqual(["ready:o1", "ghost"]);
+  });
+
+  it("D2: own tiles chip YOU only when a visible tile is another athlete's", () => {
+    const chips = (tiles: ReturnType<typeof buildLaneTiles>) => tiles.flatMap((t) => (t.kind === "ready" ? [`${t.item.highlightId}:${t.ownChip === true}`] : []));
+    expect(chips(home({ items: [reel("o1"), friend("f1")] }))).toEqual(["o1:true", "f1:false"]);
+    expect(chips(home({ items: [reel("o1"), reel("o2")] }))).toEqual(["o1:false", "o2:false"]);
+    // Only the visible 10 count: an 11th other reel past the cut does not chip the own tiles.
+    const tenOwn = Array.from({ length: 10 }, (_, i) => reel(`o${i}`));
+    expect(chips(home({ items: [...tenOwn, pub("p")] })).every((c) => c.endsWith(":false"))).toBe(true);
+  });
+
+  it("the Matches lane never chips YOU", () => {
+    const tiles = buildLaneTiles({ laneKey: "matches", items: [reel("o1"), pub("p1")], building: [], clipsEnabled: true, loading: false, hasMore: false });
+    expect(tiles.some((t) => t.kind === "ready" && t.ownChip)).toBe(false);
+  });
+
+  it("the Matches lane never takes the public CTA branch", () => {
+    const tiles = buildLaneTiles({ laneKey: "matches", items: [pub("p1")], building: [], clipsEnabled: true, loading: false, hasMore: false });
+    expect(tiles.some((t) => t.kind === "cta")).toBe(false);
   });
 });
