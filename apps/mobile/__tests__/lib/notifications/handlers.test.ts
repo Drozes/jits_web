@@ -427,6 +427,50 @@ describe("highlight taps during a match (discovery M1)", () => {
   });
 });
 
+describe("timekeeper_reel_ready: the timekeeper's first look (home feed contract D4, O6)", () => {
+  const TK_PUSH = { type: "timekeeper_reel_ready", id: "h-tk", route: "/highlight/h-tk?source=push" };
+
+  beforeEach(async () => {
+    markNotificationRouterReady();
+    await flush();
+  });
+
+  it("targets the reel's viewer from its route, and from its id when the route is missing", () => {
+    expect(notificationTarget(TK_PUSH)).toBe("/highlight/h-tk?source=push");
+    expect(notificationTarget({ type: "timekeeper_reel_ready", id: "h-2" })).toBe("/highlight/h-2?source=push");
+    expect(notificationTarget({ type: "timekeeper_reel_ready" })).toBeNull();
+  });
+
+  it("opens the viewer on a tap", () => {
+    tap(TK_PUSH);
+    expect(mockPush).toHaveBeenCalledWith("/highlight/h-tk?source=push");
+  });
+
+  it("is held during a match (never dropped) and routed once on exit", async () => {
+    expect(holdsDuringMatch(TK_PUSH)).toBe(true);
+    expect(holdsDuringMatch({ type: "timekeeper_reel_ready", id: "h-3" })).toBe(true);
+    expect(dropsDuringMatch(TK_PUSH)).toBe(false);
+    const leave = enterMatch();
+    tap(TK_PUSH, "tk-a");
+    expect(mockPush).not.toHaveBeenCalled();
+    leave();
+    await tick();
+    expect(mockPush.mock.calls).toEqual([["/highlight/h-tk?source=push"]]);
+  });
+
+  it("shows no foreground banner while in a match (it stays in the list), and a banner otherwise", async () => {
+    const handler = mockSetHandler.mock.calls[0][0].handleNotification as (n: unknown) => Promise<Record<string, boolean>>;
+    const note = (data: unknown) => ({ request: { content: { data } } });
+    expect((await handler(note(TK_PUSH))).shouldShowBanner).toBe(true);
+    const leave = enterMatch();
+    const inMatch = await handler(note(TK_PUSH));
+    expect(inMatch.shouldShowBanner).toBe(false);
+    expect(inMatch.shouldShowList).toBe(true);
+    leave();
+    await tick();
+  });
+});
+
 describe("a held highlight tap after the match exits", () => {
   const dismissTo = jest.fn();
 

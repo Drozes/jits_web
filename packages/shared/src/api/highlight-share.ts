@@ -13,7 +13,9 @@ import { isValidInstagramHandle, normalizeInstagramHandle } from "../utils/insta
 
 /**
  * Highlight reels phase 2: discovery and the share funnel (jr_be spec 015
- * sections 16.3 and 16.5). Own reels only, every wrapper returns a
+ * sections 16.3 and 16.5). Own reels, plus the read-only public winner
+ * reels of jr_be spec 025 (`getPublicHighlights`, `getPublicHighlightDetail`;
+ * nothing outbound is ever offered on those). Every wrapper returns a
  * `Result<T>` and never throws. The kill switch for every outbound action is
  * `prepare_highlight_share`, which refuses with HIGHLIGHT_SHARE_DISABLED
  * while `highlight_share_enabled` is off; the app calls it before every
@@ -32,6 +34,8 @@ type Client = SupabaseClient<Database>;
 export interface RawHighlightFlags {
   clips_enabled: boolean;
   share_enabled: boolean;
+  /** Additive (home feed, 2026-12): the public Home feed is on (`public_highlights_enabled` AND clips on). Absent on an older backend. */
+  public_enabled?: boolean;
 }
 
 /** One item of `get_my_highlights(...)`.items (spec 16.3.3). */
@@ -86,6 +90,41 @@ export interface RawMyHighlights {
   in_flight?: RawInFlightReel[] | null;
 }
 
+/**
+ * One item of `get_public_highlights(...)`.items and the body of
+ * `get_public_highlight_detail` (jr_be spec 025 sections 5.4 and 14): a winner reel of a
+ * match the caller did not compete in. Storage KEYS, never URLs: the client
+ * signs them (900 s TTL, jr_be spec 025 section 14).
+ */
+export interface RawPublicHighlightItem {
+  highlight_id: string;
+  match_id: string;
+  match_video_id: string;
+  version: number | string;
+  duration_s: number | string;
+  storage_path: string;
+  poster_path: string | null;
+  ready_at: string;
+  played_at: string;
+  match_type: string;
+  outcome: string;
+  subject: { athlete_id: string; display_name: string | null; instagram_handle: string | null };
+  opponent: { athlete_id: string; display_name: string | null } | null;
+  scope: string | null;
+  source_video_ids: string[] | null;
+  audio_mode: string | null;
+  /** How the reel relates to the caller (home feed contract, 2026-12). Absent on an older backend: read as `other`. */
+  relation?: string | null;
+}
+
+/** `get_public_highlights(p_limit, p_before, p_before_id, p_circle)` */
+export interface RawPublicHighlights {
+  enabled: boolean;
+  items: unknown[];
+  next_before: string | null;
+  next_before_id: string | null;
+}
+
 /** `get_highlight_detail(p_highlight_id)` */
 export interface RawHighlightDetail {
   highlight_id: string;
@@ -122,6 +161,8 @@ export type { HighlightShareStep, HighlightShareSourceTag } from "../constants/h
 export interface HighlightFlags {
   clipsEnabled: boolean;
   shareEnabled: boolean;
+  /** The public Home feed (other athletes' winner reels, timekeeper reels); false when the key is missing (older backend). */
+  publicEnabled: boolean;
 }
 
 export type HighlightMatchType = "ranked" | "casual";
@@ -197,6 +238,63 @@ export interface MyHighlights {
    * phases instead (spec 12.3).
    */
   inFlightSupported: boolean;
+}
+
+/**
+ * How a public reel relates to the caller (home feed contract O1, server
+ * precedence own > timed_by_you > friend > other; own reels never come from
+ * the public RPCs): `timed_by_you` is a match the caller filmed as its
+ * timekeeper (both athletes' reels, any outcome), `friend` a reel whose
+ * subject is an accepted friend, `other` everyone else's winner reel.
+ */
+export type PublicHighlightRelation = "friend" | "timed_by_you" | "other";
+
+/** Which slice of the public feed to read: `close` = friend + timed_by_you, `others` = other. */
+export type PublicHighlightCircle = "all" | "close" | "others";
+
+/** A public reel (jr_be spec 025 sections 5.4 and 14 plus `relation`, camel-cased). */
+export interface PublicHighlightItem {
+  highlightId: string;
+  matchId: string;
+  matchVideoId: string;
+  /** The live render (`live_render_total`). */
+  version: number;
+  durationS: number;
+  /** Storage key of the live mp4; sign before playing. */
+  storagePath: string;
+  /** Storage key of the live poster, or null. */
+  posterPath: string | null;
+  /** `live_ready_at`: the merge and cursor key. */
+  readyAt: string;
+  playedAt: string;
+  matchType: HighlightMatchType;
+  /** The reel's athlete: the match winner (or either athlete on a match you timed). */
+  subject: { athleteId: string; displayName: string; instagramHandle: string | null };
+  /** The other competitor (in the footage), or null when unknown. */
+  opponent: { athleteId: string; displayName: string } | null;
+  /** Fusion fields while multi-angle highlights are on, else null. */
+  scope: string | null;
+  sourceVideoIds: string[] | null;
+  audioMode: string | null;
+  /** How the reel relates to the caller; an unknown or missing value reads as `other` (no badge). */
+  relation: PublicHighlightRelation;
+}
+
+export interface PublicHighlights {
+  /** False while `public_highlights_enabled` (or clips) is off, and on a backend without jr_be spec 025. */
+  enabled: boolean;
+  items: PublicHighlightItem[];
+  /** Keyset cursor, verbatim from the server (never round-trip through Date); null on the last page. */
+  nextBefore: string | null;
+  nextBeforeId: string | null;
+}
+
+export interface GetPublicHighlightsOptions {
+  limit?: number;
+  before?: string;
+  beforeId?: string | null;
+  /** The slice to read (`p_circle`); omitted means the server default (`all`). */
+  circle?: PublicHighlightCircle;
 }
 
 export interface HighlightCaptionContext {
@@ -353,8 +451,9 @@ function filmedByOf(value: unknown): { filmedBy?: string } {
 }
 
 /**
- * Both highlight flags (`get_highlight_flags`). On ANY failure the result is
- * `{ ok: false }` and callers treat both flags as false (fail-closed).
+ * The highlight flags (`get_highlight_flags`). On ANY failure the result is
+ * `{ ok: false }` and callers treat every flag as false (fail-closed). Only a
+ * literal `true` turns a flag on; a missing key (an older backend) is false.
  */
 export async function getHighlightFlags(supabase: Client): Promise<Result<HighlightFlags>> {
   try {
@@ -364,7 +463,11 @@ export async function getHighlightFlags(supabase: Client): Promise<Result<Highli
     const raw = data as Partial<RawHighlightFlags>;
     return {
       ok: true,
-      data: { clipsEnabled: raw.clips_enabled === true, shareEnabled: raw.share_enabled === true },
+      data: {
+        clipsEnabled: raw.clips_enabled === true,
+        shareEnabled: raw.share_enabled === true,
+        publicEnabled: raw.public_enabled === true,
+      },
     };
   } catch (err) {
     return { ok: false, error: unexpected("getHighlightFlags", err) };
@@ -423,6 +526,122 @@ export async function getMyHighlights(
     };
   } catch (err) {
     return { ok: false, error: unexpected("getMyHighlights", err) };
+  }
+}
+
+/**
+ * One public item, or null when it is unusable: a missing `highlight_id`,
+ * `match_id`, `match_video_id`, `storage_path` or `subject.athlete_id` drops
+ * THAT item only, never the page. Every other key is read tolerantly.
+ */
+export function toPublicHighlightItem(raw: unknown): PublicHighlightItem | null {
+  if (!isObject(raw)) return null;
+  const highlightId = strOrNull(raw.highlight_id);
+  const matchId = strOrNull(raw.match_id);
+  const storagePath = strOrNull(raw.storage_path);
+  const subject = isObject(raw.subject) ? raw.subject : null;
+  const subjectId = subject ? strOrNull(subject.athlete_id) : null;
+  const matchVideoId = strOrNull(raw.match_video_id);
+  if (!highlightId || !matchId || !matchVideoId || !storagePath || !subject || !subjectId) return null;
+  const opponent = isObject(raw.opponent) ? raw.opponent : null;
+  const opponentId = opponent ? strOrNull(opponent.athlete_id) : null;
+  const sourceIds = Array.isArray(raw.source_video_ids)
+    ? raw.source_video_ids.filter((v): v is string => typeof v === "string" && v.length > 0)
+    : null;
+  return {
+    highlightId,
+    matchId,
+    matchVideoId,
+    version: num(raw.version),
+    durationS: num(raw.duration_s),
+    storagePath,
+    posterPath: strOrNull(raw.poster_path),
+    readyAt: typeof raw.ready_at === "string" ? raw.ready_at : "",
+    playedAt: typeof raw.played_at === "string" ? raw.played_at : "",
+    matchType: matchTypeOf(raw.match_type),
+    subject: {
+      athleteId: subjectId,
+      displayName: strOrNull(subject.display_name) ?? "",
+      instagramHandle: strOrNull(subject.instagram_handle),
+    },
+    opponent: opponent && opponentId ? { athleteId: opponentId, displayName: strOrNull(opponent.display_name) ?? "" } : null,
+    scope: strOrNull(raw.scope),
+    sourceVideoIds: sourceIds,
+    audioMode: strOrNull(raw.audio_mode),
+    relation: relationOf(raw.relation),
+  };
+}
+
+function relationOf(v: unknown): PublicHighlightRelation {
+  return v === "friend" || v === "timed_by_you" ? v : "other";
+}
+
+const PUBLIC_DISABLED: PublicHighlights = { enabled: false, items: [], nextBefore: null, nextBeforeId: null };
+
+/**
+ * Other athletes' public reels, newest first (`get_public_highlights`):
+ * winner reels of completed ranked matches the caller did not compete in,
+ * plus both athletes' reels of matches the caller timed, each tagged with
+ * its `relation`; `circle` reads one slice (`close` or `others`). Each
+ * option is sent only when set. A backend without jr_be spec 025 ("function not found")
+ * reads as the disabled empty result with `ok: true`: never an error surface.
+ */
+export async function getPublicHighlights(
+  supabase: Client,
+  opts: GetPublicHighlightsOptions = {},
+): Promise<Result<PublicHighlights>> {
+  try {
+    const args = {
+      ...(opts.limit !== undefined ? { p_limit: opts.limit } : {}),
+      ...(opts.before ? { p_before: opts.before } : {}),
+      ...(opts.beforeId ? { p_before_id: opts.beforeId } : {}),
+      ...(opts.circle ? { p_circle: opts.circle } : {}),
+    };
+    const { data, error } = await supabase.rpc("get_public_highlights", args);
+    if (error) {
+      if (isMissingRpcError(error)) return { ok: true, data: { ...PUBLIC_DISABLED } };
+      return { ok: false, error: mapPostgrestError(error, "highlight_public_highlights") };
+    }
+    if (!isObject(data)) return { ok: false, error: MALFORMED };
+    const raw = data as Partial<RawPublicHighlights>;
+    if (raw.enabled !== true) return { ok: true, data: { ...PUBLIC_DISABLED } };
+    const items = Array.isArray(raw.items)
+      ? raw.items.map(toPublicHighlightItem).filter((i): i is PublicHighlightItem => i !== null)
+      : [];
+    const nextBefore = strOrNull(raw.next_before);
+    return {
+      ok: true,
+      data: { enabled: true, items, nextBefore, nextBeforeId: nextBefore ? strOrNull(raw.next_before_id) : null },
+    };
+  } catch (err) {
+    return { ok: false, error: unexpected("getPublicHighlights", err) };
+  }
+}
+
+/**
+ * One public winner reel by id (`get_public_highlight_detail`): the deep-link
+ * fallback and the re-sign read. HINT `highlight_not_found` (every "not
+ * public for you" case, identically) maps to HIGHLIGHT_NOT_FOUND, the same
+ * code `getHighlightDetail` uses. A backend without jr_be spec 025 reads as not
+ * found too.
+ */
+export async function getPublicHighlightDetail(
+  supabase: Client,
+  highlightId: string,
+): Promise<Result<PublicHighlightItem>> {
+  try {
+    const { data, error } = await supabase.rpc("get_public_highlight_detail", { p_highlight_id: highlightId });
+    if (error) {
+      if (isMissingRpcError(error)) {
+        return { ok: false, error: { code: "HIGHLIGHT_NOT_FOUND", message: "That highlight no longer exists." } };
+      }
+      return { ok: false, error: mapPostgrestError(error, "highlight_public_detail") };
+    }
+    const item = toPublicHighlightItem(data);
+    if (!item) return { ok: false, error: MALFORMED };
+    return { ok: true, data: item };
+  } catch (err) {
+    return { ok: false, error: unexpected("getPublicHighlightDetail", err) };
   }
 }
 

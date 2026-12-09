@@ -18,10 +18,11 @@ export { ReelPager } from "./reel-pager";
  * start: any link without a pager session). Full screen, edge to edge like
  * the pager's pages, no swipe. A video surface: the dark "void" tokens in
  * both themes (`ForceDarkTheme`, like the match video player) and a light
- * status bar. Always the athlete's own reel (`get_highlight_detail` reads
- * only the caller's), so every owner action is offered. When shared reels
- * ship, a deep link to a reel that is not yours must set `canManage` false
- * and pass the lane item, so the page offers Report instead (jits-rog5.11).
+ * status bar. Normally the athlete's own reel (`get_highlight_detail` reads
+ * only the caller's), so every owner action is offered. When the own read
+ * answers not found, `ViewerPage` falls back to the public winner reel of
+ * that id (jr_be spec 025 section 14), whose page forces `canManage` false and
+ * offers only Report (jits-rog5.11).
  */
 export function ViewerScreen({ id, source, arrivalShare = false }: { id: string | undefined; source: HighlightShareSourceTag; arrivalShare?: boolean }) {
   const close = useViewerClose();

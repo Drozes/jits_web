@@ -29,6 +29,25 @@ describe("reel tile copy", () => {
     expect(sourceChip({ source: "elo" })?.label).toBe("ELO RATED");
   });
 
+  it("D2: own chips YOU only on a mixed Home (ownChip), and adds no words to the own label", () => {
+    expect(sourceChip({ source: "own" }, { ownChip: true })).toEqual({ label: "YOU", a11y: "" });
+    expect(sourceChip({ source: "own" }, { ownChip: false })).toBeNull();
+  });
+
+  it("D2: timed chips YOU TIMED, a public reel chips nothing; the a11y words follow", () => {
+    expect(sourceChip({ source: "timed" })).toEqual({ label: "YOU TIMED", a11y: ", from a match you timed" });
+    expect(sourceChip({ source: "public" })).toBeNull();
+    expect(sourceChip({ source: "friend" })).toEqual({ label: "FRIEND", a11y: ", from a friend" });
+    expect(readyA11yLabel({ isOwn: false, opponentName: "Dana Okafor", unseen: false, source: "public" })).toBe("Watch Dana Okafor's highlight");
+    expect(readyA11yLabel({ isOwn: false, opponentName: "Dana Okafor", unseen: false, source: "timed" })).toBe(
+      "Watch Dana Okafor's highlight, from a match you timed",
+    );
+    expect(readyA11yLabel({ isOwn: false, opponentName: "Dana Okafor", unseen: false, source: "friend" })).toBe(
+      "Watch Dana Okafor's highlight, from a friend",
+    );
+    expect(readyA11yLabel({ isOwn: true, opponentName: "Sam", unseen: true, source: "own" })).toBe("Watch your highlight vs Sam, unwatched");
+  });
+
   it("captions: vs {opp} when own, the subject's name otherwise, nothing when unknown", () => {
     expect(readyCaption({ isOwn: true, opponentName: " D. Okafor " })).toBe("vs D. Okafor");
     expect(readyCaption({ isOwn: false, opponentName: "K. Ito" })).toBe("K. Ito");
