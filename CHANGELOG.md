@@ -17,6 +17,14 @@ JS-only (OTA-eligible on runtime 1.1 from `development`, and on runtime 1.0 as a
 **Tests**
 - New: `packages/shared/src/api/rankings.test.ts`, `apps/mobile/__tests__/components/admin/ranking-visibility.test.tsx`. Rewritten: `apps/mobile/__tests__/lib/leaderboard/use-leaderboard-data.test.tsx` (server rank, fallback path, no fallback on other errors).
 
+### Mobile: save match film to Photos from match detail (owner request 2026-12-09)
+
+**Added**
+- Match detail's Film status plate has a Save to Photos control beside each playable angle's Watch, for an athlete of the match (the timekeeper's plate has none); the same save, states and kill switch as the film player (`FilmSaveButton` `variant="plate"`, a `rowAction` on `FilmStatusPlate` and `FilmStatusRow`; the verdict and the timekeeper's film are unchanged).
+
+**Changed**
+- AI insight that shows only because the viewer is an admin or founder carries an "ADMIN" tag (mono caps, the tier badge's outline, never red or amber): the AI BREAKDOWN heading beside the tier, the KEY MOMENTS heading, and the web analysis viewer's tabs (`apps/mobile/components/match-detail/admin-tag.tsx`). Athletes' view is unchanged.
+
 ### Mobile: save match film to Photos (owner request 2026-12-09)
 
 **Added**

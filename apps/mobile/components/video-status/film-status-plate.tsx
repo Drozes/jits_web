@@ -15,6 +15,8 @@ interface FilmStatusPlateProps {
   variant?: "detail" | "verdict";
   onWatch?: (videoId: string) => void;
   watchLabel?: (row: FilmRow) => string;
+  /** A trailing control on each playable row (match detail's Save to Photos); absent everywhere else. */
+  rowAction?: (videoId: string) => React.ReactNode;
   testID?: string;
 }
 
@@ -28,7 +30,7 @@ interface FilmStatusPlateProps {
  * No live region (deck 10.1): state changes are announced by
  * `useFilmStatusAnnouncements`, from the focused screen only.
  */
-export function FilmStatusPlate({ matchId, view, variant = "detail", onWatch, watchLabel, testID = "film-status" }: FilmStatusPlateProps) {
+export function FilmStatusPlate({ matchId, view, variant = "detail", onWatch, watchLabel, rowAction, testID = "film-status" }: FilmStatusPlateProps) {
   const p = usePalette();
   const { retry, discard } = useUploadActions(matchId);
   useFilmStatusAnnouncements(view);
@@ -51,6 +53,7 @@ export function FilmStatusPlate({ matchId, view, variant = "detail", onWatch, wa
               watchLabel={watchLabel}
               onRetry={retry}
               onDiscard={discard}
+              rowAction={rowAction}
             />
           ))}
         </View>
