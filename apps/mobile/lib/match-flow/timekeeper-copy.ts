@@ -145,7 +145,6 @@ export const TIMEKEEPER_COPY = {
   "TK-L0": "SYNCED TO SERVER CLOCK · ALL PHONES",
 
   // Live (B7).
-  "TK-L1": "YOU RUN THE CLOCK",
   "TK-L2": (name: string) => `${up(name)} RUNS THE CLOCK`,
   "TK-L3": "CAMERA STOPPED · KEEP RUNNING THE CLOCK",
   "TK-L4": "Restart camera",

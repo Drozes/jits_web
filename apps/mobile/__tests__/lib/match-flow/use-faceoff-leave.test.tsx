@@ -211,10 +211,11 @@ describe("an athlete's Leave (cancel_for_all, the default)", () => {
 });
 
 describe("the timekeeper's Leave before the start (timekeeper_seat, A5)", () => {
-  it("asks with TK-K14, naming both athletes challenger first", async () => {
+  it("asks with TK-K14's title and buttons and the TKS-N13 body, naming both athletes challenger first (PM-TKS-88 M-1)", async () => {
     const { result } = setup({ leave: "timekeeper_seat", roles: timekeeperRoles });
     const alert = await leaveAndAnswer(result, false);
-    expect(alert).toHaveBeenCalledWith("Stop timekeeping?", "M. Reyes and D. Okafor will pick a new timekeeper.", [
+    expect(alert.mock.calls[0][1]).not.toBe("M. Reyes and D. Okafor will pick a new timekeeper.");
+    expect(alert).toHaveBeenCalledWith("Stop timekeeping?", "M. Reyes and D. Okafor stay ready while we find someone else.", [
       expect.objectContaining({ text: "Keep timekeeping", style: "cancel" }),
       expect.objectContaining({ text: "Leave", style: "destructive" }),
     ]);

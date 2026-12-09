@@ -309,6 +309,19 @@ describe("Start (TK-K6) and its reason (frames 1, 2, 3, 6; P-TKS-04 frame 6)", (
     expect(await reasonFor(tkState({ ready: [CH, OP], startBlockers: ["weight_flagged"] }))).toEqual({ reason: "ON HOLD · WEIGHT CHECK", disabled: true });
   });
 
+  it("PM-TKS-88 M-3: during a weight hold the line under Start is TKS-211 (P-TKS-04 frame 6), not the stay-in-the-app line", async () => {
+    const held = render(<Screen state={tkState({ ready: [CH, OP], startBlockers: ["weight_flagged"] })} />);
+    await flush();
+    expect(textOf(held, "faceoff-hold-line")).toBe(C["TKS-211"]);
+    expect(held.queryByTestId("faceoff-stay-in-app")).toBeNull();
+    held.unmount();
+    // Negative: with no hold the stay-in-the-app line is back and TKS-211 is gone.
+    const open = render(<Screen state={tkState({ ready: [CH, OP], startBlockers: [] })} />);
+    await flush();
+    expect(textOf(open, "faceoff-stay-in-app")).toBe(C["TKS-228"]);
+    expect(open.queryByTestId("faceoff-hold-line")).toBeNull();
+  });
+
   it("before the first state read: WAITING FOR BOTH ATHLETES", async () => {
     expect(await reasonFor(null as unknown as TimekeeperMatchState)).toEqual({ reason: C["TK-K7"], disabled: true });
   });
@@ -672,7 +685,10 @@ describe("Leave: the seat's drop-out before the start (A5, R21; TK-K14)", () => 
     const want = C["TK-K14"]({ a: "M. Reyes", b: "D. Okafor" });
     expect(alert).toHaveBeenCalledTimes(1);
     const [title, body, buttons] = alert.mock.calls[0];
-    expect({ title, body, buttons: buttons?.map((b) => b.text) }).toEqual({ title: want.title, body: want.body, buttons: [want.cancel, want.confirm] });
+    // PM-TKS-88 M-1: TK-K14's title and buttons, the body TKS-N13; never TK-K14's false body.
+    const n13 = C["TKS-N13"]({ athleteA: "M. Reyes", athleteB: "D. Okafor" });
+    expect({ title, body, buttons: buttons?.map((b) => b.text) }).toEqual({ title: want.title, body: n13, buttons: [want.cancel, want.confirm] });
+    expect(body).not.toBe(want.body);
   });
 
   it("confirmed: leave_match_as_timekeeper, then TK-K17 and the exit, with no cancel for the athletes", async () => {

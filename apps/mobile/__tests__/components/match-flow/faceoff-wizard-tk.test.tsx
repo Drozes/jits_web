@@ -258,7 +258,8 @@ describe("the timekeeper", () => {
     expect(leave.props.accessibilityLabel).toBe("Leave");
     fireEvent.press(leave);
     const want = C["TK-K14"]({ a: "M. Reyes", b: "D. Okafor" });
-    expect(alert.mock.calls[0].slice(0, 2)).toEqual([want.title, want.body]);
+    // PM-TKS-88 M-1: the body is TKS-N13.
+    expect(alert.mock.calls[0].slice(0, 2)).toEqual([want.title, C["TKS-N13"]({ athleteA: "M. Reyes", athleteB: "D. Okafor" })]);
   });
 });
 

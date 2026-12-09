@@ -23,6 +23,8 @@ const F_FINAL_DELETED = [
   "TK-T2", "TK-T7", "TK-K1", "TK-K2", "TK-K5", "TK-K8", "TK-K9", "TK-K11",
   "TK-R1", "TK-R2", "TK-R3", "TK-ED2", "TK-ED6", "TK-RC2", "TK-RC3",
 ] as const;
+/** Retired by PM-TKS-88 once their last screen stopped rendering them (M-4: TK-L1). */
+const PM88_DELETED = ["TK-L1"] as const;
 
 const A = "M. Reyes";
 const B = "D. Okafor";
@@ -70,7 +72,6 @@ const RENDERED: Record<TimekeeperCopyId, unknown> = {
   "TK-K16": C["TK-K16"],
   "TK-K17": C["TK-K17"],
   "TK-L0": C["TK-L0"],
-  "TK-L1": C["TK-L1"],
   "TK-L2": C["TK-L2"](NAME),
   "TK-L3": C["TK-L3"],
   "TK-L4": C["TK-L4"],
@@ -168,7 +169,6 @@ const DECK: Record<TimekeeperCopyId, unknown> = {
   },
   "TK-K17": "You're no longer timekeeping this match.",
   "TK-L0": "SYNCED TO SERVER CLOCK · ALL PHONES",
-  "TK-L1": "YOU RUN THE CLOCK",
   "TK-L2": "J. CRUZ RUNS THE CLOCK",
   "TK-L3": "CAMERA STOPPED · KEEP RUNNING THE CLOCK",
   "TK-L4": "Restart camera",
@@ -270,6 +270,8 @@ describe("TIMEKEEPER_COPY", () => {
     }
     // The F-final cleanup (PM-TKS-37; CONTRACT part 2 9.2): the retired and replaced shipped ids no code used.
     for (const id of F_FINAL_DELETED) expect(Object.keys(C)).not.toContain(id);
+    // PM-TKS-88: ids retired once no screen rendered them.
+    for (const id of PM88_DELETED) expect(Object.keys(C)).not.toContain(id);
   });
 });
 
