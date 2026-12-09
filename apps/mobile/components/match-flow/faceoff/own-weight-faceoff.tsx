@@ -111,12 +111,11 @@ export function OwnWeightFaceoffAboveCamera({ matchId, mode, me, opponent }: Own
   );
 }
 
-/** Below the camera: the flag panels, the status line, "Ready at {w} lbs", "Not my weight? Edit" and the edit sheet. */
-export function OwnWeightFaceoffBody({ matchId, mode, opponent }: OwnWeightFaceoffProps): React.ReactElement | null {
+/** What the body and the pinned action block both draw from (one model, read by each). */
+function useOwnWeightBody({ matchId, mode, opponent }: OwnWeightFaceoffProps) {
   const f = useFaceoffContext();
   const ow = f.ownWeight;
   const film = useFilmCard(matchId);
-  const [editing, setEditing] = React.useState(false);
   const seat = mode === "timekeeper" ? (ow?.state?.seat ?? null) : null;
   const awaySeconds = useSecondsLeft(seat?.state === "away" ? seat.seatFailAt : null);
   useRerenderAt(seat?.state === "not_ready" ? cantFilmDueAt(seat.cantFilmSince) : null);
@@ -141,7 +140,6 @@ export function OwnWeightFaceoffBody({ matchId, mode, opponent }: OwnWeightFaceo
   // Nothing appears above a primary (plan 5.2; REVIEW-B-r1 M-3): while Ready is on screen the one swap goes below it.
   const swapBelow = line.swap && !ow.meReady;
   const status = <OwnWeightStatus line={swapBelow ? { ...line, swap: false } : line} onSwap={() => void ow.swap()} swapBusy={ow.busy != null} />;
-  const flagger = opponent.shortName;
   // PM-TKS-89: after the opponent's edit cleared my ready, Ready shows at once, even while an earlier start
   // call is still in flight (that call can only be refused athletes_not_ready, re-read silently, plan 5.3).
   const clearedNow = ow.cleared && !ow.meReady;
@@ -150,6 +148,36 @@ export function OwnWeightFaceoffBody({ matchId, mode, opponent }: OwnWeightFaceo
   const showEdit = ow.panel === "none" && !ow.hold;
   // Until the first state read lands there is no opponent weight to be ready at (m-5), and a stale tap waits for its re-read (n-6).
   const readyBlocked = ow.state == null || ow.rereading || ow.busy != null;
+  const ready = showReady ? (
+    <Button
+      testID="ready-button"
+      label={readyLabel(ow.myWeight ?? f.myWeight)}
+      height={64}
+      busy={ow.busy === "ready"}
+      disabled={readyBlocked}
+      onPress={() => void ow.ready()}
+    />
+  ) : null;
+  return { f, ow, status, swapBelow, showEdit, ready, flagger: opponent.shortName };
+}
+
+/**
+ * The rows under the two reserved links of the action block: "Not my weight? Edit" and the swap (each 44 pt,
+ * a 12 pt gap), so the swap arriving under Ready never pushes Ready up (VISUAL-CONFORMANCE M-2).
+ */
+export const OWN_WEIGHT_BELOW_READY_MIN_HEIGHT = 44 * 2 + 12;
+
+/**
+ * Below the camera, in the scroll: the flag panels (P-TKS-04) with their own status line and primaries. With no
+ * panel up, the status line, Ready, Edit and the swap are the pinned action block's (`OwnWeightFaceoffActions`),
+ * which the wizard draws under its scroll, so nothing in the scroll (the film preview, the nobody-recording alert,
+ * the opponent's UPDATED line) can move Ready (VISUAL-CONFORMANCE M-2, m-7, m-10; PM-TKS-91).
+ */
+export function OwnWeightFaceoffBody(props: OwnWeightFaceoffProps): React.ReactElement | null {
+  const m = useOwnWeightBody(props);
+  if (!m || m.ow.panel === "none") return null;
+  const { ow, status, ready, swapBelow, flagger } = m;
+  const { opponent } = props;
   return (
     <View style={{ gap: 12 }}>
       {ow.panel === "subject_answer" ? (
@@ -161,28 +189,48 @@ export function OwnWeightFaceoffBody({ matchId, mode, opponent }: OwnWeightFaceo
           {status}
           {ow.panel === "decide" ? <DecisionCard ow={ow} opponentName={opponent.shortName} /> : null}
           {ow.panel === "decide_no_answer" ? <NoAnswerCard ow={ow} opponentName={opponent.shortName} /> : null}
-          {showReady ? (
-            <Button
-              testID="ready-button"
-              label={readyLabel(ow.myWeight ?? f.myWeight)}
-              height={64}
-              busy={ow.busy === "ready"}
-              disabled={readyBlocked}
-              onPress={() => void ow.ready()}
-            />
-          ) : null}
+          {ready}
         </>
       )}
-      {showEdit ? (
-        <TextLink
-          testID="own-weight-edit"
-          label={TIMEKEEPER_COPY["TKS-033"]}
-          disabled={!editLinkEnabled(ow.editsLeft) || ow.busy != null || f.starting}
-          onPress={() => setEditing(true)}
-        />
-      ) : null}
       {swapBelow ? (
         <TextLink testID="own-weight-swap" label={TIMEKEEPER_COPY["TKS-076"]} disabled={ow.busy != null} onPress={() => void ow.swap()} />
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * The pinned action block (P-TKS-03 frames 1 to 5b draw it low on the screen): with no flag panel up, the status
+ * line, "Ready at {w} lbs", then a reserved two-row slot for "Not my weight? Edit" and the swap. The wizard draws it
+ * under its scroll, bottom-anchored, so Ready never moves while anything above it in the scroll mounts, unmounts or
+ * grows; a longer status line grows upward. The edit sheet lives here with its link.
+ */
+export function OwnWeightFaceoffActions(props: OwnWeightFaceoffProps): React.ReactElement | null {
+  const m = useOwnWeightBody(props);
+  const [editing, setEditing] = React.useState(false);
+  if (!m) return null;
+  const { f, ow, status, ready, swapBelow, showEdit } = m;
+  const { matchId, opponent } = props;
+  return (
+    <View testID="own-weight-actions" style={{ gap: 12 }}>
+      {ow.panel === "none" ? (
+        <>
+          {status}
+          {ready}
+          <View testID="own-weight-actions-below" style={{ minHeight: OWN_WEIGHT_BELOW_READY_MIN_HEIGHT, gap: 12 }}>
+            {showEdit ? (
+              <TextLink
+                testID="own-weight-edit"
+                label={TIMEKEEPER_COPY["TKS-033"]}
+                disabled={!editLinkEnabled(ow.editsLeft) || ow.busy != null || f.starting}
+                onPress={() => setEditing(true)}
+              />
+            ) : null}
+            {swapBelow ? (
+              <TextLink testID="own-weight-swap" label={TIMEKEEPER_COPY["TKS-076"]} disabled={ow.busy != null} onPress={() => void ow.swap()} />
+            ) : null}
+          </View>
+        </>
       ) : null}
       <OwnWeightEditSheet
         visible={editing}

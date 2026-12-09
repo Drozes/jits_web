@@ -68,6 +68,7 @@ import type { SeatView, TimekeeperMatchState } from "@jits/shared/api/timekeeper
 import { FaceoffProvider } from "@/components/match-flow/faceoff/faceoff-context";
 import {
   OwnWeightFaceoffAboveCamera,
+  OwnWeightFaceoffActions,
   OwnWeightFaceoffBody,
   OwnWeightFaceoffTop,
   type OwnWeightFaceoffProps,
@@ -137,6 +138,8 @@ function Screen({ st }: { st: TimekeeperMatchState }) {
           <OwnWeightFaceoffAboveCamera {...props} />
           <View testID="camera-slot" />
           <OwnWeightFaceoffBody {...props} />
+          {/* The wizard docks the action block under its scroll (VISUAL-CONFORMANCE M-2). */}
+          <OwnWeightFaceoffActions {...props} />
         </FaceoffProvider>
       </MatchSyncProvider>
     </MatchFlowProvider>

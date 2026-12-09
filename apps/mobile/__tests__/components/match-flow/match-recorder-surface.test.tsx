@@ -77,6 +77,8 @@ jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 
 jest.mock("@/lib/theme/use-theme", () => ({
   useThemedTokens: () => ({ textPrimary: "#E8EDF2", textSecondary: "#9AA4AE" }),
+  // The timekeeper's lock line reads the palette (VISUAL-CONFORMANCE m-2).
+  useResolvedColorScheme: () => "dark",
 }));
 jest.mock("lucide-react-native", () => {
   const RN = require("react-native");
@@ -216,6 +218,22 @@ describe("the timekeeper (A21)", () => {
     await settle();
     await cameraReady();
     expect(mockRecorder.markCameraReady).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the timekeeper's locked record line beside the preview (VISUAL-CONFORMANCE m-2)", () => {
+  it("with recordLock the notes carry YOU ALWAYS RECORD and TKS-150 in place of the preview line", async () => {
+    const s = render(<MatchRecorderCamera step="ready" capture={TIMEKEEPER} optedIn recordLock />);
+    await settle();
+    expect(s.getByTestId("faceoff-record-locked").props.accessibilityLabel).toBe("You always record. Recording starts with the match.");
+    expect(s.queryByText("Preview only. Recording starts with the match.")).toBeNull();
+  });
+
+  it("negative: without it (every other viewer) the shipped preview line and no lock line", async () => {
+    const s = renderCamera(TIMEKEEPER);
+    await settle();
+    s.getByText("Preview only. Recording starts with the match.");
+    expect(s.queryByTestId("faceoff-record-locked")).toBeNull();
   });
 });
 

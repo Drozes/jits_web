@@ -10,6 +10,7 @@ import { useCaptureBitrate } from "@/lib/video/use-capture-bitrate";
 import { CameraOverlay, type Viewfinder } from "./camera-overlay";
 import { useMatchRecorder, useMatchRecordingCapture } from "./match-recorder-context";
 import { useFilmCard } from "@/lib/match-flow/own-weight-film-store";
+import { LockedRecordLine } from "./faceoff/timekeeper-record-lock";
 
 /** The framing hint under the ready preview (the match-loop label contract reads it by this id). */
 export const READY_HINT_TEST_ID = "ready-capture-hint";
@@ -51,6 +52,7 @@ export function MatchRecorderCamera({
   optedIn = true,
   capture,
   matchId = null,
+  recordLock = false,
 }: {
   /** The wizard's step; null before any match step (practice's lobby and wait). */
   step: MatchStep | null;
@@ -65,6 +67,12 @@ export function MatchRecorderCamera({
   capture: CapturePolicy;
   /** The match (the capture prep's key, dynamic capture bitrate 16.7); null for practice, which never probes. */
   matchId?: string | null;
+  /**
+   * The timekeeper's face-off: the notes beside the preview carry the locked record line ("YOU ALWAYS RECORD",
+   * "Recording starts with the match.") in place of the preview line (P-TKS-05 frames 1 to 3 and 6; VISUAL-CONFORMANCE
+   * m-2). Default false: every other viewer's notes as shipped.
+   */
+  recordLock?: boolean;
 }) {
   const recorder = useMatchRecorder();
   // The own-weight film card already says "Recording starts with the match." (TKS-150): no second line under its preview (REVIEW-B-r1 m-11).
@@ -123,7 +131,7 @@ export function MatchRecorderCamera({
         layout={fullscreen ? "fullscreen" : "card"}
         viewfinder={viewfinder}
       />
-      {notes ? <ReadyNotes hint={hint} beside={beside} previewLine={!ownWeightCard} /> : null}
+      {notes ? <ReadyNotes hint={hint} beside={beside} previewLine={!ownWeightCard && !recordLock} lock={recordLock} /> : null}
     </View>
   );
 }
@@ -134,9 +142,10 @@ export function MatchRecorderCamera({
  * stays upright, `MatchOrientationController`). Beside the narrow 9:16 card,
  * else under the card.
  */
-function ReadyNotes({ hint, beside, previewLine }: { hint: ReadyHintId | null; beside: boolean; previewLine: boolean }) {
+function ReadyNotes({ hint, beside, previewLine, lock = false }: { hint: ReadyHintId | null; beside: boolean; previewLine: boolean; lock?: boolean }) {
   const lines = (
     <>
+      {lock ? <LockedRecordLine /> : null}
       {previewLine ? (
         <Text className="font-mono tabular-nums text-micro text-ink-3 uppercase tracking-caps-l">
           Preview only. Recording starts with the match.

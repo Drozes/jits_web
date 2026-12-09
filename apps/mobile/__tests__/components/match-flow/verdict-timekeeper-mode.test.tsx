@@ -405,6 +405,41 @@ describe("the shipped Film status plate, verdict variant, multi-angle default (F
   });
 });
 
+/**
+ * ACCEPTANCE F07.4-e (Round 3b item 3, a board note): this athlete's filming was off, so only the timekeeper's
+ * angle is coming. The shipped Film plate shows one row, no keep-open line, "Your film is on its way." and
+ * "Your highlight starts as soon as it's in."
+ */
+describe("filming off: the single-row Film plate (F07.4-e)", () => {
+  function timekeeperOnly() {
+    const status = statusFixture({ angles_expected: 1, angles_pending: 1, angles: [angle("tk", "uploading", { progress_pct: 64 })] });
+    const view = deriveFilmStatus({ status, viewerId: ME, local: null, nowMs: NOW, clockOffsetMs: 0 });
+    return { status, view };
+  }
+
+  it("one row, the one-angle line and helper, no keep-open line", async () => {
+    setMockFilmStatus(timekeeperOnly());
+    const s = renderTk();
+    await flush();
+    const plate = s.getByTestId("verdict-film");
+    within(plate).getByText(PHASE_COPY.collectingOneLine);
+    within(plate).getByText(PHASE_COPY.collectingOneHelper);
+    // One angle row (its role and tag parts carry their own testIDs).
+    const rows = within(plate).queryAllByTestId(/^film-row-/).filter((r) => !/^film-row-(role|tag|retry|discard)-/.test(String(r.props.testID)));
+    expect(rows).toHaveLength(1);
+    expect(within(plate).queryByText(keepOpenCopy(false))).toBeNull();
+  });
+
+  it("negative: with my own angle uploading, the keep-open line shows and the line counts the phones", async () => {
+    setMockFilmStatus(threeAngles(false));
+    const s = renderTk();
+    await flush();
+    const plate = s.getByTestId("verdict-film");
+    within(plate).getByText(keepOpenCopy(false));
+    expect(within(plate).queryByText(PHASE_COPY.collectingOneLine)).toBeNull();
+  });
+});
+
 describe("the dispute window (PM-TKS-1, F07.4-f)", () => {
   it("negative: once the window has closed, the line and the link are gone; Back to Arena stays", async () => {
     const s = renderTk({ match: { dispute_locks_at: new Date(Date.now() - 60_000).toISOString() } });

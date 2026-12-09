@@ -16,7 +16,7 @@
  */
 import * as React from "react";
 import { Alert, BackHandler, Linking } from "react-native";
-import { act, fireEvent, render } from "@testing-library/react-native";
+import { act, fireEvent, render, within } from "@testing-library/react-native";
 
 jest.mock("lucide-react-native", () => {
   const RN = require("react-native");
@@ -102,7 +102,7 @@ jest.mock("@jits/shared/hooks/use-session-match-sync", () => ({ useSessionMatchS
 
 import type { TimekeeperMatchState } from "@jits/shared/api/timekeeper";
 import { FaceoffProvider } from "@/components/match-flow/faceoff/faceoff-context";
-import { FaceoffTimekeeper, FaceoffTimekeeperTop, __resetPostAcceptSeatsForTests } from "@/components/match-flow/faceoff/faceoff-timekeeper";
+import { FaceoffTimekeeper, FaceoffTimekeeperTop, START_REASON_SLOT_MIN_HEIGHT, __resetPostAcceptSeatsForTests } from "@/components/match-flow/faceoff/faceoff-timekeeper";
 import { toast } from "@/components/ui/toast";
 import { MatchFlowProvider } from "@/lib/match-flow/match-flow-context";
 import { MatchSyncProvider } from "@/lib/match-flow/match-sync-context";
@@ -312,7 +312,12 @@ describe("Start (TK-K6) and its reason (frames 1, 2, 3, 6; P-TKS-04 frame 6)", (
   it("PM-TKS-88 M-3: during a weight hold the line under Start is TKS-211 (P-TKS-04 frame 6), not the stay-in-the-app line", async () => {
     const held = render(<Screen state={tkState({ ready: [CH, OP], startBlockers: ["weight_flagged"] })} />);
     await flush();
-    expect(textOf(held, "faceoff-hold-line")).toBe(C["TKS-211"]);
+    // The harness reads the line by an accessible View's testID and label (idb lists no Text's testID).
+    const hold = held.getByTestId("faceoff-hold-line");
+    expect(hold.props.accessible).toBe(true);
+    expect(hold.props.accessibilityLabel).toBe(C["TKS-211"]);
+    within(hold).getByText(C["TKS-211"]);
+    expect(hold.type).toBe("View");
     expect(held.queryByTestId("faceoff-stay-in-app")).toBeNull();
     held.unmount();
     // Negative: with no hold the stay-in-the-app line is back and TKS-211 is gone.
@@ -342,10 +347,10 @@ describe("Start (TK-K6) and its reason (frames 1, 2, 3, 6; P-TKS-04 frame 6)", (
     expect(textOf(s, "faceoff-stay-in-app")).toBe("Stay in the app. Away for more than 30 s, we ask someone else.");
   });
 
-  it("the locked record line: You always record, Recording starts with the match.", async () => {
+  it("the locked record line is the camera slot's now, beside the preview (VISUAL-CONFORMANCE m-2): never in the body", async () => {
     const s = render(<Screen />);
     await flush();
-    expect(s.getByTestId("faceoff-record-locked").props.accessibilityLabel).toBe("You always record. Recording starts with the match.");
+    expect(s.queryByTestId("faceoff-record-locked")).toBeNull();
     expect(s.queryByText("Record from my phone")).toBeNull();
   });
 
@@ -467,6 +472,73 @@ describe("camera denied: the seat ends at once, with the reason (frame 5; B-43, 
     ]) {
       expect([rel, /openSettings/.test(read(rel))]).toEqual([rel, false]);
     }
+  });
+});
+
+/**
+ * VISUAL-CONFORMANCE M-1 (PM-TKS-91): nothing mounts or unmounts above Start.
+ * The structural siblings above Start (the record line, the consent slot once
+ * shown, the rows, the reason slot) are the same before and after the moment
+ * Start turns red, so its position does not change.
+ */
+function structureAboveStart(s: ReturnType<typeof render>): string[] {
+  const ids: string[] = [];
+  const walk = (n: unknown) => {
+    if (n == null || typeof n === "string") return;
+    if (Array.isArray(n)) return void n.forEach(walk);
+    const node = n as { props?: { testID?: string }; children?: unknown[] | null };
+    const id = node.props?.testID;
+    if (id === "faceoff-start") throw ids;
+    if (id && /^(faceoff-consent-slot|faceoff-start-reason-slot|faceoff-athlete-row-.+)$/.test(id)) ids.push(id);
+    (node.children ?? []).forEach(walk);
+  };
+  try {
+    walk(s.toJSON());
+  } catch (found) {
+    return found as string[];
+  }
+  throw new Error("no Start on screen");
+}
+
+describe("Start never moves when it turns red (VISUAL-CONFORMANCE M-1)", () => {
+  it("the reason slot stays, two lines tall, when the reason goes", async () => {
+    const s = render(<Screen state={tkState({ ready: [CH] })} />);
+    await flush();
+    const before = structureAboveStart(s);
+    s.getByTestId("faceoff-start-reason");
+    expect(s.getByTestId("faceoff-start-reason-slot").props.style.minHeight).toBe(START_REASON_SLOT_MIN_HEIGHT);
+    s.rerender(<Screen state={tkState(OPEN)} />);
+    await flush();
+    expect(s.getByTestId("faceoff-start").props.accessibilityState.disabled).toBe(false);
+    // Negative: the reason itself is gone, its slot is not.
+    expect(s.queryByTestId("faceoff-start-reason")).toBeNull();
+    expect(s.getByTestId("faceoff-start-reason-slot").props.style.minHeight).toBe(START_REASON_SLOT_MIN_HEIGHT);
+    expect(structureAboveStart(s)).toEqual(before);
+  });
+
+  it("frame 6: the consent fallback sits above the rows (m-1) and keeps its slot after consent, invisible and inert", async () => {
+    __resetAiConsentForTests({ athleteId: TK, consentAt: null, known: true });
+    const s = render(<Screen state={tkState(OPEN)} />);
+    await flush();
+    const before = structureAboveStart(s);
+    expect(before.indexOf("faceoff-consent-slot")).toBeLessThan(before.indexOf(`faceoff-athlete-row-${CH}`));
+    expect(s.getByTestId("faceoff-start").props.accessibilityState.disabled).toBe(true);
+    act(() => __resetAiConsentForTests({ athleteId: TK, consentAt: "2026-12-08T12:00:00Z", known: true }));
+    await flush();
+    expect(s.getByTestId("faceoff-start").props.accessibilityState.disabled).toBe(false);
+    expect(structureAboveStart(s)).toEqual(before);
+    // Hidden from accessibility once consent is current, so the query must include hidden elements.
+    const slot = s.getByTestId("faceoff-consent-slot", { includeHiddenElements: true });
+    expect(slot.props.style.opacity).toBe(0);
+    expect(slot.props.pointerEvents).toBe("none");
+    expect(slot.props.accessibilityElementsHidden).toBe(true);
+  });
+
+  it("negative: with consent current from the start there is no consent slot at all (frames 1 to 3)", async () => {
+    const s = render(<Screen state={tkState(OPEN)} />);
+    await flush();
+    expect(s.queryByTestId("faceoff-consent-slot")).toBeNull();
+    expect(structureAboveStart(s)).not.toContain("faceoff-consent-slot");
   });
 });
 

@@ -116,6 +116,8 @@ const RED_ALLOWED: Allow = {
   "components/match-detail/video-state-panel.tsx": { lines: 2, reason: "the failed / missing state (a negative) and the Try again / Back text action" },
   "components/match-flow/camera-overlay.tsx": { lines: 1, reason: "the REC dot over the camera" },
   "components/match-flow/countdown/countdown.tsx": { lines: 5, reason: "the countdown drain bar, GO slam and the REC tag (registered, Adding Flare)" },
+  // PM-TKS-91 m-12: the asked person's stacked matchup replaced the compact VS plate there, so its VS moved here.
+  "components/match-flow/crew/timekeep-sheet.tsx": { lines: 2, reason: "the asked person's matchup: the red VS and its slash (brand chrome next to the VS, Open decision 12; P-TKS-02 frames 1 and 2)" },
   "components/match-flow/faceoff/faceoff-top.tsx": { lines: 5, reason: "the red VS, your-side accent and you-mark dot (brand chrome next to the VS, Open decision 12) and the invalid weight edge (a negative)" },
   "components/match-flow/faceoff/vs-plate.tsx": { lines: 2, reason: "the VS plate's red VS and your-side rule (brand chrome next to the VS, Open decision 12; timekeeper mode, simplified, CONTRACT.md part 2 section 6.1)" },
   "components/match-flow/faceoff/faceoff-weight-check.tsx": { lines: 1, reason: "the invalid weight edge" },

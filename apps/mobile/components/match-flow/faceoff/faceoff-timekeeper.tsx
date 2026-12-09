@@ -2,7 +2,7 @@ import * as React from "react";
 import { ActivityIndicator, Linking, Modal, Text, View } from "react-native";
 import { useRouter, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Lock, Video } from "lucide-react-native";
+import { Video } from "lucide-react-native";
 import { HOME_HREF } from "@/lib/deep-links/retired-routes";
 import { exitMatchTo } from "@/lib/match-flow/exit-to";
 import { useMatchSyncContext, useStepMatchSync } from "@/lib/match-flow/match-sync-context";
@@ -226,13 +226,13 @@ export function FaceoffTimekeeper({ matchId }: FaceoffTimekeeperProps) {
         />
       ) : (
         <>
-          <LockedRecordLine />
+          {/* P-TKS-05 frame 6: the consent fallback under the camera, above the rows (VISUAL-CONFORMANCE m-1). */}
+          <TimekeeperConsentGate timekeeperId={timekeeperId} onRefuse={() => seat.release("consent_refused")} />
           <View>
             {rows.map((row) => (
               <FaceoffAthleteRow key={row.athleteId} row={row} />
             ))}
           </View>
-          <TimekeeperConsentGate timekeeperId={timekeeperId} onRefuse={() => seat.release("consent_refused")} />
           <StartControl gate={gate} starting={starting} onStart={start} />
         </>
       )}
@@ -303,28 +303,9 @@ function usePermissionTelemetry(
   }, [matchId, cameraResult, micResult]);
 }
 
-/** The locked record line (TKS-208, TKS-150): the timekeeper always records; recording starts with the match. */
-function LockedRecordLine() {
-  const p = usePalette();
-  return (
-    <View
-      testID="faceoff-record-locked"
-      accessible
-      accessibilityLabel={`${TIMEKEEPER_COPY["TKS-208"]}. ${TIMEKEEPER_COPY["TKS-150"]}`}
-      style={{ gap: 4 }}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <Lock size={12} color={p.text2} />
-        <Mono bold color={p.text2}>
-          {TIMEKEEPER_COPY["TKS-208"].toUpperCase()}
-        </Mono>
-      </View>
-      <Mono spacing="caps" color={p.text3}>
-        {TIMEKEEPER_COPY["TKS-150"]}
-      </Mono>
-    </View>
-  );
-}
+/** Two lines of the reason's type: the longest reason ("{B} UPDATED WEIGHT · ASK {A} TO TAP READY") wraps to two at 390 pt. */
+export const START_REASON_SLOT_MIN_HEIGHT = typeStep("body").lineHeight * 2;
+
 
 /**
  * Start (TK-K6), the screen's one primary, with the reason it is disabled
@@ -349,8 +330,9 @@ function StartControl({ gate, starting, onStart }: { gate: StartGate; starting: 
   }
   return (
     <View style={{ gap: 10 }}>
-      {gate.reason ? (
-        <View style={{ alignItems: "center" }}>
+      {/* The reason's slot is always there, two lines tall (VISUAL-CONFORMANCE M-1): Start never moves when the reason goes and it turns red. */}
+      <View testID="faceoff-start-reason-slot" style={{ alignItems: "center", justifyContent: "center", minHeight: START_REASON_SLOT_MIN_HEIGHT }}>
+        {gate.reason ? (
           <Text
             testID="faceoff-start-reason"
             className="font-mono-bold"
@@ -358,14 +340,17 @@ function StartControl({ gate, starting, onStart }: { gate: StartGate; starting: 
           >
             {startReasonText(gate.reason)}
           </Text>
-        </View>
-      ) : null}
+        ) : null}
+      </View>
       <FightButton testID="faceoff-start" label={TIMEKEEPER_COPY["TK-K6"]} height={72} disabled={!gate.canStart} onPress={onStart} />
       {gate.reason?.kind === "hold" ? (
         // P-TKS-04 frame 6 draws only this line under Start during a weight hold (PM-TKS-88 M-3).
-        <Text testID="faceoff-hold-line" className="font-body" style={[typeStep("small"), { textAlign: "center", color: p.text2 }]}>
-          {TIMEKEEPER_COPY["TKS-211"]}
-        </Text>
+        // An accessible View carries the testID: idb lists no Text's testID, and the harness reads this line.
+        <View testID="faceoff-hold-line" accessible accessibilityLabel={TIMEKEEPER_COPY["TKS-211"]}>
+          <Text className="font-body" style={[typeStep("small"), { textAlign: "center", color: p.text2 }]}>
+            {TIMEKEEPER_COPY["TKS-211"]}
+          </Text>
+        </View>
       ) : (
         <Text testID="faceoff-stay-in-app" className="font-body" style={[typeStep("small"), { textAlign: "center", color: p.text2 }]}>
           {TIMEKEEPER_COPY["TKS-228"]}

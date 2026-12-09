@@ -18,6 +18,10 @@ import { FightButton } from "../fight/fight-ui";
  * the camera gate opens. Not now refuses: the seat is released at once with
  * `consent_refused` (B-43, P-TKS-02 frame 2d) through `onRefuse`, and the
  * next person is asked. Closing the sheet without a choice keeps frame 6.
+ *
+ * Once shown, its slot is kept for the rest of the face-off (VISUAL-CONFORMANCE
+ * M-1): after consent the block stays in place, invisible and inert, so Start
+ * below it never moves at the moment it turns red.
  */
 export function TimekeeperConsentGate({ timekeeperId, onRefuse }: { timekeeperId: string | null; onRefuse: () => void }) {
   const consent = useAiConsent();
@@ -27,6 +31,11 @@ export function TimekeeperConsentGate({ timekeeperId, onRefuse }: { timekeeperId
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const askedRef = React.useRef(false);
+  /** Shown once on this face-off: its slot stays (see above). */
+  const [shown, setShown] = React.useState(false);
+  React.useEffect(() => {
+    if (missing) setShown(true);
+  }, [missing]);
   const alive = React.useRef(true);
   React.useEffect(
     () => () => {
@@ -56,11 +65,17 @@ export function TimekeeperConsentGate({ timekeeperId, onRefuse }: { timekeeperId
     setVisible(false);
   };
 
-  if (!missing) return null;
+  if (!missing && !shown) return null;
   return (
-    <View style={{ gap: 12 }}>
+    <View
+      testID="faceoff-consent-slot"
+      style={{ gap: 12, opacity: missing ? 1 : 0 }}
+      pointerEvents={missing ? "auto" : "none"}
+      accessibilityElementsHidden={!missing}
+      importantForAccessibility={missing ? "auto" : "no-hide-descendants"}
+    >
       <AttentionLine testID="faceoff-consent-missing" text={TIMEKEEPER_COPY["TK-T8"]} />
-      <FightButton testID="faceoff-consent-open" variant="secondary" height={44} label={AI_CONSENT_COPY.allow} onPress={open} />
+      <FightButton testID="faceoff-consent-open" variant="secondary" height={44} label={AI_CONSENT_COPY.allow} onPress={open} disabled={!missing} />
       <AiConsentSheet
         visible={visible}
         busy={busy}

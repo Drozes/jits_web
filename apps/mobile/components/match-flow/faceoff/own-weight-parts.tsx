@@ -61,10 +61,24 @@ export function AmberRuleBox({
     <View
       testID={testID}
       accessibilityRole={alert ? "alert" : undefined}
-      style={{ paddingHorizontal: 12, paddingVertical: 10, gap: 8, borderWidth: 1, borderColor: p.amber, borderRadius: FIGHT_RADIUS.button }}
+      // A 3 pt amber left rule with a 1 pt amber edge, as the boards draw every amber panel (VISUAL-CONFORMANCE m-5).
+      style={{ paddingHorizontal: 12, paddingVertical: 10, gap: 8, borderWidth: 1, borderLeftWidth: 3, borderColor: p.amber, borderRadius: FIGHT_RADIUS.button }}
     >
       {children}
     </View>
+  );
+}
+
+/**
+ * An amber kicker over an amber panel: small mono caps (the boards' "WEIGHT LOCKED FOR THIS MATCH", "BIG CHANGE",
+ * "M. REYES QUESTIONED YOUR WEIGHT"), with the sentence under it in ink (VISUAL-CONFORMANCE m-3, PM-TKS-91).
+ */
+export function AmberKicker({ text, testID }: { text: string; testID?: string }) {
+  const p = usePalette();
+  return (
+    <Mono testID={testID} bold color={p.amber}>
+      {text.toUpperCase()}
+    </Mono>
   );
 }
 

@@ -140,6 +140,21 @@ describe("the own-weight edit sheet", () => {
     expect(mockReweigh).not.toHaveBeenCalled();
   });
 
+  it("VISUAL-CONFORMANCE m-3, m-5: the edit sheet's kickers are mono caps in amber over a 3 pt amber left rule", () => {
+    const locked = render(sheet({ editsLeft: 0 }));
+    const kicker = locked.getByTestId("own-weight-edit-locked-kicker");
+    expect(kicker.props.children).toBe(C["TKS-153"].toUpperCase());
+    expect(String(kicker.props.className)).toMatch(/font-mono/);
+    expect(String(kicker.props.className)).not.toMatch(/font-body/);
+    locked.unmount();
+    const big = render(sheet());
+    fireEvent.changeText(big.getByTestId("own-weight-edit-input"), "180");
+    fireEvent.press(big.getByTestId("own-weight-edit-save"));
+    const bigKicker = big.getByTestId("own-weight-edit-big-kicker");
+    expect(bigKicker.props.children).toBe(C["TKS-045"].toUpperCase());
+    expect(String(bigKicker.props.className)).toMatch(/font-mono/);
+  });
+
   it("no edits left (B-40): WEIGHT LOCKED instead of the field", () => {
     const onClose = jest.fn();
     const s = render(sheet({ editsLeft: 0, onClose }));

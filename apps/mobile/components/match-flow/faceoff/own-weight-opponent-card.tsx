@@ -46,8 +46,15 @@ export function OwnWeightOpponentCard({ ow, opponentName }: { ow: OwnWeightFaceo
           <Tag amber text={TIMEKEEPER_COPY["TKS-161"]} />
         </View>
       ) : null}
-      {reweighed ? <Tag testID="own-weight-reweighed" amber text={TIMEKEEPER_COPY["TKS-196"]} /> : null}
-      <FlagLinkRow link={ow.link} onAsk={() => setAsking(true)} />
+      {reweighed ? (
+        // P-TKS-04 frame 5: RE-WEIGHED left and "YOUR FLAG IS USED" right on one row (VISUAL-CONFORMANCE m-6).
+        <View testID="own-weight-reweighed-row" style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <Tag testID="own-weight-reweighed" amber text={TIMEKEEPER_COPY["TKS-196"]} />
+          <FlagLinkRow link={ow.link} onAsk={() => setAsking(true)} />
+        </View>
+      ) : (
+        <FlagLinkRow link={ow.link} onAsk={() => setAsking(true)} />
+      )}
       {gap ? (
         <View testID="own-weight-gap" style={{ gap: 6 }}>
           <Mono testID="own-weight-gap-strip">{gap.text}</Mono>

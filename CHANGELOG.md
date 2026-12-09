@@ -43,6 +43,11 @@ Contract `tks-handoff/CONTRACT.md` part 2 (frozen 2026-12-05). The Foundation la
 - Spoken labels: Home's notice Go live (TKS-N28), the finder deadline chip (TKS-N46), the asked person's countdown (TKS-A023), the Profile TIMED row (TKS-N29); the plate's marks and the face-off top bar's Leave read the deck (same words).
 - Own-weight two-athlete face-off: after the opponent's edit clears my ready, Ready and "tap Ready again" show at once, even while an earlier start call is in flight (PM-TKS-89).
 
+**Changed** (visual conformance, PM-TKS-91: nothing appears or disappears above a primary)
+- Timekeeper face-off: the reason above Start keeps a two-line slot and the consent fallback (now under the camera, above the rows) keeps its slot once shown, so Start never moves when it turns red; "YOU ALWAYS RECORD" sits beside the preview (`components/match-flow/faceoff/timekeeper-record-lock.tsx`); the hold line under Start is an accessible element.
+- Own-weight face-off: the status line, Ready, Edit and the swap are pinned under the scroll (`OwnWeightFaceoffActions` in `own-weight-faceoff.tsx`), so the film preview, the "No one is recording this match" alert and the opponent's UPDATED line never move Ready; amber panels draw the 3 pt left rule, kickers are mono caps, the flagged athlete's wait panel and the RE-WEIGHED row follow P-TKS-04.
+- The finder's picks footer is pinned under the scroll (`CrewPinnedFooter`); the timekeep sheet keeps its consent frame while open and draws the stacked matchup; the timekeeper's Record is bottom-anchored.
+
 **Removed** (the F-final cleanup, PM-TKS-37)
 - The shipped merged ready of a timekeeper-mode athlete, unused since the own-weight face-off: `apps/mobile/lib/match-flow/use-merged-ready.ts`, `components/match-flow/faceoff/merged-ready.tsx`, `timekeeper-row.tsx`, the weight-check view's timekeeper derivations, `readyPolicy` "server_merged", `weightVerdicts` "both_athletes" and the `tk_weight_check_required` reads (R-B9). The legacy face-off is unchanged.
 - The confirm step's timekeeper branch, dead since D-8: `apps/mobile/lib/match-flow/use-result-edit-notice.ts` (TK-RC3), the recorder header and the timekeeper arms of `use-confirm-result.ts` (D-11). The two-athlete confirm is unchanged.

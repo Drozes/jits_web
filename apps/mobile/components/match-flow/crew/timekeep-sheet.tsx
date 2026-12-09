@@ -5,12 +5,11 @@ import { Button } from "@/components/ui/elo-system/button";
 import { usePalette } from "@/lib/theme/palette";
 import { TRACKING, typeStep } from "@/lib/typography";
 import { shortName } from "@/lib/match-flow/short-name";
-import { spokenCountdown, TIMEKEEPER_COPY as C } from "@/lib/match-flow/timekeeper-copy";
+import { SHIPPED_COPY, spokenCountdown, TIMEKEEPER_COPY as C } from "@/lib/match-flow/timekeeper-copy";
 import { AI_CONSENT_COPY } from "@/lib/moderation/moderation-copy";
 import { useTimekeepSheetScreen } from "@/lib/match-flow/timekeep-sheet-store";
 import { FIGHT_RADIUS } from "../fight/fight-tokens";
-import { Mono } from "../fight/fight-ui";
-import { VsPlate } from "../faceoff/vs-plate";
+import { InitialsBlock, Mono } from "../fight/fight-ui";
 import { matchMinutesLabel, useTimekeepSheet } from "./use-timekeep-sheet";
 
 export interface TimekeepSheetProps {
@@ -22,14 +21,17 @@ export interface TimekeepSheetProps {
 /**
  * "Timekeep this match?" (P-TKS-02 frames 1 and 2): the asked person's
  * answer, from the push or the in-app realtime row. Who asked and the answer
- * countdown, the title, the matchup on the compact VS plate (no weight, no
- * rating: X-02), the match length, what the job is in one honest duration,
- * then Decline (outline) and Accept (the one Signal Red primary). When the
- * timekeeper consent version is not current the consent sits in the sheet
- * (frame 1): "Before you film" with the shipped timekeeper text and privacy
- * link, the primary reads "Accept and film", and the must-allow line sits
- * under the buttons. While it is open the Arena holds any incoming challenge
- * prompt (spec 9.1).
+ * countdown, the title, the stacked matchup (initials over names, the large
+ * VS between; no weight, no rating: X-02), the match length, what the job is
+ * in one honest duration, then Decline (outline) and Accept (the one Signal
+ * Red primary). When the timekeeper consent version is not current the
+ * consent sits in the sheet (frame 1): "Before you film" with the shipped
+ * timekeeper text and privacy link, the primary reads "Accept and film", and
+ * the must-allow line sits under the buttons. Which frame is decided when the
+ * request shows and held while the sheet is open, so nothing mounts or
+ * unmounts above Accept (m-11); only the answer to a failed Accept (the
+ * consent error, or the server's consent_required) adds a line above it.
+ * While it is open the Arena holds any incoming challenge prompt (spec 9.1).
  */
 export function TimekeepSheet({ matchId, requestId, athleteId }: TimekeepSheetProps) {
   const p = usePalette();
@@ -85,19 +87,7 @@ export function TimekeepSheet({ matchId, requestId, athleteId }: TimekeepSheetPr
           >
             {C["TK-T1"]}
           </Text>
-          {challenger && opponent ? (
-            <View
-              testID="timekeep-matchup"
-              accessible
-              accessibilityLabel={C["TKS-A002"]({ athleteA: shortName(challenger.displayName), athleteB: shortName(opponent.displayName) })}
-            >
-              <VsPlate
-                size="compact"
-                left={{ athleteId: challenger.id, displayName: challenger.displayName }}
-                right={{ athleteId: opponent.id, displayName: opponent.displayName }}
-              />
-            </View>
-          ) : null}
+          {challenger && opponent ? <Matchup left={challenger.displayName} right={opponent.displayName} /> : null}
           {minutes ? (
             <View
               testID="timekeep-minutes"
@@ -152,6 +142,85 @@ export function TimekeepSheet({ matchId, requestId, athleteId }: TimekeepSheetPr
           ) : null}
         </View>
       </ScrollView>
+    </View>
+  );
+}
+
+/** The board's slant: 16 pt across the 112 pt slab (P-TKS-02, the halves' clip and the VS box). */
+const MATCHUP_HEIGHT = 112;
+const SLANT = "-8.13deg";
+const UNSLANT = "8.13deg";
+
+/**
+ * The matchup (P-TKS-02 frames 1 and 2, PM-TKS-91 m-12): the challenger on
+ * the left and the opponent on the right, each drawn as initials over the
+ * short name, split by a slanted band that carries the red slash and the
+ * large VS (brand chrome, as the VS plate's VS). Names only: no weight and
+ * no rating (X-02). Read as one element (TKS-A002).
+ */
+function Matchup({ left, right }: { left: string; right: string }) {
+  const p = usePalette();
+  return (
+    <View
+      testID="timekeep-matchup"
+      accessible
+      accessibilityLabel={C["TKS-A002"]({ athleteA: shortName(left), athleteB: shortName(right) })}
+      style={{ minHeight: MATCHUP_HEIGHT, flexDirection: "row", gap: 6, backgroundColor: p.bg, borderRadius: FIGHT_RADIUS.plate, overflow: "hidden" }}
+    >
+      <MatchupSide testID="timekeep-matchup-left" name={left} align="left" />
+      <MatchupSide testID="timekeep-matchup-right" name={right} align="right" />
+      <View
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, alignItems: "center", justifyContent: "center" }}
+      >
+        <View style={{ position: "absolute", top: 0, bottom: 0, width: 22, backgroundColor: p.bg, transform: [{ skewX: SLANT }] }} />
+        <View testID="timekeep-matchup-slash" style={{ position: "absolute", top: 0, bottom: 0, width: 4, backgroundColor: p.red, transform: [{ skewX: SLANT }] }} />
+        <View style={{ width: 56, height: 44, alignItems: "center", justifyContent: "center", backgroundColor: p.bg, transform: [{ skewX: SLANT }] }}>
+          <Text
+            testID="timekeep-matchup-vs"
+            className="font-display"
+            maxFontSizeMultiplier={1}
+            style={[typeStep("display-48"), { color: p.red, transform: [{ skewX: UNSLANT }] }]}
+          >
+            {SHIPPED_COPY.vs}
+          </Text>
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/** One half of the matchup: the initials block, then the short name under it. */
+function MatchupSide({ testID, name, align }: { testID: string; name: string; align: "left" | "right" }) {
+  const p = usePalette();
+  const end = align === "right";
+  return (
+    <View
+      testID={testID}
+      style={{
+        flex: 1,
+        minWidth: 0,
+        flexDirection: "column",
+        alignItems: end ? "flex-end" : "flex-start",
+        justifyContent: "center",
+        gap: 8,
+        paddingLeft: end ? 22 : 12,
+        paddingRight: end ? 12 : 22,
+        backgroundColor: p.plate,
+      }}
+    >
+      <InitialsBlock name={name} size={44} fontSize="caption" maxFontSizeMultiplier={1} />
+      <Text
+        testID={`${testID}-name`}
+        numberOfLines={1}
+        className="font-heading uppercase"
+        maxFontSizeMultiplier={1.3}
+        style={[typeStep("subhead"), { letterSpacing: TRACKING.loose, color: p.text, maxWidth: "100%" }]}
+      >
+        {shortName(name)}
+      </Text>
     </View>
   );
 }

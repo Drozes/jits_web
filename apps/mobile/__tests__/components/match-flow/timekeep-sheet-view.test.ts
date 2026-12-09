@@ -10,6 +10,7 @@ import {
   DECLINE_CONFIRM_WINDOW_MS,
   declineNeedsConfirm,
   matchMinutesLabel,
+  sheetConsentShown,
   sheetNeedsConsent,
 } from "@/components/match-flow/crew/use-timekeep-sheet";
 import { TIMEKEEPER_COPY as C } from "@/lib/match-flow/timekeeper-copy";
@@ -22,6 +23,24 @@ describe("sheetNeedsConsent: frame 1 or frame 2", () => {
     [false, true, true, "not current and refused: frame 1"],
   ])("current %s, refused %s -> %s (%s)", (consentCurrent, refused, expected) => {
     expect(sheetNeedsConsent({ consentCurrent }, refused)).toBe(expected);
+  });
+});
+
+describe("sheetConsentShown: decided when the request shows, held while the sheet is open (PM-TKS-91 m-11)", () => {
+  it.each<[boolean | null, boolean, boolean, boolean, string]>([
+    [null, true, false, false, "first read, consent current: frame 2"],
+    [null, false, false, true, "first read, consent not current: frame 1"],
+    [true, true, false, true, "opened on frame 1, a later read says current (consent given elsewhere): the block stays"],
+    [false, false, false, false, "opened on frame 2, a later read says not current (withdrawn, a new version): no block mounts"],
+    [false, true, true, true, "opened on frame 2, an Accept came back consent_required: the block comes as the tap's answer"],
+    [true, true, true, true, "opened on frame 1 and refused: frame 1"],
+  ])("at open %p, current now %s, refused %s -> %s (%s)", (atOpen, consentCurrent, refused, expected) => {
+    expect(sheetConsentShown(atOpen, { consentCurrent }, refused)).toBe(expected);
+  });
+
+  it("negative: the read-by-read rule would flip on those later reads, which is what mounted or unmounted the block", () => {
+    expect(sheetNeedsConsent({ consentCurrent: true }, false)).not.toBe(sheetConsentShown(true, { consentCurrent: true }, false));
+    expect(sheetNeedsConsent({ consentCurrent: false }, false)).not.toBe(sheetConsentShown(false, { consentCurrent: false }, false));
   });
 });
 
