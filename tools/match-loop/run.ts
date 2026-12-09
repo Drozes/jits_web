@@ -370,9 +370,10 @@ async function main(): Promise<number> {
   // run's own simulator(s). (A physical device on the LAN cannot be seen from here: SLICE-H.)
   const fleetUdids = new Set([cfg.udid, ...(args.threeSims ? Object.values(cfg.sims) : [])]);
   const booted = await run("xcrun", ["simctl", "list", "devices", "booted", "-j"]).then((r) => r.stdout, () => "{}");
-  // Only off the shared stack: the gateway oracles run on the integration stack, and the shared
-  // stack's simulators (other sessions' builds) must not block the legacy tiers.
-  for (const u of cfg.stack === "shared" ? [] : bootedUdids(booted)) {
+  // REVIEW-H-r5 m-5: for every run that selects a TS scenario (the gateway oracles), whatever the
+  // stack (after G1 they run on the shared stack too); never for the legacy tiers alone.
+  const wantsGateway = args.tier === "tks" || (args.only ?? []).some((id) => id.startsWith("TS-"));
+  for (const u of wantsGateway ? bootedUdids(booted) : []) {
     if (fleetUdids.has(u)) continue;
     const container = await run("xcrun", ["simctl", "get_app_container", u, cfg.bundleId, "app"]).then((r) => r.stdout.trim(), () => "");
     const file = container ? join(container, "EXConstants.bundle", "app.config") : "";
@@ -456,6 +457,14 @@ async function main(): Promise<number> {
       for (const s of selected) {
         // `--sim-role` / `--three-sims`: one run per cast the scenario supports; a run with no cast otherwise.
         // A stub never runs: it is recorded pending once, whatever the cast.
+        // REVIEW-H-r5 m-6: a control armed (or disarmed) during the run stops it before the next scenario.
+        const armedNow = await armedControl();
+        if (armedNow !== armed) throw new EnvError(`the negative-control state changed during the run (${armed ?? "none"} -> ${armedNow ?? "none"}): stopped`);
+        if (s.retired) {
+          log(`== ${s.id}: NOT RUN (retired: ${s.retired})`);
+          results.push(notRunResult(s, `retired: ${s.retired}`));
+          continue;
+        }
         const runs: (CastMode | null)[] = s.stub ? [null] : (castRunsFor(s, { simRole: args.simRole, threeSims: args.threeSims }) ?? [null]);
         if (runs.length === 0) {
           // Recorded and failing the run (REVIEW-H-r1 M3): never green over a scenario that did not run.

@@ -7,6 +7,7 @@ import { tkDb } from "../../oracle/tk-db";
 import { ARENA_GO_LIVE, ARENA_GO_OFFLINE } from "../../sim/screens";
 import { T } from "../flows";
 import { TKS_STUBS } from "./stubs";
+import { appCallsIn, type GatewayWindow } from "../../lib/kong";
 import { recordControlSetting } from "./controls";
 import { READY_AT } from "./ts01-happy-path";
 import { expectOwnWeightMatch, ownWeightMatch, tapInView } from "./ts19-own-weight-happy";
@@ -15,8 +16,10 @@ import { expectOwnWeightMatch, ownWeightMatch, tapInView } from "./ts19-own-weig
  * TS-25 (plan 7.5, B-41, D-9): a two-athlete flag nobody answers. Blue (the
  * simulator) questions Red's weight from the opponent card (the flag row is
  * the simulator's write); Red's bot never answers. After the 2:00 answer
- * time the stack's tick (cron, once a minute) marks the flag `unanswered`
- * (postgres: the control's named oracle); Red's late answer is refused
+ * time a tick marks the flag `unanswered` (postgres: the control's named
+ * oracle). In a two-athlete match only the CLIENT tick serves the flag's
+ * deadlines (ACCEPTANCE B-35; the cron never does) and no bot ticks, so the
+ * lapse is Blue's app's tick, recorded from the gateway (REVIEW-H-r5 m-2); Red's late answer is refused
  * `flag_answer_lapsed` (the server's typed refusal); Blue's no-answer card
  * offers Continue or Cancel; Blue cancels: the match is cancelled
  * `weight_dispute` with the flag's outcome `cancelled_no_answer`, and Red is
@@ -28,7 +31,7 @@ import { expectOwnWeightMatch, ownWeightMatch, tapInView } from "./ts19-own-weig
  */
 const stub = TKS_STUBS.find((s) => s.id === "TS-25")!;
 
-/** The answer time (2:00) plus one tick of the cron (1:00) plus margin. */
+/** The answer time (2:00) plus the app's tick interval plus margin. */
 const LAPSE_WAIT_MS = 200_000;
 
 const flagRow = async (matchId: string) =>
@@ -47,14 +50,14 @@ const scenario: Scenario = {
     const role = ctx.castMode?.kind === "single" ? ctx.castMode.role : null;
     if (role !== "challenger" && role !== "challenged") throw new HarnessError(`TS-25 runs with Blue as an athlete (this run: ${role ?? "three simulators"})`);
     await recordControlSetting(ctx, stub);
-    await ownWeightMatch(ctx, role, (side, matchId, red) => unanswered(ctx, side, matchId, red));
+    await ownWeightMatch(ctx, role, (side, matchId, red, gateway) => unanswered(ctx, side, matchId, red, gateway));
     ctx.skip("ui:play-anyway", "Continue at {w} after the lapse: not written yet");
     ctx.skip("db:neutral-no-answer-cancel", "the flagger lets the decision lapse too (outcome no_answer): not written yet");
   },
 };
 export default scenario;
 
-async function unanswered(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: MobileOpponent): Promise<void> {
+async function unanswered(ctx: ScenarioCtx, side: MatchSide, matchId: string, red: MobileOpponent, gateway: GatewayWindow): Promise<void> {
   const sim = ctx.sim("blue");
   void side;
   await expectOwnWeightMatch(ctx, matchId, true);
@@ -64,13 +67,15 @@ async function unanswered(ctx: ScenarioCtx, side: MatchSide, matchId: string, re
   const open = await pollUntil("Blue's flag", async () => (await flagRow(matchId)) ?? undefined, { timeoutMs: T.db }).catch(() => null);
   ctx.eq("db:blue-flagged-red", { flagger: ctx.ids.blue, subject: red.me.id, status: "open" }, { flagger: open?.flagger_id ?? null, subject: open?.subject_id ?? null, status: open?.status ?? null });
 
-  const lapsed = await ctx.step("Red never answers: the answer time lapses (2:00, then the stack's tick)", () =>
+  const lapsed = await ctx.step("Red never answers: the answer time lapses (2:00, then the app's tick)", () =>
     pollUntil("the flag unanswered", async () => {
       const f = await flagRow(matchId);
       return f && f.status === "unanswered" ? f : undefined;
     }, { timeoutMs: LAPSE_WAIT_MS }).catch(() => flagRow(matchId)),
   );
   ctx.eq("db:unanswered-flag-lapses", "unanswered", lapsed?.status ?? null, "the control's named oracle");
+  const ticks = await appCallsIn(ctx.cfg, gateway, "tick_timekeeper_match");
+  ctx.eq("app:ticked-the-lapse", true, ticks.includes(200), `the app's tick calls at the gateway ${JSON.stringify(ticks)}`);
   const late = await ctx.trace.rpc("bot:red", "raw:answer_weight_flag", { late: true }, async () => {
     const { error } = await (red.client as unknown as { rpc: (n: string, a: unknown) => Promise<{ error: { hint?: string | null; message?: string } | null }> }).rpc("answer_weight_flag", {
       p_match_id: matchId,

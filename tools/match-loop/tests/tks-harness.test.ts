@@ -211,7 +211,7 @@ test("the ten negative controls of plan 7.5 each sit on their scenario", () => {
 });
 
 test("every TS scenario not written yet is a stub (never runs); all are in tier tks only, never in the flag-OFF guard", () => {
-  const written = new Set(["TS-00", "TS-01", "TS-02", "TS-03", "TS-05", "TS-10", "TS-15", "TS-16", "TS-19", "TS-20", "TS-21", "TS-22", "TS-24", "TS-25", "TS-27", "TS-28"]);
+  const written = new Set(["TS-00", "TS-01", "TS-02", "TS-03", "TS-05", "TS-10", "TS-11", "TS-12", "TS-15", "TS-16", "TS-19", "TS-20", "TS-21", "TS-22", "TS-24", "TS-25", "TS-27", "TS-28"]);
   for (const s of TKS_SCENARIOS) {
     assert.equal(s.stub === true, !written.has(s.id), s.id);
     assert.equal(s.tier, "tks", s.id);
@@ -449,4 +449,70 @@ test("bootedUdids reads simctl's booted list; the gateway windows cut at the mar
   const log = 'x "GET /rest/v1/feature_flags?key=eq.tks_window_1 HTTP/1.1" 200\ny "POST /rest/v1/rpc/start_match HTTP/1.1" 200 1 "-" "ELORATED/1"\n';
   assert.equal(afterMarker(log, "tks_window_1"), 'y "POST /rest/v1/rpc/start_match HTTP/1.1" 200 1 "-" "ELORATED/1"\n');
   assert.equal(afterMarker(log, "tks_window_2"), null, "a missing marker is refused by the callers");
+});
+
+/**
+ * REVIEW-H-r5 R5-M1: under its control a scenario must go red FIRST on its
+ * named oracle. A source-order check, per controlled scenario: every oracle
+ * the scenario's own file records before the named one (in source order,
+ * which the files keep equal to the run order: helpers above their callers)
+ * must be listed here as one the broken rule cannot affect, with the reason.
+ * An oracle added before the named one fails this test until it is judged.
+ * The runners' oracles before a hook (TS-01's path) are the shipped flow's
+ * and none depends on a control's rule (they are listed in SLICE-H).
+ */
+const UNAFFECTED_BEFORE_MUSTFAIL: Record<string, Record<string, string>> = {
+  "TS-05": {
+    "env:both-ready-before-the-seat-fails": "the readies are made before any seat fails",
+    "bot:red-ready": "Red's ready, before any seat fails",
+  },
+  "TS-11": { "env:still-in-progress-at-the-tap": "the precondition of the tap, not the pause rule" },
+  "TS-20": {
+    "bot:red-ready": "Red's ready, before the edit",
+    "env:both-ready-before-the-edit": "both readies, before the edit",
+    "logs:blue-start-held-by-the-interceptor": "the interceptor, not the server",
+    "bot:red-edit-ok": "the edit itself succeeds whatever the readies rule",
+  },
+  "TS-24": {
+    "bot:red-ready-": "Red's readies",
+    "env:both-ready-": "both readies",
+    "bot:edit-while-not-ready-accepted": "an edit under the cap",
+    "bot:first-edit-after-ready-accepted": "an edit under the cap",
+    "db:first-edit-cleared-both-readies": "D-12, not the cap",
+    "bot:second-edit-after-ready-accepted": "an edit under the cap",
+    "db:second-edit-cleared-both-readies": "D-12, not the cap",
+  },
+  "TS-25": { "db:blue-flagged-red": "the flag is opened before its answer time can lapse" },
+  "TS-27": { "env:simulator-seated-before-the-denied-camera": "the seat comes before the release" },
+};
+
+/** Controls whose rule also blocks a step before the named oracle: listed for BE-A, never silently passed. */
+const BLOCKED_CONTROLS: Record<string, string> = {
+  "TS-02": "env:queue-advance-disabled also stops the FIRST ask (_tk_queue_seed calls _tk_queue_advance), so no decline can happen: a request to BE-A for a cause-specific patch",
+  "TS-03": "same as TS-02 (no first ask, so no lapse)",
+};
+
+test("REVIEW-H-r5 R5-M1: in every controlled scenario the named oracle is the first possible red under its control", () => {
+  const dir = resolve(__dirname, "../scenarios/tks");
+  const files = readdirSync(dir).filter((f) => f.endsWith(".ts") && f !== "stubs.ts" && f !== "index.ts").map((f) => readFileSync(resolve(dir, f), "utf8"));
+  const ids = /ctx\.(?:eq|expect|oracle)\(\s*[`"]([a-z]+:[^`"$]*)/g;
+  for (const s of TKS_STUBS.filter((x) => x.control)) {
+    const w = TKS_SCENARIOS.find((x) => x.id === s.id)!;
+    if (w.stub) continue;
+    if (BLOCKED_CONTROLS[s.id]) continue;
+    const src = files.find((t) => t.includes(`"${s.control!.mustFail}"`))!;
+    const before = [...src.slice(0, src.indexOf(`"${s.control!.mustFail}"`)).matchAll(ids)].map((m) => m[1]);
+    const allowed = UNAFFECTED_BEFORE_MUSTFAIL[s.id] ?? {};
+    assert.deepEqual(before.filter((id) => !(id in allowed)), [], `${s.id}: oracles before ${s.control!.mustFail} that its control could turn red`);
+  }
+  assert.deepEqual(Object.keys(BLOCKED_CONTROLS).sort(), ["TS-02", "TS-03"], "the blocked controls are only the ones reported to BE-A");
+});
+
+test("REVIEW-H-r5 n-3, m-4, m-5: the T tier is retired (not_run), Edit result is required on normal runs, the booted-simulator check covers every TS run", () => {
+  for (const s of SCENARIOS.filter((x) => x.tier === "timekeeper")) assert.ok(s.retired, `${s.id} is retired`);
+  const run = readFileSync(resolve(__dirname, "../run.ts"), "utf8");
+  assert.match(run, /if \(s\.retired\) \{[^]*?results\.push\(notRunResult\(s, `retired: \$\{s\.retired\}`\)\);/);
+  assert.match(run, /const wantsGateway = args\.tier === "tks" \|\| \(args\.only \?\? \[\]\)\.some\(\(id\) => id\.startsWith\("TS-"\)\);/);
+  const screens = readFileSync(resolve(__dirname, "../sim/timekeeper-role-screens.ts"), "utf8");
+  assert.match(screens, /else await this\.idb\.waitFor\(TK_ROLE_UI\.editOpen, timeoutMs\);/);
 });

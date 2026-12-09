@@ -148,11 +148,14 @@ export class TimekeeperRoleScreens {
    * Edit result while the edit window is open (a control that closes the
    * window hides Edit result, REVIEW-H-r4 R4-M2).
    */
-  async recordDraw(timeoutMs = 20_000): Promise<void> {
+  async recordDraw(timeoutMs = 20_000, allowNoEdit = false): Promise<void> {
     await this.tapFresh(TK_ROLE_UI.draw, 10_000);
     await new Promise((r) => setTimeout(r, 800));
     await this.tapFresh({ ...TK_ROLE_UI.record, enabled: true }, 10_000);
-    await this.idb.waitAny([TK_ROLE_UI.editOpen, TK_ROLE_UI.doneExit], timeoutMs);
+    // REVIEW-H-r5 m-4: the done screen offers Edit result while the 30-minute window is open; only a
+    // control that closes the window (env:edit-window-shorter-than-the-wait) may show Done alone.
+    if (allowNoEdit) await this.idb.waitAny([TK_ROLE_UI.editOpen, TK_ROLE_UI.doneExit], timeoutMs);
+    else await this.idb.waitFor(TK_ROLE_UI.editOpen, timeoutMs);
   }
 
   /** Done: leave the done screen (a request waits while a match screen is up, spike trap 5). */

@@ -70,6 +70,47 @@ const scenario: Scenario = {
 };
 export default scenario;
 
+/** Both athletes ready: Red's bot (precondition) and Blue's tap on "Ready at" (the simulator's write). */
+async function bothReady(ctx: ScenarioCtx, matchId: string, red: MobileOpponent): Promise<void> {
+  const sim = ctx.sim("blue");
+  await ctx.step("Blue reaches the own-weight face-off (Ready at)", () => sim.idb.waitFor(READY_AT, 45_000));
+  const { data } = await (red.client as unknown as { rpc: (n: string, a: unknown) => Promise<{ data: unknown }> }).rpc("get_timekeeper_match_state", { p_match_id: matchId });
+  const seen = ((data as { weights?: { athlete_id: string; weight: number | null }[] } | null)?.weights ?? []).find((w) => w.athlete_id === ctx.ids.blue)?.weight ?? null;
+  const r = await ctx.trace.rpc("bot:red", "markReady", { matchId, seen }, () => markReady(red.client, matchId, seen));
+  ctx.eq("bot:red-ready", true, r.ok, r.ok ? undefined : `${r.error.code} ${r.error.message}`);
+  await blueTapsReadyAt(ctx, "before the seat fails", true);
+  const rows = await pollUntil("both ready rows", async () => {
+    const x = await tkDb.ready(matchId);
+    return x.length >= 2 ? x : undefined;
+  }, { timeoutMs: TK.db }).catch(() => tkDb.ready(matchId));
+  ctx.eq("env:both-ready-before-the-seat-fails", [ctx.ids.blue, red.me.id].sort(), [...rows].sort());
+}
+
+async function afterFailure(ctx: ScenarioCtx, matchId: string, red: MobileOpponent, tkId: string, label: "first" | "second", reason: string): Promise<void> {
+  const sim = ctx.sim("blue");
+  const both = [ctx.ids.blue, red.me.id].sort();
+  // The server rule first (the control's named oracle on the first failure): the unseat kept both readies.
+  const rows = await tkDb.ready(matchId);
+  ctx.eq(label === "first" ? "db:readies-survive-the-seat-failure" : "db:readies-survive-the-second-seat-failure", both, [...rows].sort());
+  const q = await pollUntil("the seat ended", async () => {
+    const r = await queueRow(matchId, tkId);
+    return r && r.status === "seat_ended" ? r : undefined;
+  }, { timeoutMs: TK.db }).catch(() => queueRow(matchId, tkId));
+  // REVIEW-H-r4 R4-M3: the reason the server computed, as a real oracle.
+  ctx.eq(`db:${label}-seat-ended-${reason}`, { status: "seat_ended", seat_end_reason: reason }, q ? { status: q.status, seat_end_reason: q.seat_end_reason } : null);
+  if (label === "first") {
+    // The athletes' finder line (TKS-081): "{timekeeper} can't film. We asked {bench}."
+    const line = await pollUntil("Blue's crew line", async () => (await sim.idb.describe()).find((e) => /can't film\. We asked /.test(e.AXLabel ?? ""))?.AXLabel ?? undefined, { timeoutMs: 15_000 }).catch(() => null);
+    ctx.eq("ui:first-seat-failed-line-tks-081", true, !!line && /We asked D\. Gold\.$/.test(line), line ?? "no TKS-081 line on Blue's crew screen");
+  } else {
+    const screen = (await sim.idb.describe()).map((e) => e.AXLabel ?? "").filter(Boolean).slice(0, 20);
+    ctx.info("ui:second-seat-failed-screen", "Blue's crew screen once the last pick left (no name left to ask)", screen);
+  }
+  // Once Blue's app has reacted (its screen above), the readies are still there: the app did not clear its own.
+  const after = await tkDb.ready(matchId);
+  ctx.eq(`db:${label}-readies-still-there-after-the-app-reacted`, both, [...after].sort());
+}
+
 async function seatFailures(ctx: ScenarioCtx, role: "challenger" | "challenged"): Promise<void> {
   const sim = ctx.sim("blue");
   const note = (what: string, payload: unknown) => ctx.trace.note("harness", what, payload);
@@ -174,43 +215,3 @@ async function seatFailures(ctx: ScenarioCtx, role: "challenger" | "challenged")
   }
 }
 
-/** Both athletes ready: Red's bot (precondition) and Blue's tap on "Ready at" (the simulator's write). */
-async function bothReady(ctx: ScenarioCtx, matchId: string, red: MobileOpponent): Promise<void> {
-  const sim = ctx.sim("blue");
-  await ctx.step("Blue reaches the own-weight face-off (Ready at)", () => sim.idb.waitFor(READY_AT, 45_000));
-  const { data } = await (red.client as unknown as { rpc: (n: string, a: unknown) => Promise<{ data: unknown }> }).rpc("get_timekeeper_match_state", { p_match_id: matchId });
-  const seen = ((data as { weights?: { athlete_id: string; weight: number | null }[] } | null)?.weights ?? []).find((w) => w.athlete_id === ctx.ids.blue)?.weight ?? null;
-  const r = await ctx.trace.rpc("bot:red", "markReady", { matchId, seen }, () => markReady(red.client, matchId, seen));
-  ctx.eq("bot:red-ready", true, r.ok, r.ok ? undefined : `${r.error.code} ${r.error.message}`);
-  await blueTapsReadyAt(ctx, "before the seat fails", true);
-  const rows = await pollUntil("both ready rows", async () => {
-    const x = await tkDb.ready(matchId);
-    return x.length >= 2 ? x : undefined;
-  }, { timeoutMs: TK.db }).catch(() => tkDb.ready(matchId));
-  ctx.eq("env:both-ready-before-the-seat-fails", [ctx.ids.blue, red.me.id].sort(), [...rows].sort());
-}
-
-async function afterFailure(ctx: ScenarioCtx, matchId: string, red: MobileOpponent, tkId: string, label: "first" | "second", reason: string): Promise<void> {
-  const sim = ctx.sim("blue");
-  const both = [ctx.ids.blue, red.me.id].sort();
-  // The server rule first (the control's named oracle on the first failure): the unseat kept both readies.
-  const rows = await tkDb.ready(matchId);
-  ctx.eq(label === "first" ? "db:readies-survive-the-seat-failure" : "db:readies-survive-the-second-seat-failure", both, [...rows].sort());
-  const q = await pollUntil("the seat ended", async () => {
-    const r = await queueRow(matchId, tkId);
-    return r && r.status === "seat_ended" ? r : undefined;
-  }, { timeoutMs: TK.db }).catch(() => queueRow(matchId, tkId));
-  // REVIEW-H-r4 R4-M3: the reason the server computed, as a real oracle.
-  ctx.eq(`db:${label}-seat-ended-${reason}`, { status: "seat_ended", seat_end_reason: reason }, q ? { status: q.status, seat_end_reason: q.seat_end_reason } : null);
-  if (label === "first") {
-    // The athletes' finder line (TKS-081): "{timekeeper} can't film. We asked {bench}."
-    const line = await pollUntil("Blue's crew line", async () => (await sim.idb.describe()).find((e) => /can't film\. We asked /.test(e.AXLabel ?? ""))?.AXLabel ?? undefined, { timeoutMs: 15_000 }).catch(() => null);
-    ctx.eq("ui:first-seat-failed-line-tks-081", true, !!line && /We asked D\. Gold\.$/.test(line), line ?? "no TKS-081 line on Blue's crew screen");
-  } else {
-    const screen = (await sim.idb.describe()).map((e) => e.AXLabel ?? "").filter(Boolean).slice(0, 20);
-    ctx.info("ui:second-seat-failed-screen", "Blue's crew screen once the last pick left (no name left to ask)", screen);
-  }
-  // Once Blue's app has reacted (its screen above), the readies are still there: the app did not clear its own.
-  const after = await tkDb.ready(matchId);
-  ctx.eq(`db:${label}-readies-still-there-after-the-app-reacted`, both, [...after].sort());
-}

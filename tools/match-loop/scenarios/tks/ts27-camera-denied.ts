@@ -128,10 +128,12 @@ async function cameraDenied(ctx: ScenarioCtx, challengerKey: "red" | "green", ch
               return undefined;
             }, { timeoutMs: 20_000 }).catch(() => null);
             const releaseMs = ended ? Date.now() - seatedAt : null;
-            ctx.eq("ui:no-open-settings-before-the-release", false, settingsBeforeRelease);
-            ctx.eq("db:released-within-8s-of-the-seat", true, releaseMs !== null && releaseMs <= 8_000, `${releaseMs} ms from the seat read to seat_ended (bound 8 s: the face-off mounts after the accept)`);
-            ctx.skip("app:no-open-settings-call-while-seated", "the app's openSettings call is not observable from the harness (no interceptor or dev log for it): not written yet");
+            // REVIEW-H-r5 R5-M1: the control's named oracle first (judged from the same poll), then the bound
+            // and the Settings ordering, which the same break would also turn red.
             ctx.eq("db:seat-released-camera-denied", { status: "seat_ended", seat_end_reason: "camera_denied" }, ended ?? null);
+            ctx.eq("db:released-within-8s-of-the-seat", true, releaseMs !== null && releaseMs <= 8_000, `${releaseMs} ms from the seat read to seat_ended (bound 8 s: the face-off mounts after the accept)`);
+            ctx.eq("ui:no-open-settings-before-the-release", false, settingsBeforeRelease);
+            ctx.skip("app:no-open-settings-call-while-seated", "the app's openSettings call is not observable from the harness (no interceptor or dev log for it): not written yet");
             const rows = await tkDb.ready(mid);
             ctx.eq("db:readies-stay-after-camera-denied", [challenger.me.id, challenged.me.id].sort(), [...rows].sort());
             const q = await pollUntil("Gold asked next", async () => {

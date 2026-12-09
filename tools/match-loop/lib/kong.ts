@@ -74,11 +74,20 @@ export interface GatewayWindow {
 export async function openGatewayWindow(cfg: Pick<Config, "realtimeContainer" | "supabaseUrl" | "publishableKey">): Promise<GatewayWindow> {
   const marker = `tks_window_${randomUUID().replace(/-/g, "")}`;
   const since = new Date(Date.now() - 60_000).toISOString();
-  await fetch(`${cfg.supabaseUrl}/rest/v1/feature_flags?select=key&key=eq.${marker}`, { headers: { apikey: cfg.publishableKey, "User-Agent": "match-loop-marker" } }).catch(() => undefined);
+  // REVIEW-H-r5 n-1: a marker that never reached the gateway fails here, not later as "marker not in the log".
+  const r = await fetch(`${cfg.supabaseUrl}/rest/v1/feature_flags?select=key&key=eq.${marker}`, { headers: { apikey: cfg.publishableKey, "User-Agent": "match-loop-marker" } }).catch((e: unknown) => {
+    throw new HarnessError(`the gateway marker request failed: ${e instanceof Error ? e.message : String(e)}`);
+  });
+  if (!r.ok) throw new HarnessError(`the gateway marker request answered ${r.status}`);
   return { marker, since };
 }
 
-/** The log after the window's marker line (pure, for tests); null when the marker is not in it. */
+/**
+ * The log after the window's marker line (pure, for tests); null when the
+ * marker is not in it. Kong writes an access line when the response
+ * completes (REVIEW-H-r5 n-2), so a slow app request that started before the
+ * marker can land after it: that errs toward a false red, the safe side.
+ */
 export function afterMarker(log: string, marker: string): string | null {
   const at = log.indexOf(marker);
   if (at < 0) return null;

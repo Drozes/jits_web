@@ -1,0 +1,102 @@
+import type { Scenario, ScenarioCtx } from "../context";
+import type { Client } from "../../bot/opponent";
+import { lit, queryJson } from "../../lib/psql";
+import { HarnessError, pollUntil } from "../../lib/util";
+import { TKS_STUBS } from "./stubs";
+import { recordControlSetting } from "./controls";
+import { athleteRole, timekeeperRole } from "./ts01-happy-path";
+import { tapInView } from "./ts19-own-weight-happy";
+
+/**
+ * TS-12 (plan 7.5, B-18, B-41): a weight flag in timekeeper mode, on TS-01's
+ * path after the seat and before any ready, with the flagger never
+ * deciding: after the 2:00 decision time the stack's tick continues the
+ * match (`auto_continued`, postgres: the control's named oracle).
+ *  - Timekeeper role: Red's bot flags Green; the simulator's face-off holds
+ *    Start with TKS-211 under it (`faceoff-hold-line`, R-CF4); Green keeps
+ *    its weight; nobody decides.
+ *  - Athlete roles: Blue flags Red from the opponent card (the simulator's
+ *    write); Red keeps its weight; Blue does not decide.
+ * The path then goes on to the readies, the start and the result.
+ * Not covered yet (recorded skipped): re-weigh then continue, kept weight
+ * then continue by a decision, the cancel, and the three-simulator run.
+ *
+ * Negative control (plan 7.5): a scratch backend whose decision window
+ * never lapses must turn `db:flag-continues-at-2-00` red first.
+ */
+const stub = TKS_STUBS.find((s) => s.id === "TS-12")!;
+
+/** The decision time (2:00) plus one tick of the cron (1:00) plus margin. */
+const DECISION_LAPSE_MS = 200_000;
+
+type Raw = { code: string | null };
+async function raw(client: Client, name: string, args: Record<string, unknown>): Promise<Raw> {
+  const { data, error } = await (client as unknown as { rpc: (n: string, a: unknown) => Promise<{ data: unknown; error: { hint?: string | null; message?: string } | null }> }).rpc(name, args);
+  if (error) return { code: error.hint || error.message || "error" };
+  const row = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
+  return { code: row && row.ok === false ? String(row.code ?? "not_ok") : null };
+}
+
+const flagRow = async (matchId: string) =>
+  (await queryJson<{ flagger_id: string; subject_id: string; status: string; outcome: string | null }>(
+    `select flagger_id, subject_id, status, outcome from public.match_weight_flags where match_id = ${lit(matchId)} order by opened_at desc limit 1`,
+  ))[0] ?? null;
+
+async function weightOf(client: Client, matchId: string, athleteId: string): Promise<number | null> {
+  const { data } = await (client as unknown as { rpc: (n: string, a: unknown) => Promise<{ data: unknown }> }).rpc("get_timekeeper_match_state", { p_match_id: matchId });
+  return ((data as { weights?: { athlete_id: string; weight: number | null }[] } | null)?.weights ?? []).find((w) => w.athlete_id === athleteId)?.weight ?? null;
+}
+
+async function autoContinued(ctx: ScenarioCtx, matchId: string): Promise<void> {
+  const closed = await ctx.step("nobody decides: the decision time lapses (2:00, then the stack's tick)", () =>
+    pollUntil("the flag closed by the tick", async () => {
+      const f = await flagRow(matchId);
+      return f && f.status === "closed" ? f : undefined;
+    }, { timeoutMs: DECISION_LAPSE_MS }).catch(() => flagRow(matchId)),
+  );
+  ctx.eq("db:flag-continues-at-2-00", { status: "closed", outcome: "auto_continued" }, { status: closed?.status ?? null, outcome: closed?.outcome ?? null }, "the control's named oracle");
+}
+
+const scenario: Scenario = {
+  id: "TS-12",
+  tier: "tks",
+  title: `${stub.covers} [the 2:00 auto continue per role; the other flag branches and three simulators not written yet]`,
+  needs: stub.needs,
+  simRoles: stub.simRoles,
+  threeSims: stub.threeSims ?? false,
+  negativeControl: stub.negativeControl,
+  async run(ctx) {
+    const cast = ctx.requireCast();
+    if (ctx.castMode?.kind !== "single") throw new HarnessError("TS-12 on three simulators is not written yet");
+    await recordControlSetting(ctx, stub);
+    ctx.skip("db:re-weigh-then-continue-kept-then-continue-cancel", "the decided branches in timekeeper mode: not written yet (TS-21 covers them two-athlete)");
+    if (ctx.castMode.role === "timekeeper") {
+      await timekeeperRole(ctx, cast.challenger.account as "red", cast.challenged.account as "green", undefined, {
+        beforeReadiesAsTimekeeper: async ({ matchId, ui, challenger, challenged }) => {
+          const f = await ctx.step(`${challenger.me.displayName} flags ${challenged.me.displayName}'s weight (precondition)`, () => raw(challenger.client, "flag_opponent_weight", { p_match_id: matchId }));
+          ctx.eq("bot:flagged", null, f.code);
+          const line = await pollUntil("the hold line under Start", async () => (await ui.idb.describe()).find((e) => e.AXLabel === "Nothing for you to do. Start unlocks when the check ends.")?.AXLabel ?? undefined, { timeoutMs: 15_000 }).catch(() => null);
+          ctx.eq("ui:tks-211-under-start-during-the-hold", "Nothing for you to do. Start unlocks when the check ends.", line);
+          const seen = await weightOf(challenged.client, matchId, challenger.me.id);
+          const k = await ctx.step(`${challenged.me.displayName} keeps its weight (precondition)`, () => raw(challenged.client, "answer_weight_flag", { p_match_id: matchId, p_new_weight: null, p_opponent_weight_seen: seen }));
+          ctx.eq("bot:kept", null, k.code);
+          await autoContinued(ctx, matchId);
+        },
+      });
+      return;
+    }
+    await athleteRole(ctx, ctx.castMode.role, undefined, {
+      beforeReadyAsAthlete: async ({ matchId, other }) => {
+        await ctx.step("Blue questions Red's weight from the opponent card", () => tapInView(ctx, { id: "own-weight-flag-link" }, 15_000));
+        await ctx.step("Blue asks Red to re-weigh", () => tapInView(ctx, { id: "weight-flag-ask", label: "Ask them to re-weigh" }, 15_000));
+        const open = await pollUntil("Blue's flag", async () => (await flagRow(matchId)) ?? undefined, { timeoutMs: 15_000 }).catch(() => null);
+        ctx.eq("db:blue-flagged-red", { flagger: ctx.ids.blue, subject: other.me.id, status: "open" }, { flagger: open?.flagger_id ?? null, subject: open?.subject_id ?? null, status: open?.status ?? null });
+        const seen = await weightOf(other.client, matchId, ctx.ids.blue);
+        const k = await ctx.step("Red keeps its weight (precondition)", () => raw(other.client, "answer_weight_flag", { p_match_id: matchId, p_new_weight: null, p_opponent_weight_seen: seen }));
+        ctx.eq("bot:red-kept", null, k.code);
+        await autoContinued(ctx, matchId);
+      },
+    });
+  },
+};
+export default scenario;

@@ -6,6 +6,7 @@ import { HarnessError } from "../../lib/util";
 import { resetFixtures } from "../../fixtures/reset";
 import { T } from "../flows";
 import { TKS_STUBS } from "./stubs";
+import { matchRules } from "./ts19-own-weight-happy";
 import { V2_CAPS } from "./ts00-bot-protocol";
 
 /**
@@ -69,17 +70,23 @@ const scenario: Scenario = {
       const green = await bot("green");
       await red.goLive();
       await green.goLive();
+      // REVIEW-H-r5 m-3: every race runs on a proven own-weight match with proven readies, so a
+      // race never passes vacuously on a legacy match or a ready that did not land.
       const fresh = async (): Promise<string> => {
         const id = await red.challenge(green.me.id);
         await green.waitForIncoming(T.prompt, red.me.id);
         const matchId = await green.accept(id);
         await red.waitOutgoingOutcome(T.prompt).catch(() => undefined);
+        const rules = await matchRules(matchId);
+        if (!rules?.own_weight_only) throw new HarnessError(`race match ${matchId} is not own-weight (${JSON.stringify(rules)})`);
         return matchId;
       };
       const readyBoth = async (matchId: string) => {
         const w = await weightsOf(red.client, matchId);
-        await raw(red.client, "mark_match_ready", { p_match_id: matchId, p_opponent_weight_seen: w[green.me.id] });
-        await raw(green.client, "mark_match_ready", { p_match_id: matchId, p_opponent_weight_seen: w[red.me.id] });
+        const a = await raw(red.client, "mark_match_ready", { p_match_id: matchId, p_opponent_weight_seen: w[green.me.id] });
+        const b = await raw(green.client, "mark_match_ready", { p_match_id: matchId, p_opponent_weight_seen: w[red.me.id] });
+        const rows = await queryJson<{ athlete_id: string }>(`select athlete_id from public.match_ready where match_id = ${lit(matchId)}`);
+        if (rows.length !== 2) throw new HarnessError(`both readies did not land on ${matchId}: ${a.code} / ${b.code}, rows ${rows.length}`);
       };
       const close = async (matchId: string) => {
         const m = (await queryJson<{ status: string }>(`select status from public.matches where id = ${lit(matchId)}`))[0];
@@ -90,12 +97,14 @@ const scenario: Scenario = {
       };
 
       const tallies = { autoStart: { ok: 0, bad: [] as string[] }, readyEdit: { ok: 0, bad: [] as string[] }, startEdit: { started: 0, edited: 0, bad: [] as string[] } };
+      const loserCodes: Record<string, number> = {};
       for (let i = 0; i < runs; i++) {
         // Auto start: both start at once.
         let mid = await fresh();
         await readyBoth(mid);
         const [a, b] = await Promise.all([raw(red.client, "start_match", { p_match_id: mid }), raw(green.client, "start_match", { p_match_id: mid })]);
         const m1 = (await queryJson<{ status: string; started: boolean }>(`select status, started_at is not null as started from public.matches where id = ${lit(mid)}`))[0];
+        for (const c of [a.code, b.code]) if (c !== null) loserCodes[c] = (loserCodes[c] ?? 0) + 1;
         if (m1?.status === "in_progress" && m1.started && (a.code === null || b.code === null)) tallies.autoStart.ok++;
         else tallies.autoStart.bad.push(JSON.stringify({ i, m1, a: a.code, b: b.code }));
         await close(mid);
@@ -113,7 +122,9 @@ const scenario: Scenario = {
         const redReady = rows.some((x) => x.athlete_id === red.me.id);
         // A standing ready for Red must have seen Green's CURRENT weight: only if Red's ready came after the edit.
         const consistent = !redReady || (r.code === null && Math.abs((now[green.me.id] ?? 0) - (w[green.me.id] ?? 0)) < 0.005);
-        if (consistent && e.code === null) tallies.readyEdit.ok++;
+        // Red's ready either landed or was refused as stale; any other refusal is a broken race, not a pass.
+        const readyOutcomeOk = r.code === null || r.code === "weight_changed";
+        if (consistent && e.code === null && readyOutcomeOk) tallies.readyEdit.ok++;
         else tallies.readyEdit.bad.push(JSON.stringify({ i, ready: r.code, edit: e.code, redReady, seen: w[green.me.id], now: now[green.me.id] }));
         await close(mid);
 
@@ -132,6 +143,7 @@ const scenario: Scenario = {
       ctx.eq("db:no-ready-stands-on-an-unseen-weight", { ok: runs, bad: [] }, tallies.readyEdit, `${runs} runs`);
       ctx.eq("db:start-against-an-edit-is-one-or-the-other", { bad: [] }, { bad: tallies.startEdit.bad }, `${runs} runs`);
       ctx.info("db:start-against-an-edit-split", "which side won the race, over the runs", { started: tallies.startEdit.started, edited: tallies.startEdit.edited });
+      ctx.info("server:auto-start-loser-refusals", "the refusal codes of the start that lost the race (plan 7.5)", loserCodes);
       await red.goOffline();
       await green.goOffline();
     } finally {

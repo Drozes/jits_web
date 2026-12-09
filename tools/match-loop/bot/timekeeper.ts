@@ -365,6 +365,11 @@ export class TimekeeperSide {
     this.startHeartbeat();
   }
 
+  /** This side's client, for a scenario's raw server probes (the server's typed refusals). */
+  get api(): Client {
+    return this.client;
+  }
+
   /**
    * The app going to the background (B-15, TS-10): one heartbeat saying so
    * (`p_backgrounded`), then no more heartbeats, as a phone whose app is

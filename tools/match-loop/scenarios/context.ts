@@ -54,6 +54,8 @@ export interface Scenario {
   stub?: boolean;
   /** The plan's negative control for it (7.5), for the record. */
   negativeControl?: string;
+  /** Retired (REVIEW-H-r5 n-3): never run; recorded `not_run` with this reason, so its red is never read as a regression. */
+  retired?: string;
   /** Default status when the scenario fails on a documented hypothesis. */
   expectedFailure?: string;
   /** Broadcast sends are EXPECTED to fail (E8 outage): record, do not fail. */

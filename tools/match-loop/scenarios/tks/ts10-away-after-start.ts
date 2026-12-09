@@ -33,10 +33,17 @@ async function expectNoContest(ctx: ScenarioCtx, matchId: string, athletes: stri
   const m = await tkDb.waitMatch(matchId, "no contest", (x) => x.status === "cancelled", NO_CONTEST_WAIT_MS).catch(() => tkDb.match(matchId));
   const reason = (await queryJson<{ cancel_reason: string | null }>(`select cancel_reason from public.matches where id = ${lit(matchId)}`))[0]?.cancel_reason ?? null;
   ctx.eq("db:away-30s-is-a-no-contest", { status: "cancelled", reason: "timekeeper_left" }, { status: m?.status ?? null, reason }, "the control's named oracle");
-  const told = await queryJson<{ recipient_athlete_id: string }>(
-    `select recipient_athlete_id from public.social_notifications where match_id = ${lit(matchId)} and kind = 'match_no_contest' order by recipient_athlete_id`,
+  const told = await queryJson<{ recipient_athlete_id: string; created_at: string }>(
+    `select recipient_athlete_id, created_at from public.social_notifications where match_id = ${lit(matchId)} and kind = 'match_no_contest' order by recipient_athlete_id`,
   );
   ctx.eq("db:the-athletes-told-no-contest", true, athletes.every((a) => told.some((t) => t.recipient_athlete_id === a)), JSON.stringify(told));
+  // REVIEW-H-r5 m-1: the no contest comes no earlier than the 30 s away limit after the background
+  // beat, and within the limit plus one tick (1:00) plus margin; both times on the database's clock.
+  const bg = (await queryJson<{ at: string | null }>(
+    `select backgrounded_at as at from public.match_timekeeper_presence where match_id = ${lit(matchId)} order by backgrounded_at desc nulls last limit 1`,
+  ))[0]?.at ?? null;
+  const gapS = bg && told[0] ? (Date.parse(told[0].created_at) - Date.parse(bg)) / 1000 : null;
+  ctx.eq("db:no-contest-30s-to-a-tick-after-the-background", true, gapS !== null && gapS >= 30 && gapS <= 105, `${gapS} s from backgrounded_at to the no-contest notice (bound 30 s to 105 s)`);
 }
 
 const scenario: Scenario = {
@@ -74,8 +81,14 @@ const scenario: Scenario = {
           await pace(2_000);
           await ctx.step("Green's bot reports itself backgrounded and goes silent (precondition)", () => tkSide.background());
           await expectNoContest(ctx, matchId, [ctx.ids.blue, other.me.id]);
-          const left = await pollUntil("Blue leaves the live step", async () => ((await ctx.ui.currentStep()) !== "live" ? (await ctx.ui.screen()).slice(0, 12) : undefined), { timeoutMs: 20_000 }).catch(() => null);
-          ctx.eq("ui:blue-leaves-the-live-step", true, left !== null, JSON.stringify(left));
+          // REVIEW-H-r5 m-1: Blue's actual destination, a tab root (the no-contest exit) or the verdict, never an error.
+          const dest = await pollUntil("Blue's destination after the no contest", async () => {
+            const els = await ctx.idb.describe();
+            const tab = els.find((e) => (e.AXUniqueId ?? "").startsWith("tab-header-title-"))?.AXUniqueId;
+            if (tab) return tab;
+            return (await ctx.ui.currentStep(els)) === "summary" ? "summary" : undefined;
+          }, { timeoutMs: 30_000 }).catch(() => null);
+          ctx.eq("ui:blue-lands-on-a-tab-or-the-verdict", true, dest !== null, dest ?? JSON.stringify((await ctx.ui.screen()).slice(0, 12)));
           return "stop";
         },
       });

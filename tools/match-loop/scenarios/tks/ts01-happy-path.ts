@@ -16,7 +16,7 @@ import { AI_PROCESSING_CONSENT_VERSION } from "@jits/shared/api/moderation";
 import { prepare } from "../flows";
 import { tkCreationFlags, TK } from "../timekeeper/tk-flows";
 import { TKS_STUBS } from "./stubs";
-import { recordControlSetting } from "./controls";
+import { armedControl, recordControlSetting } from "./controls";
 import { appCallsIn, openGatewayWindow } from "../../lib/kong";
 import { V2_CAPS } from "./ts00-bot-protocol";
 
@@ -59,6 +59,9 @@ export interface QueuePlan {
 export interface RoleHooks {
   afterRecordAsTimekeeper?: (h: { matchId: string; ui: TimekeeperRoleScreens; challenger: MobileOpponent; challenged: MobileOpponent }) => Promise<void>;
   afterVerdictAsAthlete?: (h: { matchId: string; tkSide: TimekeeperSide; other: MobileOpponent; tkId: string }) => Promise<void>;
+  /** Once seated, before any ready (TS-12): the timekeeper on its face-off, or the athlete on "Ready at". */
+  beforeReadiesAsTimekeeper?: (h: { matchId: string; ui: TimekeeperRoleScreens; challenger: MobileOpponent; challenged: MobileOpponent }) => Promise<void>;
+  beforeReadyAsAthlete?: (h: { matchId: string; tkSide: TimekeeperSide; other: MobileOpponent; tkId: string }) => Promise<void>;
   /** Once live (TS-10): "stop" ends the path there (the hook finished the match its own way). */
   duringLiveAsTimekeeper?: (h: { matchId: string; ui: TimekeeperRoleScreens; challenger: MobileOpponent; challenged: MobileOpponent }) => Promise<"stop" | void>;
   duringLiveAsAthlete?: (h: { matchId: string; tkSide: TimekeeperSide; other: MobileOpponent; tkId: string }) => Promise<"stop" | void>;
@@ -254,6 +257,7 @@ export async function timekeeperRole(ctx: ScenarioCtx, challengerKey: "red" | "g
             );
             ctx.eq("db:the-pick-is-the-seat", [{ status: "seated", source: "prepick" }], q);
 
+            await hooks.beforeReadiesAsTimekeeper?.({ matchId: mid, ui, challenger, challenged });
             await ctx.step("both athlete bots tap Ready at the opponent's weight (precondition)", async () => {
               for (const [side, opp] of [
                 [challenger, challenged],
@@ -278,7 +282,8 @@ export async function timekeeperRole(ctx: ScenarioCtx, challengerKey: "red" | "g
             await pace(4_000);
             const holds = await ctx.step("the simulator holds to end", () => ui.holdToEnd(2));
             ctx.info("ui:end-holds", "Hold to end presses made", holds);
-            await ctx.step("the simulator records a draw", () => ui.recordDraw());
+            const editWindowClosed = (await armedControl()) === "env:edit-window-shorter-than-the-wait";
+            await ctx.step("the simulator records a draw", () => ui.recordDraw(20_000, editWindowClosed));
             const done = await tkDb.waitMatch(mid, "completed", (m) => m.status === "completed", TK.db).catch(() => tkDb.match(mid));
             ctx.eq("db:result-recorded-by-simulator", { status: "completed", result: "draw" }, { status: done?.status ?? null, result: done?.result ?? null });
             ctx.eq("db:no-athlete-confirmation", [], (await db.confirmations(mid)).map((c) => c.athlete_id), "D-8");
@@ -474,6 +479,7 @@ export async function athleteRole(ctx: ScenarioCtx, role: "challenger" | "challe
 
                 // Blue's face-off: Ready at the rated weight, the film card ON with no tap.
                 await ctx.step("Blue reaches the own-weight face-off (Ready at)", () => sim.idb.waitFor(READY_AT, 45_000));
+                await hooks.beforeReadyAsAthlete?.({ matchId: mid, tkSide: side, other, tkId: tkBase.me.id });
                 const film = await filmCardSettled(sim.idb);
                 ctx.eq("ui:film-card-on-with-no-tap", FILM_ON.label, film, "simulated camera, consent seeded current");
                 ctx.eq("ui:no-weight-check-plate", false, !!(await sim.idb.find({ id: "faceoff-weight-check-plate" })));

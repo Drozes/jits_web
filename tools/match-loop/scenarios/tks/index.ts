@@ -18,6 +18,8 @@ import ts00 from "./ts00-bot-protocol";
 import ts01, { queuedHappyPath } from "./ts01-happy-path";
 import ts05 from "./ts05-seat-failure";
 import ts10 from "./ts10-away-after-start";
+import ts11 from "./ts11-pause";
+import ts12 from "./ts12-flag-timekeeper-mode";
 import ts15 from "./ts15-edit-window";
 import ts16 from "./ts16-races";
 import ts19 from "./ts19-own-weight-happy";
@@ -39,6 +41,8 @@ const WRITTEN: Record<string, Scenario> = {
   "TS-03": queuedHappyPath("TS-03", { first: "lapse" }),
   "TS-05": ts05,
   "TS-10": ts10,
+  "TS-11": ts11,
+  "TS-12": ts12,
   "TS-15": ts15,
   "TS-16": ts16,
   "TS-19": ts19, "TS-20": ts20, "TS-21": ts21, "TS-22": ts22, "TS-24": ts24, "TS-25": ts25, "TS-27": ts27, "TS-28": ts28 };
