@@ -2,7 +2,7 @@
 
 **Effective date: October 13, 2026**
 
-**Last updated: October 23, 2026**
+**Last updated: December 9, 2026**
 
 This Privacy Policy explains how ELO RATED collects, uses, shares, keeps and protects personal information when you use the ELO RATED mobile app, the ELO RATED web app and website, and related services (together, the "Service"). Please read it together with our Terms of Service at https://elorated.com/terms, which contain the licence you give us for your content and the limits on our liability.
 
@@ -16,7 +16,7 @@ This Privacy Policy explains our practices; it is not a contract and does not cr
 - **Promotion and AI training, with an opt-out.** We may post match reels featuring you on our own social media accounts and may use match footage to improve and train our own features. You can opt out of either, and ask us to take down a specific post, by emailing info@elorated.com (or in the app's settings where available).
 - **Location.** With your permission, the app uses your **precise location while the app is in use** (never in the background) to confirm that you and your opponent are on the same mat and to show nearby athletes. Precise coordinates are scrubbed within a few minutes, or within about 4 hours for a go-live tag; a rounded, approximate location (about 110 metres) is kept longer for ranking integrity and fraud prevention. The app does not show your coordinates to other users.
 - **No ads, no sale.** We do not sell your personal information, we do not share it for targeted or cross-context behavioural advertising, we do not show ads, and we do not use advertising IDs or track you across other companies' apps and websites.
-- **Where your data lives.** We store your data primarily in Canada (Montreal). Some service providers, including our AI, crash-reporting, push-notification and web-hosting providers, process data in the United States and elsewhere.
+- **Where your data lives.** We store your data primarily in Canada (Montreal). Some service providers, including our AI, crash-reporting, product-analytics, push-notification and web-hosting providers, process data in the United States and elsewhere.
 - **Deleting your account.** You can delete your account in the app (Settings > Delete account) or by email. Your profile and personal-only data are erased. Match results, rating history and match videos are shared records with your opponents, so they stay attached to a de-identified "Deleted athlete" record. You can email us to ask for specific footage to be removed.
 - **Questions or requests:** email our Privacy Officer at **info@elorated.com**.
 
@@ -68,10 +68,11 @@ Because ELO RATED is a two-person competition platform, some information about y
 - **Location:** precise location from your device, only while you are using the app and only with your permission. See section 5.
 - **Device and app information:** push notification token, device operating system and model, app version, and a general device memory class (used to choose a suitable video quality).
 - **Diagnostics and performance:** crash reports, error reports and performance traces collected through our crash-reporting provider. These reports are **linked to your account** (your user ID, email address and username, and your IP address where collected) so we can fix problems you run into, and **an error report may include a screenshot of the screen you were on when the error happened.** We also record reliability events, such as whether a video upload or playback succeeded; these carry only your user ID.
+- **Product usage analytics:** in the mobile app, we record how the app is used, through a product analytics provider acting on our behalf: the screens you open (by screen type, never with names or other content from the screen), app opens and closes, and the use of features such as going live, challenges, match steps and outcomes, video recording and upload outcomes, highlight views, notification opens and invite shares. These events include device and app information (device model, operating system and app version) and an approximate location (country and city) that is derived from your IP address when an event is received; the IP address is then discarded and is not stored with the events. The events are **linked to your internal athlete ID** (a random identifier, not your name or email address). Before your profile exists (for example, during sign-up), events are tied to a random identifier stored on your device and are then linked to your athlete ID. We do **not** send your email address, name, username, date of birth, gender, weight, gym, city, precise location, Instagram handle, or anything you type (such as dispute reasons or feedback) to our analytics provider, we do not record your screen or your sessions, and we do not use these events for advertising.
 - **Technical logs:** our hosting and infrastructure providers automatically log technical information such as IP address, request times and errors, for security and operations.
 - **Web cookies:** see section 17.
 
-We **do not** use advertising SDKs, advertising identifiers (such as your device's advertising identifier), marketing or advertising analytics, or cross-app tracking.
+We **do not** use advertising SDKs, advertising identifiers (such as your device's advertising identifier), marketing or advertising analytics, or cross-app tracking. We do use product usage analytics, from a service provider acting on our behalf, only to understand how the app is used and to improve it, not for advertising.
 
 ### 3.4 Information from sign-in services you choose and other sources
 
@@ -90,6 +91,7 @@ We **do not** use advertising SDKs, advertising identifiers (such as your device
 | Precise location | Device coordinates while the app is in use | Same-mat check, nearby athletes, go live | Scrubbed within a few minutes, or within about 4 hours for a go-live tag; records deleted after 3 days |
 | Approximate location | Coordinates rounded to about 110 m, distance between participants, result of the proximity check | Ranking integrity, fraud prevention | See section 5.3 |
 | Social activity | Invites, share channel, friends, live sessions, reel shares | Invites, friends, notifications | Until you delete your account (some invite history is kept in de-identified form) |
+| Product usage analytics | App usage events and screen views, device model, operating system, app version, approximate location (country and city) derived from your IP address, your athlete ID | Understand how the app is used and improve it | Up to 1 year, then deleted; see section 12 for account deletion |
 | Device and diagnostics | Push token, OS, model, app version, crash reports, screenshots at the time of an error | Notifications, stability, security, choosing video quality | Push tokens until account deletion or until the token is replaced; crash reports generally up to about 90 days |
 | Communications | Support emails, feedback, bug reports | Support, improving the Service | As long as needed to handle the request and keep a reasonable record |
 
@@ -166,7 +168,7 @@ We use personal information to:
 4. **Protect the integrity of rankings:** verify that athletes are on the same mat, run weight checks, handle disputes, detect fake or manipulated matches, flag repeat disputers, and enforce our Terms.
 5. **Communicate with you:** send push notifications (for example, when a friend goes live, an invite is claimed, a result needs confirming, or a highlight reel is ready), service emails (such as sign-up confirmation and password reset), and replies to your requests.
 6. **Keep the Service secure and working:** authenticate users, prevent abuse and fraud, diagnose crashes and errors, and monitor performance.
-7. **Improve the Service:** understand what works and what does not, and improve and train our own features and models (subject to your opt-out in section 4.6).
+7. **Improve the Service:** understand what works and what does not (including through product usage analytics, section 3.3), and improve and train our own features and models (subject to your opt-out in section 4.6).
 8. **Promote ELO RATED:** post match reels on our own social media accounts (subject to your opt-out in section 4.5).
 9. **Comply with law and protect rights:** respond to lawful requests, keep required records (including your acceptance of the Terms), establish or defend legal claims, and protect the safety and rights of users, the public and ELO RATED.
 
@@ -219,6 +221,7 @@ We use service providers that process personal information on our behalf to run 
 | A third-party AI analysis provider | AI analysis of match video, athlete attribution, highlight selection, avatar generation fallback | Match video (which shows both athletes), still frames, display names, ratings, weight divisions | United States and elsewhere |
 | A third-party AI image generation provider | AI avatar generation only | Profile photo or still frames of you | United States |
 | Our error-monitoring provider | Crash and error reporting, performance monitoring, bug-report and feedback forms | User ID, email, username, IP address where collected, device and app information, error details, screenshots | United States |
+| Our product analytics provider | Product usage analytics for the mobile app (section 3.3) | Your athlete ID, app usage events and screen views, device and app information, approximate location (country and city) derived from your IP address (the IP address is then discarded) | United States |
 | Our app update and push delivery provider, with the push notification services of your device's platform | App updates and delivery of push notifications | Push token, notification content, device information | United States and elsewhere |
 | Our web hosting provider | Hosting of the web app and invite pages | Web requests, IP address, cookies | United States and global edge locations |
 | The sign-in provider you choose, if any | Sign-in, if you choose it | Account identifier from that provider, name, email | United States and elsewhere |
@@ -262,6 +265,7 @@ We keep personal information only as long as needed for the purposes described i
 - **Location:** as described in section 5.3.
 - **Terms acceptance records:** kept as proof of your agreement, including after account deletion.
 - **Crash reports, error reports and bug reports held by our error-monitoring provider:** generally up to about 90 days.
+- **Product usage analytics events held by our analytics provider:** up to 1 year, then deleted (see also section 12).
 - **Operational and security logs:** short-term, according to our providers' standard log retention.
 - **Backups:** our providers keep rolling backups for disaster recovery; deleted information can remain in backups until they are overwritten in the normal cycle.
 - **Support emails:** as long as needed to handle your request and keep a reasonable record of it.
@@ -279,7 +283,8 @@ You can delete your account in the app at **Settings > Delete account**. If you 
 - your friendships, open invites, push notification devices and notification preferences;
 - messages and images you sent (where messaging was available to you);
 - your highlight reels, highlight feedback and reel share records (your reel files are removed shortly after deletion, not instantly);
-- your live session history and location logs, and any remaining presence records; and
+- your live session history and location logs, and any remaining presence records;
+- the product usage analytics linked to your athlete ID, which we delete from our analytics provider within 30 days of your account deletion; and
 - your listing in rankings, leaderboards and the Arena. Your open challenges and bookings are cancelled.
 
 **What remains, attached to a de-identified "Deleted athlete" record:**
@@ -337,11 +342,11 @@ This section applies to residents of US states with consumer privacy laws, inclu
 
 | Category (California terms) | Examples | Sources | Business purposes | Disclosed to (for business purposes) | Retention |
 |---|---|---|---|---|---|
-| Identifiers | Name, display name, email, account ID, account ID from a sign-in provider you choose, Instagram handle, push token, IP address | You, your device, sign-in services you choose | Provide the Service, security, communication | Service providers; other users (display name, handle) | Section 11 |
+| Identifiers | Name, display name, email, account ID, athlete ID, account ID from a sign-in provider you choose, Instagram handle, push token, IP address, a random app identifier used for product analytics | You, your device, sign-in services you choose | Provide the Service, security, communication | Service providers; other users (display name, handle) | Section 11 |
 | Customer records | Name, email, date of birth, photo | You | Provide the Service | Service providers | Until account deletion |
 | Characteristics of protected classifications | Gender, age (from date of birth) | You | Competition divisions and brackets, age eligibility | Service providers; other users (gender) | Until account deletion |
-| Internet or other electronic activity | App activity, invites, shares, crash and error data, logs | Your device, the Service | Provide, secure and improve the Service | Service providers | Section 11 |
-| Geolocation data | Precise location (foreground only), approximate location | Your device | Same-mat check, nearby athletes, integrity | Service providers | Section 5.3 |
+| Internet or other electronic activity | App activity, product usage events and screen views, invites, shares, crash and error data, logs | Your device, the Service | Provide, secure and improve the Service | Service providers | Section 11 |
+| Geolocation data | Precise location (foreground only), approximate location (rounded to about 110 m), and country and city derived from your IP address for product analytics | Your device | Same-mat check, nearby athletes, integrity, improving the Service | Service providers | Section 5.3 |
 | Audio, electronic, visual or similar information | Match video and audio, photos, stills, avatars, screenshots attached to error or bug reports | You, other users, your device | Match recording, result verification, dispute review and fraud detection, analysis, highlights, promotion (opt-out), training (opt-out), support | Service providers (including AI providers); other match participants; the public through our social accounts (opt-out) | Section 11 |
 | Physical characteristics | Weight, weight checks | You, other users | Weight-aware ratings, integrity | Service providers; other users | Until account deletion (weight checks stay with match records) |
 | Inferences | Elo rating, rank, AI technique analysis and coaching notes | Created by the Service | Ratings, rankings, analysis | Service providers; other users (rating, rank) | Section 11 |
@@ -391,6 +396,7 @@ Because we do not sell or share personal information or use it for targeted adve
 We use only a small number of first-party cookies and similar storage:
 
 - **Essential authentication cookies and local storage** on the web, and secure storage on your device in the mobile app, to keep you signed in and protect your account.
+- **Product analytics storage in the mobile app:** a random identifier and a short queue of usage events kept in the app's own storage on your device, so that product usage analytics (section 3.3) can be sent and linked to your athlete ID. It is not an advertising identifier and is not used to track you across other companies' apps. The website and web app do not use product analytics.
 - **An invite cookie (`er_invite`)**, a first-party cookie that lasts 7 days, to remember which invite link brought you to the website so the right invite and friendship can be connected when you sign up.
 
 We do **not** use advertising cookies, third-party tracking pixels, or cross-site tracking. If you block cookies in your browser, sign-in and invites on the web may not work.
