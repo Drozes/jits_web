@@ -7,6 +7,7 @@
 //   node tools/trello-sync/trello-sync.mjs link <cardShortLink|url> <beadId> [--force] [--apply]
 //   node tools/trello-sync/trello-sync.mjs unlink <cardShortLink|url> [beadId] [--apply]
 //   node tools/trello-sync/trello-sync.mjs setup-board [--apply]
+//   node tools/trello-sync/trello-sync.mjs auth [--check]    (interactive Keychain setup)
 //
 // Shared options: --config <file> (default: config.json next to this script),
 //   --repo <name>=<path> (repeatable; overrides a beads repo path),
@@ -25,6 +26,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 import { applyApproved, Executor } from "./lib/apply.mjs";
+import { runAuth } from "./lib/auth.mjs";
 import { Beads, defaultRunner } from "./lib/beads.mjs";
 import { loadConfig } from "./lib/config.mjs";
 import { buildPlan } from "./lib/plan.mjs";
@@ -45,6 +47,7 @@ const USAGE = `Usage: trello-sync <command> [options]
   link <card> <bead>   link a card to a bead [--force to replace another external_ref] [--apply]
   unlink <card> [bead] remove a link [--apply]
   setup-board          create missing configured lists and labels [--apply]
+  auth                 interactive setup: API key + token into the macOS Keychain; --check validates the stored ones
 Options: --config <file>  --repo name=path  --board-fixture <file>  --apply
 Everything is a dry run unless --apply is passed.`;
 
@@ -72,6 +75,7 @@ export async function main(argv, deps = {}) {
         approve: { type: "string", multiple: true },
         apply: { type: "boolean" },
         force: { type: "boolean" },
+        check: { type: "boolean" },
         help: { type: "boolean", short: "h" },
       },
     });
@@ -80,6 +84,9 @@ export async function main(argv, deps = {}) {
       out(USAGE);
       return command || values.help ? 0 : 2;
     }
+
+    // auth needs no config, board or beads; it never logs to sync-log.jsonl.
+    if (command === "auth") return await runAuth({ check: Boolean(values.check), out, err, deps });
 
     const repoOverrides = {};
     for (const r of values.repo ?? []) {

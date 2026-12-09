@@ -26,6 +26,9 @@ Dev tooling only; no app, backend or OTA impact. A plain-Node CLI that keeps the
 **Changed**
 - `tools/trello-sync/config.json`: the owner-approved board structure. `setup-board` now creates Blocked and Done; labels Mobile (blue) and Web (sky) route to jits_web, Backend (purple) to jr_be, Marketing (pink), Launch blocker (red) and Needs decision (orange) add the bead labels `marketing`, `launch-blocker`, `needs-decision`; the tool-managed "Linked to beads" label is black.
 
+**Added**
+- `trello-sync auth` (`tools/trello-sync/lib/auth.mjs`): interactive setup that prints where to create the API key, reads the key and token with hidden input, opens Trello's authorize page (key only in the URL), validates with `GET /members/me` via the Authorization header, prints only the username, and stores both in the macOS Keychain with `security -i` (stdin, `-U`) plus a read-back check. Refuses without a TTY; `--check` validates the stored credentials. Tests: `tools/trello-sync/tests/auth.test.mjs`.
+
 ### Mobile: dynamic capture bitrate (jits-n2im.33.1)
 
 JS-only (OTA-eligible on runtime 1.0), no backend change, no UI or copy change. Spec `specs/dynamic-capture-bitrate/spec.md`. Before each match recording the app picks the recording bitrate from the network at the face-off and this phone's recent upload throughput, within fixed per-platform levels that never go below the floor, and freezes it with the capture quality so it never changes mid-recording. Device verification is `jits-n2im.33.2`.

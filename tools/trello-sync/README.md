@@ -9,14 +9,20 @@ Plain Node (18+, uses global `fetch`), no dependencies.
 
 ## Credentials
 
-Read from `TRELLO_API_KEY` and `TRELLO_TOKEN`, falling back to the macOS Keychain:
+Read from `TRELLO_API_KEY` and `TRELLO_TOKEN`, falling back to the macOS Keychain items `elo-trello-key` and `elo-trello-token`.
 
-```sh
-security add-generic-password -a "$USER" -s elo-trello-key -w '<api key>'
-security add-generic-password -a "$USER" -s elo-trello-token -w '<token>'
-```
+**Setup: `npm run trello-sync -- auth`** (run it yourself in a terminal; it refuses when stdin is not a TTY):
 
-Both values are trimmed and must be plain letters and digits (anything else is refused with a generic error that never shows the value). They are sent only in the `Authorization: OAuth oauth_consumer_key=…, oauth_token=…` header, never in a URL, and are never printed, logged or written to the plan file; network errors are reported without the underlying message, and HTTP error text is scrubbed of both values. Rate limits (429) are retried with backoff; 5xx is retried for GET, PUT and DELETE but never for POST, which could otherwise create a duplicate list or label. Get a key and token at https://trello.com/power-ups/admin (API key, then generate a token for your account with read and write scope).
+1. It prints where to create the API key: https://trello.com/power-ups/admin, your Power-Up, the "Trello Auth" tab, "Generate a new API Key" (the CLI cannot create keys).
+2. It asks for the API key with input hidden (no echo).
+3. It opens Trello's authorize page in the browser (`open` on macOS; the URL is printed if that fails): `https://trello.com/1/authorize?expiration=never&scope=read,write&response_type=token&name=ELO%20RATED%20beads%20sync&key=<KEY>`. Only the API key is in that URL, as Trello documents; the token never is.
+4. It asks for the token with input hidden.
+5. It checks both (letters and digits only, then `GET /1/members/me?fields=username` with the credentials in the Authorization header) and prints only the Trello username.
+6. It stores both with `security add-generic-password -U -s <service> -a elo -w <value>`, sent through `security -i` on stdin so the value is never in a process's argv, and reads the items back to confirm. Only if that cannot be confirmed does it fall back to passing the value as an argument (visible to `ps` for that one brief call) and it says so.
+
+Nothing is saved when any step fails, and every error message is generic. `auth --check` validates the stored credentials (env or Keychain) and prints the username or a generic error; it needs no TTY.
+
+Both values are trimmed and must be plain letters and digits (anything else is refused with a generic error that never shows the value). They are sent only in the `Authorization: OAuth oauth_consumer_key=…, oauth_token=…` header, never in a URL, and are never printed, logged or written to the plan file; network errors are reported without the underlying message, and HTTP error text is scrubbed of both values. Rate limits (429) are retried with backoff; 5xx is retried for GET, PUT and DELETE but never for POST, which could otherwise create a duplicate list or label.
 
 ## Usage
 
