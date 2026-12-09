@@ -113,7 +113,7 @@ type Run = "ready" | "waiting" | "stopped";
  * no-op. It clears ready (`onGaveUp`), so Keep Waiting needs a fresh tap of
  * ready, a new run. A run with no failure is left alone: the shipped Leave.
  */
-export function useDualAutoStart(p: DualAutoStartParams): { starting: boolean; stop: () => void; hold: (on: boolean) => void } {
+export function useDualAutoStart(p: DualAutoStartParams): { starting: boolean; stop: () => void; hold: (on: boolean) => void; backOff: () => void } {
   const [starting, setStarting] = React.useState(false);
   const [run, setRun] = React.useState<Run>("ready");
   // Leave's alert is open (REVIEW-B-r1 r2-1, integration): no attempt starts
@@ -186,6 +186,16 @@ export function useDualAutoStart(p: DualAutoStartParams): { starting: boolean; s
     setRun("stopped");
     pRef.current.onGaveUp();
   }, [clearRetry, startedRef, waitThenRetry]);
+
+  /**
+   * A Leave whose cancel got no reply (MAJOR-1, REVIEW-HOLISTIC-MOBILE Round 2 R2-n2): the cancel may still land,
+   * so a persistent run waits its longest backoff before any start, whether or not a start failed before (unlike
+   * `stop()`, which acts only on a failed run). A state change still re-arms it. Not persistent: nothing.
+   */
+  const backOff = React.useCallback(() => {
+    if (!pRef.current.persistent || startedRef.current) return;
+    waitThenRetry(PERSISTENT_RETRY_CAP_MS);
+  }, [startedRef, waitThenRetry]);
 
   const handleStart = React.useCallback(async () => {
     // Never start a match this athlete is cancelling (Leave in flight).
@@ -289,5 +299,5 @@ export function useDualAutoStart(p: DualAutoStartParams): { starting: boolean; s
     }
   }, [enabled, held, run, myReady, opponentReady, canStart, starting, handleStart, startedRef]);
 
-  return { starting, stop, hold };
+  return { starting, stop, hold, backOff };
 }

@@ -286,7 +286,7 @@ export function useFaceoff(p: FaceoffParams): Faceoff {
     broadcastReady: sync.broadcastReady,
   });
 
-  const { starting, stop: stopStartRun, hold: holdStartRun } = useDualAutoStart({
+  const { starting, stop: stopStartRun, hold: holdStartRun, backOff: backOffStartRun } = useDualAutoStart({
     matchId: p.matchId,
     // Timekeeper mode: no auto-start; only the timekeeper starts the match.
     enabled: policy.autoStart,
@@ -366,9 +366,10 @@ export function useFaceoff(p: FaceoffParams): Faceoff {
       ? {
           onAlertOpen: () => holdStartRun(true),
           onKeepWaiting: () => holdStartRun(false),
-          // A cancel with no reply (MAJOR-1): the failed run waits its longest backoff first, so Leave stays free.
+          // A cancel with no reply (MAJOR-1, R2-n2): the run waits its longest backoff first, failed before or not,
+          // so no start races the cancel and Leave stays free.
           onCancelLost: () => {
-            stopStartRun();
+            backOffStartRun();
             holdStartRun(false);
           },
         }

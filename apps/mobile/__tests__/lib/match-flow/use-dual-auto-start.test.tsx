@@ -473,3 +473,76 @@ describe("MAJOR-1 and MINOR-6: the own-weight run is bounded and speaks the deck
     expect(toast.error).toHaveBeenCalledWith({ text1: "Couldn't start match", description: REFUSED.error.message });
   });
 });
+
+/**
+ * REVIEW-HOLISTIC-MOBILE Round 2 R2-n2: after a cancel with no reply, a persistent run waits its longest backoff
+ * before any start even when no start failed before (`stop()` acts only on a failed run), so no start races the
+ * cancel that may still land.
+ */
+describe("R2-n2: backOff() holds a persistent run with no earlier failure", () => {
+  function persistentRun() {
+    const startedRef = { current: false };
+    const cancelledRef = { current: false };
+    const hook = renderHook(
+      (i: { opponentReady: boolean }) =>
+        useDualAutoStart({
+          matchId: "M1",
+          myReady: true,
+          opponentReady: i.opponentReady,
+          canStart: true,
+          startedRef,
+          cancelledRef,
+          broadcastTimerStarted: jest.fn(() => Promise.resolve("ok")),
+          onStarted: jest.fn(),
+          onWeightGate: jest.fn(),
+          onGaveUp: jest.fn(),
+          onStaleView: jest.fn(),
+          persistent: { rearmKey: "k" },
+        }),
+      { initialProps: { opponentReady: false } },
+    );
+    return hook;
+  }
+  /** Leave's alert is open (held) while the opponent turns ready; nothing has failed. */
+  async function heldWhileOpponentReadies() {
+    mockStart.mockResolvedValue({ ok: true, data: { started_at: STARTED_AT, countdown_seconds: 3 } });
+    const h = persistentRun();
+    await settle();
+    act(() => h.result.current.hold(true));
+    h.rerender({ opponentReady: true });
+    await settle();
+    expect(mockStart).not.toHaveBeenCalled();
+    return h;
+  }
+
+  it("the lost cancel's backOff, then the hold released: no start at once, one after the longest backoff", async () => {
+    const h = await heldWhileOpponentReadies();
+    act(() => {
+      h.result.current.backOff();
+      h.result.current.hold(false);
+    });
+    await settle();
+    expect(mockStart).not.toHaveBeenCalled();
+    await advance(PERSISTENT_RETRY_CAP_MS - 1);
+    expect(mockStart).not.toHaveBeenCalled();
+    await advance(1);
+    expect(mockStart).toHaveBeenCalledTimes(1);
+  });
+
+  it("negative: Keep Waiting (the hold released alone) starts at once, as shipped (r2-1)", async () => {
+    const h = await heldWhileOpponentReadies();
+    act(() => h.result.current.hold(false));
+    await settle();
+    expect(mockStart).toHaveBeenCalledTimes(1);
+  });
+
+  it("negative: stop() with no failed start still does nothing (Leave's shipped semantics)", async () => {
+    const h = await heldWhileOpponentReadies();
+    act(() => {
+      h.result.current.stop();
+      h.result.current.hold(false);
+    });
+    await settle();
+    expect(mockStart).toHaveBeenCalledTimes(1);
+  });
+});
