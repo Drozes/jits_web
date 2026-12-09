@@ -97,6 +97,14 @@ describe("statusLine, two-athlete (TA-08: the shipped strings plus the D-12 line
     }
   });
 
+  it("PM-TKS-89: a cleared ready wins over a start call in flight; not cleared, STARTING MATCH... stays", () => {
+    const cleared = statusLine(base({ cleared: true, meReady: false, oppReady: true, starting: true }));
+    expect([cleared.kind, cleared.text, cleared.spinner]).toEqual(["cleared", C["TKS-162"], false]);
+    // Negative: with my ready not cleared, the start in flight keeps its spinner line.
+    const starting = statusLine(base({ cleared: false, meReady: true, oppReady: true, starting: true }));
+    expect([starting.kind, starting.text, starting.spinner]).toEqual(["starting", SHIPPED_COPY.starting, true]);
+  });
+
   it("the cleared line shows only while my ready is cleared (negative: ready again)", () => {
     expect(statusLine(base({ cleared: true, meReady: true })).kind).toBe("waiting_opponent");
   });

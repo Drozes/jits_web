@@ -95,8 +95,10 @@ export function statusLine(f: StatusFacts): StatusLine {
   const footer = f.filming ? TIMEKEEPER_COPY["TKS-152"] : null;
   if (f.hold) return line("hold", SHIPPED_COPY.hold, { amber: true });
   if (f.mode === "two_athlete") {
-    if (f.starting) return line("starting", SHIPPED_COPY.starting, { spinner: true });
+    // PM-TKS-89: a cleared ready wins over an earlier start call still in flight (it can only be refused
+    // athletes_not_ready now, which plan 5.3 absorbs as one silent re-read); the line asks for Ready, which shows.
     if (f.cleared && !f.meReady) return line("cleared", TIMEKEEPER_COPY["TKS-162"], { amber: true });
+    if (f.starting) return line("starting", SHIPPED_COPY.starting, { spinner: true });
     if (!f.meReady) return line("not_ready", OWN_WEIGHT_SHIPPED.bothTapReady, { prose: true });
     if (!f.oppReady) return line("waiting_opponent", SHIPPED_COPY.waitingFor(opp.toUpperCase()), { sub: footer });
     return line("both_ready", OWN_WEIGHT_SHIPPED.bothReady, { sub: footer });
