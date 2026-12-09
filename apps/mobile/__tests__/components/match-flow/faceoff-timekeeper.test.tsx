@@ -878,6 +878,23 @@ describe("the post-accept camera and microphone step on the face-off", () => {
     second.getByTestId("faceoff-start");
   });
 
+  it("r2-n1: a seat the step released keeps Start off even while the recorder still reads the camera as granted", async () => {
+    // A stale recorder read: the camera granted, the microphone missing, so the step opens for the microphone;
+    // the step's own read finds the camera refused and releases the seat for it.
+    mockRecorder.permission = { granted: true, canAskAgain: true };
+    mockRecorder.micPermission = { granted: false, canAskAgain: true };
+    mockSource.camera = { granted: false, canAskAgain: true };
+    mockSource.mic = { granted: false, canAskAgain: true };
+    mockSource.requestCamera = async () => ({ granted: false, canAskAgain: false });
+    mockSource.requestMicrophone = async () => GRANTED;
+    const s = render(<Screen state={tkState(OPEN)} />);
+    await flush();
+    await flush();
+    expect(mockRelease).toHaveBeenCalledTimes(1);
+    s.getByTestId("faceoff-camera-denied-exit");
+    expect(s.getByTestId("faceoff-start").props.accessibilityState.disabled).toBe(true);
+  });
+
   it("n-3: a step finished before the state read named the seat counts for that seat once named", async () => {
     mockRecorder.micPermission = { granted: false, canAskAgain: true };
     mockSource.mic = { granted: false, canAskAgain: true };
