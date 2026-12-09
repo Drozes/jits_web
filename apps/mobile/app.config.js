@@ -121,6 +121,12 @@ module.exports = ({ config }) => {
       // not in REQUIRED_ENV: unset, the app shares through the system share
       // sheet instead. Config, not native: it reaches a field build by OTA.
       FACEBOOK_APP_ID: process.env.EXPO_PUBLIC_FACEBOOK_APP_ID || undefined,
+      // PostHog product analytics (specs/posthog-analytics). OPTIONAL and
+      // deliberately not in REQUIRED_ENV: unset, analytics stays off and a
+      // build never fails on it. Config, not native: it reaches a field build
+      // by OTA (publish with --environment so the EAS env value resolves).
+      POSTHOG_KEY: process.env.EXPO_PUBLIC_POSTHOG_KEY || undefined,
+      POSTHOG_HOST: process.env.EXPO_PUBLIC_POSTHOG_HOST || undefined,
       // OTA criticality: see the comment block at the top of this file.
       updateCriticalIndex: readUpdateCriticalIndex(),
       updateNotice: readUpdateNotice(),

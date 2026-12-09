@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Mobile: PostHog product analytics, slice A foundation (jits-r75.10.1.1)
+
+OTA-eligible (spec `specs/posthog-analytics/spec.md` section 3): the only dependency added is `posthog-react-native` `5.2.0` (exact pin, pure JS; every optional native peer it uses is already in the 1.0 and 1.1 binaries, and `expo-localization` stays absent). iOS and Android `expo-modules-autolinking resolve` and `react-native-config` output are identical before and after the install. No `app.json`, `eas.json`, `metro.config.js`, `babel.config.js` or config plugin change; `app.config.js` only gains two optional `extra` keys. Analytics is off without `EXPO_PUBLIC_POSTHOG_KEY` (and in dev unless `EXPO_PUBLIC_POSTHOG_DEV=1`), so this ships dark until the key is set in the EAS environment.
+
+**Added**
+- `packages/shared/src/analytics/` (export `@jits/shared/analytics`, not in the root barrel): `events.ts` (the typed `AnalyticsEventMap` of the 24 first-ship events, `AnalyticsEventName`, `AnalyticsEventProps`, `AnalyticsValue`, `ANALYTICS_EVENT_NAMES`), `screen-name.ts` (`normalizeScreenName(segments)`: route templates, groups dropped, `(home)` to `/home`, an id-looking segment becomes `[id]`, redirects and `+` routes untracked).
+- `apps/mobile/lib/analytics/` (the only import path for call sites): `initAnalytics`, `isAnalyticsEnabled`, `track`, `trackOnce`, `trackScreen`, `identifyAthlete`, `resetAnalytics`, `flushAnalytics`, `AnalyticsBootstrap`, `normalizeScreenName`, `__resetAnalyticsForTests`. Session replay, surveys, feature flags, PostHog error tracking and touch autocapture are off; lifecycle events on. Super properties `app_channel` (EAS channel, `dev` in a dev session), `runtime_version`, `ota_update_id`, `app_env_label`. The distinct id is `athletes.id` with only `athlete_status`, `platform_role` and `is_bot` as person properties; sign-out resets an identified client (never an anonymous one, and never while the session is still restoring), and a different athlete is reset before being identified. Free-plan levers `LIFECYCLE_BACKGROUNDED_ENABLED` and `SCREEN_VIEWS_ENABLED` in `config.ts`.
+- `app/_layout.tsx`: `initAnalytics()` beside `initSentry()`, `<AnalyticsBootstrap />` beside `<SentryUserBootstrap />`. `lib/env.ts`: `env.posthogKey` / `env.posthogHost`. `app.config.js` `extra`: `POSTHOG_KEY`, `POSTHOG_HOST`. `.env.example`: the three `EXPO_PUBLIC_POSTHOG_*` keys.
+
+**Tests**
+- New: `apps/mobile/__tests__/lib/analytics/client.test.ts`, `apps/mobile/__tests__/lib/analytics/identity.test.tsx`, `packages/shared/src/analytics/__tests__/screen-name.test.ts`, `packages/shared/src/analytics/__tests__/events.test.ts`, helper `apps/mobile/__tests__/support/posthog-mock.ts`; two PostHog cases in `apps/mobile/__tests__/app-config.test.ts`; a global inert `posthog-react-native` mock in `apps/mobile/jest.setup.js`.
+
 ### Mobile: film save with Photos access denied (owner demo 2026-12-09)
 
 **Fixed**

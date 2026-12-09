@@ -40,6 +40,8 @@ const ENV_KEYS = [
   "SENTRY_AUTH_TOKEN",
   "EAS_BUILD",
   "EAS_BUILD_PROFILE",
+  "EXPO_PUBLIC_POSTHOG_KEY",
+  "EXPO_PUBLIC_POSTHOG_HOST",
 ] as const;
 type EnvSnapshot = Record<string, string | undefined>;
 let savedEnv: EnvSnapshot;
@@ -101,6 +103,22 @@ describe("app.config.js", () => {
   it("omits a whitespace-only UPDATE_NOTICE", () => {
     process.env.UPDATE_NOTICE = "   ";
     expect(appConfig({ config: fixture() }).extra.updateNotice).toBeUndefined();
+  });
+
+  it("passes the optional PostHog key and host through to extra", () => {
+    process.env.EXPO_PUBLIC_POSTHOG_KEY = "phc_test";
+    process.env.EXPO_PUBLIC_POSTHOG_HOST = "https://eu.i.posthog.com";
+    const out = appConfig({ config: fixture() });
+    expect(out.extra.POSTHOG_KEY).toBe("phc_test");
+    expect(out.extra.POSTHOG_HOST).toBe("https://eu.i.posthog.com");
+  });
+
+  it("omits the PostHog key and host when unset or blank", () => {
+    process.env.EXPO_PUBLIC_POSTHOG_HOST = "";
+    const out = appConfig({ config: fixture() });
+    const extra = JSON.parse(JSON.stringify(out.extra)) as Record<string, unknown>;
+    expect(extra).not.toHaveProperty("POSTHOG_KEY");
+    expect(extra).not.toHaveProperty("POSTHOG_HOST");
   });
 
   it("restores env after a test mutates it (self-contained)", () => {
