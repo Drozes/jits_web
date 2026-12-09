@@ -5,6 +5,21 @@ export type SavePhotosResult =
   | { ok: false; reason: "permission" | "unavailable" | "failed"; detail?: string };
 
 /**
+ * Ask for WRITE-ONLY Photos access before a long download (match film), so a refusal never costs the bytes. The
+ * same `savePhotosPermission` string; never reads the library.
+ */
+export async function ensureSavePermission(): Promise<SavePhotosResult> {
+  const media = loadMediaLibrary();
+  if (!media) return { ok: false, reason: "unavailable" };
+  try {
+    const permission = await media.requestPermissionsAsync(true);
+    return permission?.granted ? { ok: true } : { ok: false, reason: "permission" };
+  } catch (err) {
+    return { ok: false, reason: "failed", detail: err instanceof Error ? err.message : "permission request failed" };
+  }
+}
+
+/**
  * Save the downloaded reel to the camera roll. Asks for WRITE-ONLY access
  * (`requestPermissionsAsync(true)`, the `savePhotosPermission` string that
  * `app.json` already declares); never reads the library.

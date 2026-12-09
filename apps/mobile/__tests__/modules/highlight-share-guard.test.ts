@@ -267,9 +267,15 @@ describe("3. who may import the share module", () => {
     [(rel) => rel.startsWith("components/highlight-viewer/"), null],
     [(rel) => rel.startsWith("app/(app)/settings/admin/"), new Set(["getShareCapabilities", "ShareCapabilities"])],
     [(rel) => rel.startsWith("lib/auth/"), new Set(["clearShareCache"])],
+    // Save to Photos for match film (owner request 2026-12-09): the film player's one control, for an athlete of
+    // the match only; it reaches the camera roll through the share module's save, never on its own.
+    [
+      (rel) => rel === "components/match-detail/film-save-button.tsx",
+      new Set(["FILM_DOWNLOAD_ENABLED", "FILM_SAVE_COPY", "filmSaveProgressLabel", "useFilmSave"]),
+    ],
   ];
 
-  it("only the viewer, the admin diagnostics row and sign-out import it, with the allowed names", () => {
+  it("only the viewer, the admin diagnostics row, sign-out and the film player's save import it, with the allowed names", () => {
     const offenders: string[] = [];
     let importers = 0;
     for (const file of appSourceFiles()) {

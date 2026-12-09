@@ -25,3 +25,11 @@ export { sweepShareCache, clearShareCache } from "./download";
 export { track } from "./telemetry";
 export { SHARE_COPY, INSTAGRAM_APP_URL, REELS_OVERSIZE_WARNING, downloadProgressLabel } from "./share-copy";
 export { igHandleAskedKey, hasAskedIgHandle, markIgHandleAsked } from "./ig-handle-asked";
+export {
+  FILM_DOWNLOAD_ENABLED,
+  FILM_SAVE_COPY,
+  filmSaveProgressLabel,
+  useFilmSave,
+  type FilmSave,
+  type FilmSaveOutcome,
+} from "./film-save";

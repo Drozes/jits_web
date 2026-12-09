@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Mobile: save match film to Photos (owner request 2026-12-09)
+
+**Added**
+- The film player (`app/(app)/video/[id].tsx`) has a Save to Photos control on its top bar for an athlete of the match (the timekeeper and anyone else do not see it): the angle on screen at full quality (`normalized_path ?? storage_path`, signed for participants only), with a percentage while it downloads, "Saved to Photos", "We couldn't save the video. Try again." or the Photos permission line; leaving the player cancels it (`components/match-detail/film-save-button.tsx`, `lib/highlight-share/film-save.ts`, a cancellable `downloadFilm` in `lib/highlight-share/download.ts`). OTA only: expo-media-library and its `savePhotosPermission` string are in the 1.0 binary. Kill switch: `FILM_DOWNLOAD_ENABLED` (an OTA).
+
 ### Mobile: timekeeper mode, simplified (Foundation)
 
 Contract `tks-handoff/CONTRACT.md` part 2 (frozen 2026-12-05). The Foundation layer the slices build on; the screens are the slices' (A to E) and their lines join this section as they land. Needs the jr_be timekeeper mode, simplified migrations before any release (the wrapper types are hand-written until the generated types replace them). Every timekeeper-mode string is a deck id; the shipped words stay until the F-final cleanup.
