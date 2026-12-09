@@ -1,13 +1,28 @@
-import type { MyHighlightItem } from "@jits/shared/api/highlight-share";
+import type { MyHighlightItem, PublicHighlightItem, PublicHighlightRelation } from "@jits/shared/api/highlight-share";
 
 /**
  * Shared contract for the reel carousels and the swipe viewer (specs/matches-tab).
  *
- * Phase 1 only produces `own` items. `friend`, `local` and `elo` are reserved for
- * the gated Home lanes (jr_be-tjx, jr_be-o7c and a future local lane); the viewer
- * must already honour `isOwn` so those lanes can join without a viewer change.
+ * `own` is the athlete's own reels. The public Home feed (home feed contract
+ * D1 to D3, `get_public_highlights`) adds three: `friend` (an accepted
+ * friend's winner reel), `timed` (either athlete's reel of a match the
+ * viewer filmed as timekeeper) and `public` (anyone else's winner reel).
+ * `local` and `elo` stay reserved for future lanes (jr_be-o7c and a local
+ * lane). The viewer honours `isOwn`, never the source, for owner actions.
  */
-export type ReelSource = "own" | "friend" | "local" | "elo";
+export type ReelSource = "own" | "friend" | "timed" | "public" | "local" | "elo";
+
+/**
+ * The live render a non-own page signs itself (jr_be spec 025 section 14): a public page never
+ * reads `get_highlight_progress` (own-only), it signs these keys directly.
+ */
+export interface ReelPlayback {
+  storagePath: string;
+  posterPath: string | null;
+  version: number;
+  durationS: number;
+  readyAt: string;
+}
 
 /** Which surface opened the viewer; drives the lane token and telemetry `source`. */
 export type ReelLaneKey = "home" | "matches";
@@ -47,6 +62,19 @@ export interface ReelItem {
    * in a block with me (jits-rog5.11), so a shared lane must set it.
    */
   subjectAthleteId?: string | null;
+  /**
+   * The other athlete in the footage, on a reel that is not yours; null or
+   * absent when unknown. The block filter also hides a reel whose opponent is
+   * in a block with me (jr_be spec 025 section 14). Never set on an own item.
+   */
+  opponentAthleteId?: string | null;
+  /** Set only by the public feed's items (`friend`, `timed`, `public`), which sign their own playback; see `ReelPlayback`. */
+  playback?: ReelPlayback | null;
+  /**
+   * When the match was played, for the viewer's date line on a page that has
+   * no detail read (a public feed item); own pages take it from `get_highlight_detail`.
+   */
+  playedAt?: string | null;
 }
 
 /** Maps the caller's own highlight row (get_my_highlights) to a lane item. */
@@ -65,6 +93,55 @@ export function ownReelItem(item: MyHighlightItem, posterUrl: string | null): Re
     readyAt: item.readyAt,
     unseen: item.unseen,
   };
+}
+
+/** The tile source of a public feed item (contract O1: the server already applied own > timed > friend > other). */
+export function relationSource(relation: PublicHighlightRelation): ReelSource {
+  return relation === "timed_by_you" ? "timed" : relation === "friend" ? "friend" : "public";
+}
+
+/**
+ * Maps a public feed reel (`get_public_highlights` / `_detail`) to a lane
+ * item (jr_be spec 025 section 14): never yours, never unseen (no ring, never marked seen:
+ * contract O7), `opponentName` carries the SUBJECT's name (the field's
+ * non-own meaning), the source follows the server's `relation`, and the live
+ * render rides along for the page to sign.
+ */
+export function publicReelItem(item: PublicHighlightItem, posterUrl: string | null): ReelItem {
+  return {
+    highlightId: item.highlightId,
+    matchId: item.matchId,
+    matchVideoId: item.matchVideoId,
+    source: relationSource(item.relation),
+    isOwn: false,
+    version: item.version,
+    durationS: item.durationS,
+    posterPath: item.posterPath,
+    posterUrl,
+    opponentName: item.subject.displayName || null,
+    readyAt: item.readyAt,
+    unseen: false,
+    playedAt: item.playedAt || null,
+    subjectInstagramHandle: item.subject.instagramHandle,
+    subjectAthleteId: item.subject.athleteId,
+    opponentAthleteId: item.opponent?.athleteId ?? null,
+    playback: {
+      storagePath: item.storagePath,
+      posterPath: item.posterPath,
+      version: item.version,
+      durationS: item.durationS,
+      readyAt: item.readyAt,
+    },
+  };
+}
+
+/**
+ * A page that plays from the lane item itself (a public feed reel): it never
+ * reads the own-only detail or progress RPCs, never marks seen and is never
+ * logged to the own-only funnel.
+ */
+export function playsFromItem(item: Pick<ReelItem, "isOwn" | "playback">): boolean {
+  return item.isOwn !== true && !!item.playback;
 }
 
 /** Owner-only actions on a reel (share, save, improve). */

@@ -114,8 +114,10 @@ jest.mock("@jits/shared/api/highlights", () => ({
 const mockGetDetail = jest.fn();
 const mockMarkSeen = jest.fn(() => Promise.resolve({ ok: true, data: null }));
 const mockLog = jest.fn(() => Promise.resolve());
+const mockGetPublicDetail = jest.fn();
 jest.mock("@jits/shared/api/highlight-share", () => ({
   getHighlightDetail: (...a: unknown[]) => mockGetDetail(...a),
+  getPublicHighlightDetail: (...a: unknown[]) => mockGetPublicDetail(...a),
   markHighlightSeen: (...a: unknown[]) => mockMarkSeen(...(a as [])),
   logHighlightShareEvent: (...a: unknown[]) => mockLog(...(a as [])),
 }));
@@ -254,6 +256,8 @@ beforeEach(() => {
   mockProgressError = null;
   mockShare = makeShare();
   mockGetDetail.mockResolvedValue({ ok: true, data: detail() });
+  // The single-reel public fallback (spec 22.7): not public unless a test says so.
+  mockGetPublicDetail.mockResolvedValue({ ok: false, error: { code: "HIGHLIGHT_NOT_FOUND", message: "x" } });
   mockSign.mockResolvedValue({
     ok: true,
     data: { url: "https://signed/v2.mp4", posterUrl: "https://signed/v2.jpg", version: 2, durationS: 31.2 },
@@ -995,5 +999,93 @@ describe("the share flow follows the live version (minor 3)", () => {
     await flush();
     expect(utils.getByTestId("sheet")).toBeTruthy();
     expect(mockShare.reset).not.toHaveBeenCalled();
+  });
+});
+
+// ---- single-reel public fallback (specs/matches-tab 22.7, PA-11) ----
+
+function publicDetail(over: Record<string, unknown> = {}) {
+  return {
+    highlightId: "h1",
+    matchId: "m9",
+    matchVideoId: "v9",
+    version: 4,
+    durationS: 27.6,
+    storagePath: "m9/w/highlights/4.mp4",
+    posterPath: "m9/w/highlights/4.jpg",
+    readyAt: "2026-10-23T12:00:00Z",
+    playedAt: "2026-10-22T18:00:00Z",
+    matchType: "ranked",
+    subject: { athleteId: "winner", displayName: "Dana Okafor", instagramHandle: "dana.bjj" },
+    opponent: { athleteId: "loser", displayName: "Sam Lee" },
+    scope: "match",
+    sourceVideoIds: null,
+    audioMode: null,
+    relation: "other",
+    ...over,
+  };
+}
+
+describe("single-reel public fallback (PA-11)", () => {
+  it("never reads the public detail while the own read succeeds", async () => {
+    await renderViewer();
+    expect(mockGetDetail).toHaveBeenCalledTimes(1);
+    expect(mockGetPublicDetail).not.toHaveBeenCalled();
+  });
+
+  it("never falls back on an own error that is not not-found", async () => {
+    mockGetDetail.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "boom" } });
+    const utils = await renderViewer();
+    expect(utils.getByTestId("viewer-error")).toBeTruthy();
+    expect(mockGetPublicDetail).not.toHaveBeenCalled();
+  });
+
+  it("own not found, then public found: the public page, signed at 900 s, with none of the own-only calls", async () => {
+    mockGetDetail.mockResolvedValue({ ok: false, error: { code: "HIGHLIGHT_NOT_FOUND", message: "x" } });
+    mockGetPublicDetail.mockResolvedValue({ ok: true, data: publicDetail() });
+    mockSign.mockResolvedValue({ ok: true, data: { url: "https://signed/p4.mp4", posterUrl: "https://signed/p4.jpg", version: 4, durationS: 27.6 } });
+    const utils = await renderViewer();
+    await flush();
+    // Order: own detail first, then the public detail for the same id.
+    expect(mockGetDetail.mock.invocationCallOrder[0]).toBeLessThan(mockGetPublicDetail.mock.invocationCallOrder[0]);
+    expect(mockGetPublicDetail).toHaveBeenCalledWith({}, "h1");
+    expect(utils.getByTestId("viewer-public-page")).toBeTruthy();
+    expect(mockSign).toHaveBeenCalledWith({}, expect.objectContaining({ storagePath: "m9/w/highlights/4.mp4", version: 4 }), 900);
+    // Meta: subject name (no tag on anyone else's reel), the date line, the handle.
+    expect(utils.getByTestId("viewer-subject")).toHaveTextContent("Dana Okafor");
+    expect(utils.queryByTestId("viewer-subject-tag")).toBeNull();
+    expect(utils.getByTestId("viewer-meta")).toHaveTextContent("OCT 22 · 0:28");
+    expect(utils.getByTestId("viewer-instagram-handle")).toHaveTextContent("@dana.bjj");
+    // Not yours: Report only.
+    expect(utils.getByTestId("viewer-report")).toBeTruthy();
+    for (const id of ["viewer-share", "viewer-save", "viewer-improve"]) expect(utils.queryByTestId(id)).toBeNull();
+    expect(mockMarkSeen).not.toHaveBeenCalled();
+    expect(mockLog).not.toHaveBeenCalled();
+    expect(mockTrack).not.toHaveBeenCalled();
+    expect(redCtas(utils)).toHaveLength(0);
+  });
+
+  it("the timekeeper's first-look push (a reel of a match they timed, even a loss): plays via the public detail with the YOU TIMED tag, no share, save or seen", async () => {
+    mockGetDetail.mockResolvedValue({ ok: false, error: { code: "HIGHLIGHT_NOT_FOUND", message: "x" } });
+    mockGetPublicDetail.mockResolvedValue({ ok: true, data: publicDetail({ relation: "timed_by_you", subject: { athleteId: "loser", displayName: "Sam Lee", instagramHandle: null } }) });
+    mockSign.mockResolvedValue({ ok: true, data: { url: "https://signed/p4.mp4", posterUrl: "https://signed/p4.jpg", version: 4, durationS: 27.6 } });
+    const utils = await renderViewer();
+    await flush();
+    expect(utils.getByTestId("viewer-public-page")).toBeTruthy();
+    expect(utils.getByTestId("viewer-subject")).toHaveTextContent("Sam LeeYOU TIMED");
+    expect(utils.getByTestId("viewer-subject").props.accessibilityLabel).toBe("Sam Lee, from a match you timed");
+    for (const id of ["viewer-share", "viewer-save", "viewer-improve"]) expect(utils.queryByTestId(id)).toBeNull();
+    expect(utils.getByTestId("viewer-report")).toBeTruthy();
+    expect(mockMarkSeen).not.toHaveBeenCalled();
+    expect(mockLog).not.toHaveBeenCalled();
+  });
+
+  it("own not found and public not found: the not-found state", async () => {
+    mockGetDetail.mockResolvedValue({ ok: false, error: { code: "HIGHLIGHT_NOT_FOUND", message: "x" } });
+    const utils = await renderViewer();
+    await flush();
+    expect(mockGetPublicDetail).toHaveBeenCalledTimes(1);
+    expect(utils.getByTestId("viewer-not-found")).toHaveTextContent("That highlight no longer exists.Back");
+    expect(mockSign).not.toHaveBeenCalled();
   });
 });

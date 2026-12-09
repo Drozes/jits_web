@@ -68,9 +68,11 @@ interface Offer {
   key: string;
   source: HighlightSource;
   signedAt: number;
+  /** This offer's own limit: a 900 s public URL is fresh for far less than an own hour-long one. */
+  maxAgeMs: number;
 }
 
-/** An offered signature older than this is not loaded into a slot (the page re-signs). */
+/** By default an offered signature older than this is not loaded into a slot (the page re-signs). */
 export const POOL_OFFER_MAX_AGE_MS = REEL_SIGN_REUSE_MS;
 
 const NO_SLOT: SlotSnapshot = { slot: null, player: null, covered: true, paused: false, fit: "cover" };
@@ -165,7 +167,7 @@ export class ReelPoolController {
   /** A fresh source was already offered for the page (no need to prefetch it again). */
   hasFreshOffer(index: number): boolean {
     const offer = this.offered.get(index);
-    return !!offer && this.now() - offer.signedAt < POOL_OFFER_MAX_AGE_MS;
+    return !!offer && this.now() - offer.signedAt < offer.maxAgeMs;
   }
 
   progress(index: number): number {
@@ -211,14 +213,22 @@ export class ReelPoolController {
 
   /**
    * A page's signed source (null: none yet / gone). `key` is
-   * `highlightId:version`; `signedAt` dates the signature (default: now).
+   * `highlightId:version`; `signedAt` dates the signature (default: now);
+   * `maxAgeMs` is how long it may still be loaded (default: the own hour's
+   * reuse window; a public 900 s signature passes its shorter one).
    */
-  offer(index: number, key: string, source: HighlightSource | null, signedAt: number = this.now()): void {
+  offer(
+    index: number,
+    key: string,
+    source: HighlightSource | null,
+    signedAt: number = this.now(),
+    maxAgeMs: number = POOL_OFFER_MAX_AGE_MS,
+  ): void {
     if (!source) {
       this.offered.delete(index);
       return;
     }
-    const offer = { key, source, signedAt };
+    const offer = { key, source, signedAt, maxAgeMs };
     this.offered.set(index, offer);
     const k = this.slotOf(index);
     if (k !== null) this.load(k, offer);
@@ -331,7 +341,7 @@ export class ReelPoolController {
     const s = this.slots[k];
     const { key, source } = offer;
     if (s.url === source.url) return;
-    if (this.now() - offer.signedAt >= POOL_OFFER_MAX_AGE_MS) return; // expired: the page re-signs
+    if (this.now() - offer.signedAt >= offer.maxAgeMs) return; // expired: the page re-signs
     const player = this.players[k];
     const sameKey = s.key === key && s.url !== null;
     let at = 0;

@@ -22,7 +22,11 @@ function useOpenFromLane(markSeenLocally: (id: string) => void, source: LanePage
     (items: ReelItem[], startIndex: number, lane: ReelLaneKey) => {
       const item = items[startIndex];
       if (!item) return;
-      if (lane === "home") {
+      // Another athlete's reel (friend, timed or public) is never logged to the
+      // own-only funnel (jr_be spec 025); server telemetry for public
+      // views is a follow-up (jr_be-2n8.3).
+      const logged = item.isOwn;
+      if (logged && lane === "home") {
         logHighlightEvent(item.highlightId, "home_card_tapped", {
           source: "home",
           surface: "carousel",
@@ -30,7 +34,7 @@ function useOpenFromLane(markSeenLocally: (id: string) => void, source: LanePage
           unseen: item.unseen,
           reel_source: item.source,
         });
-      } else {
+      } else if (logged) {
         logHighlightEvent(item.highlightId, "matches_reel_tapped", { source: "matches", position: startIndex, unseen: item.unseen });
       }
       const loadMore = laneLoadMore(items, latest.current);

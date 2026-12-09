@@ -61,5 +61,7 @@ export function useSwipeTelemetry(pool: ReelPoolController, source: HighlightSha
     },
     [pool, flush],
   );
-  return React.useMemo(() => ({ landed }), [landed]);
+  /** A landing that is not logged (a public reel): only ends the pending one, with no first frame. */
+  const left = React.useCallback(() => flush(null), [flush]);
+  return React.useMemo(() => ({ landed, left }), [landed, left]);
 }

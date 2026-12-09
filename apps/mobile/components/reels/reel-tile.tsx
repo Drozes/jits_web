@@ -29,7 +29,7 @@ function ReelTileImpl({ tile, size, onTilePress, pulse, reveal, animate, testID 
   const press = React.useCallback(() => onTilePress(tile), [onTilePress, tile]);
   switch (tile.kind) {
     case "ready":
-      return <ReadyTile item={tile.item} size={size} pulse={pulse} reveal={reveal} onPress={press} testID={testID} />;
+      return <ReadyTile item={tile.item} size={size} pulse={pulse} reveal={reveal} ownChip={tile.ownChip} onPress={press} testID={testID} />;
     case "building":
       return <BuildingTile reel={tile.reel} size={size} onPress={press} animate={animate} testID={testID} />;
     case "ghost":
@@ -54,7 +54,7 @@ export function sameTileContent(a: ReelTileModel, b: ReelTileModel): boolean {
   if (a.key !== b.key || a.kind !== b.kind) return false;
   switch (a.kind) {
     case "ready":
-      return a.item === (b as typeof a).item;
+      return a.item === (b as typeof a).item && !!a.ownChip === !!(b as typeof a).ownChip;
     case "building": {
       const x = a.reel;
       const y = (b as typeof a).reel;

@@ -103,6 +103,15 @@ jest.mock("@/lib/highlight/use-reel-lane", () => ({
   },
   fetchReelPage: jest.fn(),
 }));
+// The public winner reel source is Home only (spec 22, PC3, PA-12): spied to prove the Matches tab never mounts it.
+const mockUsePublicLane = jest.fn();
+jest.mock("@/lib/highlight/use-public-reel-lane", () => ({
+  usePublicReelLane: (...a: unknown[]) => {
+    mockUsePublicLane(...a);
+    return { items: [], hasMore: false, loading: false, cursor: null, refetch: jest.fn() };
+  },
+  fetchPublicPage: jest.fn(),
+}));
 jest.mock("@/components/reels/reel-motion", () => ({ runRingPulse: jest.fn(), runReveal: jest.fn(), runShimmer: jest.fn() }));
 jest.mock("@/lib/highlight/highlight-event", () => ({ logHighlightEvent: jest.fn() }));
 const mockFlagState = jest.fn();
@@ -214,6 +223,12 @@ describe("MatchesScreen (the Matches tab, spec specs/matches-tab/spec.md section
     // The carousel slot holds the lane's skeleton while the library loads.
     expect(utils.getByTestId("matches-carousel-slot")).toBeTruthy();
     expect(utils.getByText("Your highlights")).toBeTruthy();
+  });
+
+  it("PA-12: the Matches tab is own reels only: it never mounts the public source and reads its own lane", async () => {
+    await renderLoaded();
+    expect(mockUsePublicLane).not.toHaveBeenCalled();
+    expect(mockUseReelLane).toHaveBeenCalledWith(expect.anything(), "matches", expect.anything());
   });
 
   it("lists full-width feed cards under a month heading; the meta row opens the match page and clears NEW", async () => {

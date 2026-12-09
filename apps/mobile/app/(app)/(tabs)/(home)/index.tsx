@@ -74,12 +74,13 @@ export default function DashboardScreen() {
     [],
   );
   // The first highlight celebrates on the carousel (spec 10.6), unless the
-  // Matches carousel celebrated it first. Home never celebrates matches.
-  const firstReel = highlights.items[0] ?? null;
+  // Matches carousel celebrated it first. Home never celebrates matches, nor
+  // another athlete's public reel: only the athlete's OWN reels count.
+  const firstReel = highlights.ownItems[0] ?? null;
   const { celebration, dismiss: dismissMilestone } = useMilestoneCelebration("home", athlete?.id, {
     highlights: {
-      count: highlights.items.length,
-      hasMore: highlights.pageSource.cursor !== null,
+      count: highlights.ownItems.length,
+      hasMore: highlights.ownHasMore,
       first: firstReel ? { highlightId: firstReel.highlightId, unseen: firstReel.unseen, readyAt: firstReel.readyAt } : null,
     },
   });
@@ -171,7 +172,8 @@ export default function DashboardScreen() {
         <HomeResumeCards activeMatch={activeMatch} timekeepingMatch={timekeepingMatch} />
 
         {/* The ONE Highlights carousel (spec matches-tab 7, C-HM3): own reels
-            in phase 1, later friend, nearby and Elo sources in the same row.
+            plus the public feed (friends' and others' winner reels, reels of
+            matches you timed; home feed contract D6) in the same row.
             No red: Home's one red CTA stays Resume or the practice offer.
             Hidden with clips off or a failed read (Home stays quiet). */}
         {/* Only with tiles: an empty wrapper would add a gap to the scroll. */}

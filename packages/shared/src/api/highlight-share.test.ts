@@ -6,6 +6,8 @@ import {
   getHighlightFlags,
   getMyHighlights,
   getTimekeepingPrefs,
+  getPublicHighlightDetail,
+  getPublicHighlights,
   logHighlightShareEvent,
   markHighlightSeen,
   prepareHighlightShare,
@@ -89,7 +91,7 @@ describe("getHighlightFlags", () => {
     const { client, rpc } = rpcClient({ data: { clips_enabled: true, share_enabled: false }, error: null });
     await expect(getHighlightFlags(client)).resolves.toEqual({
       ok: true,
-      data: { clipsEnabled: true, shareEnabled: false },
+      data: { clipsEnabled: true, shareEnabled: false, publicEnabled: false },
     });
     expect(rpc).toHaveBeenCalledWith("get_highlight_flags");
   });
@@ -109,7 +111,41 @@ describe("getHighlightFlags", () => {
 
   it("treats a non-true value as false", async () => {
     const { client } = rpcClient({ data: { clips_enabled: "true", share_enabled: null }, error: null });
-    expect(await getHighlightFlags(client)).toEqual({ ok: true, data: { clipsEnabled: false, shareEnabled: false } });
+    expect(await getHighlightFlags(client)).toEqual({
+      ok: true,
+      data: { clipsEnabled: false, shareEnabled: false, publicEnabled: false },
+    });
+  });
+
+  it("reads public_enabled when present and true", async () => {
+    const { client } = rpcClient({
+      data: { clips_enabled: true, share_enabled: true, public_enabled: true },
+      error: null,
+    });
+    expect(await getHighlightFlags(client)).toEqual({
+      ok: true,
+      data: { clipsEnabled: true, shareEnabled: true, publicEnabled: true },
+    });
+  });
+
+  it("reads public_enabled off beside the other flags on", async () => {
+    const { client } = rpcClient({
+      data: { clips_enabled: true, share_enabled: true, public_enabled: false },
+      error: null,
+    });
+    const res = await getHighlightFlags(client);
+    expect(res.ok && res.data.publicEnabled).toBe(false);
+  });
+
+  it("fails closed on a non-boolean public_enabled", async () => {
+    for (const v of ["true", 1, null, {}]) {
+      const { client } = rpcClient({
+        data: { clips_enabled: true, share_enabled: true, public_enabled: v },
+        error: null,
+      });
+      const res = await getHighlightFlags(client);
+      expect(res.ok && res.data.publicEnabled).toBe(false);
+    }
   });
 });
 
@@ -638,6 +674,221 @@ describe("logHighlightShareEvent", () => {
       }),
     } as never;
     await expect(logHighlightShareEvent(throwing, HL, "share_tapped")).resolves.toBeUndefined();
+  });
+});
+
+const SUBJECT = "44444444-4444-4444-8444-444444444444";
+const OPP = "55555555-5555-4555-8555-555555555555";
+const PUBLIC_ITEM = {
+  highlight_id: HL,
+  match_id: MATCH,
+  match_video_id: VIDEO,
+  version: 3,
+  duration_s: "28.400",
+  storage_path: "m/u/highlights/3.mp4",
+  poster_path: "m/u/highlights/3.jpg",
+  ready_at: "2026-10-23T12:00:00.123456+00:00",
+  played_at: "2026-10-23T11:00:00Z",
+  match_type: "ranked",
+  outcome: "win",
+  subject: { athlete_id: SUBJECT, display_name: "Dana Okafor", instagram_handle: "dana.bjj" },
+  opponent: { athlete_id: OPP, display_name: "Sam Lee" },
+  scope: "match",
+  source_video_ids: [VIDEO, "66666666-6666-4666-8666-666666666666"],
+  audio_mode: "best",
+  relation: "other",
+};
+const MAPPED_PUBLIC = {
+  highlightId: HL,
+  matchId: MATCH,
+  matchVideoId: VIDEO,
+  version: 3,
+  durationS: 28.4,
+  storagePath: "m/u/highlights/3.mp4",
+  posterPath: "m/u/highlights/3.jpg",
+  readyAt: "2026-10-23T12:00:00.123456+00:00",
+  playedAt: "2026-10-23T11:00:00Z",
+  matchType: "ranked",
+  subject: { athleteId: SUBJECT, displayName: "Dana Okafor", instagramHandle: "dana.bjj" },
+  opponent: { athleteId: OPP, displayName: "Sam Lee" },
+  scope: "match",
+  sourceVideoIds: [VIDEO, "66666666-6666-4666-8666-666666666666"],
+  audioMode: "best",
+  relation: "other",
+};
+
+describe("getPublicHighlights", () => {
+  it("sends no arguments when no option is set", async () => {
+    const { client, rpc } = rpcClient({ data: { enabled: true, items: [], next_before: null, next_before_id: null }, error: null });
+    await getPublicHighlights(client);
+    expect(rpc).toHaveBeenCalledWith("get_public_highlights", {});
+  });
+
+  it("sends each option only when set, the cursor verbatim", async () => {
+    const { client, rpc } = rpcClient({ data: { enabled: true, items: [] }, error: null });
+    await getPublicHighlights(client, { limit: 10 });
+    expect(rpc).toHaveBeenLastCalledWith("get_public_highlights", { p_limit: 10 });
+    await getPublicHighlights(client, { limit: 10, before: "2026-10-23T12:00:00.123456+00:00", beforeId: null });
+    expect(rpc).toHaveBeenLastCalledWith("get_public_highlights", { p_limit: 10, p_before: "2026-10-23T12:00:00.123456+00:00" });
+    await getPublicHighlights(client, { before: "2026-10-23T12:00:00.123456+00:00", beforeId: HL });
+    expect(rpc).toHaveBeenLastCalledWith("get_public_highlights", {
+      p_before: "2026-10-23T12:00:00.123456+00:00",
+      p_before_id: HL,
+    });
+  });
+
+  it("sends p_circle only when a circle is set", async () => {
+    const { client, rpc } = rpcClient({ data: { enabled: true, items: [] }, error: null });
+    await getPublicHighlights(client, { limit: 10, circle: "close" });
+    expect(rpc).toHaveBeenLastCalledWith("get_public_highlights", { p_limit: 10, p_circle: "close" });
+    await getPublicHighlights(client, { circle: "others", before: "2026-10-23T12:00:00Z", beforeId: HL });
+    expect(rpc).toHaveBeenLastCalledWith("get_public_highlights", { p_circle: "others", p_before: "2026-10-23T12:00:00Z", p_before_id: HL });
+  });
+
+  it("maps relation friend and timed_by_you; a missing or unknown relation reads as other", async () => {
+    const items = [
+      { ...PUBLIC_ITEM, highlight_id: "a", relation: "friend" },
+      { ...PUBLIC_ITEM, highlight_id: "b", relation: "timed_by_you" },
+      { ...PUBLIC_ITEM, highlight_id: "c", relation: undefined },
+      { ...PUBLIC_ITEM, highlight_id: "d", relation: "own" },
+      { ...PUBLIC_ITEM, highlight_id: "e", relation: 7 },
+    ];
+    const { client } = rpcClient({ data: { enabled: true, items }, error: null });
+    const res = await getPublicHighlights(client);
+    expect(res.ok && res.data.items.map((i) => [i.highlightId, i.relation])).toEqual([
+      ["a", "friend"],
+      ["b", "timed_by_you"],
+      ["c", "other"],
+      ["d", "other"],
+      ["e", "other"],
+    ]);
+  });
+
+  it("maps a loss reel on a timed match like any other item (the subject is the reel's athlete)", async () => {
+    const loss = { ...PUBLIC_ITEM, outcome: "loss", relation: "timed_by_you" };
+    const { client } = rpcClient({ data: { enabled: true, items: [loss] }, error: null });
+    const res = await getPublicHighlights(client);
+    expect(res.ok && res.data.items).toEqual([{ ...MAPPED_PUBLIC, relation: "timed_by_you" }]);
+  });
+
+  it("maps items and the cursor", async () => {
+    const { client } = rpcClient({
+      data: { enabled: true, items: [PUBLIC_ITEM], next_before: "2026-10-23T12:00:00.123456+00:00", next_before_id: HL },
+      error: null,
+    });
+    expect(await getPublicHighlights(client)).toEqual({
+      ok: true,
+      data: { enabled: true, items: [MAPPED_PUBLIC], nextBefore: "2026-10-23T12:00:00.123456+00:00", nextBeforeId: HL },
+    });
+  });
+
+  it("has no cursor on the last page, and ignores a stray next_before_id", async () => {
+    const { client } = rpcClient({ data: { enabled: true, items: [PUBLIC_ITEM], next_before: null, next_before_id: HL }, error: null });
+    const res = await getPublicHighlights(client);
+    expect(res.ok && res.data.nextBefore).toBeNull();
+    expect(res.ok && res.data.nextBeforeId).toBeNull();
+  });
+
+  it("drops malformed items one by one, never the page", async () => {
+    const bad = [
+      { ...PUBLIC_ITEM, highlight_id: undefined },
+      { ...PUBLIC_ITEM, storage_path: "" },
+      { ...PUBLIC_ITEM, subject: { display_name: "No id" } },
+      { ...PUBLIC_ITEM, subject: null },
+      { ...PUBLIC_ITEM, match_id: null },
+      { ...PUBLIC_ITEM, match_video_id: "" },
+      "junk",
+      null,
+    ];
+    const { client } = rpcClient({ data: { enabled: true, items: [...bad, PUBLIC_ITEM] }, error: null });
+    const res = await getPublicHighlights(client);
+    expect(res.ok && res.data.items).toEqual([MAPPED_PUBLIC]);
+  });
+
+  it("reads optional keys tolerantly (no poster, no opponent, no fusion fields, no handle)", async () => {
+    const lean = {
+      ...PUBLIC_ITEM,
+      poster_path: null,
+      opponent: null,
+      scope: null,
+      source_video_ids: null,
+      audio_mode: null,
+      subject: { athlete_id: SUBJECT, display_name: "Dana Okafor", instagram_handle: null },
+    };
+    const { client } = rpcClient({ data: { enabled: true, items: [lean] }, error: null });
+    const res = await getPublicHighlights(client);
+    expect(res.ok && res.data.items[0]).toEqual({
+      ...MAPPED_PUBLIC,
+      posterPath: null,
+      opponent: null,
+      scope: null,
+      sourceVideoIds: null,
+      audioMode: null,
+      subject: { athleteId: SUBJECT, displayName: "Dana Okafor", instagramHandle: null },
+    });
+  });
+
+  it("reads an item with source_video_ids, scope and audio_mode absent (the backend may drop them)", async () => {
+    const { source_video_ids: _s, scope: _sc, audio_mode: _a, ...bare } = PUBLIC_ITEM;
+    const { client } = rpcClient({ data: { enabled: true, items: [bare] }, error: null });
+    const res = await getPublicHighlights(client);
+    expect(res.ok && res.data.items).toEqual([{ ...MAPPED_PUBLIC, scope: null, sourceVideoIds: null, audioMode: null }]);
+  });
+
+  it("reads enabled false (flag off) as the disabled empty result, items ignored", async () => {
+    const { client } = rpcClient({ data: { enabled: false, items: [PUBLIC_ITEM], next_before: "x" }, error: null });
+    expect(await getPublicHighlights(client)).toEqual({
+      ok: true,
+      data: { enabled: false, items: [], nextBefore: null, nextBeforeId: null },
+    });
+  });
+
+  it("maps a backend without jr_be 025 (function not found) to the disabled empty result, ok:true", async () => {
+    for (const code of ["PGRST202", "42883"]) {
+      const { client } = rpcClient({ data: null, error: { code, message: "not found", details: "", hint: "" } });
+      expect(await getPublicHighlights(client)).toEqual({
+        ok: true,
+        data: { enabled: false, items: [], nextBefore: null, nextBeforeId: null },
+      });
+    }
+  });
+
+  it("returns ok:false on any other error, a malformed body or a throw", async () => {
+    const { client } = rpcClient({ data: null, error: pgErr("highlight_no_athlete") });
+    const res = await getPublicHighlights(client);
+    expect(res.ok).toBe(false);
+    expect(!res.ok && res.error.code).toBe("ATHLETE_NOT_FOUND");
+    expect((await getPublicHighlights(rpcClient({ data: [1], error: null }).client)).ok).toBe(false);
+    const throwing = { rpc: vi.fn().mockRejectedValue(new Error("offline")) } as never;
+    expect((await getPublicHighlights(throwing)).ok).toBe(false);
+  });
+});
+
+describe("getPublicHighlightDetail", () => {
+  it("calls get_public_highlight_detail and maps the item, relation included", async () => {
+    const { client, rpc } = rpcClient({ data: { ...PUBLIC_ITEM, enabled: true, relation: "friend" }, error: null });
+    expect(await getPublicHighlightDetail(client, HL)).toEqual({ ok: true, data: { ...MAPPED_PUBLIC, relation: "friend" } });
+    expect(rpc).toHaveBeenCalledWith("get_public_highlight_detail", { p_highlight_id: HL });
+  });
+
+  it("maps HINT highlight_not_found to HIGHLIGHT_NOT_FOUND, like getHighlightDetail", async () => {
+    const { client } = rpcClient({ data: null, error: pgErr("highlight_not_found") });
+    const res = await getPublicHighlightDetail(client, HL);
+    expect(!res.ok && res.error.code).toBe("HIGHLIGHT_NOT_FOUND");
+    const own = await getHighlightDetail(rpcClient({ data: null, error: pgErr("highlight_not_found") }).client, HL);
+    expect(!own.ok && own.error.code).toBe("HIGHLIGHT_NOT_FOUND");
+  });
+
+  it("reads a backend without jr_be 025 as not found", async () => {
+    const { client } = rpcClient({ data: null, error: { code: "PGRST202", message: "nf", details: "", hint: "" } });
+    const res = await getPublicHighlightDetail(client, HL);
+    expect(!res.ok && res.error.code).toBe("HIGHLIGHT_NOT_FOUND");
+  });
+
+  it("returns ok:false on a malformed body or a throw", async () => {
+    expect((await getPublicHighlightDetail(rpcClient({ data: { enabled: true }, error: null }).client, HL)).ok).toBe(false);
+    const throwing = { rpc: vi.fn().mockRejectedValue(new Error("offline")) } as never;
+    expect((await getPublicHighlightDetail(throwing, HL)).ok).toBe(false);
   });
 });
 

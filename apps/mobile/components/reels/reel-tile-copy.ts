@@ -9,16 +9,41 @@ import { REEL_LANE_COPY, type CtaVariant, type GhostVariant } from "@/lib/highli
  * exclamation marks, sentence case (tags render in mono caps by style).
  */
 
-/** C-S1 to C-S3: the source chip on a tile that is not the athlete's own. */
-export const SOURCE_CHIP: Record<Exclude<ReelSource, "own">, { label: string; a11y: string }> = {
+export interface SourceChip {
+  label: string;
+  /** Appended to the tile's VoiceOver label (empty when the label already says it). */
+  a11y: string;
+}
+
+/**
+ * The `YOU` chip on an own tile, only on a Home carousel that also shows
+ * other athletes' reels (home feed contract D2). Its words are already in
+ * the own label ("Watch your highlight"), so it adds none.
+ */
+export const OWN_CHIP: SourceChip = { label: "YOU", a11y: "" };
+
+/**
+ * C-S1 to C-S3: the source chip on a tile that is not the athlete's own
+ * (home feed contract D2): `FRIEND` (an accepted friend, the name stays in
+ * the caption), `YOU TIMED` (a match the athlete filmed as timekeeper), and
+ * no chip at all for anyone else's reel (`public`). `local` and `elo` stay
+ * reserved for future lanes.
+ */
+export const SOURCE_CHIP: Record<Exclude<ReelSource, "own">, SourceChip | null> = {
   friend: { label: "FRIEND", a11y: ", from a friend" },
+  timed: { label: "YOU TIMED", a11y: ", from a match you timed" },
+  public: null,
   local: { label: "NEARBY", a11y: ", nearby" },
   elo: { label: "ELO RATED", a11y: ", from ELO RATED" },
 };
 
-/** The chip for an item, or null for an own item (own tiles never chip). */
-export function sourceChip(item: Pick<ReelItem, "source">): { label: string; a11y: string } | null {
-  return item.source === "own" ? null : SOURCE_CHIP[item.source];
+/**
+ * The chip for an item: an own item chips `YOU` only when `ownChip` (a mixed
+ * Home carousel), never on the Matches tab or an own-only Home.
+ */
+export function sourceChip(item: Pick<ReelItem, "source">, { ownChip = false }: { ownChip?: boolean } = {}): SourceChip | null {
+  if (item.source === "own") return ownChip ? OWN_CHIP : null;
+  return SOURCE_CHIP[item.source];
 }
 
 export const BUILDING_COPY = {
