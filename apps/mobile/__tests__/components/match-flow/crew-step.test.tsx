@@ -1014,14 +1014,21 @@ describe("frame 3c with the real setup: the consent sheet shows and the run alwa
     expect(s.queryByTestId("crew-filming-setup")).toBeNull();
   });
 
-  it("bounded: a permission request that never settles ends the run at the ceiling (no spinner left)", async () => {
+  it("bounded: the OS prompts get their own longer bound (60 s), then a request that never settles ends the run", async () => {
+    const { PERMISSION_PROMPTS_BOUND_MS } = jest.requireActual("@/lib/moderation/use-filming-setup") as typeof import("@/lib/moderation/use-filming-setup");
+    expect(PERMISSION_PROMPTS_BOUND_MS).toBe(60_000);
     __resetAiConsentForTests({ athleteId: REYES, consentAt: "2026-10-14T12:00:00Z", known: true });
     mockRecorder.requestPermission.mockImplementation(NEVER);
     const s = await mount(state({ queue: [] }));
     fireEvent.press(s.getByTestId("crew-filming-setup-run"));
     await flush();
     expect(busy(s)).toBe(true);
+    // Negative: the network ceiling does not cut a person reading the prompts short.
     await pass(SEND_CEILING_MS);
+    expect(busy(s)).toBe(true);
+    await pass(PERMISSION_PROMPTS_BOUND_MS - SEND_CEILING_MS - 1);
+    expect(busy(s)).toBe(true);
+    await pass(1);
     await pass(2_000);
     expect(s.queryByTestId("crew-filming-setup")).toBeNull();
   });
