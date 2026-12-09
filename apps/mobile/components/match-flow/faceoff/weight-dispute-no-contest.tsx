@@ -41,7 +41,7 @@ const ROWS = [
 export function WeightDisputeNoContest({ me, opponent, flag, exitHref, exitLabel }: WeightDisputeNoContestProps): React.ReactElement {
   const router = useRouter();
   const p = usePalette();
-  const { line, fallback } = noContestLine(flag, me.athleteId, { me: me.shortName, opponent: opponent.shortName });
+  const { line } = noContestLine(flag, me.athleteId, { me: me.shortName, opponent: opponent.shortName });
   return (
     <View testID="weight-dispute-no-contest" style={{ flex: 1, gap: 20, padding: 16, paddingTop: 48 }}>
       <Mono>{OWN_WEIGHT_SHIPPED.matchOver}</Mono>
@@ -53,7 +53,7 @@ export function WeightDisputeNoContest({ me, opponent, flag, exitHref, exitLabel
           {TIMEKEEPER_COPY["TK-W2"].title}
         </Text>
         <Prose tone="text" testID="weight-dispute-line">
-          {deckText(line, fallback)}
+          {deckText(line)}
         </Prose>
       </View>
       <View style={{ borderTopWidth: 1, borderTopColor: p.hairline }}>

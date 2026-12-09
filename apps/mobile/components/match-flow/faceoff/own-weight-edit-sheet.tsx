@@ -83,7 +83,7 @@ function SheetBody(props: OwnWeightEditSheetProps) {
         return;
       }
       if (res.error.code === "WEIGHT_EDIT_LIMIT") return setStep({ kind: "locked" });
-      toast.error({ text1: SHIPPED_COPY.couldNotSaveCheck, description: SHIPPED_COPY.checkConnection });
+      toast.error({ text1: TIMEKEEPER_COPY["TKS-N43"], description: SHIPPED_COPY.checkConnection });
     } finally {
       setSaving(false);
     }
@@ -169,7 +169,7 @@ function SheetBody(props: OwnWeightEditSheetProps) {
       </View>
       <Button
         testID="own-weight-edit-save"
-        label={origin === "faceoff" ? OWN_WEIGHT_SHIPPED.saveAndReady : TIMEKEEPER_COPY["TKS-A077"]}
+        label={origin === "faceoff" ? TIMEKEEPER_COPY["TKS-N44"] : TIMEKEEPER_COPY["TKS-A077"]}
         busy={saving}
         disabled={!valid}
         onPress={submit}

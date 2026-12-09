@@ -384,7 +384,9 @@ describe("SHIPPED_COPY: shipped strings a timekeeper-mode surface reuses (deck '
   it("A2: the face-off's Leave and its label, the same words as the shipped face-off", () => {
     expect(S.leave).toEqual({ text: "Leave", a11y: "Cancel match" });
     expect(TOP).toContain(`accessibilityLabel="${S.leave.a11y}"`);
-    expect(TOP).toMatch(new RegExp(`>\\s*${S.leave.text}\\s*</Text>`));
+    // PM-TKS-88 m-2: the top bar draws the word from here, with no literal of its own.
+    expect(TOP).toContain("{SHIPPED_COPY.leave.text}");
+    expect(TOP).not.toMatch(new RegExp(`>\\s*${S.leave.text}\\s*</Text>`));
   });
 
   it("the crew step takes its Leave from here, with no literal of its own", () => {

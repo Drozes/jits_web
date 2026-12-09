@@ -118,6 +118,17 @@ describe("the own-weight edit sheet", () => {
     expect(onSaved).toHaveBeenCalled();
   });
 
+  it("PM-TKS-88 m-3, m-5: from the face-off the button is TKS-N44; a failed save says TKS-N43, never the check plate's title", async () => {
+    mockReweigh.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "server words" } });
+    const s = render(sheet({ origin: "faceoff" }));
+    expect(s.getByTestId("own-weight-edit-save").props.accessibilityLabel).toBe(C["TKS-N44"]);
+    fireEvent.changeText(s.getByTestId("own-weight-edit-input"), "171.0");
+    fireEvent.press(s.getByTestId("own-weight-edit-save"));
+    await flush();
+    expect(toast.error).toHaveBeenCalledWith({ text1: C["TKS-N43"], description: "Check your connection and try again." });
+    expect(JSON.stringify((toast.error as jest.Mock).mock.calls)).not.toMatch(/Couldn't save your check|server words/);
+  });
+
   it("an upward big change asks with the 'more' wording; Fix it goes back", async () => {
     const s = render(sheet());
     fireEvent.changeText(s.getByTestId("own-weight-edit-input"), "180");

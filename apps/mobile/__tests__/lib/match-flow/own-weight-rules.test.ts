@@ -241,18 +241,18 @@ describe("the weight flag", () => {
 describe("the NO CONTEST line (P-TKS-04 frame 7, PM-TKS-47, PM-TKS-40, TA-S31)", () => {
   const names = { me: "M. Reyes", opponent: "D. Okafor" };
   it.each([
-    ["flagger, re-weighed", { flaggerId: ME, subjectId: OPP, outcome: "cancelled", answer: "reweighed" }, "TKS-V11", null],
-    ["flagged, re-weighed", { flaggerId: OPP, subjectId: ME, outcome: "cancelled", answer: "reweighed" }, "TKS-215", null],
-    ["flagger, kept", { flaggerId: ME, subjectId: OPP, outcome: "cancelled", answer: "kept" }, "TKS-V24", "TKS-V11"],
-    ["flagged, kept", { flaggerId: OPP, subjectId: ME, outcome: "cancelled", answer: "kept" }, "TKS-V23", "TKS-215"],
-    ["flagger, no-answer card", { flaggerId: ME, subjectId: OPP, outcome: "cancelled_no_answer" }, "TKS-N16", null],
-    ["flagged, no-answer card", { flaggerId: OPP, subjectId: ME, outcome: "cancelled_no_answer" }, "TKS-N17", null],
-    ["neutral lapse", { flaggerId: ME, subjectId: OPP, outcome: "no_answer" }, "TKS-N03", null],
-    ["face-off timeout", { flaggerId: OPP, subjectId: ME, outcome: "faceoff_timeout" }, "TKS-N03", null],
-  ] as const)("%s", (_n, o, id, fallback) => {
+    ["flagger, re-weighed", { flaggerId: ME, subjectId: OPP, outcome: "cancelled", answer: "reweighed" }, "TKS-V11"],
+    ["flagged, re-weighed", { flaggerId: OPP, subjectId: ME, outcome: "cancelled", answer: "reweighed" }, "TKS-215"],
+    ["flagger, kept", { flaggerId: ME, subjectId: OPP, outcome: "cancelled", answer: "kept" }, "TKS-V24"],
+    ["flagged, kept", { flaggerId: OPP, subjectId: ME, outcome: "cancelled", answer: "kept" }, "TKS-V23"],
+    ["flagger, no-answer card", { flaggerId: ME, subjectId: OPP, outcome: "cancelled_no_answer" }, "TKS-N16"],
+    ["flagged, no-answer card", { flaggerId: OPP, subjectId: ME, outcome: "cancelled_no_answer" }, "TKS-N17"],
+    ["neutral lapse", { flaggerId: ME, subjectId: OPP, outcome: "no_answer" }, "TKS-N03"],
+    ["face-off timeout", { flaggerId: OPP, subjectId: ME, outcome: "faceoff_timeout" }, "TKS-N03"],
+  ] as const)("%s", (_n, o, id) => {
     const r = noContestLine(flag({ status: "closed", ...(o as Partial<WeightFlagView>) }), ME, names);
     expect(r.line.id).toBe(id);
-    expect(r.fallback?.id ?? null).toBe(fallback);
+    expect(r).not.toHaveProperty("fallback");
   });
 
   it("the flagged athlete is never blamed; the opponent's name fills the line", () => {

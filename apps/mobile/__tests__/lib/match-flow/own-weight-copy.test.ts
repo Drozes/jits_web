@@ -54,7 +54,6 @@ describe("shipped strings, pinned to their sources", () => {
       OWN_WEIGHT_SHIPPED.bothTapReady,
       OWN_WEIGHT_SHIPPED.bothReady,
       OWN_WEIGHT_SHIPPED.nobodyRecording,
-      OWN_WEIGHT_SHIPPED.saveAndReady,
       OWN_WEIGHT_SHIPPED.matchOver,
       OWN_WEIGHT_SHIPPED.rating,
       OWN_WEIGHT_SHIPPED.recordingChoice("A", null),
@@ -72,14 +71,16 @@ describe("deckText", () => {
     expect(deckText({ id: "TKS-N03", params: {} })).toBe(C["TKS-N03"]);
   });
 
-  it("an id the generated module does not carry yet falls back to the drawn line (PM-TKS-47, a request)", () => {
-    const fallback: DeckLine = { id: "TKS-215", params: { athleteA: "M. Reyes" } };
+  it("the kept-weight lines read their own ids, never the re-weigh sentence (PM-TKS-88 m-5: no fallback)", () => {
     const kept: DeckLine = { id: "TKS-V23", params: { athleteA: "M. Reyes" } };
-    const has = Object.prototype.hasOwnProperty.call(C, "TKS-V23");
-    const want = has
-      ? "M. Reyes cancelled after you kept your weight. This doesn't count against you."
-      : "M. Reyes cancelled after your re-weigh. This doesn't count against you.";
-    expect(deckText(kept, fallback)).toBe(want);
+    expect(deckText(kept)).toBe(C["TKS-V23"]({ athleteA: "M. Reyes" }));
+    expect(deckText(kept)).not.toBe(C["TKS-215"]({ athleteA: "M. Reyes" }));
+  });
+
+  it("the own-weight edit button and failure title read the deck (PM-TKS-88 m-3, m-5)", () => {
+    expect(C["TKS-N44"]).toBe("Save and ready");
+    expect(C["TKS-N43"]).toBe("Couldn't save that");
+    expect(OWN_WEIGHT_SHIPPED).not.toHaveProperty("saveAndReady");
   });
 
   it("every line the NO CONTEST rule can return renders non-empty (REVIEW-B-r1 m-8)", () => {
@@ -93,8 +94,8 @@ describe("deckText", () => {
       for (const answer of answers)
         for (const [flaggerId, subjectId] of roles) {
           const f = { status: "closed", flaggerId, subjectId, outcome, answer } as unknown as WeightFlagView;
-          const { line, fallback } = noContestLine(f, "me", { me: "M. Reyes", opponent: "D. Okafor" });
-          const text = deckText(line, fallback);
+          const { line } = noContestLine(f, "me", { me: "M. Reyes", opponent: "D. Okafor" });
+          const text = deckText(line);
           expect([line.id, text.length > 0]).toEqual([line.id, true]);
         }
   });

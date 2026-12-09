@@ -5,6 +5,7 @@ import { usePalette } from "@/lib/theme/palette";
 import { TRACKING, typeStep } from "@/lib/typography";
 import { Mono } from "../fight/fight-ui";
 import { StatePressable } from "@/components/ui/state-pressable";
+import { SHIPPED_COPY } from "@/lib/match-flow/timekeeper-copy";
 
 /*
  * The face-off's top bar, its Leave and Android back (CONTRACT.md part 2
@@ -132,7 +133,7 @@ export function LeaveButton({
         className="font-heading uppercase"
         style={[typeStep("body"), { letterSpacing: TRACKING.caps, color: p.text }]}
       >
-        Leave
+        {SHIPPED_COPY.leave.text}
       </Text>
     </StatePressable>
   );
