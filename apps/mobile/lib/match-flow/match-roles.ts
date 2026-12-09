@@ -83,12 +83,15 @@ export interface MatchCaps {
   readonly recordingRequired: boolean;
   /**
    * "broadcast": the legacy two-athlete ready. "server": ready is a match_ready
-   * row (own-weight, both modes). "server_merged" is the shipped
-   * timekeeper-athlete value, kept until the F-final cleanup; new code treats
-   * it exactly as "server" (readyPolicy !== "broadcast").
+   * row (own-weight, both modes). F-final retired the shipped "server_merged".
    */
-  readonly readyPolicy: "broadcast" | "server" | "server_merged";
-  readonly weightVerdicts: "opponent" | "both_athletes" | "none";
+  readonly readyPolicy: "broadcast" | "server";
+  /**
+   * "opponent": the legacy two-athlete opponent weight check. "none": no
+   * verdicts (own-weight rules, both modes; F-final retired the timekeeper's
+   * "both_athletes" and the timekeeper-mode athlete's "opponent").
+   */
+  readonly weightVerdicts: "opponent" | "none";
   readonly showsRatingOnConfirm: boolean;
   readonly submissionLayout: "chips" | "list";
   /** D-9: the weight rules of this match. The one source; only this module reads `own_weight_only`. */
@@ -154,9 +157,8 @@ const TIMEKEEPER_MODE_ATHLETE_CAPS: MatchCaps = {
   canEditResult: false,
   leave: "cancel_for_all",
   recordingRequired: false,
-  // "server" and "none" at the F-final cleanup, once slice B's merged ready and face-off stop reading these.
-  readyPolicy: "server_merged",
-  weightVerdicts: "opponent",
+  readyPolicy: "server",
+  weightVerdicts: "none",
   showsRatingOnConfirm: false,
   submissionLayout: "chips",
   weightRules: "own_only",
@@ -175,15 +177,12 @@ const TIMEKEEPER_CAPS: MatchCaps = {
   canEditResult: true,
   leave: "timekeeper_seat",
   recordingRequired: true,
-  readyPolicy: "server_merged",
-  // A19: the per-athlete verdicts only when the match snapshot asks for them.
-  weightVerdicts: "both_athletes",
+  readyPolicy: "server",
+  weightVerdicts: "none",
   showsRatingOnConfirm: false,
   submissionLayout: "list",
   weightRules: "own_only",
 };
-
-const TIMEKEEPER_NO_WEIGHT_CHECK_CAPS: MatchCaps = { ...TIMEKEEPER_CAPS, weightVerdicts: "none" };
 
 function asOutcome(outcome: string | null | undefined): AthleteOutcome | null {
   return outcome === "win" || outcome === "loss" || outcome === "draw" ? outcome : null;
@@ -266,7 +265,7 @@ function timekeeperRoles(match: MatchDetails): MatchRoles | null {
     opponent: null,
     athletes: second.isChallenger ? [second, first] : [first, second],
     timekeeper: seatedTimekeeper(match),
-    caps: match.tk_weight_check_required === true ? TIMEKEEPER_CAPS : TIMEKEEPER_NO_WEIGHT_CHECK_CAPS,
+    caps: TIMEKEEPER_CAPS,
   };
 }
 

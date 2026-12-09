@@ -329,8 +329,8 @@ export function useTimekeepSheet({ matchId, requestId }: Params): TimekeepSheetS
   const decline = React.useCallback(() => {
     if (answeringRef.current || closed.current) return;
     if (!declineNeedsConfirm(shownAtRef.current, Date.now())) return sendDecline();
-    // No deck id for the board's "Decline?" yet (a request in SLICE-A.md): the alert reuses TK-T4.
-    Alert.alert(C["TK-T4"], undefined, [
+    // The board's "Decline?" (TKS-N18, PM-TKS-88 m-6); the destructive button keeps TK-T4.
+    Alert.alert(C["TKS-N18"], undefined, [
       { text: SHIPPED_COPY.back, style: "cancel" },
       { text: C["TK-T4"], style: "destructive", onPress: sendDecline },
     ]);

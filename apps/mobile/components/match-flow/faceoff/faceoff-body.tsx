@@ -13,8 +13,6 @@ import { TRACKING, typeStep } from "@/lib/typography";
 import { FightButton, Mono, StatusPlate, shortName } from "../fight/fight-ui";
 import { useFaceoffContext } from "./faceoff-context";
 import { WeightCheckPanel, WeightCheckPlate } from "./faceoff-weight-check";
-import { MergedReady } from "./merged-ready";
-import { TimekeeperRow } from "./timekeeper-row";
 import type { FaceoffParticipant } from "./faceoff-top";
 
 interface FaceoffBodyProps {
@@ -36,11 +34,9 @@ interface FaceoffBodyProps {
  * then the recording opt-in and the ready handshake. No rating stakes, in
  * either mode (timekeeper mode spec 2.3 item 1, A11, O1).
  *
- * Timekeeper mode, an athlete (the face-off's `timekeeper` view; spec 4.2
- * Weigh-in and Ready): the same weigh-in plus the timekeeper's row (TK-F1 to
- * TK-F3) on both phases; the opponent check moves into the merged ready
- * (`MergedReady`, TK-F4), and ready is the server's. No "No one is
- * recording" alert there: the timekeeper always records.
+ * A timekeeper-mode athlete is on the own-weight face-off instead; the
+ * `f.timekeeper` arms below stay (always null since the F-final cleanup's
+ * R-B9) and leave with `FaceoffTop`'s, once the harness pin on that file moves.
  */
 export function FaceoffBody(props: FaceoffBodyProps) {
   return props.phase === "weight" ? <WeighIn {...props} /> : <ReadyCheck {...props} />;
@@ -95,7 +91,6 @@ function WeighIn({ opponent }: FaceoffBodyProps) {
           />
         )}
       </View>
-      {f.timekeeper ? <TimekeeperRow timekeeper={f.timekeeper} /> : null}
       {checking ? (
         <WeightCheckPanel opponentDisplayName={opponent.displayName} />
       ) : (
@@ -145,10 +140,7 @@ function ReadyCheck({ opponent, durationSeconds }: FaceoffBodyProps) {
           />
         </View>
       )}
-      {f.timekeeper ? <TimekeeperRow timekeeper={f.timekeeper} /> : null}
-      {f.timekeeper ? (
-        <MergedReady opponentDisplayName={opponent.displayName} timekeeper={f.timekeeper} />
-      ) : f.weightCheck.active && !f.weightCheck.canStart && !f.starting ? (
+      {f.weightCheck.active && !f.weightCheck.canStart && !f.starting ? (
         // The weight gate (jr_be-ahn.4): a flag or a recheck holds the match,
         // and so does a check still owed while the rollout flag is on.
         <View testID="ready-weight-hold" style={{ gap: 12 }}>

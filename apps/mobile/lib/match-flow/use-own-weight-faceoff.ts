@@ -18,7 +18,7 @@ import {
 } from "@jits/shared/api/timekeeper";
 import type { FaceoffFlow } from "./use-faceoff";
 import { useMatchSyncContext } from "./match-sync-context";
-import { SHIPPED_COPY } from "./timekeeper-copy";
+import { SHIPPED_COPY, TIMEKEEPER_COPY } from "./timekeeper-copy";
 import { useSendCeiling, type NoReply } from "./send-timing";
 import { persistRecordingIntent } from "./recording-intent";
 import { filmCardRecording, publishFilmReady } from "./own-weight-film-store";
@@ -238,7 +238,8 @@ export function useOwnWeightFaceoff(p: OwnWeightFaceoffParams): OwnWeightFaceoff
         return;
       }
       // A timekeeper-mode surface never shows the server's text (M-R4): the shipped title and the guidance (PM29).
-      toast.error({ text1: SHIPPED_COPY.couldNotSaveCheck, description: SHIPPED_COPY.checkConnection });
+      // PM-TKS-88 m-3: the own-weight press failure title is TKS-N43; the legacy check plate keeps couldNotSaveCheck.
+      toast.error({ text1: TIMEKEEPER_COPY["TKS-N43"], description: SHIPPED_COPY.checkConnection });
       reread();
     },
     [reread, reconcileNow],

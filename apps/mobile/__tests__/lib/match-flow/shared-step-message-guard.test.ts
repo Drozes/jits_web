@@ -28,10 +28,13 @@ import { join } from "node:path";
 
 const APP = join(__dirname, "..", "..", "..");
 
-/** The shared files slice M5 (and PM29, the dispute form and its submit hook) gave a timekeeper-mode branch. */
+/**
+ * The shared files slice M5 (and PM29, the dispute form and its submit hook)
+ * gave a timekeeper-mode branch. The confirm step and `useConfirmResult` left
+ * the list in the F-final cleanup (D-11): they are two-athlete only again, so
+ * every message read in them is the shipped one (no timekeeper-mode arm).
+ */
 const M5_SHARED_FILES = [
-  join("components/match-flow/steps", "confirm-step.tsx"),
-  join("lib/match-flow", "use-confirm-result.ts"),
   join("lib/match-flow", "use-record-result.ts"),
   join("components/match-flow/steps", "dispute-form.tsx"),
   join("lib/match-flow", "use-dispute-submit.ts"),
@@ -58,7 +61,7 @@ describe("M-R4 in the shared steps M5 gave a timekeeper-mode branch", () => {
     expect(found).toEqual([]);
   });
 
-  it("covers the confirm step, useConfirmResult, useRecordResult, the dispute form and useDisputeSubmit: each still branches on timekeeper mode and is not already guarded by import", () => {
+  it("covers useRecordResult, the dispute form and useDisputeSubmit: each still branches on timekeeper mode and is not already guarded by import", () => {
     for (const rel of M5_SHARED_FILES) {
       const text = read(rel);
       expect([rel, TK_BRANCH.test(text), TK_SURFACE_IMPORT.test(text)]).toEqual([rel, true, false]);

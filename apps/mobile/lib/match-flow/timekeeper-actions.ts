@@ -151,9 +151,14 @@ export async function releaseSeatForReason(matchId: string, reason: SeatReleaseR
   }
 }
 
-/** The timekeeper's Leave alert before the start (TK-K14): the athletes, challenger first, pick again. */
+/**
+ * The timekeeper's Leave alert before the start: TK-K14's title, cancel and
+ * confirm, and the body TKS-N13 (PM-TKS-23, PM-TKS-88 M-1): the athletes,
+ * challenger first, stay ready while the queue finds someone else. TK-K14's
+ * own body ("will pick a new timekeeper") is false since the queue.
+ */
 export function prestartLeaveAlert(athletes: AthletePair): TimekeeperAlert {
-  return TIMEKEEPER_COPY["TK-K14"](athletes);
+  return { ...TIMEKEEPER_COPY["TK-K14"](athletes), body: TIMEKEEPER_COPY["TKS-N13"]({ athleteA: athletes.a, athleteB: athletes.b }) };
 }
 
 /** The timekeeper's Leave alert while the clock runs (TK-K16): leaving makes it a no contest. */

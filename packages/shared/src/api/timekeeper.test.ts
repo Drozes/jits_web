@@ -10,12 +10,10 @@ import {
   addTimekeeperToQueue,
   adminListTimekeeperReviews,
   adminResolveTimekeeperReview,
-  cancelTimekeeperRequest,
   checkAthleteWeightAsTimekeeper,
   editMatchResult,
   endMatchClock,
   getMyTimekeepingMatch,
-  getTimekeeperCandidates,
   getTimekeeperMatchState,
   getTimekeeperRequest,
   leaveMatchAsTimekeeper,
@@ -268,43 +266,10 @@ describe("error mapping", () => {
 });
 
 describe("picker and seat (BE-B)", () => {
-  it("getTimekeeperCandidates shapes friends and nearby (bands, never distances)", async () => {
-    const row = {
-      athlete_id: "c",
-      display_name: "Jo Cruz",
-      avatar_url: null,
-      current_elo: 1500,
-      is_live: true,
-      friend_of: "both",
-      distance_band: "on_the_mat",
-    };
-    const { client, rpc } = rpcClient({ data: { ok: true, friends: [row, { display_name: "no id" }], nearby: [{ ...row, friend_of: null }] } });
-    const res = await getTimekeeperCandidates(client, "M1");
-    expect(rpc).toHaveBeenCalledWith("get_timekeeper_candidates", { p_match_id: "M1" });
-    expect(res).toEqual({
-      ok: true,
-      data: {
-        friends: [
-          { athleteId: "c", displayName: "Jo Cruz", avatarUrl: null, currentElo: 1500, isLive: true, friendOf: "both", distanceBand: "on_the_mat" },
-        ],
-        nearby: [
-          { athleteId: "c", displayName: "Jo Cruz", avatarUrl: null, currentElo: 1500, isLive: true, friendOf: null, distanceBand: "on_the_mat" },
-        ],
-      },
-    });
-  });
-
-  it("getTimekeeperCandidates maps a business refusal", async () => {
-    const { client } = rpcClient({ data: { ok: false, code: "timekeeper_already_seated" } });
-    const res = await getTimekeeperCandidates(client, "M1");
-    expect(!res.ok && res.error.code).toBe("TIMEKEEPER_ALREADY_SEATED");
-  });
-
   it("the RPCs the server dropped are stubs: no request, RPC_MISSING (Part 2 2.6; generated types of backend 1b42227)", async () => {
     const { client, rpc } = rpcClient({ data: { ok: true, request_id: "q1", expires_at: "E" } });
     const missing = { ok: false, error: { code: "RPC_MISSING", message: "This needs the latest backend." } };
     expect(await requestMatchTimekeeper(client, "M1", "c")).toEqual(missing);
-    expect(await cancelTimekeeperRequest(client, "q1")).toEqual(missing);
     expect(await checkAthleteWeightAsTimekeeper(client, { matchId: "M1", subjectId: "a", verdict: "confirm", weightSeen: 170.2 })).toEqual(missing);
     expect(rpc).not.toHaveBeenCalled();
   });

@@ -36,7 +36,7 @@ describe("confirmMatchResult", () => {
     expect(rpc).toHaveBeenLastCalledWith("confirm_match_result", { p_match_id: "match-1", p_expected_edit_count: 2 });
   });
 
-  it("with a count: a stale one is RESULT_CHANGED, with the deck's TK-RC4 title as its message", async () => {
+  it("with a count: a stale one is RESULT_CHANGED, with the deck's result-changed title (TKS-N48; the retired TK-RC4's words) as its message", async () => {
     const { client } = clientWith(raised("result_changed", "The result changed since it was shown"));
     const result = await confirmMatchResult(client, "match-1", 0);
     expect(result.ok).toBe(false);

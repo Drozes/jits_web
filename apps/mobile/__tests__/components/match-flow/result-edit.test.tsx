@@ -207,7 +207,8 @@ describe("the edit form", () => {
     s.getByTestId("timekeeper-done-edit");
     s.getByText(C["TK-ED1"]);
     s.getByText(C["TKS-338"](PAIR));
-    expect(s.queryByText(C["TK-ED2"]({ a: PAIR.athleteA, b: PAIR.athleteB }))).toBeNull();
+    // The retired TK-ED2's words (the id left in the F-final cleanup).
+    expect(s.queryByText(`Fix the result. ${PAIR.athleteA} and ${PAIR.athleteB} confirm it again.`)).toBeNull();
     const closes = s.getByTestId("result-edit-closes");
     expect(closes).toHaveTextContent(C["TKS-339"]({ deadline: formatLocalTime(Date.parse(CLOSES), NOW) }).toUpperCase());
     expect(s.getByTestId("result-submission-armbar").props.accessibilityState).toEqual(expect.objectContaining({ selected: true }));

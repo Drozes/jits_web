@@ -97,22 +97,38 @@ export interface TimekeeperStateHandle {
   refresh: () => void;
 }
 
-/** How long the lost-seat exit waits for the seat's end reason before it shows the one-line toast. */
-export const SEAT_END_REASON_WAIT_MS = 1_500;
+/**
+ * How long the lost-seat exit waits for the seat's end reason before it
+ * shows the one-line toast. Long enough for a slow network (PM-TKS-75 W2:
+ * at 1.5 s a slow read closed frame 5 with the toast); a read that answers
+ * sooner ends the wait at once.
+ */
+export const SEAT_END_REASON_WAIT_MS = 6_000;
+/** A failed reason read (an error, not a slow one) is asked once more after this, inside the wait. */
+export const SEAT_END_REASON_RETRY_MS = 1_000;
+
+/** One read of the ended seat: `answered` false when the read failed. */
+async function readEndedSeat(matchId: string): Promise<{ answered: boolean; reason: SeatEndReason | null }> {
+  try {
+    const res = await getMyTimekeeping(supabase);
+    if (!res.ok) return { answered: false, reason: null };
+    return { answered: true, reason: res.data.endedSeat?.matchId === matchId ? res.data.endedSeat.reason : null };
+  } catch {
+    return { answered: false, reason: null };
+  }
+}
 
 /**
  * The reason this caller's seat on `matchId` ended (Part 1 3.3 `ended_seat`,
- * the last 10 minutes), or null: a failed or slow read, or another match.
+ * the last 10 minutes), or null: no answer within the wait, or another match.
  * The timekeeper's own state cannot carry it (its `queue` is null, Part 1 3.1).
  */
 async function endedSeatReason(matchId: string): Promise<SeatEndReason | null> {
   const read = (async () => {
-    try {
-      const res = await getMyTimekeeping(supabase);
-      return res.ok && res.data.endedSeat?.matchId === matchId ? res.data.endedSeat.reason : null;
-    } catch {
-      return null;
-    }
+    const first = await readEndedSeat(matchId);
+    if (first.answered) return first.reason;
+    await new Promise((resolve) => setTimeout(resolve, SEAT_END_REASON_RETRY_MS));
+    return (await readEndedSeat(matchId)).reason;
   })();
   let timer: ReturnType<typeof setTimeout> | null = null;
   const timeout = new Promise<null>((resolve) => {

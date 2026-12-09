@@ -357,6 +357,44 @@ describe("the state table", () => {
     s.getByTestId("ready-button");
   });
 
+  it("PM-TKS-89: the opponent's edit clears my ready while a start call is in flight: Ready and the cleared line at once; the held call's athletes_not_ready is one silent re-read", async () => {
+    let resolveStart: (v: unknown) => void = () => undefined;
+    mockStart.mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          resolveStart = r;
+        }),
+    );
+    const s = await mount(true, state({ readyIds: [ME, OPP] }));
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    // The held call shows STARTING MATCH... and no Ready.
+    s.getByText(SHIPPED_COPY.starting);
+    expect(s.queryByTestId("ready-button")).toBeNull();
+    await serverSays(
+      state({
+        readyIds: [],
+        weights: [
+          { athleteId: ME, weight: 172.5 },
+          { athleteId: OPP, weight: 175 },
+        ],
+        weightUpdates: [{ athleteId: OPP, at: "2026-12-05T12:02:00.000Z", source: "reweigh" }],
+      }),
+    );
+    // At once, with the call still out: Ready and the cleared line win over STARTING MATCH....
+    s.getByTestId("ready-button");
+    s.getByText(C["TKS-162"]);
+    expect(s.queryByText(SHIPPED_COPY.starting)).toBeNull();
+    const reads = mockGetState.mock.calls.length;
+    await act(async () => resolveStart({ ok: false, error: { code: "ATHLETES_NOT_READY", message: "x" } }));
+    await flush();
+    // No error surface: no toast, the same screen, Ready still there, one silent re-read.
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast.info).not.toHaveBeenCalled();
+    expect(mockGetState.mock.calls.length).toBe(reads + 1);
+    s.getByTestId("match-step-ready");
+    s.getByTestId("ready-button");
+  });
+
   it("a flag answer clears nothing visible as an edit (negative: no UPDATED for a flag answer)", async () => {
     const s = await mount(true, state({ readyIds: [ME] }));
     await serverSays(state({ readyIds: [ME], weightUpdates: [{ athleteId: OPP, at: "2026-12-05T12:02:00.000Z", source: "flag_answer" }] }));

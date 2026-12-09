@@ -596,6 +596,14 @@ export const TKS_COPY = {
   "TKS-N43": "Couldn't save that",
   /** no-source 44 (SLICE-B R-B4 (TA-S28); Foundation merge window 2026-12-05 (copy owner); NOSRC); the own-weight edit sheet's button from the face-off (P-TKS-03 frame 1 note) */
   "TKS-N44": "Save and ready",
+  /** no-source 45 (PM-TKS-88 (edit toast, no name); NOSRC); athletes' toast after a timekeeper edit when the timekeeper name is unknown (replaces the retired TK-RC2 fallback; with a name, TKS-N15) */
+  "TKS-N45": { title: "Result changed", body: "The result was corrected. You can still dispute it." },
+  /** no-source 46 (PM-TKS-88 (finder chip spoken label); NOSRC); accessibility label of the finder deadline chip (TKS-029); {spoken} uses the shipped duration formatter that TK-W1.a11y uses */
+  "TKS-N46": (p: { spoken: string }) => `${p.spoken} to find a timekeeper`,
+  /** no-source 47 (PM-TKS-88 (own-weight, seat ready, me not ready); NOSRC); athlete status line in timekeeper mode when the seat is READY and I am not ready (replaces retired TK-F6); mirrors P-TKS-03/1 "READY WHEN YOU ARE · J. CRUZ IS GETTING THE CAMERA UP" */
+  "TKS-N47": (p: { timekeeper: string }) => `READY WHEN YOU ARE · ${up(p.timekeeper)} IS READY`,
+  /** no-source 48 (PM-TKS-88 (dispute met an edit); NOSRC); timekeeper-mode dispute refused RESULT_CHANGED (use-dispute-submit); TK-RC4 asked to confirm, which D-8 removed */
+  "TKS-N48": { title: "The result just changed", body: "Check the new result before you dispute it." },
   /** aria-label first on P-TKS-01/1 */
   "TKS-A001": "Back to the Arena",
   /** aria-label first on P-TKS-01/1 */
@@ -614,14 +622,12 @@ export const TKS_COPY = {
   "TKS-A008": "Your weight",
   /** aria-label first on P-TKS-01/2 */
   "TKS-A009": "Edit your weight for this match",
-  /** aria-label first on P-TKS-01/2 */
-  "TKS-A010": "Queue P. Shah",
+  /** aria-label first on P-TKS-01/2; placeholderTemplate (PM-TKS-88), board sample "Queue P. Shah" */
+  "TKS-A010": (p: { name: string }) => `Queue ${p.name}`,
   /** aria-label first on P-TKS-01/2b */
   "TKS-A011": "Your weight for this match",
   /** aria-label first on P-TKS-01/2b */
   "TKS-A012": "Your weight for this match, in pounds",
-  /** value first on P-TKS-01/2b */
-  "TKS-A013": "127.5",
   /** aria-label first on P-TKS-01/3 */
   "TKS-A014": "Timekeeper queue",
   /** aria-label first on P-TKS-01/3b */
@@ -632,22 +638,20 @@ export const TKS_COPY = {
   "TKS-A017": "Not now, set up filming later",
   /** aria-label first on P-TKS-01/4 */
   "TKS-A018": (p: { timekeeper: string }) => `Ask someone else instead of ${p.timekeeper}`,
-  /** value first on P-TKS-01/6 */
-  "TKS-A019": "Sil",
-  /** aria-label first on P-TKS-01/6 */
-  "TKS-A020": "Queue A. Silva",
+  /** aria-label first on P-TKS-01/6; placeholderTemplate (PM-TKS-88), board sample "Queue A. Silva" */
+  "TKS-A020": (p: { name: string }) => `Queue ${p.name}`,
   /** aria-label first on P-TKS-01/7 */
   "TKS-A021": "No timekeeper yet",
   /** aria-label first on P-TKS-02/1 */
   "TKS-A022": "Timekeep this match?",
-  /** aria-label first on P-TKS-02/1 */
-  "TKS-A023": "0 minute 52 seconds to answer",
+  /** aria-label first on P-TKS-02/1; placeholderTemplate (PM-TKS-88), board sample "0 minute 52 seconds to answer" */
+  "TKS-A023": (p: { spoken: string }) => `${p.spoken} to answer`,
   /** aria-label first on P-TKS-02/1 */
   "TKS-A024": "Decline timekeeping",
-  /** aria-label first on P-TKS-02/2 */
-  "TKS-A025": "0 minute 41 seconds to answer",
-  /** aria-label first on P-TKS-02/2b */
-  "TKS-A026": "Your rating 1482",
+  /** aria-label first on P-TKS-02/2; placeholderTemplate (PM-TKS-88), board sample "0 minute 41 seconds to answer" */
+  "TKS-A025": (p: { spoken: string }) => `${p.spoken} to answer`,
+  /** aria-label first on P-TKS-02/2b; placeholderTemplate (PM-TKS-88), board sample "Your rating 1482" */
+  "TKS-A026": (p: { n: string }) => `Your rating ${p.n}`,
   /** aria-label first on P-TKS-02/2b */
   "TKS-A027": "Notifications",
   /** aria-label first on P-TKS-02/2b */
@@ -680,10 +684,10 @@ export const TKS_COPY = {
   "TKS-A041": "Film from your phone too, on",
   /** aria-label first on P-TKS-03/5 */
   "TKS-A042": (p: { timekeeper: string }) => `Timed by ${p.timekeeper}, away`,
-  /** aria-label first on P-TKS-03/6 */
-  "TKS-A043": "Recording, 00:03",
-  /** aria-label first on P-TKS-03/7 */
-  "TKS-A044": "Match starts in 7 seconds",
+  /** aria-label first on P-TKS-03/6; placeholderTemplate (PM-TKS-88), board sample "Recording, 00:03" */
+  "TKS-A043": (p: { mm: string }) => `Recording, ${p.mm}`,
+  /** aria-label first on P-TKS-03/7; placeholderTemplate (PM-TKS-88), board sample "Match starts in 7 seconds" */
+  "TKS-A044": (p: { n: string }) => `Match starts in ${p.n}`,
   /** aria-label first on P-TKS-04/1 */
   "TKS-A045": "Leave",
   /** aria-label first on P-TKS-04/2 */
@@ -692,28 +696,26 @@ export const TKS_COPY = {
   "TKS-A047": (p: { athleteB: string; athleteA: string }) => `${p.athleteB} versus ${p.athleteA}`,
   /** aria-label first on P-TKS-04/3 */
   "TKS-A048": "Your weight in pounds",
-  /** value first on P-TKS-04/3 */
-  "TKS-A049": "173.0",
   /** aria-label first on P-TKS-04/6 */
   "TKS-A050": "Camera preview",
   /** aria-label first on P-TKS-04/6 */
   "TKS-A051": "Recording with the wide lens",
   /** aria-label first on P-TKS-05/4 */
   "TKS-A052": "Ask someone else instead",
-  /** aria-label first on P-TKS-06/1 */
-  "TKS-A053": "Recording, 02:46",
+  /** aria-label first on P-TKS-06/1; placeholderTemplate (PM-TKS-88), board sample "Recording, 02:46" */
+  "TKS-A053": (p: { mm: string }) => `Recording, ${p.mm}`,
   /** aria-label first on P-TKS-06/1 */
   "TKS-A054": "Match sounds, on",
   /** aria-label first on P-TKS-06/1 */
   "TKS-A055": "Hold to end the match",
-  /** aria-label first on P-TKS-06/2 */
-  "TKS-A056": "Recording, 02:47",
-  /** aria-label first on P-TKS-06/3 */
-  "TKS-A057": "Recording, 02:58",
-  /** aria-label first on P-TKS-06/4 */
-  "TKS-A058": "Recording, 02:52",
-  /** aria-label first on P-TKS-06/5 */
-  "TKS-A059": "Recording, 06:00",
+  /** aria-label first on P-TKS-06/2; placeholderTemplate (PM-TKS-88), board sample "Recording, 02:47" */
+  "TKS-A056": (p: { mm: string }) => `Recording, ${p.mm}`,
+  /** aria-label first on P-TKS-06/3; placeholderTemplate (PM-TKS-88), board sample "Recording, 02:58" */
+  "TKS-A057": (p: { mm: string }) => `Recording, ${p.mm}`,
+  /** aria-label first on P-TKS-06/4; placeholderTemplate (PM-TKS-88), board sample "Recording, 02:52" */
+  "TKS-A058": (p: { mm: string }) => `Recording, ${p.mm}`,
+  /** aria-label first on P-TKS-06/5; placeholderTemplate (PM-TKS-88), board sample "Recording, 06:00" */
+  "TKS-A059": (p: { mm: string }) => `Recording, ${p.mm}`,
   /** aria-label first on P-TKS-06/5 */
   "TKS-A060": "Time up",
   /** aria-label first on P-TKS-07/1 */
@@ -722,8 +724,8 @@ export const TKS_COPY = {
   "TKS-A062": "Edit finish time",
   /** aria-label first on P-TKS-07/3 */
   "TKS-A063": "Other finish",
-  /** aria-label first on P-TKS-07/4 */
-  "TKS-A064": "Rating 1526",
+  /** aria-label first on P-TKS-07/4; placeholderTemplate (PM-TKS-88), board sample "Rating 1526" */
+  "TKS-A064": (p: { n: string }) => `Rating ${p.n}`,
   /** aria-label first on P-TKS-07/4 */
   "TKS-A065": "Film",
   /** aria-label first on P-TKS-07/4 */
@@ -734,12 +736,12 @@ export const TKS_COPY = {
   "TKS-A068": (p: { timekeeper: string }) => `${p.timekeeper}'s angle, uploading`,
   /** aria-label first on P-TKS-07/4 */
   "TKS-A069": "Dispute window",
-  /** aria-label first on P-TKS-07/5 */
-  "TKS-A070": "Rating 1478",
+  /** aria-label first on P-TKS-07/5; placeholderTemplate (PM-TKS-88), board sample "Rating 1478" */
+  "TKS-A070": (p: { n: string }) => `Rating ${p.n}`,
   /** aria-label first on P-TKS-07/5 */
   "TKS-A071": (p: { athleteA: string }) => `${p.athleteA}'s angle, uploading`,
-  /** aria-label first on P-TKS-07/6 */
-  "TKS-A072": "Rating 1505",
+  /** aria-label first on P-TKS-07/6; placeholderTemplate (PM-TKS-88), board sample "Rating 1505" */
+  "TKS-A072": (p: { n: string }) => `Rating ${p.n}`,
   /** aria-label first on P-TKS-07/8 */
   "TKS-A073": "Your film is still uploading",
   /** aria-label first on P-TKS-07/10 */
@@ -756,8 +758,8 @@ export const TKS_COPY = {
   "TKS-A079": "Add your Instagram",
   /** aria-label first on P-TKS-08/3 */
   "TKS-A080": "Your Instagram handle",
-  /** value first on P-TKS-08/3 */
-  "TKS-A081": "@mreyes.bjj",
+  /** value first on P-TKS-08/3; placeholderTemplate (PM-TKS-88), board sample "@mreyes.bjj" */
+  "TKS-A081": (p: { handle: string }) => `@${p.handle}`,
   /** aria-label first on P-TKS-08/4 */
   "TKS-A082": "Share your highlight",
   /** aria-label first on P-TKS-08/7 */

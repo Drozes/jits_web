@@ -38,30 +38,23 @@ export const OWN_WEIGHT_SHIPPED = {
   matchOver: "MATCH OVER",
   /** S218, `components/match-flow/fight/fight-ui.tsx:215` (RatingBlock label). */
   rating: "RATING",
-  /** TA-S28: the edit sheet's button from the face-off (P-TKS-03 frame 1 note; NOTE only, no frame draws it). */
-  saveAndReady: "Save and ready",
 } as const;
-
-/** Deck ids the generated module does not carry yet (PM-TKS-47; request R-B2): only these may need a fallback. */
-export type PendingDeckId = "TKS-V23" | "TKS-V24";
 
 /** A deck line by id (a typed id, so a mistyped one does not compile), with the values it takes. */
 export interface DeckLine {
-  id: TimekeeperCopyId | PendingDeckId;
+  id: TimekeeperCopyId;
   params: Record<string, string>;
 }
 
 type LineFn = (p: Record<string, string>) => string;
 
 /**
- * The words of a deck line: its `TIMEKEEPER_COPY` entry when the generated
- * module carries the id, else `fallback` (only for the two PM-TKS-47 ids the
- * module does not carry yet).
+ * The words of a deck line, from its `TIMEKEEPER_COPY` entry. The PM-TKS-47
+ * fallback for TKS-V23 and TKS-V24 is gone: the generated module carries both
+ * (PM-TKS-88 m-5).
  */
-export function deckText(line: DeckLine, fallback: DeckLine | null = null): string {
+export function deckText(line: DeckLine): string {
   const entry = (TIMEKEEPER_COPY as unknown as Record<string, LineFn | string | undefined>)[line.id];
   if (typeof entry === "function") return entry(line.params);
-  if (typeof entry === "string") return entry;
-  if (fallback) return deckText(fallback);
-  return "";
+  return typeof entry === "string" ? entry : "";
 }

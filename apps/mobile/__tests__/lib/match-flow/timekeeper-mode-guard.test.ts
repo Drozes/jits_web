@@ -21,7 +21,6 @@
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { SUB_FLAG_EXCEPTIONS } from "../../support/timekeeper-mode-guard-exceptions";
 
 const APP = join(__dirname, "..", "..", "..");
 const ROLES_FILE = "lib/match-flow/match-roles.ts";
@@ -34,10 +33,10 @@ function sources(dir: string): string[] {
   });
 }
 
-function offenders(dirs: string[], pattern: RegExp): string[] {
+function offenders(dirs: string[], pattern: RegExp, { rolesToo = false } = {}): string[] {
   return dirs
     .flatMap(sources)
-    .filter((rel) => rel !== ROLES_FILE)
+    .filter((rel) => rolesToo || rel !== ROLES_FILE)
     .flatMap((rel) =>
       readFileSync(join(APP, rel), "utf8")
         .split("\n")
@@ -63,22 +62,18 @@ const MODE_READ = /\.requires_timekeeper\b|\brequires_timekeeper\s*[,}:=]|["'`]r
 const MODE_IN_BRACES = /\{[^{}]*\brequires_timekeeper\b[^{}]*\}/;
 
 /**
- * M-R1, the mode's sub-flag (`tk_weight_check_required`, the timekeeper
- * weight check snapshot, A19): `match-roles.ts` turns it into the
- * timekeeper's caps (`weightVerdicts`). The athletes' caps do not carry it,
- * so `use-merged-ready.ts` reads it for display only (TK-F2, TK-F3): ONE
- * recorded exception (M3 review round 2), until the orchestrator decides on
- * a roles field in `match-roles.ts`, which would retire it. Any other read
- * fails here, so the sub-flag cannot spread the way the mode key could.
+ * M-R1, the mode's sub-flag (`tk_weight_check_required`, the shipped
+ * timekeeper weight check snapshot, A19). The F-final cleanup (R-B9) retired
+ * its last two reads: `match-roles.ts`'s split of the timekeeper's caps and
+ * `use-merged-ready.ts`'s display line. No module reads it now, roles
+ * included: it is server data the simplified flow never uses.
  */
 const SUB_FLAG_READ = /\.tk_weight_check_required\b|\btk_weight_check_required\s*[,}:=]|["'`]tk_weight_check_required["'`]/;
-// The exception list lives in slice B's module (`__tests__/support/timekeeper-mode-guard-exceptions.ts`).
 
 /** X-09: any read of the weight rules' key, the same shape as `MODE_READ`; `match-roles.ts` alone turns it into `caps.weightRules`. */
 const OWN_WEIGHT_READ = /\.own_weight_only\b|\bown_weight_only\s*[,}:=]|["'`]own_weight_only["'`]/;
 /** X-09 across lines, the same shape as `MODE_IN_BRACES`. */
 const OWN_WEIGHT_IN_BRACES = /\{[^{}]*\bown_weight_only\b[^{}]*\}/;
-const fileOf = (offender: string) => offender.slice(0, offender.indexOf(":"));
 
 /**
  * M-R2: any read of the match's participant array (jits-o47s.26): a property
@@ -130,11 +125,8 @@ describe("timekeeper mode guard", () => {
     expect(fileOffenders(["app", "components", "lib"], MODE_IN_BRACES)).toEqual([]);
   });
 
-  it("M-R1: the sub-flag is read only in match-roles.ts and its one recorded exception", () => {
-    const reads = offenders(["app", "components", "lib"], SUB_FLAG_READ);
-    expect(reads.filter((o) => !SUB_FLAG_EXCEPTIONS.includes(fileOf(o)))).toEqual([]);
-    // The exception list prunes itself: once a read goes through roles, its entry must go too.
-    expect([...new Set(reads.map(fileOf))]).toEqual(SUB_FLAG_EXCEPTIONS);
+  it("M-R1: the sub-flag is read nowhere, match-roles.ts included (F-final, R-B9)", () => {
+    expect(offenders(["app", "components", "lib"], SUB_FLAG_READ, { rolesToo: true })).toEqual([]);
     for (const line of [
       "checksWeights: p.flow?.match.tk_weight_check_required === true,",
       "const { tk_weight_check_required } = match;",
@@ -142,7 +134,7 @@ describe("timekeeper mode guard", () => {
     ]) {
       expect([line, SUB_FLAG_READ.test(line)]).toEqual([line, true]);
     }
-    expect(SUB_FLAG_READ.test("const checksWeights = roles.caps.weightVerdicts === \"both_athletes\";")).toBe(false);
+    expect(SUB_FLAG_READ.test("const verdicts = roles.caps.weightVerdicts === \"none\";")).toBe(false);
   });
 
   it("X-09: only match-roles.ts reads own_weight_only (no exceptions)", () => {

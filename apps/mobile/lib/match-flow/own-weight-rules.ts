@@ -95,8 +95,10 @@ export function statusLine(f: StatusFacts): StatusLine {
   const footer = f.filming ? TIMEKEEPER_COPY["TKS-152"] : null;
   if (f.hold) return line("hold", SHIPPED_COPY.hold, { amber: true });
   if (f.mode === "two_athlete") {
-    if (f.starting) return line("starting", SHIPPED_COPY.starting, { spinner: true });
+    // PM-TKS-89: a cleared ready wins over an earlier start call still in flight (it can only be refused
+    // athletes_not_ready now, which plan 5.3 absorbs as one silent re-read); the line asks for Ready, which shows.
     if (f.cleared && !f.meReady) return line("cleared", TIMEKEEPER_COPY["TKS-162"], { amber: true });
+    if (f.starting) return line("starting", SHIPPED_COPY.starting, { spinner: true });
     if (!f.meReady) return line("not_ready", OWN_WEIGHT_SHIPPED.bothTapReady, { prose: true });
     if (!f.oppReady) return line("waiting_opponent", SHIPPED_COPY.waitingFor(opp.toUpperCase()), { sub: footer });
     return line("both_ready", OWN_WEIGHT_SHIPPED.bothReady, { sub: footer });
@@ -116,9 +118,10 @@ export function statusLine(f: StatusFacts): StatusLine {
   }
   if (f.cleared && !f.meReady) return line("cleared", TIMEKEEPER_COPY["TKS-162"], { amber: true });
   if (!f.meReady) {
-    // Frame 1 names the camera while the seat is not ready; with the seat ready, the shipped TK-F6 says who starts.
+    // Frame 1 names the camera while the seat is not ready; with the seat ready, TKS-N47 in the same
+    // pattern (PM-TKS-88; it replaces the retired TK-F6).
     return seat?.state === "ready"
-      ? line("not_ready", TIMEKEEPER_COPY["TK-F6"](tk), { prose: true })
+      ? line("not_ready", TIMEKEEPER_COPY["TKS-N47"]({ timekeeper: tk }))
       : line("not_ready", TIMEKEEPER_COPY["TKS-141"]({ timekeeper: tk }));
   }
   if (!f.oppReady) return line("waiting_opponent", TIMEKEEPER_COPY["TKS-151"]({ athleteB: opp }), { sub: footer });
@@ -222,30 +225,25 @@ export function panelHidesFilmCard(panel: FlagPanel): boolean {
 /**
  * The line on the weight-dispute NO CONTEST screen (P-TKS-04 frame 7,
  * PM-TKS-47, PM-TKS-40, TA-S31), by who I was in the flag and how it ended.
- * The two kept-weight lines carry their PM-TKS-47 ids; `fallback` is the
- * drawn re-weigh sentence until the generated module carries them.
+ * The two kept-weight lines carry their PM-TKS-47 ids (TKS-V23, TKS-V24).
  */
 export function noContestLine(
   flag: WeightFlagView | null | undefined,
   meId: string,
   names: { me: string; opponent: string },
-): { line: DeckLine; fallback: DeckLine | null } {
+): { line: DeckLine } {
   const flagger = flag?.flaggerId === meId;
   const subject = flag?.subjectId === meId;
   const outcome = flag?.outcome ?? null;
   const kept = flag?.answer === "kept";
   if (outcome === "cancelled" && (flagger || subject)) {
-    if (flagger) {
-      const reweighed: DeckLine = { id: "TKS-V11", params: { athleteB: names.opponent } };
-      return kept ? { line: { id: "TKS-V24", params: { athleteB: names.opponent } }, fallback: reweighed } : { line: reweighed, fallback: null };
-    }
-    const reweighed: DeckLine = { id: "TKS-215", params: { athleteA: names.opponent } };
-    return kept ? { line: { id: "TKS-V23", params: { athleteA: names.opponent } }, fallback: reweighed } : { line: reweighed, fallback: null };
+    if (flagger) return { line: { id: kept ? "TKS-V24" : "TKS-V11", params: { athleteB: names.opponent } } };
+    return { line: { id: kept ? "TKS-V23" : "TKS-215", params: { athleteA: names.opponent } } };
   }
-  if (outcome === "cancelled_no_answer" && flagger) return { line: { id: "TKS-N16", params: { athleteB: names.opponent } }, fallback: null };
-  if (outcome === "cancelled_no_answer" && subject) return { line: { id: "TKS-N17", params: { athleteA: names.opponent } }, fallback: null };
+  if (outcome === "cancelled_no_answer" && flagger) return { line: { id: "TKS-N16", params: { athleteB: names.opponent } } };
+  if (outcome === "cancelled_no_answer" && subject) return { line: { id: "TKS-N17", params: { athleteA: names.opponent } } };
   // A neutral lapse (no_answer), a face-off timeout with a hold, or a closing flag the read does not carry.
-  return { line: { id: "TKS-N03", params: {} }, fallback: null };
+  return { line: { id: "TKS-N03", params: {} } };
 }
 
 // ---------------------------------------------------------------------------

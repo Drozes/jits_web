@@ -8,6 +8,7 @@
 import * as React from "react";
 import { render, within } from "@testing-library/react-native";
 import { formatLbs, VsPlate, VsPlateSeatFooter } from "@/components/match-flow/faceoff/vs-plate";
+import { TIMEKEEPER_COPY as C } from "@/lib/match-flow/timekeeper-copy";
 
 const ME = { athleteId: "me", displayName: "Marco Reyes" };
 const OPP = { athleteId: "opp", displayName: "Dayo Okafor" };
@@ -87,6 +88,21 @@ describe("VsPlateSeatFooter", () => {
     expect(screen.getByTestId("vs-plate-seat").props.accessibilityLabel).toBe(label);
     expect(screen.getByTestId("vs-plate-seat-mark").props.accessibilityLabel).toBe(words);
     expect(screen.getByTestId("vs-plate-seat-name").props.children).toBe("J. CRUZ");
+  });
+
+  it.each([
+    ["ready", C["TK-K4"], C["TKS-A040"]],
+    ["not_ready", C["TK-K3"], C["TKS-A034"]],
+    ["away", C["TKS-163"], C["TKS-A042"]],
+  ] as const)("PM-TKS-88 m-1: %s reads its words, the TIMED BY label and the group label from the deck", (state, words, label) => {
+    const screen = render(<VsPlateSeatFooter timekeeperName="Jo Cruz" state={state} />);
+    expect(screen.getByTestId("vs-plate-seat-mark").props.accessibilityLabel).toBe(words);
+    expect(screen.getByTestId("vs-plate-seat").props.accessibilityLabel).toBe(label({ timekeeper: "Jo Cruz" }));
+    screen.getByText(C["TKS-133"]);
+    // Negative: the other marks' words never show for this state.
+    for (const other of [C["TK-K4"], C["TK-K3"], C["TKS-163"]].filter((w) => w !== words)) {
+      expect(screen.queryByText(other)).toBeNull();
+    }
   });
 
   it("AWAY and NOT READY carry different marks (a ring and a dot), never only a colour (X-03)", () => {

@@ -3,6 +3,7 @@ import { Text, View } from "react-native";
 import { ON_MEDIA, usePalette } from "@/lib/theme/palette";
 import { TRACKING, TABULAR, typeStep } from "@/lib/typography";
 import { shortName } from "@/lib/match-flow/short-name";
+import { TIMEKEEPER_COPY } from "@/lib/match-flow/timekeeper-copy";
 import { FIGHT_RADIUS } from "../fight/fight-tokens";
 import { InitialsBlock, Mono } from "../fight/fight-ui";
 
@@ -70,8 +71,19 @@ export function formatLbs(lbs: number): string {
   return (Math.round(lbs * 10) / 10).toFixed(1);
 }
 
-/** The words of a readiness or seat mark (shipped deck ids TK-K4 READY, TK-K3 NOT READY; AWAY is the seat's own). */
-const MARK_WORDS: Record<SeatMark, string> = { ready: "READY", not_ready: "NOT READY", away: "AWAY" };
+/** The words of a readiness or seat mark, from the deck (TK-K4 READY, TK-K3 NOT READY, TKS-163 AWAY; PM-TKS-88 m-1). */
+const MARK_WORDS: Record<SeatMark, string> = {
+  ready: TIMEKEEPER_COPY["TK-K4"],
+  not_ready: TIMEKEEPER_COPY["TK-K3"],
+  away: TIMEKEEPER_COPY["TKS-163"],
+};
+
+/** The seat footer's group label per mark (TKS-A040, TKS-A034, TKS-A042). */
+const SEAT_LABEL: Record<SeatMark, (p: { timekeeper: string }) => string> = {
+  ready: TIMEKEEPER_COPY["TKS-A040"],
+  not_ready: TIMEKEEPER_COPY["TKS-A034"],
+  away: TIMEKEEPER_COPY["TKS-A042"],
+};
 
 interface Inks {
   text: string;
@@ -191,13 +203,13 @@ export function VsPlateSeatFooter({ timekeeperName, state, testID = "vs-plate-se
     <View
       testID={testID}
       accessible
-      accessibilityLabel={`Timed by ${timekeeperName}, ${MARK_WORDS[state].toLowerCase()}`}
+      accessibilityLabel={SEAT_LABEL[state]({ timekeeper: timekeeperName })}
       style={{ height: 40, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12 }}
     >
       <InitialsBlock name={timekeeperName} size={24} fontSize="micro" maxFontSizeMultiplier={1} />
       <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "baseline", gap: 6, overflow: "hidden" }}>
         <Mono size="micro" color={inks.text3}>
-          TIMED BY
+          {TIMEKEEPER_COPY["TKS-133"]}
         </Mono>
         <Mono testID={`${testID}-name`} bold size="caption" spacing="caps" color={inks.text} numberOfLines={1}>
           {shortName(timekeeperName).toUpperCase()}

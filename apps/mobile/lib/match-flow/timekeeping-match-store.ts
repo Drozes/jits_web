@@ -20,20 +20,27 @@
  *
  * Without timekeeper mode the RPC answers null, and on a backend without it
  * the read fails and the slot stays empty: nothing shows.
+ *
+ * The same read also carries the seat this athlete lost before a start in
+ * the last 10 minutes (`ended_seat`, B-44): Home's released notice reads it
+ * here (`useMyEndedSeat`) instead of a read of its own (slice A deviation
+ * 14, retired in the F-final cleanup).
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { getMyTimekeepingMatch, type MyTimekeepingMatch } from "@jits/shared/api/timekeeper";
+import { getMyTimekeeping, type EndedSeat, type MyTimekeepingMatch } from "@jits/shared/api/timekeeper";
 
 /** The app's Supabase client, passed in by the caller (this module reads no env). */
-type Client = Parameters<typeof getMyTimekeepingMatch>[0];
+type Client = Parameters<typeof getMyTimekeeping>[0];
 
 interface Snapshot {
   /** Whose timekeeping match this is; a read for another athlete never shows. */
   athleteId: string | null;
   match: MyTimekeepingMatch | null;
+  /** The seat this athlete lost before a start, within the server's 10 minutes; null when none. */
+  endedSeat: EndedSeat | null;
 }
 
-const EMPTY: Snapshot = Object.freeze({ athleteId: null, match: null });
+const EMPTY: Snapshot = Object.freeze({ athleteId: null, match: null, endedSeat: null });
 
 let snapshot: Snapshot = EMPTY;
 const listeners = new Set<() => void>();
@@ -56,7 +63,13 @@ function getSnapshot(): Snapshot {
 }
 
 function write(next: Snapshot): void {
-  if (next.athleteId === snapshot.athleteId && JSON.stringify(next.match) === JSON.stringify(snapshot.match)) return;
+  if (
+    next.athleteId === snapshot.athleteId &&
+    JSON.stringify(next.match) === JSON.stringify(snapshot.match) &&
+    JSON.stringify(next.endedSeat) === JSON.stringify(snapshot.endedSeat)
+  ) {
+    return;
+  }
   snapshot = next;
   for (const l of listeners) l();
 }
@@ -78,12 +91,12 @@ export function refreshMyTimekeepingMatch(client: Client, athleteId: string | nu
   // was asked for. Started in a promise so no failure, even a synchronous
   // one, can reach the athlete slot's refresh that called this.
   void Promise.resolve()
-    .then(() => getMyTimekeepingMatch(client))
+    .then(() => getMyTimekeeping(client))
     .then(
       (res) => {
         if (!res.ok || id <= lastAppliedSeq || athleteId !== latestAthleteId) return;
         lastAppliedSeq = id;
-        write({ athleteId, match: res.data });
+        write({ athleteId, match: res.data.match, endedSeat: res.data.endedSeat });
       },
       () => {},
     );
@@ -148,6 +161,15 @@ function useRerenderAt(at: number | null): void {
  */
 export function isTimekeepingActive(match: MyTimekeepingMatch | null): match is MyTimekeepingMatch {
   return match !== null && (match.status === "pending" || match.status === "in_progress");
+}
+
+/**
+ * The seat `athleteId` lost before a start (`ended_seat`), from the slot's
+ * last read; null when none, before the first read, or for another athlete.
+ */
+export function useMyEndedSeat(athleteId: string | null | undefined): EndedSeat | null {
+  const snap = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  return athleteId && snap.athleteId === athleteId ? snap.endedSeat : null;
 }
 
 /** Test-only: drop all module state between suites. */

@@ -54,6 +54,7 @@ import {
   COUNTDOWN_VALUE_POLL_MS,
   nextTickDeadline,
   OWN_WEIGHT_FACEOFF_POLL_MS,
+  SEAT_END_REASON_RETRY_MS,
   SEAT_END_REASON_WAIT_MS,
   TICK_GRACE_MS,
   TICK_MAX_ATTEMPTS,
@@ -270,6 +271,62 @@ describe("useTimekeeperState: results", () => {
     await flush();
     expect(slow.result.current.lostAccess).toBe(true);
     expect(slow.result.current.seatEndReason).toBeNull();
+  });
+
+  it("W2: a reason that answers after 3 s (over the old 1.5 s bound) still lands, within the wait", async () => {
+    expect(SEAT_END_REASON_WAIT_MS).toBeGreaterThanOrEqual(5_000);
+    mockGetState.mockResolvedValue({ ok: false, error: { code: "NOT_PARTICIPANT", message: "x" } });
+    mockMyTimekeeping.mockImplementation(
+      () =>
+        new Promise((resolve) =>
+          setTimeout(
+            () => resolve({ ok: true, data: { match: null, endedSeat: { matchId: "M1", reason: "camera_denied", endedAt: "T", athletes: [] } } }),
+            3_000,
+          ),
+        ),
+    );
+    const { result } = setup();
+    await flush();
+    act(() => {
+      jest.advanceTimersByTime(1_600);
+    });
+    await flush();
+    // Still waiting where the old bound would already have given up.
+    expect(result.current.lostAccess).toBe(false);
+    act(() => {
+      jest.advanceTimersByTime(1_400);
+    });
+    await flush();
+    expect(result.current.lostAccess).toBe(true);
+    expect(result.current.seatEndReason).toBe("camera_denied");
+  });
+
+  it("W2: a failed reason read is asked once more inside the wait; two failures read no reason", async () => {
+    mockGetState.mockResolvedValue({ ok: false, error: { code: "NOT_PARTICIPANT", message: "x" } });
+    mockMyTimekeeping
+      .mockResolvedValueOnce({ ok: false, error: { code: "UNKNOWN", message: "offline" } })
+      .mockResolvedValueOnce({ ok: true, data: { match: null, endedSeat: { matchId: "M1", reason: "consent_refused", endedAt: "T", athletes: [] } } });
+    const retried = setup();
+    await flush();
+    expect(retried.result.current.lostAccess).toBe(false);
+    act(() => {
+      jest.advanceTimersByTime(SEAT_END_REASON_RETRY_MS);
+    });
+    await flush();
+    expect(mockMyTimekeeping).toHaveBeenCalledTimes(2);
+    expect(retried.result.current.seatEndReason).toBe("consent_refused");
+    retried.unmount();
+    mockMyTimekeeping.mockClear();
+    mockMyTimekeeping.mockRejectedValue(new Error("down"));
+    const failed = setup();
+    await flush();
+    act(() => {
+      jest.advanceTimersByTime(SEAT_END_REASON_RETRY_MS);
+    });
+    await flush();
+    expect(mockMyTimekeeping).toHaveBeenCalledTimes(2);
+    expect(failed.result.current.lostAccess).toBe(true);
+    expect(failed.result.current.seatEndReason).toBeNull();
   });
 
   it("keeps the last state on any other failure", async () => {

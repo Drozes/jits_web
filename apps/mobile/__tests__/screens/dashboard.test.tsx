@@ -206,7 +206,12 @@ jest.mock("@/lib/invites/use-invites-enabled", () => ({
 const mockGetMyTimekeepingMatch = jest.fn((..._a: unknown[]) => Promise.resolve({ ok: true, data: null as unknown }));
 jest.mock("@jits/shared/api/timekeeper", () => ({
   ...jest.requireActual("@jits/shared/api/timekeeper"),
-  getMyTimekeepingMatch: (...a: unknown[]) => mockGetMyTimekeepingMatch(...a),
+  // The slot reads get_my_timekeeping_match through getMyTimekeeping since the F-final cleanup (one read for
+  // the match and the ended seat); this suite drives the match half and reads no ended seat.
+  getMyTimekeeping: async (...a: unknown[]) => {
+    const r = (await mockGetMyTimekeepingMatch(...a)) as { ok: boolean; data?: unknown } | undefined;
+    return r?.ok ? { ok: true, data: { match: r.data ?? null, endedSeat: null } } : r;
+  },
 }));
 
 // The Highlights carousel's source (specs/matches-tab 7, via useReelLane), and

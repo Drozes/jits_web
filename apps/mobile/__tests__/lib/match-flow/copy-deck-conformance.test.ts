@@ -50,6 +50,8 @@ interface Item {
   ref?: string;
   frame?: string;
   parts?: string[];
+  /** PM-TKS-88: sample values for a placeholder `_meta.placeholders` does not name. */
+  samples?: Record<string, string>;
 }
 interface Deck {
   _meta: { placeholders: Record<string, string> };
@@ -58,7 +60,9 @@ interface Deck {
   frames: Record<string, { strings: { text: string; upper: boolean; entry?: string }[] }>;
   variants: { items: Item[] };
   proposedNoSource: { items: Item[] };
-  accessibility: { frames: Record<string, { attr: string; template: string }[]> };
+  accessibility: {
+    frames: Record<string, { attr: string; text: string; template: string; placeholderTemplate?: string; notALabel?: boolean }[]>;
+  };
   two_athlete: { items: { id: string; strings: string; source: string }[] };
 }
 
@@ -94,6 +98,13 @@ const call = (v: unknown, a: Record<string, string>): string =>
 const DEVIATION = new Map(deck.deviations.map((d) => [d.board, d.replacement]));
 const shown = (s: string, upper: boolean) => (upper ? s.toUpperCase() : s);
 const entries = Object.values(deck.entries);
+/** The accessibility items, one per distinct board template, in deck order (CONTRACT 9.1 numbering). */
+function distinctA11y() {
+  const seen = new Set<string>();
+  return Object.values(deck.accessibility.frames)
+    .flat()
+    .filter((l) => (seen.has(l.template) ? false : (seen.add(l.template), true)));
+}
 const TKS = TKS_COPY as Record<string, unknown>;
 
 /** Each occurrence of an entry on a phone frame, with that occurrence's own upper flag. */
@@ -108,8 +119,9 @@ describe("copy deck conformance (plan 7.6 check 1)", () => {
   it("the deck has the counts the contract was written against (PM-TKS-42)", () => {
     const by = (s: string) => entries.filter((e) => e.status === s).length;
     expect([by("NEW"), by("CHANGED"), by("UNCHANGED"), by("UNCHANGED_SHIPPED"), by("DATA")]).toEqual([214, 17, 30, 72, 39]);
-    // 24 variants since PM-TKS-47; 44 no-source items since the Foundation merge window (slice A request 3, slice B R-B4, slice D request 9).
-    expect([deck.variants.items.length, deck.proposedNoSource.items.length, deck.two_athlete.items.length]).toEqual([24, 44, 42]);
+    // 24 variants since PM-TKS-47; 44 no-source items since the Foundation merge window (slice A request 3, slice B R-B4,
+    // slice D request 9), 48 since PM-TKS-88 (TKS-N45 to TKS-N48).
+    expect([deck.variants.items.length, deck.proposedNoSource.items.length, deck.two_athlete.items.length]).toEqual([24, 48, 42]);
   });
 
   describe("(a) NEW and CHANGED entries render through their TKS-* id", () => {
@@ -271,23 +283,43 @@ describe("copy deck conformance (plan 7.6 check 1)", () => {
       }
       if (n.parts) {
         const { title, body } = v as { title: unknown; body: unknown };
-        expect([call(title, args(n.parts[0])), call(body, args(n.parts[1]))]).toEqual([fill(n.parts[0]), fill(n.parts[1])]);
+        expect([call(title, args(n.parts[0], n.samples)), call(body, args(n.parts[1], n.samples))]).toEqual([
+          fill(n.parts[0], n.samples),
+          fill(n.parts[1], n.samples),
+        ]);
         return;
       }
-      expect(call(v, args(n.template))).toBe(fill(n.template));
+      expect(call(v, args(n.template, n.samples))).toBe(fill(n.template, n.samples));
     });
 
     it("the generated failure description is the shipped one", () => {
       expect(CHECK_CONNECTION).toBe(SHIPPED_COPY.checkConnection);
     });
 
-    it("every distinct accessibility template renders through its TKS-A id, in deck order", () => {
-      const templates = [...new Set(Object.values(deck.accessibility.frames).flatMap((ls) => ls.map((l) => l.template)))];
-      templates.forEach((t, i) => {
+    it("every distinct accessibility template renders through its TKS-A id, in deck order (PM-TKS-88: placeholder templates, no id for notALabel)", () => {
+      const items = distinctA11y();
+      items.forEach((l, i) => {
         const id = `TKS-A${String(i + 1).padStart(3, "0")}`;
-        expect([id, call(TKS[id], args(t))]).toEqual([id, fill(t)]);
+        if (l.notALabel) {
+          expect([id, id in TKS]).toEqual([id, false]);
+          return;
+        }
+        if (!l.placeholderTemplate) {
+          expect([id, call(TKS[id], args(l.template))]).toEqual([id, fill(l.template)]);
+          return;
+        }
+        // The frozen board text is the placeholder template's sample (PM-TKS-88).
+        const t = l.placeholderTemplate;
+        const pattern = new RegExp(`^${t.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(PH, "(.+)")}$`);
+        const m = l.text.match(pattern);
+        expect([id, m != null]).toEqual([id, true]);
+        const samples: Record<string, string> = {};
+        [...t.matchAll(PH)].forEach(([, name], k) => {
+          samples[name] = m![k + 1];
+        });
+        expect([id, call(TKS[id], args(t, samples))]).toEqual([id, l.text]);
       });
-      expect(Object.keys(TKS).filter((id) => id.startsWith("TKS-A"))).toHaveLength(templates.length);
+      expect(Object.keys(TKS).filter((id) => id.startsWith("TKS-A"))).toHaveLength(items.filter((l) => !l.notALabel).length);
     });
   });
 
@@ -309,8 +341,9 @@ describe("copy deck conformance (plan 7.6 check 1)", () => {
         if (/\(TK-W2\)/.test(n.ref ?? "") || byTemplate.has(n.template)) return;
         ids.push(`TKS-N${String(i + 1).padStart(2, "0")}`);
       });
-      const a11y = new Set(Object.values(deck.accessibility.frames).flatMap((ls) => ls.map((l) => l.template)));
-      [...a11y].forEach((_, i) => ids.push(`TKS-A${String(i + 1).padStart(3, "0")}`));
+      distinctA11y().forEach((l, i) => {
+        if (!l.notALabel) ids.push(`TKS-A${String(i + 1).padStart(3, "0")}`);
+      });
       expect(new Set(ids).size).toBe(ids.length);
       expect([...ids].sort()).toEqual(Object.keys(TKS).sort());
       expect(Object.keys(C).filter((id) => id.startsWith("TKS-")).sort()).toEqual([...ids].sort());
