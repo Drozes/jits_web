@@ -3,16 +3,19 @@ import { FlatList, View, type ListRenderItemInfo } from "react-native";
 import { useRouter } from "expo-router";
 import type { ReelItem, ReelLaneKey } from "@/lib/highlight/reel-types";
 import { pagerItems, type ReelTileModel } from "@/lib/highlight/reel-lane";
+import type { Rect } from "@/lib/highlight/viewer-transition-math";
 import { ARENA_HREF } from "@/lib/arena/constants";
 import { MATCHES_TAB_HREF } from "@/lib/film-room/href";
 import { matchDetailHref } from "@/lib/match-detail/href";
 import { MetaTag } from "@/components/ui/elo-system";
 import { SkeletonProvider } from "@/components/ui/skeleton";
 import { ReelTile } from "./reel-tile";
-import { tileColumnWidth, RING_WIDTH, RING_GAP } from "./reel-tile-frame";
+import { tileColumnWidth } from "./reel-tile-frame";
 import { useReelMoments } from "./use-reel-moments";
+import { ROW_GUTTER, useReelRow } from "./use-reel-row";
 
-export type OpenReelHandler = (items: ReelItem[], startIndex: number, lane: ReelLaneKey) => void;
+/** `originRect`: the tapped tile's poster rect in window coordinates (the zoom open), null when it could not be measured. */
+export type OpenReelHandler = (items: ReelItem[], startIndex: number, lane: ReelLaneKey, originRect: Rect | null) => void;
 
 export interface ReelCarouselProps {
   /** MetaTag title: C-HM3 `Highlights` on Home, C-M2 `Your highlights` on Matches. */
@@ -37,8 +40,10 @@ export interface ReelCarouselProps {
 /** Vertical room for the ring pulse (1.04 of a 193 pt frame grows about 4 pt each way). */
 const PULSE_ROOM = 4;
 
-/** The row's side gutter is 16 pt to the first poster; the frame's ring and gap take 4 of it. */
-const GUTTER = 16 - RING_WIDTH - RING_GAP;
+const GUTTER = ROW_GUTTER;
+
+/** The tile lifted into the open viewer (spec 8.4): invisible, still in place. */
+const HIDDEN = { opacity: 0 } as const;
 
 /**
  * The reusable horizontal reel carousel (specs/matches-tab section 5): a
@@ -47,25 +52,37 @@ const GUTTER = 16 - RING_WIDTH - RING_GAP;
  * detail (Film status); a CTA tile switches to the Arena tab; See all
  * switches to the Matches tab; ghost and skeleton tiles are not pressable.
  * It plays the reveal and the first-unseen pulse (`useReelMoments`) and emits
- * no telemetry itself (hosts do, in `onOpenReel` / `onCtaPress`).
+ * no telemetry itself (hosts do, in `onOpenReel` / `onCtaPress`). For the
+ * stories viewer's transitions (spec 8.4, `useReelRow`) it measures the
+ * tapped tile for the zoom open, hides the tile the viewer lifted out, and
+ * registers the row so a close can follow the last watched reel.
  */
 export function ReelCarousel({ title, laneKey, tiles, onOpenReel, onEndReached, onCtaPress, testID }: ReelCarouselProps) {
   const router = useRouter();
   const moments = useReelMoments(tiles, laneKey);
   const { pulseIds, revealIds, focused } = moments;
   const column = tileColumnWidth(laneKey);
+  const row = useReelRow(laneKey, tiles);
+  const { cellRef, hiddenId, measureTapped } = row;
 
   // Handlers read the latest props through a ref, so the press callback the
   // memoised tiles receive never changes identity.
-  const latest = React.useRef({ tiles, onOpenReel, onCtaPress, laneKey, router });
-  latest.current = { tiles, onOpenReel, onCtaPress, laneKey, router };
+  const latest = React.useRef({ tiles, onOpenReel, onCtaPress, laneKey, router, measureTapped });
+  latest.current = { tiles, onOpenReel, onCtaPress, laneKey, router, measureTapped };
+  // One open at a time: a double tap during the measure never opens twice.
+  const opening = React.useRef(false);
   const onPress = React.useCallback((tile: ReelTileModel) => {
-    const { tiles: all, onOpenReel: open, onCtaPress: cta, laneKey: lane, router: r } = latest.current;
+    const { tiles: all, onOpenReel: open, onCtaPress: cta, laneKey: lane, router: r, measureTapped: measure } = latest.current;
     switch (tile.kind) {
       case "ready": {
         const items = pagerItems(all);
         const index = items.findIndex((i) => i.highlightId === tile.item.highlightId);
-        if (index >= 0) open(items, index, lane);
+        if (index < 0 || opening.current) return;
+        opening.current = true;
+        void measure(tile.item.highlightId).then((rect) => {
+          opening.current = false;
+          open(items, index, lane, rect);
+        });
         return;
       }
       case "building":
@@ -87,7 +104,7 @@ export function ReelCarousel({ title, laneKey, tiles, onOpenReel, onEndReached, 
   const renderItem = React.useCallback(
     ({ item: tile }: ListRenderItemInfo<ReelTileModel>) => {
       const id = tile.kind === "ready" ? tile.item.highlightId : null;
-      return (
+      const node = (
         <ReelTile
           tile={tile}
           size={laneKey}
@@ -98,20 +115,29 @@ export function ReelCarousel({ title, laneKey, tiles, onOpenReel, onEndReached, 
           testID={`reel-tile-${tile.key}`}
         />
       );
+      if (!id) return node;
+      // The cell is what the viewer measures (never collapsed away on Android).
+      return (
+        <View ref={cellRef(id)} collapsable={false} style={id === hiddenId ? HIDDEN : undefined} testID={`reel-cell-${id}`}>
+          {node}
+        </View>
+      );
     },
-    [laneKey, onPress, pulseIds, revealIds, focused],
+    [laneKey, onPress, pulseIds, revealIds, focused, cellRef, hiddenId],
   );
+  const extraData = React.useMemo(() => ({ moments, hiddenId }), [moments, hiddenId]);
 
   if (tiles.length === 0) return null;
   const loading = tiles.some((t) => t.kind === "skeleton");
 
-  const row = (
+  const list = (
     <FlatList
+      ref={row.listRef}
       horizontal
       data={tiles}
       keyExtractor={(t) => t.key}
       renderItem={renderItem}
-      extraData={moments}
+      extraData={extraData}
       accessibilityRole="list"
       accessibilityLabel={title}
       showsHorizontalScrollIndicator={false}
@@ -125,6 +151,9 @@ export function ReelCarousel({ title, laneKey, tiles, onOpenReel, onEndReached, 
       removeClippedSubviews={false}
       onEndReached={onEndReached}
       onEndReachedThreshold={0.5}
+      onScroll={row.onScroll}
+      scrollEventThrottle={32}
+      onLayout={row.onLayout}
       // Home holds at most 10 reels plus building and See all tiles: draw them all.
       initialNumToRender={laneKey === "home" ? 14 : 6}
       windowSize={5}
@@ -137,7 +166,7 @@ export function ReelCarousel({ title, laneKey, tiles, onOpenReel, onEndReached, 
       <View style={{ paddingHorizontal: 16 }}>
         <MetaTag>{title}</MetaTag>
       </View>
-      {loading ? <SkeletonProvider>{row}</SkeletonProvider> : row}
+      {loading ? <SkeletonProvider>{list}</SkeletonProvider> : list}
     </View>
   );
 }

@@ -1,6 +1,7 @@
 import * as React from "react";
 import { useRouter } from "expo-router";
 import type { ReelItem, ReelLaneKey } from "@/lib/highlight/reel-types";
+import type { Rect } from "@/lib/highlight/viewer-transition-math";
 import { buildLaneTiles, REEL_LANE_COPY, type ReelTileModel } from "@/lib/highlight/reel-lane";
 import type { UseReelLaneResult } from "@/lib/highlight/use-reel-lane";
 import { logHighlightEvent } from "@/lib/highlight/highlight-event";
@@ -12,14 +13,15 @@ import { laneLoadMore, openReelFromLane, type LanePageSource } from "./open-reel
  * swipe viewer with the lane's `loadMore`), clears its ring at once, and logs
  * the surface's funnel step (spec 13). `position` is the reel's index among
  * the READY tiles (the pager index), not its tile position: building, ghost,
- * CTA and See all tiles are not counted.
+ * CTA and See all tiles are not counted. `originRect` (the tapped tile's
+ * poster) rides through the session for the zoom open (spec 8.4).
  */
 function useOpenFromLane(markSeenLocally: (id: string) => void, source: LanePageSource) {
   const router = useRouter();
   const latest = React.useRef(source);
   latest.current = source;
   return React.useCallback(
-    (items: ReelItem[], startIndex: number, lane: ReelLaneKey) => {
+    (items: ReelItem[], startIndex: number, lane: ReelLaneKey, originRect: Rect | null = null) => {
       const item = items[startIndex];
       if (!item) return;
       // Another athlete's reel (friend, timed or public) is never logged to the
@@ -38,7 +40,7 @@ function useOpenFromLane(markSeenLocally: (id: string) => void, source: LanePage
         logHighlightEvent(item.highlightId, "matches_reel_tapped", { source: "matches", position: startIndex, unseen: item.unseen });
       }
       const loadMore = laneLoadMore(items, latest.current);
-      if (openReelFromLane(router, { items, startIndex, lane, loadMore })) markSeenLocally(item.highlightId);
+      if (openReelFromLane(router, { items, startIndex, lane, loadMore, originRect })) markSeenLocally(item.highlightId);
     },
     [router, markSeenLocally],
   );

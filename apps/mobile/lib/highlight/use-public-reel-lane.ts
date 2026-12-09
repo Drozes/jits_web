@@ -41,6 +41,13 @@ export const PUBLIC_RESIGN_AFTER_MS = PUBLIC_SIGN_REUSE_MS;
 
 /** Kept apart from the own lane's poster cache: different TTL, different access rule. */
 const posters = new Map<string, { url: string; at: number }>();
+/**
+ * `highlightId:version` of public reels watched on this device this session
+ * (specs/matches-tab 8.9): the ring stays off even before, or without,
+ * `mark_public_highlight_seen` (jr_be-iirf), and a read racing the server
+ * mark cannot bring it back. Cleared on sign-out with the rest.
+ */
+const locallySeen = new Set<string>();
 /** Bumped on sign-out: a read or a sign still in flight for the old account never writes. */
 let generation = 0;
 
@@ -112,7 +119,31 @@ async function signPublicPosters(keys: (string | null)[], now = Date.now()): Pro
 }
 
 function toItems(raw: PublicHighlightItem[], urls: Map<string, string | null>): ReelItem[] {
-  return raw.map((item) => publicReelItem(item, item.posterPath ? (urls.get(item.posterPath) ?? null) : null));
+  return raw.map((item) => {
+    const reel = publicReelItem(item, item.posterPath ? (urls.get(item.posterPath) ?? null) : null);
+    return reel.unseen && locallySeen.has(`${reel.highlightId}:${reel.version}`) ? { ...reel, unseen: false } : reel;
+  });
+}
+
+/**
+ * Clears a public reel's ring in every public lane at once and remembers it
+ * for the session (keyed `highlightId:version`, like the own lane), so the
+ * ring stays off across re-reads until a re-render (a new version) brings it
+ * back. `version` covers a reel the lanes do not hold (paged in by the
+ * viewer). Never reorders.
+ */
+export function markPublicSeenLocally(highlightId: string, version?: number | null): void {
+  if (version != null) locallySeen.add(`${highlightId}:${version}`);
+  let changed = false;
+  for (const [key, lane] of lanes) {
+    lane.items.forEach((i) => {
+      if (i.highlightId === highlightId) locallySeen.add(`${i.highlightId}:${i.version}`);
+    });
+    if (!lane.items.some((i) => i.highlightId === highlightId && i.unseen)) continue;
+    lanes.set(key, { ...lane, items: lane.items.map((i) => (i.highlightId === highlightId ? { ...i, unseen: false } : i)) });
+    changed = true;
+  }
+  if (changed) for (const l of laneListeners) l();
 }
 
 /**
@@ -296,6 +327,7 @@ export function resetPublicReelLanes(): void {
   generation += 1;
   lanes.clear();
   posters.clear();
+  locallySeen.clear();
   inFlight.clear();
   lastRead.clear();
   for (const l of laneListeners) l();

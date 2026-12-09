@@ -8,7 +8,7 @@
  * rules are exercised end to end.
  */
 import * as React from "react";
-import { act, fireEvent, render } from "@testing-library/react-native";
+import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 
 const mockPush = jest.fn();
 const mockNavigate = jest.fn();
@@ -50,6 +50,8 @@ import { buildLaneTiles, __resetSessionPulses, type ReelTileModel } from "@/lib/
 import type { ReelItem, ReelLaneKey } from "@/lib/highlight/reel-types";
 import { __setReduceMotionForTests } from "@/lib/motion";
 import { reelItem, buildingReel } from "../../support/reel-tile-fixtures";
+import { followReelRow, getReelRow, setReelRowHidden } from "@/lib/highlight/reel-row-registry";
+import { FlatList } from "react-native";
 
 const hidden = { includeHiddenElements: true };
 
@@ -86,16 +88,16 @@ describe("ReelCarousel", () => {
     expect(getByLabelText("Highlights").props.accessibilityRole).toBe("list");
   });
 
-  it("opens a ready tile with the ready items only and its index among them", () => {
+  it("opens a ready tile with the ready items only and its index among them", async () => {
     const items: ReelItem[] = [reelItem("a", { unseen: true }), reelItem("b"), reelItem("c")];
     const tiles = tilesFor("home", { items, building: [buildingReel("m-z")] });
     expect(tiles.map((t) => t.kind)).toEqual(["building", "ready", "ready", "ready"]);
     const { getByTestId, onOpenReel } = renderCarousel(tiles);
     fireEvent.press(getByTestId("reel-tile-ready:c"));
-    expect(onOpenReel).toHaveBeenCalledWith(items, 2, "home");
+    await waitFor(() => expect(onOpenReel).toHaveBeenCalledWith(items, 2, "home", null));
   });
 
-  it("a short shelf (Q7) appends one C-L5 ghost, which is not a page and not pressable", () => {
+  it("a short shelf (Q7) appends one C-L5 ghost, which is not a page and not pressable", async () => {
     const items = [reelItem("a"), reelItem("b")];
     const tiles = tilesFor("matches", { items });
     expect(tiles.map((t) => t.kind)).toEqual(["ready", "ready", "ghost"]);
@@ -103,12 +105,12 @@ describe("ReelCarousel", () => {
     fireEvent.press(getByLabelText("Record your next match to get a highlight"));
     expect(onOpenReel).not.toHaveBeenCalled();
     fireEvent.press(getByTestId("reel-tile-ready:b"));
-    expect(onOpenReel).toHaveBeenCalledWith(items, 1, "matches");
+    await waitFor(() => expect(onOpenReel).toHaveBeenCalledWith(items, 1, "matches", null));
     // Three or more reels: no ghost.
     expect(tilesFor("matches", { items: [...items, reelItem("c")] }).some((t) => t.kind === "ghost")).toBe(false);
   });
 
-  it("a mixed own and friend list (with building and ghost tiles) keeps onOpenReel indexes among ready tiles", () => {
+  it("a mixed own and friend list (with building and ghost tiles) keeps onOpenReel indexes among ready tiles", async () => {
     const items: ReelItem[] = [
       reelItem("own1", { unseen: true }),
       reelItem("fr1", { source: "friend", isOwn: false, opponentName: "S. Whitfield" }),
@@ -118,7 +120,7 @@ describe("ReelCarousel", () => {
     const { getByTestId, getByText, onOpenReel } = renderCarousel(tiles);
     expect(getByText("FRIEND")).toBeTruthy();
     fireEvent.press(getByTestId("reel-tile-ready:fr1"));
-    expect(onOpenReel).toHaveBeenCalledWith(items, 1, "home");
+    await waitFor(() => expect(onOpenReel).toHaveBeenCalledWith(items, 1, "home", null));
   });
 
   it("a building tile opens match detail (Film status), never the viewer", () => {
@@ -221,5 +223,46 @@ describe("moments", () => {
     utils.rerenderTiles(tilesFor("matches", { items: [reelItem("n", { matchId: "m-new" }), reelItem("a")] }));
     expect(mockRevealHaptic).not.toHaveBeenCalled();
     expect(mockRunReveal).not.toHaveBeenCalled();
+  });
+});
+
+describe("ReelCarousel: the row side of the stories viewer (spec 8.4, S26, S29 to S31)", () => {
+  const style = (el: { props: { style?: unknown } }) => [el.props.style].flat(3).reduce((a: Record<string, unknown>, s) => ({ ...a, ...(s as object) }), {});
+
+  it("registers the lane's row: hides the lifted tile and shows every tile again", () => {
+    const { getByTestId } = renderCarousel(tilesFor("home", { items: [reelItem("a"), reelItem("b")] }));
+    expect(getReelRow("home")).not.toBeNull();
+    act(() => setReelRowHidden("home", "b"));
+    expect(style(getByTestId("reel-cell-b")).opacity).toBe(0);
+    expect(style(getByTestId("reel-cell-a")).opacity).toBeUndefined();
+    act(() => setReelRowHidden("home", null));
+    expect(style(getByTestId("reel-cell-b")).opacity).toBeUndefined();
+  });
+
+  it("follow hides the reel's tile; a reel with no tile resolves null and hides nothing", async () => {
+    const { getByTestId } = renderCarousel(tilesFor("matches", { items: [reelItem("a"), reelItem("b")] }), "matches");
+    let rect: unknown = "unset";
+    await act(async () => {
+      rect = await followReelRow("matches", "zz");
+    });
+    expect(rect).toBeNull();
+    expect(style(getByTestId("reel-cell-a")).opacity).toBeUndefined();
+    await act(async () => {
+      // The test renderer never answers measureInWindow: the rect is null (the shell fades), but the tile is lifted.
+      rect = await followReelRow("matches", "b", 500);
+    });
+    expect(rect).toBeNull();
+    expect(style(getByTestId("reel-cell-b")).opacity).toBe(0);
+  });
+
+  it("unmounting the row unregisters it (the shell then fades out)", () => {
+    const { unmount } = renderCarousel(tilesFor("home", { items: [reelItem("a")] }));
+    unmount();
+    expect(getReelRow("home")).toBeNull();
+  });
+
+  it("snapping is unchanged: one column on Home (S31)", () => {
+    const { UNSAFE_getByType } = renderCarousel(tilesFor("home", { items: [reelItem("a")] }));
+    expect(UNSAFE_getByType(FlatList).props.snapToInterval).toBe(112);
   });
 });

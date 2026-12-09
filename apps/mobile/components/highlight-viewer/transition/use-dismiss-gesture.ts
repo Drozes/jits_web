@@ -1,0 +1,77 @@
+import * as React from "react";
+import { Gesture, type PanGesture } from "react-native-gesture-handler";
+import { runOnJS, useSharedValue } from "react-native-reanimated";
+import { dismissAxis, dismissPose, shouldCommitDismiss } from "@/lib/highlight/viewer-transition-math";
+import type { CardValues } from "./use-zoom-transition";
+
+export interface DismissGestureOptions {
+  /** False while a sheet or alert is open, or while the shell opens or closes (S20, S26). */
+  enabled: boolean;
+  reduceMotion: boolean;
+  width: number;
+  height: number;
+  card: CardValues;
+  /** The drag took over (playback and the timer pause). */
+  onDragStart: () => void;
+  /** Released past the commit rule: run the close. */
+  onCommit: () => void;
+  /** Released short of it: spring back and resume. */
+  onCancel: () => void;
+}
+
+/**
+ * The swipe-down dismiss pan (specs/matches-tab 8.4, S27, S28), handed to
+ * the viewer as `dismissGesture` so it races the cube pan and wins over tap
+ * and hold. It activates by hand once the touch has moved 8 pt: downward
+ * vertical movement wins it, anything else (horizontal, upward) fails it,
+ * so the cube keeps horizontal drags and an upward drag does nothing. Every
+ * update runs on the UI thread and sets no React state.
+ */
+export function useDismissGesture({ enabled, reduceMotion, width, height, card, onDragStart, onCommit, onCancel }: DismissGestureOptions): PanGesture {
+  const startX = useSharedValue(0);
+  const startY = useSharedValue(0);
+  const latest = React.useRef({ onDragStart, onCommit, onCancel });
+  latest.current = { onDragStart, onCommit, onCancel };
+  // Stable JS-side trampolines, so the gesture is rebuilt only when its config changes.
+  const dragStart = React.useCallback(() => latest.current.onDragStart(), []);
+  const commit = React.useCallback(() => latest.current.onCommit(), []);
+  const cancel = React.useCallback(() => latest.current.onCancel(), []);
+
+  return React.useMemo(() => {
+    const { x, y, w, h, radius, backdrop } = card;
+    return Gesture.Pan()
+      .enabled(enabled)
+      .manualActivation(true)
+      .onTouchesDown((e) => {
+        const t = e.allTouches[0];
+        if (!t) return;
+        startX.value = t.absoluteX;
+        startY.value = t.absoluteY;
+      })
+      .onTouchesMove((e, manager) => {
+        const t = e.allTouches[0];
+        if (!t) return;
+        const axis = dismissAxis(t.absoluteX - startX.value, t.absoluteY - startY.value);
+        if (axis === "down") manager.activate();
+        else if (axis === "fail") manager.fail();
+      })
+      .onStart(() => {
+        runOnJS(dragStart)();
+      })
+      .onUpdate((e) => {
+        const pose = dismissPose(e.translationX, e.translationY, width, height, reduceMotion);
+        x.value = pose.frame.x;
+        y.value = pose.frame.y;
+        w.value = pose.frame.width;
+        h.value = pose.frame.height;
+        radius.value = pose.radius;
+        backdrop.value = pose.backdrop;
+      })
+      .onEnd((e) => {
+        if (shouldCommitDismiss(e.translationY, e.velocityY)) runOnJS(commit)();
+        else runOnJS(cancel)();
+      });
+    // `card` holds stable shared values; listing its fields would only re-list the same refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, reduceMotion, width, height, dragStart, commit, cancel, startX, startY]);
+}

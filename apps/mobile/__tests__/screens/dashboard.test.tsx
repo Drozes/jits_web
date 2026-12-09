@@ -908,7 +908,8 @@ describe("DashboardScreen Highlights carousel (specs/matches-tab 7)", () => {
     mockGetMyHighlights.mockResolvedValue(highlightsPage([reel("h1", { unseen: true }), reel("h2")]));
     const utils = render(React.createElement(DashboardScreen));
     fireEvent.press(await utils.findByTestId("reel-tile-ready:h2"));
-    expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/highlight\/h2\?source=home&lane=home&session=.+/));
+    // The carousel measures the tapped tile before opening (the zoom open, jits-19w7.2): the push is async.
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/highlight\/h2\?source=home&lane=home&session=.+/)));
     const token = new URLSearchParams(String(mockPush.mock.calls[0][0]).split("?")[1]).get("session");
     const { getReelSession } = require("@/lib/highlight/reel-viewer-session") as typeof import("@/lib/highlight/reel-viewer-session");
     const session = getReelSession(token ?? undefined);
@@ -1276,8 +1277,7 @@ describe("DashboardScreen Highlights carousel with public winner reels (specs/ma
     await utils.findByTestId("reel-tile-ready:p-new");
     expect(readyIds(utils)).toEqual(["o-unseen", "p-new", "o-seen"]);
     fireEvent.press(utils.getByTestId("reel-tile-ready:o-unseen"));
-    await act(async () => {});
-    expect(utils.queryByLabelText(/unwatched/)).toBeNull();
+    await waitFor(() => expect(utils.queryByLabelText(/unwatched/)).toBeNull());
     expect(readyIds(utils)).toEqual(["o-unseen", "p-new", "o-seen"]);
   });
 
@@ -1302,7 +1302,7 @@ describe("DashboardScreen Highlights carousel with public winner reels (specs/ma
     mockGetPublic.mockResolvedValue(publicPage([pub("p1")]));
     const utils = render(React.createElement(DashboardScreen));
     fireEvent.press(await utils.findByTestId("reel-tile-ready:p1"));
-    expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/highlight\/p1\?source=home&lane=home&session=.+/));
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/highlight\/p1\?source=home&lane=home&session=.+/)));
     expect(mockLogEvent).not.toHaveBeenCalled();
     expect(mockMarkSeen).not.toHaveBeenCalled();
   });
