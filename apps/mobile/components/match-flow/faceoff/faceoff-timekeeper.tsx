@@ -7,7 +7,6 @@ import { HOME_HREF } from "@/lib/deep-links/retired-routes";
 import { exitMatchTo } from "@/lib/match-flow/exit-to";
 import { useMatchSyncContext, useStepMatchSync } from "@/lib/match-flow/match-sync-context";
 import { useMatchFlow } from "@/lib/match-flow/match-flow-context";
-import type { RatedWeight } from "@/lib/match-flow/step-seams";
 import { SHIPPED_COPY, TIMEKEEPER_COPY } from "@/lib/match-flow/timekeeper-copy";
 import {
   MATCH_SOUNDS_AVAILABLE,
@@ -58,12 +57,6 @@ export interface FaceoffTimekeeperProps {
   durationSeconds: number;
   /** Where the timekeeper's own exits go (their Leave is a drop-out back to the picker). */
   exitHref: string;
-  /**
-   * The athletes, challenger first (`seams.ratedWeights` order). Only the ids
-   * are read: the timekeeper's phone shows no weight anywhere (B-19, MI-3),
-   * and the server sends the timekeeper none.
-   */
-  ratedWeights: readonly RatedWeight[];
 }
 
 /**

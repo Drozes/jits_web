@@ -237,35 +237,12 @@ describe("timekeeper mode: an athlete", () => {
 });
 
 describe("timekeeper mode: the timekeeper", () => {
-  it("weight and ready: their own face-off, with the rated weights challenger first (PM26)", () => {
+  it("weight and ready: their own face-off, with no weights (B-19; F-final dropped ratedWeights)", () => {
     for (const step of ["weight", "ready"] as const) {
       renderAs("tk", true, step, RATED);
-      expect(mockProps["faceoff-timekeeper"]).toEqual({
-        matchId: "M1",
-        durationSeconds: 300,
-        exitHref: "/arena",
-        ratedWeights: [
-          { athleteId: "opp", lbs: 168.5 },
-          { athleteId: "me", lbs: 174 },
-        ],
-      });
+      expect(mockProps["faceoff-timekeeper"]).toEqual({ matchId: "M1", durationSeconds: 300, exitHref: "/arena" });
       expect(mockProps.faceoff).toBeUndefined();
     }
-  });
-
-  it("face-off: no rated weight is no weight, never the profile's (verdicts quote it)", () => {
-    // The state not read yet.
-    renderAs("tk", true, "weight");
-    expect(mockProps["faceoff-timekeeper"].ratedWeights).toEqual([
-      { athleteId: "opp", lbs: null },
-      { athleteId: "me", lbs: null },
-    ]);
-    // Read, but the challenge holds no weight for one side (or an older backend sent none).
-    renderAs("tk", true, "weight", { ...RATED, weights: [{ athleteId: "me", weight: 174 }] });
-    expect(mockProps["faceoff-timekeeper"].ratedWeights).toEqual([
-      { athleteId: "opp", lbs: null },
-      { athleteId: "me", lbs: 174 },
-    ]);
   });
 
   it("live: the controls, the two athletes challenger first on their rated weights (PM26)", () => {

@@ -120,7 +120,6 @@ const mockReconcile = jest.fn();
 function Screen({ state = tkState(), subFlag = true }: { state?: TimekeeperMatchState | null; subFlag?: boolean }) {
   const flow = tkFlow(TK, { subFlag, state });
   // The step renderer's input, exactly as it builds it (PM26).
-  const ratedWeights = stepSeams(flow.roles, flow.tkState).ratedWeights ?? [];
   return (
     <MatchFlowProvider match={flow.match} roles={flow.roles} tkState={flow.tkState}>
       <MatchSyncProvider
@@ -134,7 +133,7 @@ function Screen({ state = tkState(), subFlag = true }: { state?: TimekeeperMatch
       >
         <FaceoffProvider {...timekeeperFaceoffProps(flow)}>
           <FaceoffTimekeeperTop />
-          <FaceoffTimekeeper matchId="M1" durationSeconds={300} exitHref="/arena" ratedWeights={ratedWeights} />
+          <FaceoffTimekeeper matchId="M1" durationSeconds={300} exitHref="/arena" />
         </FaceoffProvider>
       </MatchSyncProvider>
     </MatchFlowProvider>

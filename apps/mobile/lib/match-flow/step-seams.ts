@@ -14,20 +14,14 @@
  * timekeeper-mode state, never the profile weight (`current_weight`, which
  * `roles` carries as `weightLbs` and a re-weigh leaves alone). So the
  * timekeeper's `pair` carries them as `weightLbs` (the live screen's athlete
- * bars and countdown chip, the result form) and `ratedWeights` lists them
- * for the face-off (its verdicts quote them as `weightSeen`). Both are null
- * until the state lands, and for a side the challenge holds no weight for.
+ * bars and countdown chip, the result form), null until the state lands, and
+ * for a side the challenge holds no weight for. The face-off's
+ * `ratedWeights` (for the retired verdicts) left in the F-final cleanup.
  */
 import { ratedWeightOf, type TimekeeperMatchState } from "@jits/shared/api/timekeeper";
 import type { MatchAthleteView, MatchCaps, MatchRoles } from "./match-roles";
 import type { MatchStep } from "./step-router";
 import { TIMEKEEPER_COPY } from "./timekeeper-copy";
-
-/** One athlete's rated weight (lbs), null until known (PM26). */
-export interface RatedWeight {
-  athleteId: string;
-  lbs: number | null;
-}
 
 /**
  * What the live screen shows about the seated timekeeper (spec 4.2 Live,
@@ -112,17 +106,6 @@ export interface StepSeams {
      */
     variant: "legacy" | "own_weight";
   };
-  /**
-   * The timekeeper's weights, in `pair` order (challenger first): each
-   * athlete's rated weight from the timekeeper-mode state (BE-G3, PM26), null
-   * until that read lands or while the challenge holds none for them; the
-   * same values as the timekeeper's `pair[i].weightLbs`. Never the profile
-   * weight: the timekeeper's face-off verdicts quote these as `weightSeen`
-   * and the server refuses any other. Undefined for an athlete, whose
-   * weights come from their own challenge read (`useWizardWeights`), as
-   * before.
-   */
-  ratedWeights?: readonly [RatedWeight, RatedWeight];
 }
 
 export function stepSeams(
@@ -140,7 +123,6 @@ export function stepSeams(
   const pair: readonly [MatchAthleteView, MatchAthleteView] = athleteViewer
     ? [me, opponent]
     : [onRated(roles.athletes[0]), onRated(roles.athletes[1])];
-  const rated = (a: MatchAthleteView): RatedWeight => ({ athleteId: a.athleteId, lbs: a.weightLbs });
   // An athlete's read of the seated timekeeper's heartbeat (TK-D7); the timekeeper never sees themselves offline.
   const timekeeperOffline = athleteViewer && seated != null && tkState?.presence === "offline";
   const ownWeight = caps.weightRules === "own_only";
@@ -174,6 +156,5 @@ export function stepSeams(
       timekeeperOfflineName: timekeeperOffline && seated ? seated.shortName : null,
       variant: athleteViewer && ownWeight ? "own_weight" : "legacy",
     },
-    ratedWeights: athleteViewer ? undefined : [rated(pair[0]), rated(pair[1])],
   };
 }

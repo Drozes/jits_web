@@ -396,12 +396,10 @@ describe("SHIPPED_COPY: shipped strings a timekeeper-mode surface reuses (deck '
     expect(crew).not.toMatch(/"Cancel match"|>\s*Leave\s*</);
   });
 
-  it("A2: the face-off's VS, the same as the shipped face-off; the asked person's matchup takes it from here", () => {
+  it("A2: the face-off's VS, the same as the shipped face-off", () => {
+    // The asked person's sheet draws the VS plate since slice A; the unused `timekeep-matchup.tsx` left in the F-final cleanup.
     expect(S.vs).toBe("VS");
     expect(TOP).toMatch(new RegExp(`>\\s*${S.vs}\\s*</Text>`));
-    const matchup = src("components", "match-flow", "crew", "timekeep-matchup.tsx");
-    expect(matchup).toContain("SHIPPED_COPY.vs");
-    expect(matchup).not.toMatch(/>\s*VS\s*</);
   });
 
   it("A2-ELO: the Friends row's rating, the same as the shipped Friends row; the finder's rows draw no rating (X-02, slice A)", () => {
