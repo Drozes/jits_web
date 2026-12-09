@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Tooling: Trello <-> beads sync (`tools/trello-sync/`)
+
+Dev tooling only; no app, backend or OTA impact. A plain-Node CLI that keeps the team's Trello planning board ("ELO RATED LANNING", `1WBeyrpN`) and the two beads databases (jits_web, jr_be) in step. Everything is a dry run unless `--apply` is passed; Trello-to-beads changes (links, new beads, status changes) run only for explicitly approved proposal ids.
+
+**Added**
+- `tools/trello-sync/trello-sync.mjs`: commands `plan` / `status` (change plan: beads-to-Trello updates, LINK/CREATE/IGNORE proposals with ranked bead candidates, overlap warnings, drift), `plan --json`, `apply --plan --approve <ids|all-updates>`, `link`, `unlink`, `setup-board`. Writes are printed and appended to `tools/trello-sync/sync-log.jsonl` (gitignored, as is `.plan.json`).
+- `tools/trello-sync/lib/`: `trello.mjs` (REST client, credentials in the Authorization header only, 429/5xx backoff, card paging), `beads.mjs` (injectable `bd` runner, reads use `--readonly`), `plan.mjs`, `apply.mjs`, `block.mjs` (the tool-owned "Engineering (synced from beads)" section of a card description), `similarity.mjs`, `setup.mjs`, `report.mjs`, `config.mjs`.
+- `tools/trello-sync/config.json` (board id, beads repo paths, list roles, label routing; no secrets) and `tools/trello-sync/README.md`.
+- `tools/trello-sync/tests/` (`node --test`, mock fetch and mock `bd`, board fixture of the real 21 cards) and root scripts `npm run trello-sync` and `npm run trello-sync:test`.
+
 ### Mobile: dynamic capture bitrate (jits-n2im.33.1)
 
 JS-only (OTA-eligible on runtime 1.0), no backend change, no UI or copy change. Spec `specs/dynamic-capture-bitrate/spec.md`. Before each match recording the app picks the recording bitrate from the network at the face-off and this phone's recent upload throughput, within fixed per-platform levels that never go below the floor, and freezes it with the capture quality so it never changes mid-recording. Device verification is `jits-n2im.33.2`.

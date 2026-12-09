@@ -1,0 +1,193 @@
+#!/usr/bin/env node
+// Trello <-> beads sync for the ELO RATED planning board.
+//
+//   node tools/trello-sync/trello-sync.mjs plan [--json] [--out <file>]
+//   node tools/trello-sync/trello-sync.mjs status                (alias of plan)
+//   node tools/trello-sync/trello-sync.mjs apply --plan <file> --approve <ids|all-updates> [--apply]
+//   node tools/trello-sync/trello-sync.mjs link <cardShortLink|url> <beadId> [--force] [--apply]
+//   node tools/trello-sync/trello-sync.mjs unlink <cardShortLink|url> [beadId] [--apply]
+//   node tools/trello-sync/trello-sync.mjs setup-board [--apply]
+//
+// Shared options: --config <file> (default: config.json next to this script),
+//   --repo <name>=<path> (repeatable; overrides a beads repo path),
+//   --board-fixture <file> (read the board from a JSON file instead of Trello; read-only).
+//
+// Every command is a DRY RUN unless --apply is given. Real writes are printed and appended
+// to sync-log.jsonl next to this script. Credentials: TRELLO_API_KEY / TRELLO_TOKEN, or the
+// macOS Keychain items elo-trello-key / elo-trello-token. They are sent only in the
+// Authorization header and never printed or logged. See README.md.
+//
+// Exit codes: 0 ok, 1 error, 2 usage error.
+
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
+
+import { applyApproved, Executor } from "./lib/apply.mjs";
+import { Beads, defaultRunner } from "./lib/beads.mjs";
+import { loadConfig } from "./lib/config.mjs";
+import { buildPlan } from "./lib/plan.mjs";
+import { formatEntry, formatPlan } from "./lib/report.mjs";
+import { setupBoard } from "./lib/setup.mjs";
+import { FixtureTrello, loadCredentials, parseShortLink, TrelloClient } from "./lib/trello.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+export const DEFAULTS = {
+  config: join(HERE, "config.json"),
+  planFile: join(HERE, ".plan.json"),
+  logFile: join(HERE, "sync-log.jsonl"),
+};
+
+const USAGE = `Usage: trello-sync <command> [options]
+  plan | status        print the change plan (read-only); --json writes it to --out (default .plan.json)
+  apply                --plan <file> --approve <id,id,...|all-updates> [--apply]
+  link <card> <bead>   link a card to a bead [--force to replace another external_ref] [--apply]
+  unlink <card> [bead] remove a link [--apply]
+  setup-board          create missing configured lists and labels [--apply]
+Options: --config <file>  --repo name=path  --board-fixture <file>  --apply
+Everything is a dry run unless --apply is passed.`;
+
+class UsageError extends Error {}
+
+/**
+ * Run the CLI. `deps` lets tests inject fetch, the bd runner, env, output and file paths.
+ * Returns the exit code.
+ */
+export async function main(argv, deps = {}) {
+  const out = deps.stdout ?? ((s) => process.stdout.write(s + "\n"));
+  const err = deps.stderr ?? ((s) => process.stderr.write(s + "\n"));
+  const logFile = deps.logFile ?? DEFAULTS.logFile;
+  try {
+    const { values, positionals } = parseArgs({
+      args: argv,
+      allowPositionals: true,
+      options: {
+        config: { type: "string" },
+        repo: { type: "string", multiple: true },
+        "board-fixture": { type: "string" },
+        json: { type: "boolean" },
+        out: { type: "string" },
+        plan: { type: "string" },
+        approve: { type: "string", multiple: true },
+        apply: { type: "boolean" },
+        force: { type: "boolean" },
+        help: { type: "boolean", short: "h" },
+      },
+    });
+    const [command, ...args] = positionals;
+    if (values.help || !command || command === "help") {
+      out(USAGE);
+      return command || values.help ? 0 : 2;
+    }
+
+    const repoOverrides = {};
+    for (const r of values.repo ?? []) {
+      const i = r.indexOf("=");
+      if (i < 1) throw new UsageError(`--repo expects name=path, got "${r}"`);
+      repoOverrides[r.slice(0, i)] = r.slice(i + 1);
+    }
+    const config = loadConfig(values.config ?? deps.configPath ?? DEFAULTS.config, { repoOverrides });
+    const apply = Boolean(values.apply);
+
+    const trello = makeTrello(values, deps, out);
+    const beads = new Beads({ repos: config.repos, runner: deps.runner ?? defaultRunner });
+    const log = (entry) => {
+      out(formatEntry(entry));
+      if (!entry.dryRun && entry.action !== "skip" && entry.action !== "noop") {
+        appendFileSync(logFile, JSON.stringify(entry) + "\n");
+      }
+    };
+
+    const loadState = async ({ needBeads = true, strict = false } = {}) => {
+      const board = await trello.getBoard(config.boardId);
+      board.cards ??= [];
+      let beadState = { beads: [], errors: [] };
+      if (needBeads) {
+        beadState = beads.listAll();
+        if (strict && beadState.errors.length) {
+          throw new Error(`refusing to write with incomplete beads data: ${beadState.errors.map((e) => `${e.repo}: ${e.message}`).join("; ")}`);
+        }
+      }
+      return { board, beads: beadState.beads, beadErrors: beadState.errors };
+    };
+    if (apply && trello instanceof FixtureTrello) throw new UsageError("--apply cannot be used with --board-fixture");
+
+    switch (command) {
+      case "plan":
+      case "status": {
+        const state = await loadState();
+        const plan = buildPlan({ board: state.board, beads: state.beads, config, beadErrors: state.beadErrors });
+        out(formatPlan(plan));
+        if (values.json) {
+          const file = resolve(values.out ?? deps.planFile ?? DEFAULTS.planFile);
+          writeFileSync(file, JSON.stringify(plan, null, 2) + "\n");
+          out(`\nPlan written to ${file}`);
+        }
+        return 0;
+      }
+      case "apply": {
+        const file = resolve(values.plan ?? deps.planFile ?? DEFAULTS.planFile);
+        let savedPlan;
+        try {
+          savedPlan = JSON.parse(readFileSync(file, "utf8"));
+        } catch {
+          throw new UsageError(`cannot read plan file ${file}; run: trello-sync plan --json`);
+        }
+        if (savedPlan.board?.shortLink && savedPlan.board.shortLink !== config.boardId && savedPlan.board.id !== config.boardId) {
+          throw new UsageError(`plan file is for board ${savedPlan.board.shortLink}, config is for ${config.boardId}`);
+        }
+        const state = await loadState({ strict: true });
+        out(`${apply ? "APPLYING" : "DRY RUN (add --apply to write)"}: plan ${file}`);
+        const { results } = await applyApproved({ savedPlan, approve: values.approve, state, trello, beads, config, apply, log });
+        summarize(out, results, apply);
+        return 0;
+      }
+      case "link":
+      case "unlink": {
+        const [cardArg, beadId] = args;
+        if (!cardArg || (command === "link" && !beadId)) throw new UsageError(`${command} needs <card>${command === "link" ? " <beadId>" : " [beadId]"}`);
+        const state = await loadState({ strict: true });
+        const ex = new Executor({ state, trello, beads, config, apply, log });
+        const sl = parseShortLink(cardArg);
+        out(`${apply ? "APPLYING" : "DRY RUN (add --apply to write)"}: ${command} ${sl}${beadId ? ` ${beadId}` : ""}`);
+        if (command === "link") await ex.link(`link:${sl}:${beadId}`, sl, beadId, { force: Boolean(values.force) });
+        else await ex.unlink(`unlink:${sl}${beadId ? `:${beadId}` : ""}`, sl, beadId);
+        summarize(out, ex.results, apply);
+        return 0;
+      }
+      case "setup-board": {
+        const state = await loadState({ needBeads: false });
+        out(`${apply ? "APPLYING" : "DRY RUN (add --apply to write)"}: setup-board`);
+        await setupBoard({ board: state.board, config, trello, apply, log });
+        return 0;
+      }
+      default:
+        throw new UsageError(`unknown command "${command}"\n${USAGE}`);
+    }
+  } catch (e) {
+    err(`trello-sync: ${e.message}`);
+    return e instanceof UsageError || e.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION" ? 2 : 1;
+  }
+}
+
+function makeTrello(values, deps, out) {
+  if (values["board-fixture"]) return new FixtureTrello(JSON.parse(readFileSync(values["board-fixture"], "utf8")));
+  if (deps.trello) return deps.trello;
+  return new TrelloClient({
+    credentials: loadCredentials({ env: deps.env ?? process.env, keychain: deps.keychain }),
+    fetch: deps.fetch ?? globalThis.fetch,
+    sleep: deps.sleep,
+    log: out,
+  });
+}
+
+function summarize(out, results, apply) {
+  const writes = results.filter((r) => r.action !== "skip" && r.action !== "noop").length;
+  const skips = results.filter((r) => r.action === "skip").length;
+  out(`${apply ? "Wrote" : "Would write"} ${writes} change(s); ${skips} skipped.`);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  main(process.argv.slice(2)).then((code) => process.exit(code));
+}

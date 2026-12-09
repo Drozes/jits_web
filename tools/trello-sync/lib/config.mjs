@@ -1,0 +1,77 @@
+// Load and validate tools/trello-sync/config.json. No secrets live in config.
+
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { resolve } from "node:path";
+
+export const ROLES = ["sprint", "bug", "idea", "marketing", "blocked", "done"];
+
+const ROLE_DEFAULTS = {
+  sprint: { type: "task", priority: 1, status: "open", labels: [] },
+  bug: { type: "bug", priority: 1, status: "open", labels: [] },
+  idea: { type: "feature", priority: 3, status: "deferred", labels: ["idea"] },
+  marketing: { type: "task", priority: 2, status: "open", labels: ["marketing"] },
+  blocked: { type: "task", priority: 2, status: "blocked", labels: [] },
+  done: { type: "task", priority: 3, status: "closed", labels: [] },
+};
+
+const expand = (p) => (p.startsWith("~/") ? resolve(homedir(), p.slice(2)) : resolve(p));
+
+/**
+ * Normalize a raw config object. `repoOverrides` (name -> path) win over config paths.
+ * Throws on structural errors; board-side gaps (missing lists/labels) are reported later.
+ */
+export function normalizeConfig(raw, { repoOverrides = {} } = {}) {
+  const errors = [];
+  if (!raw.boardId) errors.push("boardId is required");
+  const repos = {};
+  for (const [name, path] of Object.entries(raw.beadsRepos ?? {})) repos[name] = expand(repoOverrides[name] ?? path);
+  for (const [name, path] of Object.entries(repoOverrides)) if (!repos[name]) repos[name] = expand(path);
+  if (!Object.keys(repos).length) errors.push("beadsRepos must name at least one repo");
+  const prefixes = raw.beadPrefixes ?? {};
+  for (const name of Object.keys(repos)) if (!prefixes[name]) errors.push(`beadPrefixes.${name} is required`);
+  const defaultRepo = raw.defaultRepo ?? Object.keys(repos)[0];
+  if (!repos[defaultRepo]) errors.push(`defaultRepo "${defaultRepo}" is not in beadsRepos`);
+
+  const lists = {};
+  for (const [name, spec] of Object.entries(raw.lists ?? {})) {
+    if (!ROLES.includes(spec.role)) errors.push(`lists["${name}"].role must be one of ${ROLES.join(", ")}`);
+    lists[name] = { role: spec.role, create: spec.create !== false };
+  }
+  const labels = {};
+  for (const [name, spec] of Object.entries(raw.labels ?? {})) {
+    if (spec.repo && !repos[spec.repo]) errors.push(`labels["${name}"].repo "${spec.repo}" is not in beadsRepos`);
+    labels[name] = { beadLabel: spec.beadLabel ?? null, repo: spec.repo ?? null, color: spec.color ?? null };
+  }
+  const roleDefaults = {};
+  for (const role of ROLES) roleDefaults[role] = { ...ROLE_DEFAULTS[role], ...(raw.roleDefaults?.[role] ?? {}) };
+  if (errors.length) throw new Error("Invalid trello-sync config:\n  " + errors.join("\n  "));
+
+  return {
+    boardId: raw.boardId,
+    repos,
+    prefixes,
+    defaultRepo,
+    externalRefPrefix: raw.externalRefPrefix ?? "trello:",
+    linkedLabel: { name: raw.linkedLabel?.name ?? "Linked to beads", color: raw.linkedLabel?.color ?? "sky" },
+    beadLabelsOnCreate: raw.beadLabelsOnCreate ?? ["trello"],
+    lists,
+    labels,
+    roleDefaults,
+    ignore: {
+      titlePatterns: (raw.ignore?.titlePatterns ?? []).map((p) => new RegExp(p, "i")),
+      labels: raw.ignore?.labels ?? [],
+    },
+    repoHints: raw.repoHints ?? {},
+    similarity: {
+      linkThreshold: raw.similarity?.linkThreshold ?? 0.35,
+      candidateMin: raw.similarity?.candidateMin ?? 0.1,
+      overlapThreshold: raw.similarity?.overlapThreshold ?? 0.25,
+      candidates: raw.similarity?.candidates ?? 3,
+    },
+  };
+}
+
+export function loadConfig(path, opts) {
+  return normalizeConfig(JSON.parse(readFileSync(path, "utf8")), opts);
+}
