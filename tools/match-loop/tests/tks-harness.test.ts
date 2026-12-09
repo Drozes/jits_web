@@ -6,6 +6,7 @@
  * import at the top of `tests/timekeeper.test.ts` until the root script
  * lists this file (a request in tks-handoff/SLICE-H.md).
  */
+import { judgeTapTake } from "../scenarios/tks/ts11-pause";
 import { flagClosedAtSql, mergeRestore } from "../fixtures/timekeeper";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -721,4 +722,16 @@ test("REVIEW-H-r8 m3: the aged flags are recorded first and put back by match an
   const again = mergeRestore(rec, { weightFlags: [{ ...f1, closedAt: "2026-12-01 05:00:00+00" }, { matchId: "m2", flaggerId: "b", closedAt: "2026-12-08 01:00:00+00" }] });
   assert.deepEqual(again.weightFlags, [f1, { matchId: "m2", flaggerId: "b", closedAt: "2026-12-08 01:00:00+00" }], "an existing entry keeps its original value");
   assert.equal(flagClosedAtSql([f1]), "update public.match_weight_flags set closed_at = '2026-12-09 05:00:00+00' where match_id = 'm1' and flagger_id = 'b';");
+});
+
+test("REVIEW-H-r10 m1: a delayed-pause take is retaken only when the slow tap makes it inconclusive; a proven miss fails at once", () => {
+  const quick = { issuedAt: 10_000, doneAt: 10_200 };
+  const slow = { issuedAt: 10_000, doneAt: 10_900 };
+  assert.equal(judgeTapTake(10_100, quick), "at_tap");
+  assert.equal(judgeTapTake(12_100, quick), "missed", "the held call's arrival (2 s after the tap)");
+  assert.equal(judgeTapTake(10_500, slow), "inconclusive", "inside the slow tap's window: cannot tell");
+  assert.equal(judgeTapTake(12_200, slow), "missed", "later than the tap's end + 1 s: a miss even with a slow tap");
+  assert.equal(judgeTapTake(8_500, slow), "missed", "earlier than the tap's start - 1 s");
+  assert.equal(judgeTapTake(null, quick), "missed", "no pause at all");
+  assert.equal(judgeTapTake(10_100, null), "inconclusive", "no tap record: nothing measured");
 });

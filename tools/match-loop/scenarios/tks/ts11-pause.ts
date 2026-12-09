@@ -71,19 +71,37 @@ async function delayedPauseTakes(
     }
     const late = await tkDb.waitMatch(p.matchId, "paused", (m) => !!m.paused_at, 15_000).catch(() => tkDb.match(p.matchId));
     if (take === 1) ctx.eq("db:a-delayed-pause-lands", true, !!late?.paused_at);
-    const slow = !tap || tap.doneAt - tap.issuedAt > TAP_COMMAND_MAX_MS;
-    const [ok, why] = tapTimeCheck(late?.paused_at ?? null, skew, tap, tapAt, tapDone);
-    takes.push(`take ${take}: ${slow ? "tap command slow, retaken" : ok ? "at the tap" : "missed the bound"} (${why})`);
-    ctx.trace.note("harness", "delayed_pause_take", { take, slow, ok, why });
+    const verdict = judgeTapTake(late?.paused_at ? Date.parse(late.paused_at) + skew : null, tap);
+    const [, why] = tapTimeCheck(late?.paused_at ?? null, skew, tap, tapAt, tapDone);
+    takes.push(`take ${take}: ${verdict === "inconclusive" ? "tap command slow (inconclusive), retaken" : verdict === "at_tap" ? "at the tap" : "missed the bound"} (${why})`);
+    ctx.trace.note("harness", "delayed_pause_take", { take, verdict, why });
     await pace(1_500);
     await ctx.step(`${p.who} resumes (take ${take})`, () => p.ui.tapPause());
     await tkDb.waitMatch(p.matchId, "resumed", (m) => !m.paused_at, 15_000).catch(() => undefined);
-    if (!slow) {
-      ctx.eq("db:the-delayed-pause-takes-the-tap-time", true, ok, takes.join(" | "));
+    // REVIEW-H-r10 m1: only an inconclusive take (a slow tap command and paused_at inside its widened window)
+    // is retaken; a take whose own numbers prove a miss fails at once, slow or not.
+    if (verdict !== "inconclusive") {
+      ctx.eq("db:the-delayed-pause-takes-the-tap-time", true, verdict === "at_tap", takes.join(" | "));
       return;
     }
   }
   ctx.eq("db:the-delayed-pause-takes-the-tap-time", true, false, `every take's tap command took over ${TAP_COMMAND_MAX_MS} ms (a harness measurement failure, not an app result): ${takes.join(" | ")}`);
+}
+
+/**
+ * One delayed-pause take, judged (pure, for tests; REVIEW-H-r8 m2, r9 m3,
+ * r10 m1). `pausedAt` is the server's paused_at on the host clock, `tap` the
+ * idb tap command (issued to returned). Outside the tap command ±1 s the app
+ * missed the tap time whatever the tap's own length ("missed"); inside it, a
+ * quick command (300 ms or less) proves the pause landed at the tap
+ * ("at_tap"), and a slow one cannot tell ("inconclusive": retaken). No
+ * paused_at is a miss; no tap record is inconclusive (nothing was measured).
+ */
+export function judgeTapTake(pausedAt: number | null, tap: { issuedAt: number; doneAt: number } | null): "at_tap" | "missed" | "inconclusive" {
+  if (tap === null) return "inconclusive";
+  if (pausedAt === null) return "missed";
+  if (pausedAt < tap.issuedAt - 1_000 || pausedAt > tap.doneAt + 1_000) return "missed";
+  return tap.doneAt - tap.issuedAt <= TAP_COMMAND_MAX_MS ? "at_tap" : "inconclusive";
 }
 
 /** The longest an idb tap command may take for the tap-time check to judge it (REVIEW-H-r8 m2). */
