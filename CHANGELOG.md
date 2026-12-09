@@ -34,6 +34,14 @@ Contract `tks-handoff/CONTRACT.md` part 2 (frozen 2026-12-05). The Foundation la
 - A recording that produced no file no longer leaves its upload entry pending ("preparing upload" forever under the result step).
 - A timekeeper whose seat was released for a refused camera or refused consent stays on the reasoned exit (P-TKS-05 frame 5) until Back to Home, instead of a toast that closed it (`components/match-flow/faceoff/seat-ended-exit.tsx`, rendered by the wizard).
 - A failed pre-start Leave of the seat says "Couldn't leave" with "Check your connection and try again."
+- A slow network no longer closes the camera or consent exit (frame 5) with the one-line toast: the lost seat's reason is awaited up to 6 s, and a failed read is asked once more (`apps/mobile/lib/match-flow/use-timekeeper-state.ts`; PM-TKS-75 W2).
+
+**Removed** (the F-final cleanup, PM-TKS-37)
+- The shipped merged ready of a timekeeper-mode athlete, unused since the own-weight face-off: `apps/mobile/lib/match-flow/use-merged-ready.ts`, `components/match-flow/faceoff/merged-ready.tsx`, `timekeeper-row.tsx`, the weight-check view's timekeeper derivations, `readyPolicy` "server_merged", `weightVerdicts` "both_athletes" and the `tk_weight_check_required` reads (R-B9). The legacy face-off is unchanged.
+- The confirm step's timekeeper branch, dead since D-8: `apps/mobile/lib/match-flow/use-result-edit-notice.ts` (TK-RC3), the recorder header and the timekeeper arms of `use-confirm-result.ts` (D-11). The two-athlete confirm is unchanged.
+- 26 retired or replaced shipped copy ids no code used (`timekeeper-copy.ts`); the ids the harness still reads and the ones a screen still renders stay.
+- `getTimekeeperCandidates` and the `cancelTimekeeperRequest` stub (`packages/shared/src/api/timekeeper.ts`), `components/match-flow/crew/timekeep-matchup.tsx`, and the timekeeper face-off's unused `ratedWeights`.
+- Home's second `get_my_timekeeping_match` read: the released notice takes the ended seat from the open-match store's read (`lib/match-flow/timekeeping-match-store.ts`, `useMyEndedSeat`).
 
 ### Mobile: timekeeper mode, simplified (slices)
 
