@@ -6,8 +6,9 @@
  *
  * - Reads on mount and on every return to the foreground (background to
  *   active only, `inactive` round trips ignored, like the OTA hook), at most
- *   once per `STORE_GATE_CHECK_MIN_INTERVAL_MS`. A failed read does not count
- *   against the throttle, so the next foreground tries again.
+ *   once per `STORE_GATE_CHECK_MIN_INTERVAL_MS`, except while "required",
+ *   when every foreground re-reads. A failed read does not count against the
+ *   throttle, so the next foreground tries again.
  * - The last good policy stays in memory; a failed read keeps it. No row
  *   means no gate.
  * - FAIL OPEN: any error, an unknown installed version or a malformed row
@@ -20,7 +21,7 @@
  * `Platform`), `expo-application`, `expo-constants` and AsyncStorage, all
  * compiled into 1.0.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Linking, Platform, type AppStateStatus } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants, { ExecutionEnvironment } from "expo-constants";
@@ -72,6 +73,7 @@ export function useStoreVersionGate(): StoreVersionGateState {
   const [policy, setPolicy] = useState<StoreVersionPolicy | null>(null);
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [dismissedLoaded, setDismissedLoaded] = useState(false);
+  const requiredRef = useRef(false);
 
   useEffect(() => {
     if (!enabled) return;
@@ -99,7 +101,10 @@ export function useStoreVersionGate(): StoreVersionGateState {
 
     const load = () => {
       const now = Date.now();
-      if (!shouldCheckForUpdate({ now, lastCheckAt, inFlight, minIntervalMs: STORE_GATE_CHECK_MIN_INTERVAL_MS })) {
+      // While blocked, every foreground re-reads (no throttle), so a server
+      // fix (min lowered) clears the block at once. In-flight still applies.
+      const minIntervalMs = requiredRef.current ? 0 : STORE_GATE_CHECK_MIN_INTERVAL_MS;
+      if (!shouldCheckForUpdate({ now, lastCheckAt, inFlight, minIntervalMs })) {
         return;
       }
       inFlight = true;
@@ -148,6 +153,10 @@ export function useStoreVersionGate(): StoreVersionGateState {
     ? decideStoreGate(Application.nativeApplicationVersion, policy, dismissed)
     : "none";
   const gate: StoreGate = raw === "recommended" && !dismissedLoaded ? "none" : raw;
+  // Read by the AppState listener, which is registered once.
+  useEffect(() => {
+    requiredRef.current = gate === "required";
+  }, [gate]);
 
   const dismissRecommended = useCallback(() => {
     const version = policy?.recommended;

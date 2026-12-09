@@ -13,7 +13,8 @@ import type { UpdatePrompt } from "./update-policy";
 export const STORE_GATE_CHECK_MIN_INTERVAL_MS = 5 * 60_000;
 /** A read that has not settled by then counts as failed (fail open, retry next foreground). */
 export const STORE_GATE_READ_TIMEOUT_MS = 10_000;
-export const STORE_GATE_MESSAGE_MAX_LENGTH = 280;
+/** Matches the server's 300-character limit on `app_version_policy.message`. */
+export const STORE_GATE_MESSAGE_MAX_LENGTH = 300;
 
 /** AsyncStorage key holding the recommended version the user tapped Later on. */
 export const STORE_GATE_DISMISSED_KEY = "store-version-gate.dismissed-recommended";
