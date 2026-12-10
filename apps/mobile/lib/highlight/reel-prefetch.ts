@@ -119,14 +119,18 @@ async function livePlayback(matchVideoId: string): Promise<HighlightPlayback | n
   return res.data.playback;
 }
 
+/** The densest a poster is decoded at: it only shows for moments, under or before the video. */
+export const POSTER_MAX_SCALE = 2;
+
 /**
- * A poster is decoded at no more than the screen's pixels (jits-19w7.3 C3):
- * a full-size decode of every warmed poster is memory the viewer never
- * draws. `maxWidth` / `maxHeight` only ever scale down.
+ * A poster is decoded at no more than the screen's points times
+ * POSTER_MAX_SCALE (jits-19w7.3 C3): a 1080x1920 poster would otherwise
+ * decode at full size on a 3x phone (about 8 MB each), memory the brief
+ * poster never needs. `maxWidth` / `maxHeight` only ever scale down.
  */
 export function posterLoadOptions(): ImageLoadOptions {
   const { width, height } = Dimensions.get("window");
-  const scale = PixelRatio.get();
+  const scale = Math.min(PixelRatio.get(), POSTER_MAX_SCALE);
   return { maxWidth: Math.round(width * scale), maxHeight: Math.round(height * scale) };
 }
 
