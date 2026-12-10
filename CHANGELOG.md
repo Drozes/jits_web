@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Mobile admin: Unlisted gyms queue (jits-6mk1.7)
+
+Admin queue for the gyms athletes typed at signup (spec `specs/gym-signup-private-gyms/spec.md` 5.5, 9.2 AQ-1 to AQ-13, 10 J7; board P-GS-E3). Needs jr_be B6 (`admin_*` unlisted-gym RPCs, `20261211100500`) on the backend first. OTA-eligible (JS only).
+
+**Added**
+- `apps/mobile/app/(app)/settings/admin/unlisted-gyms.tsx`: the queue (`{g} groups · {n} athletes`, intro, group rows with the athlete count, AQ-4 line, `OWNER OR COACH` tag and amber `Likely match`), empty and loading states, and Recent merges (last 20) with Undo behind `Undo this merge?`. After an undo that kept the claimant's manager grant on the target (`claimant_manager_kept`), it offers `Remove {name} as manager?` (`removeGymManager`). Re-reads on focus.
+- `apps/mobile/app/(app)/settings/admin/unlisted-gyms/[gymId].tsx`: group detail with entry ticks (all on), athletes per entry with Detach (AQ-13 confirm and toast), the `Keep this entry` survivor radio, `Public name` / strict `City` / `Instagram` prefilled from the busiest entry, and `Publish as new gym` (AQ-9 confirm with `Make {claimant} a manager`, sent atomically as `grantManager`), `Merge into existing gym` (listed-only search, AQ-10 confirm with the push preview) and `Rename only`. A publish refused with `gym_exists` opens the merge confirm on that listed gym. The confirms are panes in place of the form, not stacked Modals.
+- `apps/mobile/lib/admin/`: `unlisted-gyms-copy.ts`, `unlisted-gym-selection.ts` (ticks, survivor, claimant, prefill), `use-unlisted-gym-queue.ts`, `use-unlisted-gym-group.ts`, `use-listed-gym-search.ts`; every write has a ref double-tap guard and an AQ-12 toast.
+- `apps/mobile/components/admin/`: `unlisted-gym-group-row.tsx`, `gym-merge-row.tsx`, `unlisted-gym-entry-card.tsx`, `unlisted-gym-group-form.tsx`, `unlisted-gym-publish-pane.tsx`, `unlisted-gym-merge-pane.tsx`, `likely-match-line.tsx`.
+
+**Changed**
+- `apps/mobile/app/(app)/settings/admin.tsx`: `UNLISTED GYMS` is the top hub entry.
+- `packages/shared/src/api/gyms.ts`: `adminUndoGymMerge` also returns `cleared_staff_claim_athlete_id` and `claimant_manager_kept` (B6 review round 1).
+
 ### Mobile signup location card: prefill City from device location (jits-6mk1.10)
 
 Spec `specs/gym-signup-private-gyms/spec.md`, Addendum: location at signup; boards P-GS-L1 and P-GS-L2. JS only (OTA-eligible), but on iOS the card shows only on build 30 and later, the first binary whose location purpose string covers signup (jits-6mk1.11); builds 29 and older keep the type-your-city flow.

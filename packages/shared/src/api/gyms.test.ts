@@ -345,7 +345,12 @@ describe("admin queue (pending B6, contract 7aa8212)", () => {
   it("adminUndoGymMerge returns the undo result", async () => {
     const out = { merge_log_id: 7, gym_id: "u1", target_gym_id: "l1", status: "unlisted", athletes_moved_back: 2 };
     const m = ok(out);
-    expect(await adminUndoGymMerge(m.supabase, 7)).toEqual({ ok: true, data: out });
+    expect(await adminUndoGymMerge(m.supabase, 7)).toEqual({
+      ok: true,
+      data: { ...out, cleared_staff_claim_athlete_id: null, claimant_manager_kept: false },
+    });
+    const kept = { ...out, cleared_staff_claim_athlete_id: "a9", claimant_manager_kept: true };
+    expect(await adminUndoGymMerge(ok(kept).supabase, 7)).toEqual({ ok: true, data: kept });
     expect(m.rpc).toHaveBeenCalledWith("admin_undo_gym_merge", { p_merge_log_id: 7 });
     for (const hint of ["already_undone", "merge_not_found", "merge_not_current"]) {
       expect(await adminUndoGymMerge(refused(hint).supabase, 7)).toMatchObject({ ok: false, error: { code: "ADMIN_GYM_ACTION_FAILED", hint } });
