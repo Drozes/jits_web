@@ -46,8 +46,12 @@ jest.mock("@/lib/profile-setup/use-setup-data", () => ({
   }),
 }));
 const mockSubmit = jest.fn();
+const mockSetupSubmitArgs: unknown[] = [];
 jest.mock("@/lib/profile-setup/use-setup-submit", () => ({
-  useSetupSubmit: () => ({ loading: false, error: null, submit: mockSubmit }),
+  useSetupSubmit: (args: unknown) => {
+    mockSetupSubmitArgs.push(args);
+    return { loading: false, error: null, submit: mockSubmit };
+  },
 }));
 jest.mock("@/components/profile-setup/identity-step", () => {
   const RN = require("react-native");
@@ -172,3 +176,10 @@ it("an active athlete is sent on to the launch router", async () => {
   expect(screen.getByText("redirect:/")).toBeTruthy();
 });
 
+
+it("tells the submit hook it activates from invite setup (PostHog athlete_activated source)", async () => {
+  await withPending({ token: TOKEN }, "universal_link");
+  render(<InviteSetupScreen />);
+  await screen.findByTestId("invite-setup-banner");
+  expect(mockSetupSubmitArgs.at(-1)).toMatchObject({ analyticsSource: "invite_setup", isEditing: false });
+});

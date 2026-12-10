@@ -18,6 +18,7 @@ import { APPLE_SIGN_IN_ENABLED } from "@/lib/env";
 import { useAuth } from "@/lib/auth/hooks";
 import { InviteBanner } from "@/components/invite/invite-banner";
 import { usePendingInvite } from "@/lib/invites/use-pending-invite";
+import { track } from "@/lib/analytics";
 
 /**
  * Mobile signup screen. Mirrors wireframe A2 in spirit (account creation),
@@ -33,7 +34,7 @@ export default function SignupScreen() {
   const [confirmPassword, setConfirmPassword] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   // Invite path (jr_be spec 016): banner, and confirm-password dropped.
-  const { pending } = usePendingInvite();
+  const { pending, loaded: inviteLoaded } = usePendingInvite();
   const invitePath = pending !== null;
   const [submitted, setSubmitted] = React.useState(false);
   const [needsConfirmation, setNeedsConfirmation] = React.useState(false);
@@ -46,6 +47,15 @@ export default function SignupScreen() {
   React.useEffect(() => {
     if (!authLoading && user) router.replace("/");
   }, [user, authLoading, router]);
+
+  // Once per mount, only once auth has settled signed out (a signed-in render
+  // redirects above and is not a view) and the pending invite has been read.
+  const viewedRef = React.useRef(false);
+  React.useEffect(() => {
+    if (viewedRef.current || authLoading || user || !inviteLoaded) return;
+    viewedRef.current = true;
+    track("signup_viewed", { has_invite: invitePath });
+  }, [authLoading, user, inviteLoaded, invitePath]);
 
   const emailError =
     !email.trim() || !email.includes("@") ? "Enter a valid email" : null;
@@ -65,6 +75,11 @@ export default function SignupScreen() {
       toast.error(error.message);
       return;
     }
+    track("signup_submitted", {
+      method: "email",
+      needs_email_confirmation: needsEmailConfirmation,
+      has_invite: invitePath,
+    });
     setNeedsConfirmation(needsEmailConfirmation);
     toast.success(
       needsEmailConfirmation ? "Check your email to confirm" : "Account created",

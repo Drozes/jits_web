@@ -1,6 +1,7 @@
 import * as React from "react";
 import type { HighlightShareSourceTag } from "@jits/shared/api/highlight-share";
 import { sweepShareCache, track } from "@/lib/highlight-share";
+import { track as trackAnalytics } from "@/lib/analytics";
 import { useMarkHighlightSeen } from "@/lib/highlight/use-mark-highlight-seen";
 
 export interface ViewerOpenedOptions {
@@ -50,9 +51,11 @@ export function useViewerOpened(
     const log = !isFirstVersion || (firstOpenRef.current?.(highlightId) ?? true);
     if (log) setSeenVersion(version);
     if (log) track(highlightId, "viewer_opened", { source, layout: "fullscreen", ...(swiped ? { swiped: true } : {}) });
+    // Product analytics, same moment: `own` is false for a reel that is not the athlete's (markSeen off).
+    if (log) trackAnalytics("highlight_viewed", { highlight_id: highlightId, own: markSeen, source });
     if (mountedOnce.current) return;
     mountedOnce.current = true;
     if (source === "push") track(highlightId, "notification_opened", { source });
     void sweepShareCache().catch(() => undefined);
-  }, [highlightId, version, source, swiped]);
+  }, [highlightId, version, source, swiped, markSeen]);
 }
