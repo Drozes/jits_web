@@ -50,7 +50,7 @@ export default function AdminMembersScreen() {
 function MembersManager() {
   const tokens = useThemedTokens();
   const isFounder = useIsFounder();
-  const { members, gyms, isLoading, patchRole } = useAdminMembers();
+  const { members, isLoading, patchRole } = useAdminMembers();
   const ranking = useRankingHidden();
   const [selectedId, setSelectedId] = React.useState("");
 
@@ -102,7 +102,7 @@ function MembersManager() {
             onChanged={patchRole}
           />
           <MemberRankingSection member={selected} ranking={ranking} />
-          <MemberGymOwnerSection member={selected} gyms={gyms} />
+          <MemberGymOwnerSection member={selected} />
         </>
       ) : null}
 

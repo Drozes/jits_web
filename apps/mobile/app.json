@@ -118,7 +118,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "ELO RATED uses your location when you go live or challenge someone, so nearby athletes can find you and your match can start on the same mat.",
+          "locationWhenInUsePermission": "ELO RATED uses your location to fill in your city and show gyms near you when you sign up, and when you go live or challenge someone so your match starts on the same mat.",
           "locationAlwaysAndWhenInUsePermission": false,
           "locationAlwaysPermission": false,
           "isIosBackgroundLocationEnabled": false,

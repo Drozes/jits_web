@@ -1,25 +1,35 @@
 /**
+ * jits-6mk1.3 (spec gym-signup-private-gyms 5.1 step 6): the athletes write
+ * carries no gym fields; the gym is set by ONE set_my_home_gym call after it.
+ *
  * After a verified activation, the submit hands the verified athlete row to
  * `refreshAthlete` as its fallback, so a failed context refresh can never
  * leave a "pending" athlete in auth and route the just-activated athlete back
  * into setup (as Edit Profile).
  *
- * jits-02vo.5: the athletes write (incl. primary_gym_id, current_weight and
- * instagram_handle) lands BEFORE set_gym_instagram_handle, because a member
- * may only fill the handle of their own primary gym. applied=false is not an
- * error.
+ * jits-02vo.5: the athletes write (current_weight, instagram_handle) and the
+ * gym (set_my_home_gym) land BEFORE set_gym_instagram_handle, because a
+ * member may only fill the handle of their own primary gym. applied=false is
+ * not an error.
  */
 import { act, renderHook } from "@testing-library/react-native";
 
 const mockSelectArgs: string[] = [];
 const mockCalls: string[] = [];
 const mockUpdates: Record<string, unknown>[] = [];
-let mockRpcResult: { data: unknown; error: unknown } = { data: null, error: null };
+type RpcRes = { data: unknown; error: unknown };
+let mockRpcResult: RpcRes = { data: null, error: null };
+/** set_my_home_gym replies, consumed in order; the last one repeats. */
+let mockHomeGym: RpcRes[] = [];
+let mockInsertCount = 0;
+let mockStatus = "active";
+/** Whether the waiver acknowledgement already exists (select finds a row). */
+let mockAckExists = true;
 const VERIFIED = { id: "me-1", auth_user_id: "u-1", status: "active", display_name: "A B" };
 
 function mockChain(result: unknown) {
   const chain: Record<string, unknown> = {};
-  for (const m of ["eq", "is"]) chain[m] = () => chain;
+  for (const m of ["eq", "is", "select"]) chain[m] = () => chain;
   chain.maybeSingle = () => Promise.resolve(result);
   chain.single = () => Promise.resolve(result);
   chain.then = (resolve: (v: unknown) => unknown) => resolve(result);
@@ -34,15 +44,22 @@ jest.mock("@/lib/supabase/client", () => ({
         mockUpdates.push(payload);
         return mockChain({ error: null });
       },
-      insert: () => mockChain({ error: null }),
+      insert: () => {
+        mockCalls.push(`insert:${table}`);
+        if (table === "athletes") mockInsertCount += 1;
+        return mockChain({ data: { id: "new-1" }, error: null });
+      },
       select: (cols: string) => {
         mockSelectArgs.push(`${table}:${cols}`);
-        if (table === "athletes") return mockChain({ data: VERIFIED, error: null });
-        return mockChain({ data: { id: "ack-1" }, error: null });
+        if (table === "athletes") return mockChain({ data: { ...VERIFIED, status: mockStatus }, error: null });
+        return mockChain({ data: mockAckExists ? { id: "ack-1" } : null, error: null });
       },
     }),
     rpc: (fn: string, args: unknown) => {
       mockCalls.push(`rpc:${fn}:${JSON.stringify(args)}`);
+      if (fn === "set_my_home_gym") {
+        return Promise.resolve(mockHomeGym.length > 1 ? mockHomeGym.shift() : mockHomeGym[0]);
+      }
       return Promise.resolve(mockRpcResult);
     },
   },
@@ -81,6 +98,12 @@ const VALUES: WizardValues = {
   gymInstagram: "@AtosAustin",
 };
 
+const SET_G1: RpcRes = {
+  data: { outcome: "set", gym: { id: "g1", name: "Atos", city_label: "Austin, TX, USA", status: "active" } },
+  error: null,
+};
+const homeGymCalls = () => mockCalls.filter((c) => c.startsWith("rpc:set_my_home_gym"));
+
 const MEMBER_BLANK_GYM: GymInstagramField = {
   visible: true,
   readOnly: false,
@@ -88,15 +111,21 @@ const MEMBER_BLANK_GYM: GymInstagramField = {
   canManage: false,
 };
 
-function renderSubmit(isEditing: boolean, field: GymInstagramField = MEMBER_BLANK_GYM) {
+function renderSubmit(
+  isEditing: boolean,
+  field: GymInstagramField = MEMBER_BLANK_GYM,
+  athleteId: string | null = "me-1",
+  hasGymField?: boolean,
+) {
   return renderHook(() =>
     useSetupSubmit({
-      athleteId: "me-1",
+      athleteId,
       authUserId: "u-1",
       waiverId: "w1",
       isEditing,
       onAfterTos: jest.fn(),
       gymInstagramFor: () => field,
+      hasGymField,
     }),
   );
 }
@@ -106,6 +135,10 @@ beforeEach(() => {
   mockCalls.length = 0;
   mockUpdates.length = 0;
   mockSelectArgs.length = 0;
+  mockInsertCount = 0;
+  mockStatus = "active";
+  mockAckExists = true;
+  mockHomeGym = [SET_G1];
   mockRpcResult = {
     data: { gym_id: "g1", instagram_handle: "atosaustin", applied: true },
     error: null,
@@ -128,18 +161,19 @@ describe("useSetupSubmit activation", () => {
 });
 
 describe("useSetupSubmit Instagram handles (jits-02vo.5)", () => {
-  it("saves weight, gym and the normalized athlete handle in one athletes update", async () => {
+  it("saves weight and the normalized athlete handle, with no gym fields, then sets the gym once", async () => {
     const { result } = renderSubmit(false);
     await act(async () => {
       await result.current.submit(VALUES);
     });
 
-    expect(mockUpdates[0]).toMatchObject({
-      current_weight: 180,
-      primary_gym_id: "g1",
-      free_agent: false,
-      instagram_handle: "marcus.reyes",
-    });
+    expect(mockUpdates[0]).toMatchObject({ current_weight: 180, instagram_handle: "marcus.reyes" });
+    expect(mockUpdates[0]).not.toHaveProperty("primary_gym_id");
+    expect(mockUpdates[0]).not.toHaveProperty("free_agent");
+    expect(homeGymCalls()).toEqual([
+      `rpc:set_my_home_gym:${JSON.stringify({ p_mode: "existing", p_gym_id: "g1" })}`,
+    ]);
+    expect(mockCalls.indexOf("update:athletes")).toBeLessThan(mockCalls.indexOf(homeGymCalls()[0]));
   });
 
   it("writes a blank athlete handle as null (clears it)", async () => {
@@ -150,13 +184,13 @@ describe("useSetupSubmit Instagram handles (jits-02vo.5)", () => {
     expect(mockUpdates[0]).toMatchObject({ instagram_handle: null });
   });
 
-  it("updates the athlete (primary_gym_id) BEFORE calling set_gym_instagram_handle", async () => {
+  it("sets the gym (set_my_home_gym) BEFORE calling set_gym_instagram_handle", async () => {
     const { result } = renderSubmit(false);
     await act(async () => {
       await result.current.submit(VALUES);
     });
 
-    const updateIdx = mockCalls.indexOf("update:athletes");
+    const updateIdx = mockCalls.findIndex((c) => c.startsWith("rpc:set_my_home_gym"));
     const rpcIdx = mockCalls.findIndex((c) => c.startsWith("rpc:set_gym_instagram_handle"));
     expect(updateIdx).toBeGreaterThanOrEqual(0);
     expect(rpcIdx).toBeGreaterThan(updateIdx);
@@ -231,7 +265,232 @@ describe("useSetupSubmit Instagram handles (jits-02vo.5)", () => {
       await second.result.current.submit({ ...VALUES, gymId: "free_agent" });
     });
 
-    expect(mockCalls.some((c) => c.startsWith("rpc:"))).toBe(false);
-    expect(mockUpdates[1]).toMatchObject({ free_agent: true, primary_gym_id: null });
+    expect(mockCalls.some((c) => c.startsWith("rpc:set_gym_instagram_handle"))).toBe(false);
+    expect(homeGymCalls()[1]).toBe(`rpc:set_my_home_gym:${JSON.stringify({ p_mode: "free_agent" })}`);
+  });
+});
+
+const hintError = (hint: string, details = "") => ({
+  data: null,
+  error: { code: "P0001", hint, message: hint, details },
+});
+const NEW_DRAFT = {
+  name: "Ronin BJJ",
+  cityLabel: "Toronto, ON, Canada",
+  instagram: "@RoninBJJ",
+  staffClaim: true,
+  typed: "ronin bjj",
+};
+const NEW_VALUES = { ...VALUES, gymId: "new_gym", newGym: NEW_DRAFT, gymInstagram: "" };
+const NEW_GYM_FIELD = { visible: false, readOnly: false, storedHandle: null, canManage: false };
+
+describe("useSetupSubmit set_my_home_gym (jits-6mk1.3)", () => {
+  it("sends a New gym draft as mode new with the cleaned Instagram and staff claim, and skips the gym handle RPC", async () => {
+    mockHomeGym = [
+      {
+        data: { outcome: "created", gym: { id: "u1", name: "Ronin BJJ", city_label: "Toronto, ON, Canada", status: "unlisted" } },
+        error: null,
+      },
+    ];
+    const { result } = renderSubmit(false, NEW_GYM_FIELD);
+    await act(async () => {
+      await result.current.submit(NEW_VALUES);
+    });
+    expect(homeGymCalls()).toEqual([
+      `rpc:set_my_home_gym:${JSON.stringify({
+        p_mode: "new",
+        p_name: "Ronin BJJ",
+        p_city_label: "Toronto, ON, Canada",
+        p_instagram: "roninbjj",
+        p_staff_claim: true,
+      })}`,
+    ]);
+    expect(mockCalls.some((c) => c.startsWith("rpc:set_gym_instagram_handle"))).toBe(false);
+    expect(mockToast.success).not.toHaveBeenCalled();
+    expect(mockReplace).toHaveBeenCalledWith("/");
+  });
+
+  it("shows GS-23 on a joined outcome", async () => {
+    mockHomeGym = [
+      {
+        data: { outcome: "joined", gym: { id: "u9", name: "Ronin BJJ", city_label: "Toronto, ON, Canada", status: "unlisted" } },
+        error: null,
+      },
+    ];
+    const { result } = renderSubmit(false, NEW_GYM_FIELD);
+    await act(async () => {
+      await result.current.submit(NEW_VALUES);
+    });
+    expect(mockToast.success).toHaveBeenCalledWith("You joined Ronin BJJ.");
+    expect(mockReplace).toHaveBeenCalledWith("/");
+  });
+
+  it("sends free agent as mode free_agent", async () => {
+    mockHomeGym = [{ data: { outcome: "free_agent", gym: null }, error: null }];
+    const { result } = renderSubmit(false, NEW_GYM_FIELD);
+    await act(async () => {
+      await result.current.submit({ ...VALUES, gymId: "free_agent" });
+    });
+    expect(homeGymCalls()).toEqual([`rpc:set_my_home_gym:${JSON.stringify({ p_mode: "free_agent" })}`]);
+    expect(mockReplace).toHaveBeenCalledWith("/");
+  });
+
+  it.each([
+    ["gym_name_invalid", "Enter a gym name (2 to 80 characters, no links)."],
+    ["gym_name_blocked", "That name isn't allowed. Try the gym's real name."],
+    ["city_required", "Pick a city from the list."],
+    ["too_many_unlisted_gyms", "You've added 3 gyms already. Pick one of them, or choose Free agent for now."],
+    ["rate_limited", "Too many new gyms today. Try again tomorrow."],
+    ["gym_not_selectable", "That gym isn't available. Pick another one."],
+    ["invalid_instagram_handle", "That Instagram handle isn't valid."],
+  ])("keeps the athlete on the step with inline copy on %s (profile saved)", async (hint, copy) => {
+    mockHomeGym = [hintError(hint)];
+    const { result } = renderSubmit(false, NEW_GYM_FIELD);
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await result.current.submit(NEW_VALUES);
+    });
+    expect(result.current.error).toBe(copy);
+    expect(result.current.loading).toBe(false);
+    expect(mockUpdates).toHaveLength(1);
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(mockRefreshAthlete).not.toHaveBeenCalled();
+    expect(outcome).toEqual({ ok: false, code: expect.any(String) });
+  });
+
+  it("returns GYM_EXISTS so the step can reopen the sheet on the listed gym", async () => {
+    mockHomeGym = [hintError("gym_exists", "g-listed")];
+    const { result } = renderSubmit(false, NEW_GYM_FIELD);
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await result.current.submit(NEW_VALUES);
+    });
+    expect(outcome).toEqual({ ok: false, code: "GYM_EXISTS" });
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it("retries gym_changed_retry once inside the wrapper and succeeds", async () => {
+    mockHomeGym = [hintError("gym_changed_retry"), SET_G1];
+    const { result } = renderSubmit(false);
+    await act(async () => {
+      await result.current.submit(VALUES);
+    });
+    expect(homeGymCalls()).toHaveLength(2);
+    expect(result.current.error).toBeNull();
+    expect(mockReplace).toHaveBeenCalledWith("/");
+  });
+
+  it("shows the retry copy when gym_changed_retry also fails the second time", async () => {
+    mockHomeGym = [hintError("gym_changed_retry")];
+    const { result } = renderSubmit(false);
+    await act(async () => {
+      await result.current.submit(VALUES);
+    });
+    expect(homeGymCalls()).toHaveLength(2);
+    expect(result.current.error).toBe("Couldn't save. Try again.");
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it("shows the connection fallback for an unexpected failure", async () => {
+    mockHomeGym = [{ data: null, error: { code: "", message: "TypeError: Network request failed", details: "", hint: "" } }];
+    const { result } = renderSubmit(false);
+    await act(async () => {
+      await result.current.submit(VALUES);
+    });
+    expect(result.current.error).toBe("Couldn't save your gym. Check your connection and try again.");
+  });
+
+  it("a retry after a refusal updates the inserted row instead of inserting again", async () => {
+    mockHomeGym = [hintError("rate_limited"), SET_G1];
+    const { result } = renderSubmit(false, MEMBER_BLANK_GYM, null);
+    await act(async () => {
+      await result.current.submit(VALUES);
+    });
+    expect(mockInsertCount).toBe(1);
+    await act(async () => {
+      await result.current.submit(VALUES);
+    });
+    expect(mockInsertCount).toBe(1);
+    expect(mockCalls).toContain("update:athletes");
+    expect(mockReplace).toHaveBeenCalledWith("/");
+  });
+
+  it("records the waiver acknowledgement after the profile insert and BEFORE set_my_home_gym (review minor 1)", async () => {
+    mockAckExists = false;
+    mockHomeGym = [hintError("gym_exists", "g-listed")];
+    const { result } = renderSubmit(false, NEW_GYM_FIELD, null);
+    await act(async () => {
+      await result.current.submit(NEW_VALUES);
+    });
+    const order = mockCalls.map((c) => c.split(":").slice(0, 2).join(":"));
+    const insertAthlete = order.indexOf("insert:athletes");
+    const insertAck = order.indexOf("insert:waiver_acknowledgements");
+    const gym = order.indexOf("rpc:set_my_home_gym");
+    expect(insertAthlete).toBeGreaterThanOrEqual(0);
+    expect(insertAck).toBeGreaterThan(insertAthlete);
+    expect(gym).toBeGreaterThan(insertAck);
+    // A gym refusal still leaves the legal agreement saved.
+    expect(result.current.error).not.toBeNull();
+  });
+
+  it.each([
+    ["RPC_MISSING", { code: "PGRST202", message: "Could not find the function", details: "", hint: "" }],
+    ["NOT_AUTHORIZED", { code: "P0001", message: "not authorized", details: "", hint: "not_authorized" }],
+    ["an unexpected failure", { code: "", message: "TypeError: Network request failed", details: "", hint: "" }],
+  ])("shows the neutral copy for %s on a screen with no gym field (invite setup)", async (_label, error) => {
+    mockHomeGym = [{ data: null, error }];
+    const { result } = renderSubmit(false, NEW_GYM_FIELD, "me-1", false);
+    await act(async () => {
+      await result.current.submit({ ...VALUES, gymId: "free_agent" });
+    });
+    expect(result.current.error).toBe("Couldn't save. Try again.");
+  });
+
+  it("keeps the gym copy for those failures on the setup step (it has a gym field)", async () => {
+    mockHomeGym = [{ data: null, error: { code: "P0001", message: "not authorized", details: "", hint: "not_authorized" } }];
+    const { result } = renderSubmit(false);
+    await act(async () => {
+      await result.current.submit(VALUES);
+    });
+    expect(result.current.error).toBe("Sign in again to pick your gym.");
+  });
+
+  it("clearGymError drops a gym refusal but never a profile save error (review minor 5)", async () => {
+    mockHomeGym = [hintError("gym_exists", "g-listed")];
+    const { result } = renderSubmit(false, NEW_GYM_FIELD);
+    await act(async () => {
+      await result.current.submit(NEW_VALUES);
+    });
+    expect(result.current.error).not.toBeNull();
+    act(() => result.current.clearGymError());
+    expect(result.current.error).toBeNull();
+
+    mockStatus = "pending";
+    mockHomeGym = [SET_G1];
+    await act(async () => {
+      await result.current.submit(VALUES);
+    });
+    expect(result.current.error).toBe("Profile saved but activation failed. Please try again.");
+    act(() => result.current.clearGymError());
+    expect(result.current.error).toBe("Profile saved but activation failed. Please try again.");
+  });
+
+  it("ignores a second tap while a submit runs", async () => {
+    const { result } = renderSubmit(false);
+    await act(async () => {
+      await Promise.all([result.current.submit(VALUES), result.current.submit(VALUES)]);
+    });
+    expect(homeGymCalls()).toHaveLength(1);
+    expect(mockUpdates).toHaveLength(1);
+  });
+
+  it("reports an activation failure after the gym is set", async () => {
+    mockStatus = "pending";
+    const { result } = renderSubmit(false);
+    await act(async () => {
+      await result.current.submit(VALUES);
+    });
+    expect(result.current.error).toBe("Profile saved but activation failed. Please try again.");
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 });

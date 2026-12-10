@@ -5,12 +5,15 @@ import { Button } from "@/components/ui/elo-system/button";
 import { useAuth } from "@/lib/auth/hooks";
 import { useSetupSubmit } from "@/lib/profile-setup/use-setup-submit";
 import { gymInstagramField, type GymAccess } from "@/lib/profile-setup/gym-instagram";
-import { formatInstagramHandle } from "@jits/shared/utils";
-import type { GymOption, SetupAthleteRow } from "@/lib/profile-setup/use-setup-data";
+import { formatInstagramHandle, normalizeInstagramHandle } from "@jits/shared/utils";
+import type { SetupAthleteRow } from "@/lib/profile-setup/use-setup-data";
+import { usePickedGymHandle, type HandleGym } from "@/lib/profile-setup/use-picked-gym-handle";
 import { IdentityStep } from "./identity-step";
 import { TosStep } from "./tos-step";
 import { TrainingStep } from "./training-step";
-import { FREE_AGENT_OPTION, type WizardStep, type WizardValues } from "./types";
+import { SignupLocationCard } from "./signup-location-card";
+import { useSignupLocation } from "@/lib/profile-setup/signup-location/use-signup-location";
+import { FREE_AGENT_OPTION, NEW_GYM_OPTION, type SelectedGym, type WizardStep, type WizardValues } from "./types";
 import { WizardProgress } from "./wizard-progress";
 
 const STEP_LABELS: Record<WizardStep, string> = {
@@ -44,7 +47,8 @@ function deriveSsoName(meta: Record<string, unknown> | undefined): {
 interface SetupWizardProps {
   authUserId: string;
   athlete: SetupAthleteRow | null;
-  gyms: GymOption[];
+  /** The athlete's current gym (any status); see `useSetupData`. */
+  currentGym?: SelectedGym | null;
   cities: string[];
   waiverId: string | null;
   hasAcceptedTos: boolean;
@@ -56,7 +60,7 @@ interface SetupWizardProps {
 export function SetupWizard({
   authUserId,
   athlete,
-  gyms,
+  currentGym = null,
   cities,
   waiverId,
   hasAcceptedTos,
@@ -86,16 +90,17 @@ export function SetupWizard({
     // No pre-selection for new signups: gymId starts empty so the user must
     // actively pick a real gym or free agent. The edit flow seeds the existing
     // gym, or the free-agent sentinel when the athlete is already a free agent.
+    // `currentGym.id` wins: a merged entry is read as its target (jits-6mk1.5).
     gymId: athlete?.free_agent
       ? FREE_AGENT_OPTION
-      : (athlete?.primary_gym_id ?? ""),
+      : (currentGym?.id ?? athlete?.primary_gym_id ?? ""),
     gender: athlete?.gender ?? "",
     dateOfBirth: athlete?.date_of_birth ?? "",
     city: athlete?.city ?? "",
     instagram: formatInstagramHandle(athlete?.instagram_handle),
-    gymInstagram: formatInstagramHandle(
-      gyms.find((g) => g.id === athlete?.primary_gym_id)?.instagram_handle,
-    ),
+    gymInstagram: formatInstagramHandle(currentGym?.instagramHandle),
+    gym: athlete?.free_agent ? null : currentGym,
+    newGym: null,
   });
   const currentIdx = steps.indexOf(currentStep);
 
@@ -110,18 +115,66 @@ export function SetupWizard({
     [],
   );
 
+  // The picked gym's stored handle comes with it (search row, current gym);
+  // the inviter's gym has none, so it is read by id (jits-jtqh). Edit Profile
+  // whose current gym read failed keeps `primary_gym_id` with no gym data:
+  // its handle is read by id too, so a member still sees it read-only.
+  const [idHandle, setIdHandle] = React.useState<{ gymId: string; handle: string } | null>(null);
+  const handleGym = React.useMemo<HandleGym | null>(() => {
+    if (values.gym) return values.gym;
+    const id = values.gymId;
+    if (!id || id === FREE_AGENT_OPTION || id === NEW_GYM_OPTION) return null;
+    const known = idHandle?.gymId === id ? idHandle.handle : null;
+    return { id, instagramHandle: known, handleUnknown: known === null };
+  }, [values.gym, values.gymId, idHandle]);
   const gymInstagramFor = React.useCallback(
-    (gymId: string) => gymInstagramField(gymId, gyms, gymAccess),
-    [gyms, gymAccess],
+    (gymId: string) => gymInstagramField(gymId, handleGym, gymAccess),
+    [gymAccess, handleGym],
+  );
+  usePickedGymHandle(
+    handleGym,
+    React.useCallback(
+      (gymId: string, handle: string) => {
+        setIdHandle({ gymId, handle });
+        setValues((v) => {
+          const selectedId = v.gym ? v.gym.id : v.gymId;
+          if (selectedId !== gymId || (v.gym && v.gym.instagramHandle !== null)) return v;
+          // Show the stored handle, as a pick with its handle does; a manager
+          // who already typed one keeps it (they may change it).
+          const canManage = gymAccess.isAdmin || gymAccess.managedGymIds.includes(gymId);
+          const keepTyped = canManage && normalizeInstagramHandle(v.gymInstagram) !== null;
+          return {
+            ...v,
+            gym: v.gym ? { ...v.gym, instagramHandle: handle, handleUnknown: false } : v.gym,
+            gymInstagram: keepTyped ? v.gymInstagram : formatInstagramHandle(handle),
+          };
+        });
+      },
+      [gymAccess],
+    ),
   );
 
-  const { loading, error, acceptTos, submit } = useSetupSubmit({
+  const { loading, error, acceptTos, submit, clearGymError } = useSetupSubmit({
     athleteId: athlete?.id ?? null,
     authUserId,
     waiverId,
     isEditing,
     onAfterTos: goNext,
     gymInstagramFor,
+  });
+  // A gym refusal (GYM_EXISTS and friends) is about the choice it was made
+  // for: drop it as soon as the athlete picks something else.
+  React.useEffect(() => {
+    clearGymError();
+  }, [values.gymId, values.newGym, clearGymError]);
+
+  // Signup location card (jits-6mk1.10): first-time setup only, from the
+  // first time "Where you train" shows; held here so it never comes back
+  // during this signup.
+  const location = useSignupLocation({
+    enabled: !isEditing && currentStep === "training",
+    city: values.city,
+    onCity: (city) => onChange({ city }),
   });
 
   const handleExit = React.useCallback(async () => {
@@ -147,12 +200,33 @@ export function SetupWizard({
         <TrainingStep
           values={values}
           onChange={onChange}
-          onSubmit={(v) => submit(v)}
+          onSubmit={submit}
           loading={loading}
           isEditing={isEditing}
-          gyms={gyms}
           cities={cities}
           gymInstagram={gymInstagramFor(values.gymId)}
+          header={
+            location.showCard ? (
+              <SignupLocationCard
+                busy={location.phase === "locating"}
+                onUseLocation={location.requestLocation}
+                onTypeCity={location.typeCity}
+              />
+            ) : null
+          }
+          cityAssist={
+            isEditing
+              ? undefined
+              : {
+                  open: location.cityOpen,
+                  onOpenChange: location.setCityOpen,
+                  hint: location.cityHint,
+                  prefilledCity: location.prefilledCity,
+                  quietSubmit: location.showCard,
+                  gymOpenPending: location.gymOpenPending,
+                  onGymOpenHandled: location.clearGymOpen,
+                }
+          }
         />
       )}
 

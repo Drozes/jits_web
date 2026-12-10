@@ -1,15 +1,9 @@
 import * as React from "react";
 import { supabase } from "@/lib/supabase/client";
-import {
-  adminListAthletes,
-  getAllGyms,
-  type AdminAthlete,
-  type GymOption,
-} from "@jits/shared/api/queries";
+import { adminListAthletes, type AdminAthlete } from "@jits/shared/api/queries";
 
 interface UseAdminMembers {
   members: AdminAthlete[];
-  gyms: GymOption[];
   isLoading: boolean;
   reload: () => void;
   /** Patch a member's platform_role in-place after a successful role change. */
@@ -17,14 +11,14 @@ interface UseAdminMembers {
 }
 
 /**
- * Loads the full member roster + all gyms once for the admin Members screen.
- * The roster feeds the local-filtered member picker (mirrors the gym/city
- * autocomplete) and the gyms feed the gym-owner picker. Cancellation-guarded
+ * Loads the full member roster once for the admin Members screen; it feeds
+ * the local-filtered member picker. The gym-owner picker searches gyms on
+ * the server (`useListedGymSearch`), never a full gym list (jits-jtqh).
+ * Cancellation-guarded
  * per the mobile async pattern; `reload()` bumps a nonce to refetch.
  */
 export function useAdminMembers(): UseAdminMembers {
   const [members, setMembers] = React.useState<AdminAthlete[]>([]);
-  const [gyms, setGyms] = React.useState<GymOption[]>([]);
   const [isLoading, setIsLoading] = React.useState(true);
   const [nonce, setNonce] = React.useState(0);
 
@@ -32,13 +26,9 @@ export function useAdminMembers(): UseAdminMembers {
     let cancelled = false;
     setIsLoading(true);
     void (async () => {
-      const [m, g] = await Promise.all([
-        adminListAthletes(supabase),
-        getAllGyms(supabase),
-      ]);
+      const m = await adminListAthletes(supabase);
       if (cancelled) return;
       setMembers(m);
-      setGyms(g);
       setIsLoading(false);
     })();
     return () => {
@@ -59,5 +49,5 @@ export function useAdminMembers(): UseAdminMembers {
     [],
   );
 
-  return { members, gyms, isLoading, reload, patchRole };
+  return { members, isLoading, reload, patchRole };
 }

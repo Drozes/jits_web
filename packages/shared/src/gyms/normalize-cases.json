@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "source": "jits_web specs/gym-signup-private-gyms/spec.md 6.3; identical rows in jr_be supabase/tests/189_unlisted_gyms_schema_test.sql. A change to one requires the other and a gym_normalizer_version() bump.",
+  "cases": [
+    { "name": "Ronin BJJ", "city": "Toronto, ON, Canada", "normalized": "ronin bjj", "core": "ronin" },
+    { "name": "ronin bjj toronto", "city": "Toronto, ON, Canada", "normalized": "ronin bjj", "core": "ronin" },
+    { "name": "Ronin B.J.J.", "city": "Toronto", "normalized": "ronin bjj", "core": "ronin" },
+    { "name": "Ronin Jiu-Jitsu Academy", "city": null, "normalized": "ronin bjj academy", "core": "ronin" },
+    { "name": "Ronin Brazilian Jiu Jitsu", "city": null, "normalized": "ronin bjj", "core": "ronin" },
+    { "name": "Toronto BJJ", "city": "Toronto, ON, Canada", "normalized": "toronto bjj", "core": "toronto" },
+    { "name": "Gracie Barra Montréal", "city": "Montréal, QC, Canada", "normalized": "gracie barra", "core": "gracie barra" },
+    { "name": "MMA Gym", "city": null, "normalized": "mma gym", "core": "mma gym" },
+    { "name": "10th Planet  Austin", "city": "Austin, TX, USA", "normalized": "10th planet", "core": "10th planet" },
+    { "name": "ÉCOLE DE JIU-JITSU QUÉBEC", "city": "Québec, QC, Canada", "normalized": "ecole de bjj", "core": "ecole de" },
+    { "name": "Łódź Krav Maga ß Œuvre", "city": null, "normalized": "od krav maga uvre", "core": "od krav maga uvre" }
+  ]
+}

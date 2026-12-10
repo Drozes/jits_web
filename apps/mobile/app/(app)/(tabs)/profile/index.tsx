@@ -92,7 +92,7 @@ export default function ProfileScreen() {
   const { athlete } = useRequireAthlete();
   const router = useRouter();
   const tokens = useThemedTokens();
-  const { stats, gymName, eloThisMonth, isLoading, refreshing: profileBusy, onRefresh: refetchProfile } =
+  const { stats, gymName, gymStatus, eloThisMonth, isLoading, refreshing: profileBusy, onRefresh: refetchProfile } =
     useProfileData(athlete?.id, athlete?.primary_gym_id);
   const photo = useProfilePhotoUpload();
 
@@ -136,6 +136,7 @@ export default function ProfileScreen() {
             <ProfileHeader
               athlete={athlete}
               gymName={gymName}
+              gymStatus={gymStatus}
               photo={{ onPress: photo.changePhoto, busy: photo.busy }}
             />
 
