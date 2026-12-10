@@ -158,6 +158,45 @@ import { reel } from "../../support/reel-fixtures";
 import { getAnimatedStyle } from "react-native-reanimated";
 import { useStoriesViewer, type StoriesViewerModel } from "@/components/highlight-viewer/stories/use-stories-viewer";
 
+// Chrome mount counters (jits-19w7.4): how often the face chrome mounts, and
+// how many of its instances JS still holds after a forced GC.
+const mockChromeMounts = { overlay: 0, header: 0 };
+const mockChromeAlive = { overlay: 0, header: 0 };
+const mockChromeGone = new FinalizationRegistry<"overlay" | "header">((name) => {
+  mockChromeAlive[name] -= 1;
+});
+function mockCountMounts(name: "overlay" | "header", Real: React.ComponentType<never>) {
+  return function Counted(p: object) {
+    const React = require("react");
+    React.useState(() => {
+      const token = {};
+      mockChromeMounts[name] += 1;
+      mockChromeAlive[name] += 1;
+      mockChromeGone.register(token, name);
+      return token;
+    });
+    return React.createElement(Real, p);
+  };
+}
+jest.mock("@/components/highlight-viewer/reel-overlay", () => {
+  const actual = jest.requireActual("@/components/highlight-viewer/reel-overlay");
+  return { ...actual, ReelOverlay: mockCountMounts("overlay", actual.ReelOverlay) };
+});
+jest.mock("@/components/highlight-viewer/viewer-header", () => {
+  const actual = jest.requireActual("@/components/highlight-viewer/viewer-header");
+  return { ...actual, ViewerHeader: mockCountMounts("header", actual.ViewerHeader) };
+});
+
+/** A full V8 collection, then a turn for FinalizationRegistry callbacks. */
+async function collectGarbage() {
+  require("v8").setFlagsFromString("--expose-gc");
+  const gc = require("vm").runInNewContext("gc") as () => void;
+  for (let i = 0; i < 5; i++) {
+    gc();
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
 async function flush(n = 4) {
   for (let i = 0; i < n; i++) {
     await act(async () => {
@@ -754,6 +793,25 @@ describe("crash and black-screen fixes (jits-19w7.3)", () => {
     for (let i = 0; i < 5; i++) await tap(10);
     expect(utils.h.onActiveChange).toHaveBeenLastCalledWith("h26", 25);
     expect(fakeViews.mounts).toBe(3);
+  });
+
+  it("jits-19w7.4: across 30 landings the header chrome mounts once per face, and no unmounted page chrome stays reachable from JS", async () => {
+    mockChromeMounts.overlay = mockChromeMounts.header = 0;
+    const items = Array.from({ length: 35 }, (_, i) => reel(i + 1));
+    const utils = await openLane(items, 0);
+    await flush(8);
+    for (let i = 0; i < 30; i++) {
+      await tap(300);
+      await firstFrame(utils, i + 1);
+    }
+    // Mute, close and the bars are updated in place on each face.
+    expect(mockChromeMounts.header).toBe(3);
+    // The page chrome (meta, rail, scrims) belongs to the reel's page and
+    // mounts per landing; once unmounted, nothing in our JS keeps it alive.
+    expect(mockChromeMounts.overlay).toBeGreaterThanOrEqual(30);
+    await collectGarbage();
+    expect(mockChromeAlive.overlay).toBeLessThanOrEqual(3);
+    utils.unmount();
   });
 
   it("C2: a two-reel lane and the first and last reels still keep three views (the spare face is parked)", async () => {
