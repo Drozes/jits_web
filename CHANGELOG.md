@@ -15,6 +15,7 @@ Kit only, for the unlisted-gyms signup (spec `specs/gym-signup-private-gyms/spec
 
 **Changed** (independent review)
 - `SearchSelect` rows without a subtitle are at least 44 px tall (`min-h-[44px]`; `min-h-11` was 38.5 px at rem 14). This also applies to every existing picker.
+- `SearchSelect` reports the opening query in the same event as a trigger open (the effect still covers parent-driven opens), so a parent that derives rows from the query never renders one frame of the previous query's rows on reopen.
 - `SearchSelect` keys rows by index, so a section that recurs out of order or a value in two sections never clashes; the error copy is a polite live region.
 - `CityAutocomplete` scans the list once per query (rows and the no-match check share it), builds the label set only in strict mode, and in strict mode shows the spinner instead of the no-match copy while the list is still loading.
 - Tests: `apps/mobile/__tests__/components/ui/search-select.test.tsx`, `apps/mobile/__tests__/components/profile-setup/city-autocomplete.test.tsx`.

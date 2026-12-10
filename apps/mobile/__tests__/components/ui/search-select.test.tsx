@@ -421,6 +421,40 @@ describe("SearchSelect controlled open", () => {
   });
 });
 
+describe("SearchSelect reopen with a parent-owned query", () => {
+  it("never renders the previous query's rows on the reopening frame", () => {
+    const rendered: string[] = [];
+    function Probe({ id }: { id: string }) {
+      rendered.push(id);
+      return null;
+    }
+    function Parent() {
+      const [q, setQ] = React.useState("");
+      const options = q ? [{ label: `match ${q}`, value: "m", leading: <Probe id={q} /> }] : [];
+      return (
+        <SearchSelect
+          testID={T}
+          value=""
+          onSelect={jest.fn()}
+          title="City"
+          placeholder="Select"
+          options={options}
+          onQueryChange={setQ}
+        />
+      );
+    }
+    const s = render(<Parent />);
+    open(s);
+    type(s, "ron");
+    expect(rendered).toContain("ron");
+    fireEvent.press(s.getByTestId(`${T}-close`));
+    rendered.length = 0;
+    open(s);
+    expect(rendered).not.toContain("ron");
+    expect(s.queryByTestId(`${T}-option-m`)).toBeNull();
+  });
+});
+
 describe("existing callers are unchanged", () => {
   it("a plain list has no headers, no pinned rows and the old empty states", () => {
     const opts = [

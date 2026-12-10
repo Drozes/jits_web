@@ -234,12 +234,14 @@ export function SearchSelect({
     reportQuery(next.trim());
   };
 
-  // Side effects of an opening: report the starting query, then onOpen.
-  // Starts false so a picker mounted open still reports and fires onOpen.
+  // Side effects of an opening: report the starting query, then onOpen. A
+  // trigger open already reported it synchronously (see openPicker), so the
+  // dedupe makes this a no-op then; it does the work for parent-driven opens.
+  // The dedupe is safe without a reset: the parent already holds whatever was
+  // last reported. Starts false so a picker mounted open still reports.
   const opened = React.useRef(false);
   React.useEffect(() => {
     if (open && !opened.current) {
-      lastReported.current = null;
       reportQuery((initialQuery ?? "").trim());
       onOpen?.();
     }
@@ -249,6 +251,10 @@ export function SearchSelect({
 
   const openPicker = () => {
     if (disabled) return;
+    // Report in the same event as the open so a parent that derives rows from
+    // the query (CityAutocomplete) renders the opening frame with the new
+    // query, never one frame of the previous query's rows.
+    reportQuery((initialQuery ?? "").trim());
     requestOpen(true);
   };
   const close = () => requestOpen(false);
