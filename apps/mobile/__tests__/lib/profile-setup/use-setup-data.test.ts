@@ -58,7 +58,8 @@ const ATHLETE = {
 
 function seed(athlete: Res) {
   mockTables.athletes = [athlete];
-  mockTables.gyms = [{ data: [{ id: "g1", name: "Gym", city: "Toronto" }], error: null }];
+  // No gym list read (jits-jtqh): only the current gym is read, by id.
+  mockTables.gyms = [];
   mockTables.waivers = [{ data: { id: "w1" }, error: null }];
   mockTables.waiver_acknowledgements = [{ data: null, error: null }];
   mockTables.gym_managers = [{ data: [], error: null }];
@@ -213,13 +214,16 @@ describe("City suggestions (jits-n1f3)", () => {
     expect(result.current.data?.cities).toEqual(["Toronto, ON, Canada", "Austin, TX, USA"]);
   });
 
-  it("falls back to the active gyms' cities on an older backend without the RPC", async () => {
+  it("has no suggestions on an older backend without the RPC (never a gym list read, jits-jtqh)", async () => {
     seed({ data: ATHLETE, error: null });
+    const fromSpy = jest.spyOn(require("@/lib/supabase/client").supabase, "from");
     const { result } = renderHook(() => useSetupData("u-1"));
 
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.error).toBeNull();
-    expect(result.current.data?.cities).toEqual(["Toronto"]);
+    expect(result.current.data?.cities).toEqual([]);
+    expect(fromSpy).not.toHaveBeenCalledWith("gyms");
+    expect(result.current.data).not.toHaveProperty("gyms");
   });
 
   it("a throwing RPC call never fails the load", async () => {
@@ -229,20 +233,16 @@ describe("City suggestions (jits-n1f3)", () => {
 
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.error).toBeNull();
-    expect(result.current.data?.cities).toEqual(["Toronto"]);
+    expect(result.current.data?.cities).toEqual([]);
   });
 
-  it("buildCitySuggestions: dedupes labels, falls back on error, empty or null", () => {
-    const gyms = [
-      { id: "a", name: "A", city: " Vancouver ", instagram_handle: null },
-      { id: "b", name: "B", city: "Austin", instagram_handle: null },
-      { id: "c", name: "C", city: null, instagram_handle: null },
-    ];
-    expect(
-      buildCitySuggestions({ ok: true, data: [...SUGGESTED, SUGGESTED[0]] }, gyms),
-    ).toEqual(["Toronto, ON, Canada", "Austin, TX, USA"]);
-    expect(buildCitySuggestions({ ok: true, data: [] }, gyms)).toEqual(["Austin", "Vancouver"]);
-    expect(buildCitySuggestions({ ok: false, error: { code: "RPC_MISSING", message: "x" } }, gyms)).toEqual(["Austin", "Vancouver"]);
-    expect(buildCitySuggestions(null, [])).toEqual(["Toronto", "Vancouver"]);
+  it("buildCitySuggestions: dedupes labels; empty on error, an empty list or null", () => {
+    expect(buildCitySuggestions({ ok: true, data: [...SUGGESTED, SUGGESTED[0]] })).toEqual([
+      "Toronto, ON, Canada",
+      "Austin, TX, USA",
+    ]);
+    expect(buildCitySuggestions({ ok: true, data: [] })).toEqual([]);
+    expect(buildCitySuggestions({ ok: false, error: { code: "RPC_MISSING", message: "x" } })).toEqual([]);
+    expect(buildCitySuggestions(null)).toEqual([]);
   });
 });

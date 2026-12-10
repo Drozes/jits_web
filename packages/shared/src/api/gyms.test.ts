@@ -10,6 +10,7 @@ import {
   adminRenameUnlistedGym,
   adminUndoGymMerge,
   getGymCitySuggestions,
+  getGymInstagramHandle,
   getMyInviterGym,
   logGymCityUnsupported,
   mapAdminGymError,
@@ -399,5 +400,38 @@ describe("admin queue (pending B6, contract 7aa8212)", () => {
         error: { code: "ADMIN_GYM_ACTION_FAILED", hint },
       });
     }
+  });
+});
+
+describe("getGymInstagramHandle (jits-jtqh)", () => {
+  function table(result: { data: unknown; error: unknown } | "throw") {
+    const calls: [string, unknown[]][] = [];
+    const builder: Record<string, unknown> = {};
+    for (const m of ["select", "eq"]) {
+      builder[m] = (...a: unknown[]) => {
+        calls.push([m, a]);
+        return builder;
+      };
+    }
+    builder.maybeSingle = () => (result === "throw" ? Promise.reject(new Error("net")) : Promise.resolve(result));
+    const from = vi.fn(() => builder);
+    return { supabase: { from } as never, from, calls };
+  }
+
+  it("reads one gym's handle by id (a single-row read, never a list)", async () => {
+    const t = table({ data: { instagram_handle: "lotus.club" }, error: null });
+    expect(await getGymInstagramHandle(t.supabase, "u7")).toBe("lotus.club");
+    expect(t.from).toHaveBeenCalledWith("gyms");
+    expect(t.calls).toEqual([
+      ["select", ["instagram_handle"]],
+      ["eq", ["id", "u7"]],
+    ]);
+  });
+
+  it("is null without a handle, without a row, on an error or a throw", async () => {
+    expect(await getGymInstagramHandle(table({ data: { instagram_handle: null }, error: null }).supabase, "g")).toBeNull();
+    expect(await getGymInstagramHandle(table({ data: null, error: null }).supabase, "g")).toBeNull();
+    expect(await getGymInstagramHandle(table({ data: null, error: { code: "PGRST000", message: "x" } }).supabase, "g")).toBeNull();
+    expect(await getGymInstagramHandle(table("throw").supabase, "g")).toBeNull();
   });
 });

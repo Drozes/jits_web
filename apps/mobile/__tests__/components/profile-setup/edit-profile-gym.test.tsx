@@ -92,7 +92,6 @@ async function renderEdit(currentGym: SelectedGym | null, athlete = ATHLETE) {
     <SetupWizard
       authUserId="u1"
       athlete={athlete as never}
-      gyms={[]}
       cities={[]}
       waiverId="w1"
       hasAcceptedTos

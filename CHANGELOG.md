@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+### Mobile: no client-side fetch of every active gym (jits-jtqh)
+
+PostgREST caps a response at 1,000 rows and production will hold about 8,700 seeded gyms, so no mobile code path reads the whole active gym list any more. JS only (OTA-eligible, runtime 1.1, ships with Option E); no backend change.
+
+**Added**
+- `packages/shared/src/api/gyms.ts`: `getGymInstagramHandle(supabase, gymId)`, a single-row `gyms.instagram_handle` read by id (null on no handle, no row, an error or a throw).
+- `apps/mobile/lib/profile-setup/use-picked-gym-handle.ts`: reads the stored handle of a picked gym that came without one (the inviter's gym from `get_my_inviter_gym`), once per gym id per wizard mount, and the wizard shows it as a pick with a handle would (read-only for a member; a manager who already typed keeps the typed value).
+- Tests: `apps/mobile/__tests__/components/profile-setup/picked-gym-handle.test.tsx`, `apps/mobile/__tests__/components/admin/member-gym-owner-section.test.tsx`, and `getGymInstagramHandle` cases in `packages/shared/src/api/gyms.test.ts`.
+
+**Changed**
+- `apps/mobile/lib/profile-setup/use-setup-data.ts`: the active gym list query and `SetupBootstrap.gyms` are gone. City suggestions come from `gym_city_suggestions` only; without the RPC (or with an empty answer) there are none, and the City search shows its "Start typing" hint (typing searches the offline city list as before).
+- `apps/mobile/lib/profile-setup/gym-instagram.ts`: `gymInstagramField(gymId, gym, access)` takes the selected gym (its own stored handle) instead of a gym list; `SetupWizard` lost its `gyms` prop.
+- `apps/mobile/components/admin/member-gym-owner-section.tsx`: the Admin > Members gym-owner picker searches listed gyms on the server (`useListedGymSearch`, `search_gyms` with listed-only, 2+ letters) instead of filtering a full list; gyms the member owns are still left out. `useAdminMembers` no longer loads gyms.
+
+**Fixed**
+- A gym manager who picked the inviter's gym in setup saw a blank gym Instagram field, and submitting it cleared the gym's stored handle; the field now shows the stored handle.
+
+**Removed**
+- `packages/shared/src/api/queries.ts`: `getAllGyms` and its `GymOption` type (no other caller, web included), with `packages/shared/src/api/get-all-gyms.test.ts`.
+
 ### Shared city list: every label is "City, Region, Country" (jr_be-3252)
 
 jr_be's `parse_city_label` (the `search_gyms` city tier and the gym seed loader) only accepts labels with exactly three ", " parts, so an athlete who picked "Washington, D.C., DC, USA" got no city tier in gym search. JS only (OTA-eligible).

@@ -94,7 +94,6 @@ const never = () => new Promise<never>(() => {});
 const PROPS = {
   authUserId: "u1",
   athlete: null,
-  gyms: [],
   cities: [],
   waiverId: "w1",
   hasAcceptedTos: true,

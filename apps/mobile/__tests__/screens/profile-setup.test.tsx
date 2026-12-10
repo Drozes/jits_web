@@ -60,7 +60,6 @@ const PENDING = {
 
 function seed(athlete: Res) {
   mockTables.athletes = [athlete];
-  mockTables.gyms = [{ data: [], error: null }];
   mockTables.waivers = [{ data: { id: "w1" }, error: null }];
   mockTables.waiver_acknowledgements = [{ data: null, error: null }];
 }

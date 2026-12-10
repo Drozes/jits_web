@@ -430,6 +430,22 @@ export async function getMyInviterGym(supabase: Client): Promise<GymResult<Invit
   return parsed ? { ok: true, data: parsed } : { ok: false, error: UNEXPECTED };
 }
 
+/**
+ * One gym's stored (normalized) Instagram handle, by id, or null when it has
+ * none, the row cannot be read, or the read fails (never throws). For a gym
+ * picked from a source that does not carry the handle, such as the inviter's
+ * `_gym_brief` (jits-jtqh); a single-row read, never a list.
+ */
+export async function getGymInstagramHandle(supabase: Client, gymId: string): Promise<string | null> {
+  try {
+    const { data, error } = await supabase.from("gyms").select("instagram_handle").eq("id", gymId).maybeSingle();
+    if (error || !data) return null;
+    return str((data as { instagram_handle?: unknown }).instagram_handle);
+  } catch {
+    return null;
+  }
+}
+
 // --- log_gym_city_unsupported (B4, spec 8.6) -------------------------------
 
 /** Logs a non-US/Canada city at gym entry (PM9). The server never raises; fire and forget. */

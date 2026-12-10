@@ -5,8 +5,9 @@ import { Button } from "@/components/ui/elo-system/button";
 import { useAuth } from "@/lib/auth/hooks";
 import { useSetupSubmit } from "@/lib/profile-setup/use-setup-submit";
 import { gymInstagramField, type GymAccess } from "@/lib/profile-setup/gym-instagram";
-import { formatInstagramHandle } from "@jits/shared/utils";
-import type { GymOption, SetupAthleteRow } from "@/lib/profile-setup/use-setup-data";
+import { formatInstagramHandle, normalizeInstagramHandle } from "@jits/shared/utils";
+import type { SetupAthleteRow } from "@/lib/profile-setup/use-setup-data";
+import { usePickedGymHandle } from "@/lib/profile-setup/use-picked-gym-handle";
 import { IdentityStep } from "./identity-step";
 import { TosStep } from "./tos-step";
 import { TrainingStep } from "./training-step";
@@ -46,7 +47,6 @@ function deriveSsoName(meta: Record<string, unknown> | undefined): {
 interface SetupWizardProps {
   authUserId: string;
   athlete: SetupAthleteRow | null;
-  gyms: GymOption[];
   /** The athlete's current gym (any status); see `useSetupData`. */
   currentGym?: SelectedGym | null;
   cities: string[];
@@ -60,7 +60,6 @@ interface SetupWizardProps {
 export function SetupWizard({
   authUserId,
   athlete,
-  gyms,
   currentGym = null,
   cities,
   waiverId,
@@ -99,10 +98,7 @@ export function SetupWizard({
     dateOfBirth: athlete?.date_of_birth ?? "",
     city: athlete?.city ?? "",
     instagram: formatInstagramHandle(athlete?.instagram_handle),
-    gymInstagram: formatInstagramHandle(
-      currentGym?.instagramHandle ??
-        gyms.find((g) => g.id === athlete?.primary_gym_id)?.instagram_handle,
-    ),
+    gymInstagram: formatInstagramHandle(currentGym?.instagramHandle),
     gym: athlete?.free_agent ? null : currentGym,
     newGym: null,
   });
@@ -119,17 +115,31 @@ export function SetupWizard({
     [],
   );
 
-  // The picked gym's stored handle comes with its search row; the loaded
-  // active list covers a gym picked before this change.
-  const pickedGym = values.gym;
+  // The picked gym's stored handle comes with it (search row, current gym);
+  // the inviter's gym has none, so it is read by id (jits-jtqh).
+  const pickedGym = values.gym ?? null;
   const gymInstagramFor = React.useCallback(
-    (gymId: string) => {
-      const known: GymOption[] = pickedGym
-        ? [...gyms, { id: pickedGym.id, name: pickedGym.name, city: null, instagram_handle: pickedGym.instagramHandle }]
-        : gyms;
-      return gymInstagramField(gymId, known, gymAccess);
-    },
-    [gyms, gymAccess, pickedGym],
+    (gymId: string) => gymInstagramField(gymId, pickedGym, gymAccess),
+    [gymAccess, pickedGym],
+  );
+  usePickedGymHandle(
+    pickedGym,
+    React.useCallback(
+      (gymId: string, handle: string) =>
+        setValues((v) => {
+          if (!v.gym || v.gym.id !== gymId || v.gym.instagramHandle !== null) return v;
+          // Show the stored handle, as a pick with its handle does; a manager
+          // who already typed one keeps it (they may change it).
+          const canManage = gymAccess.isAdmin || gymAccess.managedGymIds.includes(gymId);
+          const keepTyped = canManage && normalizeInstagramHandle(v.gymInstagram) !== null;
+          return {
+            ...v,
+            gym: { ...v.gym, instagramHandle: handle },
+            gymInstagram: keepTyped ? v.gymInstagram : formatInstagramHandle(handle),
+          };
+        }),
+      [gymAccess],
+    ),
   );
 
   const { loading, error, acceptTos, submit, clearGymError } = useSetupSubmit({
