@@ -25,8 +25,17 @@ import { addPlayed } from "./stories-math";
  *   on both platforms): a slot that must not play is always paused.
  * - It plays only while the app is active, the screen focused, no sheet is
  *   open and the mute preference has been read.
- * - The poster covers a slot until its item has played AND a frame is up
- *   (a paused, never-played AVPlayer item can be black).
+ * - One native `replaceAsync` per player at a time (jits-19w7.3, C1):
+ *   expo-video's iOS source loader is not thread-safe, so overlapping swaps
+ *   on one player can crash natively. A slot keeps at most one call in
+ *   flight plus the latest source it wants; when the call settles, only
+ *   that latest source is issued (a superseded result is dropped, never
+ *   re-issued).
+ * - The poster covers a slot until a frame of its current item is up: the
+ *   VideoView's `onFirstFrameRender` for a new item, or, after a seek or a
+ *   rewind (iOS does not fire it again for the same item), playback that
+ *   moved past the seek point. Never `readyToPlay` or `playingChange` alone
+ *   (both come before a frame is drawn; jits-19w7.3 B3, B4).
  */
 export interface SlotSnapshot {
   /** The slot serving this page, null when no player is assigned. */
@@ -76,6 +85,18 @@ interface Slot {
   lastTime: number | null;
   /** The render version of the loaded item (the watched version, spec 8.9). */
   version: number | null;
+  /** A native `replaceAsync` is running on this slot's player (at most one, C1). */
+  inFlight: boolean;
+  /** The `seq` of the last load handed to the player (the slot's latest load is issued when this differs). */
+  issuedSeq: number;
+  /** The latest load re-signs the item already shown (telemetry `resigned`). */
+  resigned: boolean;
+  /** The latest load keeps this position (a re-sign of the same render), s; 0 starts over. */
+  resumeAt: number;
+  /** Playback past this time proves a frame is up after a seek or rewind (B3), s. */
+  frameFrom: number;
+  /** The first frame of the current item was reported to telemetry. */
+  frameReported: boolean;
 }
 
 interface Offer {
@@ -100,7 +121,29 @@ function safe(fn: () => void): void {
 }
 
 function emptySlot(): Slot {
-  return { index: null, key: null, url: null, seq: 0, doneSeq: 0, ready: false, played: false, firstFrame: false, progress: 0, offAspect: false, wantPlay: false, ended: false, playedS: 0, lastTime: null, version: null };
+  return {
+    index: null,
+    key: null,
+    url: null,
+    seq: 0,
+    doneSeq: 0,
+    ready: false,
+    played: false,
+    firstFrame: false,
+    progress: 0,
+    offAspect: false,
+    wantPlay: false,
+    ended: false,
+    playedS: 0,
+    lastTime: null,
+    version: null,
+    inFlight: false,
+    issuedSeq: 0,
+    resigned: false,
+    resumeAt: 0,
+    frameFrom: 0,
+    frameReported: false,
+  };
 }
 
 export class ReelPoolController {
@@ -161,7 +204,8 @@ export class ReelPoolController {
     let snap = NO_SLOT;
     if (k !== null) {
       const s = this.slots[k];
-      const covered = !(s.url !== null && s.played && (s.firstFrame || s.ready));
+      // A frame of the current item is up (B4: never readyToPlay or playingChange alone).
+      const covered = !(s.url !== null && s.firstFrame);
       snap = {
         slot: k,
         player: this.players[k],
@@ -248,10 +292,11 @@ export class ReelPoolController {
       s.key = null;
       s.url = null;
       s.version = null;
-      s.ready = s.played = s.firstFrame = s.offAspect = s.ended = false;
+      s.ready = s.played = s.firstFrame = s.offAspect = s.ended = s.frameReported = false;
       s.progress = 0;
       s.playedS = 0;
       s.lastTime = null;
+      s.frameFrom = 0;
       this.pauseSlot(k);
       const offer = index === null ? undefined : this.offered.get(index);
       if (offer) this.load(k, offer);
@@ -361,9 +406,15 @@ export class ReelPoolController {
     this.applyPlayback();
   }
 
-  /** (Re)arms the pool when the viewer mounts. */
+  /** (Re)arms the pool when the viewer mounts (a load queued while released goes out now). */
   start(): void {
     this.alive = true;
+    this.slots.forEach((_s, k) => this.issue(k));
+  }
+
+  /** Native swaps running now, per player (at most 1 each; tests and diagnostics). */
+  inFlight(): number[] {
+    return this.slots.map((s) => (s.inFlight ? 1 : 0));
   }
 
   release(): void {
@@ -394,13 +445,22 @@ export class ReelPoolController {
     }
   }
 
+  /** The slot's VideoView drew the first frame of its item (`onFirstFrameRender`). */
   firstFrame(k: number): void {
     const s = this.slots[k];
-    if (s.doneSeq === s.seq && s.url && !s.firstFrame) {
-      s.firstFrame = true;
+    if (s.doneSeq !== s.seq || !s.url) return;
+    if (!s.frameReported) {
+      s.frameReported = true;
       this.hooks.firstFrame?.(k);
-      this.emit();
     }
+    this.frameUp(k);
+  }
+
+  private frameUp(k: number): void {
+    const s = this.slots[k];
+    if (s.firstFrame) return;
+    s.firstFrame = true;
+    this.emit();
   }
 
   videoSize(k: number, width: number, height: number): void {
@@ -415,6 +475,13 @@ export class ReelPoolController {
   timeUpdate(k: number, currentTime: number, duration: number): void {
     const s = this.slots[k];
     if (s.index !== this.active || !(duration > 0) || s.ended) return;
+    // After a seek or rewind iOS never fires onFirstFrameRender again for the
+    // same item: two time updates moving forward past the seek point, while
+    // the slot is meant to play, prove playback (so frames) is on screen. Two,
+    // so a time update still on its way from before the seek never counts.
+    if (!s.firstFrame && s.wantPlay && s.url && s.doneSeq === s.seq && s.lastTime !== null && s.lastTime >= s.frameFrom && currentTime > s.lastTime) {
+      this.frameUp(k);
+    }
     if (s.wantPlay) s.playedS = addPlayed(s.playedS, s.lastTime, currentTime);
     s.lastTime = currentTime;
     s.progress = Math.max(0, Math.min(1, currentTime / duration));
@@ -441,29 +508,55 @@ export class ReelPoolController {
     const { key, source } = offer;
     if (s.url === source.url) return;
     if (this.now() - offer.signedAt >= offer.maxAgeMs) return; // expired: the page re-signs
-    const player = this.players[k];
     const sameKey = s.key === key && s.url !== null;
     let at = 0;
-    if (sameKey) safe(() => (at = player.currentTime));
+    if (sameKey) safe(() => (at = this.players[k].currentTime));
+    // The old item stops now: the new one lands paused and plays when it settles.
+    this.pauseSlot(k);
     s.key = key;
     s.url = source.url;
     s.version = source.version;
     if (!sameKey) {
-      s.ready = s.played = s.firstFrame = s.offAspect = s.ended = false;
+      s.ready = s.played = s.offAspect = s.ended = false;
       s.progress = 0;
       s.playedS = 0;
     }
+    // A new item in the layer: the poster covers it until its own first frame (B3).
+    s.firstFrame = false;
+    s.frameReported = false;
+    s.frameFrom = at;
     s.lastTime = null;
-    // A new item lands paused: the intent is re-applied once it settles.
-    s.wantPlay = false;
-    const seq = ++s.seq;
-    this.hooks.sourceAttached?.(k, sameKey);
+    s.resigned = sameKey;
+    s.resumeAt = at;
+    s.seq += 1;
+    this.issue(k);
+  }
+
+  /**
+   * Hands the slot's latest load to its player, unless a swap is already
+   * running there (C1): that one settles first, then only the latest goes.
+   * A superseded result is dropped; nothing is ever re-issued for it.
+   */
+  private issue(k: number): void {
+    const s = this.slots[k];
+    if (s.inFlight || !this.alive || s.url === null || s.issuedSeq === s.seq) return;
+    const player = this.players[k];
+    const seq = s.seq;
+    const url = s.url;
+    const at = s.resumeAt;
+    s.issuedSeq = seq;
+    s.inFlight = true;
+    this.hooks.sourceAttached?.(k, s.resigned);
     const settle = (ok: boolean) => {
-      if (!this.alive) return;
+      s.inFlight = false;
+      if (!this.alive) {
+        // Released meanwhile: a re-armed pool (`start`) issues the latest load again.
+        s.issuedSeq = -1;
+        return;
+      }
       if (seq !== s.seq) {
-        // Superseded: if the latest swap already landed, this stale one may
-        // have replaced its item, so load the latest URL again.
-        if (s.doneSeq === s.seq && s.url && s.key) this.reload(k);
+        // Superseded while it ran: only the latest wanted source goes out now.
+        this.issue(k);
         return;
       }
       s.doneSeq = seq;
@@ -481,7 +574,7 @@ export class ReelPoolController {
     };
     let swap: Promise<void>;
     try {
-      swap = player.replaceAsync(source.url);
+      swap = player.replaceAsync(url);
     } catch {
       swap = Promise.reject(new Error("released"));
     }
@@ -489,14 +582,6 @@ export class ReelPoolController {
       () => settle(true),
       () => settle(false),
     );
-  }
-
-  private reload(k: number): void {
-    const s = this.slots[k];
-    if (!s.url || !s.key) return;
-    s.url = null;
-    const offer = s.index === null ? undefined : this.offered.get(s.index);
-    if (offer) this.load(k, offer);
   }
 
   private rewind(k: number): void {
@@ -509,6 +594,12 @@ export class ReelPoolController {
     s.progress = 0;
     s.ended = false;
     s.lastTime = null;
+    // The seek leaves the layer on an old (or black) frame and iOS fires no
+    // new onFirstFrameRender for the same item: the poster covers until
+    // playback has moved past 0 again (B3).
+    s.played = false;
+    s.firstFrame = false;
+    s.frameFrom = 0;
   }
 
   /** Always pauses (idempotent); reports the intent change once. */
