@@ -4,7 +4,8 @@
  * - an unlisted current gym shows with the `NOT LISTED YET` tag and GS-22;
  * - a listed one shows neither (GS-2 helper);
  * - a merged entry is read as its target (`readCurrentGym`), and the field
- *   shows and keeps the target even though `primary_gym_id` is the old id.
+ *   shows and keeps the target even though `primary_gym_id` is the old id,
+ *   and Save sends the target id to `set_my_home_gym`.
  */
 import * as React from "react";
 import { act, fireEvent, render } from "@testing-library/react-native";
@@ -130,5 +131,27 @@ describe("Edit Profile current gym (jits-6mk1.5)", () => {
     );
     expect(s.getByTestId("setup-gym").props.accessibilityLabel).toBe("Home Gym, Ronin Grappling Academy (Toronto, ON)");
     expect(s.queryByTestId("setup-gym-not-listed")).toBeNull();
+  });
+
+  it("an inactive current gym (read as listed) shows no tag and the GS-2 helper, as on Profile", async () => {
+    const s = await renderEdit({ id: "u1", name: "Old Gym", cityLabel: "Toronto, ON, Canada", listed: true, instagramHandle: null });
+    expect(s.queryByTestId("setup-gym-not-listed")).toBeNull();
+    expect(s.queryByText(GS22)).toBeNull();
+    expect(s.getByText(GS2)).toBeTruthy();
+  });
+
+  it("Save on a merged current gym submits the target id (set_my_home_gym existing t1)", async () => {
+    const s = await renderEdit(
+      { id: "t1", name: "Ronin Grappling Academy", cityLabel: "Toronto, ON, Canada", listed: true, instagramHandle: null },
+      { ...ATHLETE, primary_gym_id: "m1" },
+    );
+    await act(async () => {
+      fireEvent.press(s.getByTestId("setup-submit"));
+    });
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+    const values = mockSubmit.mock.calls[0][0];
+    expect(values).toMatchObject({ gymId: "t1", gym: { id: "t1" } });
+    const { homeGymInput } = jest.requireActual("@/lib/profile-setup/use-setup-submit") as typeof import("@/lib/profile-setup/use-setup-submit");
+    expect(homeGymInput(values)).toEqual({ mode: "existing", gymId: "t1" });
   });
 });

@@ -153,6 +153,18 @@ describe("useSetupData", () => {
     expect(result.current.data?.currentGym).toMatchObject({ id: "m1", name: "ronin bjj", listed: true });
   });
 
+  it("an inactive current gym is not \"not listed yet\" (no tag in Edit Profile, as on Profile)", async () => {
+    seed({ data: { ...ATHLETE, primary_gym_id: "i1", status: "active" }, error: null });
+    mockTables.gyms.push({
+      data: { id: "i1", name: "Old Gym", city: "Toronto", region: "ON", country: "Canada", status: "inactive", instagram_handle: null, merged_into_id: null },
+      error: null,
+    });
+    const { result } = renderHook(() => useSetupData("u-1"));
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.data?.currentGym).toMatchObject({ id: "i1", name: "Old Gym", listed: true });
+  });
+
   it("has no current gym for a free agent", async () => {
     seed({ data: { ...ATHLETE, primary_gym_id: "u1", free_agent: true }, error: null });
     const { result } = renderHook(() => useSetupData("u-1"));

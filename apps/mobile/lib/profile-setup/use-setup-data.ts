@@ -1,7 +1,7 @@
 import * as React from "react";
 import { ATHLETE_STATUS } from "@jits/shared/constants";
 import { getManagedGyms } from "@jits/shared/api/queries";
-import { buildGymCityLabel, isMergedGym, resolveMergedGym } from "@jits/shared/gyms";
+import { buildGymCityLabel, isMergedGym, isUnlistedGym, resolveMergedGym } from "@jits/shared/gyms";
 import type { SelectedGym } from "@/components/profile-setup/types";
 import { supabase } from "@/lib/supabase/client";
 
@@ -103,8 +103,9 @@ export async function readCurrentGym(gymId: string | null): Promise<SelectedGym 
     id: row.id,
     name: row.name,
     cityLabel: buildGymCityLabel(row.city, row.region, row.country),
-    // A merged entry whose target could not be read is not "not listed yet".
-    listed: row.status === "active" || isMergedGym(row),
+    // Only `unlisted` is "not listed yet" (the tag and GS-22), as on Profile:
+    // an inactive gym, or a merged entry whose target could not be read, is not.
+    listed: !isUnlistedGym(row),
     instagramHandle: row.instagram_handle,
   };
 }

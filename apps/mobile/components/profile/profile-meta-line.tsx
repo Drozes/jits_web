@@ -35,13 +35,20 @@ export function ProfileMetaLine({ gymName, gymStatus, rest }: ProfileMetaLinePro
 
   return (
     <View className="items-center gap-2">
-      <View className="flex-row flex-wrap items-center justify-center gap-2" testID="profile-gym-meta">
+      <View
+        className="flex-row flex-wrap items-center justify-center gap-2"
+        testID="profile-gym-meta"
+        accessible
+        accessibilityLabel={[gymName, "not listed yet", ...rest].join(", ")}
+      >
         <Text className={META_TEXT}>{gymName}</Text>
         <MetaTag testID="profile-gym-not-listed">{GYM_COPY.notListedTag}</MetaTag>
         {rest.length > 0 ? <Text className={META_TEXT}>{`·  ${rest.join(SEP)}`}</Text> : null}
       </View>
       <View className="flex-row items-start gap-2 px-4" testID="profile-gym-unlisted-info">
-        <Info size={13} color={tokens.textTertiary} style={{ marginTop: 2 }} />
+        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Info size={13} color={tokens.textTertiary} style={{ marginTop: 2 }} />
+        </View>
         <Text className="flex-shrink font-body text-caption text-ink-3">{GYM_COPY.unlistedInfo}</Text>
       </View>
     </View>

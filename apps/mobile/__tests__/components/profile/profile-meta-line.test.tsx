@@ -44,6 +44,24 @@ describe("ProfileHeader gym status", () => {
     expect(queryByText("Ronin BJJ  ·  155 lbs  ·  M")).toBeNull();
   });
 
+  it("unlisted: the gym row is one accessible element, and the Info icon is hidden from screen readers", () => {
+    const { getByTestId } = render(<ProfileHeader athlete={athlete} gymName="Ronin BJJ" gymStatus="unlisted" />);
+    const row = getByTestId("profile-gym-meta");
+    expect(row.props.accessible).toBe(true);
+    expect(row.props.accessibilityLabel).toBe("Ronin BJJ, not listed yet, 155 lbs, M");
+    const info = getByTestId("profile-gym-unlisted-info");
+    const iconWrap = info.children[0] as unknown as { props: Record<string, unknown> };
+    expect(iconWrap.props.accessibilityElementsHidden).toBe(true);
+    expect(iconWrap.props.importantForAccessibility).toBe("no-hide-descendants");
+  });
+
+  it("unlisted with no weight or gender: the label is the gym and the tag only", () => {
+    const { getByTestId } = render(
+      <ProfileHeader athlete={{ ...athlete, current_weight: null, gender: null }} gymName="Ronin BJJ" gymStatus="unlisted" />,
+    );
+    expect(getByTestId("profile-gym-meta").props.accessibilityLabel).toBe("Ronin BJJ, not listed yet");
+  });
+
   it("unlisted with no weight or gender: the tag and info line, no dangling separator", () => {
     const { getByTestId, queryByText } = render(
       <ProfileHeader athlete={{ ...athlete, current_weight: null, gender: null }} gymName="Ronin BJJ" gymStatus="unlisted" />,

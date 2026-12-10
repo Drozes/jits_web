@@ -126,7 +126,8 @@ export const ADMIN_TIMEKEEPER_REVIEWS_HREF = "/settings/admin/timekeeper-reviews
 /**
  * Admin > Unlisted gyms (spec gym-signup-private-gyms 8.8, jits-6mk1.5): the
  * `admin_unlisted_gym_created` and `admin_unlisted_gym_three` pushes (jr_be
- * B5, `data.type` "gym"). Builds without it open Home (PM10).
+ * B5, `data.type` "gym"). The screen is J7 (jits-6mk1.7). Builds without
+ * this href ignore it, so a tap only opens the app (spec PM10).
  */
 export const ADMIN_UNLISTED_GYMS_HREF = "/settings/admin/unlisted-gyms";
 
