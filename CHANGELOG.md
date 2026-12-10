@@ -29,6 +29,7 @@ OTA-eligible (no native dependency, no `app.json` change). The full-screen reel 
 - Accessibility: on iOS the custom actions are named with the copy (Next reel, Previous reel, Pause or Play, Close); Android keeps increment and decrement. Off-screen cube faces and the page under the C-V10 badge are hidden from screen readers and take no touches; the chrome takes no touches while the shell hides it.
 - A neighbour page plays its prefetched slot on the cut even before its own progress read (`useReelLoaded`).
 - Android back closes an open viewer sheet (pre-share, Instagram handle, report) before the viewer: `apps/mobile/components/highlight-viewer/use-sheet-back.ts`.
+- Android back also closes the viewer's Improve this reel sheet (not while a submit runs): `useHighlightRating` gains `closeSheet`; match detail is unchanged. Test: `apps/mobile/__tests__/lib/highlight/use-highlight-rating.test.tsx`.
 
 ### Tooling: Trello <-> beads sync (`tools/trello-sync/`)
 
