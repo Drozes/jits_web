@@ -91,9 +91,10 @@ export function SetupWizard({
     // No pre-selection for new signups: gymId starts empty so the user must
     // actively pick a real gym or free agent. The edit flow seeds the existing
     // gym, or the free-agent sentinel when the athlete is already a free agent.
+    // `currentGym.id` wins: a merged entry is read as its target (jits-6mk1.5).
     gymId: athlete?.free_agent
       ? FREE_AGENT_OPTION
-      : (athlete?.primary_gym_id ?? ""),
+      : (currentGym?.id ?? athlete?.primary_gym_id ?? ""),
     gender: athlete?.gender ?? "",
     dateOfBirth: athlete?.date_of_birth ?? "",
     city: athlete?.city ?? "",

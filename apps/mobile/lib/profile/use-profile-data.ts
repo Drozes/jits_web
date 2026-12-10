@@ -5,6 +5,7 @@ import type { MatchHistoryRow } from "@jits/shared/types/composites";
 import { useCachedResource, type CancelToken } from "@/lib/cache/use-cached-resource";
 import { toast } from "@/components/ui/toast";
 import { sumEloThisMonth } from "./elo-this-month";
+import { readProfileGym } from "./profile-gym";
 
 interface ProfilePayload {
   stats: AthleteStatsRpc | null;
@@ -43,9 +44,8 @@ export function useProfileData(
       // rather than a parallel pair followed by a serial leg.
       const [stats, gymResult, history] = await Promise.all([
         getAthleteStatsRpc(supabase, athleteId),
-        primaryGymId
-          ? supabase.from("gyms").select("name, status").eq("id", primaryGymId).maybeSingle()
-          : Promise.resolve({ data: null }),
+        // Name and status; a merged entry shows its target (jits-6mk1.5).
+        readProfileGym(supabase, primaryGymId),
         getMatchHistory(supabase, athleteId),
       ]);
 
@@ -54,8 +54,8 @@ export function useProfileData(
 
       return {
         stats,
-        gymName: (gymResult.data as { name: string } | null)?.name ?? null,
-        gymStatus: (gymResult.data as { status?: string } | null)?.status ?? null,
+        gymName: gymResult?.name ?? null,
+        gymStatus: gymResult?.status ?? null,
         eloThisMonth,
         history,
       };

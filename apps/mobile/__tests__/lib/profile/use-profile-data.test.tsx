@@ -64,17 +64,68 @@ describe("useProfileData error toast", () => {
   });
 });
 
-describe("useProfileData gym (jits-6mk1.1)", () => {
-  it("selects the gym's name and status, so an unlisted gym can show NOT LISTED YET", async () => {
+describe("useProfileData gym (jits-6mk1.1, jits-6mk1.5)", () => {
+  type Row = { data: unknown; error: unknown };
+  /** Each `gyms` read resolves the next row; records the selected columns and ids. */
+  function mockGyms(rows: Row[]) {
     const { supabase } = jest.requireMock("@/lib/supabase/client") as { supabase: { from: jest.Mock } };
     const select = jest.fn();
-    const maybeSingle = jest.fn().mockResolvedValue({ data: { name: "Ronin BJJ", status: "unlisted" }, error: null });
-    select.mockReturnValue({ eq: jest.fn().mockReturnValue({ maybeSingle }) });
+    const eq = jest.fn();
+    const maybeSingle = jest.fn(() => Promise.resolve(rows.shift() ?? { data: null, error: null }));
+    select.mockReturnValue({ eq });
+    eq.mockReturnValue({ maybeSingle });
     supabase.from.mockReturnValue({ select });
+    return { supabase, select, eq };
+  }
+
+  it("selects the gym's name and status, so an unlisted gym can show NOT LISTED YET", async () => {
+    const { supabase, select } = mockGyms([
+      { data: { id: "g1", name: "Ronin BJJ", status: "unlisted", merged_into_id: null }, error: null },
+    ]);
     const { result } = renderHook(() => useProfileData(`gym-${seq}`, "g1"));
     await waitFor(() => expect(result.current.gymName).toBe("Ronin BJJ"));
     expect(supabase.from).toHaveBeenCalledWith("gyms");
-    expect(select).toHaveBeenCalledWith("name, status");
+    expect(select).toHaveBeenCalledWith("id, name, status, merged_into_id");
     expect(result.current.gymStatus).toBe("unlisted");
+  });
+
+  it("an active gym reads active (no tag)", async () => {
+    mockGyms([{ data: { id: "g1", name: "Ronin BJJ", status: "active", merged_into_id: null }, error: null }]);
+    const { result } = renderHook(() => useProfileData(`gym-active-${seq}`, "g1"));
+    await waitFor(() => expect(result.current.gymName).toBe("Ronin BJJ"));
+    expect(result.current.gymStatus).toBe("active");
+  });
+
+  it("a merged entry shows its target's name and status (gymDisplayName)", async () => {
+    const { eq } = mockGyms([
+      { data: { id: "m1", name: "ronin bjj", status: "merged", merged_into_id: "t1" }, error: null },
+      { data: { id: "t1", name: "Ronin Grappling Academy", status: "active", merged_into_id: null }, error: null },
+    ]);
+    const { result } = renderHook(() => useProfileData(`gym-merged-${seq}`, "m1"));
+    await waitFor(() => expect(result.current.gymName).toBe("Ronin Grappling Academy"));
+    expect(result.current.gymStatus).toBe("active");
+    expect(eq.mock.calls).toEqual([
+      ["id", "m1"],
+      ["id", "t1"],
+    ]);
+  });
+
+  it("a merged entry whose target cannot be read keeps its own name, status merged (no tag)", async () => {
+    mockGyms([
+      { data: { id: "m1", name: "ronin bjj", status: "merged", merged_into_id: "t1" }, error: null },
+      { data: null, error: { message: "network" } },
+    ]);
+    const { result } = renderHook(() => useProfileData(`gym-merged-miss-${seq}`, "m1"));
+    await waitFor(() => expect(result.current.gymName).toBe("ronin bjj"));
+    expect(result.current.gymStatus).toBe("merged");
+  });
+
+  it("no gym id: no read, no name", async () => {
+    const { supabase } = mockGyms([]);
+    const { result } = renderHook(() => useProfileData(`gym-none-${seq}`, null));
+    await waitFor(() => expect(result.current.stats).toEqual(STATS));
+    expect(supabase.from).not.toHaveBeenCalled();
+    expect(result.current.gymName).toBeNull();
+    expect(result.current.gymStatus).toBeNull();
   });
 });
