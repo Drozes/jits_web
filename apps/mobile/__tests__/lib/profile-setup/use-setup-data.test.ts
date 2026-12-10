@@ -20,12 +20,23 @@ function mockBuilder(table: string) {
   return chain;
 }
 
+let mockRpc: Res | "throw" = { data: null, error: null };
+const mockRpcCalls: [string, unknown][] = [];
+
 jest.mock("@/lib/supabase/client", () => ({
-  supabase: { from: (t: string) => mockBuilder(t) },
+  supabase: {
+    from: (t: string) => mockBuilder(t),
+    rpc: (fn: string, args: unknown) => {
+      mockRpcCalls.push([fn, args]);
+      if (mockRpc === "throw") throw new Error("boom");
+      return Promise.resolve(mockRpc);
+    },
+  },
 }));
 
 import {
   ATHLETE_READ_FAILED_MESSAGE,
+  buildCitySuggestions,
   useSetupData,
 } from "@/lib/profile-setup/use-setup-data";
 
@@ -53,7 +64,11 @@ function seed(athlete: Res) {
   mockTables.gym_managers = [{ data: [], error: null }];
 }
 
+const MISSING_RPC = { code: "PGRST202", message: "Could not find the function", details: "", hint: "" };
+
 beforeEach(() => {
+  mockRpc = { data: null, error: MISSING_RPC };
+  mockRpcCalls.length = 0;
   jest.spyOn(console, "warn").mockImplementation(() => {});
 });
 
@@ -179,5 +194,55 @@ describe("useSetupData", () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.error).toBeNull();
     expect(result.current.data?.athlete).toBeNull();
+  });
+});
+
+describe("City suggestions (jits-n1f3)", () => {
+  const SUGGESTED = [
+    { city_label: "Toronto, ON, Canada", city: "Toronto", region: "ON", country: "Canada", gym_count: 9 },
+    { city_label: "Austin, TX, USA", city: "Austin", region: "TX", country: "USA", gym_count: 4 },
+  ];
+
+  it("uses gym_city_suggestions labels in server order (the search-result label shape)", async () => {
+    seed({ data: ATHLETE, error: null });
+    mockRpc = { data: SUGGESTED, error: null };
+    const { result } = renderHook(() => useSetupData("u-1"));
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(mockRpcCalls).toEqual([["gym_city_suggestions", { p_limit: 20 }]]);
+    expect(result.current.data?.cities).toEqual(["Toronto, ON, Canada", "Austin, TX, USA"]);
+  });
+
+  it("falls back to the active gyms' cities on an older backend without the RPC", async () => {
+    seed({ data: ATHLETE, error: null });
+    const { result } = renderHook(() => useSetupData("u-1"));
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.error).toBeNull();
+    expect(result.current.data?.cities).toEqual(["Toronto"]);
+  });
+
+  it("a throwing RPC call never fails the load", async () => {
+    seed({ data: ATHLETE, error: null });
+    mockRpc = "throw";
+    const { result } = renderHook(() => useSetupData("u-1"));
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.error).toBeNull();
+    expect(result.current.data?.cities).toEqual(["Toronto"]);
+  });
+
+  it("buildCitySuggestions: dedupes labels, falls back on error, empty or null", () => {
+    const gyms = [
+      { id: "a", name: "A", city: " Vancouver ", instagram_handle: null },
+      { id: "b", name: "B", city: "Austin", instagram_handle: null },
+      { id: "c", name: "C", city: null, instagram_handle: null },
+    ];
+    expect(
+      buildCitySuggestions({ ok: true, data: [...SUGGESTED, SUGGESTED[0]] }, gyms),
+    ).toEqual(["Toronto, ON, Canada", "Austin, TX, USA"]);
+    expect(buildCitySuggestions({ ok: true, data: [] }, gyms)).toEqual(["Austin", "Vancouver"]);
+    expect(buildCitySuggestions({ ok: false, error: { code: "RPC_MISSING", message: "x" } }, gyms)).toEqual(["Austin", "Vancouver"]);
+    expect(buildCitySuggestions(null, [])).toEqual(["Toronto", "Vancouver"]);
   });
 });

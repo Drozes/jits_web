@@ -16,7 +16,7 @@ interface CityAutocompleteProps {
   onChange: (value: string) => void;
   placeholder?: string;
   /**
-   * Priority suggestions (e.g. the cities of active gyms) shown before the user
+   * Priority suggestions (the busiest gym cities, `gym_city_suggestions`) shown before the user
    * types. The full US + Canada dataset powers matches once they start typing.
    * In strict mode only suggestions that are list labels are shown.
    */

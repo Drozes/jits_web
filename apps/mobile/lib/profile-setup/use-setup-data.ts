@@ -1,6 +1,7 @@
 import * as React from "react";
 import { ATHLETE_STATUS } from "@jits/shared/constants";
 import { getManagedGyms } from "@jits/shared/api/queries";
+import { getGymCitySuggestions, type GymCitySuggestion, type GymResult } from "@jits/shared/api/gyms";
 import { buildGymCityLabel, isMergedGym, isUnlistedGym, resolveMergedGym } from "@jits/shared/gyms";
 import type { SelectedGym } from "@/components/profile-setup/types";
 import { supabase } from "@/lib/supabase/client";
@@ -50,9 +51,9 @@ export interface SetupBootstrap {
 }
 
 /**
- * Distinct, sorted list of cities sourced from the active gyms. Mirrors the web
- * signup page (`apps/web/app/(auth)/signup/page.tsx`): falls back to a small
- * default list when no gym has a city set so the required picker is never empty.
+ * Legacy City suggestions: distinct, sorted cities of the loaded active gyms
+ * (as the web signup page), with a small default list so the picker is never
+ * empty. Only used when `gym_city_suggestions` is unavailable or empty.
  */
 function buildCityList(gyms: GymOption[]): string[] {
   const cities = Array.from(
@@ -63,6 +64,24 @@ function buildCityList(gyms: GymOption[]): string[] {
     ),
   ).sort();
   return cities.length > 0 ? cities : ["Toronto", "Vancouver"];
+}
+
+/**
+ * City suggestions shown before the athlete types (jits-n1f3): the
+ * `gym_city_suggestions` labels ("Toronto, ON, Canada", busiest first), the
+ * same string a typed search result commits, so `search_gyms` tiers "In your
+ * city" from either. An error (an older backend without the RPC) or an empty
+ * list falls back to the legacy gym-city list.
+ */
+export function buildCitySuggestions(
+  result: GymResult<GymCitySuggestion[]> | null,
+  gyms: GymOption[],
+): string[] {
+  if (result?.ok) {
+    const labels = Array.from(new Set(result.data.map((r) => r.city_label)));
+    if (labels.length > 0) return labels;
+  }
+  return buildCityList(gyms);
 }
 
 interface CurrentGymRow {
@@ -114,8 +133,13 @@ export async function readCurrentGym(gymId: string | null): Promise<SelectedGym 
  * Loads the data the wizard needs at mount time. Mirrors the queries in
  * `apps/web/app/profile/setup/page.tsx`:
  *   - Existing athlete row keyed by `auth_user_id`.
- *   - Active gym list (id, name, city), now only for the City suggestions
- *     (the gym picker searches `search_gyms`), and the current gym (any status).
+ *   - City suggestions from `gym_city_suggestions` (jits-n1f3), falling back
+ *     to the cities of the active gym list on an older backend.
+ *   - Active gym list (id, name, city, instagram_handle): the gym picker
+ *     searches `search_gyms`, but the wizard still reads stored Instagram
+ *     handles from this list (an inviter's gym row carries none). Capped at
+ *     PostgREST's 1000 rows, so it is incomplete once gyms are seeded.
+ *   - The current gym (any status).
  *   - Active app waiver (`slug = "app-liability-v1"`).
  *   - Whether this athlete already has a waiver acknowledgement.
  *   - The gyms this athlete manages (`gym_managers`), so a manager can edit an
@@ -139,7 +163,7 @@ export function useSetupData(authUserId: string | null) {
     setLoading(true);
     setError(null);
     try {
-      const [{ data: athlete, error: athleteError }, { data: gyms }, { data: waiver }] =
+      const [{ data: athlete, error: athleteError }, { data: gyms }, { data: waiver }, citySuggestions] =
         await Promise.all([
           supabase
             .from("athletes")
@@ -159,6 +183,8 @@ export function useSetupData(authUserId: string | null) {
             .eq("slug", "app-liability-v1")
             .eq("is_active", true)
             .maybeSingle(),
+          // Never fails the load: a throw reads as "unavailable" (fallback).
+          getGymCitySuggestions(supabase).catch(() => null),
         ]);
 
       // A failed athlete read must NOT look like "no row yet": the wizard
@@ -193,7 +219,7 @@ export function useSetupData(authUserId: string | null) {
         athlete: (athlete as SetupAthleteRow | null) ?? null,
         gyms: gymList,
         currentGym,
-        cities: buildCityList(gymList),
+        cities: buildCitySuggestions(citySuggestions, gymList),
         waiverId: waiver?.id ?? null,
         hasAcceptedTos,
         isEditing: !!athlete && athlete.status !== ATHLETE_STATUS.PENDING,

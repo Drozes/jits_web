@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Mobile profile setup: City suggestions by gym count (jits-n1f3)
+
+Before the athlete types, the City field suggested up to 30 distinct gym cities in alphabetical order, built from a full client-side fetch of every active gym (which PostgREST caps at 1000 rows once gyms are seeded). JS only (OTA-eligible). Needs the jr_be `gym_city_suggestions(p_limit)` RPC; without it the old list is shown.
+
+**Added**
+- `packages/shared/src/api/gyms.ts`: `getGymCitySuggestions(supabase, limit = 20)` calls `gym_city_suggestions` and returns `{city_label, city, region, country, gym_count}` rows in server order. Not in the generated `database.ts` yet, so it goes through `pendingRpc`; switch to the typed call after `npm run db:types`.
+
+**Changed**
+- `apps/mobile/lib/profile-setup/use-setup-data.ts`: `cities` now comes from `buildCitySuggestions`: the RPC's `city_label` values ("Toronto, ON, Canada", busiest first), the same string a typed search result commits, so `search_gyms` tiers "In your city" either way. An RPC error (older backend), a throw or an empty list falls back to the previous distinct gym-city list. The active gym list is still loaded because the wizard reads stored gym Instagram handles from it (an inviter's gym row carries no handle).
+
 ### Mobile Profile and Edit Profile: NOT LISTED YET tag, info line, gym push links (jits-6mk1.5)
 
 Spec `specs/gym-signup-private-gyms/spec.md` 5.3, 8.8 and 10 J5; board P-GS-E2 frame 2 (the spec's `NOT LISTED YET` wins over the board's `ONLY YOU`). JS only (OTA-eligible). Needs jr_be B5 (`20261211100400_unlisted_gym_pushes`) for the pushes. The admin unlisted-gym alert link (`/settings/admin/unlisted-gyms`) opens the Admin > Unlisted gyms screen, which J7 (jits-6mk1.7) adds: J5 and J7 ship in the same OTA. Builds without this change ignore that `admin_href`, so a tap only opens the app (spec PM10).
