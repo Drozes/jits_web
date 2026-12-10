@@ -35,6 +35,7 @@ jest.mock("@jits/shared/api/highlight-share", () => ({
 import {
   __setPublicReadThrottleForTests,
   fetchPublicPage,
+  markPublicSeenLocally,
   PUBLIC_RESIGN_AFTER_MS,
   PUBLIC_SIGN_TTL_S,
   usePublicReelLane,
@@ -346,5 +347,51 @@ describe("usePublicReelLane: blocks, failures, kill switch, sign-out", () => {
     resetHighlightStore();
     resolveRead(page([pub("p9")]));
     expect(await pending).toBeNull();
+  });
+});
+
+describe("usePublicReelLane: seen state for public reels (specs/matches-tab 8.9, jits-19w7.2)", () => {
+  it("draws the ring from the feed's unseen key, and markPublicSeenLocally clears it in every slice at once", async () => {
+    mockGetPublic.mockResolvedValue(page([pub("p1", { unseen: true }), pub("p2", { unseen: true })]));
+    const close = renderHook(() => useLane("ath-1", "close"));
+    const others = renderHook(() => useLane("ath-1", "others"));
+    await settle();
+    expect(close.result.current.items.map((i) => i.unseen)).toEqual([true, true]);
+    act(() => markPublicSeenLocally("p1"));
+    expect(close.result.current.items.map((i) => i.unseen)).toEqual([false, true]);
+    expect(others.result.current.items.map((i) => i.unseen)).toEqual([false, true]);
+    // Order never changes: only the ring goes.
+    expect(close.result.current.items.map((i) => i.highlightId)).toEqual(["p1", "p2"]);
+  });
+
+  it("the ring stays off across a re-read that still says unseen (a backend without jr_be-iirf, or a racing read)", async () => {
+    mockGetPublic.mockResolvedValue(page([pub("p1", { unseen: true })]));
+    const { result } = renderHook(() => useLane("ath-1", "others"));
+    await settle();
+    act(() => markPublicSeenLocally("p1"));
+    act(() => notifyHighlightsChanged());
+    await settle();
+    expect(result.current.items[0].unseen).toBe(false);
+  });
+
+  it("a re-render (a new version) brings the ring back; a reel the lanes do not hold is remembered by its version", async () => {
+    markPublicSeenLocally("p1", 1);
+    mockGetPublic.mockResolvedValue(page([pub("p1", { unseen: true, version: 2 })]));
+    const { result } = renderHook(() => useLane("ath-1", "others"));
+    await settle();
+    expect(result.current.items[0].unseen).toBe(true);
+    markPublicSeenLocally("p1", 2);
+    act(() => notifyHighlightsChanged());
+    await settle();
+    expect(result.current.items[0].unseen).toBe(false);
+  });
+
+  it("sign-out forgets the local seen marks", async () => {
+    markPublicSeenLocally("p1", 1);
+    resetHighlightStore();
+    mockGetPublic.mockResolvedValue(page([pub("p1", { unseen: true })]));
+    const { result } = renderHook(() => useLane("ath-1", "others"));
+    await settle();
+    expect(result.current.items[0].unseen).toBe(true);
   });
 });

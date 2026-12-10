@@ -1,22 +1,28 @@
 import * as React from "react";
-import { Stack, useLocalSearchParams } from "expo-router";
-import { ReelPager, ViewerScreen } from "@/components/highlight-viewer/viewer-screen";
+import { useLocalSearchParams } from "expo-router";
+import { ViewerShell } from "@/components/highlight-viewer/transition/viewer-shell";
 import { parseHighlightSource } from "@/lib/highlight/discovery";
 import { getReelSession, laneSource, parseReelLane } from "@/lib/highlight/reel-viewer-session";
 import { useSuppressUploadStrip } from "@/lib/video/upload-strip-visibility";
 
+/** The viewer's mode (`StoriesViewerMode`), read through the shell: the route imports only the shell from the viewer directory. */
+type ViewerMode = React.ComponentProps<typeof ViewerShell>["mode"];
+
 /**
- * Full-screen viewer for the athlete's highlight reels.
+ * Full-screen "Flat Stories" viewer for highlight reels (specs/matches-tab 8;
+ * presentation in 8.1: a transparent modal with no native animation and no
+ * native swipe-back, declared on the `highlight/[id]` Stack.Screen in
+ * `app/(app)/_layout.tsx`, so the shell runs its own zoom and dismiss over
+ * the surface that opened it).
  *
- * - `/highlight/<id>?source=push|bell|home|profile|match_detail|summary`:
- *   one reel, no swipe. An unknown or missing source counts as `match_detail`.
- *   `&arrival=share` (the timekeeper-mode winner push only, PM-TKS-82) lets the
- *   viewer draw the arrival share bar; without it the shipped viewer shows.
- * - `/highlight/<id>?source=<lane>&lane=home|matches&session=<token>`: the
- *   shorts-style swipe pager over the lane a carousel opened with
- *   `openReelViewer` (`lib/highlight/reel-viewer-session.ts`). A lane link
- *   whose session is gone (a cold start restored the route) falls back to
- *   the single reel.
+ * - `/highlight/<id>?source=<lane>&lane=home|matches&session=<token>`: lane
+ *   mode, the stories over the lane a carousel opened with `openReelViewer`
+ *   (`lib/highlight/reel-viewer-session.ts`), at the tapped reel.
+ * - `/highlight/<id>?source=push|bell|home|profile|match_detail|summary`, or
+ *   a lane link whose session is gone (a cold start restored the route):
+ *   single-reel mode. An unknown or missing source counts as
+ *   `match_detail`. `&arrival=share` (the timekeeper-mode winner push only,
+ *   PM-TKS-82) lets the viewer draw the arrival share bar.
  */
 export default function HighlightViewerRoute() {
   const { id, source, lane, session, arrival } = useLocalSearchParams<{ id: string; source?: string; lane?: string; session?: string; arrival?: string }>();
@@ -24,14 +30,12 @@ export default function HighlightViewerRoute() {
   useSuppressUploadStrip({ kind: "all" });
   // Read once per mount: the session object stays the same while the route lives.
   const laneKey = parseReelLane(lane);
-  const [pager] = React.useState(() => (laneKey ? getReelSession(session) : null));
-  // An expired lane link still reports the lane it came from.
-  const entry = laneKey ? laneSource(laneKey) : parseHighlightSource(source);
-  return (
-    <>
-      {/* Vertical paging must never fight a full-screen dismiss; the left-edge back swipe stays. */}
-      <Stack.Screen options={{ fullScreenGestureEnabled: false }} />
-      {pager ? <ReelPager session={pager} /> : <ViewerScreen id={id} source={entry} {...(arrival === "share" ? { arrivalShare: true } : {})} />}
-    </>
-  );
+  const [mode] = React.useState<ViewerMode>(() => {
+    const live = laneKey ? getReelSession(session) : null;
+    if (live) return { kind: "lane", session: live };
+    // An expired lane link still reports the lane it came from.
+    const entry = laneKey ? laneSource(laneKey) : parseHighlightSource(source);
+    return { kind: "single", highlightId: id ?? "", source: entry, ...(arrival === "share" ? { arrivalShare: true } : {}) };
+  });
+  return <ViewerShell mode={mode} />;
 }

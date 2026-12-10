@@ -4,29 +4,27 @@ import type { ReelItem } from "@/lib/highlight/reel-types";
 import { usePublicReelPlayback } from "@/lib/highlight/use-public-reel-playback";
 import { PUBLIC_SIGN_REUSE_MS } from "@/lib/highlight/reel-pager-math";
 import { highlightErrorCopy } from "@/lib/highlight/highlight-copy";
-import { sourceChip } from "@/components/reels/reel-tile-copy";
-import { ViewerFrame } from "./viewer-frame";
+import { PageFrame } from "./page-frame";
 import { ViewerMeta } from "./viewer-meta";
 import { ViewerReportRail, useReelReport } from "./viewer-report";
 import { ViewerMessage } from "./viewer-states";
 import { ReelOverlay } from "./reel-overlay";
 import { ReelScrims } from "./reel-scrims";
-import { reelTopLine } from "./reel-top-line";
+import { sourceChip } from "@/components/reels/reel-tile-copy";
 import { VIEWER_COPY } from "./viewer-copy";
 import type { ReelBinding } from "./reel-binding";
+import { usePageStatus } from "./use-page-status";
 
 const NOT_FOUND = { code: "HIGHLIGHT_NOT_FOUND" } as const;
+const NOOP = () => undefined;
 
 /**
- * Another athlete's reel from the public Home feed (jr_be spec 025 section 14,
- * home feed contract): a friend's or anyone's winner reel, or either reel of
- * a match you timed. Plays the
- * lane item's render signed for 900 s (`usePublicReelPlayback`) and makes
- * NONE of the own-only calls (no detail or progress read, nothing marked
- * seen, no `viewer_opened`, no share or save). Report is the only rail
- * action; the meta is the subject with its source tag (`FRIEND`, `YOU
- * TIMED`, none for anyone else), the date line and the `@handle`. A reel that
- * stopped being public shows not found, so the pager keeps working.
+ * Another athlete's reel from the public Home feed (jr_be spec 025 section 14):
+ * plays the lane item's render signed for 900 s and makes NONE of the
+ * own-only calls (no detail or progress read, no `viewer_opened`, share or
+ * save). Report is the only rail action; the meta is the subject with its
+ * source tag, the date line and the `@handle`. A reel that stopped being
+ * public shows not found (the stories viewer skips it in lane mode).
  */
 export function PublicReelPage({ item, binding, onClose }: { item: ReelItem; binding: ReelBinding; onClose: () => void }) {
   const pub = usePublicReelPlayback(item, { preferCached: binding.prefetched });
@@ -43,8 +41,9 @@ export function PublicReelPage({ item, binding, onClose }: { item: ReelItem; bin
     pool.onError(index, onPlayerError);
     return () => pool.onError(index, null);
   }, [pool, index, onPlayerError]);
+  const unplayable = notFound ? "not_found" : pub.playbackFailed ? "player_error" : null;
+  usePageStatus(binding, { version: pub.playback?.version ?? null, durationS: pub.playback?.durationS ?? item.durationS, item, unplayable });
   const { onReport, sheet: reportSheet } = useReelReport(false, item.highlightId, page);
-  const subject = React.useMemo(() => ({ isOwn: false, name: item.opponentName }), [item.opponentName]);
   const meta = React.useMemo(
     () => ({ dateIso: item.playedAt ?? null, instagramHandle: item.subjectInstagramHandle?.trim() || null }),
     [item.playedAt, item.subjectInstagramHandle],
@@ -52,23 +51,23 @@ export function PublicReelPage({ item, binding, onClose }: { item: ReelItem; bin
 
   if (notFound) {
     return (
-      <ViewerMessage
-        testID="viewer-not-found"
-        message={highlightErrorCopy(NOT_FOUND)}
-        action={{ testID: "viewer-back", label: VIEWER_COPY.back, variant: "secondary", onPress: onClose }}
-      />
+      <>
+        <PageFrame binding={page} source={null} playbackFailed={false} onRetry={NOOP} blank />
+        <ViewerMessage
+          testID="viewer-not-found"
+          message={highlightErrorCopy(NOT_FOUND)}
+          action={{ testID: "viewer-back", label: VIEWER_COPY.back, variant: "secondary", onPress: onClose }}
+        />
+      </>
     );
   }
   const chip = sourceChip(item);
   const subjectLine = { name: item.opponentName, tag: chip?.label ?? null, a11y: chip?.a11y ?? "" };
   return (
-    <View testID="viewer-public-page" className="flex-1">
-      <ViewerFrame binding={page} source={src} subject={subject} playbackFailed={pub.playbackFailed} onRetry={pub.reload} />
+    <View testID="viewer-public-page" pointerEvents="box-none" className="flex-1">
+      <PageFrame binding={page} source={src} playbackFailed={pub.playbackFailed} onRetry={pub.reload} />
       <ReelScrims rail={false} />
       <ReelOverlay
-        pool={pool}
-        index={index}
-        top={reelTopLine(page)}
         meta={<ViewerMeta progress={null} meta={meta} durationS={pub.playback?.durationS ?? item.durationS} subject={subjectLine} />}
         rail={onReport ? <ViewerReportRail onPress={onReport} /> : null}
       />

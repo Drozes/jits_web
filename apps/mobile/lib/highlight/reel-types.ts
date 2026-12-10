@@ -102,8 +102,9 @@ export function relationSource(relation: PublicHighlightRelation): ReelSource {
 
 /**
  * Maps a public feed reel (`get_public_highlights` / `_detail`) to a lane
- * item (jr_be spec 025 section 14): never yours, never unseen (no ring, never marked seen:
- * contract O7), `opponentName` carries the SUBJECT's name (the field's
+ * item (jr_be spec 025 section 14): never yours; `unseen` comes from the
+ * server (jr_be-iirf, specs/matches-tab 8.9, which reverses contract O7), and
+ * a backend without it reads as false (no ring); `opponentName` carries the SUBJECT's name (the field's
  * non-own meaning), the source follows the server's `relation`, and the live
  * render rides along for the page to sign.
  */
@@ -120,7 +121,7 @@ export function publicReelItem(item: PublicHighlightItem, posterUrl: string | nu
     posterUrl,
     opponentName: item.subject.displayName || null,
     readyAt: item.readyAt,
-    unseen: false,
+    unseen: item.unseen === true,
     playedAt: item.playedAt || null,
     subjectInstagramHandle: item.subject.instagramHandle,
     subjectAthleteId: item.subject.athleteId,
@@ -137,8 +138,9 @@ export function publicReelItem(item: PublicHighlightItem, posterUrl: string | nu
 
 /**
  * A page that plays from the lane item itself (a public feed reel): it never
- * reads the own-only detail or progress RPCs, never marks seen and is never
- * logged to the own-only funnel.
+ * reads the own-only detail or progress RPCs and is never logged to the
+ * own-only funnel. It is marked watched through `mark_public_highlight_seen`
+ * (`lib/highlight/reel-seen.ts`), never the own `mark_highlight_seen`.
  */
 export function playsFromItem(item: Pick<ReelItem, "isOwn" | "playback">): boolean {
   return item.isOwn !== true && !!item.playback;
