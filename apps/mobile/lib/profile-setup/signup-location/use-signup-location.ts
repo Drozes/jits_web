@@ -21,6 +21,10 @@
  *   button): no card, so a remount or restart never asks twice.
  * - The City search only opens while the step is current (Back while
  *   locating never pops it later), and the whole attempt is capped at 45 s.
+ * - After a Use my location tap fills City, `gymOpenPending` asks the step
+ *   to open the Home Gym picker on "In your city" (board L1 phone 3, owner
+ *   decision 2026-12-10). Never after the silent already-granted prefill:
+ *   nothing was tapped, so nothing pops up.
  *
  * The fix is used once to find a city and is never stored or sent.
  */
@@ -88,6 +92,12 @@ export interface SignupLocationState {
   cityHint: string | null;
   /** The label the device location filled in, else null. */
   prefilledCity: string | null;
+  /**
+   * Use my location just filled City: the step should open the Home Gym
+   * picker once nothing else is on screen, then call `clearGymOpen`.
+   */
+  gymOpenPending: boolean;
+  clearGymOpen: () => void;
 }
 
 interface Options {
@@ -134,6 +144,7 @@ export function useSignupLocation({ enabled, city, onCity }: Options): SignupLoc
   const [cityOpen, setCityOpenState] = React.useState(false);
   const [cityHint, setCityHint] = React.useState<string | null>(null);
   const [prefilledCity, setPrefilledCity] = React.useState<string | null>(null);
+  const [gymOpenPending, setGymOpenPending] = React.useState(false);
 
   const mounted = React.useRef(true);
   React.useEffect(() => {
@@ -154,6 +165,8 @@ export function useSignupLocation({ enabled, city, onCity }: Options): SignupLoc
     if (enabled) return;
     setCityOpenState(false);
     setCityHint(null);
+    // Leaving the step drops the picker request: coming back never pops it.
+    setGymOpenPending(false);
   }, [enabled]);
 
   const report = (e: SignupLocationEvent) => reportSignupLocationEvent(e);
@@ -257,6 +270,9 @@ export function useSignupLocation({ enabled, city, onCity }: Options): SignupLoc
       if (label && prefill(label)) {
         report("city_matched");
         finish();
+        // Board L1 phone 3: Home Gym opens on "In your city" next, but only
+        // while this step is still the one on screen.
+        if (enabledRef.current) setGymOpenPending(true);
         return;
       }
       finish();
@@ -279,6 +295,8 @@ export function useSignupLocation({ enabled, city, onCity }: Options): SignupLoc
     if (!open) setCityHint(null);
   }, []);
 
+  const clearGymOpen = React.useCallback(() => setGymOpenPending(false), []);
+
   return {
     phase,
     showCard: phase === "card" || phase === "locating",
@@ -288,5 +306,7 @@ export function useSignupLocation({ enabled, city, onCity }: Options): SignupLoc
     setCityOpen,
     cityHint,
     prefilledCity,
+    gymOpenPending,
+    clearGymOpen,
   };
 }

@@ -140,6 +140,12 @@ type SearchSelectProps = SearchSelectSource & {
    * query is kept while the pane shows. Android back calls `onBack`.
    */
   pane?: { content: React.ReactNode; onBack: () => void } | null;
+  /**
+   * The overlay has finished dismissing (iOS only: the RN Modal's
+   * `onDismiss`). For a parent that presents another Modal next and must not
+   * do it while this one is still animating out.
+   */
+  onDismiss?: () => void;
 };
 
 type Row =
@@ -193,6 +199,7 @@ export function SearchSelect({
   onOpenChange,
   initialQuery,
   pane,
+  onDismiss,
 }: SearchSelectProps) {
   const tokens = useThemedTokens();
   const animationType = useModalAnimation("slide");
@@ -209,8 +216,12 @@ export function SearchSelect({
   // Every opening (trigger or parent) starts on `initialQuery`; set during
   // render so the first open frame never shows the previous query.
   const [wasOpen, setWasOpen] = React.useState(open);
+  // The hint this opening started with: the open-edge effect announces it,
+  // so its row must not ALSO be a live region (TalkBack would read it twice).
+  const [hintAtOpen, setHintAtOpen] = React.useState(open ? (hint ?? null) : null);
   if (open !== wasOpen) {
     setWasOpen(open);
+    setHintAtOpen(open ? (hint ?? null) : null);
     if (open) setQuery(initialQuery ?? "");
   }
 
@@ -396,7 +407,12 @@ export function SearchSelect({
   ) : null;
   const hintRow = hint ? (
     <View className="px-4 pt-4 pb-1">
-      <Text testID={tid("hint")} accessibilityLiveRegion="polite" className="font-body text-body text-ink-2">
+      <Text
+        testID={tid("hint")}
+        // Announced at the open edge; only a hint that arrives later is a live region.
+        accessibilityLiveRegion={hint === hintAtOpen ? "none" : "polite"}
+        className="font-body text-body text-ink-2"
+      >
         {hint}
       </Text>
     </View>
@@ -453,6 +469,7 @@ export function SearchSelect({
         transparent
         animationType={animationType}
         onRequestClose={pane ? pane.onBack : close}
+        onDismiss={onDismiss}
         statusBarTranslucent
       >
         <View

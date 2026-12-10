@@ -646,3 +646,40 @@ describe("existing callers are unchanged", () => {
     expect(s.getByLabelText("Select your gym, Free agent (no gym)")).toBeTruthy();
   });
 });
+
+describe("hint (jits-6mk1.4 nit: TalkBack must not read it twice)", () => {
+  function Hinted({ open, hint }: { open: boolean; hint: string | null }) {
+    return (
+      <SearchSelect
+        testID={T}
+        value=""
+        onSelect={jest.fn()}
+        title="City"
+        placeholder="Select your city"
+        options={[]}
+        open={open}
+        onOpenChange={jest.fn()}
+        hint={hint}
+      />
+    );
+  }
+
+  it("announces the hint an opening starts with, and draws it without a live region", () => {
+    const { AccessibilityInfo } = require("react-native");
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibilityWithOptions").mockImplementation(() => {});
+    const s = render(<Hinted open hint="No problem. Type your city." />);
+    expect(announce).toHaveBeenCalledWith("No problem. Type your city.", { queue: true });
+    expect(s.getByTestId(`${T}-hint`).props.accessibilityLiveRegion).toBe("none");
+    announce.mockRestore();
+  });
+
+  it("a hint that arrives after the opening is a polite live region (it was not announced)", () => {
+    const { AccessibilityInfo } = require("react-native");
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibilityWithOptions").mockImplementation(() => {});
+    const s = render(<Hinted open hint={null} />);
+    s.rerender(<Hinted open hint="Later note" />);
+    expect(announce).not.toHaveBeenCalled();
+    expect(s.getByTestId(`${T}-hint`).props.accessibilityLiveRegion).toBe("polite");
+    announce.mockRestore();
+  });
+});
