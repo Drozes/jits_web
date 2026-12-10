@@ -339,6 +339,34 @@ describe("ViewerShell: closing is final (review S1)", () => {
   });
 });
 
+describe("ViewerShell: Android back handler registration (slice 1 review N5)", () => {
+  it("registers once on mount and never again when close changes identity, so a sheet's newer handler stays first", async () => {
+    const remove = jest.fn();
+    const handlers: (() => boolean)[] = [];
+    const spy = jest.spyOn(BackHandler, "addEventListener").mockImplementation((_e, h) => {
+      handlers.push(h as () => boolean);
+      return { remove };
+    });
+    // The zoom mock returns a new close function every render, so every re-render changes the shell's close.
+    const { rerender } = render(<ViewerShell mode={laneMode()} />);
+    act(() => mockOpenDone?.());
+    act(() => mockViewerProps.onGesturesBlockedChange(true));
+    act(() => mockViewerProps.onGesturesBlockedChange(false));
+    rerender(<ViewerShell mode={laneMode()} />);
+    expect(handlers).toHaveLength(1);
+    expect(remove).not.toHaveBeenCalled();
+    // The one handler still runs the latest close.
+    let consumed = false;
+    act(() => {
+      consumed = handlers[0]();
+    });
+    await flush();
+    expect(consumed).toBe(true);
+    expect(mockPop).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+  });
+});
+
 describe("ViewerShell: one re-read at close (8.9, review S3)", () => {
   it("flushes the session's own marks when the close lands, not per reel", async () => {
     mockAutoClose = false;

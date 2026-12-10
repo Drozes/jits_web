@@ -92,6 +92,11 @@ export function useViewerShell(mode: StoriesViewerMode) {
     [lane, width, height, zoomClose, pop, setPhase, tracker],
   );
 
+  // Registered ONCE, on mount: re-registering when `close` changes identity
+  // would make the shell the newest handler while a sheet's own handler is
+  // registered, and the shell would then swallow the back meant for the sheet.
+  const closeRef = React.useRef(close);
+  closeRef.current = close;
   React.useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       // While a sheet or alert is open (N5) back is consumed and does nothing:
@@ -100,11 +105,11 @@ export function useViewerShell(mode: StoriesViewerMode) {
       // FormSheet handles back). A sheet that wants back registers its own
       // handler while open; BackHandler runs newest first, so it wins.
       if (blockedRef.current) return true;
-      close("system_back");
+      closeRef.current("system_back");
       return true;
     });
     return () => sub.remove();
-  }, [close]);
+  }, []);
 
   const dismissGesture = useDismissGesture({
     enabled: !blocked && (phase === "idle" || phase === "dragging"),
