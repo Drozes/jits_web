@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Mobile UI kit: SearchSelect pinned rows, sections and async; strict city picker (jits-6mk1.2)
+
+Kit only, for the unlisted-gyms signup (spec `specs/gym-signup-private-gyms/spec.md`, 10 J2); nothing is wired into a screen yet (that is jits-6mk1.3). Every new prop is opt-in, so existing pickers render and behave as before. OTA-eligible (JS only).
+
+**Added**
+- `apps/mobile/components/ui/search-select.tsx`: `pinnedOptions` (a list or a function of the trimmed query) drawn after the results in every state (empty query, results, zero results, loading, error; testIDs `-pinned-<value>`); option `section` (a mono caps header above each run of a section, `-section-<name>`), `subtitle` (second line), `tag` (a `MetaTag`) and `leading`; an async source: `options` (shown verbatim, no local filter) with `onQueryChange` (trimmed, deduped, "" on open), `loading` (a `textTertiary` spinner, `-loading`, stale rows kept) and `errorText` (replaces the rows and the empty hint, `-error`; pinned rows stay).
+- `apps/mobile/components/profile-setup/city-autocomplete.tsx`: `strict` (list labels from `@jits/shared/geo` only: no free text, no `Use "..."` row, Done never commits, non-list suggestions hidden), `onNoMatch(query)` (once per distinct unmatched query of 2+ characters, against the loaded list), `noMatchesText` and `testID`.
+- `apps/mobile/components/ui/native-select.tsx`: `pinnedOptions` passthrough; options accept the new fields.
+- `apps/mobile/lib/profile-setup/load-city-dataset.ts`: the lazy city-list import, split out so tests can mock it.
+- Tests: `apps/mobile/__tests__/components/ui/search-select.test.tsx`, `apps/mobile/__tests__/components/profile-setup/city-autocomplete.test.tsx`.
+
 ### Tooling: Trello <-> beads sync (`tools/trello-sync/`)
 
 Dev tooling only; no app, backend or OTA impact. A plain-Node CLI that keeps the team's Trello planning board ("ELO RATED LANNING", `1WBeyrpN`) and the two beads databases (jits_web, jr_be) in step. Everything is a dry run unless `--apply` is passed; Trello-to-beads changes (links, new beads, status changes) run only for explicitly approved proposal ids.

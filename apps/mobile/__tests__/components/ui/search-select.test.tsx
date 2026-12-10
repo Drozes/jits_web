@@ -1,0 +1,335 @@
+/**
+ * SearchSelect kit additions (jits-6mk1.2, spec gym-signup-private-gyms 10 J2):
+ * pinned rows in every state, option sections / subtitles / tags, and the
+ * async source (`options` + `onQueryChange` + `loading` + `errorText`).
+ * The original behavior is covered by the submission picker and NativeSelect
+ * cases at the bottom, which use no new prop.
+ */
+import * as React from "react";
+import { fireEvent, render } from "@testing-library/react-native";
+
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+jest.mock("@/lib/theme/use-theme", () => ({
+  useThemedTokens: () => ({ textTertiary: "#8D929D", bgPrimary: "#0D0F14" }),
+}));
+jest.mock("lucide-react-native", () => {
+  const RN = require("react-native");
+  const R = require("react");
+  return new Proxy(
+    {},
+    {
+      get: (_t: Record<string, unknown>, prop: string) =>
+        prop === "__esModule" ? true : () => R.createElement(RN.View, { testID: `icon-${prop}` }),
+    },
+  );
+});
+
+import {
+  SearchSelect,
+  type SearchSelectOption,
+  type SearchSelectPinned,
+} from "@/components/ui/search-select";
+import { NativeSelect } from "@/components/ui/native-select";
+
+const GYMS: SearchSelectOption[] = [
+  { label: "Ronin Grappling Academy", value: "g1", section: "In your city · Toronto, ON", subtitle: "Toronto, ON" },
+  { label: "Ronin BJJ", value: "g2", section: "In your city · Toronto, ON", subtitle: "Toronto, ON", tag: "Not listed yet" },
+  { label: "Ronin Jiu Jitsu", value: "g3", section: "Nearby", subtitle: "Mississauga, ON" },
+  { label: "Ronin West", value: "g4", section: "Other cities", subtitle: "Vancouver, BC" },
+];
+
+const PINNED: SearchSelectPinned = (q) => [
+  ...(q.length >= 2
+    ? [{ label: `Use "${q}" as a new gym`, value: "__new__", subtitle: "Teammates can join it when they search." }]
+    : []),
+  { label: "Free agent (no gym)", value: "__free_agent__" },
+];
+
+const filterLocal = (q: string) =>
+  GYMS.filter((g) => g.label.toLowerCase().includes(q.toLowerCase()));
+
+const T = "gym";
+const open = (s: ReturnType<typeof render>) => fireEvent.press(s.getByTestId(T));
+const type = (s: ReturnType<typeof render>, q: string) =>
+  fireEvent.changeText(s.getByTestId(`${T}-search`), q);
+
+function Local({ onSelect = jest.fn() }: { onSelect?: (v: string) => void }) {
+  return (
+    <SearchSelect
+      testID={T}
+      value=""
+      onSelect={onSelect}
+      title="Home Gym"
+      placeholder="Select your gym"
+      getOptions={filterLocal}
+      pinnedOptions={PINNED}
+    />
+  );
+}
+
+describe("SearchSelect pinned rows", () => {
+  it("draws the pinned rows under the results", () => {
+    const s = render(<Local />);
+    open(s);
+    type(s, "ronin");
+    expect(s.getByTestId(`${T}-option-g1`)).toBeTruthy();
+    expect(s.getByTestId(`${T}-pinned-__new__`)).toHaveTextContent(/Use "ronin" as a new gym/);
+    expect(s.getByTestId(`${T}-pinned-__new__`)).toHaveTextContent(/Teammates can join it when they search\./);
+    expect(s.getByTestId(`${T}-pinned-__free_agent__`)).toHaveTextContent("Free agent (no gym)");
+  });
+
+  it("keeps the pinned rows when the query matches nothing (no dead end)", () => {
+    const onSelect = jest.fn();
+    const s = render(<Local onSelect={onSelect} />);
+    open(s);
+    type(s, "zzzz");
+    expect(s.queryByTestId(`${T}-option-g1`)).toBeNull();
+    expect(s.getByTestId(`${T}-empty`)).toHaveTextContent("No matches.");
+    expect(s.getByTestId(`${T}-pinned-__new__`)).toHaveTextContent(/Use "zzzz" as a new gym/);
+    fireEvent.press(s.getByTestId(`${T}-pinned-__free_agent__`));
+    expect(onSelect).toHaveBeenCalledWith("__free_agent__");
+    expect(s.queryByTestId(`${T}-search`)).toBeNull();
+  });
+
+  it("shows a static pinned list on the empty query, never filtered", () => {
+    const s = render(
+      <SearchSelect
+        testID={T}
+        value=""
+        onSelect={jest.fn()}
+        title="Home Gym"
+        placeholder="Select your gym"
+        getOptions={filterLocal}
+        pinnedOptions={[{ label: "Free agent (no gym)", value: "fa" }]}
+      />,
+    );
+    open(s);
+    expect(s.getByTestId(`${T}-pinned-fa`)).toBeTruthy();
+    type(s, "ronin");
+    expect(s.getByTestId(`${T}-pinned-fa`)).toBeTruthy();
+  });
+
+  it("marks a selected pinned row", () => {
+    const s = render(
+      <SearchSelect
+        testID={T}
+        value="__free_agent__"
+        onSelect={jest.fn()}
+        title="Home Gym"
+        placeholder="Select your gym"
+        getOptions={filterLocal}
+        pinnedOptions={PINNED}
+      />,
+    );
+    open(s);
+    expect(s.getByTestId(`${T}-pinned-__free_agent__`).props.accessibilityState).toMatchObject({ selected: true });
+  });
+});
+
+describe("SearchSelect sections, subtitles and tags", () => {
+  it("draws one header per run of a section, in order", () => {
+    const s = render(<Local />);
+    open(s);
+    const headers = s.getAllByRole("header").map((h) => h.props.testID);
+    expect(headers).toEqual([
+      `${T}-section-In your city · Toronto, ON`,
+      `${T}-section-Nearby`,
+      `${T}-section-Other cities`,
+    ]);
+    expect(s.getByTestId(`${T}-section-Nearby`)).toHaveTextContent("Nearby");
+  });
+
+  it("drops a section header when its rows are filtered out", () => {
+    const s = render(<Local />);
+    open(s);
+    type(s, "jiu");
+    expect(s.getByTestId(`${T}-section-Nearby`)).toBeTruthy();
+    expect(s.queryByTestId(`${T}-section-Other cities`)).toBeNull();
+    expect(s.queryByTestId(`${T}-section-In your city · Toronto, ON`)).toBeNull();
+  });
+
+  it("shows the subtitle line and the tag, and reads them in the row label", () => {
+    const s = render(<Local />);
+    open(s);
+    const row = s.getByTestId(`${T}-option-g2`);
+    expect(row).toHaveTextContent(/Ronin BJJ/);
+    expect(row).toHaveTextContent(/Not listed yet/);
+    expect(row).toHaveTextContent(/Toronto, ON/);
+    expect(row.props.accessibilityLabel).toBe("Ronin BJJ, Not listed yet, Toronto, ON");
+    expect(s.getByTestId(`${T}-option-g1`).props.accessibilityLabel).toBe(
+      "Ronin Grappling Academy, Toronto, ON",
+    );
+  });
+});
+
+describe("SearchSelect async source", () => {
+  function Async({
+    options = [],
+    loading = false,
+    errorText,
+    onQueryChange = jest.fn(),
+  }: {
+    options?: SearchSelectOption[];
+    loading?: boolean;
+    errorText?: string;
+    onQueryChange?: (q: string) => void;
+  }) {
+    return (
+      <SearchSelect
+        testID={T}
+        value=""
+        onSelect={jest.fn()}
+        title="Home Gym"
+        placeholder="Select your gym"
+        options={options}
+        onQueryChange={onQueryChange}
+        loading={loading}
+        errorText={errorText}
+        pinnedOptions={PINNED}
+      />
+    );
+  }
+
+  it("reports the trimmed query on open and on each distinct change", () => {
+    const onQueryChange = jest.fn();
+    const s = render(<Async onQueryChange={onQueryChange} />);
+    open(s);
+    expect(onQueryChange).toHaveBeenLastCalledWith("");
+    type(s, "ro");
+    type(s, "ro ");
+    type(s, " ron");
+    expect(onQueryChange.mock.calls.map((c) => c[0])).toEqual(["", "ro", "ron"]);
+    fireEvent.press(s.getByTestId(`${T}-clear`));
+    expect(onQueryChange).toHaveBeenLastCalledWith("");
+  });
+
+  it("shows the given options verbatim, without a local filter", () => {
+    const s = render(<Async options={GYMS.slice(0, 1)} />);
+    open(s);
+    type(s, "does not match the label");
+    expect(s.getByTestId(`${T}-option-g1`)).toBeTruthy();
+  });
+
+  it("shows a spinner while loading, with the pinned rows and no empty hint", () => {
+    const s = render(<Async loading />);
+    open(s);
+    type(s, "ronin");
+    expect(s.getByTestId(`${T}-loading`)).toBeTruthy();
+    expect(s.queryByTestId(`${T}-empty`)).toBeNull();
+    expect(s.getByTestId(`${T}-pinned-__new__`)).toBeTruthy();
+    expect(s.getByTestId(`${T}-pinned-__free_agent__`)).toBeTruthy();
+  });
+
+  it("keeps stale results under the spinner", () => {
+    const s = render(<Async loading options={GYMS.slice(0, 1)} />);
+    open(s);
+    expect(s.getByTestId(`${T}-loading`)).toBeTruthy();
+    expect(s.getByTestId(`${T}-option-g1`)).toBeTruthy();
+  });
+
+  it("replaces results with the error copy and keeps the pinned rows", () => {
+    const err = "Couldn't load gyms. Check your connection and try again.";
+    const s = render(<Async options={GYMS} errorText={err} loading />);
+    open(s);
+    type(s, "ronin");
+    expect(s.getByTestId(`${T}-error`)).toHaveTextContent(err);
+    expect(s.queryByTestId(`${T}-option-g1`)).toBeNull();
+    expect(s.queryByTestId(`${T}-loading`)).toBeNull();
+    expect(s.queryByTestId(`${T}-empty`)).toBeNull();
+    expect(s.getByTestId(`${T}-pinned-__new__`)).toBeTruthy();
+    expect(s.getByTestId(`${T}-pinned-__free_agent__`)).toBeTruthy();
+  });
+
+  it("shows the no-matches copy when settled with zero results, pinned rows kept", () => {
+    const s = render(<Async />);
+    open(s);
+    type(s, "zzzz");
+    expect(s.getByTestId(`${T}-empty`)).toHaveTextContent("No matches.");
+    expect(s.getByTestId(`${T}-pinned-__new__`)).toBeTruthy();
+  });
+});
+
+describe("existing callers are unchanged", () => {
+  it("a plain list has no headers, no pinned rows and the old empty states", () => {
+    const opts = [
+      { label: "Atos", value: "a" },
+      { label: "Alliance", value: "b" },
+    ];
+    const s = render(
+      <SearchSelect
+        testID={T}
+        value="a"
+        displayLabel="Atos"
+        onSelect={jest.fn()}
+        title="Home Gym"
+        placeholder="Select"
+        getOptions={(q) => opts.filter((o) => o.label.toLowerCase().includes(q.toLowerCase()))}
+        emptyHint="Start typing to search."
+      />,
+    );
+    expect(s.getByLabelText("Home Gym, Atos")).toBeTruthy();
+    open(s);
+    expect(s.queryAllByRole("header")).toHaveLength(0);
+    expect(s.getByTestId(`${T}-option-a`).props.accessibilityLabel).toBe("Atos");
+    expect(s.queryByTestId(`${T}-loading`)).toBeNull();
+    type(s, "zzz");
+    expect(s.getByTestId(`${T}-empty`)).toHaveTextContent("No matches.");
+    expect(s.queryByTestId(/-pinned-/)).toBeNull();
+  });
+
+  it("free text keeps the Use row first and Done commits it", () => {
+    const onSelect = jest.fn();
+    const s = render(
+      <SearchSelect
+        testID={T}
+        value=""
+        onSelect={onSelect}
+        title="City"
+        placeholder="Select your city"
+        getOptions={() => [{ label: "Austin, TX, USA", value: "Austin, TX, USA" }]}
+        allowFreeText
+      />,
+    );
+    open(s);
+    type(s, "Smalltown");
+    expect(s.getByTestId(`${T}-free`)).toHaveTextContent('Use "Smalltown"');
+    fireEvent(s.getByTestId(`${T}-search`), "submitEditing");
+    expect(onSelect).toHaveBeenCalledWith("Smalltown");
+  });
+
+  it("NativeSelect still filters locally and shows the selected label", () => {
+    const onChange = jest.fn();
+    const s = render(
+      <NativeSelect
+        value="b"
+        onValueChange={onChange}
+        options={[
+          { label: "Atos", value: "a" },
+          { label: "Alliance", value: "b" },
+        ]}
+        placeholder="Select your gym"
+      />,
+    );
+    expect(s.getByText("Alliance")).toBeTruthy();
+    fireEvent.press(s.getByLabelText("Select your gym, Alliance"));
+    fireEvent.changeText(s.getByLabelText("Search Select your gym"), "ato");
+    expect(s.queryByText("Alliance")).toBeTruthy(); // the closed trigger
+    fireEvent.press(s.getByLabelText("Atos"));
+    expect(onChange).toHaveBeenCalledWith("a");
+  });
+
+  it("NativeSelect passes pinned rows through and labels a selected pinned value", () => {
+    const s = render(
+      <NativeSelect
+        value="fa"
+        onValueChange={jest.fn()}
+        options={[{ label: "Atos", value: "a" }]}
+        pinnedOptions={[{ label: "Free agent (no gym)", value: "fa" }]}
+        placeholder="Select your gym"
+      />,
+    );
+    expect(s.getByLabelText("Select your gym, Free agent (no gym)")).toBeTruthy();
+  });
+});
