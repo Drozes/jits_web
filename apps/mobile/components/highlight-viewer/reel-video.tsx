@@ -5,7 +5,6 @@ import { darkTokens } from "@/lib/tokens";
 import { useReelSlot } from "@/lib/highlight/use-reel-player-pool";
 import { guardReels } from "@/lib/highlight/reel-guard";
 import { ReelPosterImage, useReelPosterRef, type ReelPoster } from "./reel-poster";
-import { TurnHiddenVideo } from "./stories/cube-turn";
 import type { ReelPoolController } from "@/lib/highlight/reel-player-pool";
 
 export { ReelPosterImage, type ReelPoster } from "./reel-poster";
@@ -25,7 +24,7 @@ export type ReelStageMode = "hidden" | "poster" | "video";
  * landings never create or destroy native player views. Layers, bottom up:
  * the poster (blurred under 40% void for a legacy asset off 9:16), the
  * video, and the poster again while covered (until a frame of the current
- * item is up, and during a cube turn). No opaque box; both posters draw one
+ * item is up). No opaque box; both posters draw one
  * held `ImageRef`. Display only (spec 8.7); no native controls, fullscreen,
  * PiP or iOS frame analysis (its overlay crashed in setPosition: under the cube).
  */
@@ -60,7 +59,7 @@ export function ReelVideo({ pool, slot, index, poster, mode, onPosterError }: {
       {shown ? <ReelPosterImage poster={shown} blur={contain} image={image} onError={contain ? undefined : onPosterError} /> : null}
       {contain ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: darkTokens.bgPrimary, opacity: 0.4 }]} /> : null}
       {/* Without a poster to cover it, a covered layer is not shown at all (it may still hold the reel this player had before). */}
-      <TurnHiddenVideo show={video && (!covered || !!shown)}>
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: video && (!covered || shown) ? 1 : 0 }]}>
         <VideoView
           player={pool.players[slot]}
           style={StyleSheet.absoluteFill}
@@ -72,7 +71,7 @@ export function ReelVideo({ pool, slot, index, poster, mode, onPosterError }: {
           onFirstFrameRender={onFirstFrame}
           {...SURFACE}
         />
-      </TurnHiddenVideo>
+      </View>
       {video && covered && shown ? <ReelPosterImage poster={shown} image={image} onError={onPosterError} /> : null}
     </View>
   );

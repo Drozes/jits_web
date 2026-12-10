@@ -9,7 +9,6 @@ import { useStoriesGestures } from "./use-stories-gestures";
 import { StoriesChromeContext, useStoriesChrome } from "./stories-chrome";
 import { StoriesGestureLayer } from "./stories-gesture-layer";
 import { StoriesCubeFace } from "./stories-cube";
-import { CubeTurnContext } from "./cube-turn";
 import { StoriesFace } from "./stories-face";
 import type { StoriesViewerProps } from "./stories-viewer-types";
 import { REEL_POOL_SIZE } from "@/lib/highlight/reel-pager-math";
@@ -78,10 +77,14 @@ export function StoriesViewer(props: StoriesViewerProps) {
     <ForceDarkTheme style={{ backgroundColor: ON_MEDIA.black }}>
       <StatusBar style="light" />
       <StoriesChromeContext.Provider value={chrome}>
-        {/* The faces' video layers hide while the cube turns (their posters show). */}
-        <CubeTurnContext.Provider value={gestures.q}>
-          <View testID="highlight-viewer" style={styles.fill}>
-            <StoriesGestureLayer gesture={gestures.gesture} m={m} />
+        <View testID="highlight-viewer" style={styles.fill}>
+          <StoriesGestureLayer gesture={gestures.gesture} m={m} />
+          {/* The 3D faces must never be direct children of the viewer container: iOS then clips
+              everything behind that container's z = 0 plane, and mid-turn both faces are
+              behind it, so the whole screen went black (jits-19w7.3). collapsable={false}
+              keeps Fabric from flattening this wrapper away. Touches pass through to the
+              gesture layer (box-none). */}
+          <View testID="stories-faces" collapsable={false} style={StyleSheet.absoluteFill} pointerEvents="box-none">
             {faceIndices(active, count, single).map((i, k) => {
               const item = single || i === null ? null : (m.items[i] ?? null);
               return (
@@ -111,7 +114,7 @@ export function StoriesViewer(props: StoriesViewerProps) {
               );
             })}
           </View>
-        </CubeTurnContext.Provider>
+        </View>
       </StoriesChromeContext.Provider>
     </ForceDarkTheme>
   );

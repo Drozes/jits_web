@@ -142,7 +142,7 @@ jest.mock("@/lib/highlight-share", () => ({
   track: (...a: unknown[]) => mockTrack(...a),
 }));
 
-import { AccessibilityInfo } from "react-native";
+import { AccessibilityInfo, StyleSheet } from "react-native";
 import { ReelPoolController } from "@/lib/highlight/reel-player-pool";
 import { beginReelsGuardSession } from "@/lib/highlight/reel-guard";
 import { fakePlayers, fakeVideoOptions, fakeViews, readyPlayer, resetFakeVideo, tick, VideoView } from "../../support/fake-expo-video";
@@ -852,13 +852,10 @@ describe("crash and black-screen fixes (jits-19w7.3)", () => {
     expect(within(utils.getByTestId("stories-face-0")).getAllByTestId("highlight-poster")).toHaveLength(1);
   });
 
-  /** The drawn opacity of face `index`'s video layer (a UI thread style: one fake frame applies it). */
+  /** The opacity of face `index`'s video layer (the view around its VideoView). */
   async function videoLayerOpacity(utils: ReturnType<typeof render>, index: number): Promise<number> {
-    await act(async () => {
-      jest.advanceTimersByTime(0);
-    });
-    const layer = within(utils.getByTestId(`stories-face-${index}`)).getByTestId("highlight-video-layer");
-    return (getAnimatedStyle(layer as never) as { opacity: number }).opacity;
+    const st = (videoOf(utils, index).parent as unknown as { props: { style: unknown } }).props.style;
+    return (StyleSheet.flatten(st as never) as { opacity?: number }).opacity as number;
   }
 
   it("M2 (review): a covered video with no poster to cover it is not shown (never the reel the player had before)", async () => {
@@ -870,19 +867,27 @@ describe("crash and black-screen fixes (jits-19w7.3)", () => {
     expect(await videoLayerOpacity(utils, 0)).toBe(1);
   });
 
-  it("black faces: every face's video layer is hidden while the cube turns (its poster shows) and back when it rests", async () => {
-    jest.useFakeTimers();
+  /** The nearest host View above `node` that has a test id. */
+  function hostParentWithId(node: unknown): { props: { testID?: string } } {
+    type N = { type?: unknown; props?: { testID?: string }; parent: N | null };
+    let p = (node as N).parent;
+    while (p && !(typeof p.type === "string" && p.props?.testID)) p = p.parent;
+    if (!p) throw new Error("no host parent with a test id");
+    return p as never;
+  }
+
+  it("black faces: the 3D faces sit in one non-collapsable, full-screen, touch-through wrapper, never directly in the viewer container", async () => {
     const utils = await openLane([reel(1), reel(2), reel(3)], 1);
     await flush(8);
-    await firstFrame(utils, 1);
-    expect(await videoLayerOpacity(utils, 1)).toBe(1);
-    // Released short of the commit rule: the spring back is still running (q is not 0).
-    await drag(-60, 0, false);
-    expect(await videoLayerOpacity(utils, 1)).toBe(0);
-    expect(await videoLayerOpacity(utils, 2)).toBe(0);
-    expect(within(utils.getByTestId("stories-face-1")).getAllByTestId("highlight-poster").length).toBeGreaterThan(0);
-    await settleSprings();
-    expect(await videoLayerOpacity(utils, 1)).toBe(1);
+    const wrapper = utils.getByTestId("stories-faces");
+    expect(wrapper.props.collapsable).toBe(false);
+    expect(wrapper.props.pointerEvents).toBe("box-none");
+    expect(StyleSheet.flatten(wrapper.props.style)).toEqual(StyleSheet.flatten(StyleSheet.absoluteFill));
+    expect(hostParentWithId(wrapper).props.testID).toBe("highlight-viewer");
+    for (const i of [0, 1, 2]) expect(hostParentWithId(utils.getByTestId(`stories-cube-face-${i}`)).props.testID).toBe("stories-faces");
+    // The gesture layer stays outside the wrapper (behind it), so touches that pass through the faces reach it.
+    expect(within(wrapper).queryByTestId("stories-gesture-layer")).toBeNull();
+    expect(hostParentWithId(utils.getByTestId("stories-gesture-layer")).props.testID).toBe("highlight-viewer");
   });
 
   it("B4: readyToPlay and playingChange alone never drop the poster", async () => {
