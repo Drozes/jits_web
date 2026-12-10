@@ -251,6 +251,176 @@ describe("SearchSelect async source", () => {
   });
 });
 
+describe("SearchSelect review additions", () => {
+  it("an error hides the free-text Use row too", () => {
+    const s = render(
+      <SearchSelect
+        testID={T}
+        value=""
+        onSelect={jest.fn()}
+        title="City"
+        placeholder="Select"
+        options={[]}
+        allowFreeText
+        errorText="Couldn't load gyms. Check your connection and try again."
+      />,
+    );
+    open(s);
+    type(s, "Smalltown");
+    expect(s.queryByTestId(`${T}-free`)).toBeNull();
+    expect(s.getByTestId(`${T}-error`).props.accessibilityLiveRegion).toBe("polite");
+  });
+
+  it("repeats a header when a section recurs out of order, without key clashes", () => {
+    const spy = jest.spyOn(console, "error").mockImplementation(() => {});
+    const s = render(
+      <SearchSelect
+        testID={T}
+        value=""
+        onSelect={jest.fn()}
+        title="Home Gym"
+        placeholder="Select"
+        options={[
+          { label: "A", value: "a", section: "Nearby" },
+          { label: "B", value: "b", section: "Other cities" },
+          { label: "C", value: "c", section: "Nearby" },
+          { label: "A again", value: "a", section: "Other cities" },
+        ]}
+      />,
+    );
+    open(s);
+    expect(s.getAllByRole("header").map((h) => h.props.testID)).toEqual([
+      `${T}-section-Nearby`,
+      `${T}-section-Other cities`,
+      `${T}-section-Nearby`,
+      `${T}-section-Other cities`,
+    ]);
+    const keyWarnings = spy.mock.calls.filter((c) => String(c[0]).includes("same key"));
+    spy.mockRestore();
+    expect(keyWarnings).toHaveLength(0);
+  });
+
+  it("renders an option's leading glyph", () => {
+    const RN = require("react-native");
+    const s = render(
+      <SearchSelect
+        testID={T}
+        value=""
+        onSelect={jest.fn()}
+        title="Home Gym"
+        placeholder="Select"
+        options={[]}
+        pinnedOptions={[{ label: "New", value: "new", leading: <RN.View testID="lead-plus" /> }]}
+      />,
+    );
+    open(s);
+    expect(s.getByTestId("lead-plus")).toBeTruthy();
+  });
+});
+
+describe("SearchSelect controlled open", () => {
+  function Controlled({
+    onQueryChange = jest.fn(),
+    onOpen = jest.fn(),
+  }: {
+    onQueryChange?: (q: string) => void;
+    onOpen?: () => void;
+  }) {
+    const [isOpen, setOpen] = React.useState(false);
+    const [last, setLast] = React.useState("");
+    const RN = require("react-native");
+    return (
+      <>
+        <SearchSelect
+          testID={T}
+          value=""
+          onSelect={(v) => {
+            // A pick of "new" hands over to a sheet: the parent closes the picker.
+            if (v === "__new__") setOpen(false);
+          }}
+          title="Home Gym"
+          placeholder="Select"
+          options={[]}
+          pinnedOptions={PINNED}
+          open={isOpen}
+          onOpenChange={setOpen}
+          initialQuery={last}
+          onQueryChange={(q) => {
+            setLast(q);
+            onQueryChange(q);
+          }}
+          onOpen={onOpen}
+        />
+        <RN.Pressable testID="reopen" onPress={() => setOpen(true)} />
+      </>
+    );
+  }
+
+  it("the trigger and Done go through onOpenChange", () => {
+    const s = render(<Controlled />);
+    open(s);
+    expect(s.getByTestId(`${T}-search`)).toBeTruthy();
+    fireEvent.press(s.getByTestId(`${T}-close`));
+    expect(s.queryByTestId(`${T}-search`)).toBeNull();
+  });
+
+  it("stays closed when the parent ignores the open request", () => {
+    const onOpenChange = jest.fn();
+    const s = render(
+      <SearchSelect
+        testID={T}
+        value=""
+        onSelect={jest.fn()}
+        title="Home Gym"
+        placeholder="Select"
+        options={[]}
+        open={false}
+        onOpenChange={onOpenChange}
+      />,
+    );
+    open(s);
+    expect(onOpenChange).toHaveBeenCalledWith(true);
+    expect(s.queryByTestId(`${T}-search`)).toBeNull();
+  });
+
+  it("reopens on initialQuery and reports it (Cancel on the New gym sheet keeps the query)", () => {
+    const onQueryChange = jest.fn();
+    const onOpen = jest.fn();
+    const s = render(<Controlled onQueryChange={onQueryChange} onOpen={onOpen} />);
+    open(s);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    type(s, "ronin bjj");
+    fireEvent.press(s.getByTestId(`${T}-pinned-__new__`));
+    expect(s.queryByTestId(`${T}-search`)).toBeNull();
+    fireEvent.press(s.getByTestId("reopen"));
+    expect(s.getByTestId(`${T}-search`).props.value).toBe("ronin bjj");
+    expect(s.getByTestId(`${T}-pinned-__new__`)).toHaveTextContent(/Use "ronin bjj" as a new gym/);
+    expect(onQueryChange).toHaveBeenLastCalledWith("ronin bjj");
+    expect(onOpen).toHaveBeenCalledTimes(2);
+  });
+
+  it("uncontrolled still resets the query on every open and reports onOpenChange", () => {
+    const onOpenChange = jest.fn();
+    const s = render(
+      <SearchSelect
+        testID={T}
+        value=""
+        onSelect={jest.fn()}
+        title="Home Gym"
+        placeholder="Select"
+        getOptions={filterLocal}
+        onOpenChange={onOpenChange}
+      />,
+    );
+    open(s);
+    type(s, "ronin");
+    fireEvent.press(s.getByTestId(`${T}-close`));
+    open(s);
+    expect(s.getByTestId(`${T}-search`).props.value).toBe("");
+    expect(onOpenChange.mock.calls.map((c) => c[0])).toEqual([true, false, true]);
+  });
+});
+
 describe("existing callers are unchanged", () => {
   it("a plain list has no headers, no pinned rows and the old empty states", () => {
     const opts = [

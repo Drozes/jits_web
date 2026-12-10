@@ -11,6 +11,12 @@ Kit only, for the unlisted-gyms signup (spec `specs/gym-signup-private-gyms/spec
 - `apps/mobile/components/profile-setup/city-autocomplete.tsx`: `strict` (list labels from `@jits/shared/geo` only: no free text, no `Use "..."` row, Done never commits, non-list suggestions hidden), `onNoMatch(query)` (once per distinct unmatched query of 2+ characters, against the loaded list), `noMatchesText` and `testID`.
 - `apps/mobile/components/ui/native-select.tsx`: `pinnedOptions` passthrough; options accept the new fields.
 - `apps/mobile/lib/profile-setup/load-city-dataset.ts`: the lazy city-list import, split out so tests can mock it.
+- `SearchSelect` controlled open: `open` / `onOpenChange` (both modes report open and close requests) and `initialQuery` (the query an opening starts on, reported through `onQueryChange`), so a parent can close the picker for a sheet and reopen it with the typed query kept (spec 5.1 step 4).
+
+**Changed** (independent review)
+- `SearchSelect` rows without a subtitle are at least 44 px tall (`min-h-[44px]`; `min-h-11` was 38.5 px at rem 14). This also applies to every existing picker.
+- `SearchSelect` keys rows by index, so a section that recurs out of order or a value in two sections never clashes; the error copy is a polite live region.
+- `CityAutocomplete` scans the list once per query (rows and the no-match check share it), builds the label set only in strict mode, and in strict mode shows the spinner instead of the no-match copy while the list is still loading.
 - Tests: `apps/mobile/__tests__/components/ui/search-select.test.tsx`, `apps/mobile/__tests__/components/profile-setup/city-autocomplete.test.tsx`.
 
 ### Tooling: Trello <-> beads sync (`tools/trello-sync/`)

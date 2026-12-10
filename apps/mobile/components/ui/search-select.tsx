@@ -96,10 +96,24 @@ type SearchSelectProps = SearchSelectSource & {
    */
   pinnedOptions?: SearchSelectPinned;
   /**
-   * Fired with the trimmed query on every change, and with "" when the overlay
-   * opens (the query resets on open). For async sources; the parent debounces.
+   * Fired with the trimmed query on every change, and when the overlay opens
+   * with the query it opens on (`initialQuery`, else ""). For async sources;
+   * the parent debounces.
    */
   onQueryChange?: (query: string) => void;
+  /**
+   * Controlled open state. Leave undefined for the default (the trigger opens
+   * the overlay; Done, a pick or Android back close it). When set, the parent
+   * owns it: every open or close request goes through `onOpenChange`.
+   */
+  open?: boolean;
+  /** Fired with the requested open state (trigger, Done, pick, Android back), in both modes. */
+  onOpenChange?: (open: boolean) => void;
+  /**
+   * Query the overlay opens on (default ""), e.g. to reopen a picker with
+   * what the athlete had typed after a sheet on top of it is cancelled.
+   */
+  initialQuery?: string;
   /** Async results are in flight: a spinner (`-loading`) shows above the results. */
   loading?: boolean;
   /**
@@ -155,12 +169,29 @@ export function SearchSelect({
   onQueryChange,
   loading = false,
   errorText,
+  open: openProp,
+  onOpenChange,
+  initialQuery,
 }: SearchSelectProps) {
   const tokens = useThemedTokens();
   const animationType = useModalAnimation("slide");
   const insets = useWindowInsets();
-  const [open, setOpen] = React.useState(false);
-  const [query, setQuery] = React.useState("");
+  const [openState, setOpenState] = React.useState(false);
+  const controlled = openProp !== undefined;
+  const open = controlled ? openProp : openState;
+  const requestOpen = (next: boolean) => {
+    if (!controlled) setOpenState(next);
+    onOpenChange?.(next);
+  };
+  const [query, setQuery] = React.useState(() => (open ? (initialQuery ?? "") : ""));
+
+  // Every opening (trigger or parent) starts on `initialQuery`; set during
+  // render so the first open frame never shows the previous query.
+  const [wasOpen, setWasOpen] = React.useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setQuery(initialQuery ?? "");
+  }
 
   const trimmed = query.trim();
   const rows = React.useMemo<Row[]>(() => {
@@ -203,18 +234,27 @@ export function SearchSelect({
     reportQuery(next.trim());
   };
 
+  // Side effects of an opening: report the starting query, then onOpen.
+  // Starts false so a picker mounted open still reports and fires onOpen.
+  const opened = React.useRef(false);
+  React.useEffect(() => {
+    if (open && !opened.current) {
+      lastReported.current = null;
+      reportQuery((initialQuery ?? "").trim());
+      onOpen?.();
+    }
+    opened.current = open;
+    // Only the open edge matters; the callbacks are read at that moment.
+  }, [open]);
+
   const openPicker = () => {
     if (disabled) return;
-    setQuery("");
-    lastReported.current = null;
-    reportQuery("");
-    setOpen(true);
-    onOpen?.();
+    requestOpen(true);
   };
-  const close = () => setOpen(false);
+  const close = () => requestOpen(false);
   const select = (next: string) => {
     onSelect(next);
-    setOpen(false);
+    requestOpen(false);
   };
 
   const shown = displayLabel || value;
@@ -224,7 +264,6 @@ export function SearchSelect({
     if (item.kind === "section") {
       return (
         <View
-          key={`section:${item.value}`}
           testID={tid(`section-${item.value}`)}
           accessible
           accessibilityRole="header"
@@ -257,7 +296,8 @@ export function SearchSelect({
         // Selected = the plate-bright step + an ink check, never red (WP2, R3 ST-2).
         className={cn(
           "px-4 flex-row items-center justify-between border-b border-hairline",
-          option?.subtitle ? "min-h-14" : "min-h-11",
+          // 44pt touch target at least (rem 14, so min-h-11 would be 38.5).
+          option?.subtitle ? "min-h-14" : "min-h-[44px]",
           selected ? "bg-surface-4 active:bg-surface-3" : "active:bg-surface-3",
         )}
       >
@@ -289,7 +329,11 @@ export function SearchSelect({
 
   const statusRow = errorText ? (
     <View className="px-4 py-6">
-      <Text testID={tid("error")} className="font-body text-body text-ink-2">
+      <Text
+        testID={tid("error")}
+        accessibilityLiveRegion="polite"
+        className="font-body text-body text-ink-2"
+      >
         {errorText}
       </Text>
     </View>
@@ -419,7 +463,9 @@ export function SearchSelect({
               style={{ flex: 1 }}
               contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
               data={rows}
-              keyExtractor={(r) => `${r.kind}:${r.value}`}
+              // Index-based: a section may repeat out of order and a value may
+              // sit in two sections, so kind:value alone is not unique.
+              keyExtractor={(r, i) => `${i}:${r.kind}:${r.value}`}
               keyboardShouldPersistTaps="always"
               keyboardDismissMode="none"
               // Input is pinned at the top, but the results list runs to the

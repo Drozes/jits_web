@@ -28,10 +28,12 @@ jest.mock("lucide-react-native", () => {
 // jest runs without --experimental-vm-modules, so the lazy import() is swapped
 // for the real module behind an already-resolved promise.
 jest.mock("@/lib/profile-setup/load-city-dataset", () => ({
-  loadCityDataset: () => Promise.resolve(require("@jits/shared/geo")),
+  loadCityDataset: jest.fn(() => Promise.resolve(require("@jits/shared/geo"))),
 }));
 
 import { CityAutocomplete } from "@/components/profile-setup/city-autocomplete";
+import { SearchSelect } from "@/components/ui/search-select";
+import { loadCityDataset } from "@/lib/profile-setup/load-city-dataset";
 
 const T = "city";
 const TORONTO = "Toronto, ON, Canada";
@@ -126,6 +128,63 @@ describe("CityAutocomplete strict", () => {
     type(s, "toronto");
     await waitFor(() => expect(s.getByTestId(`${T}-option-${TORONTO}`)).toBeTruthy());
     expect(onNoMatch).not.toHaveBeenCalled();
+  });
+});
+
+describe("CityAutocomplete strict while the list loads", () => {
+  function deferredDataset() {
+    let resolve!: () => void;
+    const p = new Promise<typeof import("@jits/shared/geo")>((r) => {
+      resolve = () => r(require("@jits/shared/geo"));
+    });
+    (loadCityDataset as jest.Mock).mockImplementationOnce(() => p);
+    return async () => {
+      await act(async () => {
+        resolve();
+        await p;
+      });
+    };
+  }
+
+  it("reports no match only once the list has loaded, exactly once", async () => {
+    const release = deferredDataset();
+    const onNoMatch = jest.fn();
+    const s = render(
+      <CityAutocomplete testID={T} value="" onChange={jest.fn()} strict onNoMatch={onNoMatch} />,
+    );
+    fireEvent.press(s.getByTestId(T));
+    type(s, "Qqzxville");
+    expect(onNoMatch).not.toHaveBeenCalled();
+    await release();
+    await waitFor(() => expect(onNoMatch).toHaveBeenCalledTimes(1));
+    expect(onNoMatch).toHaveBeenCalledWith("Qqzxville");
+  });
+
+  it("shows loading, not the no-match copy, for a typed query before the list lands", async () => {
+    const release = deferredDataset();
+    const s = render(
+      <CityAutocomplete testID={T} value="" onChange={jest.fn()} strict noMatchesText="Only US and Canada cities for now." />,
+    );
+    fireEvent.press(s.getByTestId(T));
+    type(s, "toronto");
+    expect(s.getByTestId(`${T}-loading`)).toBeTruthy();
+    expect(s.queryByTestId(`${T}-empty`)).toBeNull();
+    await release();
+    await waitFor(() => expect(s.getByTestId(`${T}-option-${TORONTO}`)).toBeTruthy());
+    expect(s.queryByTestId(`${T}-loading`)).toBeNull();
+  });
+
+  it("guards onChange directly: a non-list value never reaches the parent", async () => {
+    const onChange = jest.fn();
+    const s = render(<CityAutocomplete testID={T} value="" onChange={onChange} strict />);
+    // Before the list loads, nothing is accepted.
+    act(() => s.UNSAFE_getByType(SearchSelect).props.onSelect(TORONTO));
+    expect(onChange).not.toHaveBeenCalled();
+    await openAndLoad(s);
+    act(() => s.UNSAFE_getByType(SearchSelect).props.onSelect("Qqzxville"));
+    expect(onChange).not.toHaveBeenCalled();
+    act(() => s.UNSAFE_getByType(SearchSelect).props.onSelect(TORONTO));
+    expect(onChange).toHaveBeenCalledWith(TORONTO);
   });
 });
 

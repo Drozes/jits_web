@@ -5,12 +5,10 @@ import {
 } from "@/components/ui/search-select";
 import { loadCityDataset } from "@/lib/profile-setup/load-city-dataset";
 
-type SearchFn = (query: string, limit?: number) => string[];
-
 interface CityDataset {
-  search: SearchFn;
-  /** Every label in the bundled list, for strict-mode membership checks. */
-  labels: ReadonlySet<string>;
+  search: (query: string, limit?: number) => string[];
+  /** Every label in the bundled list. */
+  all: readonly string[];
 }
 
 interface CityAutocompleteProps {
@@ -30,18 +28,21 @@ interface CityAutocompleteProps {
    */
   strict?: boolean;
   /**
-   * Fired with the trimmed query each time a new query of 2+ characters
-   * matches no city in the list (once per distinct query). The parent dedupes
-   * further (e.g. once per sheet session).
+   * Fired with the trimmed query when a query of 2+ characters matches no
+   * city in the loaded list (a query typed before the list loads is checked
+   * when it lands). It is not repeated for the same query twice in a row, but
+   * every new unmatched query fires again (typing on past a no-match), so the
+   * parent dedupes, e.g. once per sheet session.
    */
   onNoMatch?: (query: string) => void;
-  /** Copy shown when a typed query matches nothing (strict mode default: "No matches."). */
+  /** Copy shown when a typed query matches nothing (default "No matches."). */
   noMatchesText?: string;
   /** Base testID passed through to SearchSelect. */
   testID?: string;
 }
 
 const LIMIT = 30;
+const EMPTY: string[] = [];
 
 /**
  * City field for the profile-setup wizard. A thin wrapper over the shared
@@ -55,7 +56,7 @@ export function CityAutocomplete({
   value,
   onChange,
   placeholder = "Select your city",
-  suggestions = [],
+  suggestions = EMPTY,
   strict = false,
   onNoMatch,
   noMatchesText,
@@ -69,58 +70,56 @@ export function CityAutocomplete({
   const loadDataset = React.useCallback(() => {
     if (dataset) return;
     void loadCityDataset().then((m) => {
-      if (mounted.current) {
-        setDataset({ search: m.searchCities, labels: new Set(m.NA_CITIES) });
-      }
+      if (mounted.current) setDataset({ search: m.searchCities, all: m.NA_CITIES });
     });
   }, [dataset]);
+
+  // The membership set is only needed (and only built) in strict mode.
+  const labels = React.useMemo(
+    () => (strict && dataset ? new Set(dataset.all) : null),
+    [strict, dataset],
+  );
 
   // Strict mode never offers a suggestion that is not a list label (gym
   // cities can be free text); until the list loads it offers none.
   const shownSuggestions = React.useMemo(
-    () =>
-      strict
-        ? dataset
-          ? suggestions.filter((s) => dataset.labels.has(s))
-          : []
-        : suggestions,
-    [strict, dataset, suggestions],
+    () => (strict ? (labels ? suggestions.filter((s) => labels.has(s)) : EMPTY) : suggestions),
+    [strict, labels, suggestions],
   );
 
-  const getOptions = React.useCallback(
-    (q: string): SearchSelectOption[] => {
-      const labels =
-        q.length < 2
-          ? shownSuggestions.slice(0, LIMIT)
-          : dataset
-            ? dataset.search(q, LIMIT)
-            : // Dataset still loading: filter the priority suggestions for now.
-              shownSuggestions
-                .filter((s) => s.toLowerCase().includes(q.toLowerCase()))
-                .slice(0, LIMIT);
-      return labels.map((l) => ({ label: l, value: l }));
-    },
-    [dataset, shownSuggestions],
+  // One scan of the list per query, shared by the rows and the no-match check.
+  const matches = React.useMemo(
+    () => (query.length >= 2 && dataset ? dataset.search(query, LIMIT) : null),
+    [query, dataset],
   );
 
-  // Report a no-match once per distinct query, and only against the loaded
-  // list (a query typed before the list arrives is checked when it lands).
+  const options = React.useMemo<SearchSelectOption[]>(() => {
+    const list =
+      query.length < 2
+        ? shownSuggestions.slice(0, LIMIT)
+        : (matches ??
+          // Dataset still loading: filter the priority suggestions for now.
+          shownSuggestions
+            .filter((s) => s.toLowerCase().includes(query.toLowerCase()))
+            .slice(0, LIMIT));
+    return list.map((l) => ({ label: l, value: l }));
+  }, [query, matches, shownSuggestions]);
+
   const lastNoMatch = React.useRef<string | null>(null);
   React.useEffect(() => {
-    if (!onNoMatch || !dataset || query.length < 2) return;
-    if (dataset.search(query, 1).length > 0) return;
+    if (!onNoMatch || !matches || matches.length > 0) return;
     if (lastNoMatch.current === query) return;
     lastNoMatch.current = query;
     onNoMatch(query);
-  }, [onNoMatch, dataset, query]);
+  }, [onNoMatch, matches, query]);
 
   const handleSelect = React.useCallback(
     (next: string) => {
       // Belt and braces: strict mode rejects anything that is not a list label.
-      if (strict && !dataset?.labels.has(next)) return;
+      if (strict && !labels?.has(next)) return;
       onChange(next);
     },
-    [strict, dataset, onChange],
+    [strict, labels, onChange],
   );
 
   return (
@@ -130,10 +129,12 @@ export function CityAutocomplete({
       title="City"
       placeholder={placeholder}
       searchPlaceholder="Start typing your city"
-      getOptions={getOptions}
+      options={options}
       allowFreeText={!strict}
       emptyHint="Start typing to search US and Canada cities."
       noMatchesText={noMatchesText}
+      // Strict: a typed query waits for the list instead of saying "no match".
+      loading={strict && !dataset && query.length >= 2}
       onOpen={loadDataset}
       onQueryChange={setQuery}
       testID={testID}
