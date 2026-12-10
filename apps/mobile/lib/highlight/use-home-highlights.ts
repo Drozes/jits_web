@@ -30,8 +30,6 @@ export interface UseHomeHighlightsResult {
   loadMore: () => void;
   /** Re-read every source (`force` skips the shared read throttle; pull to refresh passes true). */
   refetch: (force?: boolean) => void;
-  /** Clear a reel's ring at once on open (the viewer confirms it server-side). */
-  markSeenLocally: (highlightId: string) => void;
 }
 
 const EMPTY_ITEMS: ReelItem[] = [];
@@ -143,5 +141,5 @@ export function useHomeHighlights(athleteId: string | undefined, matchCount: num
     },
     [refetchOwn, refetchClose, refetchOthers],
   );
-  return { tiles, items, ownItems, ownHasMore, pageSource, loadMore: own.loadMore, refetch, markSeenLocally: own.markSeenLocally };
+  return { tiles, items, ownItems, ownHasMore, pageSource, loadMore: own.loadMore, refetch };
 }
