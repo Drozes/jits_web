@@ -1,0 +1,7 @@
+[
+  {"id": "jr_be-dd4", "title": "Content programs: automated reels to the ELO RATED Instagram account", "description": "Auto-post winner highlight reels from the house account.", "status": "open", "priority": 2, "issue_type": "feature", "labels": ["video-pipeline"]},
+  {"id": "jr_be-15c", "title": "Athlete highlight clips: render pipeline, Reels handoff, automation", "description": "Render pipeline for highlight reels.", "status": "closed", "priority": 1, "issue_type": "epic", "labels": ["video-pipeline"], "close_reason": "Pipeline live on prod (video-highlights d82a5dc)."},
+  {"id": "jr_be-3lh", "title": "#40 admin_set_server_setting DELETE without WHERE fails under safeupdate", "description": "safeupdate sweep.", "status": "open", "priority": 1, "issue_type": "bug", "labels": [], "external_ref": "gh-40"},
+  {"id": "jr_be-p9x", "title": "Purge dummy seed data from production (test athletes and matches)", "description": "Remove fake athletes, matches and gyms created during the alpha.", "status": "open", "priority": 1, "issue_type": "task", "labels": ["prod"]},
+  {"id": "jr_be-umc.3", "title": "Interim: force requested_tier='standard' on INSERT for client roles", "description": "Premium tier guard.", "status": "open", "priority": 2, "issue_type": "task", "labels": []}
+]

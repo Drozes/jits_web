@@ -18,6 +18,8 @@
     "prepare": "husky",
     "match-loop": "tsx tools/match-loop/run.ts",
     "match-loop:typecheck": "tsc -p tools/match-loop",
+    "trello-sync": "node tools/trello-sync/trello-sync.mjs",
+    "trello-sync:test": "node --test tools/trello-sync/tests/",
     "match-loop:test": "tsx --test tools/match-loop/tests/*.test.ts"
   },
   "overrides": {

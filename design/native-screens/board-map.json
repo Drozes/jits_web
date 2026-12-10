@@ -2352,6 +2352,32 @@
         "packages/shared/src/utils/shared.ts"
       ]
     },
+    "48b-Store-Update-Required.dc.html": {
+      "title": "Update required (store)",
+      "sources": [
+        "apps/mobile/components/ui/elo-system/button.tsx",
+        "apps/mobile/components/ui/elo-system/wordmark.tsx",
+        "apps/mobile/components/ui/pressable-scale.tsx",
+        "apps/mobile/components/ui/state-pressable.tsx",
+        "apps/mobile/components/ui/steel-sheen.tsx",
+        "apps/mobile/components/updates/critical-update-modal.tsx",
+        "apps/mobile/components/updates/store-update-required-modal.tsx",
+        "apps/mobile/lib/updates/store-version-policy.ts"
+      ]
+    },
+    "48c-Store-Update-Recommended.dc.html": {
+      "title": "New version available (store)",
+      "sources": [
+        "apps/mobile/components/ui/elo-system/button.tsx",
+        "apps/mobile/components/ui/elo-system/wordmark.tsx",
+        "apps/mobile/components/ui/pressable-scale.tsx",
+        "apps/mobile/components/ui/state-pressable.tsx",
+        "apps/mobile/components/ui/steel-sheen.tsx",
+        "apps/mobile/components/updates/critical-update-modal.tsx",
+        "apps/mobile/components/updates/store-update-recommended-modal.tsx",
+        "apps/mobile/lib/updates/store-version-policy.ts"
+      ]
+    },
     "49-Admin-Disputers.dc.html": {
       "title": "Settings: admin repeat disputers",
       "sources": [
