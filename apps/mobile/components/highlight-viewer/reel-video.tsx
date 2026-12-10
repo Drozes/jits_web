@@ -66,6 +66,8 @@ export function ReelVideo({ pool, slot, index, poster, mode, onPosterError }: {
           nativeControls={false}
           fullscreenOptions={{ enable: false }}
           allowsPictureInPicture={false}
+          // iOS frame analysis overlay crashed in setPosition: under the cube (jits-19w7.3); off from the first render.
+          allowsVideoFrameAnalysis={false}
           onFirstFrameRender={onFirstFrame}
           {...SURFACE}
         />

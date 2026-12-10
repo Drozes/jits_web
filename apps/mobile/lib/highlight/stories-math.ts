@@ -19,6 +19,13 @@ export const CUBE_COMMIT_FRACTION = 0.25;
 /** ... or on a release faster than this in the drag direction, pt/s. */
 export const CUBE_FLICK_PT_S = 450;
 export const CUBE_PERSPECTIVE = 1100;
+/**
+ * A cube face never turns fully edge-on (jits-19w7.3): at exactly 90 degrees
+ * under perspective its projected width is 0, and native layout under the
+ * transform (iOS VisionKit's frame analysis overlay crashed in
+ * `-[CALayer setPosition:]` on a non-finite position) can divide by it.
+ */
+export const CUBE_MAX_DEG = 89;
 /** The dimming layer on a face turned fully away. */
 export const CUBE_DIM_MAX = 0.6;
 /** At an edge with no neighbour the face follows this share of the finger... */
@@ -46,6 +53,12 @@ function clamp(v: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, v));
 }
 
+/** `v` when it is a finite number, else `fallback` (no NaN or Infinity reaches a transform). */
+export function finiteOr(v: number, fallback: number): number {
+  "worklet";
+  return Number.isFinite(v) ? v : fallback;
+}
+
 /** Which tap zone an x position (in the viewer) falls in: the left third is previous. */
 export function tapZone(x: number, width: number): TapZone {
   "worklet";
@@ -71,7 +84,7 @@ export function lockAxis(dx: number, dy: number, lockPt: number = STORIES_AXIS_L
  */
 export function cubeDragProgress(dx: number, width: number, hasPrev: boolean, hasNext: boolean): number {
   "worklet";
-  if (!(width > 0)) return 0;
+  if (!(width > 0) || !Number.isFinite(width) || !Number.isFinite(dx)) return 0;
   const q = -dx / width;
   if (q < 0 && !hasPrev) return clamp(q * CUBE_EDGE_RESIST, -CUBE_EDGE_MAX, 0);
   if (q > 0 && !hasNext) return clamp(q * CUBE_EDGE_RESIST, 0, CUBE_EDGE_MAX);
@@ -81,7 +94,7 @@ export function cubeDragProgress(dx: number, width: number, hasPrev: boolean, ha
 /** The finger's travel as a share of the width (q > 0 toward next), undamped: what a release is judged on. */
 export function cubeDragTravel(dx: number, width: number): number {
   "worklet";
-  if (!(width > 0)) return 0;
+  if (!(width > 0) || !Number.isFinite(width) || !Number.isFinite(dx)) return 0;
   return clamp(-dx / width, -1, 1);
 }
 
@@ -123,18 +136,23 @@ export interface CubeFace {
  */
 export function cubeFace(rel: number, q: number, width: number, reduceMotion: boolean): CubeFace {
   "worklet";
-  const a = clamp(Math.abs(q), 0, 1);
-  const dir = q > 0 ? 1 : q < 0 ? -1 : 0;
-  const half = width / 2;
+  // Every output is finite whatever comes in (a width of 0 before layout, a
+  // NaN turn from a spring), and no face is ever exactly edge-on (CUBE_MAX_DEG).
+  const w = width > 0 && Number.isFinite(width) ? width : 0;
+  const turn = finiteOr(q, 0);
+  const a = clamp(Math.abs(turn), 0, 1);
+  const dir = turn > 0 ? 1 : turn < 0 ? -1 : 0;
+  const half = w / 2;
+  if (!Number.isFinite(rel)) return { opacity: 0, translateX: 2 * w, rotateY: 0, pivotX: 0, dim: 0 };
   if (rel === 0) {
     if (reduceMotion) return { opacity: 1 - a, translateX: 0, rotateY: 0, pivotX: 0, dim: 0 };
     // Toward next it turns about its right edge, toward previous about its left.
-    return { opacity: 1, translateX: -dir * a * width, rotateY: -dir * a * 90, pivotX: dir * half, dim: a * CUBE_DIM_MAX };
+    return { opacity: 1, translateX: -dir * a * w, rotateY: -dir * a * CUBE_MAX_DEG, pivotX: dir * half, dim: a * CUBE_DIM_MAX };
   }
   // Not part of the turn: transparent and parked off to its side (never under a finger).
-  if (dir === 0 || rel !== dir) return { opacity: 0, translateX: (rel < 0 ? -2 : 2) * width, rotateY: 0, pivotX: 0, dim: 0 };
+  if (dir === 0 || rel !== dir) return { opacity: 0, translateX: (rel < 0 ? -2 : 2) * w, rotateY: 0, pivotX: 0, dim: 0 };
   if (reduceMotion) return { opacity: a, translateX: 0, rotateY: 0, pivotX: 0, dim: 0 };
-  return { opacity: 1, translateX: dir * (1 - a) * width, rotateY: dir * (1 - a) * 90, pivotX: -dir * half, dim: (1 - a) * CUBE_DIM_MAX };
+  return { opacity: 1, translateX: dir * (1 - a) * w, rotateY: dir * (1 - a) * CUBE_MAX_DEG, pivotX: -dir * half, dim: (1 - a) * CUBE_DIM_MAX };
 }
 
 /** The drawn segments: at most `STORIES_SEGMENT_WINDOW`, the current fifth from the left until the end. */

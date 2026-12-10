@@ -6,6 +6,8 @@ import {
   cubeDragProgress,
   cubeDragTravel,
   cubeFace,
+  CUBE_MAX_DEG,
+  finiteOr,
   cubeRelease,
   loadRetryDelay,
   lockAxis,
@@ -92,16 +94,55 @@ describe("cube faces", () => {
 
   it("mid-turn toward next: current turns about its right edge, next about its left, both dimmed", () => {
     const cur = cubeFace(0, 0.5, 390, false);
-    expect(cur).toMatchObject({ opacity: 1, translateX: -195, rotateY: -45, pivotX: 195 });
+    expect(cur).toMatchObject({ opacity: 1, translateX: -195, rotateY: -0.5 * CUBE_MAX_DEG, pivotX: 195 });
     expect(cur.dim).toBeCloseTo(0.5 * CUBE_DIM_MAX);
     const inc = cubeFace(1, 0.5, 390, false);
-    expect(inc).toMatchObject({ opacity: 1, translateX: 195, rotateY: 45, pivotX: -195 });
+    expect(inc).toMatchObject({ opacity: 1, translateX: 195, rotateY: 0.5 * CUBE_MAX_DEG, pivotX: -195 });
     // The previous face is not part of a turn toward next.
     expect(cubeFace(-1, 0.5, 390, false).opacity).toBe(0);
   });
 
   it("a full turn lands the incoming face flat and undimmed", () => {
     expect(cubeFace(1, 1, 390, false)).toMatchObject({ translateX: 0, rotateY: 0, dim: 0 });
+  });
+
+  it("no face is ever exactly edge-on: the turn tops out at CUBE_MAX_DEG (jits-19w7.3)", () => {
+    expect(cubeFace(1, 0.0001, 390, false).rotateY).toBeLessThan(90);
+    expect(cubeFace(-1, -0.0001, 390, false).rotateY).toBeGreaterThan(-90);
+    expect(cubeFace(0, 1, 390, false).rotateY).toBe(-CUBE_MAX_DEG);
+    expect(cubeFace(0, -1, 390, false).rotateY).toBe(CUBE_MAX_DEG);
+    expect(cubeFace(0, 5, 390, false).rotateY).toBe(-CUBE_MAX_DEG);
+    expect(CUBE_MAX_DEG).toBeLessThan(90);
+  });
+
+  it("every value stays finite with a width of 0, a non-finite width, turn or index (jits-19w7.3)", () => {
+    const cases: [number, number, number][] = [
+      [0, 0.5, 0],
+      [1, 0.5, 0],
+      [1, -0.5, 0],
+      [0, NaN, 390],
+      [1, NaN, 390],
+      [0, Infinity, 390],
+      [1, -Infinity, 390],
+      [0, 0.5, NaN],
+      [1, 0.5, Infinity],
+      [NaN, 0.5, 390],
+      [Infinity, 1, 390],
+    ];
+    for (const [rel, q, w] of cases) {
+      for (const rm of [false, true]) {
+        const f = cubeFace(rel, q, w, rm);
+        for (const v of Object.values(f)) expect(Number.isFinite(v)).toBe(true);
+      }
+    }
+    expect(cubeDragProgress(100, 0, true, true)).toBe(0);
+    expect(cubeDragProgress(NaN, 390, true, true)).toBe(0);
+    expect(cubeDragProgress(100, Infinity, true, true)).toBe(0);
+    expect(cubeDragTravel(100, 0)).toBe(0);
+    expect(cubeDragTravel(NaN, 390)).toBe(0);
+    expect(finiteOr(NaN, 0)).toBe(0);
+    expect(finiteOr(-Infinity, 1)).toBe(1);
+    expect(finiteOr(0.5, 1)).toBe(0.5);
   });
 
   it("Reduce Motion cross-fades instead of turning (S39)", () => {

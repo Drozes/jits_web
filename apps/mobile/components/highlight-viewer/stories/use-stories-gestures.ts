@@ -4,6 +4,7 @@ import { runOnJS, useSharedValue, withSpring, withTiming, type SharedValue } fro
 import {
   cubeDragProgress,
   cubeDragTravel,
+  finiteOr,
   cubeRelease,
   STORIES_AXIS_LOCK_PT,
   STORIES_HOLD_MS,
@@ -174,7 +175,7 @@ export function useStoriesGestures(input: StoriesGestureInput): StoriesGestures 
         const dir = cubeRelease(cubeDragTravel(e.translationX, width), e.velocityX);
         const has = dir > 0 ? hasNext.value : dir < 0 ? hasPrev.value : false;
         busy.value = true;
-        const velocity = width > 0 ? -e.velocityX / width : 0;
+        const velocity = width > 0 ? finiteOr(-e.velocityX / width, 0) : 0;
         if (dir !== 0 && has) {
           const target = activeIndex.value + dir;
           const done = (finished?: boolean) => {

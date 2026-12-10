@@ -716,6 +716,19 @@ describe("accessibility action names (review S1)", () => {
 });
 
 describe("crash and black-screen fixes (jits-19w7.3)", () => {
+  it("every face VideoView has iOS video frame analysis and every native overlay off from its first render (the setPosition: crash)", async () => {
+    const utils = await openLane([reel(1), reel(2), reel(3)], 1);
+    await flush(8);
+    await tap(300);
+    expect(fakeViews.props.length).toBeGreaterThan(0);
+    for (const p of fakeViews.props as Record<string, unknown>[]) {
+      expect(p.allowsVideoFrameAnalysis).toBe(false);
+      expect(p.nativeControls).toBe(false);
+      expect(p.allowsPictureInPicture).toBe(false);
+    }
+    expect(utils.getByTestId("stories-face-2")).toBeTruthy();
+  });
+
   it("C2: the three face VideoViews are created once and live across 30 landings (no native view churn)", async () => {
     const items = Array.from({ length: 35 }, (_, i) => reel(i + 1));
     const utils = await openLane(items, 0);
