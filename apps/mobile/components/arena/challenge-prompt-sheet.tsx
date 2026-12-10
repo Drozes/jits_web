@@ -75,6 +75,7 @@ import { duration, easing, haptics, useModalAnimation, useReduceMotion } from "@
 import { ModalToaster } from "@/components/ui/toast";
 import { OfflineBanner } from "@/components/offline-banner";
 import { InfoPlate } from "@/components/arena/arena-plates";
+import { track } from "@/lib/analytics";
 
 /**
  * No text on the prompt grows past this Dynamic Type multiple. The card has a
@@ -278,6 +279,9 @@ export function ChallengePromptSheet({
   // Warning notification: it wants an answer). Keyed by id so a re-render
   // with the same challenge never buzzes twice.
   const buzzedIdRef = React.useRef<string | null>(null);
+  // Read by the appearance effect without making it re-run on a count change.
+  const moreCountRef = React.useRef(moreCount);
+  moreCountRef.current = moreCount;
   // The challenge this athlete tapped Accept on. The button keeps its
   // "Accepted" fill through the fade-out; a new appearance (a new challenge,
   // or the same one shown again) starts unaccepted.
@@ -330,6 +334,10 @@ export function ChallengePromptSheet({
         // The ONE challengeArrived haptic in the app (Motion Rule): nothing
         // else buzzes for a new challenge.
         void haptics.challengeArrived();
+        track("challenge_prompt_shown", {
+          challenge_id: challenge.challengeId,
+          queued_count: moreCountRef.current,
+        });
       }
     } else {
       shownIdRef.current = null;

@@ -29,6 +29,9 @@ jest.mock("@/lib/theme/use-theme", () => ({
   useThemedTokens: () => jest.requireActual("@/lib/tokens").darkTokens,
 }));
 jest.mock("@/lib/supabase/client", () => ({ supabase: { tag: "client" } }));
+// PostHog event 18 (timekeeper_request_answered), asserted in "product analytics" below.
+const mockTrack = jest.fn();
+jest.mock("@/lib/analytics", () => ({ track: (...a: unknown[]) => mockTrack(...a), trackOnce: jest.fn() }));
 jest.mock("@/components/ui/toast", () => ({ toast: { success: jest.fn(), error: jest.fn(), info: jest.fn() } }));
 const mockRouter = { replace: jest.fn(), back: jest.fn(), push: jest.fn(), canGoBack: jest.fn(() => true) };
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter }));
@@ -939,5 +942,33 @@ describe("timekeep sheet", () => {
       s.getByTestId("timekeep-consent");
       expect(mockReleasePrep).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("product analytics (PostHog event 18)", () => {
+  const answered = () => mockTrack.mock.calls.filter(([e]) => e === "timekeeper_request_answered").map(([, p]) => p);
+
+  it("an accepted request sends accepted true with the match id, once", async () => {
+    const s = await open();
+    fireEvent.press(s.getByTestId("timekeep-accept"));
+    await flush();
+    expect(answered()).toEqual([{ match_id: M1, accepted: true }]);
+  });
+
+  it("a declined request sends accepted false", async () => {
+    mockGetRequest.mockResolvedValue(consentNotCurrent);
+    const s = await open();
+    pastConfirmWindow();
+    fireEvent.press(s.getByTestId("timekeep-decline"));
+    await flush();
+    expect(answered()).toEqual([{ match_id: M1, accepted: false }]);
+  });
+
+  it("a refused answer sends nothing", async () => {
+    mockRespond.mockResolvedValue({ ok: false, error: { code: "UPDATE_REQUIRED", message: "x" } });
+    const s = await open();
+    fireEvent.press(s.getByTestId("timekeep-accept"));
+    await flush();
+    expect(answered()).toEqual([]);
   });
 });

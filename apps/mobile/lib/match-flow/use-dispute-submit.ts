@@ -5,6 +5,8 @@ import { disputeMatchResult } from "@jits/shared/api/mutations";
 import { CONFIRM_COPY } from "./confirm-copy";
 import { useSendCeiling } from "./send-timing";
 import { matchHaptics } from "./use-haptics";
+import { useMatchFlowOptional } from "./match-flow-context";
+import { track } from "@/lib/analytics";
 
 /** Timekeeper mode only (PM29; the confirm step passes it): the edit count of the result on screen, and a re-read of the match. */
 export interface DisputeTimekeeperMode {
@@ -49,6 +51,10 @@ interface UseDisputeSubmitParams {
 export function useDisputeSubmit({ matchId, timekeeperMode, onCancel, onSubmitted, onWindowClosed }: UseDisputeSubmitParams) {
   const [submitting, setSubmitting] = React.useState(false);
   const ceiling = useSendCeiling();
+  // Analytics only (match_disputed): the match's mode, when in a provider.
+  const mode = useMatchFlowOptional()?.roles.mode ?? null;
+  const modeRef = React.useRef(mode);
+  modeRef.current = mode;
 
   // Timekeeper mode: the result changed under the open form (once per edit).
   const editCount = timekeeperMode?.editCount ?? null;
@@ -100,6 +106,8 @@ export function useDisputeSubmit({ matchId, timekeeperMode, onCancel, onSubmitte
       timekeeperMode?.reread();
       return;
     }
+    // Whether a reason was typed, never the reason itself (free text).
+    if (modeRef.current) track("match_disputed", { match_id: matchId, mode: modeRef.current, has_reason: reason.trim().length > 0 });
     onSubmitted();
   }
 

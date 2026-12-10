@@ -29,6 +29,16 @@ JS-only (OTA-eligible), merges after slice A (`@/lib/analytics`). Spec `specs/po
 - `invite_shared` (`invite_kind`, `completed`, `activity_type`) after the share sheet resolves (`lib/invites/share-invite.ts`).
 - Tests: `__tests__/screens/auth/auth-analytics.test.tsx`, `__tests__/components/profile-setup/setup-wizard-analytics.test.tsx`, `__tests__/lib/notifications/register-push-prompted.test.ts`, `__tests__/components/highlight-viewer/highlight-viewed-analytics.test.tsx`, `__tests__/lib/invites/share-invite.test.ts`, plus cases in the setup submit, invite setup, push bootstrap and handlers suites.
 
+### Mobile: PostHog events for Arena, match, timekeeper, recording and upload (jits-r75.10.1.3, slice B2)
+
+**Added**
+- Product analytics call sites for events 7 to 21 of `specs/posthog-analytics/spec.md` section 7, all through `@/lib/analytics` (slice A) and fired only after the operation succeeded, never in a state updater or render: `went_live` / `go_live_failed` (explicit taps only, `lib/arena/arena-store.ts` drive loop), `challenge_sent`, `challenge_accepted`, `challenge_declined` (user, busy, entered another match; `lib/arena/use-arena-challenge.ts`), `challenge_prompt_shown` (once per challenge id, `components/arena/challenge-prompt-sheet.tsx`), `match_started` (dual auto-start, lost race to a live match and timekeeper Start as fast paths, plus a wizard step effect when the step leaves the face-off for live or later, so the timer_started path and timekeeper-mode athletes count; a mount straight on live does not), `match_result_recorded`, `match_completed` (an effect on the wizard step becoming `summary`), `match_disputed` (`has_reason` only, from the trimmed reason, never the text), `match_abandoned` (wizard exits, face-off and crew Leave, timekeeper seat and live Leave; closed reason codes; not for a match already cancelled or voided when opened), `timekeeper_request_answered`, `recording_started` / `recording_stopped` (real matches only, not practice) and `video_upload_finished` (uploaded; failed but not paused, once per match; abandoned with a closed code: `file_missing`, `expired`, `discarded`).
+- `apps/mobile/lib/match-flow/match-analytics.ts`: the per-match helpers (`trackOnce` keyed `match_started:`, `match_completed:`, `match_abandoned:` plus the match id) and `abandonStage`.
+- Tests: `__tests__/lib/arena/arena-store-analytics.test.ts`, `__tests__/lib/match-flow/match-analytics-events.test.tsx`, plus analytics cases in the existing challenge, prompt, dual and timekeeper start, wizard sync, timekeep sheet, recorder and upload manager suites.
+
+**Changed**
+- `abandonJob` in `lib/video/video-upload-manager.ts` takes a closed abandon code alongside its free-text reason (analytics only; Sentry and console output unchanged).
+
 ### Tooling: Trello <-> beads sync (`tools/trello-sync/`)
 
 Dev tooling only; no app, backend or OTA impact. A plain-Node CLI that keeps the team's Trello planning board ("ELO RATED LANNING", `1WBeyrpN`) and the two beads databases (jits_web, jr_be) in step. Everything is a dry run unless `--apply` is passed; Trello-to-beads changes (links, new beads, status changes) run only for explicitly approved proposal ids.

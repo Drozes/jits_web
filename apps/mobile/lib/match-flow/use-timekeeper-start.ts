@@ -7,6 +7,8 @@ import { settleWithin } from "@jits/shared/hooks/session-match-channel";
 import { SHIPPED_COPY } from "./timekeeper-copy";
 import { SEND_GRACE_MS, useMatchSyncContext } from "./match-sync-context";
 import { NO_REPLY, SEND_CEILING_MS } from "./send-timing";
+import { useMatchFlowOptional } from "./match-flow-context";
+import { trackMatchStarted } from "./match-analytics";
 import type { StartGate } from "./timekeeper-faceoff-view";
 
 export type { StartGate } from "./timekeeper-faceoff-view";
@@ -105,6 +107,10 @@ interface TimekeeperStartParams {
  */
 export function useTimekeeperStart(p: TimekeeperStartParams): { starting: boolean; start: () => void } {
   const { reconcileNow } = useMatchSyncContext();
+  // Analytics only (match_started): the viewer's roles and the match's challenge, when in a provider.
+  const matchFlow = useMatchFlowOptional();
+  const flowRef = React.useRef(matchFlow);
+  flowRef.current = matchFlow;
   const [starting, setStarting] = React.useState(false);
   /** The press this phone shows busy (`starting`); the ceiling can end it before its call answers. */
   const pressRef = React.useRef(0);
@@ -190,6 +196,8 @@ export function useTimekeeperStart(p: TimekeeperStartParams): { starting: boolea
         return;
       }
       s.claim.release(true);
+      const flow = flowRef.current;
+      trackMatchStarted(s.matchId, flow?.roles, flow?.match.challenge_id);
       await settleWithin(s.broadcastTimerStarted(res.data.startedAt, s.timekeeperId), SEND_GRACE_MS);
       if (mountedRef.current) reconcileNow();
     })();

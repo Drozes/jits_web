@@ -11,6 +11,8 @@ import type { MatchRoles } from "./match-roles";
 import { athleteLeaveAlert, leaveSeat, prestartLeaveAlert, SEAT_LEAVE_FAILED_TOAST, UNSEATED_TOAST } from "./timekeeper-actions";
 import { PRESS_COPY } from "./press-copy";
 import { NO_REPLY, useSendCeiling } from "./send-timing";
+import { useMatchFlowOptional } from "./match-flow-context";
+import { trackMatchAbandoned } from "./match-analytics";
 
 /** The names a timekeeper-mode Leave alert gives (`MatchRoles` satisfies it). */
 type LeaveRoles = Pick<MatchRoles, "opponent" | "athletes" | "timekeeper">;
@@ -114,6 +116,10 @@ export function useFaceoffLeave(p: FaceoffLeaveParams): { cancelling: boolean; l
   const { startedRef, cancelledRef, broadcastMatchCancelled } = p;
   const policy = p.leave ?? "cancel_for_all";
   const { within } = useSendCeiling();
+  // Analytics only (match_abandoned): the viewer's mode and role, when in a provider.
+  const matchFlow = useMatchFlowOptional();
+  const rolesRef = React.useRef(matchFlow?.roles ?? null);
+  rolesRef.current = matchFlow?.roles ?? null;
 
   const doCancel = React.useCallback(async () => {
     if (cancelledRef.current || startedRef.current) return;
@@ -148,6 +154,7 @@ export function useFaceoffLeave(p: FaceoffLeaveParams): { cancelling: boolean; l
       return;
     }
     markExiting();
+    trackMatchAbandoned(pRef.current.matchId, rolesRef.current, "before_start", "self_left");
     await settleWithin(broadcastMatchCancelled(), SEND_GRACE_MS);
     exitMatchTo(router, pRef.current.exitHref);
   }, [startedRef, cancelledRef, broadcastMatchCancelled, markExiting, reconcileNow, router, timekeeperMode, within]);
@@ -162,6 +169,7 @@ export function useFaceoffLeave(p: FaceoffLeaveParams): { cancelling: boolean; l
     const outcome = reply === NO_REPLY ? "failed" : reply;
     if (outcome === "unseated") {
       markExiting();
+      trackMatchAbandoned(pRef.current.matchId, rolesRef.current, "before_start", "timekeeper_left");
       toast.info({ text1: UNSEATED_TOAST.title });
       exitMatchTo(router, pRef.current.exitHref);
       return;

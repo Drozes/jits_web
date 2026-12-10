@@ -32,6 +32,18 @@ import { act, renderHook } from "@testing-library/react-native";
 import type { MatchDetails } from "@jits/shared/api/queries";
 
 jest.mock("expo-router", () => ({ useRouter: () => ({ dismissTo: jest.fn() }) }));
+// PostHog events 15 and 17, asserted in "product analytics" below. trackOnce dedupes
+// per key for the life of the runtime, as the real module does.
+const mockSent: unknown[][] = [];
+const mockOnceKeys = new Set<string>();
+jest.mock("@/lib/analytics", () => ({
+  track: jest.fn(),
+  trackOnce: (key: string, event: string, props: unknown) => {
+    if (mockOnceKeys.has(key)) return;
+    mockOnceKeys.add(key);
+    mockSent.push([event, props]);
+  },
+}));
 const mockToastInfo = jest.fn();
 jest.mock("@/components/ui/toast", () => ({
   toast: { info: (...a: unknown[]) => mockToastInfo(...a), success: jest.fn(), error: jest.fn() },
@@ -520,5 +532,121 @@ describe("the timekeeper loses the seat (TK-K17, C11)", () => {
     mockTk.lostAccess = true;
     mount(TK, row("pending"));
     expect(mockToastInfo).toHaveBeenCalledWith({ text1: "You're no longer timekeeping this match.", description: "" });
+  });
+});
+
+describe("product analytics (PostHog events 15 and 17)", () => {
+  beforeEach(() => {
+    mockSent.length = 0;
+    mockOnceKeys.clear();
+  });
+  const sent = (name: string) => mockSent.filter(([e]) => e === name).map(([, p]) => p);
+
+  it("match_completed: once when the step becomes summary, with mode and role only", () => {
+    const hook = mount(ME, row("in_progress", { timekeeperMode: false }));
+    expect(hook.result.current.step).toBe("live");
+    expect(sent("match_completed")).toEqual([]);
+    setStep(hook, "end");
+    setStep(hook, "result");
+    setStep(hook, "confirm");
+    expect(sent("match_completed")).toEqual([]);
+    setStep(hook, "summary");
+    expect(sent("match_completed")).toEqual([{ match_id: "M1", mode: "self_run", role: "challenger" }]);
+    // Re-renders and a repeat move send nothing more.
+    setStep(hook, "summary");
+    hook.rerender({ m: row("completed", { timekeeperMode: false }) });
+    expect(sent("match_completed")).toHaveLength(1);
+  });
+
+  it("match_completed: a summary the reconciler moves to counts too", () => {
+    const hook = mount(ME, row("in_progress", { timekeeperMode: false }));
+    snapshot(row("completed", { timekeeperMode: false }), [ME, OPP]);
+    expect(hook.result.current.step).toBe("summary");
+    expect(sent("match_completed")).toEqual([{ match_id: "M1", mode: "self_run", role: "challenger" }]);
+  });
+
+  it("match_abandoned: a cancelled two-athlete snapshot exits as cancelled at its stage", () => {
+    const hook = mount(ME, row("in_progress", { timekeeperMode: false }));
+    expect(hook.result.current.step).toBe("live");
+    snapshot(row("cancelled", { timekeeperMode: false }));
+    expect(sent("match_abandoned")).toEqual([
+      { match_id: "M1", mode: "self_run", role: "challenger", stage: "live", reason: "cancelled" },
+    ]);
+    // A second exit trigger sends nothing more.
+    act(() => hook.result.current.exitCancelled());
+    expect(sent("match_abandoned")).toHaveLength(1);
+  });
+
+  it("match_abandoned: a timekeeper-mode cancel sends the server's cancel reason code", () => {
+    const hook = mount(OPP, row("pending"));
+    expect(hook.result.current.step).toBe("ready");
+    snapshot(row("cancelled", { cancelReason: "faceoff_timeout" }));
+    expect(sent("match_abandoned")).toEqual([
+      { match_id: "M1", mode: "timekeeper", role: "opponent", stage: "before_start", reason: "faceoff_timeout" },
+    ]);
+  });
+
+  it("match_abandoned: a voided result exits as voided, after the live step", () => {
+    mount(ME, row("completed", { timekeeperMode: false }));
+    snapshot(row("voided", { timekeeperMode: false }), [ME, OPP]);
+    expect(sent("match_abandoned")).toEqual([
+      { match_id: "M1", mode: "self_run", role: "challenger", stage: "after_live", reason: "voided" },
+    ]);
+  });
+
+  it("match_abandoned: a remote cancel (the wizard's exitCancelled) is a plain cancel", () => {
+    const hook = mount(ME, row("pending", { timekeeperMode: false }));
+    act(() => hook.result.current.exitCancelled("They left."));
+    expect(sent("match_abandoned")).toEqual([
+      { match_id: "M1", mode: "self_run", role: "challenger", stage: "before_start", reason: "cancelled" },
+    ]);
+  });
+
+  it("match_abandoned: the timekeeper who lost the seat sends lost_seat", () => {
+    mockTk.lostAccess = true;
+    mockTk.seatEndReason = "camera_denied";
+    mount(TK, row("pending"));
+    expect(sent("match_abandoned")).toEqual([
+      { match_id: "M1", mode: "timekeeper", role: "timekeeper", stage: "before_start", reason: "lost_seat" },
+    ]);
+  });
+
+  it("match_started: the step leaving the face-off for live (the timer_started path) sends it once", () => {
+    const hook = mount(ME, row("pending", { timekeeperMode: false }));
+    expect(hook.result.current.step).toBe("weight");
+    setStep(hook, "ready");
+    expect(sent("match_started")).toEqual([]);
+    setStep(hook, "live");
+    expect(sent("match_started")).toEqual([{ match_id: "M1", mode: "self_run", role: "challenger", challenge_id: null }]);
+    setStep(hook, "end");
+    expect(sent("match_started")).toHaveLength(1);
+    // Nothing else for a match that simply goes on.
+    expect(mockSent.map(([e]) => e)).toEqual(["match_started"]);
+  });
+
+  it("match_started: a timekeeper-mode athlete moved from ready to live by a snapshot", () => {
+    const hook = mount(OPP, row("pending"));
+    expect(hook.result.current.step).toBe("ready");
+    snapshot(row("in_progress"));
+    expect(hook.result.current.step).toBe("live");
+    expect(sent("match_started")).toEqual([{ match_id: "M1", mode: "timekeeper", role: "opponent", challenge_id: null }]);
+  });
+
+  it("match_started: a mount straight on live (a resume) is not a start", () => {
+    const hook = mount(ME, row("in_progress", { timekeeperMode: false }));
+    expect(hook.result.current.step).toBe("live");
+    setStep(hook, "end");
+    expect(sent("match_started")).toEqual([]);
+  });
+
+  it("match_abandoned: nothing for a match already cancelled or voided when it was opened", () => {
+    const cancelled = mount(ME, row("cancelled", { timekeeperMode: false }));
+    snapshot(row("cancelled", { timekeeperMode: false }));
+    act(() => cancelled.result.current.exitCancelled());
+    cancelled.unmount();
+    const voided = mount(ME, row("voided", { timekeeperMode: false }));
+    snapshot(row("voided", { timekeeperMode: false }), [ME, OPP]);
+    voided.unmount();
+    expect(sent("match_abandoned")).toEqual([]);
   });
 });

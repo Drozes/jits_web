@@ -22,6 +22,7 @@ import { useScreenFocused } from "@/lib/navigation/use-screen-focused";
 import { NO_REPLY, useSendCeiling } from "@/lib/match-flow/send-timing";
 import { SHIPPED_COPY, TIMEKEEPER_COPY as C } from "@/lib/match-flow/timekeeper-copy";
 import { releaseCapturePrep, startCapturePrep } from "@/lib/video/capture-prep";
+import { track } from "@/lib/analytics";
 import { noteStateServerNow, useSecondsLeft } from "./use-seconds-left";
 
 /** How often an open sheet re-reads its request (a missed realtime row cannot leave it up). */
@@ -303,6 +304,7 @@ export function useTimekeepSheet({ matchId, requestId }: Params): TimekeepSheetS
       if (!alive.current) return;
       if (res === NO_REPLY || !res) return release();
       if (res.ok) {
+        track("timekeeper_request_answered", { match_id: res.data.matchId, accepted: accept });
         if (accept) handedOffRef.current = true;
         else releaseCapturePrep(matchId);
         return leave(accept ? arenaMatchHref(res.data.matchId) : undefined);
