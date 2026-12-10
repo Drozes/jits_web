@@ -114,6 +114,45 @@ describe("useSetupData", () => {
     });
   });
 
+  it("a current gym that is a merged entry is read as its target, listed (jits-6mk1.5)", async () => {
+    seed({ data: { ...ATHLETE, primary_gym_id: "m1", status: "active" }, error: null });
+    mockTables.gyms.push(
+      {
+        data: { id: "m1", name: "ronin bjj", city: "Toronto", region: "ON", country: "Canada", status: "merged", instagram_handle: null, merged_into_id: "t1" },
+        error: null,
+      },
+      {
+        data: { id: "t1", name: "Ronin Grappling Academy", city: "Toronto", region: "ON", country: "Canada", status: "active", instagram_handle: "ronin", merged_into_id: null },
+        error: null,
+      },
+    );
+    const { result } = renderHook(() => useSetupData("u-1"));
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.data?.currentGym).toEqual({
+      id: "t1",
+      name: "Ronin Grappling Academy",
+      cityLabel: "Toronto, ON, Canada",
+      listed: true,
+      instagramHandle: "ronin",
+    });
+  });
+
+  it("a merged entry whose target cannot be read keeps its own name and no NOT LISTED YET tag", async () => {
+    seed({ data: { ...ATHLETE, primary_gym_id: "m1", status: "active" }, error: null });
+    mockTables.gyms.push(
+      {
+        data: { id: "m1", name: "ronin bjj", city: "Toronto", region: "ON", country: "Canada", status: "merged", instagram_handle: null, merged_into_id: "t1" },
+        error: null,
+      },
+      { data: null, error: { code: "PGRST000", message: "network" } },
+    );
+    const { result } = renderHook(() => useSetupData("u-1"));
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.data?.currentGym).toMatchObject({ id: "m1", name: "ronin bjj", listed: true });
+  });
+
   it("has no current gym for a free agent", async () => {
     seed({ data: { ...ATHLETE, primary_gym_id: "u1", free_agent: true }, error: null });
     const { result } = renderHook(() => useSetupData("u-1"));

@@ -91,7 +91,7 @@ export default function ProfileScreen() {
   const { athlete } = useRequireAthlete();
   const router = useRouter();
   const tokens = useThemedTokens();
-  const { stats, gymName, eloThisMonth, isLoading, refreshing: profileBusy, onRefresh: refetchProfile } =
+  const { stats, gymName, gymStatus, eloThisMonth, isLoading, refreshing: profileBusy, onRefresh: refetchProfile } =
     useProfileData(athlete?.id, athlete?.primary_gym_id);
 
   // Pull-to-refresh and returning to the tab (or out of a match) re-read the
@@ -131,7 +131,7 @@ export default function ProfileScreen() {
           <ProfileSkeleton />
         ) : (
           <>
-            <ProfileHeader athlete={athlete} gymName={gymName} />
+            <ProfileHeader athlete={athlete} gymName={gymName} gymStatus={gymStatus} />
 
             <ShareProfileButton athlete={shareAthlete} />
             <ProfileInviteActions />

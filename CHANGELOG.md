@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Mobile Profile and Edit Profile: NOT LISTED YET tag, info line, gym push links (jits-6mk1.5)
+
+Spec `specs/gym-signup-private-gyms/spec.md` 5.3, 8.8 and 10 J5; board P-GS-E2 frame 2 (the spec's `NOT LISTED YET` wins over the board's `ONLY YOU`). JS only (OTA-eligible). Needs jr_be B5 (`20261211100400_unlisted_gym_pushes`) for the pushes; the Admin > Unlisted gyms screen is jits-6mk1.7.
+
+**Added**
+- `apps/mobile/components/profile/profile-meta-line.tsx`: the own Profile's meta line. While the gym is `unlisted`, the gym name carries the `NOT LISTED YET` tag (GS-5) and one info line follows (GS-22, `Teammates can join it when they search. Our team adds it to the public list.`); both go once the gym is `active`. Other athletes' profiles are unchanged (plain name, spec 5.3).
+- `apps/mobile/lib/profile/profile-gym.ts`: `readProfileGym` reads the gym's name and status and follows a merged entry to its target (`gymDisplayName`); the merged row's own name is kept only when the target cannot be read.
+
+**Changed**
+- `apps/mobile/lib/profile/use-profile-data.ts` reads the gym through `readProfileGym`; `ProfileHeader` takes `gymStatus`.
+- Edit Profile: `readCurrentGym` (`apps/mobile/lib/profile-setup/use-setup-data.ts`) reads a merged current gym as its target, and the wizard seeds `gymId` from it, so the field names and saves the gym the athlete is really on. An unlisted current gym already showed with its tag and GS-22 (jits-6mk1.3); now covered by tests.
+- `apps/mobile/lib/notifications/handlers.ts`: `admin_href` `/settings/admin/unlisted-gyms` is accepted (exact match, next to the timekeeper reviews href) for `admin_unlisted_gym_created` and `admin_unlisted_gym_three`; `gym_published`, `gym_merged` and `gym_detached` open through `profile_href`. Every `data.type` `gym` push and both admin links are held during a match and open after the exit.
+
 ### Mobile signup location card: prefill City from device location (jits-6mk1.10)
 
 Spec `specs/gym-signup-private-gyms/spec.md`, Addendum: location at signup; boards P-GS-L1 and P-GS-L2. JS only (OTA-eligible), but on iOS the card shows only on build 30 and later, the first binary whose location purpose string covers signup (jits-6mk1.11); builds 29 and older keep the type-your-city flow.

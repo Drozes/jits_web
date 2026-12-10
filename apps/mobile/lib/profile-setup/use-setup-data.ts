@@ -1,7 +1,7 @@
 import * as React from "react";
 import { ATHLETE_STATUS } from "@jits/shared/constants";
 import { getManagedGyms } from "@jits/shared/api/queries";
-import { buildGymCityLabel } from "@jits/shared/gyms";
+import { buildGymCityLabel, isMergedGym, resolveMergedGym } from "@jits/shared/gyms";
 import type { SelectedGym } from "@/components/profile-setup/types";
 import { supabase } from "@/lib/supabase/client";
 
@@ -73,27 +73,38 @@ interface CurrentGymRow {
   country: string | null;
   status: string;
   instagram_handle: string | null;
+  merged_into_id: string | null;
+}
+
+const CURRENT_GYM_COLUMNS = "id, name, city, region, country, status, instagram_handle, merged_into_id";
+
+async function readGymRow(gymId: string): Promise<CurrentGymRow | null> {
+  const { data } = await supabase.from("gyms").select(CURRENT_GYM_COLUMNS).eq("id", gymId).maybeSingle();
+  return (data as CurrentGymRow | null) ?? null;
 }
 
 /**
  * The athlete's current gym by id, whatever its status (`gyms_select_all`
- * lets an athlete read every row). Null on error: the field then shows no
- * gym and the athlete picks again.
+ * lets an athlete read every row). A merged entry (a redirect, which the
+ * server should never leave on a profile) is shown as its target, so Edit
+ * Profile names and saves the gym the athlete is really on (jits-6mk1.5);
+ * the wizard seeds `gymId` from the returned id. Null on error: the field
+ * then shows no gym and the athlete picks again.
  */
-async function readCurrentGym(gymId: string | null): Promise<SelectedGym | null> {
+export async function readCurrentGym(gymId: string | null): Promise<SelectedGym | null> {
   if (!gymId) return null;
-  const { data } = await supabase
-    .from("gyms")
-    .select("id, name, city, region, country, status, instagram_handle")
-    .eq("id", gymId)
-    .maybeSingle();
-  const row = data as CurrentGymRow | null;
+  let row = await readGymRow(gymId);
+  if (row && isMergedGym(row)) {
+    const target = await readGymRow(row.merged_into_id as string);
+    row = resolveMergedGym(row, (id) => (target && target.id === id ? target : null));
+  }
   if (!row) return null;
   return {
     id: row.id,
     name: row.name,
     cityLabel: buildGymCityLabel(row.city, row.region, row.country),
-    listed: row.status === "active",
+    // A merged entry whose target could not be read is not "not listed yet".
+    listed: row.status === "active" || isMergedGym(row),
     instagramHandle: row.instagram_handle,
   };
 }

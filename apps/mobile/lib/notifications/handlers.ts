@@ -40,7 +40,8 @@
  *   bell still lists them.
  * - Timekeeper mode (spec 8): the asked person's `timekeep_href` opens the
  *   timekeep sheet, a non-tab-root route, so it opens even during a match;
- *   an admin's `admin_href` (TK-N12) is held during a match like a highlight;
+ *   an admin's `admin_href` (TK-N12, or the unlisted gym alerts'
+ *   `/settings/admin/unlisted-gyms`) is held during a match like a highlight;
  *   athletes and the timekeeper get `match_href`. A timekeeper-mode push
  *   about the match already on screen shows no foreground banner, and its
  *   tap does not open that match a second time. One about ANOTHER match
@@ -119,20 +120,46 @@ const TIMEKEEP_HREF_RE = /^\/match\/[0-9a-f-]{36}\/timekeep$/;
 /** The push `data.type` of every timekeeper-mode push (jr_be 024 section 8, BE-F). */
 export const TIMEKEEPER_PUSH_TYPE = "timekeeper";
 
-/** Admin > Timekeeper reviews, the one `admin_href` (TK-N12, A27). */
+/** Admin > Timekeeper reviews (TK-N12, A27). */
 export const ADMIN_TIMEKEEPER_REVIEWS_HREF = "/settings/admin/timekeeper-reviews";
+
+/**
+ * Admin > Unlisted gyms (spec gym-signup-private-gyms 8.8, jits-6mk1.5): the
+ * `admin_unlisted_gym_created` and `admin_unlisted_gym_three` pushes (jr_be
+ * B5, `data.type` "gym"). Builds without it open Home (PM10).
+ */
+export const ADMIN_UNLISTED_GYMS_HREF = "/settings/admin/unlisted-gyms";
+
+/** Every accepted `admin_href`, each matched exactly (never a prefix). */
+const ADMIN_HREFS: ReadonlySet<string> = new Set([ADMIN_TIMEKEEPER_REVIEWS_HREF, ADMIN_UNLISTED_GYMS_HREF]);
+
+/** An accepted `admin_href` (exact match), or null. */
+function adminHref(v: unknown): string | null {
+  return typeof v === "string" && ADMIN_HREFS.has(v) ? v : null;
+}
+
+/**
+ * The unlisted gym pushes (jr_be B5, `20261211100400_unlisted_gym_pushes`):
+ * `data = { type: "gym", kind, gym_id, ... }` with one link on its own key.
+ * The athlete kinds (`gym_published`, `gym_merged`, `gym_detached`) carry
+ * `profile_href: /athlete/<recipient id>` and open through `inviteHref`; the
+ * admin kinds carry `admin_href` (`ADMIN_UNLISTED_GYMS_HREF`). Never
+ * `data.route` (T15).
+ */
+export const GYM_PUSH_TYPE = "gym";
 
 /**
  * Timekeeper-mode pushes (spec 8): the asked person's TK-N1 carries
  * `timekeep_href` (`/match/<id>/timekeep`, the sheet: a non-tab-root route,
- * so it is never dropped during a match) and an admin's TK-N12 `admin_href`;
+ * so it is never dropped during a match) and an admin's TK-N12 `admin_href`
+ * (the unlisted gym alerts' `admin_href` is accepted here too: one check for
+ * every admin link);
  * every other recipient gets `match_href`, handled with the invite pushes.
  * Each is validated against its exact shape.
  */
 function timekeeperHref(d: NotificationData): string | null {
   if (typeof d.timekeep_href === "string" && TIMEKEEP_HREF_RE.test(d.timekeep_href)) return d.timekeep_href;
-  if (d.admin_href === ADMIN_TIMEKEEPER_REVIEWS_HREF) return ADMIN_TIMEKEEPER_REVIEWS_HREF;
-  return null;
+  return adminHref(d.admin_href);
 }
 
 /** The match a timekeeper-mode push is about (`data.match_id`), or null. */
@@ -207,9 +234,20 @@ export function isTimekeepRequestNotification(data: unknown): boolean {
   return typeof href === "string" && TIMEKEEP_HREF_RE.test(href);
 }
 
-/** TK-N12: an admin's review push (never urgent enough to push a page over a live match). */
+/**
+ * An admin's push: TK-N12 (timekeeper review) or an unlisted gym alert.
+ * Never urgent enough to push a page over a live match.
+ */
 export function isAdminReviewNotification(data: unknown): boolean {
-  return ((data ?? {}) as NotificationData).admin_href === ADMIN_TIMEKEEPER_REVIEWS_HREF;
+  return adminHref(((data ?? {}) as NotificationData).admin_href) !== null;
+}
+
+/**
+ * An unlisted gym push (published, merged, detached, or an admin alert).
+ * News about the home gym, never worth pushing a page over a live match.
+ */
+export function isGymNotification(data: unknown): boolean {
+  return ((data ?? {}) as NotificationData).type === GYM_PUSH_TYPE;
 }
 
 /**
@@ -321,8 +359,9 @@ export function isHighlightNotification(data: unknown): boolean {
 
 /**
  * A tap that waits for the match to end: a highlight or a match video push
- * (film ready, no film), an admin's timekeeper review (TK-N12, a 24 hour
- * target), or a timekeeper-mode push about another match (see
+ * (film ready, no film), an admin's push (TK-N12 timekeeper review, a 24
+ * hour target, or an unlisted gym alert), an unlisted gym push (published,
+ * merged, detached; jits-6mk1.5), or a timekeeper-mode push about another match (see
  * `isOtherMatchTimekeeperNotification`): never worth pushing a page over a
  * live match. One held slot keeps the latest such tap. The asked person's
  * `timekeep_href` is NOT held: its request lapses in 2 minutes, so it opens
@@ -336,6 +375,7 @@ export function holdsDuringMatch(data: unknown): boolean {
     isHighlightNotification(data) ||
     isMatchVideoNotification(data) ||
     isAdminReviewNotification(data) ||
+    isGymNotification(data) ||
     isOtherMatchTimekeeperNotification(data)
   );
 }

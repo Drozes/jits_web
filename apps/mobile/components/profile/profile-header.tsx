@@ -5,6 +5,7 @@ import { cn } from "../../lib/cn";
 import { athletePhotoSource } from "../../lib/athlete-photo";
 import { getInitials } from "@jits/shared/utils";
 import type { AthleteGuardRow } from "@jits/shared/api/queries";
+import { ProfileMetaLine } from "./profile-meta-line";
 
 interface ProfileHeaderProps {
   athlete: Pick<
@@ -12,6 +13,8 @@ interface ProfileHeaderProps {
     "display_name" | "current_elo" | "highest_elo" | "current_weight" | "profile_photo_url" | "gender"
   >;
   gymName: string | null;
+  /** The gym's status: `unlisted` shows NOT LISTED YET and the info line (jits-6mk1.5). */
+  gymStatus?: string | null;
   /** Optional global rank caption, ink not red (e.g. "#847 GLOBAL"). */
   rank?: number;
 }
@@ -21,14 +24,14 @@ interface ProfileHeaderProps {
  * 80x80 plate avatar with large initials, name in font-heading, meta line
  * (gym, weight, gender), then a single hero ELO tile with rank caption below.
  */
-export function ProfileHeader({ athlete, gymName, rank }: ProfileHeaderProps) {
+export function ProfileHeader({ athlete, gymName, gymStatus, rank }: ProfileHeaderProps) {
   const photoSrc = athletePhotoSource(athlete.profile_photo_url);
   const initials = getInitials(athlete.display_name ?? "");
-  const metaParts = [
-    gymName ?? null,
+  const restParts = [
     athlete.current_weight != null ? `${athlete.current_weight} lbs` : null,
     athlete.gender ? athlete.gender : null,
   ].filter(Boolean) as string[];
+  const hasMeta = !!gymName || restParts.length > 0;
 
   return (
     <View className="items-center gap-3">
@@ -55,11 +58,7 @@ export function ProfileHeader({ athlete, gymName, rank }: ProfileHeaderProps) {
         <Text className="font-heading text-headline text-ink" numberOfLines={1}>
           {athlete.display_name}
         </Text>
-        {metaParts.length > 0 ? (
-          <Text className="font-mono tabular-nums text-micro text-ink-3 uppercase tracking-caps-xl text-center">
-            {metaParts.join("  ·  ")}
-          </Text>
-        ) : null}
+        <ProfileMetaLine gymName={gymName} gymStatus={gymStatus} rest={restParts} />
       </View>
 
       <View className="items-center gap-2 w-full">
@@ -84,7 +83,7 @@ export function ProfileHeader({ athlete, gymName, rank }: ProfileHeaderProps) {
             </Text>
           ) : null}
         </View>
-        {metaParts.length === 0 ? (
+        {!hasMeta ? (
           <View className="flex-row gap-2">
             <MetaTag>No-Gi</MetaTag>
             <MetaTag>Sub-Only</MetaTag>
