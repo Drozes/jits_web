@@ -1160,7 +1160,9 @@ function gymListSessionState(
  * KNOWN LIMIT, THE CANDIDATE READS ARE NOT PAGED (jits-f4ll). PostgREST's
  * 1,000-row max applies to `get_gym_member_counts` (it RETURNS TABLE, so it is
  * capped like any other read), the sessions read and the `gym_managers` read.
- * Past 1,000 gyms with members, the list silently loses gyms again.
+ * Past 1,000 gyms with members, the list silently loses gyms again. Because
+ * these reads now pick the candidates, the cap decides WHICH gyms are listed,
+ * not only their member and session counts.
  *
  * Status rules (Option E, jr_be-8csw): the by-id read keeps
  * `status = 'active'`, so unlisted, merged and inactive gyms never appear even
@@ -1190,6 +1192,9 @@ async function loadGymsWithSessions(
     // one row per active athlete (jits-icei.2; RPC is jr_be-p33). A table
     // result, so the 1,000-row max applies.
     supabase.rpc("get_gym_member_counts"),
+    // Capped at 1,000 rows too. The cap on these three reads now affects WHICH
+    // gyms are listed (a gym past the cap is not a candidate), not just the
+    // counts (jits-f4ll).
     supabase
       .from("sessions")
       .select("id, gym_id, status, scheduled_start, scheduled_end")

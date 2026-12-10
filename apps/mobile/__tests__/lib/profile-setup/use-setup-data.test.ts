@@ -34,8 +34,10 @@ jest.mock("@/lib/supabase/client", () => ({
   },
 }));
 
+import { NA_CITIES } from "@jits/shared/geo";
 import {
   ATHLETE_READ_FAILED_MESSAGE,
+  FALLBACK_CITY_SUGGESTIONS,
   buildCitySuggestions,
   useSetupData,
 } from "@/lib/profile-setup/use-setup-data";
@@ -214,35 +216,52 @@ describe("City suggestions (jits-n1f3)", () => {
     expect(result.current.data?.cities).toEqual(["Toronto, ON, Canada", "Austin, TX, USA"]);
   });
 
-  it("has no suggestions on an older backend without the RPC (never a gym list read, jits-jtqh)", async () => {
+  it("falls back to the static metro list on an older backend without the RPC (never a gym list read, jits-jtqh)", async () => {
     seed({ data: ATHLETE, error: null });
     const fromSpy = jest.spyOn(require("@/lib/supabase/client").supabase, "from");
     const { result } = renderHook(() => useSetupData("u-1"));
 
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.error).toBeNull();
-    expect(result.current.data?.cities).toEqual([]);
+    expect(result.current.data?.cities).toEqual(FALLBACK_CITY_SUGGESTIONS);
     expect(fromSpy).not.toHaveBeenCalledWith("gyms");
     expect(result.current.data).not.toHaveProperty("gyms");
   });
 
-  it("a throwing RPC call never fails the load", async () => {
+  it("a throwing RPC call never fails the load (static metro list)", async () => {
     seed({ data: ATHLETE, error: null });
     mockRpc = "throw";
     const { result } = renderHook(() => useSetupData("u-1"));
 
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.error).toBeNull();
-    expect(result.current.data?.cities).toEqual([]);
+    expect(result.current.data?.cities).toEqual(FALLBACK_CITY_SUGGESTIONS);
   });
 
-  it("buildCitySuggestions: dedupes labels; empty on error, an empty list or null", () => {
+  it("an empty RPC result gives the static metro list", async () => {
+    seed({ data: ATHLETE, error: null });
+    mockRpc = { data: [], error: null };
+    const { result } = renderHook(() => useSetupData("u-1"));
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.data?.cities).toEqual(FALLBACK_CITY_SUGGESTIONS);
+  });
+
+  it("buildCitySuggestions: dedupes labels; the static metro list on error, an empty list or null", () => {
     expect(buildCitySuggestions({ ok: true, data: [...SUGGESTED, SUGGESTED[0]] })).toEqual([
       "Toronto, ON, Canada",
       "Austin, TX, USA",
     ]);
-    expect(buildCitySuggestions({ ok: true, data: [] })).toEqual([]);
-    expect(buildCitySuggestions({ ok: false, error: { code: "RPC_MISSING", message: "x" } })).toEqual([]);
-    expect(buildCitySuggestions(null)).toEqual([]);
+    expect(buildCitySuggestions({ ok: true, data: [] })).toEqual(FALLBACK_CITY_SUGGESTIONS);
+    expect(buildCitySuggestions({ ok: false, error: { code: "RPC_MISSING", message: "x" } })).toEqual(
+      FALLBACK_CITY_SUGGESTIONS,
+    );
+    expect(buildCitySuggestions(null)).toEqual(FALLBACK_CITY_SUGGESTIONS);
+  });
+
+  it("every fallback label is a verbatim NA_CITIES label (what a typed search commits)", () => {
+    expect(FALLBACK_CITY_SUGGESTIONS.length).toBeGreaterThanOrEqual(8);
+    for (const label of FALLBACK_CITY_SUGGESTIONS) expect(NA_CITIES).toContain(label);
+    expect(new Set(FALLBACK_CITY_SUGGESTIONS).size).toBe(FALLBACK_CITY_SUGGESTIONS.length);
   });
 });

@@ -24,6 +24,21 @@ describe("NA_CITIES dataset", () => {
     expect(NA_CITIES).toContain("Washington, DC, USA");
   });
 
+  it("has no two labels that differ only by accents or case", () => {
+    const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+    const seen = new Map<string, string>();
+    const dupes: string[][] = [];
+    for (const c of NA_CITIES) {
+      const prev = seen.get(fold(c));
+      if (prev) dupes.push([prev, c]);
+      else seen.set(fold(c), c);
+    }
+    expect(dupes).toEqual([]);
+    // The label the list carried before qualifiers were cut is the one kept.
+    expect(NA_CITIES).toContain("Boqueron, PR, USA");
+    expect(NA_CITIES).not.toContain("Boquerón, PR, USA");
+  });
+
   it("excludes counties, parishes, and municipios", () => {
     expect(NA_CITIES).not.toContain("Austin County, TX, USA");
     expect(NA_CITIES.some((c) => /\b(County|Parish|Municipio)\b/.test(c))).toBe(

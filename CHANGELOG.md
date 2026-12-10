@@ -27,7 +27,7 @@ PostgREST caps a response at 1,000 rows and production will hold about 8,700 see
 - Tests: `apps/mobile/__tests__/components/profile-setup/picked-gym-handle.test.tsx`, `apps/mobile/__tests__/components/admin/member-gym-owner-section.test.tsx`, and `getGymInstagramHandle` cases in `packages/shared/src/api/gyms.test.ts`.
 
 **Changed**
-- `apps/mobile/lib/profile-setup/use-setup-data.ts`: the active gym list query and `SetupBootstrap.gyms` are gone. City suggestions come from `gym_city_suggestions` only; without the RPC (or with an empty answer) there are none, and the City search shows its "Start typing" hint (typing searches the offline city list as before).
+- `apps/mobile/lib/profile-setup/use-setup-data.ts`: the active gym list query and `SetupBootstrap.gyms` are gone. City suggestions come from `gym_city_suggestions` first; when the RPC errors, is missing (an older backend) or returns no rows, the City field offers a static list of eight major North American metros instead (`FALLBACK_CITY_SUGGESTIONS`, labels copied verbatim from `NA_CITIES`, a test keeps them in step). It never falls back to a gym list read, and typing searches the offline city list as before.
 - `apps/mobile/lib/profile-setup/gym-instagram.ts`: `gymInstagramField(gymId, gym, access)` takes the selected gym (its own stored handle) instead of a gym list; `SetupWizard` lost its `gyms` prop.
 - `apps/mobile/components/admin/member-gym-owner-section.tsx`: the Admin > Members gym-owner picker searches listed gyms on the server (`useListedGymSearch`, `search_gyms` with listed-only, 2+ letters) instead of filtering a full list; gyms the member owns are still left out. `useAdminMembers` no longer loads gyms.
 
@@ -42,19 +42,20 @@ PostgREST caps a response at 1,000 rows and production will hold about 8,700 see
 jr_be's `parse_city_label` (the `search_gyms` city tier and the gym seed loader) only accepts labels with exactly three ", " parts, so an athlete who picked "Washington, D.C., DC, USA" got no city tier in gym search. JS only (OTA-eligible).
 
 **Fixed**
-- `packages/shared/scripts/generate-na-cities.mjs`: keeps only the part of a raw city name before its first comma, then `packages/shared/src/geo/na-cities.ts` was regenerated. Four labels changed: "Washington, D.C., DC, USA" is now "Washington, DC, USA" (which also lets the curated "Washington, DC" metro boost apply), "New Century, KS, KS, USA" is "New Century, KS, USA", "Stambaugh, Iron River, MI, USA" is "Stambaugh, MI, USA" and "Boquerón, Cabo Rojo, PR, USA" is "Boquerón, PR, USA".
+- `packages/shared/scripts/generate-na-cities.mjs`: keeps only the part of a raw city name before its first comma, then `packages/shared/src/geo/na-cities.ts` was regenerated. Four labels changed: "Washington, D.C., DC, USA" is now "Washington, DC, USA" (which also lets the curated "Washington, DC" metro boost apply), "New Century, KS, KS, USA" is "New Century, KS, USA", "Stambaugh, Iron River, MI, USA" is "Stambaugh, MI, USA" and "Boquerón, Cabo Rojo, PR, USA" became "Boquerón, PR, USA".
+- `packages/shared/scripts/generate-na-cities.mjs`: labels that differ only by accents or case keep one entry (the one from a raw name with no comma qualifier, else the first seen), so the cut "Boquerón, PR, USA" is dropped and the existing "Boqueron, PR, USA" stays; `geo.test.ts` asserts no accent or case duplicates.
 - `apps/mobile/lib/profile-setup/signup-location/match-city.ts`: the DC geocoder alias now maps "Washington D.C." to the new "Washington" label.
 - `packages/shared/src/geo/geo.test.ts`: asserts every `NA_CITIES` label has exactly three parts and that "washington" and "dc" find Washington, DC first.
 
 ### Mobile profile setup: City suggestions by gym count (jits-n1f3)
 
-Before the athlete types, the City field suggested up to 30 distinct gym cities in alphabetical order, built from a full client-side fetch of every active gym (which PostgREST caps at 1000 rows once gyms are seeded). JS only (OTA-eligible). Needs the jr_be `gym_city_suggestions(p_limit)` RPC; without it the old list is shown.
+Before the athlete types, the City field suggested up to 30 distinct gym cities in alphabetical order, built from a full client-side fetch of every active gym (which PostgREST caps at 1000 rows once gyms are seeded). JS only (OTA-eligible). Needs the jr_be `gym_city_suggestions(p_limit)` RPC; without it a static list of major metros is shown.
 
 **Added**
 - `packages/shared/src/api/gyms.ts`: `getGymCitySuggestions(supabase, limit = 20)` calls `gym_city_suggestions` and returns `{city_label, city, region, country, gym_count}` rows in server order. Not in the generated `database.ts` yet, so it goes through `pendingRpc`; switch to the typed call after `npm run db:types`.
 
 **Changed**
-- `apps/mobile/lib/profile-setup/use-setup-data.ts`: `cities` now comes from `buildCitySuggestions`: the RPC's `city_label` values ("Toronto, ON, Canada", busiest first), the same string a typed search result commits, so `search_gyms` tiers "In your city" either way. An RPC error (older backend), a throw or an empty list falls back to the previous distinct gym-city list. The active gym list is still loaded because the wizard reads stored gym Instagram handles from it (an inviter's gym row carries no handle).
+- `apps/mobile/lib/profile-setup/use-setup-data.ts`: `cities` now comes from `buildCitySuggestions`: the RPC's `city_label` values ("Toronto, ON, Canada", busiest first), the same string a typed search result commits, so `search_gyms` tiers "In your city" either way. An RPC error (older backend), a throw or an empty list falls back to a static list of eight major North American metros (Toronto, Vancouver, Montréal, Calgary, New York City, Los Angeles, Chicago, Houston; `NA_CITIES` labels), never to a gym list read (the active gym list read is gone, jits-jtqh).
 
 ### Mobile Profile and Edit Profile: NOT LISTED YET tag, info line, gym push links (jits-6mk1.5)
 

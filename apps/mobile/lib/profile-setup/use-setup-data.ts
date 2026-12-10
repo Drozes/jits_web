@@ -42,17 +42,33 @@ export interface SetupBootstrap {
 }
 
 /**
+ * Major North American metros, offered when the server has no suggestions.
+ * Each label is copied verbatim from `NA_CITIES` (`@jits/shared/geo`, which
+ * mobile loads lazily, so it is not imported here); a test keeps them in step.
+ */
+export const FALLBACK_CITY_SUGGESTIONS: readonly string[] = [
+  "Toronto, ON, Canada",
+  "Vancouver, BC, Canada",
+  "Montréal, QC, Canada",
+  "Calgary, AB, Canada",
+  "New York City, NY, USA",
+  "Los Angeles, CA, USA",
+  "Chicago, IL, USA",
+  "Houston, TX, USA",
+];
+
+/**
  * City suggestions shown before the athlete types (jits-n1f3): the
  * `gym_city_suggestions` labels ("Toronto, ON, Canada", busiest first), the
  * same string a typed search result commits, so `search_gyms` tiers "In your
- * city" from either. An error (an older backend without the RPC) or an empty
- * list gives no suggestions: the City search then shows its "Start typing"
- * hint, and typing searches the offline US and Canada city list either way.
- * (The old fallback read every active gym, which PostgREST caps at 1,000
- * rows; jits-jtqh.)
+ * city" from either. An error (an older backend without the RPC, or a failed
+ * call) or an empty list gives the static metro list above instead, and
+ * typing searches the offline US and Canada city list either way. (The old
+ * fallback read every active gym, which PostgREST caps at 1,000 rows;
+ * jits-jtqh.)
  */
 export function buildCitySuggestions(result: GymResult<GymCitySuggestion[]> | null): string[] {
-  if (!result?.ok) return [];
+  if (!result?.ok || result.data.length === 0) return [...FALLBACK_CITY_SUGGESTIONS];
   return Array.from(new Set(result.data.map((r) => r.city_label)));
 }
 
@@ -105,8 +121,8 @@ export async function readCurrentGym(gymId: string | null): Promise<SelectedGym 
  * Loads the data the wizard needs at mount time. Mirrors the queries in
  * `apps/web/app/profile/setup/page.tsx`:
  *   - Existing athlete row keyed by `auth_user_id`.
- *   - City suggestions from `gym_city_suggestions` (jits-n1f3); none on an
- *     older backend.
+ *   - City suggestions from `gym_city_suggestions` (jits-n1f3); a static
+ *     list of major metros when the RPC fails, is missing or returns none.
  *   - The current gym (any status), with its Instagram handle. There is no
  *     gym list: the picker searches `search_gyms` (rows carry the handle)
  *     and the wizard reads a handle-less pick by id (jits-jtqh).
