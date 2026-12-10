@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+### Mobile invite setup: Join {inviter} at {gym}, plus signup polish (jits-6mk1.4)
+
+Spec `specs/gym-signup-private-gyms/spec.md` 5.2, 8.4, 9.1 and 10 J4; owner decisions of 2026-12-10. JS only (OTA-eligible). Needs jr_be B4 (`get_my_inviter_gym`, `set_my_home_gym('existing')` accepting the active inviter's unlisted gym).
+
+**Added**
+- `apps/mobile/components/profile-setup/inviter-gym-choice.tsx`: invite setup's Home Gym choice above Continue: `Join {first name} at {gym}` (GS-24, `{City, Region}` line, `NOT LISTED YET` when unlisted), selected by default, or `Free agent (no gym)`; radio rows with the one selected treatment.
+- `apps/mobile/lib/profile-setup/use-invite-home-gym.ts`: `get_my_inviter_gym` once attribution is recorded (straight away with no pending invite on the device); any error settles as no gym. Save tapped during the lookup waits up to 3 s (`INVITER_GYM_WAIT_MS`): a gym that arrives is shown first and nothing is saved; no answer saves free agent.
+- After `Use my location` fills City, the Home Gym picker opens on `In your city` (board L1 phone 3), only once any City search Modal has fully dismissed (iOS `onDismiss`, `CITY_DISMISS_FALLBACK_MS` 1 s fallback), only while City holds the prefilled label and no gym is picked, never after the silent already-granted prefill, and never after Back.
+- `SearchSelect` and `CityAutocomplete` take an optional `onDismiss` (the RN Modal's, iOS only). `IdentityStep` takes an optional `beforeContinue` slot.
+
+**Changed**
+- `apps/mobile/app/invite-setup.tsx`: saves the chosen gym through `set_my_home_gym` instead of forcing free agent; no inviter gym or an error keeps today's free agent with neutral save copy.
+- `packages/shared/src/gyms/title-case.ts`: mixed-case words are kept as typed (`McDonald`, `CrossFit`, `iSport`); only all-lower and all-upper words are re-cased; a letter after a single-letter elision apostrophe is capitalised (`O'Neil's`, `D'Arce`), possessives stay lower (`Joe's`).
+- `apps/mobile/lib/profile-setup/gym-copy.ts`: the Join card drops the count with 0 active athletes (`Ronin BJJ · not listed yet. Join them?`); the empty-city hint and gym save failure are now copy deck GS-26 and GS-27. `SHOW_INVITER_GYM_ROW` stays on (owner decision).
+
+**Fixed**
+- `use-new-gym-preview.ts`: a timed-out preview also drops the last shown cards, so stale cards never return while the next preview is pending.
+- `SearchSelect`: the hint an opening starts with is announced once and is no longer also a live region (TalkBack read it twice); a hint that arrives later stays a polite live region.
+- `use-setup-submit.ts`: `hasGymField` is in the submit callback's dependencies, so the error copy follows a gym choice that appears after mount.
+
 ### Mobile signup location card: prefill City from device location (jits-6mk1.10)
 
 Spec `specs/gym-signup-private-gyms/spec.md`, Addendum: location at signup; boards P-GS-L1 and P-GS-L2. JS only (OTA-eligible), but on iOS the card shows only on build 30 and later, the first binary whose location purpose string covers signup (jits-6mk1.11); builds 29 and older keep the type-your-city flow.

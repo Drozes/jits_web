@@ -1,3 +1,4 @@
+import * as React from "react";
 import { Text, View } from "react-native";
 import { StatePressable } from "@/components/ui/state-pressable";
 import { Plate } from "@/components/ui/elo-system";
@@ -14,9 +15,11 @@ interface IdentityStepProps {
   values: WizardValues;
   onChange: (patch: Partial<WizardValues>) => void;
   onNext: () => void;
+  /** Drawn just above Continue (invite setup's Home Gym choice, spec 5.2). */
+  beforeContinue?: React.ReactNode;
 }
 
-export function IdentityStep({ values, onChange, onNext }: IdentityStepProps) {
+export function IdentityStep({ values, onChange, onNext, beforeContinue }: IdentityStepProps) {
   const canContinue = isIdentityComplete(values);
   const weightValid = values.weight.length === 0 || isValidWeight(values.weight);
 
@@ -87,6 +90,8 @@ export function IdentityStep({ values, onChange, onNext }: IdentityStepProps) {
         onChange={(instagram) => onChange({ instagram })}
         testID="setup-instagram"
       />
+
+      {beforeContinue}
 
       <Button label="Continue" onPress={onNext} disabled={!canContinue} />
     </Plate>
