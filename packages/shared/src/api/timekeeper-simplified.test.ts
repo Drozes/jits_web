@@ -417,6 +417,8 @@ describe("candidates, search, own match, stats (part 1 2.5, 3.3, 3.5)", () => {
   const CARD_OUT = {
     athleteId: "c",
     displayName: "Jo Cruz",
+    // CARD has no profile_photo_url (a backend before 20261212100200): null.
+    profilePhotoUrl: null,
     avatarUrl: null,
     isLive: true,
     distanceBand: "on_the_mat",

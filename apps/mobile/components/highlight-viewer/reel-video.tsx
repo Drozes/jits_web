@@ -1,67 +1,78 @@
 import * as React from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { VideoView } from "expo-video";
-import { Play } from "lucide-react-native";
 import { darkTokens } from "@/lib/tokens";
-import { reelPlayerLabel, type ReelSubject } from "@/lib/highlight/highlight-copy";
-import { useReelSlot, useSlotFirstFrame } from "@/lib/highlight/use-reel-player-pool";
-import { ReelPosterImage, type ReelPoster } from "./reel-poster";
+import { useReelSlot } from "@/lib/highlight/use-reel-player-pool";
+import { guardReels } from "@/lib/highlight/reel-guard";
+import { ReelPosterImage, useReelPosterRef, type ReelPoster } from "./reel-poster";
 import type { ReelPoolController } from "@/lib/highlight/reel-player-pool";
 
 export { ReelPosterImage, type ReelPoster } from "./reel-poster";
 
-const CENTER = { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center" } as const;
+/** Android: a SurfaceView does not follow the cube's 3D transform; a TextureView does (spec 8.8). */
+const SURFACE = Platform.OS === "android" ? ({ surfaceType: "textureView" } as const) : {};
 
 /**
- * The reel edge to edge on the page's pooled player (spec 8.2): `cover` for
- * a 9:16 render, `contain` over its own blurred poster (40% void) for a
- * legacy asset off 9:16. The poster covers the frame until this item has
- * played and a frame is up (swapped instantly). A tap toggles pause / play;
- * paused shows a still 64 pt play glyph. No native controls, fullscreen or PiP.
+ * What a face's stage shows: nothing (a message covers it, or the face is
+ * parked), the reel's poster (its page is still loading), or the reel.
  */
-export function ReelVideo({ pool, index, durationS, subject, poster, onPosterError }: {
+export type ReelStageMode = "hidden" | "poster" | "video";
+
+/**
+ * One cube face's stage (spec 8.2, jits-19w7.3 C2, B2): the face's pooled
+ * player (`slot`) on ONE VideoView mounted for the viewer's whole life, so
+ * landings never create or destroy native player views. Layers, bottom up:
+ * the poster (blurred under 40% void for a legacy asset off 9:16), the
+ * video, and the poster again while covered (until a frame of the current
+ * item is up). No opaque box; both posters draw one
+ * held `ImageRef`. Display only (spec 8.7); no native controls, fullscreen,
+ * PiP or iOS frame analysis (its overlay crashed in setPosition: under the cube).
+ */
+export function ReelVideo({ pool, slot, index, poster, mode, onPosterError }: {
   pool: ReelPoolController;
-  index: number;
-  durationS: number;
-  /** Whose reel this is (the VoiceOver label); absent reads as your own. */
-  subject?: ReelSubject | null;
-  poster: ReelPoster;
+  /** The face's pooled player (index mod 3; 0 in single-reel mode). */
+  slot: number;
+  /** The reel the face shows, null while the face is parked. */
+  index: number | null;
+  poster: ReelPoster | null;
+  mode: ReelStageMode;
   /** The (lane) poster failed to load: the frame falls back to the page's own. */
   onPosterError?: () => void;
 }) {
-  const snap = useReelSlot(pool, index);
-  const onFirstFrame = useSlotFirstFrame(pool, snap.slot);
-  const contain = snap.fit === "contain";
+  const snap = useReelSlot(pool, index ?? -1);
+  // A ref that fails to load only falls back to the URL image below, whose own onError decides.
+  const image = useReelPosterRef(mode === "hidden" ? null : poster);
+  const onFirstFrame = React.useMemo(() => guardReels("player.first_frame", () => pool.firstFrame(slot)), [pool, slot]);
+  const video = mode === "video";
+  const contain = video && snap.fit === "contain";
+  // The pool serves this reel on this face's player, and a frame of its item is up.
+  const covered = !video || snap.slot !== slot || snap.covered;
+  const shown = mode !== "hidden" && poster?.url ? poster : null;
   return (
-    <View testID="highlight-player" style={[StyleSheet.absoluteFill, { backgroundColor: darkTokens.bgPrimary }]}>
-      {contain ? <ReelPosterImage poster={poster} blur /> : null}
+    <View
+      testID={video ? "highlight-player" : "highlight-stage"}
+      pointerEvents="none"
+      importantForAccessibility="no-hide-descendants"
+      accessibilityElementsHidden
+      style={StyleSheet.absoluteFill}
+    >
+      {shown ? <ReelPosterImage poster={shown} blur={contain} image={image} onError={contain ? undefined : onPosterError} /> : null}
       {contain ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: darkTokens.bgPrimary, opacity: 0.4 }]} /> : null}
-      <Pressable
-        testID="highlight-player-toggle"
-        accessibilityRole="button"
-        accessibilityLabel={reelPlayerLabel(durationS, subject)}
-        accessibilityHint="Plays or pauses the reel"
-        onPress={() => pool.toggle(index)}
-        style={{ flex: 1 }}
-      >
-        {snap.player ? (
-          <VideoView
-            player={snap.player}
-            style={{ flex: 1 }}
-            contentFit={snap.fit}
-            nativeControls={false}
-            fullscreenOptions={{ enable: false }}
-            allowsPictureInPicture={false}
-            onFirstFrameRender={onFirstFrame}
-          />
-        ) : null}
-        {snap.covered ? <ReelPosterImage poster={poster} onError={onPosterError} /> : null}
-        {snap.paused ? (
-          <View testID="reel-paused" pointerEvents="none" style={CENTER}>
-            <Play size={64} color={darkTokens.textPrimary} style={{ opacity: 0.8 }} />
-          </View>
-        ) : null}
-      </Pressable>
+      {/* Without a poster to cover it, a covered layer is not shown at all (it may still hold the reel this player had before). */}
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: video && (!covered || shown) ? 1 : 0 }]}>
+        <VideoView
+          player={pool.players[slot]}
+          style={StyleSheet.absoluteFill}
+          contentFit={snap.fit}
+          nativeControls={false}
+          fullscreenOptions={{ enable: false }}
+          allowsPictureInPicture={false}
+          allowsVideoFrameAnalysis={false}
+          onFirstFrameRender={onFirstFrame}
+          {...SURFACE}
+        />
+      </View>
+      {video && covered && shown ? <ReelPosterImage poster={shown} image={image} onError={onPosterError} /> : null}
     </View>
   );
 }

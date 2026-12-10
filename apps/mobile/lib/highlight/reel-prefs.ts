@@ -9,12 +9,11 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
  * - Mute (`reels:muted:v1`): the full-screen viewer starts WITH sound unless
  *   the athlete muted it last time. Cached at module level so every page and
  *   the next viewer open agree at once.
- * - Swipe hint (`reels:swipe-hint:v1`): C-V1 shows once per install. If a
- *   shared helper for this key lands elsewhere (jits-a4fw wave 2), this one
- *   should delegate to it; the key and semantics are the spec's.
+ *
+ * The swipe hint (C-V1, `reels:swipe-hint:v1`) went with the stories viewer
+ * (spec 8.2): that key is no longer read or written.
  */
 export const REEL_MUTED_KEY = "reels:muted:v1";
-export const REEL_SWIPE_HINT_KEY = "reels:swipe-hint:v1";
 
 let muted = false;
 let loaded = false;
@@ -75,19 +74,6 @@ export function useReelMuted(): boolean {
     void primeReelMuted();
   }, []);
   return React.useSyncExternalStore(subscribe, getReelMuted, getReelMuted);
-}
-
-/** True when C-V1 was never shown on this install (false when storage fails: no hint is safer than a repeat). */
-export async function swipeHintPending(): Promise<boolean> {
-  try {
-    return (await AsyncStorage.getItem(REEL_SWIPE_HINT_KEY)) == null;
-  } catch {
-    return false;
-  }
-}
-
-export function markSwipeHintShown(): void {
-  void AsyncStorage.setItem(REEL_SWIPE_HINT_KEY, "1").catch(() => undefined);
 }
 
 /** Tests only. */

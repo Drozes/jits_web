@@ -46,7 +46,7 @@ describe("publicReelItem (specs/matches-tab 22.4)", () => {
     relation: "other",
   } as PublicHighlightItem;
 
-  it("is public, never yours, never unseen, and carries the subject, the opponent id and the live render", () => {
+  it("is public, never yours, unseen only when the server says so (absent here), and carries the subject, the opponent id and the live render", () => {
     const item = publicReelItem(pub, "https://signed/3.jpg");
     expect(item).toEqual({
       highlightId: "p1",
@@ -73,6 +73,13 @@ describe("publicReelItem (specs/matches-tab 22.4)", () => {
         readyAt: "2026-10-23T12:00:00.123456+00:00",
       },
     });
+  });
+
+  it("reads unseen from the feed (jr_be-iirf, spec 8.9, S34); a missing key reads as false", () => {
+    expect(publicReelItem({ ...pub, unseen: true }, null).unseen).toBe(true);
+    expect(publicReelItem({ ...pub, unseen: false }, null).unseen).toBe(false);
+    const { unseen: _drop, ...older } = { ...pub, unseen: undefined };
+    expect(publicReelItem(older as PublicHighlightItem, null).unseen).toBe(false);
   });
 
   it("is never manageable (no share, save or improve)", () => {

@@ -2,31 +2,42 @@ import * as React from "react";
 import type { HighlightDetail, HighlightShareSourceTag } from "@jits/shared/api/highlight-share";
 import { useMyHighlight } from "@/lib/highlight/use-my-highlight";
 import { useHighlightRating } from "@/lib/highlight/use-highlight-rating";
+import { peekHighlightProgress, rememberHighlightProgress } from "@/lib/highlight/reel-prefetch";
 import { track } from "@/lib/highlight-share";
 import { useViewerOpened } from "./use-viewer-opened";
 import { useViewerShare } from "./use-viewer-share";
 import { useViewerRefresh } from "./use-viewer-refresh";
-import type { ReelBinding } from "./reel-binding";
+import type { ReelBinding, ReelUnplayableReason } from "./reel-binding";
+import { usePageStatus } from "./use-page-status";
+
+const NOOP = () => undefined;
 
 /**
  * One viewer page's wiring: the reel's progress + signed live render
- * (`useMyHighlight`), offered to the page's pooled player; seen and
- * `viewer_opened` for the visible page only; the share flow and the phase-1
- * rating sheet, both forced off when the reel is not the athlete's
- * (`binding.canManage` false); sheet state reported to the pager, which
- * suspends paging while one is open.
+ * (`useMyHighlight`), offered to the page's pooled player. Only the CURRENT
+ * page reads progress and subscribes to it (spec 8.3); a neighbour draws
+ * from the cached read (`peekHighlightProgress`) and its prefetched
+ * signature. `viewer_opened` for the current page only; the share flow and
+ * the phase-1 rating sheet, both forced off when the reel is not the
+ * athlete's (`binding.canManage` false); sheet state reported to the
+ * viewer, which turns its gestures off while one is open; the live version
+ * and an unplayable reel reported to the viewer (the watched rule and the
+ * error skip).
  */
 export function useReelPage(detail: HighlightDetail, source: HighlightShareSourceTag, binding: ReelBinding) {
   const { pool, index, active, canManage } = binding;
-  const my = useMyHighlight(detail.matchVideoId, 0, { preferCached: binding.prefetched });
-  useViewerRefresh(my.reload);
+  const seed = binding.prefetched ? peekHighlightProgress(detail.matchVideoId) : null;
+  const my = useMyHighlight(detail.matchVideoId, 0, { preferCached: binding.prefetched, live: active, seed });
+  useViewerRefresh(active ? my.reload : NOOP);
   const playback = my.progress?.playback ?? null;
   const version = playback?.version ?? detail.version;
-  // Seen / viewer_opened only for a version actually on screen (not a stale detail read).
+  React.useEffect(() => {
+    if (active && my.progress) rememberHighlightProgress(my.progress);
+  }, [active, my.progress]);
   useViewerOpened(detail.highlightId, active ? (playback?.version ?? null) : null, source, {
     swiped: binding.swiped,
+    method: binding.method,
     firstOpen: binding.firstOpen,
-    markSeen: canManage,
   });
   const shareDetail = React.useMemo(
     () => (canManage ? detail : { ...detail, shareEnabled: false }),
@@ -51,6 +62,9 @@ export function useReelPage(detail: HighlightDetail, source: HighlightShareSourc
     return () => pool.onError(index, null);
   }, [pool, index, onPlayerError]);
 
+  const unplayable = unplayableReason(my.playbackFailed, my.progress && !playback ? my.progress.phase : null);
+  usePageStatus(binding, { version: playback?.version ?? null, durationS: playback?.durationS ?? null, item: null, unplayable });
+
   const modalOpen = vs.sheetOpen || fb.sheetOpen;
   // An open sheet pauses the visible reel until it closes (spec 8.3).
   React.useEffect(() => {
@@ -68,4 +82,14 @@ export function useReelPage(detail: HighlightDetail, source: HighlightShareSourc
   }, [modalOpen, onModalChange]);
 
   return { my, vs, fb, improve, shareEnabled: shareDetail.shareEnabled };
+}
+
+/** A reel being made again (planning, rendering, regenerating) is not a failure: the page waits for it (spec 8.3). */
+const IN_FLIGHT = new Set(["waiting_for_analysis", "planning", "rendering", "regenerating"]);
+
+/** Why a page cannot play: its player failed, or its progress has no playable render (a lane skips it). */
+function unplayableReason(playbackFailed: boolean, phaseWithoutPlayback: string | null): ReelUnplayableReason | null {
+  if (playbackFailed) return "player_error";
+  if (phaseWithoutPlayback == null || IN_FLIGHT.has(phaseWithoutPlayback)) return null;
+  return phaseWithoutPlayback === "invalidated" ? "replaced" : "failed";
 }
