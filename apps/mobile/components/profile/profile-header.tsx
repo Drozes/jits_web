@@ -1,9 +1,6 @@
 import { Text, View } from "react-native";
-import { Image } from "expo-image";
 import { MetaTag, Mono } from "@/components/ui/elo-system";
-import { cn } from "../../lib/cn";
-import { athletePhotoSource } from "../../lib/athlete-photo";
-import { getInitials } from "@jits/shared/utils";
+import { ProfileAvatar } from "./profile-avatar";
 import type { AthleteGuardRow } from "@jits/shared/api/queries";
 
 interface ProfileHeaderProps {
@@ -14,6 +11,8 @@ interface ProfileHeaderProps {
   gymName: string | null;
   /** Optional global rank caption, ink not red (e.g. "#847 GLOBAL"). */
   rank?: number;
+  /** Own profile: tapping the avatar changes the photo (`useProfilePhotoUpload`). */
+  photo?: { onPress: () => void; busy: boolean };
 }
 
 /**
@@ -21,9 +20,7 @@ interface ProfileHeaderProps {
  * 80x80 plate avatar with large initials, name in font-heading, meta line
  * (gym, weight, gender), then a single hero ELO tile with rank caption below.
  */
-export function ProfileHeader({ athlete, gymName, rank }: ProfileHeaderProps) {
-  const photoSrc = athletePhotoSource(athlete.profile_photo_url);
-  const initials = getInitials(athlete.display_name ?? "");
+export function ProfileHeader({ athlete, gymName, rank, photo }: ProfileHeaderProps) {
   const metaParts = [
     gymName ?? null,
     athlete.current_weight != null ? `${athlete.current_weight} lbs` : null,
@@ -32,24 +29,13 @@ export function ProfileHeader({ athlete, gymName, rank }: ProfileHeaderProps) {
 
   return (
     <View className="items-center gap-3">
-      <View
-        className={cn(
-          "h-20 w-20 rounded-md bg-surface-3 border border-hairline items-center justify-center overflow-hidden",
-        )}
-      >
-        {photoSrc ? (
-          <Image
-            source={photoSrc}
-            style={{ width: "100%", height: "100%" }}
-            contentFit="cover"
-            transition={150}
-          />
-        ) : (
-          <Text className="font-mono-bold tabular-nums text-headline text-ink tracking-caps">
-            {initials}
-          </Text>
-        )}
-      </View>
+      <ProfileAvatar
+        testID="profile-avatar"
+        displayName={athlete.display_name}
+        profilePhotoUrl={athlete.profile_photo_url}
+        onPress={photo?.onPress}
+        busy={photo?.busy}
+      />
 
       <View className="items-center gap-1">
         <Text className="font-heading text-headline text-ink" numberOfLines={1}>

@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Profile photos on (mobile + web) and Google on Register
+
+Owner-approved 2026-12-09. JS-only on mobile (OTA-eligible for runtimes 1.0 and 1.1: `expo-image-picker` has been linked since build 19; no `app.json`, plugin or dependency change). No backend change: the `athlete-photos` bucket and its own-folder storage RLS (jr_be `20260215125414_profile_photos.sql`) already allow the write, and `profile_photo_url` is client-writable.
+
+**Added**
+- `packages/shared/src/utils/profile-photo.ts`: the one resolver for `athletes.profile_photo_url` (`resolveProfilePhotoUrl`: storage key to public URL, SSO URL passed through, Google `=s96-c` avatars asked for at `=s256-c`), plus `buildProfilePhotoPath`, `versionedProfilePhotoPath` (`?v=<ms>` cache-bust), `profilePhotoStorageKey`, `toProfilePhotoMimeType` and the bucket limits.
+- `packages/shared/src/api/profile-photo.ts` (`@jits/shared/api/profile-photo`): `uploadProfilePhoto` (upsert to `{athleteId}/profile.{ext}`, then writes the `?v=` versioned key to the row, then removes an old key with another extension) and `removeProfilePhoto` (nulls the column, then deletes the uploaded object; an SSO URL is just cleared). Never throws; zero updated rows count as a failure.
+- Mobile: tap the avatar on the Profile tab to change the photo (choose from library, or remove when there is one), and a photo block (Change photo / Remove) at the top of Edit Profile. `apps/mobile/lib/profile/use-profile-photo-upload.ts` (pick with a square crop, JPEG quality 0.6, upload, re-read the auth athlete; permission-denied alert with Open Settings, error toasts, busy state), `apps/mobile/lib/profile/profile-photo-pick.ts`, `apps/mobile/components/profile/profile-avatar.tsx` (80 pt plate, camera mark, busy overlay), `apps/mobile/components/profile/profile-photo-editor.tsx`.
+- Mobile Register (jits-r75.5): Apple, then "Continue with Google", above the email form ("Or sign up with email"). `apps/mobile/components/auth/google-sign-in-button.tsx` is the one Google button for login and signup; a new Google account lands in profile setup through `/`.
+
+**Changed**
+- Web `/profile/edit` shows the photo upload again (`apps/web/components/profile/profile-photo-upload.tsx`, restyled to the ELO plate: 4 px radius, mono initials, no gradient or shadow; uploads through the shared helper). Web `getProfilePhotoUrl` and mobile `athletePhotoSource` / `buildPhotoUrl` delegate to the shared resolver.
+- Mobile Friends list shows a friend's real photo first, then the cartoon `avatar_url` (`FriendCard.profile_photo_url`, read when `get_my_friends` returns it; the RPC returns only `avatar_url` today, so real photos appear there once the backend adds the field).
+
+**Not done (follow-ups)**
+- No 512 px resize: that needs `expo-image-manipulator` (native, TestFlight). The square crop plus JPEG compression stays well under the 5 MB bucket limit.
+- The iOS photo library purpose string still says it is for saving highlights; the library picker needs no permission, but the wording changes with the next TestFlight build.
+
 ### Tooling: Trello <-> beads sync (`tools/trello-sync/`)
 
 Dev tooling only; no app, backend or OTA impact. A plain-Node CLI that keeps the team's Trello planning board ("ELO RATED LANNING", `1WBeyrpN`) and the two beads databases (jits_web, jr_be) in step. Everything is a dry run unless `--apply` is passed; Trello-to-beads changes (links, new beads, status changes) run only for explicitly approved proposal ids.

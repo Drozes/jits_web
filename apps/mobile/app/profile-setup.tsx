@@ -10,6 +10,7 @@ import { Wordmark } from "@/components/ui/elo-system";
 import { Button } from "@/components/ui/elo-system/button";
 import { AppHeader } from "@/components/layout/app-header";
 import { SetupWizard } from "@/components/profile-setup/setup-wizard";
+import { ProfilePhotoEditor } from "@/components/profile/profile-photo-editor";
 import { useRequireAuth } from "@/lib/auth/hooks";
 import { useSetupData } from "@/lib/profile-setup/use-setup-data";
 import { useThemedTokens } from "@/lib/theme/use-theme";
@@ -75,6 +76,9 @@ export default function ProfileSetupScreen() {
                     : "What's your number?"}
                 </Text>
               </View>
+
+              {/* Edit only: first-run setup stays the short activation path. */}
+              {data.isEditing ? <ProfilePhotoEditor /> : null}
 
               <SetupWizard
                 authUserId={user.id}

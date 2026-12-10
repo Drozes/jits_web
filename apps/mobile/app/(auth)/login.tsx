@@ -16,6 +16,7 @@ import { AuthFormField } from "@/components/auth/auth-form-field";
 import { AppVersionLabel } from "@/components/layout/app-version-label";
 import { useAuth } from "@/lib/auth/hooks";
 import { AppleSignInButton } from "@/components/auth/AppleSignInButton";
+import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
 import { APPLE_SIGN_IN_ENABLED } from "@/lib/env";
 
 /**
@@ -26,7 +27,7 @@ import { APPLE_SIGN_IN_ENABLED } from "@/lib/env";
  */
 export default function LoginScreen() {
   const router = useRouter();
-  const { user, isLoading: authLoading, signIn, signInWithGoogle } = useAuth();
+  const { user, isLoading: authLoading, signIn } = useAuth();
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
@@ -45,23 +46,10 @@ export default function LoginScreen() {
 
   const onSubmit = async () => {
     setTouched({ email: true, password: true });
-    if (formInvalid || submitting) return;
+    if (formInvalid || submitting || googleSubmitting) return;
     setSubmitting(true);
     const { error } = await signIn(email.trim(), password);
     setSubmitting(false);
-    if (error) {
-      toast.error(error.message);
-      return;
-    }
-    router.replace("/");
-  };
-
-  const onGooglePress = async () => {
-    if (googleSubmitting || submitting) return;
-    setGoogleSubmitting(true);
-    const { error, cancelled } = await signInWithGoogle();
-    setGoogleSubmitting(false);
-    if (cancelled) return;
     if (error) {
       toast.error(error.message);
       return;
@@ -125,18 +113,14 @@ export default function LoginScreen() {
               testID="login-submit"
               label={submitting ? "Signing in..." : "Sign In"}
               onPress={onSubmit}
-              disabled={submitting || (allTouched && formInvalid)}
+              disabled={submitting || googleSubmitting || (allTouched && formInvalid)}
             />
             {/* Apple sits above Google at the same height (guideline 4.8). */}
             {APPLE_SIGN_IN_ENABLED ? <AppleSignInButton /> : null}
-            <Button
+            <GoogleSignInButton
               testID="login-google"
-              variant="secondary"
-              label={
-                googleSubmitting ? "Opening Google..." : "Continue with Google"
-              }
-              onPress={onGooglePress}
-              disabled={googleSubmitting || submitting}
+              disabled={submitting}
+              onBusyChange={setGoogleSubmitting}
             />
           </Plate>
 

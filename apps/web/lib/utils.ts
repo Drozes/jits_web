@@ -1,5 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
+import { resolveProfilePhotoUrl } from "@jits/shared/utils";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -17,18 +18,18 @@ export function getEloTierClass(elo: number): string {
 }
 
 /**
- * Build the public URL for a profile photo.
- * Handles three cases:
+ * Build the public URL for a profile photo (shared resolver in
+ * `@jits/shared/utils`, so web and mobile agree):
  *  - null → no photo
- *  - Absolute URL (SSO avatar from Google/Apple) → use directly
- *  - Relative path → resolve from Supabase storage bucket
+ *  - Absolute URL (SSO avatar from Google/Apple) → used directly (Google upsized)
+ *  - Storage key, optionally `?v=` versioned on upload → public bucket URL
+ * `cacheBuster` is only for a just-uploaded photo whose key was not versioned.
  */
 export function getProfilePhotoUrl(
   profilePhotoUrl: string | null,
   cacheBuster?: number,
 ): string | null {
-  if (!profilePhotoUrl) return null;
-  if (profilePhotoUrl.startsWith("http")) return profilePhotoUrl;
-  const base = `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/athlete-photos/${profilePhotoUrl}`;
-  return cacheBuster ? `${base}?t=${cacheBuster}` : base;
+  const url = resolveProfilePhotoUrl(profilePhotoUrl, process.env.NEXT_PUBLIC_SUPABASE_URL ?? "");
+  if (!url || !cacheBuster || /^https?:\/\//i.test(profilePhotoUrl ?? "")) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}t=${cacheBuster}`;
 }
