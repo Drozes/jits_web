@@ -29,6 +29,23 @@ describe("matchPlaceToCity", () => {
     expect(m({ city: "New York", region: "NY", isoCountryCode: "US" })).toBe("New York City, NY, USA");
   });
 
+  it("matches Washington, D.C. however the geocoder writes it", () => {
+    const dc = "Washington, D.C., DC, USA";
+    expect(m({ city: "Washington", region: "DC", isoCountryCode: "US" })).toBe(dc);
+    expect(m({ city: "Washington", region: "District of Columbia", isoCountryCode: "US" })).toBe(dc);
+    expect(m({ city: "Washington D.C.", region: "DC", isoCountryCode: "US" })).toBe(dc);
+    // The alias is DC only: Washington elsewhere is not rewritten.
+    expect(m({ city: "Washington", region: "PA", isoCountryCode: "US" })).toBe("Washington, PA, USA");
+  });
+
+  it("files Puerto Rico (ISO PR) under USA, region PR", () => {
+    expect(m({ city: "San Juan", region: null, country: "Puerto Rico", isoCountryCode: "PR" })).toBe("San Juan, PR, USA");
+    expect(m({ city: "San Juan", region: "San Juan", isoCountryCode: "PR" })).toBe("San Juan, PR, USA");
+    expect(m({ city: "San Juan", region: "Puerto Rico", isoCountryCode: "US" })).toBe("San Juan, PR, USA");
+    // San Juan in Texas stays in Texas.
+    expect(m({ city: "San Juan", region: "TX", isoCountryCode: "US" })).toBe("San Juan, TX, USA");
+  });
+
   it("falls back to the country name when there is no ISO code", () => {
     expect(m({ city: "Calgary", region: "AB", country: "Canada" })).toBe("Calgary, AB, Canada");
     expect(m({ city: "Denver", region: "Colorado", country: "United States" })).toBe("Denver, CO, USA");

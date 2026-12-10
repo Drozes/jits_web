@@ -80,11 +80,18 @@ function cityKey(city: string): string {
  */
 const CITY_ALIASES: Record<string, Record<string, string>> = {
   NY: { "new york": "new york city" },
+  // The list's label is "Washington, D.C., DC, USA" (key "washington dc").
+  DC: { washington: "washington dc" },
 };
+
+/** Geocoders report Puerto Rico as its own country (ISO PR); the list files it under USA, region PR. */
+function isPuertoRico(place: GeocodedPlace): boolean {
+  return place.isoCountryCode?.trim().toUpperCase() === "PR";
+}
 
 function countryOf(place: GeocodedPlace): Country | null {
   const iso = place.isoCountryCode?.trim().toUpperCase();
-  if (iso === "US") return "USA";
+  if (iso === "US" || iso === "PR") return "USA";
   if (iso === "CA") return "Canada";
   if (iso) return null;
   const name = place.country ? foldPlace(place.country) : "";
@@ -132,7 +139,7 @@ function indexFor(labels: readonly string[]): Index {
 export function matchPlaceToCity(place: GeocodedPlace, labels: readonly string[]): string | null {
   const country = countryOf(place);
   if (!country) return null;
-  const region = regionCode(place.region, country);
+  const region = isPuertoRico(place) ? "PR" : regionCode(place.region, country);
   const city = place.city?.trim();
   if (!region || !city) return null;
   const idx = indexFor(labels);
