@@ -10,13 +10,14 @@ import { laneLoadMore, openReelFromLane, type LanePageSource } from "./open-reel
 
 /**
  * Opens a tapped reel through the one viewer seam (`openReelFromLane`, the
- * swipe viewer with the lane's `loadMore`), clears its ring at once, and logs
- * the surface's funnel step (spec 13). `position` is the reel's index among
+ * swipe viewer with the lane's `loadMore`) and logs the surface's funnel
+ * step (spec 13). The tap never clears the ring: the viewer reports a reel
+ * once it is watched (S32, 8.9) and the watched path clears it then. `position` is the reel's index among
  * the READY tiles (the pager index), not its tile position: building, ghost,
  * CTA and See all tiles are not counted. `originRect` (the tapped tile's
  * poster) rides through the session for the zoom open (spec 8.4).
  */
-function useOpenFromLane(markSeenLocally: (id: string) => void, source: LanePageSource) {
+function useOpenFromLane(source: LanePageSource) {
   const router = useRouter();
   const latest = React.useRef(source);
   latest.current = source;
@@ -40,9 +41,9 @@ function useOpenFromLane(markSeenLocally: (id: string) => void, source: LanePage
         logHighlightEvent(item.highlightId, "matches_reel_tapped", { source: "matches", position: startIndex, unseen: item.unseen });
       }
       const loadMore = laneLoadMore(items, latest.current);
-      if (openReelFromLane(router, { items, startIndex, lane, loadMore, originRect })) markSeenLocally(item.highlightId);
+      openReelFromLane(router, { items, startIndex, lane, loadMore, originRect });
     },
-    [router, markSeenLocally],
+    [router],
   );
 }
 
@@ -55,16 +56,14 @@ function useOpenFromLane(markSeenLocally: (id: string) => void, source: LanePage
 export function HomeHighlightsCarousel({
   tiles,
   pageSource,
-  markSeenLocally,
   onCtaPress,
 }: {
   tiles: ReelTileModel[];
   /** The lane's loaded items and cursor, so the swipe viewer can page past the tiles. */
   pageSource: LanePageSource;
-  markSeenLocally: (highlightId: string) => void;
   onCtaPress?: (tile: Extract<ReelTileModel, { kind: "cta" }>) => void;
 }) {
-  const open = useOpenFromLane(markSeenLocally, pageSource);
+  const open = useOpenFromLane(pageSource);
   return <ReelCarousel title={REEL_LANE_COPY.title.home} laneKey="home" tiles={tiles} onOpenReel={open} onCtaPress={onCtaPress} />;
 }
 
@@ -125,12 +124,12 @@ export function MatchesReelCarousel({
   onCtaPress?: (tile: Extract<ReelTileModel, { kind: "cta" }>) => void;
   testID?: string;
 }) {
-  const { items, inFlight, clipsEnabled, loading, error, hasMore, loadMore, loadingMore, markSeenLocally, cursor } = lane;
+  const { items, inFlight, clipsEnabled, loading, error, hasMore, loadMore, loadingMore, cursor } = lane;
   const tiles = React.useMemo(
     () => matchesLaneTiles({ items, inFlight, clipsEnabled, loading, error, hasMore }, matchCount),
     [items, inFlight, clipsEnabled, loading, error, hasMore, matchCount],
   );
-  const open = useOpenFromLane(markSeenLocally, { loaded: items, cursor, viewerId });
+  const open = useOpenFromLane({ loaded: items, cursor, viewerId });
   // A failed page may be retried by scrolling on (`loadMore` guards a running load itself).
   const onEndReached = hasMore && !loadingMore ? loadMore : undefined;
   return (

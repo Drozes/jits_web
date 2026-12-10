@@ -133,10 +133,12 @@ const mockGetDetail = jest.fn();
 const mockMarkSeen = jest.fn(() => Promise.resolve({ ok: true, data: null }));
 const mockLog = jest.fn(() => Promise.resolve());
 const mockGetPublicDetail = jest.fn();
+const mockMarkPublicSeen = jest.fn(() => Promise.resolve({ ok: true, data: true }));
 jest.mock("@jits/shared/api/highlight-share", () => ({
   getHighlightDetail: (...a: unknown[]) => mockGetDetail(...a),
   getPublicHighlightDetail: (...a: unknown[]) => mockGetPublicDetail(...a),
   markHighlightSeen: (...a: unknown[]) => mockMarkSeen(...(a as [])),
+  markPublicHighlightSeen: (...a: unknown[]) => mockMarkPublicSeen(...(a as [])),
   logHighlightShareEvent: (...a: unknown[]) => mockLog(...(a as [])),
 }));
 
@@ -158,6 +160,7 @@ import { StoriesViewer } from "@/components/highlight-viewer/stories/stories-vie
 import type { StoriesWatched } from "@/components/highlight-viewer/stories/stories-viewer-types";
 import { useViewerClose } from "@/components/highlight-viewer/use-viewer-close";
 import { createWatchedTracker } from "@/lib/highlight/reel-seen";
+import { watchedReelOf } from "@/components/highlight-viewer/transition/use-viewer-shell";
 
 const NOOP = () => {};
 
@@ -165,19 +168,14 @@ const NOOP = () => {};
  * The route's single-reel mode without the shell's zoom (its open never
  * settles under jest, so its chrome would stay hidden): the stories viewer
  * with the shell's props, marking seen through the shell's watched path
- * (`createWatchedTracker`, as `use-viewer-shell.ts` does). The shell itself
+ * (`createWatchedTracker` and the shell's own `watchedReelOf`). The shell itself
  * is covered by `transition/viewer-shell.test.tsx`.
  */
 function ViewerScreen({ id, source, arrivalShare = false }: { id: string; source: HighlightShareSourceTag; arrivalShare?: boolean }) {
   const mode = React.useMemo(() => ({ kind: "single" as const, highlightId: id, source, arrivalShare }), [id, source, arrivalShare]);
   const close = useViewerClose();
   const [tracker] = React.useState(() => createWatchedTracker());
-  const onReelWatched = React.useCallback(
-    ({ highlightId, version, item }: StoriesWatched) => {
-      tracker.track({ highlightId, version: version ?? item?.version ?? null, isOwn: item ? item.isOwn : null });
-    },
-    [tracker],
-  );
+  const onReelWatched = React.useCallback((watched: StoriesWatched) => tracker.track(watchedReelOf(watched)), [tracker]);
   return (
     <StoriesViewer
       mode={mode}
@@ -1150,12 +1148,29 @@ describe("single-reel public fallback (PA-11)", () => {
     const utils = await renderViewer();
     await flush();
     expect(utils.getByTestId("viewer-public-page")).toBeTruthy();
+    // The reel plays: its first frame counts it as watched, through the public path only.
+    await firstFrame(utils);
+    expect(mockMarkPublicSeen).toHaveBeenCalledWith({}, "h1", 4);
     expect(utils.getByTestId("viewer-subject")).toHaveTextContent("Sam LeeYOU TIMED");
     expect(utils.getByTestId("viewer-subject").props.accessibilityLabel).toBe("Sam Lee, from a match you timed");
     for (const id of ["viewer-share", "viewer-save", "viewer-improve"]) expect(utils.queryByTestId(id)).toBeNull();
     expect(utils.getByTestId("viewer-report")).toBeTruthy();
     expect(mockMarkSeen).not.toHaveBeenCalled();
     expect(mockLog).not.toHaveBeenCalled();
+  });
+
+  it("single mode, public fallback: after the first frame the reel is marked with mark_public_highlight_seen, never mark_highlight_seen (S33)", async () => {
+    mockGetDetail.mockResolvedValue({ ok: false, error: { code: "HIGHLIGHT_NOT_FOUND", message: "x" } });
+    mockGetPublicDetail.mockResolvedValue({ ok: true, data: publicDetail() });
+    mockSign.mockResolvedValue({ ok: true, data: { url: "https://signed/p4.mp4", posterUrl: "https://signed/p4.jpg", version: 4, durationS: 27.6 } });
+    const utils = await renderViewer();
+    await flush();
+    expect(utils.getByTestId("viewer-public-page")).toBeTruthy();
+    expect(mockMarkPublicSeen).not.toHaveBeenCalled();
+    await firstFrame(utils);
+    expect(mockMarkPublicSeen).toHaveBeenCalledTimes(1);
+    expect(mockMarkPublicSeen).toHaveBeenCalledWith({}, "h1", 4);
+    expect(mockMarkSeen).not.toHaveBeenCalled();
   });
 
   it("own not found and public not found: the not-found state", async () => {

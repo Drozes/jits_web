@@ -58,7 +58,7 @@ const HIDDEN = { opacity: 0 } as const;
  * no telemetry itself (hosts do, in `onOpenReel` / `onCtaPress`). For the
  * stories viewer's transitions (spec 8.4, `useReelRow`) it measures the
  * tapped tile for the zoom open, hides the tile the viewer lifted out, and
- * registers the row so a close can follow the last watched reel.
+ * registers the row so a close can follow the reel current at close.
  */
 export function ReelCarousel({ title, laneKey, tiles, onOpenReel, onEndReached, onCtaPress, testID }: ReelCarouselProps) {
   const router = useRouter();

@@ -128,7 +128,7 @@ describe("fallback fade and rect checks (S30)", () => {
   });
 });
 
-describe("row follows the last watched reel (S29)", () => {
+describe("row follows the reel current at close (S29)", () => {
   const base = { column: 112, gutter: 12, count: 12, viewport: W };
 
   it("leaves the row where it is when the tile is already fully visible", () => {

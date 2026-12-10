@@ -40,7 +40,7 @@ const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() 
  * The reel row's side of the viewer transitions (specs/matches-tab 8.4):
  * refs to each ready tile's cell, the row's scroll offset and width, the one
  * hidden (lifted) tile, the tapped tile's poster rect for the zoom open, and
- * the lane's `ReelRowHandle` (follow the last watched reel, report its rect)
+ * the lane's `ReelRowHandle` (follow the reel current at close, report its rect)
  * registered for the viewer's shell. Snapping is untouched (S31): the row
  * only moves through a programmatic, unanimated scroll.
  */

@@ -2,7 +2,7 @@ import * as React from "react";
 import type { ReelItem } from "./reel-types";
 import { buildLaneTiles, homeFeedOrder, type HomeFeedPaging, type ReelCursor, type ReelTileModel } from "./reel-lane";
 import { useReelLane } from "./use-reel-lane";
-import { markPublicSeenLocally, usePublicReelLane } from "./use-public-reel-lane";
+import { usePublicReelLane } from "./use-public-reel-lane";
 import { useHighlightFlags } from "./use-highlight-flags";
 
 /** What the swipe viewer pages Home through past the tiles (see `laneLoadMore`). */
@@ -30,8 +30,6 @@ export interface UseHomeHighlightsResult {
   loadMore: () => void;
   /** Re-read every source (`force` skips the shared read throttle; pull to refresh passes true). */
   refetch: (force?: boolean) => void;
-  /** Clear a reel's ring at once on open, own or public (the viewer confirms it server-side). */
-  markSeenLocally: (highlightId: string) => void;
 }
 
 const EMPTY_ITEMS: ReelItem[] = [];
@@ -143,13 +141,5 @@ export function useHomeHighlights(athleteId: string | undefined, matchCount: num
     },
     [refetchOwn, refetchClose, refetchOthers],
   );
-  const { markSeenLocally: markOwnSeen } = own;
-  const markSeenLocally = React.useCallback(
-    (highlightId: string) => {
-      markOwnSeen(highlightId);
-      markPublicSeenLocally(highlightId);
-    },
-    [markOwnSeen],
-  );
-  return { tiles, items, ownItems, ownHasMore, pageSource, loadMore: own.loadMore, refetch, markSeenLocally };
+  return { tiles, items, ownItems, ownHasMore, pageSource, loadMore: own.loadMore, refetch };
 }

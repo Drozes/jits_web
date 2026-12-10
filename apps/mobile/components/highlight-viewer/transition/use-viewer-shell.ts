@@ -3,7 +3,7 @@ import { BackHandler, useWindowDimensions } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 import { useReduceMotion } from "@/lib/motion";
 import { followReelRow, setReelRowHidden } from "@/lib/highlight/reel-row-registry";
-import { createWatchedTracker } from "@/lib/highlight/reel-seen";
+import { createWatchedTracker, type WatchedReel } from "@/lib/highlight/reel-seen";
 import { isUsableRect } from "@/lib/highlight/viewer-transition-math";
 import type { StoriesCloseReason, StoriesViewerMode, StoriesViewerProps, StoriesWatched } from "../stories/stories-viewer-types";
 import { useViewerClose } from "../use-viewer-close";
@@ -13,6 +13,15 @@ import { logViewerClosed, newViewerSessionStats, type ViewerCloseReason } from "
 
 /** `opening`: the zoom or fade in runs; `dragging`: a swipe-down drag or its spring back; `closing`: the close runs. */
 export type ShellPhase = "opening" | "idle" | "dragging" | "closing";
+
+/**
+ * The viewer's watched report as the watched path takes it (8.9): the render
+ * on screen, else the item's version; own or not from the item, and the own
+ * path (null) when the page has no item (the athlete's own single reel).
+ */
+export function watchedReelOf({ highlightId, version, item }: StoriesWatched): WatchedReel {
+  return { highlightId, version: version ?? item?.version ?? null, isOwn: item ? item.isOwn : null };
+}
 
 /** The reel the viewer opens on: the tapped lane reel, or the single reel. */
 function startReelId(mode: StoriesViewerMode): string {
@@ -146,10 +155,11 @@ export function useViewerShell(mode: StoriesViewerMode) {
   );
 
   const onReelWatched = React.useCallback(
-    ({ highlightId, version, item }: StoriesWatched) => {
+    (watched: StoriesWatched) => {
+      const { highlightId, item } = watched;
       stats.current.watched.add(highlightId);
       if (item && !item.isOwn) stats.current.publicViewed.add(highlightId);
-      tracker.track({ highlightId, version: version ?? item?.version ?? null, isOwn: item ? item.isOwn : null });
+      tracker.track(watchedReelOf(watched));
     },
     [tracker],
   );

@@ -157,8 +157,11 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
     const item = single ? s.singleItem : (s.items[index] ?? null);
     // The render on screen (a regeneration may have replaced the lane item's version).
     const version = pool.loadedVersion(index) ?? (single ? s.singleVersion : (item?.version ?? null));
-    // Single-reel mode waits for its version (the page's live render).
-    if (single && version == null) return;
+    // Single-reel mode waits until the page has reported its render (`onVersion`): only then is it
+    // known whether this is the athlete's own reel (no item) or another athlete's (the public item),
+    // so a first frame decoded earlier never sends another athlete's reel down the own path.
+    // `onVersion` re-runs `checkWatched`, so a held reel is reported then.
+    if (single && (s.singleVersion == null || version == null)) return;
     // Once per reel and render: a regeneration landing while watched is a new reel to the ring (8.8).
     const key = `${id}:${version ?? ""}`;
     if (s.watched.has(key)) return;

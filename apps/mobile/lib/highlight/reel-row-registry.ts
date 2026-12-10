@@ -6,7 +6,7 @@ import type { Rect } from "./viewer-transition-math";
  * (specs/matches-tab 8.4, S26, S29, S30; jits-19w7.2). The viewer is a
  * separate route, so it cannot hold the row's refs: each mounted carousel
  * registers one handle per lane here, and the viewer's shell asks it to
- * hide the lifted tile and, on close, to follow the last watched reel and
+ * hide the lifted tile and, on close, to follow the reel current at close and
  * report that tile's poster rect to fly into.
  *
  * One handle per lane: Home's row is `home`, the Film tab's is `matches`.

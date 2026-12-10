@@ -117,7 +117,7 @@ describe("ViewerShell: open", () => {
 });
 
 describe("ViewerShell: close (S24, S29, S30)", () => {
-  it("follows the last watched reel in the row, flies into its tile, shows the tiles again, pops, and logs reels.viewer_closed once", async () => {
+  it("follows the reel current at close in the row, flies into its tile, shows the tiles again, pops, and logs reels.viewer_closed once", async () => {
     registerReelRow("home", row);
     render(<ViewerShell mode={laneMode()} />);
     act(() => mockOpenDone?.());

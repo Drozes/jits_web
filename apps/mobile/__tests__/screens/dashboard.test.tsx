@@ -1269,17 +1269,27 @@ describe("DashboardScreen Highlights carousel with public winner reels (specs/ma
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it("M2: watching an own unseen reel clears its ring but never moves its tile, with public reels present", async () => {
+  it("M2: the tap keeps the ring; watching an own unseen reel clears it through the viewer's watched path, never moving its tile", async () => {
     mockGetFlags.mockResolvedValue(ON);
     mockGetMyHighlights.mockResolvedValue(highlightsPage([own("o-unseen", { unseen: true, readyAt: "2026-10-01T10:00:00Z" }), own("o-seen", { readyAt: "2026-10-02T10:00:00Z" })]));
     mockGetPublic.mockResolvedValue(publicPage([pub("p-new", { readyAt: "2026-10-09T10:00:00Z" })]));
     const utils = render(React.createElement(DashboardScreen));
-    await utils.findByTestId("reel-tile-ready:p-new");
+    await utils.findByTestId("reel-tile-ready:p-new", {}, { timeout: 5000 });
     expect(readyIds(utils)).toEqual(["o-unseen", "p-new", "o-seen"]);
     fireEvent.press(utils.getByTestId("reel-tile-ready:o-unseen"));
-    await waitFor(() => expect(utils.queryByLabelText(/unwatched/)).toBeNull());
+    // Generous waits: this screen test is slow under full-suite load (it once timed out there).
+    await waitFor(() => expect(mockPush).toHaveBeenCalled(), { timeout: 5000 });
+    // S32 / 8.9: a reel the athlete never saw keeps its ring, so the tap alone clears nothing.
+    expect(utils.queryByLabelText(/unwatched/)).not.toBeNull();
+    // The viewer reports the reel watched (first frame, 1 s or its end); the shell's tracker marks it.
+    const { markReelWatched } = require("@/lib/highlight/reel-seen") as typeof import("@/lib/highlight/reel-seen");
+    await act(async () => {
+      await markReelWatched({ highlightId: "o-unseen", version: 2, isOwn: true }, { notify: false });
+    });
+    await waitFor(() => expect(utils.queryByLabelText(/unwatched/)).toBeNull(), { timeout: 5000 });
+    expect(mockMarkSeen).toHaveBeenCalledWith(expect.anything(), "o-unseen", 2);
     expect(readyIds(utils)).toEqual(["o-unseen", "p-new", "o-seen"]);
-  });
+  }, 20000);
 
   it("m1: an athlete with no reels never sees a CTA flash while the match count is unknown (public reels wait)", async () => {
     mockGetFlags.mockResolvedValue(ON);
