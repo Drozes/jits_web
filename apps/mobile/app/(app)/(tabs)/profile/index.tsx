@@ -5,6 +5,7 @@ import { ArrowUpRight } from "lucide-react-native";
 import { useRequireAthlete } from "@/lib/auth/hooks";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 import { useProfileData } from "@/lib/profile/use-profile-data";
+import { useProfilePhotoUpload } from "@/lib/profile/use-profile-photo-upload";
 import { usePullToRefresh, useRefetchOnRefocus } from "@/lib/cache/use-refocus-refetch";
 import { useMatchExitCount } from "@/lib/arena/arena-store";
 import { ProfileHeader } from "@/components/profile/profile-header";
@@ -93,6 +94,7 @@ export default function ProfileScreen() {
   const tokens = useThemedTokens();
   const { stats, gymName, eloThisMonth, isLoading, refreshing: profileBusy, onRefresh: refetchProfile } =
     useProfileData(athlete?.id, athlete?.primary_gym_id);
+  const photo = useProfilePhotoUpload();
 
   // Pull-to-refresh and returning to the tab (or out of a match) re-read the
   // profile only: match history, film and highlights live on the Matches tab
@@ -131,7 +133,11 @@ export default function ProfileScreen() {
           <ProfileSkeleton />
         ) : (
           <>
-            <ProfileHeader athlete={athlete} gymName={gymName} />
+            <ProfileHeader
+              athlete={athlete}
+              gymName={gymName}
+              photo={{ onPress: photo.changePhoto, busy: photo.busy }}
+            />
 
             <ShareProfileButton athlete={shareAthlete} />
             <ProfileInviteActions />

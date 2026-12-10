@@ -14,6 +14,7 @@ import { toast } from "@/components/ui";
 import { AppHeader } from "@/components/layout/app-header";
 import { AuthFormField } from "@/components/auth/auth-form-field";
 import { AppleSignInButton } from "@/components/auth/AppleSignInButton";
+import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
 import { APPLE_SIGN_IN_ENABLED } from "@/lib/env";
 import { useAuth } from "@/lib/auth/hooks";
 import { InviteBanner } from "@/components/invite/invite-banner";
@@ -32,6 +33,7 @@ export default function SignupScreen() {
   const [password, setPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
+  const [googleSubmitting, setGoogleSubmitting] = React.useState(false);
   // Invite path (jr_be spec 016): banner, and confirm-password dropped.
   const { pending } = usePendingInvite();
   const invitePath = pending !== null;
@@ -57,7 +59,7 @@ export default function SignupScreen() {
 
   const onSubmit = async () => {
     setTouched({ email: true, password: true, confirm: true });
-    if (formInvalid || submitting) return;
+    if (formInvalid || submitting || googleSubmitting) return;
     setSubmitting(true);
     const { error, needsEmailConfirmation } = await signUp(email.trim(), password);
     setSubmitting(false);
@@ -108,6 +110,24 @@ export default function SignupScreen() {
                 <InviteBanner kind={pending?.code ? "challenge" : null} inviterName={null} />
               ) : null}
 
+              {/*
+                One tap first (jits-r75.5): Apple above Google at the same
+                height (guideline 4.8), then email as the secondary path. A
+                new SSO account lands in profile setup, like email.
+              */}
+              <Plate className="gap-5">
+                {APPLE_SIGN_IN_ENABLED ? <AppleSignInButton variant="continue" /> : null}
+                <GoogleSignInButton
+                  testID="signup-google"
+                  disabled={submitting}
+                  onBusyChange={setGoogleSubmitting}
+                />
+              </Plate>
+
+              <Text className="text-center font-mono tabular-nums text-caption text-ink-3 uppercase tracking-caps-l">
+                Or sign up with email
+              </Text>
+
               <Plate className="gap-5">
                 <AuthFormField
                   label="Email"
@@ -153,11 +173,11 @@ export default function SignupScreen() {
                 />
                 )}
                 <Button
+                  testID="signup-submit"
                   label={submitting ? "Creating account..." : "Continue"}
                   onPress={onSubmit}
-                  disabled={submitting || (allTouched && formInvalid)}
+                  disabled={submitting || googleSubmitting || (allTouched && formInvalid)}
                 />
-                {APPLE_SIGN_IN_ENABLED ? <AppleSignInButton variant="continue" /> : null}
               </Plate>
 
               <Pressable

@@ -175,6 +175,7 @@ function card(athleteId: string, displayName: string, over: Partial<TimekeeperCa
   return {
     athleteId,
     displayName,
+    profilePhotoUrl: null,
     avatarUrl: null,
     isLive: true,
     distanceBand: "on_the_mat",

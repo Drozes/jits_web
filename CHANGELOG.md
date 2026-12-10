@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+### Profile photos on (mobile + web) and Google on Register
+
+Owner-approved 2026-12-09. JS-only on mobile (OTA-eligible for runtimes 1.0 and 1.1: `expo-image-picker` has been linked since build 19; no `app.json`, plugin or dependency change). No backend change is needed for uploads: the `athlete-photos` bucket and its own-folder storage RLS (jr_be `20260215125414_profile_photos.sql`) already allow the write, and `profile_photo_url` is client-writable.
+
+**Added**
+- `packages/shared/src/utils/profile-photo.ts`: the one resolver for `athletes.profile_photo_url` (`resolveProfilePhotoUrl`: storage key to public URL, SSO URL passed through, and a trailing `=s96-c` on a Google account-avatar path (`/a/`, `/a-/`) asked for at `=s256-c`; no other Google URL is changed), plus `buildProfilePhotoPath`, `versionedProfilePhotoPath` (`?v=<ms>` cache-bust), `profilePhotoStorageKey`, `toProfilePhotoMimeType` and the bucket limits.
+- `packages/shared/src/api/profile-photo.ts` (`@jits/shared/api/profile-photo`): `uploadProfilePhoto` (upsert to `{athleteId}/profile.{ext}`, then writes the `?v=` versioned key to the row, then removes an old key with another extension) and `removeProfilePhoto` (nulls the column, then deletes the uploaded object; an SSO URL is just cleared). Never throws; zero updated rows count as a failure.
+- Mobile: tap the avatar on the Profile tab to change the photo (choose from library, or remove when there is one), and a photo block (Change photo / Remove) at the top of Edit Profile. `apps/mobile/lib/profile/use-profile-photo-upload.ts` (pick with a square crop, JPEG quality 0.4, a pick over 5 MB refused before it is read, upload, re-read the auth athlete; permission-denied alert with Open Settings, error toasts, busy state), `apps/mobile/lib/profile/profile-photo-pick.ts`, `apps/mobile/components/profile/profile-avatar.tsx` (80 pt plate, camera mark, busy overlay), `apps/mobile/components/profile/profile-photo-editor.tsx`.
+- Mobile Register (jits-r75.5): Apple, then "Continue with Google", above the email form ("Or sign up with email"). `apps/mobile/components/auth/google-sign-in-button.tsx` is the one Google button for login and signup; a new Google account lands in profile setup through `/`.
+
+**Changed**
+- Web `/profile/edit` shows the photo upload again (`apps/web/components/profile/profile-photo-upload.tsx`, restyled to the ELO plate: 4 px radius, mono initials, no gradient or shadow; uploads through the shared helper). Web `getProfilePhotoUrl` and mobile `athletePhotoSource` / `buildPhotoUrl` delegate to the shared resolver.
+- Mobile Friends list and the timekeeper pre-pick list show a person's real photo first, then the cartoon `avatar_url` (`FriendCard.profile_photo_url`, `TimekeeperCandidateCard.profilePhotoUrl`). Needs jr_be `20261212100200_profile_photo_in_cards` (branch `feat/sso-profile-photo`) for the field; an older backend without the key falls back to `avatar_url`.
+- Web notification toasts and the session lobby participant card resolve the photo through `getProfilePhotoUrl` instead of using the raw column value (a storage key was rendered as a broken relative URL).
+
+**Fixed**
+- Mobile Google sign-in: `@react-native-google-signin` v16 resolves a cancel as `{ type: "cancelled" }` instead of throwing; it is now a silent cancel on Login and Register (it toasted "Google did not return an ID token."). The native module is loaded through `apps/mobile/lib/auth/google-module.ts` (a test seam). Test: `__tests__/lib/auth/google-sign-in-result.test.tsx`.
+
+**Not done (follow-ups)**
+- No 512 px resize: that needs `expo-image-manipulator` (native, TestFlight, jits-j5na). Avatars are served at the uploaded size because Supabase image transformations could not be confirmed on the prod project.
+- The iOS photo library purpose string still says it is for saving highlights; the library picker needs no permission, but the wording changes with the next TestFlight build.
+
 ### Mobile: Stories viewer, runtime 1.1 production OTA (jits-19w7)
 
 Release branch `release/1.1-stories-viewer`: `release/1.1-store-gate` `70e1ff31` (the commit of production OTA group `116aee95`, App Store version gate) merged with `feat/stories-viewer` `a0badc26`, so the OTA carries everything already live on runtime 1.1 plus the Flat Stories viewer (core jits-19w7.1, shell and transitions jits-19w7.2, integration jits-19w7.3; the three sections below). `feat/stories-viewer` is based on `development` `018feb77`, whose app and package code is identical to `70e1ff31` (the store gate reached `development` through PR #132); the other `development` commits it brings along are tooling, docs, design map and beads only (`tools/trello-sync/`, `CHANGELOG.md`, `CLAUDE.md`, `design/native-screens/`, `.beads/`, root `package.json` scripts, `.gitignore`), none of which enter the bundle. JS-only, OTA-eligible: no dependency, lockfile, `app.json`, `app.config.js`, babel, metro, `eas.json` or plugin change; `runtimeVersion` policy `appVersion`, `expo.version` 1.1; the Android `surfaceType="textureView"` prop is already used by the live angle player. Non-critical (`update-critical-index.json` unchanged at 1). Backend: other athletes' reels are marked watched with `mark_public_highlight_seen` and read `unseen` from `get_public_highlights` (jr_be-iirf, migration `20261210100300_public_highlight_seen`, not yet on jr_be `main`); the client is fail-safe without it (no ring on public reels, a missing function is swallowed), so public rings appear only once that migration is applied on prod.

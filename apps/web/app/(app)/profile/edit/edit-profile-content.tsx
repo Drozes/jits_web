@@ -21,6 +21,8 @@ export async function EditProfileContent() {
   return (
     <EditProfileForm
       athleteId={athlete.id}
+      displayName={athlete.display_name ?? ""}
+      profilePhotoUrl={athlete.profile_photo_url}
       firstName={firstName ?? ""}
       lastName={lastName ?? ""}
       weight={athlete.current_weight}

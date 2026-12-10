@@ -1,17 +1,7 @@
-import { env } from "./env";
+import { athletePhotoSource } from "./athlete-photo";
 
 /**
- * Builds a full URL for an athlete profile photo stored in Supabase Storage.
- * Mobile equivalent of `getProfilePhotoUrl` from `apps/web/lib/utils.ts`.
+ * Builds a full URL for an athlete profile photo. Kept as an alias of
+ * `athletePhotoSource` (the single resolver) for existing imports.
  */
-export function buildPhotoUrl(
-  profilePhotoUrl: string | null | undefined,
-): string | null {
-  if (!profilePhotoUrl) return null;
-  if (profilePhotoUrl.startsWith("http")) return profilePhotoUrl;
-  try {
-    return `${env.supabaseUrl}/storage/v1/object/public/athlete-photos/${profilePhotoUrl}`;
-  } catch {
-    return null;
-  }
-}
+export const buildPhotoUrl = athletePhotoSource;
