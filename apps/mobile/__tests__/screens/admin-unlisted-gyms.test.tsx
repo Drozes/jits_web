@@ -427,6 +427,26 @@ describe("group detail", () => {
     expect(mockBack).toHaveBeenCalled();
   });
 
+  it("offers Make Alice a manager when she claimed one ticked entry and moved to another", async () => {
+    const ALICE = { id: "al", display_name: "Alice" };
+    mockApi.get.mockResolvedValue({
+      ok: true,
+      data: {
+        ...DETAIL,
+        entries: [
+          entry("u1", "ronin bjj", 4, { athletes: [SAM, { ...ALICE, status: "active" }] }),
+          entry("u2", "ronin bjj etobicoke", 1, { staff_claim: ALICE, athletes: [DEV], city_label: "Etobicoke, ON, Canada" }),
+        ],
+      },
+    });
+    const r = await open();
+    fireEvent.press(r.getByTestId("unlisted-publish"));
+    expect(r.getByText("Make Alice a manager")).toBeTruthy();
+    fireEvent.press(r.getByTestId("unlisted-publish-confirm"));
+    await settle();
+    expect(mockApi.publish.mock.calls[0][1]).toMatchObject({ gymId: "u1", grantManager: true });
+  });
+
   it("Cancel on the merge pane returns to the form without writing", async () => {
     const r = await open();
     fireEvent.press(r.getByTestId("unlisted-merge"));

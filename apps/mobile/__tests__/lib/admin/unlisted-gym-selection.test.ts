@@ -114,6 +114,14 @@ describe("publish claimant", () => {
     const gone = entry("o", 1, 9, { staff_claim: max, athletes: [] });
     expect(publishClaimant([s, gone], s)).toBeNull();
   });
+  it("a claimant who moved to another ticked entry still counts", () => {
+    const alice = { id: "al", display_name: "Alice" };
+    const a = entry("a", 2, 5, { staff_claim: alice, athletes: [{ id: "x1", display_name: "X", status: "active" }] });
+    const b = entry("b", 3, 1, { athletes: [{ id: "al", display_name: "Alice", status: "active" }] });
+    expect(publishClaimant([a, b], b)).toEqual(alice);
+    expect(publishClaimant([a, b], a)).toEqual(alice);
+    expect(publishClaimant([a], a)).toBeNull();
+  });
 });
 
 describe("prefill", () => {

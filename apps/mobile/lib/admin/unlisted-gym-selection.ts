@@ -65,26 +65,20 @@ export function effectiveSurvivor(ticked: UnlistedGymEntry[], chosenId: string |
 }
 
 /**
- * Whether the claimant will be on the survivor after the merge: every
- * athlete on a ticked entry moves there, so the claimant must still be on
- * the claim's entry. Without the athlete list (the queue row), assume yes.
- */
-function claimantStillOn(e: UnlistedGymEntry): boolean {
-  if (!e.staff_claim) return false;
-  if (!e.athletes) return true;
-  return e.athletes.some((a) => a.id === e.staff_claim?.id);
-}
-
-/**
  * The staff claimant a publish would make a manager, mirroring
  * `admin_publish_gym` (PM4): the survivor's claimant, else the oldest
- * (`created_at`, then `gym_id`) other ticked entry's claimant, counting
- * only claimants who will be on the survivor after the merge.
+ * (`created_at`, then `gym_id`) other ticked entry's claimant. A claimant
+ * counts only if they will be on the survivor after the merge, that is on
+ * ANY ticked entry (every athlete on a ticked entry moves there). Entries
+ * without an athlete list (the queue row) are assumed to hold their claimant.
  */
 export function publishClaimant(ticked: UnlistedGymEntry[], survivor: UnlistedGymEntry | null): UnlistedGymStaffClaim | null {
   if (!survivor) return null;
-  if (claimantStillOn(survivor)) return survivor.staff_claim;
-  const others = ticked.filter((e) => e.gym_id !== survivor.gym_id && claimantStillOn(e)).sort(olderFirst);
+  const known = ticked.every((e) => e.athletes);
+  const onSurvivor = new Set(ticked.flatMap((e) => (e.athletes ?? []).map((a) => a.id)));
+  const counts = (e: UnlistedGymEntry) => !!e.staff_claim && (!known || onSurvivor.has(e.staff_claim.id));
+  if (counts(survivor)) return survivor.staff_claim;
+  const others = ticked.filter((e) => e.gym_id !== survivor.gym_id && counts(e)).sort(olderFirst);
   return others[0]?.staff_claim ?? null;
 }
 
