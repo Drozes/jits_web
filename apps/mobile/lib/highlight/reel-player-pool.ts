@@ -32,22 +32,25 @@ import { guardReels } from "./reel-guard";
  *   flight plus the latest source it wants; when the call settles, only
  *   that latest source is issued (a superseded result is dropped, never
  *   re-issued).
- * - A swap still running after SWAP_STALL_REPORT_MS is reported once
- *   (`swapStalled`); while the visible page's swap is still stuck, every
- *   SWAP_STALL_SKIP_MS hands the page to its error path (re-sign, then the
- *   cannot-play skip). The native call is never cancelled or overlapped.
+ * - The visible page's swap still running after SWAP_STALL_REPORT_MS is
+ *   reported (`swapStalled`, once per viewer session); for as long as a
+ *   slot's swap stays stuck, every SWAP_STALL_SKIP_MS hands the visible
+ *   page to its error path (the page re-signs once, then shows cannot play
+ *   and skips). The native call is never cancelled or overlapped.
  * - The poster covers a slot until a frame of its current item is up: the
  *   VideoView's `onFirstFrameRender`, accepted only once the player has
  *   reported loading that item (`sourceLoad` with its URL, so a superseded
- *   item's late frame never counts), or, after a seek or a rewind (iOS does
+ *   item's late frame never counts; a frame of the settled current load
+ *   that reaches JS before its `sourceLoad` is kept and applied then), or, after a seek or a rewind (iOS does
  *   not fire it again for the same item), playback that moved past the seek
  *   point. Never `readyToPlay` or `playingChange` alone (both come before a
  *   frame is drawn; jits-19w7.3 B3, B4). A slot that is not the visible
  *   page also keeps its poster until it has played (a paused, never played
  *   AVPlayer layer off screen can draw black during a cube turn).
- * - A re-sign of the playing reel (same render, new URL) keeps it playing
- *   and keeps its frame up while the swap runs; it resumes at the position
- *   it had when the swap went out.
+ * - A re-sign of the playing reel (same render, new URL, its load settled
+ *   and a frame up) keeps it playing and keeps its frame up while the swap
+ *   runs; it resumes at the position it had when the swap went out. A
+ *   re-sign of a reel that never loaded is a new item (paused, covered, 0).
  */
 export interface SlotSnapshot {
   /** The slot serving this page, null when no player is assigned. */
@@ -69,14 +72,14 @@ export function isReelAspect(width: number, height: number): boolean {
   return Math.abs(width / height - 9 / 16) / (9 / 16) <= 0.1;
 }
 
-/** A swap still running after this long is reported once (`swapStalled`). */
+/** The visible page's swap still running after this long is reported (`swapStalled`, once per viewer session). */
 export const SWAP_STALL_REPORT_MS = 5_000;
-/** The visible page's swap still running after this long (and every time again) goes to the page's error path. */
+/** A stuck swap hands the visible page to its error path after this long, and again every time after it. */
 export const SWAP_STALL_SKIP_MS = 8_000;
 
 export interface PoolHooks {
   sourceAttached?: (slot: number, resigned: boolean) => void;
-  /** A native swap is still running after `SWAP_STALL_REPORT_MS`; `current` when it is the visible page's. */
+  /** The visible page's native swap is still running after `SWAP_STALL_REPORT_MS` (once per viewer session; `current` is always true). */
   swapStalled?: (slot: number, current: boolean) => void;
   playIntent?: (slot: number, want: boolean) => void;
   firstFrame?: (slot: number) => void;
@@ -118,6 +121,8 @@ interface Slot {
   frameReported: boolean;
   /** The URL the player last reported loading (`sourceLoad`); null since the latest load. */
   loadedUrl: string | null;
+  /** A first frame of this `seq`'s settled load arrived before its `sourceLoad` (-1: none). */
+  frameSeenSeq: number;
 }
 
 interface Offer {
@@ -165,6 +170,7 @@ function emptySlot(): Slot {
     frameFrom: 0,
     frameReported: false,
     loadedUrl: null,
+    frameSeenSeq: -1,
   };
 }
 
@@ -185,6 +191,8 @@ export class ReelPoolController {
   private progressListeners = new Set<() => void>();
   private snapshots = new Map<number, SlotSnapshot>();
   private stallTimers: (ReturnType<typeof setTimeout> | null)[] = [];
+  /** A stalled swap was reported this viewer session (one report each). */
+  private stallReported = false;
 
   constructor(
     readonly players: VideoPlayer[],
@@ -323,6 +331,9 @@ export class ReelPoolController {
       s.frameFrom = 0;
       s.loadedUrl = null;
       s.resigned = false;
+      // A swap still stuck there now blocks this page: watch it afresh for it.
+      if (s.inFlight) this.watchStall(k, "skip", SWAP_STALL_SKIP_MS);
+      else this.clearStall(k);
       this.pauseSlot(k);
       const offer = index === null ? undefined : this.offered.get(index);
       if (offer) this.load(k, offer);
@@ -330,6 +341,9 @@ export class ReelPoolController {
     if (moved) {
       const k = this.slotOf(prev);
       if (k !== null) this.rewind(k);
+      // The page landed on may still be stuck behind a swap: watch it from now.
+      const landed = this.slotOf(active);
+      if (landed !== null && this.slots[landed].inFlight && !this.stallTimers[landed]) this.watchStall(landed, "skip", SWAP_STALL_SKIP_MS);
     }
     this.applyPlayback();
     this.emit();
@@ -480,13 +494,24 @@ export class ReelPoolController {
    * late frame never drops the poster).
    */
   sourceLoaded(k: number, uri: string | null | undefined): void {
-    this.slots[k].loadedUrl = uri ?? null;
+    const s = this.slots[k];
+    s.loadedUrl = uri ?? null;
+    // iOS can deliver the first frame before `sourceLoad` (it is sent from a
+    // Task after an await): a frame kept for this very load counts now.
+    if (s.frameSeenSeq === s.seq && s.url !== null && s.loadedUrl === s.url) this.firstFrame(k);
   }
 
   /** The slot's VideoView drew the first frame of its item (`onFirstFrameRender`). */
   firstFrame(k: number): void {
     const s = this.slots[k];
-    if (!s.url || s.loadedUrl !== s.url) return;
+    if (!s.url) return;
+    if (s.loadedUrl !== s.url) {
+      // Only a frame after the current load settled can be its own (an
+      // earlier one is the item the layer had before): keep it for its sourceLoad.
+      if (s.doneSeq === s.seq) s.frameSeenSeq = s.seq;
+      return;
+    }
+    s.frameSeenSeq = -1;
     if (!s.frameReported) {
       s.frameReported = true;
       this.hooks.firstFrame?.(k);
@@ -548,7 +573,10 @@ export class ReelPoolController {
     const { key, source } = offer;
     if (s.url === source.url) return;
     if (this.now() - offer.signedAt >= offer.maxAgeMs) return; // expired: the page re-signs
-    const sameKey = s.key === key && s.url !== null;
+    // A re-sign only when the same render is really up (its load settled and
+    // a frame drawn); a re-sign of a reel still loading is a new item, so the
+    // layer's previous item is never played under the poster (round 3 M1).
+    const sameKey = s.key === key && s.url !== null && s.doneSeq === s.seq && s.firstFrame;
     s.key = key;
     s.url = source.url;
     s.version = source.version;
@@ -592,7 +620,7 @@ export class ReelPoolController {
     s.issuedSeq = seq;
     s.inFlight = true;
     this.hooks.sourceAttached?.(k, s.resigned);
-    this.watchStall(k, 0);
+    this.watchStall(k, "report", SWAP_STALL_REPORT_MS);
     const settle = (ok: boolean) => {
       s.inFlight = false;
       this.clearStall(k);
@@ -639,28 +667,39 @@ export class ReelPoolController {
   }
 
   /**
-   * Watches the slot's running swap for a stall (m1): phase 0 reports it at
-   * SWAP_STALL_REPORT_MS; phases 1 and 2 hand the visible page to its error
-   * path at SWAP_STALL_SKIP_MS and once more a SWAP_STALL_SKIP_MS later (a
-   * re-sign first, then the cannot-play skip). Then it stops watching.
+   * Watches the slot's running swap for a stall: "report" reports the
+   * visible page's stall (once per viewer session) at SWAP_STALL_REPORT_MS;
+   * then, every SWAP_STALL_SKIP_MS for as long as the swap runs, "skip"
+   * hands the visible page to its error path. The page decides: it re-signs
+   * once, then shows cannot play and the viewer skips, so the poster is
+   * never up for good. Only the visible page is watched past the report:
+   * the watch stops when the slot is not the visible page, and starts again
+   * when the viewer lands on it or re-points it while the swap is stuck.
+   * Cleared when the swap settles and on release.
    */
-  private watchStall(k: number, phase: 0 | 1 | 2): void {
+  private watchStall(k: number, phase: "report" | "skip", delay: number): void {
     this.clearStall(k);
-    const delay = phase === 0 ? SWAP_STALL_REPORT_MS : phase === 1 ? SWAP_STALL_SKIP_MS - SWAP_STALL_REPORT_MS : SWAP_STALL_SKIP_MS;
-    this.stallTimers[k] = setTimeout(() => {
+    const tick = guardReels("player.swap_stall", () => {
       const s = this.slots[k];
       this.stallTimers[k] = null;
       if (!s.inFlight || !this.alive) return;
       const current = s.index !== null && s.index === this.active;
-      if (phase === 0) {
-        this.hooks.swapStalled?.(k, current);
-        this.watchStall(k, 1);
+      if (phase === "report") {
+        if (current && !this.stallReported) {
+          this.stallReported = true;
+          this.hooks.swapStalled?.(k, true);
+        }
+        this.watchStall(k, "skip", SWAP_STALL_SKIP_MS - SWAP_STALL_REPORT_MS);
         return;
       }
-      if (phase === 1) this.watchStall(k, 2);
-      const handler = current ? this.errorHandlers.get(s.index as number) : undefined;
-      handler?.();
-    }, delay);
+      // A slot that is not the visible page stops here; landing on it starts
+      // the watch again (`setActive`).
+      if (!current) return;
+      // Re-armed first, so a page handler that throws never ends the watch.
+      this.watchStall(k, "skip", SWAP_STALL_SKIP_MS);
+      this.errorHandlers.get(s.index as number)?.();
+    });
+    this.stallTimers[k] = setTimeout(tick, delay);
   }
 
   private clearStall(k: number): void {

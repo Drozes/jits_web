@@ -4,9 +4,23 @@
  * at 0 with the poster until a first frame, tap to pause, sheets and blur
  * pause, in-place swaps, error routing and the legacy-aspect fit.
  */
+const mockCaptureException = jest.fn();
+jest.mock("@/lib/error-tracking/sentry", () => ({ captureException: (...a: unknown[]) => mockCaptureException(...a), captureMessage: jest.fn() }));
+
 import { isReelAspect, ReelPoolController, SWAP_STALL_REPORT_MS, SWAP_STALL_SKIP_MS } from "@/lib/highlight/reel-player-pool";
 import type { HighlightSource } from "@/lib/highlight/use-my-highlight";
 import { PUBLIC_SIGN_REUSE_MS, signReuseMs } from "@/lib/highlight/reel-pager-math";
+
+// Every pool a test makes is released after it: a stuck swap keeps its stall
+// watch armed while its slot is the visible page.
+const pools: ReelPoolController[] = [];
+class TestPool extends ReelPoolController {
+  constructor(...args: ConstructorParameters<typeof ReelPoolController>) {
+    super(...args);
+    pools.push(this);
+  }
+}
+afterEach(() => pools.splice(0).forEach((p) => p.release()));
 
 type Fake = {
   url: string | null;
@@ -57,7 +71,7 @@ async function flush() {
 function setup(count = 5, start = 0, now: () => number = Date.now) {
   const players = [fakePlayer(), fakePlayer(), fakePlayer()];
   const hooks = { sourceAttached: jest.fn(), playIntent: jest.fn(), firstFrame: jest.fn() };
-  const pool = new ReelPoolController(players as never, hooks, now);
+  const pool = new TestPool(players as never, hooks, now);
   for (let i = 0; i < count; i++) pool.offer(i, `h${i}:1`, src(i));
   pool.setActive(start, count);
   return { pool, players, hooks };
@@ -147,7 +161,7 @@ describe("ReelPoolController", () => {
 
   it("m2: a superseded item's late first frame never drops the poster of the item now wanted", async () => {
     const { players, settleOne } = deferredPlayers();
-    const pool = new ReelPoolController(players as never);
+    const pool = new TestPool(players as never);
     pool.offer(0, "h0:1", src(0));
     pool.setActive(0, 3);
     // A new version is wanted while the first swap runs.
@@ -162,6 +176,35 @@ describe("ReelPoolController", () => {
     pool.sourceLoaded(0, "https://signed/r0-v2.mp4");
     pool.firstFrame(0);
     expect(pool.snapshot(0).covered).toBe(false);
+  });
+
+  it("round 3 m1: a first frame that reaches JS before its sourceLoad uncovers once the sourceLoad arrives (either order)", async () => {
+    const { pool, players } = setup(3, 0);
+    await flush();
+    // Frame first, then sourceLoad (iOS sends sourceLoad from a Task after an await).
+    pool.firstFrame(0);
+    expect(pool.snapshot(0).covered).toBe(true);
+    pool.sourceLoaded(0, players[0].url);
+    expect(pool.snapshot(0).covered).toBe(false);
+    // sourceLoad first, then the frame.
+    pool.setActive(1, 3);
+    pool.sourceLoaded(1, players[1].url);
+    expect(pool.snapshot(1).covered).toBe(true);
+    pool.firstFrame(1);
+    expect(pool.snapshot(1).covered).toBe(false);
+  });
+
+  it("round 3 m1: a frame kept for one load never counts for the next one", async () => {
+    const { players, settleOne } = deferredPlayers();
+    const pool = new TestPool(players as never);
+    pool.offer(0, "h0:1", src(0));
+    pool.setActive(0, 3);
+    await settleOne(0);
+    pool.firstFrame(0); // kept for this load
+    pool.offer(0, "h0:2", src(0, { url: "https://signed/r0-v2.mp4", version: 2 }));
+    await settleOne(0);
+    pool.sourceLoaded(0, "https://signed/r0-v2.mp4");
+    expect(pool.snapshot(0).covered).toBe(true);
   });
 
   it("B4: playback that moved past 0 uncovers when onFirstFrameRender never arrives", async () => {
@@ -204,7 +247,7 @@ describe("ReelPoolController", () => {
 
   it("m3: a re-sign of the playing reel keeps it playing and its frame up while the swap runs, then resumes where it was", async () => {
     const { players, settleOne } = deferredPlayers();
-    const pool = new ReelPoolController(players as never);
+    const pool = new TestPool(players as never);
     pool.offer(0, "h0:1", src(0));
     pool.setActive(0, 3);
     await settleOne(0);
@@ -258,7 +301,7 @@ describe("ReelPoolController", () => {
 
   it("a page offering its source later is loaded into its slot then", async () => {
     const players = [fakePlayer(), fakePlayer(), fakePlayer()];
-    const pool = new ReelPoolController(players as never);
+    const pool = new TestPool(players as never);
     pool.setActive(0, 2);
     expect(players[0].replaceAsync).not.toHaveBeenCalled();
     pool.offer(0, "h0:1", src(0));
@@ -270,6 +313,7 @@ describe("ReelPoolController", () => {
   it("the same URL is never reloaded; a re-sign keeps the position, a new version starts over", async () => {
     const { pool, players, hooks } = setup(2, 0);
     await flush();
+    frameOf(pool, players, 0);
     players[0].replaceAsync.mockClear();
     pool.offer(0, "h0:1", src(0));
     expect(players[0].replaceAsync).not.toHaveBeenCalled();
@@ -409,7 +453,7 @@ describe("ReelPoolController", () => {
 
   it("holds the first play until the mute preference is read", async () => {
     const players = [fakePlayer(), fakePlayer(), fakePlayer()];
-    const pool = new ReelPoolController(players as never);
+    const pool = new TestPool(players as never);
     pool.setReady(false);
     pool.offer(0, "h0:1", src(0));
     pool.setActive(0, 1);
@@ -434,7 +478,7 @@ describe("ReelPoolController", () => {
   describe("one native swap per player at a time (C1, jits-19w7.3)", () => {
     it("30 landings with no swap settling keep at most 1 in flight per player; the latest wanted source wins", async () => {
       const { players, pending, settleOne, maxInFlight } = deferredPlayers();
-      const pool = new ReelPoolController(players as never);
+      const pool = new TestPool(players as never);
       const count = 40;
       for (let i = 0; i < count; i++) pool.offer(i, `h${i}:1`, src(i));
       pool.setActive(0, count);
@@ -462,7 +506,7 @@ describe("ReelPoolController", () => {
 
     it("a superseded swap is never re-issued from its settle (no stale-settle reload)", async () => {
       const { players, pending, settleOne } = deferredPlayers();
-      const pool = new ReelPoolController(players as never);
+      const pool = new TestPool(players as never);
       pool.offer(0, "h0:1", src(0));
       pool.setActive(0, 3);
       pool.offer(0, "h0:2", src(0, { url: "https://signed/r0-v2.mp4", version: 2 }));
@@ -479,7 +523,7 @@ describe("ReelPoolController", () => {
 
     it("a failed running swap still hands over to the latest source; only the latest's failure is reported", async () => {
       const { players, settleOne } = deferredPlayers();
-      const pool = new ReelPoolController(players as never);
+      const pool = new TestPool(players as never);
       const onError = jest.fn();
       pool.onError(0, onError);
       pool.offer(0, "h0:1", src(0));
@@ -496,10 +540,10 @@ describe("ReelPoolController", () => {
       beforeEach(() => jest.useFakeTimers());
       afterEach(() => jest.useRealTimers());
 
-      it("is reported once after 5 s, and the visible page goes to its error path at 8 s and again 8 s later; never a second native call", async () => {
+      it("is reported once after 5 s, and the visible page goes to its error path every 8 s while it stays stuck; never a second native call", async () => {
         const { players } = deferredPlayers();
         const swapStalled = jest.fn();
-        const pool = new ReelPoolController(players as never, { swapStalled });
+        const pool = new TestPool(players as never, { swapStalled });
         const onError = jest.fn();
         pool.onError(0, onError);
         pool.offer(0, "h0:1", src(0));
@@ -513,16 +557,96 @@ describe("ReelPoolController", () => {
         expect(onError).toHaveBeenCalledTimes(1);
         jest.advanceTimersByTime(SWAP_STALL_SKIP_MS);
         expect(onError).toHaveBeenCalledTimes(2);
-        jest.advanceTimersByTime(60_000);
-        expect(onError).toHaveBeenCalledTimes(2);
+        // Round 3 m4: it keeps watching while the page is visible (the page re-signs once, then fails and skips).
+        jest.advanceTimersByTime(SWAP_STALL_SKIP_MS * 3);
+        expect(onError).toHaveBeenCalledTimes(5);
         expect(swapStalled).toHaveBeenCalledTimes(1);
         expect(players[0].replaceAsync).toHaveBeenCalledTimes(1);
+        // Once the viewer moves on, the slot is no longer watched.
+        pool.setActive(3, 3);
+        jest.advanceTimersByTime(60_000);
+        expect(onError).toHaveBeenCalledTimes(5);
       });
 
-      it("a neighbour's stall is only reported, and a swap that settles in time is never reported", async () => {
+      it("round 3 m3: a page error handler that throws on a stall is reported and the watch goes on", async () => {
+        const { players } = deferredPlayers();
+        const pool = new TestPool(players as never);
+        const onError = jest.fn(() => {
+          throw new Error("page");
+        });
+        pool.onError(0, onError);
+        pool.offer(0, "h0:1", src(0));
+        pool.setActive(0, 3);
+        expect(() => jest.advanceTimersByTime(SWAP_STALL_SKIP_MS * 2)).not.toThrow();
+        expect(onError).toHaveBeenCalledTimes(2);
+        expect(mockCaptureException).toHaveBeenCalledWith(expect.any(Error), undefined, { "reels.guard": "player.swap_stall" });
+      });
+
+      it("round 3 m2: only the visible page's stall is reported, once per viewer session", async () => {
+        const { players } = deferredPlayers();
+        const swapStalled = jest.fn();
+        const pool = new TestPool(players as never, { swapStalled });
+        for (let i = 0; i < 5; i++) pool.offer(i, `h${i}:1`, src(i));
+        pool.setActive(1, 5);
+        jest.advanceTimersByTime(SWAP_STALL_REPORT_MS);
+        expect(swapStalled.mock.calls).toEqual([[1, true]]);
+        // Another stuck page later in the same session is not reported again.
+        pool.setActive(2, 5);
+        jest.advanceTimersByTime(60_000);
+        expect(swapStalled).toHaveBeenCalledTimes(1);
+      });
+
+      it("round 3 m4: a page landed on while its preload is still stuck goes to its error path 8 s later", async () => {
+        const { players, settleOne } = deferredPlayers();
+        const pool = new TestPool(players as never);
+        const onError = jest.fn();
+        pool.onError(1, onError);
+        for (let i = 0; i < 3; i++) pool.offer(i, `h${i}:1`, src(i));
+        pool.setActive(0, 3);
+        await settleOne(0);
+        jest.advanceTimersByTime(30_000);
+        expect(onError).not.toHaveBeenCalled();
+        pool.setActive(1, 3);
+        jest.advanceTimersByTime(SWAP_STALL_SKIP_MS - 1);
+        expect(onError).not.toHaveBeenCalled();
+        jest.advanceTimersByTime(1);
+        expect(onError).toHaveBeenCalledTimes(1);
+      });
+
+      it("round 3 M1: a stall re-sign of a reel that never loaded is a new item: nothing plays the old item and it starts at 0", async () => {
+        const { players, settleOne } = deferredPlayers();
+        const pool = new TestPool(players as never);
+        // Slot 0 shows reel A first (settled, a frame up, playing).
+        pool.offer(0, "hA:1", src(0));
+        pool.setActive(0, 1);
+        await settleOne(0);
+        pool.sourceLoaded(0, players[0].url);
+        pool.firstFrame(0);
+        expect(players[0].playing).toBe(true);
+        players[0].currentTime = 12;
+        // Re-pointed to reel B, whose first swap hangs.
+        pool.offer(0, "hB:1", src(1));
+        pool.onError(0, () => pool.offer(0, "hB:1", src(1, { url: "https://signed/r1.mp4?resigned" })));
+        jest.advanceTimersByTime(SWAP_STALL_SKIP_MS);
+        players[0].play.mockClear();
+        // Anything that re-applies playback (a hold released, a sheet closed) never plays the old item.
+        pool.setHeld(true);
+        pool.setHeld(false);
+        expect(players[0].play).not.toHaveBeenCalled();
+        expect(pool.snapshot(0).covered).toBe(true);
+        // The hung swap finally ends (the layer still at the old item's 12 s):
+        // the re-signed URL goes out and starts at 0, never seeked to 12.
+        await settleOne(0);
+        players[0].currentTime = 0;
+        await settleOne(0);
+        expect(players[0].url).toBe("https://signed/r1.mp4?resigned");
+        expect(players[0].currentTime).toBe(0);
+      });
+
+      it("a neighbour's stall is neither reported nor sent to its page, and a swap that settles in time is never reported", async () => {
         const { players, settleOne } = deferredPlayers();
         const swapStalled = jest.fn();
-        const pool = new ReelPoolController(players as never, { swapStalled });
+        const pool = new TestPool(players as never, { swapStalled });
         const onError = jest.fn();
         pool.onError(0, onError);
         pool.onError(2, onError);
@@ -530,15 +654,14 @@ describe("ReelPoolController", () => {
         pool.setActive(1, 5);
         await settleOne(1);
         jest.advanceTimersByTime(30_000);
-        expect(swapStalled.mock.calls.map((c) => c[0]).sort()).toEqual([0, 2]);
-        expect(swapStalled).toHaveBeenCalledWith(0, false);
+        expect(swapStalled).not.toHaveBeenCalled();
         expect(onError).not.toHaveBeenCalled();
       });
     });
 
     it("C4 (review M2): a page error handler that throws on a failed swap still re-applies playback and notifies", async () => {
       const { players, settleOne } = deferredPlayers();
-      const pool = new ReelPoolController(players as never);
+      const pool = new TestPool(players as never);
       const listener = jest.fn();
       pool.subscribe(listener);
       pool.onError(0, () => {
@@ -558,7 +681,7 @@ describe("ReelPoolController", () => {
 
     it("m4: a swap still running when the pool is released is issued again when it is re-armed", async () => {
       const { players, settleOne } = deferredPlayers();
-      const pool = new ReelPoolController(players as never);
+      const pool = new TestPool(players as never);
       pool.offer(0, "h0:1", src(0));
       pool.setActive(0, 3);
       pool.release();
@@ -588,7 +711,7 @@ describe("ReelPoolController", () => {
 
     it("a load queued while the pool is released goes out when it is re-armed", async () => {
       const { players, settleOne } = deferredPlayers();
-      const pool = new ReelPoolController(players as never);
+      const pool = new TestPool(players as never);
       pool.offer(0, "h0:1", src(0));
       pool.setActive(0, 3);
       pool.offer(0, "h0:2", src(0, { url: "https://signed/r0-v2.mp4", version: 2 }));
@@ -603,7 +726,7 @@ describe("ReelPoolController", () => {
   it("an offer older than the reuse window is not loaded; a fresh offer reports itself", async () => {
     let t = 1_000_000;
     const players = [fakePlayer(), fakePlayer(), fakePlayer()];
-    const pool = new ReelPoolController(players as never, {}, () => t);
+    const pool = new TestPool(players as never, {}, () => t);
     pool.offer(1, "h1:1", src(1), t - 46 * 60_000);
     expect(pool.hasFreshOffer(1)).toBe(false);
     pool.setActive(0, 3);
@@ -618,7 +741,7 @@ describe("ReelPoolController", () => {
   it("m2: a public offer (900 s signature) carries its own shorter max age: stale after 12 minutes, not 45", async () => {
     let t = 1_000_000;
     const players = [fakePlayer(), fakePlayer(), fakePlayer()];
-    const pool = new ReelPoolController(players as never, {}, () => t);
+    const pool = new TestPool(players as never, {}, () => t);
     pool.offer(1, "p1:3", src(1), t, PUBLIC_SIGN_REUSE_MS);
     expect(PUBLIC_SIGN_REUSE_MS).toBe(12 * 60_000);
     expect(pool.hasFreshOffer(1)).toBe(true);
