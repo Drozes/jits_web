@@ -38,6 +38,8 @@ const mockRpc = jest.fn((fn: string, _args?: unknown) =>
 /** `gyms` reads: [select columns, eq column, eq value]. */
 const mockGymReads: unknown[][] = [];
 const mockHandles: Record<string, string | null> = {};
+/** A gate holds that gym's read until released (see `gate`). */
+const mockGates: Record<string, Promise<void>> = {};
 jest.mock("@/lib/supabase/client", () => ({
   supabase: {
     rpc: (fn: string, args: unknown) => mockRpc(fn, args),
@@ -49,7 +51,8 @@ jest.mock("@/lib/supabase/client", () => ({
         maybeSingle: () => {
           mockGymReads.push(read);
           const id = read[3] as string;
-          return Promise.resolve({ data: id in mockHandles ? { instagram_handle: mockHandles[id] } : null, error: null });
+          const answer = () => ({ data: id in mockHandles ? { instagram_handle: mockHandles[id] } : null, error: null });
+          return id in mockGates ? mockGates[id].then(answer) : Promise.resolve(answer());
         },
       };
       return chain;
@@ -86,6 +89,7 @@ jest.mock("expo-location", () => ({
 }));
 
 import { SetupWizard } from "@/components/profile-setup/setup-wizard";
+import { planGymInstagramWrite, type GymInstagramField } from "@/lib/profile-setup/gym-instagram";
 
 const TORONTO = "Toronto, ON, Canada";
 const ATHLETE = {
@@ -128,15 +132,22 @@ const flush = () =>
   });
 const sleep = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
 
-async function renderTraining(access = { isAdmin: false, managedGymIds: [] as string[] }) {
+type Access = { isAdmin: boolean; managedGymIds: string[] };
+const MEMBER: Access = { isAdmin: false, managedGymIds: [] };
+
+async function renderTraining(
+  access: Access = MEMBER,
+  edit?: { athlete: typeof ATHLETE; currentGym: import("@/components/profile-setup/types").SelectedGym | null },
+) {
   const s = render(
     <SetupWizard
       authUserId="u1"
-      athlete={ATHLETE as never}
+      athlete={(edit?.athlete ?? ATHLETE) as never}
+      currentGym={edit?.currentGym ?? null}
       cities={[]}
       waiverId="w1"
       hasAcceptedTos
-      isEditing={false}
+      isEditing={!!edit}
       gymAccess={access}
     />,
   );
@@ -154,9 +165,27 @@ async function pick(s: ReturnType<typeof render>, testID: string) {
   await flush();
 }
 
+/** Holds gym `id`'s read until the returned release is called. */
+function gate(id: string): () => Promise<void> {
+  let release!: () => void;
+  mockGates[id] = new Promise<void>((r) => (release = r));
+  return async () => {
+    delete mockGates[id];
+    release();
+    await flush();
+  };
+}
+
+/** What the submit would write for the field as shown (as `useSetupSubmit` does). */
+function plannedWrite(s: ReturnType<typeof render>, gymId: string) {
+  const field = mockSubmitOpts?.gymInstagramFor(gymId) as GymInstagramField;
+  return planGymInstagramWrite({ gymId, gymInstagram: s.getByTestId("setup-gym-instagram").props.value }, field);
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   mockGymReads.length = 0;
+  for (const k of Object.keys(mockGates)) delete mockGates[k];
   for (const k of Object.keys(mockHandles)) delete mockHandles[k];
   for (const k of Object.keys(mockHandlers)) delete mockHandlers[k];
   mockHandlers.get_my_inviter_gym = () => ({ data: INVITER, error: null });
@@ -219,6 +248,121 @@ describe("picked gym Instagram handle (jits-jtqh)", () => {
 
     await waitFor(() => expect(s.getByTestId("setup-gym-instagram").props.value).toBe("@lotus.club"));
     expect(mockGymReads).toHaveLength(1);
+  });
+
+  it("a search row with no handle is known to have none: no gym read", async () => {
+    mockHandlers.search_gyms = () => ({ data: [searchRow("g1", "Ronin Grappling Academy", null)], error: null });
+    mockHandles.g1 = "should.not.read";
+    const s = await renderTraining();
+    await pick(s, "setup-gym-option-g1");
+
+    expect(mockGymReads).toEqual([]);
+    expect(s.getByTestId("setup-gym-instagram").props.value).toBe("");
+    expect(s.getByTestId("setup-gym-instagram").props.editable).toBe(true);
+  });
+
+  it("a late read for an earlier pick never overwrites the gym picked after it", async () => {
+    mockHandles.u7 = "lotus.club";
+    const release = gate("u7");
+    const s = await renderTraining();
+    await pick(s, "setup-gym-pinned-inviter:u7");
+    await pick(s, "setup-gym-option-g1");
+    expect(s.getByTestId("setup-gym-instagram").props.value).toBe("@ronin.bjj");
+
+    await release();
+    expect(s.getByTestId("setup-gym-instagram").props.value).toBe("@ronin.bjj");
+    expect(mockSubmitOpts?.gymInstagramFor("g1")).toMatchObject({ readOnly: true, storedHandle: "ronin.bjj" });
+  });
+
+  it("unmounting while a read is in flight is quiet", async () => {
+    mockHandles.u7 = "lotus.club";
+    const release = gate("u7");
+    const s = await renderTraining();
+    await pick(s, "setup-gym-pinned-inviter:u7");
+    const errors = jest.spyOn(console, "error").mockImplementation(() => {});
+    s.unmount();
+    await release();
+
+    expect(errors).not.toHaveBeenCalled();
+    expect(mockGymReads).toHaveLength(1);
+    errors.mockRestore();
+  });
+
+  it("a submit before the read returns writes nothing", async () => {
+    mockHandles.u7 = "lotus.club";
+    const release = gate("u7");
+    const s = await renderTraining();
+    await pick(s, "setup-gym-pinned-inviter:u7");
+
+    expect(s.getByTestId("setup-gym-instagram").props.value).toBe("");
+    expect(plannedWrite(s, "u7")).toBeNull();
+    await release();
+    expect(plannedWrite(s, "u7")).toBeNull();
+  });
+
+  it("a manager who typed a handle before the read returns keeps it", async () => {
+    mockHandles.u7 = "lotus.club";
+    const release = gate("u7");
+    const s = await renderTraining({ isAdmin: false, managedGymIds: ["u7"] });
+    await pick(s, "setup-gym-pinned-inviter:u7");
+    fireEvent.changeText(s.getByTestId("setup-gym-instagram"), "@my.club");
+    await release();
+
+    expect(s.getByTestId("setup-gym-instagram").props.value).toBe("@my.club");
+    expect(s.getByTestId("setup-gym-instagram").props.editable).toBe(true);
+    expect(mockSubmitOpts?.gymInstagramFor("u7")).toMatchObject({ readOnly: false, storedHandle: "lotus.club" });
+    expect(plannedWrite(s, "u7")).toEqual({ gymId: "u7", handle: "my.club" });
+  });
+
+  it("a member's text typed before the read returns gives way to the stored handle", async () => {
+    mockHandles.u7 = "lotus.club";
+    const release = gate("u7");
+    const s = await renderTraining();
+    await pick(s, "setup-gym-pinned-inviter:u7");
+    fireEvent.changeText(s.getByTestId("setup-gym-instagram"), "@my.club");
+    await release();
+
+    expect(s.getByTestId("setup-gym-instagram").props.value).toBe("@lotus.club");
+    expect(s.getByTestId("setup-gym-instagram").props.editable).toBe(false);
+    expect(plannedWrite(s, "u7")).toBeNull();
+  });
+
+  it("Edit Profile whose current gym read failed reads the handle by id and shows it read-only", async () => {
+    mockHandles.u7 = "lotus.club";
+    const s = await renderTraining(MEMBER, {
+      athlete: { ...ATHLETE, primary_gym_id: "u7" as never, status: "active" },
+      currentGym: null,
+    });
+
+    await waitFor(() => expect(s.getByTestId("setup-gym-instagram").props.value).toBe("@lotus.club"));
+    expect(mockGymReads).toEqual([["gyms", "instagram_handle", "id", "u7"]]);
+    expect(s.getByTestId("setup-gym-instagram").props.editable).toBe(false);
+    expect(mockSubmitOpts?.gymInstagramFor("u7")).toMatchObject({ readOnly: true, storedHandle: "lotus.club" });
+    expect(plannedWrite(s, "u7")).toBeNull();
+  });
+
+  it("Edit Profile with its current gym read never reads the handle again", async () => {
+    mockHandles.u7 = "lotus.club";
+    const s = await renderTraining(MEMBER, {
+      athlete: { ...ATHLETE, primary_gym_id: "u7" as never, status: "active" },
+      currentGym: { id: "u7", name: "Lotus Club", cityLabel: null, listed: true, instagramHandle: null },
+    });
+
+    expect(mockGymReads).toEqual([]);
+    expect(s.getByTestId("setup-gym-instagram").props.value).toBe("");
+    expect(s.getByTestId("setup-gym-instagram").props.editable).toBe(true);
+  });
+
+  it("a failed read is retried on the next pick of that gym", async () => {
+    const s = await renderTraining();
+    await pick(s, "setup-gym-pinned-inviter:u7");
+    expect(s.getByTestId("setup-gym-instagram").props.value).toBe("");
+    await pick(s, "setup-gym-pinned-free_agent");
+
+    mockHandles.u7 = "lotus.club";
+    await pick(s, "setup-gym-pinned-inviter:u7");
+    await waitFor(() => expect(s.getByTestId("setup-gym-instagram").props.value).toBe("@lotus.club"));
+    expect(mockGymReads).toHaveLength(2);
   });
 
   it("a failed read leaves the field blank and editable", async () => {

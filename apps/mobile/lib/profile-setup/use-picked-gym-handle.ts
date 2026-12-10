@@ -3,49 +3,57 @@ import { getGymInstagramHandle } from "@jits/shared/api/gyms";
 import type { SelectedGym } from "@/components/profile-setup/types";
 import { supabase } from "@/lib/supabase/client";
 
+/** The gym whose handle may need reading: the pick, or Edit Profile's bare id. */
+export type HandleGym = Pick<SelectedGym, "id" | "instagramHandle" | "handleUnknown">;
+
 /**
- * Fills in the stored Instagram handle of a picked gym that came without one
- * (jits-jtqh). The inviter's gym (`get_my_inviter_gym`'s `_gym_brief`) never
- * carries it; search rows and the current gym read do, so for them this only
- * confirms a blank. One single-row read per gym id per wizard mount (a gym
- * picked again reuses it), never a
- * gym list (production holds far more gyms than PostgREST's 1,000-row cap).
+ * Fills in the stored Instagram handle of a gym whose source carried none
+ * (jits-jtqh): the inviter's gym (`get_my_inviter_gym`'s `_gym_brief`), or
+ * Edit Profile's `primary_gym_id` when the current gym read failed. Only a gym
+ * marked `handleUnknown` with no handle yet is read: search rows and the
+ * current gym read carry the handle, so their null means "none" and is never
+ * read again. One single-row read by id, never a gym list (production holds
+ * far more gyms than PostgREST's 1,000-row cap).
  *
- * `onHandle(gymId, handle)` fires only for a non-null handle; the caller
- * checks the gym is still the selected one. The gym the wizard opens with
- * (Edit Profile's current gym) was read with its handle, so it is skipped.
- * A failed read is silent: the field then behaves as a blank handle, as it
- * did before for any gym outside the old list.
+ * A found handle is kept for the wizard's life, so picking that gym again
+ * reuses it. A null result is not kept: `getGymInstagramHandle` returns null
+ * both for "none" and for a failed read, so the next pick of that gym reads
+ * again. While a read is in flight the field behaves as a blank handle, as
+ * it did before for any gym outside the old list.
+ *
+ * `onHandle(gymId, handle)` fires only for a non-null handle and only while
+ * that gym is still the one passed in: a read for a gym picked before the
+ * current one, or one finishing after unmount, is dropped.
  */
 export function usePickedGymHandle(
-  gym: SelectedGym | null,
+  gym: HandleGym | null,
   onHandle: (gymId: string, handle: string) => void,
 ): void {
-  const reads = React.useRef<Map<string, Promise<string | null>> | null>(null);
-  // The opening gym was read with its handle: never look it up again.
-  if (reads.current === null) reads.current = new Map(gym ? [[gym.id, Promise.resolve(gym.instagramHandle)]] : []);
-  const mounted = React.useRef(true);
-  React.useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
+  const reads = React.useRef(new Map<string, Promise<string | null>>());
   const latest = React.useRef(onHandle);
   latest.current = onHandle;
 
   const gymId = gym?.id ?? null;
-  const missing = !!gym && gym.instagramHandle === null;
+  const unknown = !!gym && gym.handleUnknown === true && gym.instagramHandle === null;
   React.useEffect(() => {
-    if (!gymId || !missing) return;
-    const cache = reads.current as Map<string, Promise<string | null>>;
+    if (!gymId || !unknown) return;
+    const cache = reads.current;
     let read = cache.get(gymId);
     if (!read) {
-      read = getGymInstagramHandle(supabase, gymId);
-      cache.set(gymId, read);
+      const started = getGymInstagramHandle(supabase, gymId);
+      cache.set(gymId, started);
+      // Forget a null (none, or a failed read) so the next pick retries.
+      void started.then((handle) => {
+        if (handle === null && cache.get(gymId) === started) cache.delete(gymId);
+      });
+      read = started;
     }
+    let current = true;
     void read.then((handle) => {
-      if (mounted.current && handle) latest.current(gymId, handle);
+      if (current && handle) latest.current(gymId, handle);
     });
-  }, [gymId, missing]);
+    return () => {
+      current = false;
+    };
+  }, [gymId, unknown]);
 }

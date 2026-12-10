@@ -7,13 +7,13 @@ import { useSetupSubmit } from "@/lib/profile-setup/use-setup-submit";
 import { gymInstagramField, type GymAccess } from "@/lib/profile-setup/gym-instagram";
 import { formatInstagramHandle, normalizeInstagramHandle } from "@jits/shared/utils";
 import type { SetupAthleteRow } from "@/lib/profile-setup/use-setup-data";
-import { usePickedGymHandle } from "@/lib/profile-setup/use-picked-gym-handle";
+import { usePickedGymHandle, type HandleGym } from "@/lib/profile-setup/use-picked-gym-handle";
 import { IdentityStep } from "./identity-step";
 import { TosStep } from "./tos-step";
 import { TrainingStep } from "./training-step";
 import { SignupLocationCard } from "./signup-location-card";
 import { useSignupLocation } from "@/lib/profile-setup/signup-location/use-signup-location";
-import { FREE_AGENT_OPTION, type SelectedGym, type WizardStep, type WizardValues } from "./types";
+import { FREE_AGENT_OPTION, NEW_GYM_OPTION, type SelectedGym, type WizardStep, type WizardValues } from "./types";
 import { WizardProgress } from "./wizard-progress";
 
 const STEP_LABELS: Record<WizardStep, string> = {
@@ -116,28 +116,40 @@ export function SetupWizard({
   );
 
   // The picked gym's stored handle comes with it (search row, current gym);
-  // the inviter's gym has none, so it is read by id (jits-jtqh).
-  const pickedGym = values.gym ?? null;
+  // the inviter's gym has none, so it is read by id (jits-jtqh). Edit Profile
+  // whose current gym read failed keeps `primary_gym_id` with no gym data:
+  // its handle is read by id too, so a member still sees it read-only.
+  const [idHandle, setIdHandle] = React.useState<{ gymId: string; handle: string } | null>(null);
+  const handleGym = React.useMemo<HandleGym | null>(() => {
+    if (values.gym) return values.gym;
+    const id = values.gymId;
+    if (!id || id === FREE_AGENT_OPTION || id === NEW_GYM_OPTION) return null;
+    const known = idHandle?.gymId === id ? idHandle.handle : null;
+    return { id, instagramHandle: known, handleUnknown: known === null };
+  }, [values.gym, values.gymId, idHandle]);
   const gymInstagramFor = React.useCallback(
-    (gymId: string) => gymInstagramField(gymId, pickedGym, gymAccess),
-    [gymAccess, pickedGym],
+    (gymId: string) => gymInstagramField(gymId, handleGym, gymAccess),
+    [gymAccess, handleGym],
   );
   usePickedGymHandle(
-    pickedGym,
+    handleGym,
     React.useCallback(
-      (gymId: string, handle: string) =>
+      (gymId: string, handle: string) => {
+        setIdHandle({ gymId, handle });
         setValues((v) => {
-          if (!v.gym || v.gym.id !== gymId || v.gym.instagramHandle !== null) return v;
+          const selectedId = v.gym ? v.gym.id : v.gymId;
+          if (selectedId !== gymId || (v.gym && v.gym.instagramHandle !== null)) return v;
           // Show the stored handle, as a pick with its handle does; a manager
           // who already typed one keeps it (they may change it).
           const canManage = gymAccess.isAdmin || gymAccess.managedGymIds.includes(gymId);
           const keepTyped = canManage && normalizeInstagramHandle(v.gymInstagram) !== null;
           return {
             ...v,
-            gym: { ...v.gym, instagramHandle: handle },
+            gym: v.gym ? { ...v.gym, instagramHandle: handle, handleUnknown: false } : v.gym,
             gymInstagram: keepTyped ? v.gymInstagram : formatInstagramHandle(handle),
           };
-        }),
+        });
+      },
       [gymAccess],
     ),
   );

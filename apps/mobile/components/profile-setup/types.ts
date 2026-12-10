@@ -25,6 +25,13 @@ export interface SelectedGym {
   listed: boolean;
   /** Stored normalized handle (no @), or null. */
   instagramHandle: string | null;
+  /**
+   * True when the source carried no handle at all (the inviter's `_gym_brief`),
+   * so a null `instagramHandle` means "not read yet", not "none"; the wizard
+   * reads it by id (`usePickedGymHandle`, jits-jtqh). Search rows and the
+   * current gym read carry the handle and leave this unset.
+   */
+  handleUnknown?: boolean;
 }
 
 /** What the New gym sheet stores; sent as `set_my_home_gym('new', ...)` on submit. */

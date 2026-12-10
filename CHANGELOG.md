@@ -16,7 +16,7 @@ PostgREST caps a response at 1,000 rows and production will hold about 8,700 see
 
 **Added**
 - `packages/shared/src/api/gyms.ts`: `getGymInstagramHandle(supabase, gymId)`, a single-row `gyms.instagram_handle` read by id (null on no handle, no row, an error or a throw).
-- `apps/mobile/lib/profile-setup/use-picked-gym-handle.ts`: reads the stored handle of a picked gym that came without one (the inviter's gym from `get_my_inviter_gym`), once per gym id per wizard mount, and the wizard shows it as a pick with a handle would (read-only for a member; a manager who already typed keeps the typed value).
+- `apps/mobile/lib/profile-setup/use-picked-gym-handle.ts`: reads the stored handle of a gym whose source carried none (the inviter's gym from `get_my_inviter_gym`, marked `SelectedGym.handleUnknown`; or Edit Profile's `primary_gym_id` when the current gym read failed), and the wizard shows it as a pick with a handle would (read-only for a member; a manager who already typed keeps the typed value). Search rows and the current gym read carry the handle, so their null means none and is never read. A found handle is kept for the wizard's life; a null (none or a failed read) is not, so the next pick of that gym reads again. A read for a gym picked before the current one, or finishing after unmount, is dropped.
 - Tests: `apps/mobile/__tests__/components/profile-setup/picked-gym-handle.test.tsx`, `apps/mobile/__tests__/components/admin/member-gym-owner-section.test.tsx`, and `getGymInstagramHandle` cases in `packages/shared/src/api/gyms.test.ts`.
 
 **Changed**
