@@ -47,9 +47,21 @@ export default function AppLayout() {
               live wizard, so it leaves live state alone. */}
             <Stack.Screen name="match-detail/[matchId]" />
             <Stack.Screen name="video/[id]" />
-            {/* One of the athlete's own highlight reels, full screen (push, bell,
-              Home, Profile, match detail). Header hidden: a dark video surface. */}
-            <Stack.Screen name="highlight/[id]" options={{ headerShown: false }} />
+            {/* The Flat Stories highlight viewer (push, bell, Home, Film, match
+              detail). A transparent modal with no native animation and no
+              native swipe-back, so the opening surface stays visible and the
+              viewer runs its own zoom, close and swipe-down dismiss
+              (specs/matches-tab 8.1, 8.4). */}
+            <Stack.Screen
+              name="highlight/[id]"
+              options={{
+                headerShown: false,
+                presentation: "transparentModal",
+                animation: "none",
+                gestureEnabled: false,
+                contentStyle: { backgroundColor: "transparent" },
+              }}
+            />
             {/* The retired Film Room: now only a redirect to the Matches tab,
               kept for two OTA releases (restored navigation state, old
               bundles), then deleted with this Screen. */}

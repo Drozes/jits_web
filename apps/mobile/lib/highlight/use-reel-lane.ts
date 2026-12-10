@@ -328,28 +328,13 @@ export function useReelLane(
       });
   }, [athleteId, commit]);
 
-  const markSeenLocally = React.useCallback(
-    (highlightId: string) => {
-      let changed = false;
-      for (const [key, lane] of lanes) {
-        lane.items.forEach((i) => {
-          if (i.highlightId === highlightId) locallySeen.add(seenKey(i.highlightId, i.version));
-        });
-        if (!lane.items.some((i) => i.highlightId === highlightId && i.unseen)) continue;
-        // Never reorders: only the ring goes.
-        lanes.set(key, {
-          ...lane,
-          items: lane.items.map((i) => (i.highlightId === highlightId ? { ...i, unseen: false } : i)),
-        });
-        changed = true;
-      }
-      stateRef.current.items
-        .filter((i) => i.highlightId === highlightId)
-        .forEach((i) => locallySeen.add(seenKey(i.highlightId, i.version)));
-      if (changed) for (const l of laneListeners) l();
-    },
-    [],
-  );
+  const markSeenLocally = React.useCallback((highlightId: string) => {
+    // This lane's current items too: a reel only this mount holds still keeps its mark.
+    stateRef.current.items
+      .filter((i) => i.highlightId === highlightId)
+      .forEach((i) => locallySeen.add(seenKey(i.highlightId, i.version)));
+    markOwnSeenLocally(highlightId);
+  }, []);
 
   useFocusEffect(React.useCallback(() => refetch(), [refetch]));
   useForegroundEffect(() => refetch());
@@ -402,6 +387,30 @@ export function useReelLane(
     refetch,
     markSeenLocally,
   };
+}
+
+/**
+ * Clears an own reel's ring in every own lane at once (the viewer marks it
+ * seen server side; specs/matches-tab 8.9) and remembers it for this
+ * session, so a read racing the server mark cannot bring the ring back.
+ * Never reorders: only the ring goes. Used by the lanes' `markSeenLocally`
+ * and by the stories viewer's watched path (`lib/highlight/reel-seen.ts`),
+ * which has no lane hook of its own.
+ */
+export function markOwnSeenLocally(highlightId: string): void {
+  let changed = false;
+  for (const [key, lane] of lanes) {
+    lane.items.forEach((i) => {
+      if (i.highlightId === highlightId) locallySeen.add(seenKey(i.highlightId, i.version));
+    });
+    if (!lane.items.some((i) => i.highlightId === highlightId && i.unseen)) continue;
+    lanes.set(key, {
+      ...lane,
+      items: lane.items.map((i) => (i.highlightId === highlightId ? { ...i, unseen: false } : i)),
+    });
+    changed = true;
+  }
+  if (changed) for (const l of laneListeners) l();
 }
 
 /** Sign-out, and tests: forget every lane, poster and local seen mark. Also runs on `resetHighlightStore()`. */

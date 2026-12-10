@@ -3,6 +3,7 @@ import { BottomSheetModal, BottomSheetView, type BottomSheetBackdropProps } from
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSheetSchemeScope } from "@/lib/theme/use-sheet-scheme-scope";
 import { SheetBackdrop, useSheetChrome } from "@/components/ui/sheet";
+import { useSheetBack } from "./use-sheet-back";
 
 interface PreShareSheetProps {
   open: boolean;
@@ -33,6 +34,11 @@ export function PreShareSheet({ open, onClosed, children, keyboard = false }: Pr
       presentedRef.current = true;
     } else if (presentedRef.current) ref.current?.dismiss();
   }, [open]);
+
+  // Android back dismisses this sheet (only one it presented), never the viewer behind it.
+  useSheetBack(open, () => {
+    if (presentedRef.current) ref.current?.dismiss();
+  });
 
   const handleChange = React.useCallback(
     (index: number) => {

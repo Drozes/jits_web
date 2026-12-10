@@ -9,19 +9,33 @@ export interface ReportTarget {
   id: string;
 }
 
+interface ContentReportSheetProps {
+  target: ReportTarget | null;
+  onClose: () => void;
+  /** A report is sending (the sheet cannot be closed meanwhile); optional. */
+  onBusyChange?: (busy: boolean) => void;
+}
+
 /**
  * Report a match video or a reel that belongs to another athlete (App Review
  * 1.2), from the match player and the reel viewer. `target` null is closed;
  * the form keeps its last target while the sheet animates out.
  */
-export function ContentReportSheet(props: { target: ReportTarget | null; onClose: () => void }) {
+export function ContentReportSheet(props: ContentReportSheetProps) {
   // Mounted on first open only (most viewings never report).
   const used = useEverTrue(props.target !== null);
   return used ? <ContentReportSheetBody {...props} /> : null;
 }
 
-function ContentReportSheetBody({ target, onClose }: { target: ReportTarget | null; onClose: () => void }) {
-  const [busy, setBusy] = React.useState(false);
+function ContentReportSheetBody({ target, onClose, onBusyChange }: ContentReportSheetProps) {
+  const [busy, setBusyState] = React.useState(false);
+  const setBusy = React.useCallback(
+    (next: boolean) => {
+      setBusyState(next);
+      onBusyChange?.(next);
+    },
+    [onBusyChange],
+  );
   const [shown, setShown] = React.useState<ReportTarget | null>(target);
   React.useEffect(() => {
     if (target) setShown(target);

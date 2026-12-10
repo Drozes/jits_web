@@ -1,0 +1,54 @@
+{
+  "boardId": "1WBeyrpN",
+  "beadsRepos": {
+    "jits_web": "~/code/EloRated/jits_web",
+    "jr_be": "~/code/EloRated/jr_be"
+  },
+  "beadPrefixes": {
+    "jits_web": "jits-",
+    "jr_be": "jr_be-"
+  },
+  "defaultRepo": "jits_web",
+  "reopenRole": "sprint",
+  "externalRefPrefix": "trello:",
+  "linkedLabel": { "name": "Linked to beads", "color": "black" },
+  "beadLabelsOnCreate": ["trello"],
+  "lists": {
+    "Current Sprint": { "role": "sprint" },
+    "In Progress": { "role": "in_progress", "create": true, "after": "Current Sprint" },
+    "Critical Bug Fixes": { "role": "bug" },
+    "Ideas": { "role": "idea" },
+    "Social Media, Marketing & Community": { "role": "marketing" },
+    "Blocked": { "role": "blocked", "create": true },
+    "Done": { "role": "done", "create": true }
+  },
+  "labels": {
+    "Mobile": { "beadLabel": "mobile", "repo": "jits_web", "color": "blue" },
+    "Web": { "beadLabel": "web", "repo": "jits_web", "color": "sky" },
+    "Backend": { "beadLabel": "backend", "repo": "jr_be", "color": "purple" },
+    "Marketing": { "beadLabel": "marketing", "color": "pink" },
+    "Launch blocker": { "beadLabel": "launch-blocker", "color": "red" },
+    "Needs decision": { "beadLabel": "needs-decision", "color": "orange" },
+    "Bug": { "beadType": "bug", "color": "yellow" }
+  },
+  "roleDefaults": {
+    "sprint": { "type": "task", "priority": 1, "status": "open" },
+    "bug": { "type": "bug", "priority": 1, "status": "open" },
+    "idea": { "type": "feature", "priority": 3, "status": "deferred", "labels": ["idea"] },
+    "marketing": { "type": "task", "priority": 2, "status": "open", "labels": ["marketing"] },
+    "blocked": { "type": "task", "priority": 2, "status": "blocked" }
+  },
+  "ignore": {
+    "titlePatterns": ["\\bgive\\b.*\\baccess\\b", "\\baccess to (supabase|github|expo|eas|vercel|trello|apple|google|the repo)\\b", "\\bcredentials?\\b", "\\bpasswords?\\b"],
+    "labels": ["No beads"]
+  },
+  "repoHints": {
+    "jr_be": ["backend", "database", "supabase", "server", "worker", "pipeline", "migration", "rpc", "edge function", "automation", "automated", "render"]
+  },
+  "similarity": {
+    "linkThreshold": 0.35,
+    "candidateMin": 0.1,
+    "overlapThreshold": 0.25,
+    "candidates": 3
+  }
+}

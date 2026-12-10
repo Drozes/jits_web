@@ -4,7 +4,7 @@ import { HIGHLIGHT_ERROR_FALLBACK, highlightErrorCopy } from "@/lib/highlight/hi
 import { useHighlightDetail } from "@/lib/highlight/use-highlight-detail";
 import { usePublicHighlightFallback } from "@/lib/highlight/use-public-highlight-fallback";
 import { SHARE_COPY } from "@/lib/highlight-share";
-import { ViewerFrame } from "./viewer-frame";
+import { PageFrame } from "./page-frame";
 import { ViewerMessage } from "./viewer-states";
 import { ViewerReady } from "./viewer-ready";
 import { PublicReelPage } from "./public-reel-page";
@@ -30,29 +30,50 @@ export function ViewerPage({ id, source, binding, onClose }: { id: string | unde
   const { detail, error, loading, reload } = useHighlightDetail(id);
   const ownMissing = !loading && error?.code === "HIGHLIGHT_NOT_FOUND" && !binding.item;
   const fallback = usePublicHighlightFallback(ownMissing ? id : undefined);
+  // Not found for good (a lane reel, or no public fallback either): the viewer skips it (spec 8.3).
+  const notFound = !loading && error?.code === "HIGHLIGHT_NOT_FOUND" && (!!binding.item || (!fallback.loading && !fallback.item));
+  const { onUnplayable, index } = binding;
+  React.useEffect(() => {
+    if (notFound) onUnplayable?.(index, "not_found");
+  }, [notFound, onUnplayable, index]);
   if ((loading && !detail) || (ownMissing && fallback.loading)) {
-    return <ViewerFrame binding={binding} source={null} playbackFailed={false} onRetry={NOOP} />;
+    return <PageFrame binding={binding} source={null} playbackFailed={false} onRetry={NOOP} />;
   }
   if (ownMissing && fallback.item) return <PublicReelPage item={fallback.item} binding={binding} onClose={onClose} />;
+  // A message state covers the stage (its face draws nothing under it).
+  const blank = <PageFrame binding={binding} source={null} playbackFailed={false} onRetry={NOOP} blank />;
   if (error?.code === "HIGHLIGHT_NOT_FOUND") {
     return (
-      <ViewerMessage
-        testID="viewer-not-found"
-        message={highlightErrorCopy(error)}
-        action={{ testID: "viewer-back", label: VIEWER_COPY.back, variant: "secondary", onPress: onClose }}
-      />
+      <>
+        {blank}
+        <ViewerMessage
+          testID="viewer-not-found"
+          message={highlightErrorCopy(error)}
+          action={{ testID: "viewer-back", label: VIEWER_COPY.back, variant: "secondary", onPress: onClose }}
+        />
+      </>
     );
   }
   if (!detail) {
     return (
-      <ViewerMessage
-        testID="viewer-error"
-        message={HIGHLIGHT_ERROR_FALLBACK}
-        action={{ testID: "viewer-retry", label: SHARE_COPY.tryAgain, variant: "primary", onPress: reload }}
-      />
+      <>
+        {blank}
+        <ViewerMessage
+          testID="viewer-error"
+          message={HIGHLIGHT_ERROR_FALLBACK}
+          action={{ testID: "viewer-retry", label: SHARE_COPY.tryAgain, variant: "primary", onPress: reload }}
+        />
+      </>
     );
   }
-  if (!detail.clipsEnabled) return <ViewerMessage testID="viewer-paused" message={VIEWER_COPY.paused} />;
+  if (!detail.clipsEnabled) {
+    return (
+      <>
+        {blank}
+        <ViewerMessage testID="viewer-paused" message={VIEWER_COPY.paused} />
+      </>
+    );
+  }
   // Every other state (including no live version yet) follows progress.
   return <ViewerReady detail={detail} source={source} binding={binding} />;
 }
