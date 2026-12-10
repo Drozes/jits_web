@@ -1,17 +1,22 @@
 import * as React from "react";
 import { StyleSheet } from "react-native";
 import { Image } from "expo-image";
+import { highlightPosterCacheKey } from "@/lib/highlight/poster-cache-key";
 
 export interface ReelPoster {
   url: string | null;
   path: string | null;
 }
 
-/** The signed 9:16 cover (`cover`), cached as `highlight-poster:<posterPath>`; `blur` for the legacy pillarbox. */
+/**
+ * The signed 9:16 cover (`cover`), cached under the one poster key the tile
+ * and the viewer's warming share (`highlightPosterCacheKey`, spec 8.5), so
+ * a re-signed URL and a poster the tile already showed both hit the cache;
+ * `blur` for the legacy pillarbox.
+ */
 export function ReelPosterImage({ poster, blur = false, onError }: { poster: ReelPoster; blur?: boolean; onError?: () => void }) {
   if (!poster.url) return null;
-  // Keyed by the render-unique storage path, shared with the match-detail card: a re-signed URL reuses it.
-  const source = { uri: poster.url, cacheKey: poster.path ? `highlight-poster:${poster.path}` : undefined };
+  const source = { uri: poster.url, cacheKey: highlightPosterCacheKey(poster.path) };
   return (
     <Image
       testID={blur ? "highlight-poster-blur" : "highlight-poster"}

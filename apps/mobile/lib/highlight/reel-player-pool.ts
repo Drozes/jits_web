@@ -1,20 +1,26 @@
 import type { VideoPlayer } from "expo-video";
 import type { HighlightSource } from "./use-my-highlight";
 import { poolAssignment, REEL_SIGN_REUSE_MS } from "./reel-pager-math";
+import { addPlayed } from "./stories-math";
 
 /**
- * The swipe viewer's player pool (jits-a4fw.5), as a plain controller so the
- * slot logic is unit tested without native video. The hook
- * (`use-reel-player-pool.ts`) owns the players' lifecycle and events.
+ * The stories viewer's player pool (jits-a4fw.5, Flat Stories jits-19w7.1),
+ * as a plain controller so the slot logic is unit tested without native
+ * video. The hook (`use-reel-player-pool.ts`) owns the players' lifecycle
+ * and events.
  *
- * - A fixed set of players (3 in the pager: previous, current, next). Slot k
- *   serves the page `poolAssignment` gives it; a one-page swipe reassigns one
- *   slot, so the page swiped to is already loaded and paused at frame 0.
+ * - A fixed set of players (3: previous, current, next). Slot k serves the
+ *   page `poolAssignment` gives it; a one-reel move reassigns one slot, so
+ *   the reel moved to is already loaded and paused at frame 0.
  * - Pages OFFER their signed source (`offer`); the controller loads it into
  *   the page's slot with `replaceAsync` (in place, never a new player) and
  *   remembers it for when the page gets a slot later.
- * - Only the visible page plays (unless the athlete paused it); a page that
- *   stops being visible pauses and rewinds to frame 0. Playback is driven
+ * - Players never loop (spec 8.3): the current reel's end (`playToEnd`) is
+ *   reported once to `onEnded` and the reel holds on its last frame until
+ *   the viewer moves on or restarts it.
+ * - Only the visible page plays (unless the athlete paused it, holds the
+ *   screen, drags, or the shell suspends it: `setHeld`); a page that stops
+ *   being visible pauses and rewinds to frame 0. Playback is driven
  *   by a per-slot INTENT, never by `player.playing` (false while buffering
  *   on both platforms): a slot that must not play is always paused.
  * - It plays only while the app is active, the screen focused, no sheet is
@@ -27,7 +33,7 @@ export interface SlotSnapshot {
   slot: number | null;
   player: VideoPlayer | null;
   covered: boolean;
-  /** The athlete paused the visible page (tap). */
+  /** The athlete paused the visible page (the accessibility Pause action or the magic tap). */
   paused: boolean;
   /**
    * `cover` for a 9:16 reel; `contain` (over its blurred poster) for a legacy
@@ -62,6 +68,14 @@ interface Slot {
   offAspect: boolean;
   /** The controller asked this player to play (and has not paused it since). */
   wantPlay: boolean;
+  /** The current reel played to its end (it holds on its last frame). */
+  ended: boolean;
+  /** Seconds played while current, from time updates (seeks excluded). */
+  playedS: number;
+  /** The last time update while current, s (null after a seek or a new item). */
+  lastTime: number | null;
+  /** The render version of the loaded item (the watched version, spec 8.9). */
+  version: number | null;
 }
 
 interface Offer {
@@ -86,13 +100,15 @@ function safe(fn: () => void): void {
 }
 
 function emptySlot(): Slot {
-  return { index: null, key: null, url: null, seq: 0, doneSeq: 0, ready: false, played: false, firstFrame: false, progress: 0, offAspect: false, wantPlay: false };
+  return { index: null, key: null, url: null, seq: 0, doneSeq: 0, ready: false, played: false, firstFrame: false, progress: 0, offAspect: false, wantPlay: false, ended: false, playedS: 0, lastTime: null, version: null };
 }
 
 export class ReelPoolController {
   private slots: Slot[];
   private active = 0;
   private userPaused = false;
+  private held = false;
+  private endedHandler: ((index: number) => void) | null = null;
   private screenFocused = true;
   private appActive = true;
   private suspended = false;
@@ -175,6 +191,41 @@ export class ReelPoolController {
     return k === null ? 0 : this.slots[k].progress;
   }
 
+  /** Seconds the page's reel has played while current (the watched rule, spec 8.9). */
+  playedSeconds(index: number): number {
+    const k = this.slotOf(index);
+    return k === null ? 0 : this.slots[k].playedS;
+  }
+
+  /** The page's reel played to its end and holds on its last frame. */
+  hasEnded(index: number): boolean {
+    const k = this.slotOf(index);
+    return k !== null && this.slots[k].ended;
+  }
+
+  /**
+   * The page's reel is on screen: it has played and drawn a first frame (the
+   * pool's own "not covered" rule). A first frame decoded for a paused or
+   * held item (the shell's zoom open) does not count.
+   */
+  hasShownFrame(index: number): boolean {
+    const k = this.slotOf(index);
+    if (k === null) return false;
+    const s = this.slots[k];
+    return s.url !== null && s.played && s.firstFrame;
+  }
+
+  /** The render version loaded in the page's slot (null when none is). */
+  loadedVersion(index: number): number | null {
+    const k = this.slotOf(index);
+    return k === null ? null : this.slots[k].version;
+  }
+
+  /** The athlete paused the current reel (accessibility Pause or the magic tap). */
+  isUserPaused(): boolean {
+    return this.userPaused;
+  }
+
   // ---- inputs ----
 
   /**
@@ -196,8 +247,11 @@ export class ReelPoolController {
       s.index = index;
       s.key = null;
       s.url = null;
-      s.ready = s.played = s.firstFrame = s.offAspect = false;
+      s.version = null;
+      s.ready = s.played = s.firstFrame = s.offAspect = s.ended = false;
       s.progress = 0;
+      s.playedS = 0;
+      s.lastTime = null;
       this.pauseSlot(k);
       const offer = index === null ? undefined : this.offered.get(index);
       if (offer) this.load(k, offer);
@@ -239,14 +293,44 @@ export class ReelPoolController {
     else this.errorHandlers.delete(index);
   }
 
-  /** Tap on the visible page: pause / play. */
+  /** Pause / play the visible page (the accessibility Pause / Play action, the magic tap). */
   toggle(index: number): void {
     if (index !== this.active) return;
-    const k = this.slotOf(index);
-    if (k === null) return;
-    this.userPaused = !this.userPaused;
+    this.setUserPaused(!this.userPaused);
+  }
+
+  setUserPaused(paused: boolean): void {
+    if (paused === this.userPaused) return;
+    this.userPaused = paused;
     this.applyPlayback();
     this.emit();
+  }
+
+  /**
+   * A hold, a cube or dismiss drag, or the shell's open / close: the current
+   * reel pauses and its timer stops until released (spec 8.3). Not the
+   * athlete's pause: releasing resumes where it was.
+   */
+  setHeld(held: boolean): void {
+    if (held === this.held) return;
+    this.held = held;
+    this.applyPlayback();
+  }
+
+  /** The current reel ended (`playToEnd`); one handler, the viewer's. */
+  onEnded(handler: ((index: number) => void) | null): void {
+    this.endedHandler = handler;
+  }
+
+  /** Start the page's reel again from 0 (a left tap on the first reel). */
+  restart(index: number): void {
+    const k = this.slotOf(index);
+    if (k === null) return;
+    this.rewind(k);
+    if (index === this.active) this.userPaused = false;
+    this.applyPlayback();
+    this.emit();
+    this.emitProgress();
   }
 
   setMuted(muted: boolean): void {
@@ -330,9 +414,24 @@ export class ReelPoolController {
 
   timeUpdate(k: number, currentTime: number, duration: number): void {
     const s = this.slots[k];
-    if (s.index !== this.active || !(duration > 0)) return;
+    if (s.index !== this.active || !(duration > 0) || s.ended) return;
+    if (s.wantPlay) s.playedS = addPlayed(s.playedS, s.lastTime, currentTime);
+    s.lastTime = currentTime;
     s.progress = Math.max(0, Math.min(1, currentTime / duration));
     this.emitProgress();
+  }
+
+  /** The player reached the end of its item (`playToEnd`; players never loop). */
+  playedToEnd(k: number): void {
+    const s = this.slots[k];
+    if (s.doneSeq !== s.seq || !s.url || s.ended || s.index === null) return;
+    s.ended = true;
+    s.progress = 1;
+    s.lastTime = null;
+    this.pauseSlot(k);
+    this.emit();
+    this.emitProgress();
+    if (s.index === this.active) this.endedHandler?.(s.index);
   }
 
   // ---- internals ----
@@ -348,10 +447,13 @@ export class ReelPoolController {
     if (sameKey) safe(() => (at = player.currentTime));
     s.key = key;
     s.url = source.url;
+    s.version = source.version;
     if (!sameKey) {
-      s.ready = s.played = s.firstFrame = s.offAspect = false;
+      s.ready = s.played = s.firstFrame = s.offAspect = s.ended = false;
       s.progress = 0;
+      s.playedS = 0;
     }
+    s.lastTime = null;
     // A new item lands paused: the intent is re-applied once it settles.
     s.wantPlay = false;
     const seq = ++s.seq;
@@ -403,7 +505,10 @@ export class ReelPoolController {
     safe(() => {
       player.currentTime = 0;
     });
-    this.slots[k].progress = 0;
+    const s = this.slots[k];
+    s.progress = 0;
+    s.ended = false;
+    s.lastTime = null;
   }
 
   /** Always pauses (idempotent); reports the intent change once. */
@@ -418,9 +523,9 @@ export class ReelPoolController {
 
   private applyPlayback(): void {
     if (!this.alive) return;
-    const may = this.screenFocused && this.appActive && !this.suspended && this.ready && !this.userPaused;
+    const may = this.screenFocused && this.appActive && !this.suspended && !this.held && this.ready && !this.userPaused;
     this.slots.forEach((s, k) => {
-      const play = may && s.index === this.active && s.url !== null && s.doneSeq === s.seq;
+      const play = may && s.index === this.active && s.url !== null && s.doneSeq === s.seq && !s.ended;
       if (!play) {
         this.pauseSlot(k);
         return;
