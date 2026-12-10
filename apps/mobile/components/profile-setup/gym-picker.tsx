@@ -57,6 +57,7 @@ export function selectedFromInviter(inviter: InviterGym): SelectedGym {
     cityLabel: inviter.gym.city_label,
     listed: inviter.gym.status === "active",
     instagramHandle: null,
+    handleUnknown: true,
   };
 }
 

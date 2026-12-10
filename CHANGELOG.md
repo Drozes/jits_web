@@ -2,6 +2,61 @@
 
 ## [Unreleased]
 
+### Web /gyms: list only gyms with members or sessions (jits-jtqh)
+
+`loadGymsWithSessions` (behind `getGymsWithSessions` and `getGymsWithSessionsResult`, used by web `/gyms`) read every active gym, which PostgREST caps at 1,000 rows and production will exceed (about 8,700 seeded gyms), silently cutting the list off alphabetically. Data layer only; the return shape is unchanged and no page code changed. Mobile does not call these functions.
+
+**Changed**
+- `packages/shared/src/api/queries.ts`: the candidate gyms are the union of `get_gym_member_counts` rows and active/scheduled session gym ids; only those are read, by id (`in("id", ...)`, `status = 'active'`), in parallel chunks of the new exported `GYM_LIST_ID_CHUNK` (100). A gym with no members and no sessions is no longer in the list (it is found through gym search). Unlisted, merged and inactive gyms stay out through the status filter. A failed `get_gym_member_counts` read is now fatal for `getGymsWithSessionsResult` (it used to degrade counts to 0), because the counts now decide which gyms are listed; the legacy `getGymsWithSessions` still returns whatever it built.
+- `packages/shared/src/api/queries.test.ts`: directory composition tests (empty, members only, sessions only, both, status filter, chunking with merge and sort, one failed chunk) and the existing tests updated to the new candidate rule.
+
+**Fixed** (review follow-up)
+- `packages/shared/src/api/queries.ts`: gyms with a `gym_managers` row are candidates too, so the manager of a gym with no members and no sessions keeps the link from `/gyms` to `/gyms/<id>/manage` (web has no gym search; the finder only filters this list by city, so the earlier "found through gym search" note was wrong). `gym_managers` is readable by every authenticated user and `/gyms` runs behind `requireAthlete()`, so every managed gym is listed for everyone. A failed managers read is fatal for `getGymsWithSessionsResult`.
+- `packages/shared/src/api/queries.ts`: sessions add a gym to the candidates only when live (`active`, ending in the future) or upcoming (`scheduled`, starting in the future), the same test the counts use (new `gymListSessionState`), so stale sessions no longer list empty gyms.
+- `packages/shared/src/api/queries.ts`: `getGymsWithSessionsResult` skips the chunked gyms reads when the sessions, member-count or managers read already failed; the legacy `getGymsWithSessions` still reads them and returns what it built.
+- Known limit, documented in code and filed as jits-f4ll: `get_gym_member_counts` returns a table, so it and the sessions and managers reads are each capped at PostgREST's 1,000 rows.
+- `packages/shared/src/api/queries.test.ts`: managed gym listed, stale sessions not listed, and no gyms read after a failed sessions, member-count or managers read (legacy still reads).
+
+### Mobile: no client-side fetch of every active gym (jits-jtqh)
+
+PostgREST caps a response at 1,000 rows and production will hold about 8,700 seeded gyms, so no mobile code path reads the whole active gym list any more. JS only (OTA-eligible, runtime 1.1, ships with Option E); no backend change.
+
+**Added**
+- `packages/shared/src/api/gyms.ts`: `getGymInstagramHandle(supabase, gymId)`, a single-row `gyms.instagram_handle` read by id (null on no handle, no row, an error or a throw).
+- `apps/mobile/lib/profile-setup/use-picked-gym-handle.ts`: reads the stored handle of a gym whose source carried none (the inviter's gym from `get_my_inviter_gym`, marked `SelectedGym.handleUnknown`; or Edit Profile's `primary_gym_id` when the current gym read failed), and the wizard shows it as a pick with a handle would (read-only for a member; a manager who already typed keeps the typed value). Search rows and the current gym read carry the handle, so their null means none and is never read. A found handle is kept for the wizard's life; a null (none or a failed read) is not, so the next pick of that gym reads again. A read for a gym picked before the current one, or finishing after unmount, is dropped.
+- Tests: `apps/mobile/__tests__/components/profile-setup/picked-gym-handle.test.tsx`, `apps/mobile/__tests__/components/admin/member-gym-owner-section.test.tsx`, and `getGymInstagramHandle` cases in `packages/shared/src/api/gyms.test.ts`.
+
+**Changed**
+- `apps/mobile/lib/profile-setup/use-setup-data.ts`: the active gym list query and `SetupBootstrap.gyms` are gone. City suggestions come from `gym_city_suggestions` first; when the RPC errors, is missing (an older backend) or returns no rows, the City field offers a static list of eight major North American metros instead (`FALLBACK_CITY_SUGGESTIONS`, labels copied verbatim from `NA_CITIES`, a test keeps them in step). It never falls back to a gym list read, and typing searches the offline city list as before.
+- `apps/mobile/lib/profile-setup/gym-instagram.ts`: `gymInstagramField(gymId, gym, access)` takes the selected gym (its own stored handle) instead of a gym list; `SetupWizard` lost its `gyms` prop.
+- `apps/mobile/components/admin/member-gym-owner-section.tsx`: the Admin > Members gym-owner picker searches listed gyms on the server (`useListedGymSearch`, `search_gyms` with listed-only, 2+ letters) instead of filtering a full list; gyms the member owns are still left out. `useAdminMembers` no longer loads gyms.
+
+**Fixed**
+- A gym manager who picked the inviter's gym in setup saw a blank gym Instagram field, and submitting it cleared the gym's stored handle; the field now shows the stored handle.
+
+**Removed**
+- `packages/shared/src/api/queries.ts`: `getAllGyms` and its `GymOption` type (no other caller, web included), with `packages/shared/src/api/get-all-gyms.test.ts`.
+
+### Shared city list: every label is "City, Region, Country" (jr_be-3252)
+
+jr_be's `parse_city_label` (the `search_gyms` city tier and the gym seed loader) only accepts labels with exactly three ", " parts, so an athlete who picked "Washington, D.C., DC, USA" got no city tier in gym search. JS only (OTA-eligible).
+
+**Fixed**
+- `packages/shared/scripts/generate-na-cities.mjs`: keeps only the part of a raw city name before its first comma, then `packages/shared/src/geo/na-cities.ts` was regenerated. Four labels changed: "Washington, D.C., DC, USA" is now "Washington, DC, USA" (which also lets the curated "Washington, DC" metro boost apply), "New Century, KS, KS, USA" is "New Century, KS, USA", "Stambaugh, Iron River, MI, USA" is "Stambaugh, MI, USA" and "Boquerón, Cabo Rojo, PR, USA" became "Boquerón, PR, USA".
+- `packages/shared/scripts/generate-na-cities.mjs`: labels that differ only by accents or case keep one entry (the one from a raw name with no comma qualifier, else the first seen), so the cut "Boquerón, PR, USA" is dropped and the existing "Boqueron, PR, USA" stays; `geo.test.ts` asserts no accent or case duplicates.
+- `apps/mobile/lib/profile-setup/signup-location/match-city.ts`: the DC geocoder alias now maps "Washington D.C." to the new "Washington" label.
+- `packages/shared/src/geo/geo.test.ts`: asserts every `NA_CITIES` label has exactly three parts and that "washington" and "dc" find Washington, DC first.
+
+### Mobile profile setup: City suggestions by gym count (jits-n1f3)
+
+Before the athlete types, the City field suggested up to 30 distinct gym cities in alphabetical order, built from a full client-side fetch of every active gym (which PostgREST caps at 1000 rows once gyms are seeded). JS only (OTA-eligible). Needs the jr_be `gym_city_suggestions(p_limit)` RPC; without it a static list of major metros is shown.
+
+**Added**
+- `packages/shared/src/api/gyms.ts`: `getGymCitySuggestions(supabase, limit = 20)` calls `gym_city_suggestions` and returns `{city_label, city, region, country, gym_count}` rows in server order. Not in the generated `database.ts` yet, so it goes through `pendingRpc`; switch to the typed call after `npm run db:types`.
+
+**Changed**
+- `apps/mobile/lib/profile-setup/use-setup-data.ts`: `cities` now comes from `buildCitySuggestions`: the RPC's `city_label` values ("Toronto, ON, Canada", busiest first), the same string a typed search result commits, so `search_gyms` tiers "In your city" either way. An RPC error (older backend), a throw or an empty list falls back to a static list of eight major North American metros (Toronto, Vancouver, Montréal, Calgary, New York City, Los Angeles, Chicago, Houston; `NA_CITIES` labels), never to a gym list read (the active gym list read is gone, jits-jtqh).
+
 ### Mobile Profile and Edit Profile: NOT LISTED YET tag, info line, gym push links (jits-6mk1.5)
 
 Spec `specs/gym-signup-private-gyms/spec.md` 5.3, 8.8 and 10 J5; board P-GS-E2 frame 2 (the spec's `NOT LISTED YET` wins over the board's `ONLY YOU`). JS only (OTA-eligible). Needs jr_be B5 (`20261211100400_unlisted_gym_pushes`) for the pushes. The admin unlisted-gym alert link (`/settings/admin/unlisted-gyms`) opens the Admin > Unlisted gyms screen, which J7 (jits-6mk1.7) adds: J5 and J7 ship in the same OTA. Builds without this change ignore that `admin_href`, so a tap only opens the app (spec PM10).

@@ -7,6 +7,8 @@
 import * as React from "react";
 import { render, screen } from "@testing-library/react-native";
 
+// The wizard reads a picked gym's handle through the client (jits-jtqh).
+jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ replace: jest.fn(), push: jest.fn() }) }));
 jest.mock("@/lib/auth/hooks", () => ({ useAuth: () => ({ signOut: jest.fn(), user: null }) }));
 jest.mock("@/lib/profile-setup/use-setup-submit", () => ({
@@ -21,7 +23,6 @@ import { SetupWizard } from "@/components/profile-setup/setup-wizard";
 const PROPS = {
   authUserId: "u1",
   athlete: null,
-  gyms: [],
   cities: [],
   waiverId: "w1",
   isEditing: false,

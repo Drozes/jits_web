@@ -8,6 +8,7 @@ import {
   getGymDetailResult,
   getGymsWithSessions,
   getGymsWithSessionsResult,
+  GYM_LIST_ID_CHUNK,
   getMatchConfirmations,
   getPendingChallengesForAthlete,
   getRatingStakes,
@@ -37,6 +38,7 @@ function mockClient(tables: {
   athletes: Row[];
   sessions: Row[];
   memberCounts?: Row[];
+  managers?: Row[];
 }) {
   function builder(data: Row[]) {
     const chain: Record<string, unknown> = {};
@@ -56,6 +58,7 @@ function mockClient(tables: {
       if (table === "gyms") return builder(tables.gyms);
       if (table === "athletes") return builder(tables.athletes);
       if (table === "sessions") return builder(tables.sessions);
+      if (table === "gym_managers") return builder(tables.managers ?? []);
       throw new Error(`unexpected table ${table}`);
     },
     // Member counts are aggregated server side now (jits-icei.2), so the client
@@ -78,6 +81,9 @@ describe("getGymsWithSessions live/joinable rule (jits-3ie.2)", () => {
     const client = mockClient({
       gyms: [{ id: "g1", name: "Past Gym", city: "X", status: "active" }],
       athletes: [],
+      // Listed through its members: a stale session alone no longer lists a
+      // gym (jits-jtqh), and this test is about the LIVE mark.
+      memberCounts: [{ gym_id: "g1", member_count: 2 }],
       sessions: [
         {
           id: "s1",
@@ -287,6 +293,7 @@ describe("getGymsWithSessions member counts (jits-icei.2)", () => {
       {
         gyms: [{ data: [{ id: "g1", name: "Gym One", city: "X", status: "active" }] }],
         sessions: [{ data: [] }],
+        gym_managers: [{ data: [] }],
       },
       { get_gym_member_counts: { data: [{ gym_id: "g1", member_count: 4 }] } },
     );
@@ -296,24 +303,33 @@ describe("getGymsWithSessions member counts (jits-icei.2)", () => {
     expect(reads).not.toContain("athletes");
   });
 
-  it("still returns the gyms, with zero counts, when the count RPC is unavailable", async () => {
-    // The RPC ships in a separate repo's migration, so a frontend that reaches
-    // production first gets PGRST202 here. That must not blank a list of live
-    // gyms over a decorative number.
+  it("reports failure when the count RPC fails, since the counts now decide which gyms are listed", async () => {
+    // jits-jtqh: the member-count rows are where most listed gyms come from.
+    // Degrading them to 0 (the old jits-icei.2 policy) would now drop every gym
+    // that has members but no session and pass the remainder off as the list.
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     const { client } = fifoClient(
       {
         gyms: [{ data: [{ id: "g1", name: "Gym One", city: "X", status: "active" }] }],
-        sessions: [{ data: [] }],
+        sessions: [
+          {
+            data: [
+              {
+                id: "s1",
+                gym_id: "g1",
+                status: "scheduled",
+                scheduled_start: future(),
+                scheduled_end: future(),
+              },
+            ],
+          },
+        ],
+        gym_managers: [{ data: [] }],
       },
       { get_gym_member_counts: { error: { code: "PGRST202", message: "not found" } } },
     );
     const result = await getGymsWithSessionsResult(client);
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.data).toHaveLength(1);
-      expect(result.data[0].memberCount).toBe(0);
-    }
+    expect(result.ok).toBe(false);
     expect(spy).toHaveBeenCalled();
     spy.mockRestore();
   });
@@ -325,8 +341,9 @@ describe("getGymsWithSessionsResult (jits-icei.5)", () => {
       {
         gyms: [{ error: { code: "08006", message: "connection failure" } }],
         sessions: [{ data: [] }],
+        gym_managers: [{ data: [] }],
       },
-      { get_gym_member_counts: { data: [] } },
+      { get_gym_member_counts: { data: [{ gym_id: "g1", member_count: 3 }] } },
     );
     const result = await getGymsWithSessionsResult(client);
     expect(result.ok).toBe(false);
@@ -337,6 +354,7 @@ describe("getGymsWithSessionsResult (jits-icei.5)", () => {
       {
         gyms: [{ data: [{ id: "g1", name: "Gym One", city: "X", status: "active" }] }],
         sessions: [{ error: { code: "08006", message: "connection failure" } }],
+        gym_managers: [{ data: [] }],
       },
       { get_gym_member_counts: { data: [] } },
     );
@@ -344,15 +362,16 @@ describe("getGymsWithSessionsResult (jits-icei.5)", () => {
     expect(result.ok).toBe(false);
   });
 
-  it("reports success with an empty list when no gym has a session", async () => {
-    // An empty result is a fact about the world, not a failure, and the caller
-    // is allowed to state it.
+  it("reports success, with the gym dark, when no gym has a session", async () => {
+    // No live session anywhere is a fact about the world, not a failure, and
+    // the caller is allowed to state it.
     const { client } = fifoClient(
       {
         gyms: [{ data: [{ id: "g1", name: "Gym One", city: "X", status: "active" }] }],
         sessions: [{ data: [] }],
+        gym_managers: [{ data: [] }],
       },
-      { get_gym_member_counts: { data: [] } },
+      { get_gym_member_counts: { data: [{ gym_id: "g1", member_count: 3 }] } },
     );
     const result = await getGymsWithSessionsResult(client);
     expect(result.ok).toBe(true);
@@ -367,12 +386,293 @@ describe("getGymsWithSessionsResult (jits-icei.5)", () => {
       {
         gyms: [{ data: [{ id: "g1", name: "Gym One", city: "X", status: "active" }] }],
         sessions: [{ error: { code: "08006", message: "connection failure" } }],
+        gym_managers: [{ data: [] }],
       },
-      { get_gym_member_counts: { data: [] } },
+      { get_gym_member_counts: { data: [{ gym_id: "g1", member_count: 3 }] } },
     );
     const gyms = await getGymsWithSessions(client);
     expect(gyms).toHaveLength(1);
     expect(gyms[0].hasActiveSession).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// jits-jtqh: the list is built from gyms with members or sessions, fetched by
+// id in chunks, never from an unbounded read of every active gym (PostgREST
+// caps a response at 1,000 rows; production holds about 8,700 gyms).
+// ---------------------------------------------------------------------------
+
+interface GymsCall {
+  ids: string[];
+  eqs: [string, unknown][];
+}
+
+/**
+ * A client whose gyms reads honour `in("id", ...)` and `eq(...)` against a
+ * table of rows and record each call, so a test can see which ids were asked
+ * for, in how many requests, and with which status filter.
+ */
+function directoryClient(opts: {
+  gyms: Row[];
+  memberCounts?: Row[];
+  sessions?: Row[];
+  managers?: Row[];
+  memberCountsError?: unknown;
+  sessionsError?: unknown;
+  managersError?: unknown;
+  failGymsCall?: number;
+}) {
+  const gymsCalls: GymsCall[] = [];
+  const reads: string[] = [];
+  function gymsBuilder() {
+    const call: GymsCall = { ids: [], eqs: [] };
+    const index = gymsCalls.length;
+    gymsCalls.push(call);
+    const chain: Record<string, unknown> = {
+      select: () => chain,
+      order: () => chain,
+      in: (col: string, values: string[]) => {
+        if (col === "id") call.ids = values;
+        return chain;
+      },
+      eq: (col: string, value: unknown) => {
+        call.eqs.push([col, value]);
+        return chain;
+      },
+      then: (resolve: (v: Resp) => unknown) => {
+        if (index === opts.failGymsCall) {
+          return resolve({ data: null, error: { code: "08006", message: "down" } });
+        }
+        const rows = opts.gyms.filter(
+          (g) =>
+            call.ids.includes(g.id as string) &&
+            call.eqs.every(([col, value]) => g[col] === value),
+        );
+        return resolve({ data: rows, error: null });
+      },
+    };
+    return chain;
+  }
+  function sessionsBuilder() {
+    const chain: Record<string, unknown> = {
+      select: () => chain,
+      in: () => chain,
+      then: (resolve: (v: Resp) => unknown) =>
+        resolve(
+          opts.sessionsError
+            ? { data: null, error: opts.sessionsError }
+            : { data: opts.sessions ?? [], error: null },
+        ),
+    };
+    return chain;
+  }
+  function managersBuilder() {
+    const chain: Record<string, unknown> = {
+      select: () => chain,
+      then: (resolve: (v: Resp) => unknown) =>
+        resolve(
+          opts.managersError
+            ? { data: null, error: opts.managersError }
+            : { data: opts.managers ?? [], error: null },
+        ),
+    };
+    return chain;
+  }
+  const client = {
+    from(table: string) {
+      reads.push(table);
+      if (table === "gyms") return gymsBuilder();
+      if (table === "sessions") return sessionsBuilder();
+      if (table === "gym_managers") return managersBuilder();
+      throw new Error(`unexpected read of ${table}`);
+    },
+    rpc(fn: string) {
+      reads.push(`rpc:${fn}`);
+      if (fn !== "get_gym_member_counts") throw new Error(`unexpected rpc ${fn}`);
+      return Promise.resolve(
+        opts.memberCountsError
+          ? { data: null, error: opts.memberCountsError }
+          : { data: opts.memberCounts ?? [], error: null },
+      );
+    },
+  } as never;
+  return { client, gymsCalls, reads };
+}
+
+const gymRow = (id: string, name = id, status = "active") => ({
+  id,
+  name,
+  city: "X",
+  status,
+});
+const upcoming = (gymId: string) => ({
+  id: `s-${gymId}`,
+  gym_id: gymId,
+  status: "scheduled",
+  scheduled_start: future(),
+  scheduled_end: future(),
+});
+
+describe("getGymsWithSessionsResult directory composition (jits-jtqh)", () => {
+  it("returns an empty list, without reading gyms, when no gym has members or sessions", async () => {
+    const { client, gymsCalls } = directoryClient({ gyms: [gymRow("g1")] });
+    const result = await getGymsWithSessionsResult(client);
+    expect(result).toEqual({ ok: true, data: [] });
+    expect(gymsCalls).toHaveLength(0);
+  });
+
+  it("lists gyms with members only, and leaves out gyms with neither", async () => {
+    const { client, gymsCalls } = directoryClient({
+      gyms: [gymRow("g1", "Alpha"), gymRow("g2", "Bravo")],
+      memberCounts: [{ gym_id: "g1", member_count: 5 }],
+    });
+    const result = await getGymsWithSessionsResult(client);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.map((g) => g.id)).toEqual(["g1"]);
+    expect(result.data[0].memberCount).toBe(5);
+    expect(gymsCalls).toHaveLength(1);
+    expect(gymsCalls[0].ids).toEqual(["g1"]);
+  });
+
+  it("lists gyms with sessions only, with a zero member count", async () => {
+    const { client, gymsCalls } = directoryClient({
+      gyms: [gymRow("g1"), gymRow("g2")],
+      sessions: [upcoming("g2")],
+    });
+    const result = await getGymsWithSessionsResult(client);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0]).toMatchObject({ id: "g2", memberCount: 0, upcomingSessions: 1 });
+    expect(gymsCalls[0].ids).toEqual(["g2"]);
+  });
+
+  it("asks for a gym with both members and sessions once", async () => {
+    const { client, gymsCalls } = directoryClient({
+      gyms: [gymRow("g1")],
+      memberCounts: [{ gym_id: "g1", member_count: 2 }],
+      sessions: [upcoming("g1"), { ...upcoming("g1"), id: "s-2" }],
+    });
+    const result = await getGymsWithSessionsResult(client);
+    expect(gymsCalls).toHaveLength(1);
+    expect(gymsCalls[0].ids).toEqual(["g1"]);
+    expect(result.ok && result.data[0]).toMatchObject({ memberCount: 2, upcomingSessions: 2 });
+  });
+
+  it("filters the by-id read to active gyms, so unlisted, merged and inactive gyms drop out", async () => {
+    const { client, gymsCalls } = directoryClient({
+      gyms: [
+        gymRow("g1", "Listed"),
+        gymRow("g2", "Unlisted", "unlisted"),
+        gymRow("g3", "Merged", "merged"),
+        gymRow("g4", "Inactive", "inactive"),
+      ],
+      memberCounts: ["g1", "g2", "g3", "g4"].map((gym_id) => ({ gym_id, member_count: 1 })),
+    });
+    const result = await getGymsWithSessionsResult(client);
+    expect(gymsCalls[0].eqs).toContainEqual(["status", "active"]);
+    expect(result.ok && result.data.map((g) => g.id)).toEqual(["g1"]);
+  });
+
+  it("splits the ids into chunks of GYM_LIST_ID_CHUNK and merges and sorts the results", async () => {
+    const total = GYM_LIST_ID_CHUNK * 2 + 50;
+    const ids = Array.from({ length: total }, (_, i) => `g${String(i).padStart(4, "0")}`);
+    // Names in reverse id order, so the merged list has to be sorted, not just
+    // concatenated chunk by chunk.
+    const gyms = ids.map((id, i) => gymRow(id, `Gym ${String(total - i).padStart(4, "0")}`));
+    const { client, gymsCalls, reads } = directoryClient({
+      gyms,
+      memberCounts: ids.map((gym_id) => ({ gym_id, member_count: 1 })),
+      sessions: [{ ...upcoming(ids[total - 1]), status: "active", scheduled_end: future() }],
+    });
+    const result = await getGymsWithSessionsResult(client);
+    expect(gymsCalls.map((c) => c.ids.length)).toEqual([
+      GYM_LIST_ID_CHUNK,
+      GYM_LIST_ID_CHUNK,
+      50,
+    ]);
+    expect(new Set(gymsCalls.flatMap((c) => c.ids)).size).toBe(total);
+    expect(reads).not.toContain("athletes");
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data).toHaveLength(total);
+    // The live gym leads, then the rest alphabetically.
+    expect(result.data[0].id).toBe(ids[total - 1]);
+    expect(result.data[0].hasActiveSession).toBe(true);
+    const rest = result.data.slice(1).map((g) => g.name);
+    expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b)));
+  });
+
+  it("lists a managed gym with no members and no sessions, so its manager keeps the link to it", async () => {
+    // Web /gyms has no gym search (the finder filters this list by city), so a
+    // gym left off this list is reachable only by URL, and its manager would
+    // lose the path to /gyms/<id>/manage.
+    const { client, gymsCalls } = directoryClient({
+      gyms: [gymRow("g1", "Managed"), gymRow("g2", "Nobody")],
+      managers: [{ gym_id: "g1" }],
+    });
+    const result = await getGymsWithSessionsResult(client);
+    expect(gymsCalls[0].ids).toEqual(["g1"]);
+    expect(result.ok && result.data).toEqual([
+      expect.objectContaining({ id: "g1", memberCount: 0, activeSessions: 0, upcomingSessions: 0 }),
+    ]);
+  });
+
+  it("does not list a gym whose only sessions are stale (ended live, or scheduled in the past)", async () => {
+    const { client, gymsCalls } = directoryClient({
+      gyms: [gymRow("g1", "Stale"), gymRow("g2", "Upcoming")],
+      sessions: [
+        { id: "s1", gym_id: "g1", status: "active", scheduled_start: past(), scheduled_end: past() },
+        { id: "s2", gym_id: "g1", status: "scheduled", scheduled_start: past(), scheduled_end: future() },
+        upcoming("g2"),
+      ],
+    });
+    const result = await getGymsWithSessionsResult(client);
+    expect(gymsCalls.flatMap((c) => c.ids)).toEqual(["g2"]);
+    expect(result.ok && result.data.map((g) => g.id)).toEqual(["g2"]);
+  });
+
+  it.each([
+    ["sessions", { sessionsError: { code: "08006", message: "down" } }],
+    ["member counts", { memberCountsError: { code: "08006", message: "down" } }],
+    ["gym managers", { managersError: { code: "08006", message: "down" } }],
+  ])(
+    "reports failure without reading gyms when the %s read fails, while the legacy wrapper still reads them",
+    async (_label, failure) => {
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const opts = {
+        gyms: [gymRow("g1"), gymRow("g2")],
+        memberCounts: [{ gym_id: "g1", member_count: 2 }],
+        sessions: [upcoming("g1")],
+        managers: [{ gym_id: "g2" }],
+        ...failure,
+      };
+      const strict = directoryClient(opts);
+      const result = await getGymsWithSessionsResult(strict.client);
+      expect(result.ok).toBe(false);
+      expect(strict.reads).not.toContain("gyms");
+
+      const lenient = directoryClient(opts);
+      const legacy = await getGymsWithSessions(lenient.client);
+      expect(lenient.reads).toContain("gyms");
+      expect(legacy.length).toBeGreaterThan(0);
+      spy.mockRestore();
+    },
+  );
+
+  it("reports failure when any one chunk fails, while the legacy wrapper keeps the rest", async () => {
+    const total = GYM_LIST_ID_CHUNK + 1;
+    const ids = Array.from({ length: total }, (_, i) => `g${i}`);
+    const opts = {
+      gyms: ids.map((id) => gymRow(id)),
+      memberCounts: ids.map((gym_id) => ({ gym_id, member_count: 1 })),
+      failGymsCall: 1,
+    };
+    const result = await getGymsWithSessionsResult(directoryClient(opts).client);
+    expect(result.ok).toBe(false);
+    const legacy = await getGymsWithSessions(directoryClient(opts).client);
+    expect(legacy).toHaveLength(GYM_LIST_ID_CHUNK);
   });
 });
 

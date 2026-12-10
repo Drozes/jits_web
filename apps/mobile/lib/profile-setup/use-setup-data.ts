@@ -1,6 +1,7 @@
 import * as React from "react";
 import { ATHLETE_STATUS } from "@jits/shared/constants";
 import { getManagedGyms } from "@jits/shared/api/queries";
+import { getGymCitySuggestions, type GymCitySuggestion, type GymResult } from "@jits/shared/api/gyms";
 import { buildGymCityLabel, isMergedGym, isUnlistedGym, resolveMergedGym } from "@jits/shared/gyms";
 import type { SelectedGym } from "@/components/profile-setup/types";
 import { supabase } from "@/lib/supabase/client";
@@ -24,17 +25,8 @@ export interface SetupAthleteRow {
 export const ATHLETE_READ_FAILED_MESSAGE =
   "Couldn't load your profile. Check your connection and try again.";
 
-export interface GymOption {
-  id: string;
-  name: string;
-  city: string | null;
-  /** Stored normalized handle (no @), or null when the gym has none. */
-  instagram_handle: string | null;
-}
-
 export interface SetupBootstrap {
   athlete: SetupAthleteRow | null;
-  gyms: GymOption[];
   /**
    * The athlete's current gym (any status, so an unlisted one shows with its
    * tag in Edit Profile), or null for a free agent or a new signup.
@@ -50,19 +42,34 @@ export interface SetupBootstrap {
 }
 
 /**
- * Distinct, sorted list of cities sourced from the active gyms. Mirrors the web
- * signup page (`apps/web/app/(auth)/signup/page.tsx`): falls back to a small
- * default list when no gym has a city set so the required picker is never empty.
+ * Major North American metros, offered when the server has no suggestions.
+ * Each label is copied verbatim from `NA_CITIES` (`@jits/shared/geo`, which
+ * mobile loads lazily, so it is not imported here); a test keeps them in step.
  */
-function buildCityList(gyms: GymOption[]): string[] {
-  const cities = Array.from(
-    new Set(
-      gyms
-        .map((g) => g.city?.trim())
-        .filter((c): c is string => !!c),
-    ),
-  ).sort();
-  return cities.length > 0 ? cities : ["Toronto", "Vancouver"];
+export const FALLBACK_CITY_SUGGESTIONS: readonly string[] = [
+  "Toronto, ON, Canada",
+  "Vancouver, BC, Canada",
+  "Montréal, QC, Canada",
+  "Calgary, AB, Canada",
+  "New York City, NY, USA",
+  "Los Angeles, CA, USA",
+  "Chicago, IL, USA",
+  "Houston, TX, USA",
+];
+
+/**
+ * City suggestions shown before the athlete types (jits-n1f3): the
+ * `gym_city_suggestions` labels ("Toronto, ON, Canada", busiest first), the
+ * same string a typed search result commits, so `search_gyms` tiers "In your
+ * city" from either. An error (an older backend without the RPC, or a failed
+ * call) or an empty list gives the static metro list above instead, and
+ * typing searches the offline US and Canada city list either way. (The old
+ * fallback read every active gym, which PostgREST caps at 1,000 rows;
+ * jits-jtqh.)
+ */
+export function buildCitySuggestions(result: GymResult<GymCitySuggestion[]> | null): string[] {
+  if (!result?.ok || result.data.length === 0) return [...FALLBACK_CITY_SUGGESTIONS];
+  return Array.from(new Set(result.data.map((r) => r.city_label)));
 }
 
 interface CurrentGymRow {
@@ -114,8 +121,11 @@ export async function readCurrentGym(gymId: string | null): Promise<SelectedGym 
  * Loads the data the wizard needs at mount time. Mirrors the queries in
  * `apps/web/app/profile/setup/page.tsx`:
  *   - Existing athlete row keyed by `auth_user_id`.
- *   - Active gym list (id, name, city), now only for the City suggestions
- *     (the gym picker searches `search_gyms`), and the current gym (any status).
+ *   - City suggestions from `gym_city_suggestions` (jits-n1f3); a static
+ *     list of major metros when the RPC fails, is missing or returns none.
+ *   - The current gym (any status), with its Instagram handle. There is no
+ *     gym list: the picker searches `search_gyms` (rows carry the handle)
+ *     and the wizard reads a handle-less pick by id (jits-jtqh).
  *   - Active app waiver (`slug = "app-liability-v1"`).
  *   - Whether this athlete already has a waiver acknowledgement.
  *   - The gyms this athlete manages (`gym_managers`), so a manager can edit an
@@ -139,7 +149,7 @@ export function useSetupData(authUserId: string | null) {
     setLoading(true);
     setError(null);
     try {
-      const [{ data: athlete, error: athleteError }, { data: gyms }, { data: waiver }] =
+      const [{ data: athlete, error: athleteError }, { data: waiver }, citySuggestions] =
         await Promise.all([
           supabase
             .from("athletes")
@@ -149,16 +159,13 @@ export function useSetupData(authUserId: string | null) {
             .eq("auth_user_id", authUserId)
             .maybeSingle(),
           supabase
-            .from("gyms")
-            .select("id, name, city, instagram_handle")
-            .eq("status", "active")
-            .order("name"),
-          supabase
             .from("waivers")
             .select("id")
             .eq("slug", "app-liability-v1")
             .eq("is_active", true)
             .maybeSingle(),
+          // Never fails the load: a throw reads as "unavailable" (fallback).
+          getGymCitySuggestions(supabase).catch(() => null),
         ]);
 
       // A failed athlete read must NOT look like "no row yet": the wizard
@@ -188,12 +195,10 @@ export function useSetupData(authUserId: string | null) {
       const currentGym = await readCurrentGym(athlete?.free_agent ? null : (athlete?.primary_gym_id ?? null));
       const role = athlete?.platform_role ?? null;
 
-      const gymList = (gyms as GymOption[] | null) ?? [];
       setData({
         athlete: (athlete as SetupAthleteRow | null) ?? null,
-        gyms: gymList,
         currentGym,
-        cities: buildCityList(gymList),
+        cities: buildCitySuggestions(citySuggestions),
         waiverId: waiver?.id ?? null,
         hasAcceptedTos,
         isEditing: !!athlete && athlete.status !== ATHLETE_STATUS.PENDING,

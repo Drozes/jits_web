@@ -9,6 +9,8 @@ import {
   adminPublishGym,
   adminRenameUnlistedGym,
   adminUndoGymMerge,
+  getGymCitySuggestions,
+  getGymInstagramHandle,
   getMyInviterGym,
   logGymCityUnsupported,
   mapAdminGymError,
@@ -231,6 +233,34 @@ describe("getMyInviterGym and logGymCityUnsupported (pending B4)", () => {
   });
 });
 
+describe("getGymCitySuggestions (jits-n1f3)", () => {
+  it("calls gym_city_suggestions with the limit (default 20) and keeps server order", async () => {
+    const m = ok([
+      { city_label: "Toronto, ON, Canada", city: "Toronto", region: "ON", country: "Canada", gym_count: 12 },
+      { city_label: " Austin, TX, USA ", city: "Austin", region: "TX", country: "USA", gym_count: "3" },
+    ]);
+    const r = await getGymCitySuggestions(m.supabase);
+    expect(m.rpc).toHaveBeenCalledWith("gym_city_suggestions", { p_limit: 20 });
+    expect(r).toEqual({
+      ok: true,
+      data: [
+        { city_label: "Toronto, ON, Canada", city: "Toronto", region: "ON", country: "Canada", gym_count: 12 },
+        { city_label: "Austin, TX, USA", city: "Austin", region: "TX", country: "USA", gym_count: 3 },
+      ],
+    });
+    const m2 = ok([]);
+    await getGymCitySuggestions(m2.supabase, 5);
+    expect(m2.rpc).toHaveBeenCalledWith("gym_city_suggestions", { p_limit: 5 });
+  });
+
+  it("drops rows without a label, and maps a missing function or bad payload to an error", async () => {
+    const r = await getGymCitySuggestions(ok([{ city_label: "" }, { city: "X" }, "junk", { city_label: "Lyon, ARA, France" }]).supabase);
+    expect(r).toEqual({ ok: true, data: [{ city_label: "Lyon, ARA, France", city: null, region: null, country: null, gym_count: 0 }] });
+    expect(await getGymCitySuggestions(client({ data: null, error: MISSING }).supabase)).toMatchObject({ ok: false, error: { code: "RPC_MISSING" } });
+    expect(await getGymCitySuggestions(ok({ not: "a list" }).supabase)).toMatchObject({ ok: false, error: { code: "UNKNOWN" } });
+  });
+});
+
 describe("admin queue (pending B6, contract 7aa8212)", () => {
   const GROUP = {
     group_id: "u1",
@@ -370,5 +400,38 @@ describe("admin queue (pending B6, contract 7aa8212)", () => {
         error: { code: "ADMIN_GYM_ACTION_FAILED", hint },
       });
     }
+  });
+});
+
+describe("getGymInstagramHandle (jits-jtqh)", () => {
+  function table(result: { data: unknown; error: unknown } | "throw") {
+    const calls: [string, unknown[]][] = [];
+    const builder: Record<string, unknown> = {};
+    for (const m of ["select", "eq"]) {
+      builder[m] = (...a: unknown[]) => {
+        calls.push([m, a]);
+        return builder;
+      };
+    }
+    builder.maybeSingle = () => (result === "throw" ? Promise.reject(new Error("net")) : Promise.resolve(result));
+    const from = vi.fn(() => builder);
+    return { supabase: { from } as never, from, calls };
+  }
+
+  it("reads one gym's handle by id (a single-row read, never a list)", async () => {
+    const t = table({ data: { instagram_handle: "lotus.club" }, error: null });
+    expect(await getGymInstagramHandle(t.supabase, "u7")).toBe("lotus.club");
+    expect(t.from).toHaveBeenCalledWith("gyms");
+    expect(t.calls).toEqual([
+      ["select", ["instagram_handle"]],
+      ["eq", ["id", "u7"]],
+    ]);
+  });
+
+  it("is null without a handle, without a row, on an error or a throw", async () => {
+    expect(await getGymInstagramHandle(table({ data: { instagram_handle: null }, error: null }).supabase, "g")).toBeNull();
+    expect(await getGymInstagramHandle(table({ data: null, error: null }).supabase, "g")).toBeNull();
+    expect(await getGymInstagramHandle(table({ data: null, error: { code: "PGRST000", message: "x" } }).supabase, "g")).toBeNull();
+    expect(await getGymInstagramHandle(table("throw").supabase, "g")).toBeNull();
   });
 });

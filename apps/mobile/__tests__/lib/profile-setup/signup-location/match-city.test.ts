@@ -30,7 +30,7 @@ describe("matchPlaceToCity", () => {
   });
 
   it("matches Washington, D.C. however the geocoder writes it", () => {
-    const dc = "Washington, D.C., DC, USA";
+    const dc = "Washington, DC, USA";
     expect(m({ city: "Washington", region: "DC", isoCountryCode: "US" })).toBe(dc);
     expect(m({ city: "Washington", region: "District of Columbia", isoCountryCode: "US" })).toBe(dc);
     expect(m({ city: "Washington D.C.", region: "DC", isoCountryCode: "US" })).toBe(dc);

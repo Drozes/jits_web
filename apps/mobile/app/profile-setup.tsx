@@ -79,7 +79,6 @@ export default function ProfileSetupScreen() {
               <SetupWizard
                 authUserId={user.id}
                 athlete={data.athlete}
-                gyms={data.gyms}
                 currentGym={data.currentGym}
                 cities={data.cities}
                 waiverId={data.waiverId}

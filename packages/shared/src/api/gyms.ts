@@ -430,6 +430,22 @@ export async function getMyInviterGym(supabase: Client): Promise<GymResult<Invit
   return parsed ? { ok: true, data: parsed } : { ok: false, error: UNEXPECTED };
 }
 
+/**
+ * One gym's stored (normalized) Instagram handle, by id, or null when it has
+ * none, the row cannot be read, or the read fails (never throws). For a gym
+ * picked from a source that does not carry the handle, such as the inviter's
+ * `_gym_brief` (jits-jtqh); a single-row read, never a list.
+ */
+export async function getGymInstagramHandle(supabase: Client, gymId: string): Promise<string | null> {
+  try {
+    const { data, error } = await supabase.from("gyms").select("instagram_handle").eq("id", gymId).maybeSingle();
+    if (error || !data) return null;
+    return str((data as { instagram_handle?: unknown }).instagram_handle);
+  } catch {
+    return null;
+  }
+}
+
 // --- log_gym_city_unsupported (B4, spec 8.6) -------------------------------
 
 /** Logs a non-US/Canada city at gym entry (PM9). The server never raises; fire and forget. */
@@ -441,6 +457,47 @@ export async function logGymCityUnsupported(
   if (params.gymName) args.p_gym_name = params.gymName;
   const { error } = await pendingRpc(supabase, "log_gym_city_unsupported", args);
   return error ? { ok: false, error: mapGymRpcError(error) } : { ok: true, data: null };
+}
+
+// --- gym_city_suggestions (jits-n1f3, jr_be parallel change) ---------------
+// Not in `database.ts` yet, so it goes through `pendingRpc` like B4/B6; when
+// the migration lands, run `npm run db:types` and switch to `supabase.rpc`.
+
+/** One `gym_city_suggestions` row: a city that has listed gyms, busiest first. */
+export interface GymCitySuggestion {
+  /** "City, Region, Country", the same shape as a `@jits/shared/geo` list label. */
+  city_label: string;
+  city: string | null;
+  region: string | null;
+  country: string | null;
+  gym_count: number;
+}
+
+function parseCitySuggestion(r: Row): GymCitySuggestion | null {
+  const label = str(r.city_label)?.trim();
+  if (!label) return null;
+  return {
+    city_label: label,
+    city: str(r.city),
+    region: str(r.region),
+    country: str(r.country),
+    gym_count: num(r.gym_count) ?? 0,
+  };
+}
+
+/**
+ * `gym_city_suggestions`: the cities of listed gyms, ordered by gym count
+ * (server order kept), for the City field before the athlete types. A
+ * backend without the function returns `RPC_MISSING`; callers fall back.
+ */
+export async function getGymCitySuggestions(
+  supabase: Client,
+  limit = 20,
+): Promise<GymResult<GymCitySuggestion[]>> {
+  const { data, error } = await pendingRpc(supabase, "gym_city_suggestions", { p_limit: limit });
+  return rpcResult(data, error, (d) =>
+    Array.isArray(d) ? rows(d).map(parseCitySuggestion).filter((r): r is GymCitySuggestion => r !== null) : null,
+  );
 }
 
 // --- Admin queue (B6, spec 8.7) --------------------------------------------
