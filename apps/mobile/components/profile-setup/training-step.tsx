@@ -1,4 +1,5 @@
 import * as React from "react";
+import { InteractionManager, Platform } from "react-native";
 import { Plate } from "@/components/ui/elo-system";
 import { Button } from "@/components/ui/elo-system/button";
 import { formatInstagramHandle } from "@jits/shared/utils";
@@ -18,11 +19,17 @@ import { FROM_YOUR_LOCATION } from "@/lib/profile-setup/signup-location/use-sign
 const CITY_HELPER = "Required to activate your profile. The city you train in.";
 
 /**
- * PENDING OWNER DECISION (review round 1): whether first-time setup offers
- * "Join {inviter} at {gym}" as a pinned picker row. Set to false to remove
- * the row everywhere; nothing else depends on it.
+ * Whether first-time setup offers "Join {inviter} at {gym}" as a pinned
+ * picker row. Owner decision 2026-12-10: keep it (spec 5.1). Set to false to
+ * remove the row everywhere; nothing else depends on it.
  */
 export const SHOW_INVITER_GYM_ROW = true;
+
+/**
+ * iOS fallback when a City search Modal's `onDismiss` never arrives: after
+ * this long it counts as gone (the slide-out is about 300 ms).
+ */
+export const CITY_DISMISS_FALLBACK_MS = 1000;
 
 interface TrainingStepProps {
   values: WizardValues;
@@ -53,6 +60,13 @@ export interface CityAssist {
   prefilledCity: string | null;
   /** The card shows: Get Started is drawn neutral so Use my location is the one red button. */
   quietSubmit: boolean;
+  /**
+   * Use my location just filled City: open the Home Gym picker on "In your
+   * city" (board L1 phone 3) once no City search is up or animating out, then
+   * call `onGymOpenHandled` (also when the request is dropped).
+   */
+  gymOpenPending?: boolean;
+  onGymOpenHandled?: () => void;
 }
 
 interface SheetSession {
@@ -79,6 +93,13 @@ export function TrainingStep(props: TrainingStepProps) {
   // pane: it is open while either is wanted, so going from one to the other
   // (and Cancel back) never dismisses or presents a Modal (review B1).
   const [pickerOpen, setPickerOpen] = React.useState(false);
+  // The app opened the picker itself (location auto-open): no keyboard, so
+  // the "In your city" rows stay in view (review N3). A manual open focuses.
+  const [autoOpened, setAutoOpened] = React.useState(false);
+  const onPickerOpenChange = React.useCallback((open: boolean) => {
+    setAutoOpened(false);
+    setPickerOpen(open);
+  }, []);
   const [sheet, setSheet] = React.useState<SheetSession | null>(null);
   const overlayOpen = pickerOpen || !!sheet;
   const openSheet = (typed: string, draft: NewGymDraft | null) =>
@@ -92,6 +113,7 @@ export function TrainingStep(props: TrainingStepProps) {
 
   /** Back to the search pane (the query is kept), or close the overlay. */
   const closeSheet = (backToSearch: boolean) => {
+    setAutoOpened(false);
     setPickerOpen(backToSearch);
     setSheet(null);
   };
@@ -115,6 +137,47 @@ export function TrainingStep(props: TrainingStepProps) {
     />
   );
 
+  // The City search Modal is on screen or still animating out. iOS refuses
+  // to present a Modal while another one is dismissing (the J3 B1 lesson),
+  // so the auto-opened gym picker waits for the City Modal's onDismiss.
+  const [cityModalUp, setCityModalUp] = React.useState(false);
+  const cityOpen = !!cityAssist?.open;
+  React.useEffect(() => {
+    if (cityOpen) {
+      setCityModalUp(true);
+      return;
+    }
+    if (Platform.OS !== "ios") {
+      setCityModalUp(false);
+      return;
+    }
+    const fallback = setTimeout(() => setCityModalUp(false), CITY_DISMISS_FALLBACK_MS);
+    return () => clearTimeout(fallback);
+  }, [cityOpen]);
+  const onCityOpenChange = cityAssist?.onOpenChange;
+  const onCityDismiss = React.useCallback(() => setCityModalUp(false), []);
+
+  // Board L1 phone 3 (owner decision 2026-12-10): after Use my location fills
+  // City, Home Gym opens on "In your city". Dropped when the athlete has
+  // since changed City or already picked a gym.
+  const gymOpenPending = !!cityAssist?.gymOpenPending;
+  const onGymOpenHandled = cityAssist?.onGymOpenHandled;
+  const prefilledCity = cityAssist?.prefilledCity ?? null;
+  const gymChosen = !!values.gymId;
+  React.useEffect(() => {
+    if (!gymOpenPending || cityOpen || cityModalUp) return;
+    if (!hasCity || values.city !== prefilledCity || gymChosen || overlayOpen) {
+      onGymOpenHandled?.();
+      return;
+    }
+    const task = InteractionManager.runAfterInteractions(() => {
+      onGymOpenHandled?.();
+      setAutoOpened(true);
+      setPickerOpen(true);
+    });
+    return () => task.cancel();
+  }, [gymOpenPending, cityOpen, cityModalUp, hasCity, values.city, prefilledCity, gymChosen, overlayOpen, onGymOpenHandled]);
+
   const submit = async () => {
     const res = await props.onSubmit(values);
     if (res && !res.ok && res.code === "GYM_EXISTS" && values.newGym) openSheet(values.newGym.typed, values.newGym);
@@ -131,8 +194,9 @@ export function TrainingStep(props: TrainingStepProps) {
           suggestions={props.cities}
           testID="setup-city"
           open={cityAssist?.open}
-          onOpenChange={cityAssist?.onOpenChange}
+          onOpenChange={onCityOpenChange}
           hint={cityAssist?.hint}
+          onDismiss={cityAssist ? onCityDismiss : undefined}
         />
       </EloField>
 
@@ -144,7 +208,8 @@ export function TrainingStep(props: TrainingStepProps) {
           disabled={!hasCity}
           inviter={inviter}
           open={overlayOpen}
-          onOpenChange={setPickerOpen}
+          onOpenChange={onPickerOpenChange}
+          autoFocusSearch={!autoOpened}
           initialQuery={sheet?.typed ?? ""}
           pane={sheet ? { content: sheetPane(sheet), onBack: () => closeSheet(!sheet.draft) } : null}
           onPickGym={pickGym}

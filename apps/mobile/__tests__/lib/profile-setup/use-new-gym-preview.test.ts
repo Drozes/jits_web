@@ -83,14 +83,59 @@ it("a reply inside the timeout settles normally and the timer never fires after 
 });
 
 it("a new name restarts the clock: the old request's timeout does not fail the new input", async () => {
+  const clearSpy = jest.spyOn(global, "clearTimeout");
   const { result, rerender } = renderHook(({ name }: { name: string }) => useNewGymPreview(name, CITY), {
     initialProps: { name: "Ronin BJJ" },
   });
   await advance(NEW_GYM_PREVIEW_DEBOUNCE_MS + NEW_GYM_PREVIEW_TIMEOUT_MS - 100);
+  // The test renderer keeps timers of its own: compare counts, not totals.
+  const before = jest.getTimerCount();
+  clearSpy.mockClear();
   rerender({ name: "Ronin BJJ Downtown" });
+  // The rename cleared the old deadline and started one debounce: net zero.
+  // Without the clear the old deadline would still be pending (+1).
+  expect(clearSpy).toHaveBeenCalled();
+  expect(jest.getTimerCount()).toBe(before);
+  clearSpy.mockRestore();
   await advance(200);
   expect(result.current.loading).toBe(true);
   expect(result.current.failed).toBe(false);
   await advance(NEW_GYM_PREVIEW_DEBOUNCE_MS + NEW_GYM_PREVIEW_TIMEOUT_MS);
   expect(result.current).toEqual({ preview: null, loading: false, failed: true });
+});
+
+it("a timed-out preview drops the last cards, so they do not come back while the next input is pending", async () => {
+  const { result, rerender } = renderHook(({ name }: { name: string }) => useNewGymPreview(name, CITY), {
+    initialProps: { name: "Ronin BJJ" },
+  });
+  await advance(NEW_GYM_PREVIEW_DEBOUNCE_MS);
+  await act(async () => {
+    mockReplies[0].resolve({ data: PREVIEW, error: null });
+    await Promise.resolve();
+  });
+  expect(result.current.preview?.join_match?.name).toBe("Ronin BJJ");
+  rerender({ name: "Ronin BJJ Downtown" });
+  await advance(NEW_GYM_PREVIEW_DEBOUNCE_MS + NEW_GYM_PREVIEW_TIMEOUT_MS);
+  expect(result.current).toEqual({ preview: null, loading: false, failed: true });
+  rerender({ name: "Ronin BJJ Uptown" });
+  expect(result.current).toEqual({ preview: null, loading: true, failed: false });
+});
+
+it("unmounting mid-request clears every timer and ignores the late reply", async () => {
+  const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+  const { result, unmount } = renderHook(() => useNewGymPreview("Ronin BJJ", CITY));
+  await advance(NEW_GYM_PREVIEW_DEBOUNCE_MS);
+  expect(mockReplies).toHaveLength(1);
+  // The pending deadline is cleared by the unmount (the renderer keeps timers of its own).
+  const before = jest.getTimerCount();
+  unmount();
+  expect(jest.getTimerCount()).toBe(before - 1);
+  await act(async () => {
+    mockReplies[0].resolve({ data: PREVIEW, error: null });
+    await Promise.resolve();
+  });
+  await advance(NEW_GYM_PREVIEW_TIMEOUT_MS);
+  expect(result.current).toEqual({ preview: null, loading: true, failed: false });
+  expect(errorSpy).not.toHaveBeenCalled();
+  errorSpy.mockRestore();
 });

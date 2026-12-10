@@ -52,6 +52,10 @@ export function NewGymSheet({ typed, stepCity, draft, onCancel, onUseDraft, onUs
   const nameRef = React.useRef<TextInput>(null);
 
   const [name, setName] = React.useState(() => draft?.name ?? titleCaseGymName(typed));
+  // GS-12 only when the capitals were actually tidied (review S1): a name
+  // typed as it should read gets no "you typed" note.
+  const tidiedHelper =
+    titleCaseGymName(typed) !== typed.trim().replace(/\s+/g, " ") ? tidyCapitals(typed) : undefined;
   const [cityLabel, setCityLabel] = React.useState(draft?.cityLabel ?? "");
   const [instagram, setInstagram] = React.useState(draft?.instagram ?? "");
   const [staffClaim, setStaffClaim] = React.useState(draft?.staffClaim ?? false);
@@ -124,7 +128,7 @@ export function NewGymSheet({ typed, stepCity, draft, onCancel, onUseDraft, onUs
         <Text className="font-body text-body text-ink-2">{GYM_COPY.sheetSub}</Text>
       </View>
 
-      <EloField label={GYM_COPY.nameLabel} helper={tidyCapitals(typed)} error={nameError}>
+      <EloField label={GYM_COPY.nameLabel} helper={tidiedHelper} error={nameError}>
         <EloTextInput
           ref={nameRef}
           testID="new-gym-name"

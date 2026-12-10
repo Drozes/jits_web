@@ -108,6 +108,26 @@ describe("IdentityStep", () => {
     expect(onNext).not.toHaveBeenCalled();
   });
 
+  it("labels the final button Continue by default, or as asked (invite setup: Get Started)", () => {
+    const plain = render(<IdentityStep values={VALUES} onChange={jest.fn()} onNext={jest.fn()} />);
+    expect(plain.getByText("Continue")).toBeTruthy();
+    plain.unmount();
+    const onNext = jest.fn();
+    const invite = render(
+      <IdentityStep values={VALUES} onChange={jest.fn()} onNext={onNext} continueLabel="Get Started" />,
+    );
+    expect(invite.queryByText("Continue")).toBeNull();
+    fireEvent.press(invite.getByText("Get Started"));
+    expect(onNext).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the button busy (and inert) while continueBusy", () => {
+    const onNext = jest.fn();
+    const utils = render(<IdentityStep values={VALUES} onChange={jest.fn()} onNext={onNext} continueBusy />);
+    const button = utils.getByRole("button", { name: "Continue" });
+    expect(button.props.accessibilityState).toMatchObject({ busy: true, disabled: true });
+  });
+
   it("forwards typed handles", () => {
     const onChange = jest.fn();
     const utils = render(<IdentityStep values={VALUES} onChange={onChange} onNext={jest.fn()} />);

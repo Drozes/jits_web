@@ -295,7 +295,7 @@ export function useSetupSubmit({
       }
       return { ok: true };
     },
-    [athleteId, authUserId, waiverId, isEditing, refreshAthlete, router, gymInstagramFor],
+    [athleteId, authUserId, waiverId, isEditing, refreshAthlete, router, gymInstagramFor, hasGymField],
   );
 
   const submit = React.useCallback(

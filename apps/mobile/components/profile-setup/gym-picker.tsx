@@ -30,6 +30,8 @@ interface GymPickerProps {
   onNewGym: (typed: string) => void;
   /** The New gym pane, drawn inside this picker's overlay (SearchSelect `pane`). */
   pane?: { content: React.ReactNode; onBack: () => void } | null;
+  /** Focus the search on open (default true); false when the app opened it itself. */
+  autoFocusSearch?: boolean;
 }
 
 const SECTION: Record<GymSearchRow["tier"], (city: string) => string> = {
@@ -140,6 +142,7 @@ export function GymPicker(props: GymPickerProps) {
       onOpenChange={props.onOpenChange}
       initialQuery={props.initialQuery}
       pane={props.pane}
+      autoFocusSearch={props.autoFocusSearch}
     />
   );
 }

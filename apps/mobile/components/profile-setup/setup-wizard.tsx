@@ -201,6 +201,8 @@ export function SetupWizard({
                   hint: location.cityHint,
                   prefilledCity: location.prefilledCity,
                   quietSubmit: location.showCard,
+                  gymOpenPending: location.gymOpenPending,
+                  onGymOpenHandled: location.clearGymOpen,
                 }
           }
         />

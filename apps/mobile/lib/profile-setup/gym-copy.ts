@@ -50,11 +50,9 @@ export const GYM_COPY = {
   cancel: "Cancel",
   /** GS-22 */
   unlistedInfo: "Teammates can join it when they search. Our team adds it to the public list.",
-  /**
-   * Not in the copy deck: the empty "In your city" section (J2 review) and
-   * an unexpected `set_my_home_gym` failure (network, unknown server error).
-   */
+  /** GS-26: the empty "In your city" section (J2 review). */
   emptyCity: "No listed gyms in your city yet. Start typing to search, or add yours.",
+  /** GS-27: an unexpected `set_my_home_gym` failure (network, unknown server error). */
   gymSaveFailed: "Couldn't save your gym. Check your connection and try again.",
   /** A screen with no gym field (invite setup): gym wording would confuse. */
   saveFailedNeutral: "Couldn't save. Try again.",
@@ -78,8 +76,14 @@ export function alreadyListed(name: string, cityLabel: string | null | undefined
   return place ? `${name} is already listed in ${place}.` : `${name} is already listed.`;
 }
 
-/** GS-18: `{name} · {n} athletes · not listed yet. Join them?` (singular `1 athlete`). */
+/**
+ * GS-18: `{name} · {n} athletes · not listed yet. Join them?` (singular
+ * `1 athlete`). With no active athlete yet (the server counts only active
+ * members) the count is dropped: `{name} · not listed yet. Join them?`
+ * (owner decision 2026-12-10).
+ */
 export function joinThemCard(name: string, athleteCount: number): string {
+  if (!(athleteCount > 0)) return `${name} · not listed yet. Join them?`;
   const n = athleteCount === 1 ? "1 athlete" : `${athleteCount} athletes`;
   return `${name} · ${n} · not listed yet. Join them?`;
 }

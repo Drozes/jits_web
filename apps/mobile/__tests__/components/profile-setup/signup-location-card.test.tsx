@@ -498,3 +498,160 @@ describe("permission states at start-up", () => {
     expect(s.queryByTestId("signup-location-card")).toBeNull();
   });
 });
+
+describe("Home Gym opens after Use my location fills City (owner decision 2026-12-10, board L1 phone 3)", () => {
+  const { Modal } = require("react-native");
+  /** The City search Modal (the first SearchSelect on the step). */
+  const cityModal = (s: ReturnType<typeof render>) => s.UNSAFE_getAllByType(Modal)[0];
+
+  it("allow + match opens the picker on the empty query ('In your city'), with no City search", async () => {
+    const s = await toTraining();
+    fireEvent.press(s.getByTestId("signup-location-use"));
+    await flush();
+    expect(s.getByTestId("setup-city")).toHaveProp("accessibilityLabel", "City, Toronto, ON, Canada");
+    expect(s.queryByTestId("setup-city-search")).toBeNull();
+    expect(s.getByTestId("setup-gym-search").props.value).toBe("");
+    // Opened by the app: no keyboard, so the city rows stay in view (review N3).
+    expect(s.getByTestId("setup-gym-search").props.autoFocus).toBe(false);
+    expect(s.getByTestId("setup-gym-pinned-free_agent")).toBeTruthy();
+    // The picker asked search_gyms for the city's list (empty query, the step's city).
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 5));
+    });
+    const { supabase } = require("@/lib/supabase/client");
+    expect(supabase.rpc).toHaveBeenCalledWith("search_gyms", expect.objectContaining({ p_query: "", p_city: "Toronto, ON, Canada" }));
+    // Done closes it for good: it never pops again.
+    fireEvent.press(s.getByTestId("setup-gym-close"));
+    await flush();
+    expect(s.queryByTestId("setup-gym-search")).toBeNull();
+    // A manual open afterwards focuses the search as always.
+    fireEvent.press(s.getByTestId("setup-gym"));
+    await flush();
+    expect(s.getByTestId("setup-gym-search").props.autoFocus).toBe(true);
+  });
+
+  it("never opens after the silent already-granted prefill", async () => {
+    mockLocation.getForegroundPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true, status: "granted" });
+    const s = await toTraining();
+    expect(s.getByTestId("setup-city")).toHaveProp("accessibilityLabel", "City, Toronto, ON, Canada");
+    expect(s.queryByTestId("setup-gym-search")).toBeNull();
+  });
+
+  it("never opens after a no match (the City search opens instead)", async () => {
+    mockLocation.reverseGeocodeAsync.mockResolvedValue([{ city: "Paris", region: "IDF", country: "France", isoCountryCode: "FR" }]);
+    const s = await toTraining();
+    fireEvent.press(s.getByTestId("signup-location-use"));
+    await flush();
+    expectSearchWithHint(s);
+    expect(s.queryByTestId("setup-gym-search")).toBeNull();
+  });
+
+  it("iOS: a City search the athlete opened while locating is fully dismissed first", async () => {
+    let grant!: (v: unknown) => void;
+    mockLocation.requestForegroundPermissionsAsync.mockImplementation(() => new Promise((r) => (grant = r)));
+    const s = await toTraining();
+    fireEvent.press(s.getByTestId("signup-location-use"));
+    await flush();
+    fireEvent.press(s.getByTestId("setup-city"));
+    await flush();
+    await act(async () => grant({ granted: true, canAskAgain: true, status: "granted" }));
+    await flush();
+    // City filled under the open search: the gym picker waits.
+    expect(s.getByTestId("setup-city-search")).toBeTruthy();
+    expect(s.queryByTestId("setup-gym-search")).toBeNull();
+    fireEvent.press(s.getByTestId("setup-city-close"));
+    await flush();
+    // Closed, but the Modal has not reported its dismissal yet: still waiting.
+    expect(s.queryByTestId("setup-gym-search")).toBeNull();
+    await act(async () => cityModal(s).props.onDismiss());
+    await flush();
+    expect(s.getByTestId("setup-gym-search")).toBeTruthy();
+  });
+
+  it("iOS: a lost onDismiss falls back after CITY_DISMISS_FALLBACK_MS", async () => {
+    const { CITY_DISMISS_FALLBACK_MS } = require("@/components/profile-setup/training-step");
+    let grant!: (v: unknown) => void;
+    mockLocation.requestForegroundPermissionsAsync.mockImplementation(() => new Promise((r) => (grant = r)));
+    const s = await toTraining();
+    fireEvent.press(s.getByTestId("signup-location-use"));
+    await flush();
+    fireEvent.press(s.getByTestId("setup-city"));
+    await flush();
+    await act(async () => grant({ granted: true, canAskAgain: true, status: "granted" }));
+    await flush();
+    jest.useFakeTimers();
+    fireEvent.press(s.getByTestId("setup-city-close"));
+    await flush();
+    await act(async () => {
+      jest.advanceTimersByTime(CITY_DISMISS_FALLBACK_MS - 50);
+    });
+    expect(s.queryByTestId("setup-gym-search")).toBeNull();
+    await act(async () => {
+      jest.advanceTimersByTime(100);
+    });
+    await act(async () => {
+      jest.runOnlyPendingTimers();
+    });
+    await flush();
+    expect(s.getByTestId("setup-gym-search")).toBeTruthy();
+  });
+
+  it("Android: opens as soon as the City search closes", async () => {
+    Platform.OS = "android";
+    let grant!: (v: unknown) => void;
+    mockLocation.requestForegroundPermissionsAsync.mockImplementation(() => new Promise((r) => (grant = r)));
+    const s = await toTraining();
+    fireEvent.press(s.getByTestId("signup-location-use"));
+    await flush();
+    fireEvent.press(s.getByTestId("setup-city"));
+    await flush();
+    await act(async () => grant({ granted: true, canAskAgain: true, status: "granted" }));
+    await flush();
+    expect(s.queryByTestId("setup-gym-search")).toBeNull();
+    fireEvent.press(s.getByTestId("setup-city-close"));
+    await flush();
+    expect(s.getByTestId("setup-gym-search")).toBeTruthy();
+  });
+
+  it("dropped when the athlete picks another city in that search", async () => {
+    let grant!: (v: unknown) => void;
+    mockLocation.requestForegroundPermissionsAsync.mockImplementation(() => new Promise((r) => (grant = r)));
+    const s = await toTraining();
+    fireEvent.press(s.getByTestId("signup-location-use"));
+    await flush();
+    fireEvent.press(s.getByTestId("setup-city"));
+    await flush();
+    await act(async () => grant({ granted: true, canAskAgain: true, status: "granted" }));
+    await flush();
+    fireEvent.changeText(s.getByTestId("setup-city-search"), "Austin");
+    fireEvent(s.getByTestId("setup-city-search"), "submitEditing");
+    await flush();
+    await act(async () => cityModal(s).props.onDismiss());
+    await flush();
+    expect(s.getByTestId("setup-city")).toHaveProp("accessibilityLabel", "City, Austin");
+    expect(s.queryByTestId("setup-gym-search")).toBeNull();
+  });
+
+  it("Back before it opens drops it: coming back never pops the picker", async () => {
+    let grant!: (v: unknown) => void;
+    mockLocation.requestForegroundPermissionsAsync.mockImplementation(() => new Promise((r) => (grant = r)));
+    const s = await toTraining();
+    fireEvent.press(s.getByTestId("signup-location-use"));
+    await flush();
+    fireEvent.press(s.getByTestId("setup-city"));
+    await flush();
+    await act(async () => grant({ granted: true, canAskAgain: true, status: "granted" }));
+    await flush();
+    fireEvent.press(s.getByTestId("setup-city-close"));
+    await flush();
+    fireEvent.press(s.getByLabelText("Back"));
+    await flush();
+    fireEvent.press(s.getByTestId("identity-next"));
+    await flush();
+    await act(async () => {
+      for (const m of s.UNSAFE_getAllByType(Modal)) m.props.onDismiss?.();
+    });
+    await flush();
+    expect(s.queryByTestId("setup-gym-search")).toBeNull();
+  });
+});

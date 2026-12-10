@@ -54,6 +54,9 @@ export function useNewGymPreview(name: string, cityLabel: string | null): NewGym
         if (cancelled || done) return;
         done = true;
         setSettled({ key, preview: null });
+        // A timed-out preview counts as failed: cards from an older input
+        // must not come back while the next one is pending.
+        setLastShown(null);
       }, NEW_GYM_PREVIEW_TIMEOUT_MS);
       void previewNewGym(supabase, { name, cityLabel }).then((res) => {
         if (cancelled || done) return;

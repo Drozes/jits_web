@@ -44,6 +44,8 @@ interface CityAutocompleteProps {
   onOpenChange?: (open: boolean) => void;
   /** Neutral note above the results (SearchSelect `hint`). */
   hint?: string | null;
+  /** The search overlay finished dismissing (SearchSelect `onDismiss`, iOS only). */
+  onDismiss?: () => void;
 }
 
 const LIMIT = 30;
@@ -69,6 +71,7 @@ export function CityAutocomplete({
   open,
   onOpenChange,
   hint,
+  onDismiss,
 }: CityAutocompleteProps) {
   const [dataset, setDataset] = React.useState<CityDataset | null>(null);
   const [query, setQuery] = React.useState("");
@@ -149,6 +152,7 @@ export function CityAutocomplete({
       open={open}
       onOpenChange={onOpenChange}
       hint={hint}
+      onDismiss={onDismiss}
     />
   );
 }
