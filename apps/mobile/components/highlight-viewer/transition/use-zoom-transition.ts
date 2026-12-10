@@ -1,5 +1,6 @@
 import * as React from "react";
 import { runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue } from "react-native-reanimated";
+import { guardReels } from "@/lib/highlight/reel-guard";
 import { cardTransform, FALLBACK_CLOSE_SCALE, scaleFrame, TILE_RADIUS, type Rect } from "@/lib/highlight/viewer-transition-math";
 import {
   DISMISS_CANCEL_SPRING,
@@ -69,7 +70,9 @@ export function useZoomTransition(width: number, height: number, reduceMotion: b
 
   /** Zoom out of `origin` (a usable tile rect), or fade in without one or under Reduce Motion. */
   const open = React.useCallback(
-    (origin: Rect | null, done: () => void) => {
+    (origin: Rect | null, onDone: () => void) => {
+      // Guarded: a throw from `runOnJS` is fatal (jits-19w7.3 C4).
+      const done = guardReels("zoom.open", onDone);
       const finish = (finished?: boolean) => {
         "worklet";
         if (finished) runOnJS(done)();
@@ -98,7 +101,8 @@ export function useZoomTransition(width: number, height: number, reduceMotion: b
 
   /** Fly from wherever the card is into `target`, or fade out (scaling to 0.92 without Reduce Motion). Returns the transition used. */
   const close = React.useCallback(
-    (target: Rect | null, done: () => void): CloseTransition => {
+    (target: Rect | null, onDone: () => void): CloseTransition => {
+      const done = guardReels("zoom.close", onDone);
       const finish = (finished?: boolean) => {
         "worklet";
         if (finished) runOnJS(done)();
@@ -129,7 +133,8 @@ export function useZoomTransition(width: number, height: number, reduceMotion: b
 
   /** A cancelled swipe-down: back to full screen, backdrop and corners restored (S28). */
   const springBack = React.useCallback(
-    (done: () => void) => {
+    (onDone: () => void) => {
+      const done = guardReels("zoom.spring_back", onDone);
       const finish = (finished?: boolean) => {
         "worklet";
         if (finished) runOnJS(done)();

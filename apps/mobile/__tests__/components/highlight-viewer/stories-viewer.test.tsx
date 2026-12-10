@@ -28,7 +28,13 @@ jest.mock("lucide-react-native", () => {
   const stub = () => R.createElement(RN.View, { testID: "icon" });
   return new Proxy({}, { get: (_t: unknown, p: string) => (p === "__esModule" ? true : stub) });
 });
-const mockLoadAsync = jest.fn((..._a: unknown[]) => Promise.resolve({}));
+/** Every decoded poster ref the viewer loaded (jits-19w7.3 B2, C3): each must be released. */
+const mockRefs: Array<{ release: jest.Mock; uri: string }> = [];
+const mockLoadAsync = jest.fn((...a: unknown[]) => {
+  const ref = { release: jest.fn(), uri: (a[0] as { uri: string }).uri };
+  mockRefs.push(ref);
+  return Promise.resolve(ref);
+});
 jest.mock("expo-image", () => {
   const R = require("react");
   const RN = require("react-native");
@@ -48,7 +54,11 @@ jest.mock("@/lib/video/use-playback-telemetry", () => ({
 let mockReduceMotion = false;
 jest.mock("@/lib/motion/use-reduce-motion", () => ({ useReduceMotion: () => mockReduceMotion }));
 const mockCapture = jest.fn();
-jest.mock("@/lib/error-tracking/sentry", () => ({ captureMessage: (...a: unknown[]) => mockCapture(...a) }));
+const mockCaptureException = jest.fn();
+jest.mock("@/lib/error-tracking/sentry", () => ({
+  captureMessage: (...a: unknown[]) => mockCapture(...a),
+  captureException: (...a: unknown[]) => mockCaptureException(...a),
+}));
 jest.mock("@gorhom/bottom-sheet", () => {
   const R = require("react");
   const RN = require("react-native");
@@ -132,8 +142,10 @@ jest.mock("@/lib/highlight-share", () => ({
   track: (...a: unknown[]) => mockTrack(...a),
 }));
 
-import { AccessibilityInfo } from "react-native";
-import { fakePlayers, readyPlayer, resetFakeVideo, VideoView } from "../../support/fake-expo-video";
+import { AccessibilityInfo, StyleSheet } from "react-native";
+import { ReelPoolController } from "@/lib/highlight/reel-player-pool";
+import { beginReelsGuardSession } from "@/lib/highlight/reel-guard";
+import { fakePlayers, fakeVideoOptions, fakeViews, readyPlayer, resetFakeVideo, tick, VideoView } from "../../support/fake-expo-video";
 import { Gesture } from "react-native-gesture-handler";
 import { storiesActions, storiesCommand } from "@/components/highlight-viewer/stories/stories-a11y";
 import { StoriesViewer } from "@/components/highlight-viewer/stories/stories-viewer";
@@ -143,6 +155,29 @@ import { __resetReelPrefsForTests } from "@/lib/highlight/reel-prefs";
 import { resetReelPrefetch } from "@/lib/highlight/reel-prefetch";
 import type { ReelItem } from "@/lib/highlight/reel-types";
 import { reel } from "../../support/reel-fixtures";
+import { getAnimatedStyle } from "react-native-reanimated";
+import { useStoriesViewer, type StoriesViewerModel } from "@/components/highlight-viewer/stories/use-stories-viewer";
+
+// Chrome mount counters (jits-19w7.4): how often the face chrome mounts.
+const mockChromeMounts = { overlay: 0, header: 0 };
+function mockCountMounts(name: "overlay" | "header", Real: React.ComponentType<never>) {
+  return function Counted(p: object) {
+    const React = require("react");
+    React.useState(() => {
+      mockChromeMounts[name] += 1;
+      return null;
+    });
+    return React.createElement(Real, p);
+  };
+}
+jest.mock("@/components/highlight-viewer/reel-overlay", () => {
+  const actual = jest.requireActual("@/components/highlight-viewer/reel-overlay");
+  return { ...actual, ReelOverlay: mockCountMounts("overlay", actual.ReelOverlay) };
+});
+jest.mock("@/components/highlight-viewer/viewer-header", () => {
+  const actual = jest.requireActual("@/components/highlight-viewer/viewer-header");
+  return { ...actual, ViewerHeader: mockCountMounts("header", actual.ViewerHeader) };
+});
 
 async function flush(n = 4) {
   for (let i = 0; i < n; i++) {
@@ -231,12 +266,16 @@ async function endReel(index: number) {
 
 beforeEach(() => {
   resetFakeVideo();
+  fakeVideoOptions.sourceLoadOnReplace = true;
+  beginReelsGuardSession();
   __resetReelSessionsForTests();
   __resetReelPrefsForTests();
   resetReelPrefetch();
   mockTrack.mockClear();
   mockCapture.mockClear();
+  mockCaptureException.mockClear();
   mockLoadAsync.mockClear();
+  mockRefs.length = 0;
   mockMissing.clear();
   mockProgressReads.length = 0;
   mockReduceMotion = false;
@@ -646,6 +685,28 @@ describe("C-V10 covers the page (review S2)", () => {
     expect(page.props.accessibilityElementsHidden).toBe(true);
     expect(within(getByTestId("stories-face-1")).getByTestId("stories-cannot-play-badge").props.accessibilityLiveRegion).toBe("polite");
   });
+
+  it("M1 (review): a reel whose player failed keeps its stage's Try again out of touch and screen reader focus under the badge", async () => {
+    jest.useFakeTimers();
+    const utils = await openLane([reel(1), reel(2), reel(3)], 1);
+    await flush(8);
+    await act(async () => {
+      playerOf(1).status = "error";
+      playerOf(1).emit("statusChange", { status: "error", error: { message: "x" } });
+    });
+    await flush(8);
+    await act(async () => {
+      playerOf(1).status = "error";
+      playerOf(1).emit("statusChange", { status: "error", error: { message: "x" } });
+    });
+    await flush(8);
+    const face = within(utils.getByTestId("stories-face-1"));
+    expect(face.getByTestId("stories-cannot-play-badge")).toBeTruthy();
+    expect(face.getByTestId("viewer-cannot-play")).toBeTruthy();
+    const stage = face.getByTestId("stories-stage");
+    expect(stage.props.pointerEvents).toBe("none");
+    expect(stage.props.accessibilityElementsHidden).toBe(true);
+  });
 });
 
 describe("accessibility action names (review S1)", () => {
@@ -676,5 +737,305 @@ describe("accessibility action names (review S1)", () => {
     await act(async () => getByTestId("stories-gesture-layer").props.onAccessibilityAction({ nativeEvent: { actionName: "Next reel" } }));
     await flush();
     expect(h.onActiveChange).toHaveBeenLastCalledWith("h2", 1);
+  });
+});
+
+describe("crash and black-screen fixes (jits-19w7.3)", () => {
+  it("every face VideoView has iOS video frame analysis and every native overlay off from its first render (the setPosition: crash)", async () => {
+    const utils = await openLane([reel(1), reel(2), reel(3)], 1);
+    await flush(8);
+    await tap(300);
+    expect(fakeViews.props.length).toBeGreaterThan(0);
+    for (const p of fakeViews.props as Record<string, unknown>[]) {
+      expect(p.allowsVideoFrameAnalysis).toBe(false);
+      expect(p.nativeControls).toBe(false);
+      expect(p.allowsPictureInPicture).toBe(false);
+    }
+    expect(utils.getByTestId("stories-face-2")).toBeTruthy();
+  });
+
+  it("C2: the three face VideoViews are created once and live across 30 landings (no native view churn)", async () => {
+    const items = Array.from({ length: 35 }, (_, i) => reel(i + 1));
+    const utils = await openLane(items, 0);
+    await flush(8);
+    expect(fakeViews.mounts).toBe(3);
+    for (let i = 0; i < 30; i++) {
+      await tap(300);
+      // A landing's page progress read lands too (loading frame, then the live page): still no new view.
+      await firstFrame(utils, i + 1);
+    }
+    expect(utils.h.onActiveChange).toHaveBeenLastCalledWith("h31", 30);
+    expect(fakeViews.mounts).toBe(3);
+    // Each face keeps its own pooled player for its whole life.
+    for (const k of [0, 1, 2]) {
+      const players = new Set(fakeViews.props.filter((p) => p.player === fakePlayers[k]).map((p) => p.player));
+      expect(players.size).toBe(1);
+    }
+    // And back again.
+    for (let i = 0; i < 5; i++) await tap(10);
+    expect(utils.h.onActiveChange).toHaveBeenLastCalledWith("h26", 25);
+    expect(fakeViews.mounts).toBe(3);
+  });
+
+  it("jits-19w7.4: across 30 landings the header chrome mounts once per face; the page chrome mounts per landing (by design)", async () => {
+    mockChromeMounts.overlay = mockChromeMounts.header = 0;
+    const items = Array.from({ length: 35 }, (_, i) => reel(i + 1));
+    const utils = await openLane(items, 0);
+    await flush(8);
+    for (let i = 0; i < 30; i++) {
+      await tap(300);
+      await firstFrame(utils, i + 1);
+    }
+    // Mute, close and the bars are updated in place on each face.
+    expect(mockChromeMounts.header).toBe(3);
+    // By design: the page chrome (meta, rail, scrims) belongs to the reel's
+    // page (keyed per reel, with its per-reel state) and mounts per landing.
+    expect(mockChromeMounts.overlay).toBeGreaterThanOrEqual(30);
+    utils.unmount();
+  });
+
+  it("C2: a two-reel lane and the first and last reels still keep three views (the spare face is parked)", async () => {
+    const utils = await openLane([reel(1), reel(2)], 0);
+    expect(fakeViews.mounts).toBe(3);
+    expect(utils.getByTestId("stories-face-parked-2")).toBeTruthy();
+    await tap(300);
+    await tap(10);
+    expect(fakeViews.mounts).toBe(3);
+  });
+
+  it("B2: the pool assigns the landed reel's slot in a layout effect (before the frame is painted)", async () => {
+    const session = createReelSession({ items: [reel(1), reel(2), reel(3), reel(4)], startIndex: 0, lane: "home" })!;
+    const seen: Array<{ active: number; slot: number | null }> = [];
+    let model: StoriesViewerModel | null = null;
+    function Probe() {
+      const m = useStoriesViewer({ mode: { kind: "lane", session }, suspended: false, chromeHidden: false, ...handlers() });
+      model = m;
+      // Declared after the hook's own effects: it runs after a layout effect there, but before a passive one.
+      React.useLayoutEffect(() => {
+        seen.push({ active: m.active, slot: m.pool.slotOf(m.active + 1) });
+      });
+      return null;
+    }
+    render(<Probe />);
+    await flush();
+    await act(async () => model!.next("tap"));
+    await act(async () => model!.next("tap"));
+    await flush();
+    // On every commit (the open and both landings) the next reel's slot was already assigned.
+    expect(seen.filter((s) => s.active > 0).map((s) => s.active)).toEqual(expect.arrayContaining([1, 2]));
+    for (const s of seen) expect(s.slot).toBe((s.active + 1) % 3);
+  });
+
+  it("B2: a face draws its poster as the bottom layer and never an opaque box, even before its player has a frame", async () => {
+    const utils = await openLane([reel(1), reel(2), reel(3)], 0);
+    await flush(8);
+    await tap(300);
+    await tap(300);
+    const face = within(utils.getByTestId("stories-face-2"));
+    const stage = face.getByTestId("highlight-player");
+    const flat = Array.isArray(stage.props.style) ? Object.assign({}, ...stage.props.style) : stage.props.style;
+    expect(flat.backgroundColor).toBeUndefined();
+    const posters = face.getAllByTestId("highlight-poster");
+    // Bottom layer and the cover over the not-yet-drawn video: both the reel's poster, drawn from one held ref.
+    expect(posters).toHaveLength(2);
+    expect(posters[0].props.source).toBe(posters[1].props.source);
+    expect(posters[0].props.source).toEqual(expect.objectContaining({ uri: "https://signed/p3.jpg" }));
+  });
+
+  it("B2: held poster refs are released when their face moves on and when the viewer closes", async () => {
+    const utils = await openLane([reel(1), reel(2), reel(3), reel(4), reel(5)], 0);
+    await flush(8);
+    await tap(300);
+    await tap(300);
+    await tap(300);
+    await flush(8);
+    // p1 was on face 0 until it showed reel 4: its ref is gone.
+    const p1 = mockRefs.filter((r) => r.uri === "https://signed/p1.jpg");
+    expect(p1.length).toBeGreaterThan(0);
+    p1.forEach((r) => expect(r.release).toHaveBeenCalled());
+    utils.unmount();
+    mockRefs.forEach((r) => expect(r.release).toHaveBeenCalled());
+  });
+
+  it("C3: poster warming decodes at no more than the screen's pixels and releases the ref at once", async () => {
+    await openLane([reel(1), reel(2), reel(3), reel(4)], 0);
+    await flush(8);
+    const warm = mockLoadAsync.mock.calls.filter((c) => (c[0] as { uri: string }).uri === "https://signed/p3.jpg");
+    expect(warm.length).toBeGreaterThan(0);
+    for (const c of mockLoadAsync.mock.calls) expect(c[1]).toEqual(expect.objectContaining({ maxWidth: expect.any(Number), maxHeight: expect.any(Number) }));
+    // Reel 3 is not on a face yet (only warmed): its ref was released straight away.
+    const p3 = mockRefs.filter((r) => r.uri === "https://signed/p3.jpg");
+    expect(p3.length).toBeGreaterThan(0);
+    p3.forEach((r) => expect(r.release).toHaveBeenCalled());
+  });
+
+  it("B3: swiping back covers the reel with its poster until a frame after the rewind is up", async () => {
+    const utils = await openLane([reel(1), reel(2), reel(3)], 0);
+    await flush(8);
+    await firstFrame(utils, 0);
+    expect(within(utils.getByTestId("stories-face-0")).getAllByTestId("highlight-poster")).toHaveLength(1);
+    await tap(300);
+    await firstFrame(utils, 1);
+    await tap(10);
+    expect(utils.h.onActiveChange).toHaveBeenLastCalledWith("h1", 0);
+    // Rewound to 0 with no new onFirstFrameRender on iOS: the cover poster is back over the video.
+    expect(within(utils.getByTestId("stories-face-0")).getAllByTestId("highlight-poster")).toHaveLength(2);
+    await act(async () => {
+      playerOf(0).emit("playingChange", { isPlaying: true });
+      playerOf(0).duration = 28;
+      tick(0, 0.25);
+      tick(0, 0.5);
+    });
+    await flush();
+    expect(within(utils.getByTestId("stories-face-0")).getAllByTestId("highlight-poster")).toHaveLength(1);
+  });
+
+  /** The opacity of face `index`'s video layer (the view around its VideoView). */
+  async function videoLayerOpacity(utils: ReturnType<typeof render>, index: number): Promise<number> {
+    const st = (videoOf(utils, index).parent as unknown as { props: { style: unknown } }).props.style;
+    return (StyleSheet.flatten(st as never) as { opacity?: number }).opacity as number;
+  }
+
+  it("M2 (review): a covered video with no poster to cover it is not shown (never the reel the player had before)", async () => {
+    jest.useFakeTimers();
+    const utils = await openLane([reel(1, { posterUrl: null as never }), reel(2, { posterUrl: null as never })], 0);
+    await flush(8);
+    expect(await videoLayerOpacity(utils, 0)).toBe(0);
+    await firstFrame(utils, 0);
+    expect(await videoLayerOpacity(utils, 0)).toBe(1);
+  });
+
+  /** The nearest host View above `node` that has a test id. */
+  function hostParentWithId(node: unknown): { props: { testID?: string } } {
+    type N = { type?: unknown; props?: { testID?: string }; parent: N | null };
+    let p = (node as N).parent;
+    while (p && !(typeof p.type === "string" && p.props?.testID)) p = p.parent;
+    if (!p) throw new Error("no host parent with a test id");
+    return p as never;
+  }
+
+  it("black faces: the 3D faces sit in one non-collapsable, full-screen, touch-through wrapper, never directly in the viewer container", async () => {
+    const utils = await openLane([reel(1), reel(2), reel(3)], 1);
+    await flush(8);
+    const wrapper = utils.getByTestId("stories-faces");
+    expect(wrapper.props.collapsable).toBe(false);
+    expect(wrapper.props.pointerEvents).toBe("box-none");
+    expect(StyleSheet.flatten(wrapper.props.style)).toEqual(StyleSheet.flatten(StyleSheet.absoluteFill));
+    expect(hostParentWithId(wrapper).props.testID).toBe("highlight-viewer");
+    for (const i of [0, 1, 2]) expect(hostParentWithId(utils.getByTestId(`stories-cube-face-${i}`)).props.testID).toBe("stories-faces");
+    // The gesture layer stays outside the wrapper (behind it), so touches that pass through the faces reach it.
+    expect(within(wrapper).queryByTestId("stories-gesture-layer")).toBeNull();
+    expect(hostParentWithId(utils.getByTestId("stories-gesture-layer")).props.testID).toBe("highlight-viewer");
+  });
+
+  it("B4: readyToPlay and playingChange alone never drop the poster", async () => {
+    const utils = await openLane([reel(1), reel(2)], 0);
+    await flush(8);
+    await act(async () => {
+      readyPlayer(0, 28);
+      playerOf(0).playing = true;
+      playerOf(0).emit("playingChange", { isPlaying: true });
+    });
+    await flush();
+    expect(within(utils.getByTestId("stories-face-0")).getAllByTestId("highlight-poster")).toHaveLength(2);
+    await act(async () => (videoOf(utils, 0).props as ViewProps).onFirstFrameRender());
+    await flush();
+    expect(within(utils.getByTestId("stories-face-0")).getAllByTestId("highlight-poster")).toHaveLength(1);
+  });
+
+  describe("B1: toward next with no next face", () => {
+    beforeEach(() => jest.useFakeTimers());
+
+    // Reanimated applies a shared value change on the next (fake) frame.
+    async function frame() {
+      await act(async () => {
+        jest.advanceTimersByTime(0);
+      });
+    }
+
+    function rotateOf(utils: ReturnType<typeof render>, index: number): number {
+      const style = getAnimatedStyle(utils.getByTestId(`stories-cube-face-${index}`) as never) as { transform?: Array<{ rotateY?: string }> };
+      const r = style.transform?.find((t) => t.rotateY !== undefined)?.rotateY ?? "0deg";
+      return Math.abs(parseFloat(r));
+    }
+
+    it("the current face rubber-bands (at most 18% of a turn) while the next page is on its way, then holds and moves on when it lands", async () => {
+      let resolve: (items: ReelItem[]) => void = () => {};
+      const loadMore = jest.fn(() => new Promise<ReelItem[]>((r) => (resolve = r)));
+      const utils = await openLane([reel(1), reel(2)], 1, loadMore);
+      await drag(-300, 0, false);
+      await frame();
+      // The face never turns away over the void: 18% of 90 degrees at most.
+      expect(rotateOf(utils, 1)).toBeLessThanOrEqual(0.18 * 90 + 0.001);
+      await settleSprings();
+      expect(utils.h.onActiveChange).toHaveBeenCalledTimes(1);
+      expect(utils.h.onRequestClose).not.toHaveBeenCalled();
+      await act(async () => resolve([reel(3)]));
+      await flush();
+      expect(utils.h.onActiveChange).toHaveBeenLastCalledWith("h3", 2);
+    });
+
+    it("with a next face the turn still follows the finger", async () => {
+      const utils = await openLane([reel(1), reel(2), reel(3)], 0);
+      await drag(-200, 0, false);
+      await frame();
+      expect(rotateOf(utils, 0)).toBeGreaterThan(0.18 * 90);
+      await settleSprings();
+    });
+  });
+
+  describe("C4: callbacks outside React's error boundary never crash the app", () => {
+    it("a landing that throws in a cube commit is reported under reels.guard and the cube is free again", async () => {
+      jest.useFakeTimers();
+      const utils = await openLane([reel(1), reel(2), reel(3)], 0);
+      utils.h.onActiveChange.mockImplementationOnce(() => {
+        throw new Error("boom");
+      });
+      await drag(-300);
+      expect(mockCaptureException).toHaveBeenCalledWith(expect.any(Error), undefined, { "reels.guard": "gesture.commit" });
+      // Still usable.
+      await tap(300);
+      expect(utils.h.onActiveChange).toHaveBeenCalled();
+    });
+
+    it("a throw in a player event listener is reported and the next events still arrive", async () => {
+      const utils = await openLane([reel(1), reel(2)], 0);
+      await flush(8);
+      utils.h.onReelWatched.mockImplementationOnce(() => {
+        throw new Error("watched");
+      });
+      await act(async () => playerOf(0).emit("playToEnd"));
+      await flush();
+      expect(mockCaptureException).toHaveBeenCalledWith(expect.any(Error), undefined, { "reels.guard": "player.play_to_end" });
+    });
+
+    it("review M2: a throw on the first frame (the hot path) is reported, not fatal", async () => {
+      jest.useFakeTimers();
+      const frameSpy = jest.spyOn(ReelPoolController.prototype, "firstFrame").mockImplementationOnce(() => {
+        throw new Error("frame");
+      });
+      const utils = await openLane([reel(1), reel(2)], 0);
+      await flush(8);
+      expect(() => (videoOf(utils, 0).props as ViewProps).onFirstFrameRender()).not.toThrow();
+      expect(mockCaptureException).toHaveBeenCalledWith(expect.any(Error), undefined, { "reels.guard": "player.first_frame" });
+      frameSpy.mockRestore();
+    });
+
+    it("a throw in the page retry timer is reported, not fatal", async () => {
+      jest.useFakeTimers();
+      let calls = 0;
+      const loadMore = jest.fn(() => {
+        calls += 1;
+        if (calls === 1) return Promise.reject(new Error("offline"));
+        throw new Error("sync throw");
+      });
+      await openLane([reel(1)], 0, loadMore as never);
+      await flush();
+      await act(async () => {
+        jest.advanceTimersByTime(2000);
+      });
+      expect(loadMore).toHaveBeenCalledTimes(2);
+      expect(mockCaptureException).toHaveBeenCalledWith(expect.any(Error), undefined, { "reels.guard": "load_retry" });
+    });
   });
 });

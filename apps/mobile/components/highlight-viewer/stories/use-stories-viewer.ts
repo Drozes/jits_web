@@ -7,6 +7,7 @@ import { prefetchReel, warmReelPoster } from "@/lib/highlight/reel-prefetch";
 import type { ReelPoolController } from "@/lib/highlight/reel-player-pool";
 import { useReelPlayerPool } from "@/lib/highlight/use-reel-player-pool";
 import { countsAsWatched } from "@/lib/highlight/reel-seen";
+import { guardReels } from "@/lib/highlight/reel-guard";
 import { ERROR_SKIP_MS, loadRetryDelay, nextDecision, type StoriesMethod } from "@/lib/highlight/stories-math";
 import { useSwipeTelemetry, type LandingMethod } from "../use-swipe-telemetry";
 import type { ReelUnplayableReason } from "../reel-binding";
@@ -233,10 +234,14 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
           s.failedFinal = true;
           return;
         }
-        s.retry = setTimeout(() => {
-          s.retry = null;
-          load();
-        }, delay);
+        // A timer runs outside React's error boundary: a throw is reported, never fatal (C4).
+        s.retry = setTimeout(
+          guardReels("load_retry", () => {
+            s.retry = null;
+            load();
+          }),
+          delay,
+        );
       });
   };
 
@@ -360,8 +365,10 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
     methodOf: (index: number): StoriesMethod => s.methods.get(index) ?? "open",
   }));
 
-  // The pool follows the current reel (it preloads the next and keeps the previous).
-  React.useEffect(() => pool.setActive(active, count), [pool, active, count]);
+  // The pool follows the current reel (it preloads the next and keeps the previous). In a
+  // layout effect (jits-19w7.3 B2): a face re-bound by a landing has its player assigned before
+  // the frame is painted, so a fast second flick never lands on a face with no slot yet.
+  React.useLayoutEffect(() => pool.setActive(active, count), [pool, active, count]);
   // A hold, a drag or the shell's open / close / dismiss pause the reel and its timer.
   React.useEffect(() => pool.setHeld(held || dragging || props.suspended), [pool, held, dragging, props.suspended]);
   // The shell turns its dismiss pan off while a sheet is open (S20).

@@ -15,7 +15,10 @@ import { CUBE_PERSPECTIVE, cubeFace } from "@/lib/highlight/stories-math";
  * faces cross-fade by |q| instead. No React state is set per frame.
  */
 export function StoriesCubeFace(props: {
-  index: number;
+  /** The reel on this face; null parks it (transparent, off to the side, still mounted). */
+  index: number | null;
+  /** The face's pooled player (names a parked face). */
+  slot: number;
   activeIndex: SharedValue<number>;
   q: SharedValue<number>;
   width: number;
@@ -26,6 +29,7 @@ export function StoriesCubeFace(props: {
 }) {
   const { index, activeIndex, q, width, reduceMotion } = props;
   const face = useAnimatedStyle(() => {
+    if (index === null) return { opacity: 0, transform: [{ perspective: CUBE_PERSPECTIVE }, { translateX: 2 * width }, { translateX: 0 }, { rotateY: "0deg" }, { translateX: 0 }] };
     const f = cubeFace(index - activeIndex.value, q.value, width, reduceMotion);
     return {
       opacity: f.opacity,
@@ -38,10 +42,10 @@ export function StoriesCubeFace(props: {
       ],
     };
   }, [index, width, reduceMotion]);
-  const dim = useAnimatedStyle(() => ({ opacity: cubeFace(index - activeIndex.value, q.value, width, reduceMotion).dim }), [index, width, reduceMotion]);
+  const dim = useAnimatedStyle(() => ({ opacity: index === null ? 0 : cubeFace(index - activeIndex.value, q.value, width, reduceMotion).dim }), [index, width, reduceMotion]);
   return (
     <Animated.View
-      testID={`stories-cube-face-${index}`}
+      testID={index === null ? `stories-cube-face-parked-${props.slot}` : `stories-cube-face-${index}`}
       pointerEvents={props.interactive ? "box-none" : "none"}
       // An off-screen face is invisible to a screen reader too.
       accessibilityElementsHidden={!props.interactive}

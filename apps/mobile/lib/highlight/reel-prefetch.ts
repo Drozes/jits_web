@@ -1,4 +1,5 @@
-import { Image } from "expo-image";
+import { Dimensions, PixelRatio } from "react-native";
+import { Image, type ImageLoadOptions } from "expo-image";
 import { supabase } from "@/lib/supabase/client";
 import {
   getHighlightProgress,
@@ -118,21 +119,41 @@ async function livePlayback(matchVideoId: string): Promise<HighlightPlayback | n
   return res.data.playback;
 }
 
+/** The densest a poster is decoded at: it only shows for moments, under or before the video. */
+export const POSTER_MAX_SCALE = 2;
+
+/**
+ * A poster is decoded at no more than the screen's points times
+ * POSTER_MAX_SCALE (jits-19w7.3 C3): a 1080x1920 poster would otherwise
+ * decode at full size on a 3x phone (about 8 MB each), memory the brief
+ * poster never needs. `maxWidth` / `maxHeight` only ever scale down.
+ */
+export function posterLoadOptions(): ImageLoadOptions {
+  const { width, height } = Dimensions.get("window");
+  const scale = Math.min(PixelRatio.get(), POSTER_MAX_SCALE);
+  return { maxWidth: Math.round(width * scale), maxHeight: Math.round(height * scale) };
+}
+
 /**
  * Warms a lane reel's poster into the image cache entry the viewer page
- * draws (`highlightPosterCacheKey`), so a landing paints it at once (spec
- * 8.5). `Image.loadAsync` takes the cache key in its source (expo-image 3).
- * Once per poster; a failure is ignored (the page loads it itself).
+ * draws (`highlightPosterCacheKey`), so a landing paints it from the cache
+ * (spec 8.5). `Image.loadAsync` takes the cache key in its source
+ * (expo-image 3; `Image.prefetch` cannot, so its entry would never be hit).
+ * The decode is capped at the screen's pixels and the returned `ImageRef`
+ * is released at once (jits-19w7.3 C3): the warm only fills the cache; the
+ * face that draws the poster holds its own ref. Once per poster; a failure
+ * is ignored (the page loads it itself).
  */
 export function warmReelPoster(item: Pick<ReelItem, "posterUrl" | "posterPath">): void {
   const cacheKey = highlightPosterCacheKey(item.posterPath);
   if (!item.posterUrl || !cacheKey || warmedPosters.has(cacheKey)) return;
   warmedPosters.add(cacheKey);
   try {
-    const load = (Image as unknown as { loadAsync?: (s: { uri: string; cacheKey: string }) => Promise<unknown> }).loadAsync;
-    void load?.({ uri: item.posterUrl, cacheKey })?.catch(() => {
-      warmedPosters.delete(cacheKey);
-    });
+    Image.loadAsync({ uri: item.posterUrl, cacheKey }, posterLoadOptions())
+      .then((ref) => ref?.release?.())
+      .catch(() => {
+        warmedPosters.delete(cacheKey);
+      });
   } catch {
     warmedPosters.delete(cacheKey);
   }

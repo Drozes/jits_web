@@ -11,12 +11,21 @@ import { StoriesGestureLayer } from "./stories-gesture-layer";
 import { StoriesCubeFace } from "./stories-cube";
 import { StoriesFace } from "./stories-face";
 import type { StoriesViewerProps } from "./stories-viewer-types";
+import { REEL_POOL_SIZE } from "@/lib/highlight/reel-pager-math";
 
-/** The current reel and its neighbours stay mounted (the cube needs them mid-turn; the pool keeps them loaded). */
-function mountedFaces(active: number, count: number, single: boolean): number[] {
+/**
+ * The reel each face shows, by face (jits-19w7.3 C2). There is one face per
+ * pooled player, mounted for the viewer's whole life (so each VideoView is
+ * created once, never per landing): face k shows the mounted reel whose
+ * index is k mod 3 (the pool's slot for it) and is parked (null) when no
+ * reel near the current one maps to it. The current reel and its neighbours
+ * are the mounted reels (the cube needs them mid-turn; the pool keeps them
+ * loaded). Single-reel mode has one face.
+ */
+export function faceIndices(active: number, count: number, single: boolean): (number | null)[] {
   if (single) return [0];
-  const out: number[] = [];
-  for (let i = Math.max(0, active - 1); i <= Math.min(count - 1, active + 1); i++) out.push(i);
+  const out: (number | null)[] = Array.from({ length: REEL_POOL_SIZE }, () => null);
+  for (let i = Math.max(0, active - 1); i <= Math.min(count - 1, active + 1); i++) out[i % REEL_POOL_SIZE] = i;
   return out;
 }
 
@@ -70,32 +79,41 @@ export function StoriesViewer(props: StoriesViewerProps) {
       <StoriesChromeContext.Provider value={chrome}>
         <View testID="highlight-viewer" style={styles.fill}>
           <StoriesGestureLayer gesture={gestures.gesture} m={m} />
-          {mountedFaces(active, count, single).map((i) => {
-            const item = single ? null : (m.items[i] ?? null);
-            return (
-              <StoriesCubeFace key={item?.highlightId ?? `single-${i}`} index={i} activeIndex={gestures.activeIndex} q={gestures.q} width={width} reduceMotion={reduceMotion} interactive={i === active}>
-                <StoriesFace
-                  index={i}
-                  count={count}
-                  item={item}
-                  singleId={m.singleId}
-                  arrivalShare={m.arrivalShare}
-                  source={m.source}
-                  current={i === active}
-                  swiped={m.wasSwiped(i)}
-                  method={m.methodOf(i)}
-                  pool={m.pool}
-                  width={width}
-                  unplayable={single ? null : (m.unplayable[i] ?? null)}
-                  firstOpen={m.firstOpen}
-                  onModalChange={m.onModalChange}
-                  onVersion={m.onVersion}
-                  onUnplayable={m.onUnplayable}
-                  onClose={close}
-                />
-              </StoriesCubeFace>
-            );
-          })}
+          {/* The 3D faces must never be direct children of the viewer container: iOS then clips
+              everything behind that container's z = 0 plane, and mid-turn both faces are
+              behind it, so the whole screen went black (jits-19w7.3). collapsable={false}
+              keeps Fabric from flattening this wrapper away. Touches pass through to the
+              gesture layer (box-none). */}
+          <View testID="stories-faces" collapsable={false} style={StyleSheet.absoluteFill} pointerEvents="box-none">
+            {faceIndices(active, count, single).map((i, k) => {
+              const item = single || i === null ? null : (m.items[i] ?? null);
+              return (
+                // Keyed by the face's pooled player, never by the reel: a landing re-binds a face, it never remounts one.
+                <StoriesCubeFace key={`face-${k}`} index={i} slot={k} activeIndex={gestures.activeIndex} q={gestures.q} width={width} reduceMotion={reduceMotion} interactive={i === active}>
+                  <StoriesFace
+                    index={i}
+                    slot={k}
+                    count={count}
+                    item={item}
+                    singleId={m.singleId}
+                    arrivalShare={m.arrivalShare}
+                    source={m.source}
+                    current={i === active}
+                    swiped={i !== null && m.wasSwiped(i)}
+                    method={i === null ? "open" : m.methodOf(i)}
+                    pool={m.pool}
+                    width={width}
+                    unplayable={single || i === null ? null : (m.unplayable[i] ?? null)}
+                    firstOpen={m.firstOpen}
+                    onModalChange={m.onModalChange}
+                    onVersion={m.onVersion}
+                    onUnplayable={m.onUnplayable}
+                    onClose={close}
+                  />
+                </StoriesCubeFace>
+              );
+            })}
+          </View>
         </View>
       </StoriesChromeContext.Provider>
     </ForceDarkTheme>

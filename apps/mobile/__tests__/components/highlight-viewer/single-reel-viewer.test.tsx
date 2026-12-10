@@ -39,7 +39,10 @@ jest.mock("lucide-react-native", () => {
 jest.mock("expo-image", () => {
   const R = require("react");
   const RN = require("react-native");
-  return { Image: (props: Record<string, unknown>) => R.createElement(RN.View, props) };
+  const Image = (props: Record<string, unknown>) => R.createElement(RN.View, props);
+  // The viewer holds its posters as decoded refs (jits-19w7.3 B2); none here, so it draws from the URL.
+  Image.loadAsync = () => Promise.resolve(null);
+  return { Image };
 });
 jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 // The signed-in athlete: the single-reel viewer is always their own reel.
@@ -293,6 +296,9 @@ async function firstFrame(utils: ReturnType<typeof render>) {
     // The global expo-video mock has no emitter: call the pool's playing listeners directly.
     const player = view.props.player;
     player.playing = true;
+    // The item loaded (the pool accepts a first frame only for its current item, jits-19w7.3 m2).
+    const url = player.replaceAsync.mock.calls.at(-1)?.[0];
+    for (const [event, fn] of player.addListener.mock.calls) if (event === "sourceLoad") fn({ videoSource: url });
     for (const [event, fn] of player.addListener.mock.calls) if (event === "playingChange") fn({ isPlaying: true });
     view.props.onFirstFrameRender();
   });
