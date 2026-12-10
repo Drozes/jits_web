@@ -38,6 +38,7 @@ function mockClient(tables: {
   athletes: Row[];
   sessions: Row[];
   memberCounts?: Row[];
+  managers?: Row[];
 }) {
   function builder(data: Row[]) {
     const chain: Record<string, unknown> = {};
@@ -57,6 +58,7 @@ function mockClient(tables: {
       if (table === "gyms") return builder(tables.gyms);
       if (table === "athletes") return builder(tables.athletes);
       if (table === "sessions") return builder(tables.sessions);
+      if (table === "gym_managers") return builder(tables.managers ?? []);
       throw new Error(`unexpected table ${table}`);
     },
     // Member counts are aggregated server side now (jits-icei.2), so the client
@@ -79,6 +81,9 @@ describe("getGymsWithSessions live/joinable rule (jits-3ie.2)", () => {
     const client = mockClient({
       gyms: [{ id: "g1", name: "Past Gym", city: "X", status: "active" }],
       athletes: [],
+      // Listed through its members: a stale session alone no longer lists a
+      // gym (jits-jtqh), and this test is about the LIVE mark.
+      memberCounts: [{ gym_id: "g1", member_count: 2 }],
       sessions: [
         {
           id: "s1",
@@ -288,6 +293,7 @@ describe("getGymsWithSessions member counts (jits-icei.2)", () => {
       {
         gyms: [{ data: [{ id: "g1", name: "Gym One", city: "X", status: "active" }] }],
         sessions: [{ data: [] }],
+        gym_managers: [{ data: [] }],
       },
       { get_gym_member_counts: { data: [{ gym_id: "g1", member_count: 4 }] } },
     );
@@ -318,6 +324,7 @@ describe("getGymsWithSessions member counts (jits-icei.2)", () => {
             ],
           },
         ],
+        gym_managers: [{ data: [] }],
       },
       { get_gym_member_counts: { error: { code: "PGRST202", message: "not found" } } },
     );
@@ -334,6 +341,7 @@ describe("getGymsWithSessionsResult (jits-icei.5)", () => {
       {
         gyms: [{ error: { code: "08006", message: "connection failure" } }],
         sessions: [{ data: [] }],
+        gym_managers: [{ data: [] }],
       },
       { get_gym_member_counts: { data: [{ gym_id: "g1", member_count: 3 }] } },
     );
@@ -346,6 +354,7 @@ describe("getGymsWithSessionsResult (jits-icei.5)", () => {
       {
         gyms: [{ data: [{ id: "g1", name: "Gym One", city: "X", status: "active" }] }],
         sessions: [{ error: { code: "08006", message: "connection failure" } }],
+        gym_managers: [{ data: [] }],
       },
       { get_gym_member_counts: { data: [] } },
     );
@@ -360,6 +369,7 @@ describe("getGymsWithSessionsResult (jits-icei.5)", () => {
       {
         gyms: [{ data: [{ id: "g1", name: "Gym One", city: "X", status: "active" }] }],
         sessions: [{ data: [] }],
+        gym_managers: [{ data: [] }],
       },
       { get_gym_member_counts: { data: [{ gym_id: "g1", member_count: 3 }] } },
     );
@@ -376,6 +386,7 @@ describe("getGymsWithSessionsResult (jits-icei.5)", () => {
       {
         gyms: [{ data: [{ id: "g1", name: "Gym One", city: "X", status: "active" }] }],
         sessions: [{ error: { code: "08006", message: "connection failure" } }],
+        gym_managers: [{ data: [] }],
       },
       { get_gym_member_counts: { data: [{ gym_id: "g1", member_count: 3 }] } },
     );
@@ -405,7 +416,10 @@ function directoryClient(opts: {
   gyms: Row[];
   memberCounts?: Row[];
   sessions?: Row[];
+  managers?: Row[];
   memberCountsError?: unknown;
+  sessionsError?: unknown;
+  managersError?: unknown;
   failGymsCall?: number;
 }) {
   const gymsCalls: GymsCall[] = [];
@@ -444,7 +458,23 @@ function directoryClient(opts: {
       select: () => chain,
       in: () => chain,
       then: (resolve: (v: Resp) => unknown) =>
-        resolve({ data: opts.sessions ?? [], error: null }),
+        resolve(
+          opts.sessionsError
+            ? { data: null, error: opts.sessionsError }
+            : { data: opts.sessions ?? [], error: null },
+        ),
+    };
+    return chain;
+  }
+  function managersBuilder() {
+    const chain: Record<string, unknown> = {
+      select: () => chain,
+      then: (resolve: (v: Resp) => unknown) =>
+        resolve(
+          opts.managersError
+            ? { data: null, error: opts.managersError }
+            : { data: opts.managers ?? [], error: null },
+        ),
     };
     return chain;
   }
@@ -453,6 +483,7 @@ function directoryClient(opts: {
       reads.push(table);
       if (table === "gyms") return gymsBuilder();
       if (table === "sessions") return sessionsBuilder();
+      if (table === "gym_managers") return managersBuilder();
       throw new Error(`unexpected read of ${table}`);
     },
     rpc(fn: string) {
@@ -572,6 +603,63 @@ describe("getGymsWithSessionsResult directory composition (jits-jtqh)", () => {
     const rest = result.data.slice(1).map((g) => g.name);
     expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b)));
   });
+
+  it("lists a managed gym with no members and no sessions, so its manager keeps the link to it", async () => {
+    // Web /gyms has no gym search (the finder filters this list by city), so a
+    // gym left off this list is reachable only by URL, and its manager would
+    // lose the path to /gyms/<id>/manage.
+    const { client, gymsCalls } = directoryClient({
+      gyms: [gymRow("g1", "Managed"), gymRow("g2", "Nobody")],
+      managers: [{ gym_id: "g1" }],
+    });
+    const result = await getGymsWithSessionsResult(client);
+    expect(gymsCalls[0].ids).toEqual(["g1"]);
+    expect(result.ok && result.data).toEqual([
+      expect.objectContaining({ id: "g1", memberCount: 0, activeSessions: 0, upcomingSessions: 0 }),
+    ]);
+  });
+
+  it("does not list a gym whose only sessions are stale (ended live, or scheduled in the past)", async () => {
+    const { client, gymsCalls } = directoryClient({
+      gyms: [gymRow("g1", "Stale"), gymRow("g2", "Upcoming")],
+      sessions: [
+        { id: "s1", gym_id: "g1", status: "active", scheduled_start: past(), scheduled_end: past() },
+        { id: "s2", gym_id: "g1", status: "scheduled", scheduled_start: past(), scheduled_end: future() },
+        upcoming("g2"),
+      ],
+    });
+    const result = await getGymsWithSessionsResult(client);
+    expect(gymsCalls.flatMap((c) => c.ids)).toEqual(["g2"]);
+    expect(result.ok && result.data.map((g) => g.id)).toEqual(["g2"]);
+  });
+
+  it.each([
+    ["sessions", { sessionsError: { code: "08006", message: "down" } }],
+    ["member counts", { memberCountsError: { code: "08006", message: "down" } }],
+    ["gym managers", { managersError: { code: "08006", message: "down" } }],
+  ])(
+    "reports failure without reading gyms when the %s read fails, while the legacy wrapper still reads them",
+    async (_label, failure) => {
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const opts = {
+        gyms: [gymRow("g1"), gymRow("g2")],
+        memberCounts: [{ gym_id: "g1", member_count: 2 }],
+        sessions: [upcoming("g1")],
+        managers: [{ gym_id: "g2" }],
+        ...failure,
+      };
+      const strict = directoryClient(opts);
+      const result = await getGymsWithSessionsResult(strict.client);
+      expect(result.ok).toBe(false);
+      expect(strict.reads).not.toContain("gyms");
+
+      const lenient = directoryClient(opts);
+      const legacy = await getGymsWithSessions(lenient.client);
+      expect(lenient.reads).toContain("gyms");
+      expect(legacy.length).toBeGreaterThan(0);
+      spy.mockRestore();
+    },
+  );
 
   it("reports failure when any one chunk fails, while the legacy wrapper keeps the rest", async () => {
     const total = GYM_LIST_ID_CHUNK + 1;

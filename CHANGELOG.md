@@ -10,6 +10,13 @@
 - `packages/shared/src/api/queries.ts`: the candidate gyms are the union of `get_gym_member_counts` rows and active/scheduled session gym ids; only those are read, by id (`in("id", ...)`, `status = 'active'`), in parallel chunks of the new exported `GYM_LIST_ID_CHUNK` (100). A gym with no members and no sessions is no longer in the list (it is found through gym search). Unlisted, merged and inactive gyms stay out through the status filter. A failed `get_gym_member_counts` read is now fatal for `getGymsWithSessionsResult` (it used to degrade counts to 0), because the counts now decide which gyms are listed; the legacy `getGymsWithSessions` still returns whatever it built.
 - `packages/shared/src/api/queries.test.ts`: directory composition tests (empty, members only, sessions only, both, status filter, chunking with merge and sort, one failed chunk) and the existing tests updated to the new candidate rule.
 
+**Fixed** (review follow-up)
+- `packages/shared/src/api/queries.ts`: gyms with a `gym_managers` row are candidates too, so the manager of a gym with no members and no sessions keeps the link from `/gyms` to `/gyms/<id>/manage` (web has no gym search; the finder only filters this list by city, so the earlier "found through gym search" note was wrong). `gym_managers` is readable by every authenticated user and `/gyms` runs behind `requireAthlete()`, so every managed gym is listed for everyone. A failed managers read is fatal for `getGymsWithSessionsResult`.
+- `packages/shared/src/api/queries.ts`: sessions add a gym to the candidates only when live (`active`, ending in the future) or upcoming (`scheduled`, starting in the future), the same test the counts use (new `gymListSessionState`), so stale sessions no longer list empty gyms.
+- `packages/shared/src/api/queries.ts`: `getGymsWithSessionsResult` skips the chunked gyms reads when the sessions, member-count or managers read already failed; the legacy `getGymsWithSessions` still reads them and returns what it built.
+- Known limit, documented in code and filed as jits-f4ll: `get_gym_member_counts` returns a table, so it and the sessions and managers reads are each capped at PostgREST's 1,000 rows.
+- `packages/shared/src/api/queries.test.ts`: managed gym listed, stale sessions not listed, and no gyms read after a failed sessions, member-count or managers read (legacy still reads).
+
 ### Mobile: no client-side fetch of every active gym (jits-jtqh)
 
 PostgREST caps a response at 1,000 rows and production will hold about 8,700 seeded gyms, so no mobile code path reads the whole active gym list any more. JS only (OTA-eligible, runtime 1.1, ships with Option E); no backend change.
