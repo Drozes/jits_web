@@ -21,7 +21,8 @@ const entry = (id: string, athletes: number, days: number, extra: Partial<Unlist
   instagram_handle: null,
   athlete_count: athletes,
   waiting_days: days,
-  created_at: null,
+  // The server's created_at, derived from waiting_days (oldest = most days).
+  created_at: new Date(Date.UTC(2026, 11, 10) - days * 86_400_000).toISOString(),
   staff_claim: null,
   ...extra,
 });
@@ -68,6 +69,16 @@ describe("survivor", () => {
     expect(effectiveSurvivor([a, b], null)?.gym_id).toBe("b");
     expect(effectiveSurvivor([], null)).toBeNull();
   });
+  it("an athlete tie on the same day goes to the smaller gym_id (server order)", () => {
+    const at = "2026-12-09T10:00:00.000Z";
+    const x = entry("x", 2, 1, { created_at: at });
+    const w = entry("w", 2, 1, { created_at: at });
+    expect(effectiveSurvivor([x, w], null)?.gym_id).toBe("w");
+    const earlier = entry("z", 2, 1, { created_at: "2026-12-09T09:00:00.000Z" });
+    expect(effectiveSurvivor([x, w, earlier], null)?.gym_id).toBe("z");
+    const unknown = entry("a", 2, 1, { created_at: null });
+    expect(effectiveSurvivor([unknown, x], null)?.gym_id).toBe("x");
+  });
   it("the Keep this entry pick wins while ticked, and falls back when unticked", () => {
     expect(effectiveSurvivor([a, b, c], "a")?.gym_id).toBe("a");
     expect(effectiveSurvivor([b, c], "a")?.gym_id).toBe("c");
@@ -88,6 +99,20 @@ describe("publish claimant", () => {
     expect(publishClaimant([s, young, old], s)).toEqual(max);
     expect(publishClaimant([s], s)).toBeNull();
     expect(publishClaimant([], null)).toBeNull();
+  });
+  it("a same-day tie goes to the smaller gym_id (created_at, then gym_id)", () => {
+    const s = entry("s", 3, 1);
+    const at = "2026-12-01T12:00:00.000Z";
+    const later = entry("m", 1, 9, { created_at: at, staff_claim: jo });
+    const first = entry("k", 1, 9, { created_at: at, staff_claim: max });
+    expect(publishClaimant([s, later, first], s)).toEqual(max);
+  });
+  it("counts only claimants still on their entry (they move to the survivor)", () => {
+    const s = entry("s", 3, 1, { staff_claim: jo, athletes: [{ id: "x1", display_name: "X", status: "active" }] });
+    const o = entry("o", 1, 9, { staff_claim: max, athletes: [{ id: "p2", display_name: "Max", status: "active" }] });
+    expect(publishClaimant([s, o], s)).toEqual(max);
+    const gone = entry("o", 1, 9, { staff_claim: max, athletes: [] });
+    expect(publishClaimant([s, gone], s)).toBeNull();
   });
 });
 

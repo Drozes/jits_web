@@ -33,11 +33,23 @@ export function tickedEntries(group: UnlistedGymGroup | null, ticked: ReadonlySe
   return group ? group.entries.filter((e) => ticked.has(e.gym_id)) : [];
 }
 
-/** Most athletes first, then the oldest (`waiting_days` DESC), then the server order. */
+/**
+ * The server's entry order (`admin_get_unlisted_gym_group` and
+ * `admin_publish_gym`): oldest `created_at` first, then `gym_id`. A missing
+ * `created_at` sorts last.
+ */
+export function olderFirst(a: UnlistedGymEntry, b: UnlistedGymEntry): number {
+  const ta = a.created_at ? Date.parse(a.created_at) : Number.POSITIVE_INFINITY;
+  const tb = b.created_at ? Date.parse(b.created_at) : Number.POSITIVE_INFINITY;
+  if (ta !== tb) return ta < tb ? -1 : 1;
+  return a.gym_id < b.gym_id ? -1 : a.gym_id > b.gym_id ? 1 : 0;
+}
+
+/** Most athletes first, then the oldest entry (`created_at`, then `gym_id`), as the server orders entries. */
 function bestOf(entries: UnlistedGymEntry[]): UnlistedGymEntry | null {
   let best: UnlistedGymEntry | null = null;
   for (const e of entries) {
-    if (!best || e.athlete_count > best.athlete_count || (e.athlete_count === best.athlete_count && e.waiting_days > best.waiting_days)) {
+    if (!best || e.athlete_count > best.athlete_count || (e.athlete_count === best.athlete_count && olderFirst(e, best) < 0)) {
       best = e;
     }
   }
@@ -53,15 +65,26 @@ export function effectiveSurvivor(ticked: UnlistedGymEntry[], chosenId: string |
 }
 
 /**
- * The staff claimant a publish would make a manager, mirroring B6: the
- * survivor's claimant, else the oldest other ticked entry's claimant.
+ * Whether the claimant will be on the survivor after the merge: every
+ * athlete on a ticked entry moves there, so the claimant must still be on
+ * the claim's entry. Without the athlete list (the queue row), assume yes.
+ */
+function claimantStillOn(e: UnlistedGymEntry): boolean {
+  if (!e.staff_claim) return false;
+  if (!e.athletes) return true;
+  return e.athletes.some((a) => a.id === e.staff_claim?.id);
+}
+
+/**
+ * The staff claimant a publish would make a manager, mirroring
+ * `admin_publish_gym` (PM4): the survivor's claimant, else the oldest
+ * (`created_at`, then `gym_id`) other ticked entry's claimant, counting
+ * only claimants who will be on the survivor after the merge.
  */
 export function publishClaimant(ticked: UnlistedGymEntry[], survivor: UnlistedGymEntry | null): UnlistedGymStaffClaim | null {
   if (!survivor) return null;
-  if (survivor.staff_claim) return survivor.staff_claim;
-  const others = ticked
-    .filter((e) => e.gym_id !== survivor.gym_id && e.staff_claim)
-    .sort((a, b) => b.waiting_days - a.waiting_days);
+  if (claimantStillOn(survivor)) return survivor.staff_claim;
+  const others = ticked.filter((e) => e.gym_id !== survivor.gym_id && claimantStillOn(e)).sort(olderFirst);
   return others[0]?.staff_claim ?? null;
 }
 

@@ -19,11 +19,15 @@ export interface MergeTarget {
 }
 
 export interface MergePaneProps {
-  /** The search's starting text (the likely match, else the public name). */
+  /** The search's starting text (the likely match, else the public name; the typed name after `gym_exists`). */
   initialQuery: string;
   /** The group's city label, for ranking. */
   city: string | null;
-  /** Preselected target (publish refused with `gym_exists`). */
+  /**
+   * Preselected target (publish refused with `gym_exists`). Its name is the
+   * typed one until a search row with the same id arrives; then the row's
+   * stored name replaces it, so the confirm, push preview and toast use it.
+   */
   initialTarget?: MergeTarget | null;
   /** Ticked entries and their active athletes (AQ-10 `{k}` and `{n}`). */
   entries: number;
@@ -45,11 +49,19 @@ export function UnlistedGymMergePane(p: MergePaneProps) {
   const [target, setTarget] = React.useState<MergeTarget | null>(p.initialTarget ?? null);
   const search = useListedGymSearch(query, p.city);
   const pick = (row: GymSearchRow) => setTarget({ id: row.id, name: row.name });
+  const existingId = p.initialTarget?.id ?? null;
+  const existingRow = existingId ? search.results.find((r) => r.id === existingId) : undefined;
+  React.useEffect(() => {
+    if (!existingRow) return;
+    setTarget((t) => (t?.id === existingRow.id && t.name !== existingRow.name ? { id: existingRow.id, name: existingRow.name } : t));
+  }, [existingRow]);
 
   return (
     <View testID="unlisted-merge-pane" className="gap-4">
       {p.initialTarget ? (
-        <Text className="font-body text-body text-ink-2">{C.gymExists(p.initialTarget.name)}</Text>
+        <Text testID="unlisted-merge-exists" className="font-body text-body text-ink-2">
+          {C.gymExists(existingRow?.name ?? p.initialTarget.name)}
+        </Text>
       ) : null}
       <EloField label={C.searchListed}>
         <EloTextInput testID="unlisted-merge-search" value={query} onChangeText={setQuery} autoCorrect={false} autoCapitalize="none" placeholder={C.searchListed} />
@@ -57,7 +69,10 @@ export function UnlistedGymMergePane(p: MergePaneProps) {
       {search.loading ? (
         <ActivityIndicator color={tokens.textTertiary} />
       ) : search.failed ? (
-        <Text className="font-body text-small text-negative">{C.failed}</Text>
+        <View testID="unlisted-merge-search-failed" className="flex-row items-center gap-3">
+          <Text className="flex-1 font-body text-small text-ink-2">{C.searchFailed}</Text>
+          <Button testID="unlisted-merge-search-retry" variant="secondary" label={C.retry} height={36} onPress={search.retry} />
+        </View>
       ) : (
         <View accessibilityRole="radiogroup" className="gap-2">
           {search.results.map((row) => {

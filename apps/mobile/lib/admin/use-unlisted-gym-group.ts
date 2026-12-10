@@ -27,6 +27,8 @@ export interface PublishInput {
   mergeEntryIds: string[];
   form: GroupForm;
   grantManager: boolean;
+  /** The claimant's name, for the not-granted toast. */
+  claimantName?: string | null;
 }
 
 /**
@@ -44,6 +46,8 @@ export interface UseUnlistedGymGroupResult {
   isLoading: boolean;
   loadFailed: boolean;
   notAdmin: boolean;
+  /** The group no longer exists as an unlisted group (`gym_not_found` / `gym_not_unlisted`); go back. */
+  gone: boolean;
   ticked: ReadonlySet<string>;
   toggle: (gymId: string) => void;
   /** The admin's `Keep this entry` pick (may be unticked; see `effectiveSurvivor`). */
@@ -58,6 +62,8 @@ export interface UseUnlistedGymGroupResult {
   rename: (entryIds: string[], form: GroupForm) => Promise<GroupWriteOutcome>;
   detach: (entry: UnlistedGymEntry, athlete: UnlistedGymAthlete) => Promise<GroupWriteOutcome>;
 }
+
+const isGone = (hint: string | undefined) => hint === "gym_not_found" || hint === "gym_not_unlisted";
 
 const FAILED: GroupWriteOutcome = { kind: "failed" };
 const DONE: GroupWriteOutcome = { kind: "done" };
@@ -78,6 +84,7 @@ export function useUnlistedGymGroup(gymId: string | undefined, enabled: boolean)
   const [isLoading, setIsLoading] = React.useState(true);
   const [loadFailed, setLoadFailed] = React.useState(false);
   const [notAdmin, setNotAdmin] = React.useState(false);
+  const [gone, setGone] = React.useState(false);
   const [ticked, setTicked] = React.useState<ReadonlySet<string>>(new Set());
   const [survivorId, setSurvivorId] = React.useState<string | null>(null);
   const [form, setFormState] = React.useState<GroupForm>({ name: "", cityLabel: "", instagram: "" });
@@ -112,6 +119,12 @@ export function useUnlistedGymGroup(gymId: string | undefined, enabled: boolean)
           setTicked(allTicked(res.data));
           setFormState(prefillFrom(res.data));
         }
+      } else if (res && isGone(res.error.hint)) {
+        // Published, merged or emptied elsewhere: drop the stale group.
+        groupRef.current = null;
+        setGroup(null);
+        setGone(true);
+        toast.info(C.groupGone);
       } else {
         setLoadFailed(true);
         if (res && isNotAdmin(res.error)) setNotAdmin(true);
@@ -164,6 +177,9 @@ export function useUnlistedGymGroup(gymId: string | undefined, enabled: boolean)
         });
         if (res.ok) {
           toast.success(C.published(input.form.name.trim()));
+          if (input.grantManager && !res.data.manager_granted) {
+            toast.info(C.managerNotGranted(input.claimantName ?? C.unnamedAthlete));
+          }
           return DONE;
         }
         if (res.error.code === "GYM_EXISTS" && res.error.existingGymId) {
@@ -221,5 +237,5 @@ export function useUnlistedGymGroup(gymId: string | undefined, enabled: boolean)
     [guarded, fail, reload],
   );
 
-  return { group, isLoading, loadFailed, notAdmin, ticked, toggle, survivorId, setSurvivorId, form, setForm, busy, reload, publish, merge, rename, detach };
+  return { group, isLoading, loadFailed, notAdmin, gone, ticked, toggle, survivorId, setSurvivorId, form, setForm, busy, reload, publish, merge, rename, detach };
 }

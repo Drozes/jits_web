@@ -36,9 +36,13 @@ jest.mock("@/components/layout/app-header", () => ({
   },
 }));
 jest.mock("@/components/layout/page-container", () => ({
-  PageContainer: ({ children }: { children: React.ReactNode }) => {
+  PageContainer: ({ children, ...rest }: { children: React.ReactNode }) => {
     const RN = require("react-native");
-    return <RN.View>{children}</RN.View>;
+    return (
+      <RN.View testID="page-container" {...rest}>
+        {children}
+      </RN.View>
+    );
   },
 }));
 jest.mock("@/components/profile-setup/city-autocomplete", () => ({
@@ -67,7 +71,7 @@ jest.mock("expo-router", () => ({
     R.useEffect(cb, [cb]);
   },
 }));
-const mockToast = { success: jest.fn(), error: jest.fn() };
+const mockToast = { success: jest.fn(), error: jest.fn(), info: jest.fn() };
 jest.mock("@/components/ui/toast", () => ({
   get toast() {
     return mockToast;
@@ -132,7 +136,7 @@ const QUEUE_GROUP = {
 const DETAIL = {
   ...QUEUE_GROUP,
   entries: [
-    entry("u1", "ronin bjj", 4, { staff_claim: JO, athletes: [SAM] }),
+    entry("u1", "ronin bjj", 4, { staff_claim: JO, athletes: [SAM, { ...JO, status: "active" }] }),
     entry("u2", "ronin bjj etobicoke", 1, { athletes: [DEV], city_label: "Etobicoke, ON, Canada" }),
   ],
 };
@@ -174,7 +178,7 @@ beforeEach(() => {
     data: { merge_log_id: 7, gym_id: "u9", target_gym_id: "l2", status: "unlisted", athletes_moved_back: 1, cleared_staff_claim_athlete_id: null, claimant_manager_kept: false },
   });
   mockApi.get.mockResolvedValue({ ok: true, data: DETAIL });
-  mockApi.publish.mockResolvedValue({ ok: true, data: { gym_id: "u1" } });
+  mockApi.publish.mockResolvedValue({ ok: true, data: { gym_id: "u1", manager_granted: true } });
   mockApi.merge.mockResolvedValue({ ok: true, data: { target_gym_id: "l1" } });
   mockApi.rename.mockResolvedValue({ ok: true, data: { gym_id: "u1" } });
   mockApi.detach.mockResolvedValue({ ok: true, data: { athlete_id: "a1", gym_id: "u1", already_detached: false } });
@@ -276,6 +280,37 @@ describe("queue", () => {
     expect(mockToast.success).toHaveBeenCalledWith("Removed Jordan Lee as manager");
   });
 
+  it("a failed manager removal toasts AQ-12", async () => {
+    mockApi.undo.mockResolvedValue({
+      ok: true,
+      data: { merge_log_id: 7, gym_id: "u9", target_gym_id: "l2", status: "unlisted", athletes_moved_back: 1, cleared_staff_claim_athlete_id: "p1", claimant_manager_kept: true },
+    });
+    mockApi.get.mockResolvedValue({ ok: true, data: { ...DETAIL, entries: [{ ...DETAIL.entries[0], athletes: [{ id: "p1", display_name: "Jordan Lee", status: "active" }] }] } });
+    mockRemove.mockResolvedValue({ ok: false, error: { code: "UNKNOWN" } });
+    const r = render(<QueueScreen />);
+    await settle();
+    fireEvent.press(r.getByTestId("gym-merge-undo-7"));
+    await press("Undo");
+    await settle();
+    expect(lastAlert()[1]).toBe("Jordan Lee is back on the unlisted entry but is still a manager of Lotus Club Ottawa.");
+    await press("Remove");
+    await settle();
+    expect(mockToast.error).toHaveBeenCalledWith("Couldn't save. Try again.");
+    expect(mockToast.success).not.toHaveBeenCalledWith("Removed Jordan Lee as manager");
+  });
+
+  it("a re-read keeps the list on screen (spinner on the first load only)", async () => {
+    const r = render(<QueueScreen />);
+    await settle();
+    let resolve: (v: unknown) => void = () => {};
+    mockApi.list.mockReturnValueOnce(new Promise((x) => (resolve = x)));
+    fireEvent.press(r.getByTestId("unlisted-refresh"));
+    expect(r.queryByTestId("unlisted-loading")).toBeNull();
+    expect(r.getByTestId("unlisted-group-u1")).toBeTruthy();
+    await act(async () => resolve({ ok: true, data: [QUEUE_GROUP] }));
+    await settle();
+  });
+
   it("a merge already undone shows UNDONE and no Undo", async () => {
     mockApi.merges.mockResolvedValue({ ok: true, data: [{ ...MERGE, can_undo: false, undone_at: "2026-12-10T00:00:00Z" }] });
     const r = render(<QueueScreen />);
@@ -303,8 +338,8 @@ describe("group detail", () => {
   it("shows ticked entries, athletes, the claimant, the prefilled form and the likely match", async () => {
     const r = await open();
     expect(mockApi.get).toHaveBeenCalledWith({ tag: "client" }, "u1");
-    expect(r.getByTestId("unlisted-entry-tick-u1").props.accessibilityState).toEqual({ checked: true });
-    expect(r.getByTestId("unlisted-entry-tick-u2").props.accessibilityState).toEqual({ checked: true });
+    expect(r.getByTestId("unlisted-entry-tick-u1").props.accessibilityState).toMatchObject({ checked: true });
+    expect(r.getByTestId("unlisted-entry-tick-u2").props.accessibilityState).toMatchObject({ checked: true });
     expect(r.getByText("Toronto, ON · 4 athletes · waiting 4 days")).toBeTruthy();
     expect(r.getByText("Owner or coach: Jordan Lee")).toBeTruthy();
     expect(r.getByText("Sam Okafor")).toBeTruthy();
@@ -312,7 +347,7 @@ describe("group detail", () => {
     expect(r.getByTestId("unlisted-form-city")).toHaveTextContent("Toronto, ON, Canada");
     expect(r.getByTestId("unlisted-group-likely")).toBeTruthy();
     // The busiest ticked entry is the survivor by default.
-    expect(r.getByTestId("unlisted-entry-keep-u1").props.accessibilityState).toEqual({ checked: true });
+    expect(r.getByTestId("unlisted-entry-keep-u1").props.accessibilityState).toMatchObject({ checked: true });
   });
 
   it("publish confirm (AQ-9) with the manager switch sends the atomic grant and goes back", async () => {
@@ -436,10 +471,107 @@ describe("group detail", () => {
   });
 
   it("a failed group read offers Retry", async () => {
-    mockApi.get.mockResolvedValueOnce({ ok: false, error: { code: "ADMIN_GYM_ACTION_FAILED", hint: "gym_not_unlisted" } });
+    mockApi.get.mockResolvedValueOnce({ ok: false, error: { code: "ADMIN_GYM_ACTION_FAILED", hint: "invalid_arguments" } });
     const r = await open();
     fireEvent.press(r.getByTestId("unlisted-group-retry"));
     await settle();
     expect(r.getByTestId("unlisted-publish")).toBeTruthy();
+  });
+
+  it("a group handled elsewhere (gym_not_unlisted) toasts and goes back to the queue", async () => {
+    mockApi.get.mockResolvedValueOnce({ ok: false, error: { code: "ADMIN_GYM_ACTION_FAILED", hint: "gym_not_unlisted" } });
+    const r = await open();
+    expect(mockToast.info).toHaveBeenCalledWith("This group was already handled.");
+    expect(mockBack).toHaveBeenCalled();
+    expect(r.queryByTestId("unlisted-group-failed")).toBeNull();
+  });
+
+  it("a failed re-read after a detach shows the failed plate with Retry above the group", async () => {
+    const r = await open();
+    mockApi.get.mockResolvedValueOnce({ ok: false, error: { code: "UNKNOWN" } });
+    fireEvent.press(r.getByTestId("unlisted-detach-a2"));
+    await press("Detach");
+    await settle();
+    expect(r.getByTestId("unlisted-group-failed")).toBeTruthy();
+    expect(r.getByTestId("unlisted-publish")).toBeTruthy();
+    fireEvent.press(r.getByTestId("unlisted-group-retry"));
+    await settle();
+    expect(r.queryByTestId("unlisted-group-failed")).toBeNull();
+  });
+
+  it("a re-read that finds the group handled after a detach goes back", async () => {
+    const r = await open();
+    mockApi.get.mockResolvedValueOnce({ ok: false, error: { code: "ADMIN_GYM_ACTION_FAILED", hint: "gym_not_found" } });
+    fireEvent.press(r.getByTestId("unlisted-detach-a2"));
+    await press("Detach");
+    await settle();
+    expect(mockBack).toHaveBeenCalled();
+    expect(r.queryByTestId("unlisted-publish")).toBeNull();
+  });
+
+  it("gym_exists searches the typed name and switches to the listed gym's stored name", async () => {
+    mockApi.publish.mockResolvedValue({ ok: false, error: { code: "GYM_EXISTS", hint: "gym_exists", existingGymId: "l9" } });
+    mockApi.search.mockResolvedValue({ ok: true, data: [{ id: "l9", name: "Ronin BJJ Toronto", city: "Toronto", region: "ON", is_listed: true }] });
+    jest.useFakeTimers();
+    const r = await open();
+    fireEvent.press(r.getByTestId("unlisted-publish"));
+    fireEvent.press(r.getByTestId("unlisted-publish-confirm"));
+    await settle();
+    expect(r.getByTestId("unlisted-merge-search").props.value).toBe("Ronin BJJ");
+    await act(async () => {
+      jest.advanceTimersByTime(300);
+    });
+    await settle();
+    jest.useRealTimers();
+    expect(mockApi.search.mock.calls[0][1]).toMatchObject({ query: "Ronin BJJ", listedOnly: true });
+    expect(r.getByTestId("unlisted-merge-exists")).toHaveTextContent("Ronin BJJ Toronto is already listed in this city.");
+    expect(r.getByText("Merge into Ronin BJJ Toronto?")).toBeTruthy();
+    expect(r.getByTestId("unlisted-merge-push-preview")).toHaveTextContent("We linked you to Ronin BJJ Toronto.");
+    fireEvent.press(r.getByTestId("unlisted-merge-confirm"));
+    await settle();
+    expect(mockApi.merge).toHaveBeenCalledWith({ tag: "client" }, { entryIds: ["u1", "u2"], targetGymId: "l9" });
+    expect(mockToast.success).toHaveBeenCalledWith("Merged into Ronin BJJ Toronto");
+  });
+
+  it("a failed listed-gym search says so and Retry searches again", async () => {
+    mockApi.search.mockResolvedValueOnce({ ok: false, error: { code: "UNKNOWN" } });
+    jest.useFakeTimers();
+    const r = await open();
+    fireEvent.press(r.getByTestId("unlisted-merge"));
+    await act(async () => {
+      jest.advanceTimersByTime(300);
+    });
+    await settle();
+    expect(r.getByTestId("unlisted-merge-search-failed")).toHaveTextContent(/^Couldn't search gyms\./);
+    fireEvent.press(r.getByTestId("unlisted-merge-search-retry"));
+    await act(async () => {
+      jest.advanceTimersByTime(300);
+    });
+    await settle();
+    jest.useRealTimers();
+    expect(mockApi.search).toHaveBeenCalledTimes(2);
+    expect(r.getByTestId("unlisted-merge-option-l1")).toBeTruthy();
+  });
+
+  it("the scroll view lifts the form above the keyboard", async () => {
+    const r = await open();
+    const sv = r.getByTestId("page-container");
+    expect(sv.props.automaticallyAdjustKeyboardInsets).toBe(true);
+    expect(sv.props.keyboardShouldPersistTaps).toBe("handled");
+  });
+
+  it("Keep this entry is a round radio mark, and ticks lock while a write is in flight", async () => {
+    let resolve: (v: unknown) => void = () => {};
+    mockApi.detach.mockReturnValueOnce(new Promise((x) => (resolve = x)));
+    const r = await open();
+    expect(r.getByTestId("unlisted-keep-radio-on")).toBeTruthy();
+    fireEvent.press(r.getByTestId("unlisted-detach-a2"));
+    await press("Detach");
+    expect(r.getByTestId("unlisted-entry-tick-u1").props.accessibilityState).toMatchObject({ disabled: true });
+    fireEvent.press(r.getByTestId("unlisted-entry-tick-u1"));
+    expect(r.getByTestId("unlisted-entry-tick-u1").props.accessibilityState).toMatchObject({ checked: true });
+    await act(async () => resolve({ ok: true, data: { athlete_id: "a2", gym_id: "u2", already_detached: false } }));
+    await settle();
+    expect(r.getByTestId("unlisted-entry-tick-u1").props.accessibilityState).toMatchObject({ disabled: false });
   });
 });

@@ -78,7 +78,8 @@ export default function AdminUnlistedGymsScreen() {
     <>
       <AppHeader title={C.title} back />
       <PageContainer noTabBar contentContainerStyle={{ paddingTop: 24, gap: 24 }}>
-        {q.isLoading ? (
+        {/* Spinner on the first load only; a re-read keeps the list on screen. */}
+        {q.isLoading && q.groups.length === 0 && q.merges.length === 0 && !q.loadFailed ? (
           <View className="items-center py-16">
             <ActivityIndicator testID="unlisted-loading" color={tokens.textTertiary} />
           </View>
@@ -132,7 +133,7 @@ export default function AdminUnlistedGymsScreen() {
             </View>
             ) : null}
 
-            <Button variant="secondary" label={C.refresh} height={36} className="self-start" onPress={q.reload} />
+            <Button testID="unlisted-refresh" variant="secondary" label={C.refresh} height={36} className="self-start" onPress={q.reload} />
           </>
         )}
       </PageContainer>

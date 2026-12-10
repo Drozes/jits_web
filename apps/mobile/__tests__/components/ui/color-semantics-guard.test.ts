@@ -79,7 +79,6 @@ type Allow = Record<string, { lines: number; reason: string }>;
 const RED_ALLOWED: Allow = {
   "app/(app)/(tabs)/profile/stats.tsx": { lines: 1, reason: "the losses count (a negative)" },
   "app/(app)/settings/feedback.tsx": { lines: 1, reason: "the over-limit character count (an error)" },
-  "components/admin/unlisted-gym-merge-pane.tsx": { lines: 1, reason: "the listed-gym search error (AQ-12, an error)" },
   "app/(auth)/invite-code.tsx": { lines: 2, reason: "the throttled and invalid-code errors (negatives)" },
   "app/(auth)/login.tsx": { lines: 1, reason: "the Register text link (an act)" },
   "app/(auth)/signup.tsx": { lines: 1, reason: "the Sign in text link (an act)" },

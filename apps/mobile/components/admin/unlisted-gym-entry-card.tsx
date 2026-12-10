@@ -31,6 +31,15 @@ function Box({ on }: { on: boolean }) {
   );
 }
 
+/** A round radio mark (a dot is the one round shape) in the selected-state look. */
+function Radio({ on }: { on: boolean }) {
+  return (
+    <View testID={on ? "unlisted-keep-radio-on" : undefined} className={cn("h-5 w-5 items-center justify-center rounded-full border", selectionSurface(on))}>
+      {on ? <View className="h-2.5 w-2.5 rounded-full bg-ink" /> : null}
+    </View>
+  );
+}
+
 /**
  * One entry in group detail (spec 5.5 item 3, AQ-4/5/7/13): its tick, the
  * name as typed, `{City, Region} · {n} athletes · waiting {d} days`, the
@@ -45,8 +54,9 @@ export function UnlistedGymEntryCard({ entry, ticked, kept, detachingId, locked,
         dim
         testID={`unlisted-entry-tick-${entry.gym_id}`}
         accessibilityRole="checkbox"
-        accessibilityState={{ checked: ticked }}
+        accessibilityState={{ checked: ticked, disabled: locked }}
         accessibilityLabel={entry.name}
+        disabled={locked}
         onPress={onToggle}
         className="min-h-[44px] flex-row items-center gap-3"
       >
@@ -90,12 +100,13 @@ export function UnlistedGymEntryCard({ entry, ticked, kept, detachingId, locked,
           dim
           testID={`unlisted-entry-keep-${entry.gym_id}`}
           accessibilityRole="radio"
-          accessibilityState={{ checked: kept }}
+          accessibilityState={{ checked: kept, disabled: locked }}
           accessibilityLabel={`${C.keepEntry}, ${entry.name}`}
+          disabled={locked}
           onPress={onKeep}
           className="min-h-[40px] flex-row items-center gap-3 border-t border-hairline-faint pt-2"
         >
-          <Box on={kept} />
+          <Radio on={kept} />
           <Text className="font-heading text-micro uppercase tracking-caps-xl text-ink-2">{C.keepEntry}</Text>
         </StatePressable>
       ) : null}

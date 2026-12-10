@@ -8,6 +8,8 @@ export interface UseListedGymSearchResult {
   results: GymSearchRow[];
   loading: boolean;
   failed: boolean;
+  /** Runs the current query again (after a failure). */
+  retry: () => void;
 }
 
 /**
@@ -20,6 +22,8 @@ export function useListedGymSearch(query: string, city: string | null): UseListe
   const [results, setResults] = React.useState<GymSearchRow[]>([]);
   const [loading, setLoading] = React.useState(false);
   const [failed, setFailed] = React.useState(false);
+  const [attempt, setAttempt] = React.useState(0);
+  const retry = React.useCallback(() => setAttempt((n) => n + 1), []);
 
   React.useEffect(() => {
     const q = query.trim();
@@ -51,7 +55,7 @@ export function useListedGymSearch(query: string, city: string | null): UseListe
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, city]);
+  }, [query, city, attempt]);
 
-  return { results, loading, failed };
+  return { results, loading, failed, retry };
 }

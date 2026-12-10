@@ -63,3 +63,31 @@ it("drops a stale answer when the query changed", async () => {
   });
   expect(hook.result.current.results.map((r) => r.id)).toEqual(["new"]);
 });
+
+it("drops a stale answer that lands after the new one", async () => {
+  let resolveOld: (v: unknown) => void = () => {};
+  mockSearch.mockReturnValueOnce(new Promise((r) => (resolveOld = r))).mockResolvedValueOnce({ ok: true, data: [row("new")] });
+  const hook = renderHook(({ q }: { q: string }) => useListedGymSearch(q, null), { initialProps: { q: "old" } });
+  await flush();
+  hook.rerender({ q: "new" });
+  await flush();
+  expect(hook.result.current.results.map((r) => r.id)).toEqual(["new"]);
+  await act(async () => {
+    resolveOld({ ok: false, error: { code: "UNKNOWN" } });
+  });
+  expect(hook.result.current.results.map((r) => r.id)).toEqual(["new"]);
+  expect(hook.result.current.failed).toBe(false);
+});
+
+it("retry runs the same query again after a failure", async () => {
+  mockSearch.mockResolvedValueOnce({ ok: false, error: { code: "UNKNOWN" } }).mockResolvedValueOnce({ ok: true, data: [row("l1")] });
+  const hook = renderHook(() => useListedGymSearch("ronin", null));
+  await flush();
+  expect(hook.result.current.failed).toBe(true);
+  act(() => hook.result.current.retry());
+  await flush();
+  expect(mockSearch).toHaveBeenCalledTimes(2);
+  expect(mockSearch.mock.calls[1][1]).toMatchObject({ query: "ronin" });
+  expect(hook.result.current.failed).toBe(false);
+  expect(hook.result.current.results.map((r) => r.id)).toEqual(["l1"]);
+});

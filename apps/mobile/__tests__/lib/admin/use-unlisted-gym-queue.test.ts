@@ -20,7 +20,7 @@ jest.mock("@jits/shared/api/gyms", () => ({
 const mockRemove = jest.fn();
 jest.mock("@jits/shared/api/mutations", () => ({ removeGymManager: (...a: unknown[]) => mockRemove(...a) }));
 jest.mock("@/lib/supabase/client", () => ({ supabase: { tag: "client" } }));
-const mockToast = { success: jest.fn(), error: jest.fn() };
+const mockToast = { success: jest.fn(), error: jest.fn(), info: jest.fn() };
 jest.mock("@/components/ui/toast", () => ({
   get toast() {
     return mockToast;

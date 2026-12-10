@@ -23,7 +23,7 @@ jest.mock("@jits/shared/api/gyms", () => ({
 }));
 jest.mock("@jits/shared/api/mutations", () => ({ removeGymManager: jest.fn() }));
 jest.mock("@/lib/supabase/client", () => ({ supabase: { tag: "client" } }));
-const mockToast = { success: jest.fn(), error: jest.fn() };
+const mockToast = { success: jest.fn(), error: jest.fn(), info: jest.fn() };
 jest.mock("@/components/ui/toast", () => ({
   get toast() {
     return mockToast;
@@ -76,7 +76,7 @@ async function renderGroup(enabled = true) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockGet.mockResolvedValue({ ok: true, data: GROUP });
-  mockPublish.mockResolvedValue({ ok: true, data: { gym_id: "u1" } });
+  mockPublish.mockResolvedValue({ ok: true, data: { gym_id: "u1", manager_granted: true } });
   mockMerge.mockResolvedValue({ ok: true, data: { target_gym_id: "l1" } });
   mockRename.mockResolvedValue({ ok: true, data: { gym_id: "u1" } });
   mockDetach.mockResolvedValue({ ok: true, data: { athlete_id: "a1", gym_id: "u1", already_detached: false } });
@@ -107,13 +107,39 @@ describe("read", () => {
   });
 
   it("a refused read sets loadFailed; not_admin sets notAdmin", async () => {
-    mockGet.mockResolvedValue(refused("gym_not_unlisted"));
+    mockGet.mockResolvedValue(refused("invalid_arguments"));
     let hook = await renderGroup();
     expect(hook.result.current.loadFailed).toBe(true);
     expect(hook.result.current.notAdmin).toBe(false);
+    expect(hook.result.current.gone).toBe(false);
     mockGet.mockResolvedValue(refused("not_admin"));
     hook = await renderGroup();
     expect(hook.result.current.notAdmin).toBe(true);
+  });
+
+  it.each(["gym_not_unlisted", "gym_not_found"])("%s clears the group, sets gone and toasts", async (hint) => {
+    const hook = await renderGroup();
+    expect(hook.result.current.group).not.toBeNull();
+    mockGet.mockResolvedValue(refused(hint));
+    act(() => hook.result.current.reload());
+    await settle();
+    expect(hook.result.current.group).toBeNull();
+    expect(hook.result.current.gone).toBe(true);
+    expect(hook.result.current.loadFailed).toBe(false);
+    expect(mockToast.info).toHaveBeenCalledWith("This group was already handled.");
+  });
+
+  it("a failed re-read after a detach keeps the group with loadFailed", async () => {
+    const hook = await renderGroup();
+    mockGet.mockResolvedValue(refused("invalid_arguments"));
+    await act(async () => {
+      await hook.result.current.detach(GROUP.entries[0] as never, SAM);
+    });
+    await settle();
+    expect(mockToast.success).toHaveBeenCalledWith("Detached Sam Okafor");
+    expect(hook.result.current.loadFailed).toBe(true);
+    expect(hook.result.current.group).not.toBeNull();
+    expect(hook.result.current.gone).toBe(false);
   });
 
   it("ignores a read that lands after unmount (cancellation guard)", async () => {
@@ -150,6 +176,25 @@ describe("publish", () => {
     );
     expect(mockToast.success).toHaveBeenCalledWith("Published Ronin BJJ");
     expect(out).toEqual({ kind: "done" });
+  });
+
+  it("a requested grant that did not happen toasts the claimant's name", async () => {
+    mockPublish.mockResolvedValue({ ok: true, data: { gym_id: "u1", manager_granted: false } });
+    const hook = await renderGroup();
+    await act(async () => {
+      await hook.result.current.publish({ ...input(true), claimantName: "Jordan Lee" });
+    });
+    expect(mockToast.success).toHaveBeenCalledWith("Published Ronin BJJ");
+    expect(mockToast.info).toHaveBeenCalledWith("Jordan Lee was not made a manager. They are no longer on this gym.");
+  });
+
+  it("no grant requested: manager_granted false toasts nothing extra", async () => {
+    mockPublish.mockResolvedValue({ ok: true, data: { gym_id: "u1", manager_granted: false } });
+    const hook = await renderGroup();
+    await act(async () => {
+      await hook.result.current.publish(input(false));
+    });
+    expect(mockToast.info).not.toHaveBeenCalled();
   });
 
   it("gym_exists returns the listed gym's id and toasts nothing", async () => {

@@ -60,6 +60,8 @@ describe("deck strings", () => {
     expect(C.publishBody(0, 3)).toBe("Everyone can pick it. 3 athletes get a push.");
     expect(C.publishBody(1, 1)).toBe("Everyone can pick it. 1 other entry merges into it. 1 athlete gets a push.");
     expect(C.makeManager("Jordan Lee")).toBe("Make Jordan Lee a manager");
+    expect(C.publishBody(0, 0)).toBe("Everyone can pick it.");
+    expect(C.publishBody(2, 0)).toBe("Everyone can pick it. 2 other entries merge into it.");
   });
 
   it("AQ-10 to AQ-13", () => {
@@ -68,6 +70,9 @@ describe("deck strings", () => {
       "Move 5 athletes to Ronin GA. The 3 entries become redirects. Athletes get a push. You can undo this.",
     );
     expect(C.pushMerged("Ronin GA")).toBe("We linked you to Ronin GA.");
+    expect(C.mergeBody(1, 1, "Ronin GA")).toBe("Move 1 athlete to Ronin GA. The entry becomes a redirect. Athletes get a push. You can undo this.");
+    expect(C.removeManagerBody("Jordan Lee", "Ronin GA")).toBe("Jordan Lee is back on the unlisted entry but is still a manager of Ronin GA.");
+    expect(C.searchFailed).toBe("Couldn't search gyms.");
     expect([C.recentMerges, C.undo, C.undoTitle]).toEqual(["Recent merges", "Undo", "Undo this merge?"]);
     expect(C.detachTitle("Sam")).toBe("Detach Sam?");
     expect(C.detachBody("Sam")).toBe("Sam becomes a free agent and gets a push asking them to pick their gym again.");

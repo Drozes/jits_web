@@ -47,6 +47,11 @@ export default function AdminUnlistedGymGroupScreen() {
   const g = useUnlistedGymGroup(gymId, isAdmin);
   const [pane, setPane] = React.useState<Pane>({ kind: "form" });
   const [grantManager, setGrantManager] = React.useState(true);
+  const gone = g.gone;
+  React.useEffect(() => {
+    // The group was handled elsewhere (the hook toasted): back to the queue.
+    if (gone) router.back();
+  }, [gone, router]);
 
   if ((!authLoading && !isAdmin) || g.notAdmin) return <Redirect href="/" />;
 
@@ -66,6 +71,7 @@ export default function AdminUnlistedGymGroupScreen() {
       mergeEntryIds: ticked.filter((e) => e.gym_id !== survivor.gym_id).map((e) => e.gym_id),
       form: g.form,
       grantManager: !!claimant && grantManager,
+      claimantName: claimant?.display_name ?? null,
     });
     if (out.kind === "done") router.back();
     else if (out.kind === "exists") setPane({ kind: "merge", existing: { id: out.existingGymId, name: g.form.name.trim() } });
@@ -77,25 +83,28 @@ export default function AdminUnlistedGymGroupScreen() {
     );
     if (out.kind === "done") router.back();
   };
+  const failedPlate = (
+    <Plate variant="loss" testID="unlisted-group-failed" className="gap-3">
+      <Text className="font-body text-body text-ink">{C.failed}</Text>
+      <View className="flex-row gap-3">
+        <Button testID="unlisted-group-retry" variant="secondary" label={C.retry} height={36} onPress={g.reload} />
+        {group ? null : <Button variant="ghost" label={C.back} height={36} onPress={() => router.back()} />}
+      </View>
+    </Plate>
+  );
   const detach = (entry: UnlistedGymEntry, a: UnlistedGymAthlete) =>
     confirmDetach(a.display_name ?? C.unnamedAthlete, () => void g.detach(entry, a));
 
   return (
     <>
       <AppHeader title={group?.entries[0]?.name ?? C.title} back />
-      <PageContainer noTabBar keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingTop: 18, gap: 18 }}>
+      <PageContainer noTabBar keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={{ paddingTop: 18, gap: 18 }}>
         {g.isLoading && !group ? (
           <View className="items-center py-16">
             <ActivityIndicator testID="unlisted-group-loading" color={tokens.textTertiary} />
           </View>
         ) : !group ? (
-          <Plate variant="loss" className="gap-3">
-            <Text className="font-body text-body text-ink">{C.failed}</Text>
-            <View className="flex-row gap-3">
-              <Button testID="unlisted-group-retry" variant="secondary" label={C.retry} height={36} onPress={g.reload} />
-              <Button variant="ghost" label={C.back} height={36} onPress={() => router.back()} />
-            </View>
-          </Plate>
+          gone ? null : failedPlate
         ) : pane.kind === "publish" ? (
           <UnlistedGymPublishPane
             name={g.form.name.trim()}
@@ -110,7 +119,7 @@ export default function AdminUnlistedGymGroupScreen() {
           />
         ) : pane.kind === "merge" ? (
           <UnlistedGymMergePane
-            initialQuery={group.likely_match?.name ?? g.form.name}
+            initialQuery={pane.existing ? g.form.name.trim() : (group.likely_match?.name ?? g.form.name)}
             city={group.city_label}
             initialTarget={pane.existing}
             entries={ticked.length}
@@ -121,6 +130,7 @@ export default function AdminUnlistedGymGroupScreen() {
           />
         ) : (
           <>
+            {g.loadFailed ? failedPlate : null}
             <View className="gap-2">
               <Text className="font-mono tabular-nums text-micro uppercase tracking-caps-l text-ink-3">
                 {[city, athletesLabel(group.athlete_count)].filter(Boolean).join(" · ")}

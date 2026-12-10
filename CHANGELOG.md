@@ -15,6 +15,7 @@ Admin queue for the gyms athletes typed at signup (spec `specs/gym-signup-privat
 **Changed**
 - `apps/mobile/app/(app)/settings/admin.tsx`: `UNLISTED GYMS` is the top hub entry.
 - `packages/shared/src/api/gyms.ts`: `adminUndoGymMerge` also returns `cleared_staff_claim_athlete_id` and `claimant_manager_kept` (B6 review round 1).
+- Review round 1: after `gym_exists` the merge search starts from the typed name and the confirm, push preview and toast switch to the listed gym's stored name; the survivor and claimant follow the server order (`created_at`, then `gym_id`) and only count a claimant still on their entry; a requested manager grant that did not happen (`manager_granted` false) is toasted; a group handled elsewhere (`gym_not_found` / `gym_not_unlisted`) toasts and returns to the queue, and other failed re-reads show Retry above the group; group detail lifts the form above the keyboard; `The entry becomes a redirect.` for one entry, no push sentence on publish when no athlete gets one; AQ-14 remove-manager copy; `Couldn't search gyms.` with Retry in the merge search; `Keep this entry` is a round radio; ticks lock during a write; the queue spinner shows on the first load only.
 
 ### Mobile signup location card: prefill City from device location (jits-6mk1.10)
 

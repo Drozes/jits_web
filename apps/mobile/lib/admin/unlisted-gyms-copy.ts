@@ -4,6 +4,9 @@
  * screen's own copy module, so a test can pin the deck. No string has an em
  * dash, an exclamation mark or an emoji.
  *
+ * AQ-14 (remove a kept manager after an undo) is this module's addition to
+ * the deck.
+ *
  * Pluralization (AQ-4): `1 athlete`, `1 entry`, `waiting 1 day`, and
  * `waiting today` for 0 days.
  */
@@ -45,13 +48,13 @@ export const UNLISTED_GYMS_COPY = {
   publish: "Publish as new gym",
   merge: "Merge into existing gym",
   rename: "Rename only",
-  /** AQ-9: the publish confirm (the middle sentence only when k > 0). */
+  /** AQ-9: the publish confirm (the middle sentence only when k > 0, the push sentence only when n > 0). */
   publishTitle: (name: string) => `Publish ${name}?`,
   publishBody: (k: number, n: number) =>
     [
       "Everyone can pick it.",
       k > 0 ? `${k === 1 ? "1 other entry merges" : `${k} other entries merge`} into it.` : null,
-      `${athletesLabel(n)} ${n === 1 ? "gets" : "get"} a push.`,
+      n > 0 ? `${athletesLabel(n)} ${n === 1 ? "gets" : "get"} a push.` : null,
     ]
       .filter(Boolean)
       .join(" "),
@@ -63,13 +66,19 @@ export const UNLISTED_GYMS_COPY = {
   listedTag: "LISTED",
   mergeTitle: (target: string) => `Merge into ${target}?`,
   mergeBody: (n: number, k: number, target: string) =>
-    `Move ${athletesLabel(n)} to ${target}. ${k === 1 ? "The 1 entry becomes a redirect" : `The ${k} entries become redirects`}. Athletes get a push. You can undo this.`,
+    `Move ${athletesLabel(n)} to ${target}. ${k === 1 ? "The entry becomes a redirect" : `The ${k} entries become redirects`}. Athletes get a push. You can undo this.`,
   pushPreview: "Push preview",
   pushMerged: (target: string) => `We linked you to ${target}.`,
   mergeConfirm: "Merge",
   /** `gym_exists` on publish: the listed gym the admin can merge into instead. */
   gymExists: (name: string) => `${name} is already listed in this city.`,
   mergeIntoIt: "Merge into it",
+  /** The listed-gym search failed (the merge picker). */
+  searchFailed: "Couldn't search gyms.",
+  /** Publish asked for the manager grant but the claimant was no longer on the gym. */
+  managerNotGranted: (claimant: string) => `${claimant} was not made a manager. They are no longer on this gym.`,
+  /** The group was published, merged or emptied elsewhere while open. */
+  groupGone: "This group was already handled.",
   /** AQ-11. */
   recentMerges: "Recent merges",
   undo: "Undo",
@@ -89,12 +98,12 @@ export const UNLISTED_GYMS_COPY = {
   detached: (athlete: string) => `Detached ${athlete}`,
   failed: ADMIN_GYM_ERROR_MESSAGE,
   /**
-   * The B6 reviewer's condition: after an undo the claimant may still manage
-   * the target. Not in the spec deck (open question for the owner).
+   * AQ-14 (B6 reviewer's condition): after an undo the claimant may still
+   * manage the target. Not yet in the spec deck.
    */
   removeManagerTitle: (name: string) => `Remove ${name} as manager?`,
   removeManagerBody: (name: string, target: string) =>
-    `${name} moved back to the unlisted entry but still manages ${target}.`,
+    `${name} is back on the unlisted entry but is still a manager of ${target}.`,
   removeManagerConfirm: "Remove",
   keep: "Keep",
   managerRemoved: (name: string) => `Removed ${name} as manager`,
