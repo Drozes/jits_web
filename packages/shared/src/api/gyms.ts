@@ -1,18 +1,23 @@
 /**
  * Typed wrappers for the unlisted-gym RPCs (jits-6mk1.1; spec
  * `specs/gym-signup-private-gyms/spec.md` sections 8 and 9.4; backend epic
- * jr_be-8csw).
+ * jr_be-8csw; contracts in jr_be `docs/rpc-contracts.md`).
  *
- * - `searchGyms`, `previewNewGym`: jr_be B3 (`20261211100200`), landed; typed
- *   from `database.ts`.
+ * - `searchGyms`, `previewNewGym`: jr_be B3 (`20261211100200`, preview
+ *   redefined by B4 `20261211100300`), landed; typed from `database.ts`.
  * - `setMyHomeGym`, `getMyInviterGym`, `logGymCityUnsupported`: jr_be B4
- *   (`20261211100300`), NOT landed when this was written; signatures are
- *   from spec 8.3 to 8.6. See the "PENDING B4/B6" section below.
- * - The admin queue RPCs: jr_be B6 (`20261211100500`), NOT landed; spec 8.7.
+ *   (`20261211100300`, jr_be-8csw.5, contract at 84b3aa3).
+ * - The admin queue RPCs: jr_be B6 (`20261211100500`, jr_be-8csw.6, contract
+ *   at 7aa8212).
+ * B4 and B6 were still in review when this was written, so their calls go
+ * through `pendingRpc` (they are not in `database.ts` yet); see the
+ * "PENDING B4/B6" section.
  *
- * Every wrapper returns `Result<T>` and never throws. Server refusals (P0001
- * with a HINT) map through `GYM_HINTS` (spec 9.4), then the shared table. An
- * RPC that does not exist yet maps to `RPC_MISSING`.
+ * Every wrapper returns `Result<T>` and never throws. Athlete-facing
+ * refusals (P0001 with a HINT) map through `GYM_HINTS` (spec 9.4), then the
+ * shared table. Admin wrappers map every refusal except `gym_exists` to
+ * `ADMIN_GYM_ACTION_FAILED` (AQ-12) and keep the HINT. A missing function
+ * maps to `RPC_MISSING`.
  */
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "../types/database";
@@ -35,11 +40,13 @@ export interface GymDomainError extends DomainError {
   hint?: string;
   /** `gym_exists`: the listed gym the client should offer with "Use this" (GS-17). */
   existingGymId?: string;
+  /** The same call can simply be repeated (`gym_changed_retry`). */
+  retryable?: boolean;
 }
 
 export type GymResult<T> = { ok: true; data: T } | { ok: false; error: GymDomainError };
 
-/** AQ-12's error toast, the copy of every admin refusal. */
+/** AQ-12's error toast: the copy of every admin refusal, and of `gym_changed_retry`. */
 export const ADMIN_GYM_ERROR_MESSAGE = "Couldn't save. Try again.";
 
 const ADMIN_FAILED = { code: "ADMIN_GYM_ACTION_FAILED" as const, message: ADMIN_GYM_ERROR_MESSAGE };
@@ -58,32 +65,60 @@ export const GYM_HINTS: Readonly<Record<string, { code: DomainErrorCode; message
   rate_limited: { code: "RATE_LIMITED", message: "Too many new gyms today. Try again tomorrow." },
   gym_not_selectable: { code: "GYM_NOT_SELECTABLE", message: "That gym isn't available. Pick another one." },
   invalid_instagram_handle: { code: "INVALID_INSTAGRAM_HANDLE", message: "That Instagram handle isn't valid." },
+  // B4: an admin changed the join entry between the lookup and the lock; the
+  // same call can be repeated (setMyHomeGym retries once itself).
+  gym_changed_retry: { code: "GYM_CHANGED_RETRY", message: ADMIN_GYM_ERROR_MESSAGE },
   invalid_arguments: { code: "INVALID_ARGUMENTS", message: "Something's missing. Try again." },
   not_authorized: { code: "NOT_AUTHORIZED", message: "Sign in again to pick your gym." },
+  // Admin HINTs (B6 contract; spec 9.4 groups them under one code).
   not_admin: ADMIN_FAILED,
   target_not_public: ADMIN_FAILED,
   gym_not_unlisted: ADMIN_FAILED,
   gym_not_found: ADMIN_FAILED,
+  gym_not_public: ADMIN_FAILED,
   already_undone: ADMIN_FAILED,
+  merge_not_found: ADMIN_FAILED,
+  merge_not_current: ADMIN_FAILED,
   athlete_not_on_gym: ADMIN_FAILED,
+  athlete_not_found: ADMIN_FAILED,
 };
 
-/** Maps a PostgREST error from a gym RPC (spec 9.4 first, then the shared mapping). */
+/**
+ * `RPC_MISSING`: PostgREST's PGRST202 means "no function with this name AND
+ * these argument names", so a wrong argument name looks exactly like a
+ * backend that does not have the function yet.
+ */
+function missingRpc(error: PostgrestError): GymDomainError {
+  return { code: "RPC_MISSING", message: "This needs the latest backend.", raw: error };
+}
+
+/** Maps a PostgREST error from an athlete-facing gym RPC (spec 9.4 first, then the shared mapping). */
 export function mapGymRpcError(error: PostgrestError): GymDomainError {
-  if (isMissingRpcError(error)) {
-    return { code: "RPC_MISSING", message: "This needs the latest backend.", raw: error };
-  }
+  if (isMissingRpcError(error)) return missingRpc(error);
   const hint = error.hint ?? "";
   if (hint && Object.prototype.hasOwnProperty.call(GYM_HINTS, hint)) {
     const out: GymDomainError = { ...GYM_HINTS[hint], hint, raw: error };
     if (hint === "gym_exists" && typeof error.details === "string" && error.details.trim()) {
       out.existingGymId = error.details.trim();
     }
+    if (hint === "gym_changed_retry") out.retryable = true;
     return out;
   }
   const shared = domainErrorFromHint(hint, null);
   if (hint && shared.code !== "UNKNOWN") return { ...shared, hint, raw: error };
   return { ...mapPostgrestError(error), ...(hint ? { hint } : {}) };
+}
+
+/**
+ * Maps an error from an admin queue RPC: every refusal becomes
+ * `ADMIN_GYM_ACTION_FAILED` (AQ-12) with its HINT kept, except `gym_exists`
+ * (publish: merge into the listed gym instead), which keeps its code and id.
+ */
+export function mapAdminGymError(error: PostgrestError): GymDomainError {
+  if (isMissingRpcError(error)) return missingRpc(error);
+  const mapped = mapGymRpcError(error);
+  if (mapped.code === "GYM_EXISTS") return mapped;
+  return { ...ADMIN_FAILED, raw: error, ...(error.hint ? { hint: error.hint } : {}) };
 }
 
 const UNEXPECTED: GymDomainError = { code: "UNKNOWN", message: "Unexpected response from the server." };
@@ -106,17 +141,27 @@ const nums = (v: unknown): number[] => (Array.isArray(v) ? v.map(num).filter((x)
 /** A jsonb RPC result, or the single row of a TABLE result. */
 const one = (v: unknown): Row | null => (isRow(v) ? v : Array.isArray(v) && isRow(v[0]) ? v[0] : null);
 
-function rpcResult<T>(data: unknown, error: PostgrestError | null, parse: (d: unknown) => T | null): GymResult<T> {
-  if (error) return { ok: false, error: mapGymRpcError(error) };
+function parseWith<T>(
+  data: unknown,
+  error: PostgrestError | null,
+  parse: (d: unknown) => T | null,
+  mapError: (e: PostgrestError) => GymDomainError,
+): GymResult<T> {
+  if (error) return { ok: false, error: mapError(error) };
   const parsed = parse(data);
   return parsed === null ? { ok: false, error: UNEXPECTED } : { ok: true, data: parsed };
 }
+
+const rpcResult = <T>(data: unknown, error: PostgrestError | null, parse: (d: unknown) => T | null) =>
+  parseWith(data, error, parse, mapGymRpcError);
+const adminResult = <T>(data: unknown, error: PostgrestError | null, parse: (d: unknown) => T | null) =>
+  parseWith(data, error, parse, mapAdminGymError);
 
 // ---------------------------------------------------------------------------
 // search_gyms (B3, spec 8.1)
 // ---------------------------------------------------------------------------
 
-/** One `search_gyms` row (snake case, as the RPC returns it, so `rankGyms` takes it). */
+/** One `search_gyms` row (snake case, as the RPC returns it). */
 export interface GymSearchRow {
   id: string;
   name: string;
@@ -165,7 +210,12 @@ export interface SearchGymsParams {
   listedOnly?: boolean;
 }
 
-/** `search_gyms`: the picker search, server ordered (tier, prefix, score, name). */
+/**
+ * `search_gyms`: the picker search, already in server order (tier, prefix,
+ * score, name, id). Render the rows as returned: do NOT re-sort them with
+ * `rankGyms`, which is for ranking a local list the server did not order
+ * (its name collation is an approximation).
+ */
 export async function searchGyms(supabase: Client, params: SearchGymsParams): Promise<GymResult<GymSearchRow[]>> {
   const { data, error } = await supabase.rpc("search_gyms", {
     p_query: params.query,
@@ -179,7 +229,7 @@ export async function searchGyms(supabase: Client, params: SearchGymsParams): Pr
 }
 
 // ---------------------------------------------------------------------------
-// preview_new_gym (B3, spec 8.2)
+// preview_new_gym (B3, redefined by B4 on the cleaned name; spec 8.2)
 // ---------------------------------------------------------------------------
 
 export interface GymPreviewListed {
@@ -211,7 +261,7 @@ export interface GymPreview {
   listed_exact: GymPreviewListed | null;
   /** GS-18: an unlisted entry in the same city to join (signed-in only). */
   join_match: GymJoinMatch | null;
-  /** GS-19: up to 3 close listed gyms. */
+  /** GS-19: up to 3 close listed gyms, in server order. */
   did_you_mean: GymDidYouMean[];
   /** The first validation failure `set_my_home_gym` would raise, if any. */
   blocked: GymEntryProblem | null;
@@ -273,12 +323,10 @@ export async function previewNewGym(
 }
 
 // ===========================================================================
-// PENDING B4/B6. The RPCs below are not in jr_be yet (B4 20261211100300 and
-// B6 20261211100500 were being built when this was written). Names,
-// arguments and result shapes come from spec 8.3 to 8.7; the guesses where
-// the spec is silent are marked GUESS. When the slices land: run
+// PENDING B4/B6. Typed to the contracts in jr_be docs/rpc-contracts.md at
+// B4 84b3aa3 and B6 7aa8212, both still in review. When they merge: run
 // `npm run db:types`, switch `pendingRpc` calls to typed `supabase.rpc`, and
-// re-check every GUESS against `docs/rpc-contracts.md`.
+// re-check these shapes against the merged contract.
 // ===========================================================================
 
 /** Untyped RPC call for functions not yet in `database.ts`. */
@@ -290,6 +338,7 @@ function pendingRpc(supabase: Client, fn: string, args: Record<string, unknown> 
   return call.call(supabase, fn, args);
 }
 
+/** `_gym_brief`: `{id, name, city_label, status}`. */
 export interface HomeGymRef {
   id: string;
   name: string;
@@ -301,8 +350,8 @@ function parseGymRef(v: unknown): HomeGymRef | null {
   if (!isRow(v)) return null;
   const id = str(v.id);
   const name = str(v.name);
-  if (!id || !name) return null;
-  return { id, name, city_label: str(v.city_label), status: isGymStatus(v.status) ? v.status : "active" };
+  if (!id || !name || !isGymStatus(v.status)) return null;
+  return { id, name, city_label: str(v.city_label), status: v.status };
 }
 
 // --- set_my_home_gym (B4, spec 8.3) ----------------------------------------
@@ -312,6 +361,7 @@ export type SetMyHomeGymInput =
   | { mode: "existing"; gymId: string; staffClaim?: boolean }
   | { mode: "new"; name: string; cityLabel: string; instagram?: string | null; staffClaim?: boolean };
 
+/** `created` is also returned when the caller joins an entry they created (an idempotent retry). */
 export type SetMyHomeGymOutcome = "free_agent" | "set" | "joined" | "created";
 
 export interface SetMyHomeGymResult {
@@ -325,14 +375,18 @@ const OUTCOMES: readonly SetMyHomeGymOutcome[] = ["free_agent", "set", "joined",
 export function parseSetMyHomeGym(d: unknown): SetMyHomeGymResult | null {
   const r = one(d);
   if (!r || !OUTCOMES.includes(r.outcome as SetMyHomeGymOutcome)) return null;
-  return { outcome: r.outcome as SetMyHomeGymOutcome, gym: parseGymRef(r.gym) };
+  const gym = parseGymRef(r.gym);
+  if (r.outcome !== "free_agent" && !gym) return null;
+  return { outcome: r.outcome as SetMyHomeGymOutcome, gym };
 }
 
 /**
  * `set_my_home_gym`: the ONE atomic write of the caller's gym (free agent, an
  * existing gym, or a new or joined unlisted entry). Never pair it with a
  * direct `primary_gym_id` write. A pending athlete with complete fields
- * activates inside this call.
+ * activates inside this call. On `gym_changed_retry` (an admin changed the
+ * join entry mid-call) it repeats the call once: the call is idempotent
+ * through the join match, so the repeat sees the new state.
  */
 export async function setMyHomeGym(supabase: Client, input: SetMyHomeGymInput): Promise<GymResult<SetMyHomeGymResult>> {
   const args: Record<string, unknown> = { p_mode: input.mode };
@@ -345,8 +399,9 @@ export async function setMyHomeGym(supabase: Client, input: SetMyHomeGymInput): 
     if (input.instagram) args.p_instagram = input.instagram;
     if (input.staffClaim) args.p_staff_claim = true;
   }
-  const { data, error } = await pendingRpc(supabase, "set_my_home_gym", args);
-  return rpcResult(data, error, parseSetMyHomeGym);
+  let res = await pendingRpc(supabase, "set_my_home_gym", args);
+  if (res.error?.hint === "gym_changed_retry") res = await pendingRpc(supabase, "set_my_home_gym", args);
+  return rpcResult(res.data, res.error, parseSetMyHomeGym);
 }
 
 // --- get_my_inviter_gym (B4, spec 8.5) -------------------------------------
@@ -354,6 +409,7 @@ export async function setMyHomeGym(supabase: Client, input: SetMyHomeGymInput): 
 export interface InviterGym {
   inviter_athlete_id: string;
   inviter_first_name: string | null;
+  /** The ACTIVE inviter's current gym, `active` or `unlisted`. */
   gym: HomeGymRef;
 }
 
@@ -365,11 +421,13 @@ export function parseInviterGym(d: unknown): InviterGym | null {
   return inviter && gym ? { inviter_athlete_id: inviter, inviter_first_name: str(r.inviter_first_name), gym } : null;
 }
 
-/** `get_my_inviter_gym`: the inviter's current gym for GS-24, or null when there is none. */
+/** `get_my_inviter_gym`: the active inviter's current gym for GS-24, or null when there is none. Never raises server side. */
 export async function getMyInviterGym(supabase: Client): Promise<GymResult<InviterGym | null>> {
   const { data, error } = await pendingRpc(supabase, "get_my_inviter_gym");
   if (error) return { ok: false, error: mapGymRpcError(error) };
-  return { ok: true, data: data == null ? null : parseInviterGym(data) };
+  if (data == null) return { ok: true, data: null };
+  const parsed = parseInviterGym(data);
+  return parsed ? { ok: true, data: parsed } : { ok: false, error: UNEXPECTED };
 }
 
 // --- log_gym_city_unsupported (B4, spec 8.6) -------------------------------
@@ -402,27 +460,36 @@ export interface UnlistedGymEntry {
   gym_id: string;
   name: string;
   city_label: string | null;
+  instagram_handle: string | null;
   athlete_count: number;
   waiting_days: number;
+  created_at: string | null;
   staff_claim: UnlistedGymStaffClaim | null;
-  /** Only from `adminGetUnlistedGymGroup`. */
+  /** Only from `adminGetUnlistedGymGroup`: every athlete on the entry, pending included. */
   athletes?: UnlistedGymAthlete[];
 }
 
-/** GUESS: spec 8.7 types `likely_match` as jsonb without fields; assumed {gym_id|id, name, city_label}. */
+/** The best listed gym for a group (AQ-5): similarity at least 0.4, same city first. */
 export interface UnlistedGymLikelyMatch {
   gym_id: string;
   name: string;
   city_label: string | null;
+  similarity: number;
+  same_city: boolean;
 }
 
 export interface UnlistedGymGroup {
+  /** The anchor entry's id. */
   group_id: string;
+  /** Most athletes first. */
   entries: UnlistedGymEntry[];
+  /** Active athletes only. */
   athlete_count: number;
   entry_count: number;
+  /** The oldest entry's whole days. */
   waiting_days: number;
   has_staff_claim: boolean;
+  /** The anchor's. */
   city_label: string | null;
   likely_match: UnlistedGymLikelyMatch | null;
 }
@@ -436,8 +503,10 @@ function parseEntry(r: Row): UnlistedGymEntry | null {
     gym_id: gymId,
     name,
     city_label: str(r.city_label),
+    instagram_handle: str(r.instagram_handle),
     athlete_count: num(r.athlete_count) ?? 0,
     waiting_days: num(r.waiting_days) ?? 0,
+    created_at: str(r.created_at),
     staff_claim: claim ? { id: str(claim.id) as string, display_name: str(claim.display_name) } : null,
   };
   if (Array.isArray(r.athletes)) {
@@ -450,9 +519,11 @@ function parseEntry(r: Row): UnlistedGymEntry | null {
 
 function parseLikely(v: unknown): UnlistedGymLikelyMatch | null {
   if (!isRow(v)) return null;
-  const id = str(v.gym_id) ?? str(v.id);
+  const id = str(v.gym_id);
   const name = str(v.name);
-  return id && name ? { gym_id: id, name, city_label: str(v.city_label) } : null;
+  return id && name
+    ? { gym_id: id, name, city_label: str(v.city_label), similarity: num(v.similarity) ?? 0, same_city: bool(v.same_city) }
+    : null;
 }
 
 export function parseUnlistedGymGroup(r: unknown): UnlistedGymGroup | null {
@@ -474,7 +545,7 @@ export function parseUnlistedGymGroup(r: unknown): UnlistedGymGroup | null {
   };
 }
 
-/** `admin_list_unlisted_gym_groups`: the queue, clustered (AQ-2 to AQ-6). */
+/** `admin_list_unlisted_gym_groups` (TABLE): the queue, clustered (AQ-2 to AQ-6). `limit` 1..500. */
 export async function adminListUnlistedGymGroups(
   supabase: Client,
   params: { limit?: number } = {},
@@ -484,36 +555,47 @@ export async function adminListUnlistedGymGroups(
     "admin_list_unlisted_gym_groups",
     params.limit != null ? { p_limit: params.limit } : {},
   );
-  return rpcResult(data, error, (d) =>
+  return adminResult(data, error, (d) =>
     Array.isArray(d) ? d.map(parseUnlistedGymGroup).filter((g): g is UnlistedGymGroup => g !== null) : null,
   );
 }
 
-/**
- * `admin_get_unlisted_gym_group`: one group with each entry's athletes.
- * GUESS: the spec gives no return shape; assumed one group row (jsonb or a
- * one-row TABLE) in the list's shape, with `entries[].athletes`.
- */
+/** `admin_get_unlisted_gym_group` (jsonb): the group containing the gym, each entry with its athletes. */
 export async function adminGetUnlistedGymGroup(supabase: Client, gymId: string): Promise<GymResult<UnlistedGymGroup>> {
   const { data, error } = await pendingRpc(supabase, "admin_get_unlisted_gym_group", { p_gym_id: gymId });
-  return rpcResult(data, error, (d) => parseUnlistedGymGroup(one(d)));
+  return adminResult(data, error, (d) => parseUnlistedGymGroup(one(d)));
 }
 
 export interface AdminPublishGymResult {
   gym_id: string;
   merged_gym_ids: string[];
+  merge_log_ids: number[];
   athletes_notified: number;
   staff_claim_athlete_id: string | null;
+  /** `grantManager` made the claimant a manager in the same transaction. */
+  manager_granted: boolean;
+  /** A repeat on an already published survivor: no push, no audit. */
+  already_published: boolean;
 }
 
 /**
  * `admin_publish_gym`: publish the kept entry as a listed gym, merging the
- * other ticked entries into it (AQ-9). "Make {claimant} a manager" is a
- * separate `admin_add_gym_manager` call after this succeeds (PM4).
+ * other ticked entries into it (AQ-9). `grantManager` (AQ-9 "Make
+ * {claimant} a manager") makes the staff claimant a manager in the same
+ * transaction; no separate `admin_add_gym_manager` call is needed.
+ * `gym_exists` (a listed gym with this name in the city) keeps its code and
+ * `existingGymId`: merge into that gym instead.
  */
 export async function adminPublishGym(
   supabase: Client,
-  params: { gymId: string; name: string; cityLabel: string; instagram?: string | null; mergeEntryIds?: string[] },
+  params: {
+    gymId: string;
+    name: string;
+    cityLabel: string;
+    instagram?: string | null;
+    mergeEntryIds?: string[];
+    grantManager?: boolean;
+  },
 ): Promise<GymResult<AdminPublishGymResult>> {
   const args: Record<string, unknown> = {
     p_gym_id: params.gymId,
@@ -522,16 +604,20 @@ export async function adminPublishGym(
     p_merge_entry_ids: params.mergeEntryIds ?? [],
   };
   if (params.instagram) args.p_instagram = params.instagram;
+  if (params.grantManager) args.p_grant_manager = true;
   const { data, error } = await pendingRpc(supabase, "admin_publish_gym", args);
-  return rpcResult(data, error, (d) => {
+  return adminResult(data, error, (d) => {
     const r = one(d);
     const gymId = r ? str(r.gym_id) : null;
     if (!r || !gymId) return null;
     return {
       gym_id: gymId,
       merged_gym_ids: strs(r.merged_gym_ids),
+      merge_log_ids: nums(r.merge_log_ids),
       athletes_notified: num(r.athletes_notified) ?? 0,
       staff_claim_athlete_id: str(r.staff_claim_athlete_id),
+      manager_granted: bool(r.manager_granted),
+      already_published: bool(r.already_published),
     };
   });
 }
@@ -541,6 +627,7 @@ export interface AdminMergeGymsResult {
   merged_gym_ids: string[];
   athletes_moved: number;
   merge_log_ids: number[];
+  athletes_notified: number;
 }
 
 /** `admin_merge_gyms`: merge the ticked entries into a listed gym (AQ-10). Idempotent. */
@@ -552,7 +639,7 @@ export async function adminMergeGyms(
     p_entry_ids: params.entryIds,
     p_target_gym_id: params.targetGymId,
   });
-  return rpcResult(data, error, (d) => {
+  return adminResult(data, error, (d) => {
     const r = one(d);
     const target = r ? str(r.target_gym_id) : null;
     if (!r || !target) return null;
@@ -561,60 +648,85 @@ export async function adminMergeGyms(
       merged_gym_ids: strs(r.merged_gym_ids),
       athletes_moved: num(r.athletes_moved) ?? 0,
       merge_log_ids: nums(r.merge_log_ids),
+      athletes_notified: num(r.athletes_notified) ?? 0,
     };
   });
 }
 
-/** `admin_rename_unlisted_gym`: rename one still-unlisted entry (no push). GUESS: the result is ignored. */
+export interface AdminRenameUnlistedGymResult {
+  gym_id: string;
+  name: string;
+  city_label: string | null;
+  status: GymStatus;
+  normalized_name: string;
+  core_key: string;
+}
+
+/** `admin_rename_unlisted_gym`: rename one still-unlisted entry; the keys recompute; no push. */
 export async function adminRenameUnlistedGym(
   supabase: Client,
   params: { gymId: string; name: string; cityLabel?: string | null },
-): Promise<GymResult<null>> {
+): Promise<GymResult<AdminRenameUnlistedGymResult>> {
   const args: Record<string, unknown> = { p_gym_id: params.gymId, p_name: params.name };
   if (params.cityLabel) args.p_city_label = params.cityLabel;
-  const { error } = await pendingRpc(supabase, "admin_rename_unlisted_gym", args);
-  return error ? { ok: false, error: mapGymRpcError(error) } : { ok: true, data: null };
+  const { data, error } = await pendingRpc(supabase, "admin_rename_unlisted_gym", args);
+  return adminResult(data, error, (d) => {
+    const r = one(d);
+    const gymId = r ? str(r.gym_id) : null;
+    const name = r ? str(r.name) : null;
+    if (!r || !gymId || !name || !isGymStatus(r.status)) return null;
+    return {
+      gym_id: gymId,
+      name,
+      city_label: str(r.city_label),
+      status: r.status,
+      normalized_name: typeof r.normalized_name === "string" ? r.normalized_name : "",
+      core_key: typeof r.core_key === "string" ? r.core_key : "",
+    };
+  });
 }
 
-/**
- * GUESS: spec 8.7 says "rows from gym_merge_log joined to gym names"; the
- * name columns are assumed to be `merged_gym_name` and `target_gym_name`.
- */
+/** One `admin_list_gym_merges` row (B6: 13 columns). */
 export interface GymMergeLogRow {
-  id: number;
+  merge_log_id: number;
   merged_gym_id: string;
   merged_gym_name: string | null;
+  merged_city_label: string | null;
   target_gym_id: string;
   target_gym_name: string | null;
-  previous_status: string | null;
-  athlete_ids: string[];
   via: "publish" | "merge";
+  athlete_count: number;
   actor_athlete_id: string | null;
+  actor_display_name: string | null;
   created_at: string | null;
   undone_at: string | null;
+  /** Show Undo (AQ-11) only when true. */
+  can_undo: boolean;
 }
 
 function parseMergeRow(r: Row): GymMergeLogRow | null {
-  const id = num(r.id);
+  const id = num(r.merge_log_id);
   const merged = str(r.merged_gym_id);
   const target = str(r.target_gym_id);
   if (id == null || !merged || !target) return null;
   return {
-    id,
+    merge_log_id: id,
     merged_gym_id: merged,
     merged_gym_name: str(r.merged_gym_name),
+    merged_city_label: str(r.merged_city_label),
     target_gym_id: target,
     target_gym_name: str(r.target_gym_name),
-    previous_status: str(r.previous_status),
-    athlete_ids: strs(r.athlete_ids),
     via: r.via === "publish" ? "publish" : "merge",
+    athlete_count: num(r.athlete_count) ?? 0,
     actor_athlete_id: str(r.actor_athlete_id),
+    actor_display_name: str(r.actor_display_name),
     created_at: str(r.created_at),
     undone_at: str(r.undone_at),
+    can_undo: bool(r.can_undo),
   };
 }
 
-/** `admin_list_gym_merges`: recent merges, newest first (AQ-11). */
+/** `admin_list_gym_merges` (TABLE): recent merges, newest first (AQ-11). `limit` 1..200. */
 export async function adminListGymMerges(
   supabase: Client,
   params: { limit?: number } = {},
@@ -624,30 +736,52 @@ export async function adminListGymMerges(
     "admin_list_gym_merges",
     params.limit != null ? { p_limit: params.limit } : {},
   );
-  return rpcResult(data, error, (d) =>
+  return adminResult(data, error, (d) =>
     Array.isArray(d) ? rows(d).map(parseMergeRow).filter((m): m is GymMergeLogRow => m !== null) : null,
   );
 }
 
-/** `admin_undo_gym_merge`: restore a merged entry (AQ-11). GUESS: the result is ignored. */
-export async function adminUndoGymMerge(supabase: Client, mergeLogId: number): Promise<GymResult<null>> {
-  const { error } = await pendingRpc(supabase, "admin_undo_gym_merge", { p_merge_log_id: mergeLogId });
-  return error ? { ok: false, error: mapGymRpcError(error) } : { ok: true, data: null };
+export interface AdminUndoGymMergeResult {
+  merge_log_id: number;
+  gym_id: string;
+  target_gym_id: string;
+  status: GymStatus;
+  athletes_moved_back: number;
+}
+
+/** `admin_undo_gym_merge`: restore a merged entry to `unlisted` (AQ-11); no push. */
+export async function adminUndoGymMerge(supabase: Client, mergeLogId: number): Promise<GymResult<AdminUndoGymMergeResult>> {
+  const { data, error } = await pendingRpc(supabase, "admin_undo_gym_merge", { p_merge_log_id: mergeLogId });
+  return adminResult(data, error, (d) => {
+    const r = one(d);
+    const id = r ? num(r.merge_log_id) : null;
+    const gymId = r ? str(r.gym_id) : null;
+    const target = r ? str(r.target_gym_id) : null;
+    if (!r || id == null || !gymId || !target || !isGymStatus(r.status)) return null;
+    return { merge_log_id: id, gym_id: gymId, target_gym_id: target, status: r.status, athletes_moved_back: num(r.athletes_moved_back) ?? 0 };
+  });
+}
+
+export interface AdminDetachAthleteResult {
+  athlete_id: string;
+  gym_id: string;
+  /** A repeat after a detach: no second push. */
+  already_detached: boolean;
 }
 
 /** `admin_detach_athlete`: make an athlete on an unlisted entry a free agent (AQ-13, PM12). */
 export async function adminDetachAthlete(
   supabase: Client,
   params: { gymId: string; athleteId: string },
-): Promise<GymResult<{ athlete_id: string; gym_id: string }>> {
+): Promise<GymResult<AdminDetachAthleteResult>> {
   const { data, error } = await pendingRpc(supabase, "admin_detach_athlete", {
     p_gym_id: params.gymId,
     p_athlete_id: params.athleteId,
   });
-  return rpcResult(data, error, (d) => {
+  return adminResult(data, error, (d) => {
     const r = one(d);
     const athleteId = r ? str(r.athlete_id) : null;
     const gymId = r ? str(r.gym_id) : null;
-    return athleteId && gymId ? { athlete_id: athleteId, gym_id: gymId } : null;
+    return r && athleteId && gymId ? { athlete_id: athleteId, gym_id: gymId, already_detached: bool(r.already_detached) } : null;
   });
 }

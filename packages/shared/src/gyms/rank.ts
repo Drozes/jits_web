@@ -10,6 +10,10 @@
  * same region, other) and same order (tier, prefix match, score DESC,
  * name, id). `parity-cases.json` pins the order against the SQL.
  *
+ * Use it for LOCAL lists only (gyms the server did not order). Rows from
+ * `searchGyms` / `preview_new_gym` are already in server order: render them
+ * as returned and never re-sort them with this.
+ *
  * Name order: the server sorts by its database collation (en_US.UTF-8);
  * `compareGymNames` approximates it with `Intl.Collator("en-US")`. They
  * agree on ordinary names; ties on tier, prefix and score are rare outside
@@ -24,7 +28,7 @@ import {
   gymRefCity,
   leftChars,
   normalizeGymName,
-  tidyGymName,
+  cleanGymName,
 } from "./normalize";
 import { trigramSimilarity, trigramWordSimilarity } from "./trigram";
 
@@ -203,7 +207,8 @@ export function rankDidYouMean<T extends RankableGym>(
     limit?: number;
   } = {},
 ): T[] {
-  const name = tidyGymName(typed, 100);
+  // preview_new_gym (B4) searches with the whole cleaned name; search_gyms caps it at 100.
+  const name = cleanGymName(typed) ?? "";
   const listed = results.filter((g) => g.is_listed ?? true).map((g) => ({ ...g, is_mine: false }));
   return rankGyms(listed, name, {
     city: leftChars(opts.cityLabel ?? "", 200),

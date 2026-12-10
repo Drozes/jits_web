@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import cases from "./normalize-cases.json";
-import parity from "./parity-cases.json";
+import parity from "./__fixtures__/parity-cases.json";
 import {
   buildGymCityLabel,
   canPickGym,
+  cleanGymName,
   foldGymText,
   formatGymCityLabel,
   formatGymOptionLabel,
@@ -95,12 +96,42 @@ describe("rankGyms mirrors search_gyms (order, tier, score)", () => {
 describe("rankDidYouMean mirrors preview_new_gym.did_you_mean", () => {
   const listed = parity.gyms.filter((g) => g.status === "active").map((g) => ({ ...g, is_listed: true }));
   it.each(parity.preview)("'$name' in $cityLabel", (p) => {
-    expect(normalizeGymName(p.name, parseCityLabel(p.cityLabel)?.city ?? (p.cityLabel ?? "").split(",")[0])).toBe(
+    const cleaned = cleanGymName(p.name) ?? "";
+    expect(normalizeGymName(cleaned, parseCityLabel(p.cityLabel)?.city ?? (p.cityLabel ?? "").split(",")[0])).toBe(
       p.normalized_name,
     );
     const ids = rankDidYouMean(listed, p.name, { cityLabel: p.cityLabel, excludeId: p.listed_exact_id }).map((g) => g.id);
     expect(ids).toEqual(p.did_you_mean_ids);
     expect(newGymEntryProblem(p.name, p.cityLabel)).toBe(p.blocked);
+  });
+});
+
+describe("B4 _gym_clean_name (verified mismatches from the J1 review)", () => {
+  const NBSP = String.fromCharCode(0xa0);
+  const TO = "Toronto, ON, Canada";
+  it("cleans the whole input before validating", () => {
+    expect(newGymEntryProblem(`A${" ".repeat(218)}Gym`, TO)).toBeNull();
+    expect(cleanGymName(`A${" ".repeat(218)}Gym`)).toBe("A Gym");
+  });
+  it("refuses raw input over 2000 characters", () => {
+    expect(cleanGymName(`Ronin BJJ${" ".repeat(2000)}`)).toBeNull();
+    expect(newGymEntryProblem(`Ronin BJJ${" ".repeat(2000)}`, TO)).toBe("gym_name_invalid");
+    expect(newGymEntryProblem(`Ronin BJJ${" ".repeat(1991)}`, TO)).toBeNull();
+  });
+  it("keeps no-break spaces, as PostgreSQL's \\s does", () => {
+    expect(cleanGymName(`${NBSP}A${NBSP}`)).toBe(`${NBSP}A${NBSP}`);
+    expect(newGymEntryProblem(`${NBSP}A${NBSP}`, TO)).toBeNull();
+    expect(cleanGymName(`Ronin${String.fromCharCode(0x3000)}${String.fromCharCode(0x2028)}BJJ`)).toBe("Ronin BJJ");
+    expect(cleanGymName(`Ronin${String.fromCharCode(0x202f)}BJJ`)).toBe(`Ronin${String.fromCharCode(0x202f)}BJJ`);
+  });
+  it("treats letters after a TLD as one word, like PostgreSQL's \\y", () => {
+    expect(isGymNameSane("ronin.caé")).toBe(true);
+    expect(isGymNameSane("ronin.ca")).toBe(false);
+    expect(isGymNameSane("ronin.ca-x")).toBe(false);
+  });
+  it("did you mean searches with the whole cleaned name", () => {
+    const listed = [{ id: "1", name: "Ronin BJJ", city: "Toronto", region: "ON" }];
+    expect(rankDidYouMean(listed, `${" ".repeat(150)}Ronin${" ".repeat(150)}BJJ`, { cityLabel: TO }).map((g) => g.id)).toEqual(["1"]);
   });
 });
 
@@ -189,13 +220,18 @@ describe("status helpers", () => {
     expect(gymDisplayName(merged)).toBe("Ronin");
     expect(gymDisplayName(null)).toBeNull();
   });
-  it("canPickGym mirrors set_my_home_gym existing", () => {
+  it("canPickGym mirrors set_my_home_gym existing (B4 84b3aa3)", () => {
+    const inactive = { id: "i", name: "Closed", status: "inactive" };
     expect(canPickGym(active, { athleteId: "x" })).toBe(true);
     expect(canPickGym(unlisted, { athleteId: "me" })).toBe(true);
     expect(canPickGym(unlisted, { athleteId: "other" })).toBe(false);
     expect(canPickGym(unlisted, { athleteId: "other", currentGymId: "u" })).toBe(true);
     expect(canPickGym(unlisted, { athleteId: "other", inviterGymId: "u" })).toBe(true);
-    expect(canPickGym({ id: "i", name: "Closed", status: "inactive" }, { athleteId: "x", currentGymId: "i" })).toBe(false);
+    expect(canPickGym({ ...unlisted, created_by: null, is_mine: true }, { athleteId: "other" })).toBe(true);
+    expect(canPickGym({ ...unlisted, created_by: null, is_mine: false }, { athleteId: "other" })).toBe(false);
+    expect(canPickGym(inactive, { athleteId: "x", currentGymId: "i" })).toBe(true);
+    expect(canPickGym(inactive, { athleteId: "x", currentGymId: "other" })).toBe(false);
+    expect(canPickGym(inactive, { athleteId: "x", inviterGymId: "i" })).toBe(false);
     expect(canPickGym(merged, { athleteId: "x" })).toBe(false);
     expect(canPickGym(null, { athleteId: "x" })).toBe(false);
   });

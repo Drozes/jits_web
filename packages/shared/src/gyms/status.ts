@@ -89,27 +89,37 @@ export interface GymPickContext {
   athleteId: string | null | undefined;
   /** The caller's current `primary_gym_id`. */
   currentGymId?: string | null;
-  /** The inviter's current gym id, when the caller has an invite attribution. */
+  /**
+   * The inviter's current gym id. It must come from `get_my_inviter_gym`
+   * (`getMyInviterGym`), which returns a gym only while the inviter is an
+   * active athlete on it, so `canPickGym` does not re-check the inviter.
+   */
   inviterGymId?: string | null;
 }
 
 /**
- * `set_my_home_gym` mode `existing` (spec 8.3), client side: an active gym
- * is pickable by everyone; an unlisted gym by its creator, an athlete
- * already on it, or an invitee of an inviter who is on it. Merged gyms are
- * pickable when their target is (pass the resolved gym); inactive gyms are
- * never picked anew.
+ * `set_my_home_gym` mode `existing` (jr_be B4 20261211100300), client side:
+ * - an `active` gym: everyone;
+ * - the caller's current gym when it is `unlisted` or `inactive` (athletes
+ *   already on a gym keep it, so re-saving it never fails);
+ * - an `unlisted` gym the caller created (a `search_gyms` row's `is_mine`
+ *   counts as created: it also covers "already on it", allowed anyway), or
+ *   the gym of the caller's active inviter (`ctx.inviterGymId`).
+ * Merged gyms are pickable when their target is (pass the resolved gym).
  */
 export function canPickGym(
-  gym: (GymRef & { created_by?: string | null }) | null | undefined,
+  gym: (GymRef & { created_by?: string | null; is_mine?: boolean | null }) | null | undefined,
   ctx: GymPickContext,
 ): boolean {
   if (!gym) return false;
   if (gym.status === "active") return true;
+  const isCurrent = !!ctx.currentGymId && gym.id === ctx.currentGymId;
+  if (gym.status === "inactive") return isCurrent;
   if (gym.status !== "unlisted") return false;
   return (
+    isCurrent ||
+    gym.is_mine === true ||
     (!!ctx.athleteId && gym.created_by === ctx.athleteId) ||
-    (!!ctx.currentGymId && gym.id === ctx.currentGymId) ||
     (!!ctx.inviterGymId && gym.id === ctx.inviterGymId)
   );
 }

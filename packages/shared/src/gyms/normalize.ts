@@ -224,8 +224,13 @@ export function gymRefCity(text: string | null | undefined): { cityFold: string 
 const CNTRL_RE = /[\u0000-\u001f\u007f-\u009f]/u;
 /** `[[:alpha:]]` under glibc (`iswalpha`), approximated by Unicode letters. */
 const ALPHA_RE = /\p{L}/u;
-/** `(https?://|www\.|\.(com|net|org|ca|io)\y)`, case-insensitive. */
-const URL_RE = /(https?:\/\/|www\.|\.(com|net|org|ca|io)\b)/i;
+/**
+ * `(https?://|www\.|\.(com|net|org|ca|io)\y)`, case-insensitive. PostgreSQL's
+ * `\y` counts any letter, digit or `_` of its locale as a word character
+ * ("ronin.caé" is not a URL), so the end of the TLD is a Unicode lookahead
+ * here, not the ASCII-only JS `\b`. Checked against the SQL by the fixture.
+ */
+const URL_RE = /(https?:\/\/|www\.|\.(com|net|org|ca|io)(?![\p{L}\p{N}_]))/iu;
 
 /**
  * `_gym_name_sane(p_name)`: 2 to 80 characters after trim, at least one
@@ -240,23 +245,38 @@ export function isGymNameSane(name: string): boolean {
 /** The validation HINTs a new entry can fail on before it reaches the server. */
 export type GymEntryProblem = "gym_name_invalid" | "gym_name_blocked" | "city_required";
 
-/** Trim and collapse whitespace the way the server does before validating a name. */
-export function tidyGymName(name: string | null | undefined, maxChars = 200): string {
-  return btrimSpaces(leftChars(name ?? "", maxChars).replace(/\s+/g, " "));
+/**
+ * PostgreSQL's `\s` under en_US.UTF-8 (glibc `iswspace`): ASCII whitespace,
+ * U+1680, U+2000 to U+2006, U+2008 to U+200A, U+2028, U+2029, U+205F and
+ * U+3000. NOT the no-break spaces (U+00A0, U+2007, U+202F), U+0085, U+200B
+ * or U+FEFF, which JS `\s` partly matches. Probed on the server image and
+ * pinned by the fixture.
+ */
+const PG_SPACE_RUN = /[\t\n\v\f\r \u1680\u2000-\u2006\u2008-\u200a\u2028\u2029\u205f\u3000]+/g;
+
+/** Raw input over this many characters is refused outright (`_gym_clean_name`). */
+export const GYM_NAME_RAW_MAX = 2000;
+
+/**
+ * `_gym_clean_name(p_name)` (jr_be B4 20261211100300): a typed gym name with
+ * every whitespace run collapsed to one space and trimmed, as the server
+ * stores and validates it; null for null or raw input over 2000 characters.
+ * Cleaning happens on the WHOLE input, before any length cut.
+ */
+export function cleanGymName(name: string | null | undefined): string | null {
+  if (name == null || charLength(name) > GYM_NAME_RAW_MAX) return null;
+  return btrimSpaces(name.replace(PG_SPACE_RUN, " "));
 }
 
 /**
- * `_gym_new_entry_problem(p_name, p_city_label)` without the blocklist
- * (server-only, so `gym_name_blocked` only ever comes from the server's
- * `preview_new_gym.blocked` or `set_my_home_gym`). Lets the New gym sheet
- * disable "Use {name}" before a round trip; the server re-checks.
- *
- * Whitespace note: the server collapses `\s` with the regex class of its
- * locale; this uses the JS class. They agree on ASCII whitespace.
+ * `_gym_new_entry_problem(p_name, p_city_label)` as redefined by B4, without
+ * the blocklist (server-only, so `gym_name_blocked` only ever comes from the
+ * server's `preview_new_gym.blocked` or `set_my_home_gym`). Lets the New gym
+ * sheet disable "Use {name}" before a round trip; the server re-checks.
  */
 export function newGymEntryProblem(name: string | null | undefined, cityLabel: string | null | undefined): GymEntryProblem | null {
-  const v = tidyGymName(name);
-  if (charLength(v) > 80 || !isGymNameSane(v)) return "gym_name_invalid";
+  const v = cleanGymName(name);
+  if (v == null || charLength(v) > 80 || !isGymNameSane(v)) return "gym_name_invalid";
   if ((normalizeGymName(v) ?? "") === "") return "gym_name_invalid";
   if (cityLabel == null || charLength(cityLabel) > 200) return "city_required";
   const parsed = parseCityLabel(cityLabel);

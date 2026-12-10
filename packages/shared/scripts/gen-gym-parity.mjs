@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Regenerates packages/shared/src/gyms/parity-cases.json by running the
+ * Regenerates packages/shared/src/gyms/__fixtures__/parity-cases.json by running the
  * jr_be gym SQL itself (jits-6mk1.1). `gyms.test.ts` then asserts that the
  * TypeScript port gives the same outputs for the same inputs.
  *
@@ -12,11 +12,14 @@
  *   docker run -d --name gym-parity-pg -e POSTGRES_PASSWORD=postgres \
  *     -p 127.0.0.1:54999:5432 public.ecr.aws/supabase/postgres:15.8.1.085
  *   GYM_PARITY_DB_URL=postgres://postgres:postgres@127.0.0.1:54999/postgres \
- *   JR_BE_DIR=../jr_be node packages/shared/scripts/gen-gym-parity.mjs
+ *   JR_BE_DIR=../jr_be [JR_BE_B4_DIR=../jr_be-wt-8csw5] \
+ *   node packages/shared/scripts/gen-gym-parity.mjs
  *   docker rm -f gym-parity-pg
  *
  * The SQL is loaded verbatim from the jr_be migrations (the normalizer
- * section of 20261211100000 and the whole of 20261211100200) on top of
+ * section of 20261211100000, the whole of 20261211100200, and B4's
+ * redefinitions in 20261211100300: _gym_clean_name, _gym_new_entry_problem
+ * and preview_new_gym, read from JR_BE_B4_DIR or JR_BE_DIR) on top of
  * minimal stubs, so a normalizer change in jr_be shows up as a test failure
  * here after regenerating. Requires `psql` on PATH.
  */
@@ -33,6 +36,7 @@ if (!DB || !JR_BE) {
   process.exit(1);
 }
 const MIG = join(JR_BE, "supabase/migrations");
+const MIG_B4 = join(process.env.JR_BE_B4_DIR || JR_BE, "supabase/migrations");
 
 function psql(sql) {
   return execFileSync("psql", [DB, "-v", "ON_ERROR_STOP=1", "-q", "-At", "-f", "-"], {
@@ -44,8 +48,8 @@ function psql(sql) {
 }
 
 /** Lines [from, to] (1-based, inclusive) of the schema migration between two markers. */
-function section(file, startRe, endRe) {
-  const lines = readFileSync(join(MIG, file), "utf8").split("\n");
+function section(file, startRe, endRe, dir = MIG) {
+  const lines = readFileSync(join(dir, file), "utf8").split("\n");
   const s = lines.findIndex((l) => startRe.test(l));
   const e = lines.findIndex((l, i) => i > s && endRe.test(l));
   if (s < 0 || e < 0) throw new Error(`section not found in ${file}: ${startRe}`);
@@ -54,6 +58,7 @@ function section(file, startRe, endRe) {
 
 const SCHEMA = "20261211100000_unlisted_gyms_schema.sql";
 const SEARCH = "20261211100200_search_gyms_preview.sql";
+const B4 = "20261211100300_set_my_home_gym.sql";
 
 const setup = [
   `DROP TABLE IF EXISTS public.athletes, public.gyms, public.gym_name_blocklist CASCADE;`,
@@ -70,6 +75,8 @@ const setup = [
   section(SCHEMA, /^CREATE OR REPLACE FUNCTION public\._gym_name_sane/, /^COMMENT ON FUNCTION public\._gym_name_sane/),
   section(SCHEMA, /^CREATE TABLE IF NOT EXISTS public\.gym_name_blocklist/, /^COMMENT ON TABLE public\.gym_name_blocklist/),
   readFileSync(join(MIG, SEARCH), "utf8"),
+  // B4 (jr_be-8csw.5): whitespace cleaning before validation and preview.
+  section(B4, /^CREATE OR REPLACE FUNCTION public\._gym_clean_name/, /^CREATE OR REPLACE FUNCTION public\._gym_brief/, MIG_B4),
 ].join("\n");
 psql(setup);
 
@@ -77,6 +84,11 @@ psql(setup);
 // Inputs
 // ---------------------------------------------------------------------------
 const fixture = JSON.parse(readFileSync(join(here, "../src/gyms/normalize-cases.json"), "utf8")).cases;
+// Unicode spaces built from code points (no invisible characters in source).
+const ch = (cp) => String.fromCodePoint(cp);
+const NBSP = ch(0xa0);
+const UNICODE_SPACES = [0x85, 0xa0, 0x1680, 0x2000, 0x2007, 0x2009, 0x200b, 0x2028, 0x202f, 0x205f, 0x3000, 0xfeff];
+const pad = (n) => " ".repeat(n);
 const extraNames = [
   ["Brazilian Jiujitsu & MMA", null],
   ["O’Neil's Jiujitsu", null],
@@ -128,6 +140,7 @@ const extraNames = [
   ["Ronin bjj academy academy", null],
   ["CrossFit Gymnasium", null],
   ["mma-gym", null],
+  ...UNICODE_SPACES.map((cp) => [`Ronin${ch(cp)}BJJ`, null]),
 ];
 const normInputs = [...fixture.map((c) => [c.name, c.city]), ...extraNames];
 
@@ -177,6 +190,15 @@ const saneInputs = [
   "Écol",
   "東京柔術",
   "  ab  ",
+  "ronin.caé",
+  "ronin.cañ",
+  "ronin.ca_",
+  "ronin.ca1",
+  "ronin.ca-x",
+  "ronin.COMé",
+  `ronin.ca${ch(0x301)}`,
+  `Ronin${NBSP}`,
+  `${NBSP}A${NBSP}`,
 ];
 
 const entryInputs = [
@@ -190,6 +212,18 @@ const entryInputs = [
   ["ronin.com", "Austin, TX, USA"],
   ["x".repeat(81), "Austin, TX, USA"],
   ["Ronin BJJ", `${"a".repeat(101)}, ON, Canada`],
+  // B4 _gym_clean_name: clean the whole input first, then validate.
+  [`A${pad(218)}Gym`, "Toronto, ON, Canada"],
+  [`Ronin BJJ${pad(2000)}`, "Toronto, ON, Canada"],
+  [`Ronin BJJ${pad(1991)}`, "Toronto, ON, Canada"],
+  [`${NBSP}A${NBSP}`, "Toronto, ON, Canada"],
+  [`${pad(150)}Ronin${pad(150)}BJJ`, "Toronto, ON, Canada"],
+  [`${"x".repeat(79)}${pad(300)}y`, "Toronto, ON, Canada"],
+  [`Ronin${ch(0x3000)}${ch(0x2028)}BJJ`, "Toronto, ON, Canada"],
+  [`Ronin${ch(0x202f)}BJJ`, "Toronto, ON, Canada"],
+  [`${ch(0x2000)}${ch(0x2000)}`, "Toronto, ON, Canada"],
+  ["ronin.caé", "Toronto, ON, Canada"],
+  [null, "Toronto, ON, Canada"],
 ];
 
 const simPairs = [
@@ -298,6 +332,9 @@ const previews = [
   ["Apex", "Toronto, ON, Canada"],
   ["Ronin BJJ", "Toronto"],
   ["Ronin BJJ", null],
+  [`${pad(120)}Ronin${pad(120)}BJJ${pad(30)}`, "Toronto, ON, Canada"],
+  [`Gracie${pad(250)}Barra`, "Austin, TX, USA"],
+  [`Ronin${NBSP}BJJ`, "Toronto, ON, Canada"],
 ];
 
 // ---------------------------------------------------------------------------
@@ -358,7 +395,7 @@ const preview = previews.map(([name, label]) => {
 
 const out = {
   generatedBy: "packages/shared/scripts/gen-gym-parity.mjs",
-  source: "jr_be migrations 20261211100000 (normalizer) and 20261211100200 (search_gyms, preview_new_gym), run on PostgreSQL 15 (supabase/postgres image, en_US.UTF-8)",
+  source: "jr_be migrations 20261211100000 (normalizer), 20261211100200 (search_gyms) and 20261211100300 at B4 84b3aa3 (_gym_clean_name, _gym_new_entry_problem, preview_new_gym), run on PostgreSQL 15 (supabase/postgres image, en_US.UTF-8)",
   callerAthlete: { id: C, city: "Etobicoke, ON, Canada", primary_gym_id: id(20) },
   gyms: gyms.map(([n, name, city, region, country, status, by]) => ({
     id: id(n), name, city, region, country, status, created_by: by, merged_into_id: status === "merged" ? id(1) : null,
@@ -372,5 +409,5 @@ const out = {
   search,
   preview,
 };
-writeFileSync(join(here, "../src/gyms/parity-cases.json"), `${JSON.stringify(out, null, 2)}\n`);
+writeFileSync(join(here, "../src/gyms/__fixtures__/parity-cases.json"), `${JSON.stringify(out, null, 2)}\n`);
 console.log(`parity-cases.json: ${normalize.length} names, ${search.length} searches, ${preview.length} previews`);

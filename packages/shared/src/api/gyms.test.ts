@@ -11,6 +11,7 @@ import {
   adminUndoGymMerge,
   getMyInviterGym,
   logGymCityUnsupported,
+  mapAdminGymError,
   mapGymRpcError,
   previewNewGym,
   searchGyms,
@@ -37,7 +38,12 @@ describe("spec 9.4 error mapping", () => {
     ["rate_limited", "RATE_LIMITED", "Too many new gyms today. Try again tomorrow."],
     ["gym_not_selectable", "GYM_NOT_SELECTABLE", "That gym isn't available. Pick another one."],
     ["invalid_instagram_handle", "INVALID_INSTAGRAM_HANDLE", "That Instagram handle isn't valid."],
+    ["gym_changed_retry", "GYM_CHANGED_RETRY", "Couldn't save. Try again."],
     ["not_admin", "ADMIN_GYM_ACTION_FAILED", ADMIN_GYM_ERROR_MESSAGE],
+    ["gym_not_public", "ADMIN_GYM_ACTION_FAILED", ADMIN_GYM_ERROR_MESSAGE],
+    ["merge_not_found", "ADMIN_GYM_ACTION_FAILED", ADMIN_GYM_ERROR_MESSAGE],
+    ["merge_not_current", "ADMIN_GYM_ACTION_FAILED", ADMIN_GYM_ERROR_MESSAGE],
+    ["athlete_not_found", "ADMIN_GYM_ACTION_FAILED", ADMIN_GYM_ERROR_MESSAGE],
     ["target_not_public", "ADMIN_GYM_ACTION_FAILED", ADMIN_GYM_ERROR_MESSAGE],
     ["gym_not_unlisted", "ADMIN_GYM_ACTION_FAILED", ADMIN_GYM_ERROR_MESSAGE],
     ["gym_not_found", "ADMIN_GYM_ACTION_FAILED", ADMIN_GYM_ERROR_MESSAGE],
@@ -46,6 +52,25 @@ describe("spec 9.4 error mapping", () => {
   ])("%s -> %s", (hint, code, message) => {
     const e = mapGymRpcError({ code: "P0001", message: "x", details: "", hint, name: "PostgrestError" } as never);
     expect(e).toMatchObject({ code, message, hint });
+  });
+
+  it("gym_changed_retry is flagged retryable; others are not", () => {
+    expect(mapGymRpcError({ code: "P0001", message: "x", details: "", hint: "gym_changed_retry" } as never).retryable).toBe(true);
+    expect(mapGymRpcError({ code: "P0001", message: "x", details: "", hint: "rate_limited" } as never).retryable).toBeUndefined();
+  });
+
+  it("admin mapping: every refusal is ADMIN_GYM_ACTION_FAILED with its hint, except gym_exists", () => {
+    for (const hint of ["gym_name_invalid", "invalid_arguments", "not_admin", "merge_not_current", "athlete_not_found", "", "whatever"]) {
+      const e = mapAdminGymError({ code: "P0001", message: "x", details: "", hint } as never);
+      expect(e.code).toBe("ADMIN_GYM_ACTION_FAILED");
+      expect(e.message).toBe(ADMIN_GYM_ERROR_MESSAGE);
+      expect(e.hint).toBe(hint || undefined);
+    }
+    expect(mapAdminGymError({ code: "P0001", message: "x", details: "g3", hint: "gym_exists" } as never)).toMatchObject({
+      code: "GYM_EXISTS",
+      existingGymId: "g3",
+    });
+    expect(mapAdminGymError(MISSING as never).code).toBe("RPC_MISSING");
   });
 
   it("gym_exists carries the listed gym id from DETAIL", () => {
@@ -161,6 +186,29 @@ describe("setMyHomeGym (pending B4)", () => {
   });
 });
 
+describe("setMyHomeGym gym_changed_retry", () => {
+  const RETRY = { data: null, error: { code: "P0001", message: "changed", details: "", hint: "gym_changed_retry" } };
+  const args = { mode: "new" as const, name: "Ronin BJJ", cityLabel: "Toronto, ON, Canada" };
+  it("repeats the call once and returns the repeat's result", async () => {
+    const rpc = vi.fn().mockResolvedValueOnce(RETRY).mockResolvedValueOnce({ data: { outcome: "joined", gym: GYM }, error: null });
+    const r = await setMyHomeGym({ rpc } as never, args);
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(rpc.mock.calls[0]).toEqual(rpc.mock.calls[1]);
+    expect(r).toMatchObject({ ok: true, data: { outcome: "joined" } });
+  });
+  it("surfaces GYM_CHANGED_RETRY (retryable) when the repeat fails the same way", async () => {
+    const rpc = vi.fn().mockResolvedValue(RETRY);
+    const r = await setMyHomeGym({ rpc } as never, args);
+    expect(rpc).toHaveBeenCalledTimes(2);
+    expect(r).toMatchObject({ ok: false, error: { code: "GYM_CHANGED_RETRY", retryable: true, message: "Couldn't save. Try again." } });
+  });
+  it("does not repeat other refusals", async () => {
+    const m = refused("rate_limited");
+    await setMyHomeGym(m.supabase, args);
+    expect(m.rpc).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("getMyInviterGym and logGymCityUnsupported (pending B4)", () => {
   it("returns the inviter's gym, or null", async () => {
     const m = ok({ inviter_athlete_id: "i1", inviter_first_name: "Jordan", gym: GYM });
@@ -168,6 +216,7 @@ describe("getMyInviterGym and logGymCityUnsupported (pending B4)", () => {
     expect(m.rpc).toHaveBeenCalledWith("get_my_inviter_gym", {});
     expect(r).toEqual({ ok: true, data: { inviter_athlete_id: "i1", inviter_first_name: "Jordan", gym: GYM } });
     expect(await getMyInviterGym(ok(null).supabase)).toEqual({ ok: true, data: null });
+    expect(await getMyInviterGym(ok({ inviter_athlete_id: "i1" }).supabase)).toMatchObject({ ok: false, error: { code: "UNKNOWN" } });
     expect(await getMyInviterGym(client({ data: null, error: MISSING }).supabase)).toMatchObject({ ok: false, error: { code: "RPC_MISSING" } });
   });
 
@@ -182,101 +231,139 @@ describe("getMyInviterGym and logGymCityUnsupported (pending B4)", () => {
   });
 });
 
-describe("admin queue (pending B6)", () => {
+describe("admin queue (pending B6, contract 7aa8212)", () => {
   const GROUP = {
     group_id: "u1",
     entries: [
-      { gym_id: "u1", name: "Ronin BJJ", city_label: "Toronto, ON, Canada", athlete_count: 3, waiting_days: 2, staff_claim: { id: "a1", display_name: "Kai" } },
-      { gym_id: "u2", name: "Ronin", city_label: "Etobicoke, ON, Canada", athlete_count: 1, waiting_days: 0, staff_claim: null },
+      { gym_id: "u1", name: "Ronin BJJ", city_label: "Toronto, ON, Canada", instagram_handle: "roninbjj", athlete_count: 3, waiting_days: 2, created_at: "2026-12-08T00:00:00Z", staff_claim: { id: "a1", display_name: "Kai" } },
+      { gym_id: "u2", name: "Ronin", city_label: "Etobicoke, ON, Canada", instagram_handle: null, athlete_count: 1, waiting_days: 0, created_at: "2026-12-10T00:00:00Z", staff_claim: null },
     ],
     athlete_count: 4,
     entry_count: 2,
     waiting_days: 2,
     has_staff_claim: true,
     city_label: "Toronto, ON, Canada",
-    likely_match: { id: "l1", name: "Ronin Grappling Academy", city_label: "Toronto, ON, Canada" },
+    likely_match: { gym_id: "l1", name: "Ronin Grappling Academy", city_label: "Toronto, ON, Canada", similarity: 0.62, same_city: true },
   };
 
-  it("adminListUnlistedGymGroups", async () => {
+  it("adminListUnlistedGymGroups keeps every field J7 needs", async () => {
     const m = ok([GROUP, { nope: 1 }]);
     const r = await adminListUnlistedGymGroups(m.supabase, { limit: 50 });
     expect(m.rpc).toHaveBeenCalledWith("admin_list_unlisted_gym_groups", { p_limit: 50 });
     if (!r.ok) throw new Error("expected ok");
     expect(r.data).toHaveLength(1);
-    expect(r.data[0].entries[0].staff_claim).toEqual({ id: "a1", display_name: "Kai" });
-    expect(r.data[0].likely_match).toEqual({ gym_id: "l1", name: "Ronin Grappling Academy", city_label: "Toronto, ON, Canada" });
-    expect(await adminListUnlistedGymGroups(refused("not_admin").supabase)).toMatchObject({ ok: false, error: { code: "ADMIN_GYM_ACTION_FAILED" } });
+    expect(r.data[0].entries[0]).toEqual(GROUP.entries[0]);
+    expect(r.data[0].entries[1]).toEqual(GROUP.entries[1]);
+    expect(r.data[0].likely_match).toEqual(GROUP.likely_match);
+    expect(await adminListUnlistedGymGroups(refused("not_admin").supabase)).toMatchObject({ ok: false, error: { code: "ADMIN_GYM_ACTION_FAILED", hint: "not_admin" } });
   });
 
-  it("adminGetUnlistedGymGroup accepts a jsonb object or a one-row table", async () => {
-    const withAthletes = { ...GROUP, entries: [{ ...GROUP.entries[0], athletes: [{ id: "a1", display_name: "Kai", status: "active" }] }] };
+  it("adminGetUnlistedGymGroup", async () => {
+    const withAthletes = { ...GROUP, entries: [{ ...GROUP.entries[0], athletes: [{ id: "a1", display_name: "Kai", status: "pending" }] }] };
     const m = ok(withAthletes);
     const r = await adminGetUnlistedGymGroup(m.supabase, "u1");
     expect(m.rpc).toHaveBeenCalledWith("admin_get_unlisted_gym_group", { p_gym_id: "u1" });
-    expect(r).toMatchObject({ ok: true, data: { entries: [{ athletes: [{ id: "a1", status: "active" }] }] } });
-    expect(await adminGetUnlistedGymGroup(ok([withAthletes]).supabase, "u1")).toMatchObject({ ok: true });
+    expect(r).toMatchObject({ ok: true, data: { entries: [{ athletes: [{ id: "a1", status: "pending" }] }] } });
     expect(await adminGetUnlistedGymGroup(refused("gym_not_unlisted").supabase, "u1")).toMatchObject({
       ok: false,
       error: { code: "ADMIN_GYM_ACTION_FAILED", hint: "gym_not_unlisted" },
     });
   });
 
-  it("adminPublishGym", async () => {
-    const m = ok({ gym_id: "u1", merged_gym_ids: ["u2"], athletes_notified: 4, staff_claim_athlete_id: "a1" });
-    const r = await adminPublishGym(m.supabase, { gymId: "u1", name: "Ronin BJJ", cityLabel: "Toronto, ON, Canada", mergeEntryIds: ["u2"], instagram: "ronin" });
+  it("adminPublishGym passes grantManager and keeps every result field", async () => {
+    const out = { gym_id: "u1", merged_gym_ids: ["u2"], merge_log_ids: [7], athletes_notified: 4, staff_claim_athlete_id: "a1", manager_granted: true, already_published: false };
+    const m = ok(out);
+    const r = await adminPublishGym(m.supabase, { gymId: "u1", name: "Ronin BJJ", cityLabel: "Toronto, ON, Canada", mergeEntryIds: ["u2"], instagram: "ronin", grantManager: true });
     expect(m.rpc).toHaveBeenCalledWith("admin_publish_gym", {
       p_gym_id: "u1",
       p_name: "Ronin BJJ",
       p_city_label: "Toronto, ON, Canada",
       p_merge_entry_ids: ["u2"],
       p_instagram: "ronin",
+      p_grant_manager: true,
     });
-    expect(r).toEqual({ ok: true, data: { gym_id: "u1", merged_gym_ids: ["u2"], athletes_notified: 4, staff_claim_athlete_id: "a1" } });
-    const m2 = ok({ gym_id: "u1" });
-    await adminPublishGym(m2.supabase, { gymId: "u1", name: "R", cityLabel: "c" });
+    expect(r).toEqual({ ok: true, data: out });
+    const m2 = ok({ gym_id: "u1", already_published: true });
+    const r2 = await adminPublishGym(m2.supabase, { gymId: "u1", name: "R", cityLabel: "c" });
     expect(m2.rpc).toHaveBeenCalledWith("admin_publish_gym", { p_gym_id: "u1", p_name: "R", p_city_label: "c", p_merge_entry_ids: [] });
+    expect(r2).toMatchObject({ ok: true, data: { already_published: true, manager_granted: false } });
     expect(await adminPublishGym(ok({}).supabase, { gymId: "u1", name: "R", cityLabel: "c" })).toMatchObject({ ok: false, error: { code: "UNKNOWN" } });
+    expect(await adminPublishGym(refused("gym_exists", "l9").supabase, { gymId: "u1", name: "R", cityLabel: "c" })).toMatchObject({
+      ok: false,
+      error: { code: "GYM_EXISTS", existingGymId: "l9" },
+    });
+    expect(await adminPublishGym(refused("gym_name_blocked").supabase, { gymId: "u1", name: "R", cityLabel: "c" })).toMatchObject({
+      ok: false,
+      error: { code: "ADMIN_GYM_ACTION_FAILED", hint: "gym_name_blocked" },
+    });
   });
 
   it("adminMergeGyms", async () => {
-    const m = ok({ target_gym_id: "l1", merged_gym_ids: ["u1", "u2"], athletes_moved: 4, merge_log_ids: [7, "8"] });
+    const m = ok({ target_gym_id: "l1", merged_gym_ids: ["u1", "u2"], athletes_moved: 4, merge_log_ids: [7, "8"], athletes_notified: 3 });
     const r = await adminMergeGyms(m.supabase, { entryIds: ["u1", "u2"], targetGymId: "l1" });
     expect(m.rpc).toHaveBeenCalledWith("admin_merge_gyms", { p_entry_ids: ["u1", "u2"], p_target_gym_id: "l1" });
-    expect(r).toEqual({ ok: true, data: { target_gym_id: "l1", merged_gym_ids: ["u1", "u2"], athletes_moved: 4, merge_log_ids: [7, 8] } });
-    expect(await adminMergeGyms(refused("target_not_public").supabase, { entryIds: [], targetGymId: "x" })).toMatchObject({ ok: false });
-  });
-
-  it("adminRenameUnlistedGym", async () => {
-    const m = ok(null);
-    expect(await adminRenameUnlistedGym(m.supabase, { gymId: "u1", name: "Ronin BJJ", cityLabel: "Toronto, ON, Canada" })).toEqual({ ok: true, data: null });
-    expect(m.rpc).toHaveBeenCalledWith("admin_rename_unlisted_gym", { p_gym_id: "u1", p_name: "Ronin BJJ", p_city_label: "Toronto, ON, Canada" });
-    expect(await adminRenameUnlistedGym(refused("gym_name_invalid").supabase, { gymId: "u1", name: "" })).toMatchObject({ ok: false, error: { code: "GYM_NAME_INVALID" } });
-  });
-
-  it("adminListGymMerges", async () => {
-    const m = ok([
-      { id: 7, merged_gym_id: "u1", merged_gym_name: "Ronin", target_gym_id: "l1", target_gym_name: "Ronin GA", previous_status: "unlisted", athlete_ids: ["a1"], via: "merge", actor_athlete_id: "ad", created_at: "2026-12-10T00:00:00Z", undone_at: null },
-      { id: null },
-    ]);
-    const r = await adminListGymMerges(m.supabase);
-    expect(m.rpc).toHaveBeenCalledWith("admin_list_gym_merges", {});
-    expect(r).toMatchObject({ ok: true, data: [{ id: 7, via: "merge", target_gym_name: "Ronin GA", athlete_ids: ["a1"] }] });
-  });
-
-  it("adminUndoGymMerge", async () => {
-    const m = ok(null);
-    expect(await adminUndoGymMerge(m.supabase, 7)).toEqual({ ok: true, data: null });
-    expect(m.rpc).toHaveBeenCalledWith("admin_undo_gym_merge", { p_merge_log_id: 7 });
-    expect(await adminUndoGymMerge(refused("already_undone").supabase, 7)).toMatchObject({ ok: false, error: { hint: "already_undone" } });
-  });
-
-  it("adminDetachAthlete", async () => {
-    const m = ok({ athlete_id: "a1", gym_id: "u1" });
-    expect(await adminDetachAthlete(m.supabase, { gymId: "u1", athleteId: "a1" })).toEqual({ ok: true, data: { athlete_id: "a1", gym_id: "u1" } });
-    expect(m.rpc).toHaveBeenCalledWith("admin_detach_athlete", { p_gym_id: "u1", p_athlete_id: "a1" });
-    expect(await adminDetachAthlete(refused("athlete_not_on_gym").supabase, { gymId: "u1", athleteId: "a1" })).toMatchObject({
+    expect(r).toEqual({ ok: true, data: { target_gym_id: "l1", merged_gym_ids: ["u1", "u2"], athletes_moved: 4, merge_log_ids: [7, 8], athletes_notified: 3 } });
+    expect(await adminMergeGyms(refused("target_not_public").supabase, { entryIds: [], targetGymId: "x" })).toMatchObject({
       ok: false,
-      error: { code: "ADMIN_GYM_ACTION_FAILED", hint: "athlete_not_on_gym" },
+      error: { code: "ADMIN_GYM_ACTION_FAILED", hint: "target_not_public" },
     });
+  });
+
+  it("adminRenameUnlistedGym returns the renamed entry", async () => {
+    const out = { gym_id: "u1", name: "Ronin BJJ", city_label: "Toronto, ON, Canada", status: "unlisted", normalized_name: "ronin bjj", core_key: "ronin" };
+    const m = ok(out);
+    expect(await adminRenameUnlistedGym(m.supabase, { gymId: "u1", name: "Ronin BJJ", cityLabel: "Toronto, ON, Canada" })).toEqual({ ok: true, data: out });
+    expect(m.rpc).toHaveBeenCalledWith("admin_rename_unlisted_gym", { p_gym_id: "u1", p_name: "Ronin BJJ", p_city_label: "Toronto, ON, Canada" });
+    expect(await adminRenameUnlistedGym(refused("gym_name_invalid").supabase, { gymId: "u1", name: "" })).toMatchObject({
+      ok: false,
+      error: { code: "ADMIN_GYM_ACTION_FAILED", hint: "gym_name_invalid" },
+    });
+  });
+
+  it("adminListGymMerges reads B6's 13 columns (merge_log_id, not id)", async () => {
+    const row = {
+      merge_log_id: 7,
+      merged_gym_id: "u1",
+      merged_gym_name: "Ronin",
+      merged_city_label: "Etobicoke, ON, Canada",
+      target_gym_id: "l1",
+      target_gym_name: "Ronin GA",
+      via: "publish",
+      athlete_count: 2,
+      actor_athlete_id: "ad",
+      actor_display_name: "Admin",
+      created_at: "2026-12-10T00:00:00Z",
+      undone_at: null,
+      can_undo: true,
+    };
+    const m = ok([row, { id: 8, merged_gym_id: "u2", target_gym_id: "l1" }]);
+    const r = await adminListGymMerges(m.supabase, { limit: 5 });
+    expect(m.rpc).toHaveBeenCalledWith("admin_list_gym_merges", { p_limit: 5 });
+    expect(r).toEqual({ ok: true, data: [row] });
+  });
+
+  it("adminUndoGymMerge returns the undo result", async () => {
+    const out = { merge_log_id: 7, gym_id: "u1", target_gym_id: "l1", status: "unlisted", athletes_moved_back: 2 };
+    const m = ok(out);
+    expect(await adminUndoGymMerge(m.supabase, 7)).toEqual({ ok: true, data: out });
+    expect(m.rpc).toHaveBeenCalledWith("admin_undo_gym_merge", { p_merge_log_id: 7 });
+    for (const hint of ["already_undone", "merge_not_found", "merge_not_current"]) {
+      expect(await adminUndoGymMerge(refused(hint).supabase, 7)).toMatchObject({ ok: false, error: { code: "ADMIN_GYM_ACTION_FAILED", hint } });
+    }
+  });
+
+  it("adminDetachAthlete returns already_detached", async () => {
+    const m = ok({ athlete_id: "a1", gym_id: "u1", already_detached: true });
+    expect(await adminDetachAthlete(m.supabase, { gymId: "u1", athleteId: "a1" })).toEqual({
+      ok: true,
+      data: { athlete_id: "a1", gym_id: "u1", already_detached: true },
+    });
+    expect(m.rpc).toHaveBeenCalledWith("admin_detach_athlete", { p_gym_id: "u1", p_athlete_id: "a1" });
+    for (const hint of ["athlete_not_on_gym", "athlete_not_found", "gym_not_unlisted"]) {
+      expect(await adminDetachAthlete(refused(hint).supabase, { gymId: "u1", athleteId: "a1" })).toMatchObject({
+        ok: false,
+        error: { code: "ADMIN_GYM_ACTION_FAILED", hint },
+      });
+    }
   });
 });

@@ -1,6 +1,6 @@
 {
   "generatedBy": "packages/shared/scripts/gen-gym-parity.mjs",
-  "source": "jr_be migrations 20261211100000 (normalizer) and 20261211100200 (search_gyms, preview_new_gym), run on PostgreSQL 15 (supabase/postgres image, en_US.UTF-8)",
+  "source": "jr_be migrations 20261211100000 (normalizer), 20261211100200 (search_gyms) and 20261211100300 at B4 84b3aa3 (_gym_clean_name, _gym_new_entry_problem, preview_new_gym), run on PostgreSQL 15 (supabase/postgres image, en_US.UTF-8)",
   "callerAthlete": {
     "id": "00000000-0000-4000-8000-0000000000c1",
     "city": "Etobicoke, ON, Canada",
@@ -816,6 +816,102 @@
       "core": "mma gym",
       "core_strip": "",
       "fold": "mma gym"
+    },
+    {
+      "name": "RoninBJJ",
+      "city": null,
+      "normalized": "ronin bjj",
+      "core": "ronin",
+      "core_strip": "ronin",
+      "fold": "ronin bjj"
+    },
+    {
+      "name": "Ronin BJJ",
+      "city": null,
+      "normalized": "ronin bjj",
+      "core": "ronin",
+      "core_strip": "ronin",
+      "fold": "ronin bjj"
+    },
+    {
+      "name": "Ronin BJJ",
+      "city": null,
+      "normalized": "ronin bjj",
+      "core": "ronin",
+      "core_strip": "ronin",
+      "fold": "ronin bjj"
+    },
+    {
+      "name": "Ronin BJJ",
+      "city": null,
+      "normalized": "ronin bjj",
+      "core": "ronin",
+      "core_strip": "ronin",
+      "fold": "ronin bjj"
+    },
+    {
+      "name": "Ronin BJJ",
+      "city": null,
+      "normalized": "ronin bjj",
+      "core": "ronin",
+      "core_strip": "ronin",
+      "fold": "ronin bjj"
+    },
+    {
+      "name": "Ronin BJJ",
+      "city": null,
+      "normalized": "ronin bjj",
+      "core": "ronin",
+      "core_strip": "ronin",
+      "fold": "ronin bjj"
+    },
+    {
+      "name": "Ronin​BJJ",
+      "city": null,
+      "normalized": "ronin bjj",
+      "core": "ronin",
+      "core_strip": "ronin",
+      "fold": "ronin bjj"
+    },
+    {
+      "name": "Ronin BJJ",
+      "city": null,
+      "normalized": "ronin bjj",
+      "core": "ronin",
+      "core_strip": "ronin",
+      "fold": "ronin bjj"
+    },
+    {
+      "name": "Ronin BJJ",
+      "city": null,
+      "normalized": "ronin bjj",
+      "core": "ronin",
+      "core_strip": "ronin",
+      "fold": "ronin bjj"
+    },
+    {
+      "name": "Ronin BJJ",
+      "city": null,
+      "normalized": "ronin bjj",
+      "core": "ronin",
+      "core_strip": "ronin",
+      "fold": "ronin bjj"
+    },
+    {
+      "name": "Ronin　BJJ",
+      "city": null,
+      "normalized": "ronin bjj",
+      "core": "ronin",
+      "core_strip": "ronin",
+      "fold": "ronin bjj"
+    },
+    {
+      "name": "Ronin﻿BJJ",
+      "city": null,
+      "normalized": "ronin bjj",
+      "core": "ronin",
+      "core_strip": "ronin",
+      "fold": "ronin bjj"
     }
   ],
   "cityKey": [
@@ -1073,6 +1169,42 @@
     {
       "name": "  ab  ",
       "sane": true
+    },
+    {
+      "name": "ronin.caé",
+      "sane": true
+    },
+    {
+      "name": "ronin.cañ",
+      "sane": true
+    },
+    {
+      "name": "ronin.ca_",
+      "sane": true
+    },
+    {
+      "name": "ronin.ca1",
+      "sane": true
+    },
+    {
+      "name": "ronin.ca-x",
+      "sane": false
+    },
+    {
+      "name": "ronin.COMé",
+      "sane": true
+    },
+    {
+      "name": "ronin.cá",
+      "sane": false
+    },
+    {
+      "name": "Ronin ",
+      "sane": true
+    },
+    {
+      "name": " A ",
+      "sane": true
     }
   ],
   "entry": [
@@ -1125,6 +1257,61 @@
       "name": "Ronin BJJ",
       "cityLabel": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, ON, Canada",
       "problem": "city_required"
+    },
+    {
+      "name": "A                                                                                                                                                                                                                          Gym",
+      "cityLabel": "Toronto, ON, Canada",
+      "problem": null
+    },
+    {
+      "name": "Ronin BJJ                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                ",
+      "cityLabel": "Toronto, ON, Canada",
+      "problem": "gym_name_invalid"
+    },
+    {
+      "name": "Ronin BJJ                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       ",
+      "cityLabel": "Toronto, ON, Canada",
+      "problem": null
+    },
+    {
+      "name": " A ",
+      "cityLabel": "Toronto, ON, Canada",
+      "problem": null
+    },
+    {
+      "name": "                                                                                                                                                      Ronin                                                                                                                                                      BJJ",
+      "cityLabel": "Toronto, ON, Canada",
+      "problem": null
+    },
+    {
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx                                                                                                                                                                                                                                                                                                            y",
+      "cityLabel": "Toronto, ON, Canada",
+      "problem": "gym_name_invalid"
+    },
+    {
+      "name": "Ronin　 BJJ",
+      "cityLabel": "Toronto, ON, Canada",
+      "problem": null
+    },
+    {
+      "name": "Ronin BJJ",
+      "cityLabel": "Toronto, ON, Canada",
+      "problem": null
+    },
+    {
+      "name": "  ",
+      "cityLabel": "Toronto, ON, Canada",
+      "problem": "gym_name_invalid"
+    },
+    {
+      "name": "ronin.caé",
+      "cityLabel": "Toronto, ON, Canada",
+      "problem": null
+    },
+    {
+      "name": null,
+      "cityLabel": "Toronto, ON, Canada",
+      "problem": "gym_name_invalid"
     }
   ],
   "similarity": [
@@ -10179,6 +10366,45 @@
         "00000000-0000-4000-8000-000000000009"
       ],
       "blocked": "city_required"
+    },
+    {
+      "name": "                                                                                                                        Ronin                                                                                                                        BJJ                              ",
+      "cityLabel": "Toronto, ON, Canada",
+      "normalized_name": "ronin bjj",
+      "core_key": "ronin",
+      "listed_exact_id": "00000000-0000-4000-8000-000000000001",
+      "did_you_mean_ids": [
+        "00000000-0000-4000-8000-000000000005",
+        "00000000-0000-4000-8000-000000000009",
+        "00000000-0000-4000-8000-000000000011"
+      ],
+      "blocked": null
+    },
+    {
+      "name": "Gracie                                                                                                                                                                                                                                                          Barra",
+      "cityLabel": "Austin, TX, USA",
+      "normalized_name": "gracie barra",
+      "core_key": "gracie barra",
+      "listed_exact_id": null,
+      "did_you_mean_ids": [
+        "00000000-0000-4000-8000-000000000016",
+        "00000000-0000-4000-8000-000000000013",
+        "00000000-0000-4000-8000-000000000004"
+      ],
+      "blocked": null
+    },
+    {
+      "name": "Ronin BJJ",
+      "cityLabel": "Toronto, ON, Canada",
+      "normalized_name": "ronin bjj",
+      "core_key": "ronin",
+      "listed_exact_id": "00000000-0000-4000-8000-000000000001",
+      "did_you_mean_ids": [
+        "00000000-0000-4000-8000-000000000005",
+        "00000000-0000-4000-8000-000000000009",
+        "00000000-0000-4000-8000-000000000011"
+      ],
+      "blocked": null
     }
   ]
 }
