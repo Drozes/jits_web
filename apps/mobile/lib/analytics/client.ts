@@ -23,6 +23,12 @@ let lastScreen: string | null = null;
 let lastIdentity: string | null = null;
 /** The identify inputs queued (or sent), so a burst of identical calls queues one op. */
 let queuedIdentity: string | null = null;
+/**
+ * Bumped by every reset: an identify queued before a reset must not record
+ * itself as the last sent identity when it runs after it, or a later failed
+ * identify would fall back to that stale value and suppress its own retry.
+ */
+let identityGeneration = 0;
 /** How long identity work waits for the SDK's storage before going ahead anyway. */
 const READY_TIMEOUT_MS = 5_000;
 /**
@@ -220,6 +226,7 @@ export function identifyAthlete(input: {
   // sent one when an identify fails), so A, B, A in a burst still ends on A.
   if (key === queuedIdentity) return;
   queuedIdentity = key;
+  const generation = identityGeneration;
   enqueueIdentity(
     (c) => {
       // Shared device: a different athlete is still identified, start clean.
@@ -234,7 +241,7 @@ export function identifyAthlete(input: {
         platform_role: input.platformRole,
         is_bot: input.isBot,
       });
-      lastIdentity = key;
+      if (generation === identityGeneration) lastIdentity = key;
     },
     // A failed identify is retried by the next identical call.
     () => {
@@ -247,6 +254,7 @@ export function identifyAthlete(input: {
 export function resetAnalytics(): void {
   lastIdentity = null;
   queuedIdentity = null;
+  identityGeneration += 1;
   enqueueIdentity((c) => {
     c.reset();
     registerSuperProperties(c);
@@ -262,6 +270,7 @@ export function resetAnalytics(): void {
 export function resetAnalyticsIfIdentified(): void {
   lastIdentity = null;
   queuedIdentity = null;
+  identityGeneration += 1;
   enqueueIdentity((c) => {
     if (!isIdentified(c)) return;
     c.reset();
@@ -289,5 +298,6 @@ export function __resetAnalyticsForTests(): void {
   lastScreen = null;
   lastIdentity = null;
   queuedIdentity = null;
+  identityGeneration = 0;
   identityChain = Promise.resolve();
 }

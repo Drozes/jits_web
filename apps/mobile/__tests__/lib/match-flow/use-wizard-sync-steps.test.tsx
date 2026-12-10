@@ -649,4 +649,39 @@ describe("product analytics (PostHog events 15 and 17)", () => {
     voided.unmount();
     expect(sent("match_abandoned")).toEqual([]);
   });
+
+  it("a weight-dispute no contest (ready to summary) is match_abandoned weight_dispute before the start, never started or completed", () => {
+    const cases: [string, RowOpts, string][] = [
+      [ME, { timekeeperMode: false, ownWeightOnly: true }, "self_run"],
+      [OPP, {}, "timekeeper"],
+    ];
+    for (const [viewer, o, mode] of cases) {
+      mockSent.length = 0;
+      mockOnceKeys.clear();
+      const hook = mount(viewer, row("pending", o));
+      expect(hook.result.current.step).toBe("ready");
+      snapshot(row("cancelled", { ...o, cancelReason: "weight_dispute" }));
+      expect(hook.result.current.step).toBe("summary");
+      // The match in hand catches up (applyMatch is a no-op here); still nothing more.
+      hook.rerender({ m: row("cancelled", { ...o, cancelReason: "weight_dispute" }) });
+      expect(sent("match_abandoned")).toEqual([
+        { match_id: "M1", mode, role: viewer === ME ? "challenger" : "opponent", stage: "before_start", reason: "weight_dispute" },
+      ]);
+      expect(sent("match_started")).toEqual([]);
+      expect(sent("match_completed")).toEqual([]);
+      hook.unmount();
+    }
+  });
+
+  it("a normal match (ready, live, summary) still sends match_started and match_completed, and no match_abandoned", () => {
+    const hook = mount(OPP, row("pending"));
+    expect(hook.result.current.step).toBe("ready");
+    snapshot(row("in_progress"));
+    expect(hook.result.current.step).toBe("live");
+    snapshot(row("completed"), [ME, OPP]);
+    expect(hook.result.current.step).toBe("summary");
+    expect(sent("match_started")).toEqual([{ match_id: "M1", mode: "timekeeper", role: "opponent", challenge_id: null }]);
+    expect(sent("match_completed")).toEqual([{ match_id: "M1", mode: "timekeeper", role: "opponent" }]);
+    expect(sent("match_abandoned")).toEqual([]);
+  });
 });

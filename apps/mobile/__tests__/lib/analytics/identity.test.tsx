@@ -31,6 +31,7 @@ import {
   flushAnalytics,
   identifyAthlete,
   initAnalytics,
+  resetAnalytics,
 } from "@/lib/analytics";
 
 const g = globalThis as { __DEV__?: boolean };
@@ -261,6 +262,25 @@ describe("AnalyticsBootstrap cold start and a slow or failing SDK", () => {
     identifyAthlete(input);
     await settle();
     expect(client().identify).toHaveBeenCalledTimes(2);
+  });
+
+  it("an identify queued before a reset does not suppress the retry of a failed re-identify", async () => {
+    const input = { athleteId: "ath-1", status: "active", platformRole: null, isBot: false };
+    // A is queued, then a reset, then A again before the chain runs.
+    identifyAthlete(input);
+    resetAnalytics();
+    client()
+      .identify.mockImplementationOnce(() => undefined)
+      .mockImplementationOnce(() => {
+        throw new Error("sdk");
+      });
+    identifyAthlete(input);
+    await settle();
+    expect(client().identify).toHaveBeenCalledTimes(2);
+    // The re-identify failed: the next identical call retries it.
+    identifyAthlete(input);
+    await settle();
+    expect(client().identify).toHaveBeenCalledTimes(3);
   });
 });
 

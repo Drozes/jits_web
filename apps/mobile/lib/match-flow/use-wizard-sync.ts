@@ -12,7 +12,7 @@ import { useMatchReconciler, type ReconcileSnapshot } from "./use-match-reconcil
 import { timekeeperStatePollMs, useTimekeeperState } from "./use-timekeeper-state";
 import { noContestExit, type NoContestExitReason } from "./no-contest-exit";
 import { HOME_HREF } from "@/lib/deep-links/retired-routes";
-import { abandonStage, trackMatchAbandoned, trackMatchCompleted, trackMatchStarted, type MatchAbandonReason } from "./match-analytics";
+import { abandonStage, trackMatchAbandoned, trackMatchCompleted, trackMatchStarted, type MatchAbandonReason, type MatchAbandonStage } from "./match-analytics";
 
 /** The timekeeper's reasoned exit after the seat was released (P-TKS-05 frame 5). */
 export interface SeatEndedState {
@@ -209,6 +209,21 @@ export function useWizardSync({
     [trackSummary],
   );
 
+  // The match's status when the wizard first had it: a match already
+  // cancelled or voided when it was opened is not abandoned now (#17).
+  const mountStatusRef = React.useRef<string | null>(null);
+  if (mountStatusRef.current == null && match) mountStatusRef.current = match.status;
+
+  /** Analytics (#17): the first exit cause for this match wins (`trackOnce`). Stage: the step it left from (default: now). */
+  const noteAbandoned = React.useCallback(
+    (reason: MatchAbandonReason, r: MatchRoles | null = rolesRef.current, stage: MatchAbandonStage = abandonStage(stepRef.current)) => {
+      const atMount = mountStatusRef.current;
+      if (atMount === "cancelled" || atMount === "voided") return;
+      trackMatchAbandoned(matchId, r, stage, reason);
+    },
+    [matchId],
+  );
+
   // Analytics (spec posthog 7): effects on the committed step, never inside
   // `trackSummary` or a state updater; each once per match (`trackOnce`).
   //  - #13 match_started: the step moved from before the start (crew, weight,
@@ -219,30 +234,25 @@ export function useWizardSync({
   //    the shared key makes this one a no-op after them.
   //  - #15 match_completed: the step became `summary`, on any path (mount,
   //    refine, a step's own move, the reconciler).
+  //  A cancelled match that lands on `summary` is a weight-dispute no contest
+  //  (the reconciler's `summary` for an athlete, `isWeightDisputeNoContest`):
+  //  it never started and never completed, so neither is sent; it is #17
+  //  match_abandoned (reason `weight_dispute`, the stage it left from).
   const prevStepRef = React.useRef<MatchStep | null>(null);
   React.useEffect(() => {
     const prev = prevStepRef.current;
     prevStepRef.current = step;
+    // The fresh status: the match in hand, or the snapshot that moved the step (applied in the same tick).
+    const cancelled = matchRef.current?.status === "cancelled" || lastSnapshotRef.current?.status === "cancelled";
+    if (cancelled) {
+      if (step === "summary") noteAbandoned("weight_dispute", rolesRef.current, abandonStage(prev));
+      return;
+    }
     if (prev != null && step != null && abandonStage(prev) === "before_start" && abandonStage(step) !== "before_start") {
       trackMatchStarted(matchId, rolesRef.current, matchRef.current?.challenge_id);
     }
     if (step === "summary") trackMatchCompleted(matchId, rolesRef.current);
-  }, [step, matchId]);
-
-  // The match's status when the wizard first had it: a match already
-  // cancelled or voided when it was opened is not abandoned now (#17).
-  const mountStatusRef = React.useRef<string | null>(null);
-  if (mountStatusRef.current == null && match) mountStatusRef.current = match.status;
-
-  /** Analytics (#17): the first exit cause for this match wins (`trackOnce`). */
-  const noteAbandoned = React.useCallback(
-    (reason: MatchAbandonReason, r: MatchRoles | null = rolesRef.current) => {
-      const atMount = mountStatusRef.current;
-      if (atMount === "cancelled" || atMount === "voided") return;
-      trackMatchAbandoned(matchId, r, abandonStage(stepRef.current), reason);
-    },
-    [matchId],
-  );
+  }, [step, matchId, noteAbandoned]);
 
   /** The wizard's one exit for a match that ended without a result (remote
    * cancel, or a DB snapshot that is cancelled or voided). Idempotent: it
