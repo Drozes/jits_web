@@ -129,7 +129,7 @@ export function SetupWizard({
     [gyms, gymAccess, pickedGym],
   );
 
-  const { loading, error, acceptTos, submit } = useSetupSubmit({
+  const { loading, error, acceptTos, submit, clearGymError } = useSetupSubmit({
     athleteId: athlete?.id ?? null,
     authUserId,
     waiverId,
@@ -137,6 +137,11 @@ export function SetupWizard({
     onAfterTos: goNext,
     gymInstagramFor,
   });
+  // A gym refusal (GYM_EXISTS and friends) is about the choice it was made
+  // for: drop it as soon as the athlete picks something else.
+  React.useEffect(() => {
+    clearGymError();
+  }, [values.gymId, values.newGym, clearGymError]);
 
   const handleExit = React.useCallback(async () => {
     await signOut();

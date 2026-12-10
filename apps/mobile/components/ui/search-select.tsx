@@ -27,6 +27,11 @@ export interface SearchSelectOption {
   tag?: string;
   /** Leading glyph (e.g. a plus box on a "new gym" row). */
   leading?: React.ReactNode;
+  /**
+   * Draw this row as selected even though its `value` is not the picker's
+   * `value` (a pinned row whose value is namespaced, e.g. the inviter's gym).
+   */
+  selected?: boolean;
 }
 
 /** Pinned rows: a fixed list, or computed from the trimmed query. */
@@ -121,6 +126,14 @@ type SearchSelectProps = SearchSelectSource & {
    * empty hint. Pinned rows stay.
    */
   errorText?: string;
+  /**
+   * A second pane drawn INSIDE the open overlay in place of the search
+   * header and results (e.g. the New gym form). Swapping panes never
+   * dismisses or presents a Modal, so there is no modal-to-modal handoff
+   * (iOS refuses a present while another Modal is still dismissing). The
+   * query is kept while the pane shows. Android back calls `onBack`.
+   */
+  pane?: { content: React.ReactNode; onBack: () => void } | null;
 };
 
 type Row =
@@ -172,6 +185,7 @@ export function SearchSelect({
   open: openProp,
   onOpenChange,
   initialQuery,
+  pane,
 }: SearchSelectProps) {
   const tokens = useThemedTokens();
   const animationType = useModalAnimation("slide");
@@ -297,7 +311,7 @@ export function SearchSelect({
       );
     }
     const option = item.kind === "option" ? item : undefined;
-    const selected = !!option && option.value === value;
+    const selected = !!option && (option.selected ?? option.value === value);
     const a11y =
       item.kind === "free"
         ? `Use ${item.label}`
@@ -420,7 +434,7 @@ export function SearchSelect({
         visible={open}
         transparent
         animationType={animationType}
-        onRequestClose={close}
+        onRequestClose={pane ? pane.onBack : close}
         statusBarTranslucent
       >
         <View
@@ -430,6 +444,12 @@ export function SearchSelect({
             backgroundColor: tokens.bgPrimary,
           }}
         >
+          {pane ? (
+            <View testID={tid("pane")} style={{ flex: 1 }}>
+              {pane.content}
+            </View>
+          ) : (
+            <>
           <View className="px-4 pt-2 pb-3 gap-3 border-b border-hairline">
             <View className="flex-row items-center justify-between">
               <Text className="font-heading text-small text-ink uppercase tracking-caps-l">
@@ -515,6 +535,8 @@ export function SearchSelect({
               }
               renderItem={({ item }) => renderOption(item)}
             />
+            </>
+          )}
         </View>
       </Modal>
     </>

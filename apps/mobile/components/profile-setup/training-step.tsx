@@ -14,6 +14,13 @@ import { GymPicker } from "./gym-picker";
 import { HomeGymStatus, homeGymHelper, homeGymLabel } from "./home-gym-status";
 import { NewGymSheet } from "./new-gym-sheet";
 
+/**
+ * PENDING OWNER DECISION (review round 1): whether first-time setup offers
+ * "Join {inviter} at {gym}" as a pinned picker row. Set to false to remove
+ * the row everywhere; nothing else depends on it.
+ */
+export const SHOW_INVITER_GYM_ROW = true;
+
 interface TrainingStepProps {
   values: WizardValues;
   onChange: (patch: Partial<WizardValues>) => void;
@@ -47,11 +54,14 @@ export function TrainingStep(props: TrainingStepProps) {
   const { values, onChange, loading, isEditing, gymInstagram } = props;
   const canSubmit = isTrainingComplete(values) && !loading;
   const hasCity = !!values.city.trim();
-  const inviter = useInviterGym(!isEditing);
+  const inviter = useInviterGym(SHOW_INVITER_GYM_ROW && !isEditing);
 
+  // One overlay (the picker's Modal) hosts both the search and the New gym
+  // pane: it is open while either is wanted, so going from one to the other
+  // (and Cancel back) never dismisses or presents a Modal (review B1).
   const [pickerOpen, setPickerOpen] = React.useState(false);
-  const [pickerQuery, setPickerQuery] = React.useState("");
   const [sheet, setSheet] = React.useState<SheetSession | null>(null);
+  const overlayOpen = pickerOpen || !!sheet;
   const openSheet = (typed: string, draft: NewGymDraft | null) =>
     setSheet((s) => ({ key: (s?.key ?? 0) + 1, typed, draft }));
 
@@ -61,13 +71,30 @@ export function TrainingStep(props: TrainingStepProps) {
   };
   const pickFreeAgent = () => onChange({ gymId: FREE_AGENT_OPTION, gym: null, newGym: null, gymInstagram: "" });
 
-  const closeSheet = (reopenPicker: boolean) => {
-    if (reopenPicker && sheet) {
-      setPickerQuery(sheet.typed);
-      setPickerOpen(true);
-    }
+  /** Back to the search pane (the query is kept), or close the overlay. */
+  const closeSheet = (backToSearch: boolean) => {
+    setPickerOpen(backToSearch);
     setSheet(null);
   };
+
+  const sheetPane = (session: SheetSession) => (
+    <NewGymSheet
+      key={session.key}
+      typed={session.typed}
+      stepCity={values.city}
+      draft={session.draft}
+      // From the picker: back to the search. From a stored draft: close.
+      onCancel={() => closeSheet(!session.draft)}
+      onUseDraft={(draft) => {
+        onChange({ gymId: NEW_GYM_OPTION, gym: null, newGym: draft, gymInstagram: "" });
+        closeSheet(false);
+      }}
+      onUseExisting={(gym) => {
+        pickGym(gym);
+        closeSheet(false);
+      }}
+    />
+  );
 
   const submit = async () => {
     const res = await props.onSubmit(values);
@@ -89,12 +116,10 @@ export function TrainingStep(props: TrainingStepProps) {
           city={values.city}
           disabled={!hasCity}
           inviter={inviter}
-          open={pickerOpen}
-          onOpenChange={(next) => {
-            setPickerOpen(next);
-            if (!next) setPickerQuery("");
-          }}
-          initialQuery={pickerQuery}
+          open={overlayOpen}
+          onOpenChange={setPickerOpen}
+          initialQuery={sheet?.typed ?? ""}
+          pane={sheet ? { content: sheetPane(sheet), onBack: () => closeSheet(!sheet.draft) } : null}
           onPickGym={pickGym}
           onPickFreeAgent={pickFreeAgent}
           onNewGym={(typed) => openSheet(typed, null)}
@@ -124,24 +149,6 @@ export function TrainingStep(props: TrainingStepProps) {
         busy={loading}
       />
 
-      {sheet ? (
-        <NewGymSheet
-          key={sheet.key}
-          open
-          typed={sheet.typed}
-          stepCity={values.city}
-          draft={sheet.draft}
-          onCancel={() => closeSheet(!sheet.draft)}
-          onUseDraft={(draft) => {
-            onChange({ gymId: NEW_GYM_OPTION, gym: null, newGym: draft, gymInstagram: "" });
-            closeSheet(false);
-          }}
-          onUseExisting={(gym) => {
-            pickGym(gym);
-            closeSheet(false);
-          }}
-        />
-      ) : null}
     </Plate>
   );
 }

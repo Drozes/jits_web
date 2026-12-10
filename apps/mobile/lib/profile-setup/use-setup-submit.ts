@@ -41,7 +41,12 @@ export function homeGymInput(values: WizardValues): SetMyHomeGymInput | null {
  * the gym codes, a plain fallback for anything unexpected (network, missing
  * function, unknown server error). The profile is already saved by then.
  */
-export function homeGymErrorMessage(error: GymDomainError): string {
+export function homeGymErrorMessage(error: GymDomainError, hasGymField = true): string {
+  // Invite setup saves a free agent with no gym on screen: a missing backend
+  // or a sign-in problem must not talk about a gym (review minor 4).
+  if (!hasGymField && (error.code === "RPC_MISSING" || error.code === "NOT_AUTHORIZED" || !error.hint)) {
+    return GYM_COPY.saveFailedNeutral;
+  }
   if (error.hint || error.code === "GYM_CHANGED_RETRY") return error.message;
   return GYM_COPY.gymSaveFailed;
 }
@@ -65,6 +70,8 @@ interface UseSetupSubmitArgs {
   onAfterTos: () => void;
   /** Gym Instagram field state for the gym picked at submit time. */
   gymInstagramFor: (gymId: string) => GymInstagramField;
+  /** False on a screen with no gym field (invite setup): neutral save errors. Default true. */
+  hasGymField?: boolean;
 }
 
 /**
@@ -94,12 +101,16 @@ export function useSetupSubmit({
   isEditing,
   onAfterTos,
   gymInstagramFor,
+  hasGymField = true,
 }: UseSetupSubmitArgs) {
   const router = useRouter();
   const { refreshAthlete } = useAuth();
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const inFlight = React.useRef(false);
+  // The shown error came from set_my_home_gym (e.g. GYM_EXISTS): it goes
+  // stale once the athlete changes their gym choice.
+  const gymErrorShown = React.useRef(false);
   // The row a previous attempt inserted: a retry updates it.
   const insertedId = React.useRef<string | null>(null);
 
@@ -187,35 +198,9 @@ export function useSetupSubmit({
         insertedId.current = inserted.id;
       }
 
-      const gymRes = await setMyHomeGym(supabase, gymInput);
-      if (!gymRes.ok) {
-        setError(homeGymErrorMessage(gymRes.error));
-        return { ok: false, code: gymRes.error.code };
-      }
-      const joinedName = gymRes.data.outcome === "joined" ? (gymRes.data.gym?.name ?? null) : null;
-
-      // Only after the gym is set (see step 4). Surfaced with the final
-      // toast: back-to-back toasts replace each other.
-      let gymNotice: { type: "error" | "info"; text1: string; description: string } | null = null;
-      const gymWrite = planGymInstagramWrite(values, gymInstagramFor(values.gymId));
-      if (gymWrite) {
-        const res = await setGymInstagramHandle(supabase, gymWrite);
-        if (!res.ok) {
-          gymNotice = {
-            type: "error",
-            text1: "Profile saved, gym Instagram not saved",
-            description: res.error.message,
-          };
-        } else if (!res.data.applied && res.data.instagramHandle) {
-          gymNotice = {
-            type: "info",
-            text1: "Gym Instagram already set",
-            description: `Your gym is tagged as ${formatInstagramHandle(res.data.instagramHandle)}.`,
-          };
-        }
-      }
-
-      // Record the TOS/waiver acknowledgement. On the primary signup path the
+      // Record the TOS/waiver acknowledgement right after the profile row
+      // exists and BEFORE the gym write, so a gym refusal (GYM_EXISTS, rate
+      // limit) never leaves a saved profile without its legal agreement. On the primary signup path the
       // athlete row does not exist until the insert above, so `acceptTos` (which
       // only fires when an athlete row already exists) skips it and the legal
       // agreement would be saved for nobody. Mirror web `eua-form.tsx`: the
@@ -240,6 +225,35 @@ export function useSetupSubmit({
             );
             return { ok: false };
           }
+        }
+      }
+
+      const gymRes = await setMyHomeGym(supabase, gymInput);
+      if (!gymRes.ok) {
+        setError(homeGymErrorMessage(gymRes.error, hasGymField));
+        gymErrorShown.current = true;
+        return { ok: false, code: gymRes.error.code };
+      }
+      const joinedName = gymRes.data.outcome === "joined" ? (gymRes.data.gym?.name ?? null) : null;
+
+      // Only after the gym is set (see step 4). Surfaced with the final
+      // toast: back-to-back toasts replace each other.
+      let gymNotice: { type: "error" | "info"; text1: string; description: string } | null = null;
+      const gymWrite = planGymInstagramWrite(values, gymInstagramFor(values.gymId));
+      if (gymWrite) {
+        const res = await setGymInstagramHandle(supabase, gymWrite);
+        if (!res.ok) {
+          gymNotice = {
+            type: "error",
+            text1: "Profile saved, gym Instagram not saved",
+            description: res.error.message,
+          };
+        } else if (!res.data.applied && res.data.instagramHandle) {
+          gymNotice = {
+            type: "info",
+            text1: "Gym Instagram already set",
+            description: `Your gym is tagged as ${formatInstagramHandle(res.data.instagramHandle)}.`,
+          };
         }
       }
 
@@ -291,6 +305,7 @@ export function useSetupSubmit({
       inFlight.current = true;
       setLoading(true);
       setError(null);
+      gymErrorShown.current = false;
       try {
         return await run(values);
       } finally {
@@ -301,5 +316,12 @@ export function useSetupSubmit({
     [run],
   );
 
-  return { loading, error, acceptTos, submit };
+  /** Clears the error only when it came from the gym call (review minor 5). */
+  const clearGymError = React.useCallback(() => {
+    if (!gymErrorShown.current) return;
+    gymErrorShown.current = false;
+    setError(null);
+  }, []);
+
+  return { loading, error, acceptTos, submit, clearGymError };
 }

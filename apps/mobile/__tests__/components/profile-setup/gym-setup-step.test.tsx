@@ -7,6 +7,7 @@
  * stored without any write.
  */
 import * as React from "react";
+import { Modal } from "react-native";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native";
 
 jest.mock("react-native-safe-area-context", () => ({
@@ -113,11 +114,13 @@ const calls = (fn: string) => mockRpc.mock.calls.filter((c) => c[0] === fn).map(
 const flush = () => act(async () => {
   await Promise.resolve();
 });
+/** Real time passes inside act, so FlatList's cell batch timer lands in it too. */
+const sleep = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
 
 async function openPicker(s: ReturnType<typeof render>) {
   fireEvent.press(s.getByTestId("setup-gym"));
   await waitFor(() => expect(calls("search_gyms").length).toBeGreaterThan(0));
-  await flush();
+  await sleep(60);
 }
 const typeQuery = (s: ReturnType<typeof render>, q: string) => fireEvent.changeText(s.getByTestId("setup-gym-search"), q);
 
@@ -199,7 +202,7 @@ describe("gym picker (spec 5.1 step 2)", () => {
     const s = render(<Harness />);
     await openPicker(s);
     typeQuery(s, "r");
-    await new Promise((r) => setTimeout(r, 250));
+    await sleep(250);
     expect(calls("search_gyms").every((a) => a.p_query === "")).toBe(true);
   });
 
@@ -275,6 +278,24 @@ describe("inviter's gym (spec 2.1 item 6)", () => {
     fireEvent.press(pinned);
     expect(latest).toMatchObject({ gymId: "u7", gym: { id: "u7", listed: false } });
     expect(s.getByTestId("setup-gym-not-listed")).toBeTruthy();
+  });
+
+  it("shows the selected check on the inviter row once it is the home gym", async () => {
+    mockHandlers.get_my_inviter_gym = () => ({
+      data: {
+        inviter_athlete_id: "a-inv",
+        inviter_first_name: "Sam",
+        gym: { id: "u7", name: "Lotus Club", city_label: "Calgary, AB, Canada", status: "active" },
+      },
+      error: null,
+    });
+    const s = render(<Harness />);
+    await openPicker(s);
+    const before = await waitFor(() => s.getByTestId("setup-gym-pinned-inviter:u7"));
+    expect(before.props.accessibilityState).toMatchObject({ selected: false });
+    fireEvent.press(before);
+    await openPicker(s);
+    expect(s.getByTestId("setup-gym-pinned-inviter:u7").props.accessibilityState).toMatchObject({ selected: true });
   });
 
   it("leaves the row out when the inviter RPC fails", async () => {
@@ -414,7 +435,7 @@ describe("New gym sheet (spec 5.1 step 4)", () => {
     await waitFor(() => expect(calls("preview_new_gym").length).toBe(1));
     fireEvent.changeText(s.getByTestId("new-gym-name"), "www.ronin.com");
     expect(s.getByText("Enter a gym name (2 to 80 characters, no links).")).toBeTruthy();
-    await new Promise((r) => setTimeout(r, 350));
+    await sleep(350);
     expect(calls("preview_new_gym")).toHaveLength(1);
   });
 
@@ -466,5 +487,146 @@ describe("Get Started gating", () => {
     await waitFor(() => expect(s.getByTestId("new-gym-use").props.accessibilityState).toMatchObject({ disabled: false }));
     fireEvent.press(s.getByTestId("new-gym-use"));
     expect(s.getByTestId("setup-submit").props.accessibilityState).toMatchObject({ disabled: false });
+  });
+});
+
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+const visibleModals = (s: ReturnType<typeof render>) => s.UNSAFE_getAllByType(Modal).filter((m) => m.props.visible);
+
+describe("one overlay for the picker and the New gym pane (review B1)", () => {
+  it("never dismisses or presents a Modal between the search and the sheet, 5 round trips in a row, then picks", async () => {
+    const s = render(<Harness />);
+    await openPicker(s);
+    expect(visibleModals(s)).toHaveLength(1);
+    const overlay = visibleModals(s)[0];
+    for (let i = 0; i < 5; i++) {
+      typeQuery(s, "ronin bjj");
+      await waitFor(() => expect(s.getByTestId("setup-gym-pinned-new_gym")).toBeTruthy());
+      fireEvent.press(s.getByTestId("setup-gym-pinned-new_gym"));
+      // The sheet is a pane INSIDE the same presented Modal: no second Modal,
+      // no dismiss of the first.
+      expect(s.getByTestId("setup-gym-pane")).toBeTruthy();
+      expect(within(overlay).getByTestId("new-gym-sheet")).toBeTruthy();
+      expect(visibleModals(s)).toEqual([overlay]);
+      await flush();
+      fireEvent.press(s.getByTestId("new-gym-cancel"));
+      // Back on the search in the very same render: the field is live at once.
+      expect(s.queryByTestId("new-gym-sheet")).toBeNull();
+      expect(visibleModals(s)).toEqual([overlay]);
+      expect(s.getByTestId("setup-gym-search").props.value).toBe("ronin bjj");
+      await flush();
+    }
+    typeQuery(s, "ronin g");
+    await waitFor(() => expect(s.getByTestId("setup-gym-option-g1")).toBeTruthy());
+    fireEvent.press(s.getByTestId("setup-gym-option-g1"));
+    expect(latest).toMatchObject({ gymId: "g1" });
+    expect(visibleModals(s)).toHaveLength(0);
+  });
+
+  it("Android back on the sheet returns to the search instead of closing the overlay", async () => {
+    const s = render(<Harness />);
+    await openSheet(s);
+    act(() => visibleModals(s)[0].props.onRequestClose());
+    expect(s.queryByTestId("new-gym-sheet")).toBeNull();
+    expect(s.getByTestId("setup-gym-search").props.value).toBe("ronin bjj");
+    act(() => visibleModals(s)[0].props.onRequestClose());
+    expect(visibleModals(s)).toHaveLength(0);
+  });
+
+  it("Use {name} closes the whole overlay (no picker reopens)", async () => {
+    const s = render(<Harness />);
+    await openSheet(s);
+    await waitFor(() => expect(s.getByTestId("new-gym-use").props.accessibilityState).toMatchObject({ disabled: false }));
+    fireEvent.press(s.getByTestId("new-gym-use"));
+    expect(visibleModals(s)).toHaveLength(0);
+  });
+});
+
+describe("preview gating and races (review M1 and minor 3)", () => {
+  it("keeps Use {name} disabled until the preview arrives", async () => {
+    const reply = deferred<Rpc>();
+    mockHandlers.preview_new_gym = () => reply.promise;
+    const s = render(<Harness />);
+    await openSheet(s);
+    await sleep(350);
+    expect(calls("preview_new_gym")).toHaveLength(1);
+    expect(s.getByTestId("new-gym-use").props.accessibilityState).toMatchObject({ disabled: true });
+    await act(async () => reply.resolve({ data: emptyPreview, error: null }));
+    expect(s.getByTestId("new-gym-use").props.accessibilityState).toMatchObject({ disabled: false });
+  });
+
+  it("allows Use {name} after a FAILED preview (offline), since the server checks again", async () => {
+    mockHandlers.preview_new_gym = () => ({ data: null, error: { code: "", message: "Network request failed", details: "", hint: "" } });
+    const s = render(<Harness />);
+    await openSheet(s);
+    await waitFor(() => expect(s.getByTestId("new-gym-use").props.accessibilityState).toMatchObject({ disabled: false }));
+  });
+
+  it("keeps the last cards visible while the next preview is pending, with the primary disabled", async () => {
+    const dym = {
+      ...emptyPreview,
+      did_you_mean: [
+        { id: "g1", name: "Ronin Grappling Academy", city: "Toronto", region: "ON", country: "Canada", city_label: TORONTO, instagram_handle: null, tier: "city", score: 0.6 },
+      ],
+    };
+    const second = deferred<Rpc>();
+    let n = 0;
+    mockHandlers.preview_new_gym = () => (++n === 1 ? { data: dym, error: null } : second.promise);
+    const s = render(<Harness />);
+    await openSheet(s);
+    await waitFor(() => expect(s.getByText("Did you mean?")).toBeTruthy());
+    fireEvent.changeText(s.getByTestId("new-gym-name"), "Ronin BJJ Downtown");
+    await sleep(350);
+    expect(n).toBe(2);
+    expect(s.getByText("Did you mean?")).toBeTruthy();
+    expect(s.getByTestId("new-gym-use").props.accessibilityState).toMatchObject({ disabled: true });
+    await act(async () => second.resolve({ data: emptyPreview, error: null }));
+    expect(s.queryByText("Did you mean?")).toBeNull();
+    expect(s.getByTestId("new-gym-use").props.accessibilityState).toMatchObject({ disabled: false });
+  });
+
+  it("drops an out-of-order preview reply for an older name", async () => {
+    const first = deferred<Rpc>();
+    const second = deferred<Rpc>();
+    let n = 0;
+    mockHandlers.preview_new_gym = () => (++n === 1 ? first.promise : second.promise);
+    const s = render(<Harness />);
+    await openSheet(s);
+    await sleep(350);
+    fireEvent.changeText(s.getByTestId("new-gym-name"), "Ronin BJJ Downtown");
+    await sleep(350);
+    expect(n).toBe(2);
+    await act(async () => second.resolve({ data: emptyPreview, error: null }));
+    await act(async () => first.resolve({ data: { ...emptyPreview, blocked: "gym_name_blocked" }, error: null }));
+    expect(s.queryByText("That name isn't allowed. Try the gym's real name.")).toBeNull();
+    expect(s.getByTestId("new-gym-use").props.accessibilityState).toMatchObject({ disabled: false });
+  });
+
+  it("drops an out-of-order search reply for an older query", async () => {
+    const older = deferred<Rpc>();
+    mockHandlers.search_gyms = (a) => {
+      if (a.p_query === "ro") return older.promise;
+      if (a.p_query === "ron") return { data: [ROWS[0]], error: null };
+      return { data: ROWS, error: null };
+    };
+    const s = render(<Harness />);
+    await openPicker(s);
+    typeQuery(s, "ro");
+    await sleep(250);
+    expect(calls("search_gyms").map((c) => c.p_query)).toContain("ro");
+    typeQuery(s, "ron");
+    await sleep(250);
+    expect(calls("search_gyms").map((c) => c.p_query)).toContain("ron");
+    expect(s.queryByTestId("setup-gym-option-g3")).toBeNull();
+    expect(s.getByTestId("setup-gym-option-g1")).toBeTruthy();
+    await act(async () => older.resolve({ data: [ROWS[3]], error: null }));
+    expect(s.queryByTestId("setup-gym-option-g3")).toBeNull();
+    expect(s.getByTestId("setup-gym-option-g1")).toBeTruthy();
   });
 });

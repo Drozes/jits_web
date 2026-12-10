@@ -56,7 +56,7 @@ describe("isTrainingComplete (Where You Train)", () => {
   it("needs the draft for a new gym, and ignores the hidden gym handle then (jits-6mk1.3)", () => {
     expect(isTrainingComplete({ ...base, gymId: NEW_GYM_OPTION })).toBe(false);
     expect(
-      isTrainingComplete({ ...base, gymId: NEW_GYM_OPTION, newGym: { name: "Ronin BJJ" }, gymInstagram: "bad handle" }),
+      isTrainingComplete({ ...base, gymId: NEW_GYM_OPTION, newGym: { name: "Ronin BJJ", cityLabel: "Toronto, ON, CA", instagram: "", staffClaim: false, typed: "ronin bjj" }, gymInstagram: "bad handle" }),
     ).toBe(true);
     expect(gymInstagramField(NEW_GYM_OPTION, [], { managedGymIds: [], isAdmin: true }).visible).toBe(false);
   });

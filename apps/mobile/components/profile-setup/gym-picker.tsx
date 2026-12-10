@@ -28,6 +28,8 @@ interface GymPickerProps {
   onPickFreeAgent: () => void;
   /** `Use "{typed}" as a new gym`: open the New gym sheet. */
   onNewGym: (typed: string) => void;
+  /** The New gym pane, drawn inside this picker's overlay (SearchSelect `pane`). */
+  pane?: { content: React.ReactNode; onBack: () => void } | null;
 }
 
 const SECTION: Record<GymSearchRow["tier"], (city: string) => string> = {
@@ -98,12 +100,13 @@ export function GymPicker(props: GymPickerProps) {
           label: joinInviterAt(inviter.inviter_first_name, inviter.gym.name),
           subtitle: formatGymCityLabel(inviter.gym.city_label) ?? undefined,
           tag: inviter.gym.status === "active" ? undefined : GYM_COPY.notListedTag,
+          selected: value === inviter.gym.id,
         });
       }
       rows.push({ value: FREE_AGENT_OPTION, label: GYM_COPY.freeAgent });
       return rows;
     },
-    [inviter, tokens.textSecondary],
+    [inviter, value, tokens.textSecondary],
   );
 
   const onSelect = (next: string) => {
@@ -136,6 +139,7 @@ export function GymPicker(props: GymPickerProps) {
       open={props.open}
       onOpenChange={props.onOpenChange}
       initialQuery={props.initialQuery}
+      pane={props.pane}
     />
   );
 }

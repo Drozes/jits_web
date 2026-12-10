@@ -7,21 +7,34 @@ import { supabase } from "@/lib/supabase/client";
 export const NEW_GYM_PREVIEW_DEBOUNCE_MS = 300;
 
 export interface NewGymPreviewState {
-  /** The preview for the CURRENT name and city, or null (pending, failed, or not asked). */
+  /**
+   * The preview for the CURRENT name and city once it has arrived; while the
+   * next one is pending, the last one that arrived (so the cards do not
+   * flicker on every keystroke). Null before any arrived, after a failure,
+   * or when the input is not askable.
+   */
   preview: GymPreview | null;
+  /** The preview for the current name and city has not settled yet. */
   loading: boolean;
+  /** The preview for the current name and city failed (offline): the server re-checks on submit. */
+  failed: boolean;
+}
+
+interface Settled {
+  key: string;
+  preview: GymPreview | null;
 }
 
 /**
  * `preview_new_gym` for the New gym sheet (spec 5.1 step 4, 8.2). It asks
  * only once the shared client check passes (a sane name and a list city):
- * before that the sheet shows the local problem itself. A reply for an older
- * name or city is dropped, and a failed preview shows no card (the server
- * checks again on submit).
+ * before that the sheet shows the local problem itself. A reply for an
+ * older name or city is dropped (`cancelled`), so an out-of-order reply can
+ * never stand in for the current input.
  */
 export function useNewGymPreview(name: string, cityLabel: string | null): NewGymPreviewState {
-  // `preview` null with a matching key: that preview failed.
-  const [state, setState] = React.useState<{ key: string; preview: GymPreview | null } | null>(null);
+  const [settled, setSettled] = React.useState<Settled | null>(null);
+  const [lastShown, setLastShown] = React.useState<GymPreview | null>(null);
   const key = `${name}\u0000${cityLabel ?? ""}`;
   const askable = newGymEntryProblem(name, cityLabel) === null;
 
@@ -30,7 +43,10 @@ export function useNewGymPreview(name: string, cityLabel: string | null): NewGym
     let cancelled = false;
     const timer = setTimeout(() => {
       void previewNewGym(supabase, { name, cityLabel }).then((res) => {
-        if (!cancelled) setState({ key, preview: res.ok ? res.data : null });
+        if (cancelled) return;
+        const preview = res.ok ? res.data : null;
+        setSettled({ key, preview });
+        setLastShown(preview);
       });
     }, NEW_GYM_PREVIEW_DEBOUNCE_MS);
     return () => {
@@ -39,6 +55,7 @@ export function useNewGymPreview(name: string, cityLabel: string | null): NewGym
     };
   }, [askable, key, name, cityLabel]);
 
-  const settled = state?.key === key;
-  return { preview: askable && settled ? (state?.preview ?? null) : null, loading: askable && !settled };
+  if (!askable) return { preview: null, loading: false, failed: false };
+  if (!settled || settled.key !== key) return { preview: lastShown, loading: true, failed: false };
+  return { preview: settled.preview, loading: false, failed: settled.preview === null };
 }

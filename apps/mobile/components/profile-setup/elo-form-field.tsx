@@ -61,7 +61,14 @@ export function EloField({ label, helper, error, tag, children }: EloFieldProps)
       </View>
       <EloFieldLabelContext.Provider value={field}>{children}</EloFieldLabelContext.Provider>
       {error ? (
-        <Text className="font-body text-small text-negative">{error}</Text>
+        // Announced when it appears (a blocked or invalid gym name, review nit).
+        <Text
+          className="font-body text-small text-negative"
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+        >
+          {error}
+        </Text>
       ) : helper ? (
         <Text className="font-body text-small text-ink-3">{helper}</Text>
       ) : null}

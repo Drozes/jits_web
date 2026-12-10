@@ -23,6 +23,8 @@ let mockRpcResult: RpcRes = { data: null, error: null };
 let mockHomeGym: RpcRes[] = [];
 let mockInsertCount = 0;
 let mockStatus = "active";
+/** Whether the waiver acknowledgement already exists (select finds a row). */
+let mockAckExists = true;
 const VERIFIED = { id: "me-1", auth_user_id: "u-1", status: "active", display_name: "A B" };
 
 function mockChain(result: unknown) {
@@ -50,7 +52,7 @@ jest.mock("@/lib/supabase/client", () => ({
       select: (cols: string) => {
         mockSelectArgs.push(`${table}:${cols}`);
         if (table === "athletes") return mockChain({ data: { ...VERIFIED, status: mockStatus }, error: null });
-        return mockChain({ data: { id: "ack-1" }, error: null });
+        return mockChain({ data: mockAckExists ? { id: "ack-1" } : null, error: null });
       },
     }),
     rpc: (fn: string, args: unknown) => {
@@ -113,6 +115,7 @@ function renderSubmit(
   isEditing: boolean,
   field: GymInstagramField = MEMBER_BLANK_GYM,
   athleteId: string | null = "me-1",
+  hasGymField?: boolean,
 ) {
   return renderHook(() =>
     useSetupSubmit({
@@ -122,6 +125,7 @@ function renderSubmit(
       isEditing,
       onAfterTos: jest.fn(),
       gymInstagramFor: () => field,
+      hasGymField,
     }),
   );
 }
@@ -133,6 +137,7 @@ beforeEach(() => {
   mockSelectArgs.length = 0;
   mockInsertCount = 0;
   mockStatus = "active";
+  mockAckExists = true;
   mockHomeGym = [SET_G1];
   mockRpcResult = {
     data: { gym_id: "g1", instagram_handle: "atosaustin", applied: true },
@@ -408,6 +413,66 @@ describe("useSetupSubmit set_my_home_gym (jits-6mk1.3)", () => {
     expect(mockInsertCount).toBe(1);
     expect(mockCalls).toContain("update:athletes");
     expect(mockReplace).toHaveBeenCalledWith("/");
+  });
+
+  it("records the waiver acknowledgement after the profile insert and BEFORE set_my_home_gym (review minor 1)", async () => {
+    mockAckExists = false;
+    mockHomeGym = [hintError("gym_exists", "g-listed")];
+    const { result } = renderSubmit(false, NEW_GYM_FIELD, null);
+    await act(async () => {
+      await result.current.submit(NEW_VALUES);
+    });
+    const order = mockCalls.map((c) => c.split(":").slice(0, 2).join(":"));
+    const insertAthlete = order.indexOf("insert:athletes");
+    const insertAck = order.indexOf("insert:waiver_acknowledgements");
+    const gym = order.indexOf("rpc:set_my_home_gym");
+    expect(insertAthlete).toBeGreaterThanOrEqual(0);
+    expect(insertAck).toBeGreaterThan(insertAthlete);
+    expect(gym).toBeGreaterThan(insertAck);
+    // A gym refusal still leaves the legal agreement saved.
+    expect(result.current.error).not.toBeNull();
+  });
+
+  it.each([
+    ["RPC_MISSING", { code: "PGRST202", message: "Could not find the function", details: "", hint: "" }],
+    ["NOT_AUTHORIZED", { code: "P0001", message: "not authorized", details: "", hint: "not_authorized" }],
+    ["an unexpected failure", { code: "", message: "TypeError: Network request failed", details: "", hint: "" }],
+  ])("shows the neutral copy for %s on a screen with no gym field (invite setup)", async (_label, error) => {
+    mockHomeGym = [{ data: null, error }];
+    const { result } = renderSubmit(false, NEW_GYM_FIELD, "me-1", false);
+    await act(async () => {
+      await result.current.submit({ ...VALUES, gymId: "free_agent" });
+    });
+    expect(result.current.error).toBe("Couldn't save. Try again.");
+  });
+
+  it("keeps the gym copy for those failures on the setup step (it has a gym field)", async () => {
+    mockHomeGym = [{ data: null, error: { code: "P0001", message: "not authorized", details: "", hint: "not_authorized" } }];
+    const { result } = renderSubmit(false);
+    await act(async () => {
+      await result.current.submit(VALUES);
+    });
+    expect(result.current.error).toBe("Sign in again to pick your gym.");
+  });
+
+  it("clearGymError drops a gym refusal but never a profile save error (review minor 5)", async () => {
+    mockHomeGym = [hintError("gym_exists", "g-listed")];
+    const { result } = renderSubmit(false, NEW_GYM_FIELD);
+    await act(async () => {
+      await result.current.submit(NEW_VALUES);
+    });
+    expect(result.current.error).not.toBeNull();
+    act(() => result.current.clearGymError());
+    expect(result.current.error).toBeNull();
+
+    mockStatus = "pending";
+    mockHomeGym = [SET_G1];
+    await act(async () => {
+      await result.current.submit(VALUES);
+    });
+    expect(result.current.error).toBe("Profile saved but activation failed. Please try again.");
+    act(() => result.current.clearGymError());
+    expect(result.current.error).toBe("Profile saved but activation failed. Please try again.");
   });
 
   it("ignores a second tap while a submit runs", async () => {

@@ -14,6 +14,8 @@ interface NewGymPreviewCardsProps {
   onJoin: () => void;
   /** "Edit name": back to the name field. */
   onEditName: () => void;
+  /** The card is the last preview while a newer one is pending: no join yet. */
+  joinDisabled?: boolean;
 }
 
 /**
@@ -23,7 +25,7 @@ interface NewGymPreviewCardsProps {
  * mean?" listed gyms in server order. `blocked` is drawn by the sheet under
  * the name field.
  */
-export function NewGymPreviewCards({ preview, onUseListed, onJoin, onEditName }: NewGymPreviewCardsProps) {
+export function NewGymPreviewCards({ preview, onUseListed, onJoin, onEditName, joinDisabled }: NewGymPreviewCardsProps) {
   const exact = preview.listed_exact;
   const join = exact ? null : preview.join_match;
   const others = preview.did_you_mean.filter((g) => g.id !== exact?.id);
@@ -57,7 +59,7 @@ export function NewGymPreviewCards({ preview, onUseListed, onJoin, onEditName }:
               <Text className="font-body text-small text-ink-3">{formatGymCityLabel(join.city_label)}</Text>
             ) : null}
           </View>
-          <Button height={44} label={GYM_COPY.joinThem} onPress={onJoin} testID="new-gym-join-them" />
+          <Button height={44} label={GYM_COPY.joinThem} onPress={onJoin} disabled={joinDisabled} testID="new-gym-join-them" />
           <Button variant="secondary" height={44} label={GYM_COPY.editName} onPress={onEditName} testID="new-gym-edit-name" />
         </View>
       ) : null}

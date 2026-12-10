@@ -56,6 +56,8 @@ export const GYM_COPY = {
    */
   emptyCity: "No listed gyms in your city yet. Start typing to search, or add yours.",
   gymSaveFailed: "Couldn't save your gym. Check your connection and try again.",
+  /** A screen with no gym field (invite setup): gym wording would confuse. */
+  saveFailedNeutral: "Couldn't save. Try again.",
 } as const;
 
 /** GS-4: `In your city · {City, Region}` (just `In your city` without a city). */

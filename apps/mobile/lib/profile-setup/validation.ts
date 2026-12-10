@@ -8,7 +8,7 @@
  *     normalize-then-CHECK rule (`isValidInstagramInput`), blank is valid
  */
 import { checkDateOfBirth, isValidInstagramInput } from "@jits/shared/utils";
-import { FREE_AGENT_OPTION, NEW_GYM_OPTION } from "../../components/profile-setup/types";
+import { FREE_AGENT_OPTION, NEW_GYM_OPTION, type NewGymDraft } from "../../components/profile-setup/types";
 
 export const INSTAGRAM_HANDLE_ERROR =
   "Use up to 30 letters, numbers, periods or underscores.";
@@ -77,7 +77,7 @@ export function isTrainingComplete(values: {
   gymId: string;
   city: string;
   gymInstagram: string;
-  newGym?: unknown;
+  newGym?: NewGymDraft | null;
 }): boolean {
   if (!values.gymId) return false;
   if (values.gymId === NEW_GYM_OPTION) {
