@@ -1105,6 +1105,13 @@ export async function getPendingChallengesForAthlete(
 // ---------------------------------------------------------------------------
 
 /**
+ * How many gym ids go into one `id=in.(...)` read. A uuid is 36 characters, so
+ * 100 keeps the request URL near 4 KB, well under proxy and PostgREST URL
+ * limits, and far below the 1,000-row response cap (jits-jtqh).
+ */
+export const GYM_LIST_ID_CHUNK = 100;
+
+/**
  * Everything `getGymsWithSessions` and `getGymsWithSessionsResult` share.
  *
  * It returns the rows it managed to build AND the first fatal error, so the two
@@ -1112,6 +1119,21 @@ export async function getPendingChallengesForAthlete(
  * legacy wrapper keeps handing back whatever it built (which is what web
  * `/gyms` has always rendered), while the Result wrapper refuses to pass a
  * failed read off as data.
+ *
+ * THE LIST IS GYMS WITH MEMBERS OR SESSIONS, NOT EVERY ACTIVE GYM (jits-jtqh).
+ * Reading every active gym hit PostgREST's 1,000-row response cap once the
+ * directory was seeded (about 8,700 gyms in production), which silently cut
+ * the list off alphabetically. The candidate ids now come from the member-count
+ * aggregate (one row per gym with an active member) and the live/scheduled
+ * sessions read, and only those gyms are fetched, by id, in chunks of
+ * GYM_LIST_ID_CHUNK. A gym with no members and no sessions is left out on
+ * purpose: it is found through gym search instead.
+ *
+ * Status rules (Option E, jr_be-8csw): the by-id read keeps
+ * `status = 'active'`, so unlisted, merged and inactive gyms never appear even
+ * though RLS (gyms_select_authenticated, jr_be 20261211100800) lets a caller
+ * read merged rows and any gym a visible athlete is on. Member counts include
+ * athletes on unlisted gyms; the status filter is what drops those gyms here.
  *
  * NOTHING HERE CAN REJECT, so failure is derived from `error` and never from a
  * rejection: postgrest-js sets `shouldThrowOnError = false` by default
@@ -1124,18 +1146,11 @@ async function loadGymsWithSessions(supabase: Client): Promise<{
   items: GymListItem[];
   error: DomainError | null;
 }> {
-  // Fetch gyms, member counts, and sessions in parallel: the three reads are
-  // independent, so serializing them tripled the tab's load latency.
-  const [gymsResult, memberCountsResult, sessionsResult] = await Promise.all([
-    supabase
-      .from("gyms")
-      .select("id, name, city, status")
-      .eq("status", "active")
-      .order("name"),
+  // Member counts and sessions are independent, so they run in parallel; the
+  // gyms read depends on both, because together they decide which gyms to load.
+  const [memberCountsResult, sessionsResult] = await Promise.all([
     // Pre-aggregated server side: one row per gym that has members, rather than
-    // one row per active athlete. The client-side version of this map shipped
-    // the entire active-athlete table to the device, on the Home landing screen
-    // for every athlete without a primary gym (jits-icei.2; RPC is jr_be-p33).
+    // one row per active athlete (jits-icei.2; RPC is jr_be-p33).
     supabase.rpc("get_gym_member_counts"),
     supabase
       .from("sessions")
@@ -1143,19 +1158,45 @@ async function loadGymsWithSessions(supabase: Client): Promise<{
       .in("status", ["active", "scheduled"]),
   ]);
 
-  // FATAL: without gyms there is no list at all, and without sessions the list
-  // would quietly report every gym as dark. Both are claims the surface acts on.
-  const fatal: DomainError | null = gymsResult.error
-    ? mapPostgrestError(gymsResult.error, "gyms_list")
-    : sessionsResult.error
-      ? mapPostgrestError(sessionsResult.error, "gyms_list")
-      : null;
+  // Every gym that has an active member or an active/scheduled session.
+  const candidateIds = new Set<string>();
+  for (const row of memberCountsResult.data ?? []) {
+    if (row.gym_id) candidateIds.add(row.gym_id);
+  }
+  for (const s of sessionsResult.data ?? []) {
+    if (s.gym_id) candidateIds.add(s.gym_id);
+  }
 
-  // NOT FATAL: the member count is a subtitle on a gym card, and it is the one
-  // read here that can fail for a deployment reason (the RPC ships in a jr_be
-  // migration, so a frontend that reaches production first sees PGRST202 until
-  // the backend catches up). Degrade the counts to 0 and log it, rather than
-  // blanking a list of live gyms over a decorative number.
+  const ids = [...candidateIds];
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += GYM_LIST_ID_CHUNK) {
+    chunks.push(ids.slice(i, i + GYM_LIST_ID_CHUNK));
+  }
+  const gymResults = await Promise.all(
+    chunks.map((chunk) =>
+      supabase
+        .from("gyms")
+        .select("id, name, city, status")
+        .in("id", chunk)
+        .eq("status", "active"),
+    ),
+  );
+  const gymsError = gymResults.find((r) => r.error)?.error ?? null;
+
+  // FATAL, all three. Without sessions the list would quietly report every gym
+  // as dark. Without member counts the list would quietly drop every gym that
+  // has members but no session, which is most of them: the counts now decide
+  // which gyms are listed, not just a subtitle. (They used to degrade to 0
+  // because the RPC could lag a frontend release; it has been live since
+  // jr_be-p33, 2026-09-18.) Without the gyms read there is no list at all.
+  const fatal: DomainError | null = sessionsResult.error
+    ? mapPostgrestError(sessionsResult.error, "gyms_list")
+    : memberCountsResult.error
+      ? mapPostgrestError(memberCountsResult.error, "gyms_list")
+      : gymsError
+        ? mapPostgrestError(gymsError, "gyms_list")
+        : null;
+
   if (memberCountsResult.error) {
     console.error(
       "getGymsWithSessions (member counts):",
@@ -1163,8 +1204,8 @@ async function loadGymsWithSessions(supabase: Client): Promise<{
     );
   }
 
-  const gyms = gymsResult.data;
-  if (!gyms || gyms.length === 0) return { items: [], error: fatal };
+  const gyms = gymResults.flatMap((r) => r.data ?? []);
+  if (gyms.length === 0) return { items: [], error: fatal };
 
   const memberCountMap = new Map<string, number>();
   for (const row of memberCountsResult.data ?? []) {
@@ -1218,7 +1259,8 @@ async function loadGymsWithSessions(supabase: Client): Promise<{
 }
 
 /**
- * Fetch all active gyms with session counts and member counts.
+ * Fetch the active gyms that have members or live/scheduled sessions, with
+ * session counts and member counts (jits-jtqh: not every active gym).
  *
  * LENIENT, AND UNCHANGED ON PURPOSE: it returns whatever it could build and
  * never reports failure, which is exactly what web `/gyms` has rendered since

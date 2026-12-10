@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Web /gyms: list only gyms with members or sessions (jits-jtqh)
+
+`loadGymsWithSessions` (behind `getGymsWithSessions` and `getGymsWithSessionsResult`, used by web `/gyms`) read every active gym, which PostgREST caps at 1,000 rows and production will exceed (about 8,700 seeded gyms), silently cutting the list off alphabetically. Data layer only; the return shape is unchanged and no page code changed. Mobile does not call these functions.
+
+**Changed**
+- `packages/shared/src/api/queries.ts`: the candidate gyms are the union of `get_gym_member_counts` rows and active/scheduled session gym ids; only those are read, by id (`in("id", ...)`, `status = 'active'`), in parallel chunks of the new exported `GYM_LIST_ID_CHUNK` (100). A gym with no members and no sessions is no longer in the list (it is found through gym search). Unlisted, merged and inactive gyms stay out through the status filter. A failed `get_gym_member_counts` read is now fatal for `getGymsWithSessionsResult` (it used to degrade counts to 0), because the counts now decide which gyms are listed; the legacy `getGymsWithSessions` still returns whatever it built.
+- `packages/shared/src/api/queries.test.ts`: directory composition tests (empty, members only, sessions only, both, status filter, chunking with merge and sort, one failed chunk) and the existing tests updated to the new candidate rule.
+
 ### Mobile: no client-side fetch of every active gym (jits-jtqh)
 
 PostgREST caps a response at 1,000 rows and production will hold about 8,700 seeded gyms, so no mobile code path reads the whole active gym list any more. JS only (OTA-eligible, runtime 1.1, ships with Option E); no backend change.
