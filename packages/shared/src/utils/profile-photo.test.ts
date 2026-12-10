@@ -63,15 +63,22 @@ describe("upsizeGooglePhotoUrl", () => {
     );
     expect(upsizeGooglePhotoUrl(GOOGLE, 400)).toMatch(/=s400-c$/);
   });
-  it("adds a size when a Google URL has none", () => {
-    expect(upsizeGooglePhotoUrl("https://lh3.googleusercontent.com/a/x")).toBe(
-      "https://lh3.googleusercontent.com/a/x=s256-c",
+  it("rewrites the /a-/ account path too", () => {
+    expect(upsizeGooglePhotoUrl("https://lh3.googleusercontent.com/a-/AOh14Gj=s96-c")).toBe(
+      "https://lh3.googleusercontent.com/a-/AOh14Gj=s256-c",
     );
   });
-  it("leaves other directives and other hosts alone", () => {
+  it("never appends a size to a URL without one", () => {
+    expect(upsizeGooglePhotoUrl("https://lh3.googleusercontent.com/a/x")).toBe("https://lh3.googleusercontent.com/a/x");
+  });
+  it("leaves other paths, other directives and other hosts alone", () => {
     const complex = "https://lh3.googleusercontent.com/a/x=w100-h100-p";
     expect(upsizeGooglePhotoUrl(complex)).toBe(complex);
-    expect(upsizeGooglePhotoUrl("https://example.com/a=s96-c")).toBe("https://example.com/a=s96-c");
+    const notAvatar = "https://lh3.googleusercontent.com/p/AF1QipM=s96-c";
+    expect(upsizeGooglePhotoUrl(notAvatar)).toBe(notAvatar);
+    const legacy = "https://lh3.googleusercontent.com/-abc/AAAA/photo.jpg?sz=50";
+    expect(upsizeGooglePhotoUrl(legacy)).toBe(legacy);
+    expect(upsizeGooglePhotoUrl("https://example.com/a/x=s96-c")).toBe("https://example.com/a/x=s96-c");
     expect(upsizeGooglePhotoUrl("not a url")).toBe("not a url");
   });
 });

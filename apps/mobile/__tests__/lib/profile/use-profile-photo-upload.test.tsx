@@ -37,6 +37,7 @@ import { useProfilePhotoUpload, PROFILE_PHOTO_COPY } from "@/lib/profile/use-pro
 import {
   PROFILE_PHOTO_PICK_OPTIONS,
   isPhotoPermissionError,
+  isPickTooLarge,
   pickedPhotoMime,
 } from "@/lib/profile/profile-photo-pick";
 
@@ -70,6 +71,12 @@ describe("profile-photo-pick helpers", () => {
     expect(pickedPhotoMime({ uri: "file:///a.jpeg?x=1" })).toBe("image/jpeg");
     expect(pickedPhotoMime({ uri: "file:///a.heic" })).toBe("image/heic");
     expect(pickedPhotoMime({ uri: "content://media/123" })).toBe("image/jpeg");
+  });
+
+  it("flags a pick over the limit only when the size is known", () => {
+    expect(isPickTooLarge({ fileSize: 6_000_000 }, 5_242_880)).toBe(true);
+    expect(isPickTooLarge({ fileSize: 5_242_880 }, 5_242_880)).toBe(false);
+    expect(isPickTooLarge({}, 5_242_880)).toBe(false);
   });
 
   it("recognises permission errors by message or code", () => {
@@ -157,6 +164,18 @@ describe("useProfilePhotoUpload", () => {
     });
     expect(mockToastError).toHaveBeenLastCalledWith(PROFILE_PHOTO_COPY.uploadFailed);
     expect(mockRefresh).not.toHaveBeenCalled();
+    expect(result.current.status).toBe("idle");
+  });
+
+  it("refuses a pick over 5 MB before reading or uploading it", async () => {
+    mockLaunch.mockResolvedValue({ canceled: false, assets: [{ ...ASSET, fileSize: 9_000_000 }] });
+    const { result } = renderHook(() => useProfilePhotoUpload());
+    await act(async () => {
+      await result.current.pickAndUpload();
+    });
+    expect(mockToastError).toHaveBeenCalledWith(PROFILE_PHOTO_COPY.tooLarge);
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(mockUpload).not.toHaveBeenCalled();
     expect(result.current.status).toBe("idle");
   });
 

@@ -12,6 +12,7 @@ import { supabase } from "../supabase/client";
 import { SecureStoreAdapter } from "../supabase/secure-storage";
 import { setCachedElo } from "../splash/elo-cache";
 import { needsAthleteLoad } from "./athlete-load";
+import { loadGoogleSignin } from "./google-module";
 import { resetLiveOverlayState, takeArenaOfflineBeforeSignOut } from "../arena/arena-store";
 import { loadPersistedLiveIntent } from "../arena/live-intent-persist";
 import { clearShareCache } from "../highlight-share";
@@ -113,9 +114,7 @@ async function readAthlete(uid: string) {
 let googleConfigured = false;
 async function ensureGoogleConfigured() {
   if (googleConfigured || Platform.OS === "web") return;
-  const { GoogleSignin } = await import(
-    "@react-native-google-signin/google-signin"
-  );
+  const { GoogleSignin } = await loadGoogleSignin();
   GoogleSignin.configure({
     iosClientId: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID,
     webClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
@@ -296,11 +295,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       await ensureGoogleConfigured();
-      const { GoogleSignin, statusCodes } = await import(
-        "@react-native-google-signin/google-signin"
-      );
+      const { GoogleSignin } = await loadGoogleSignin();
       await GoogleSignin.hasPlayServices().catch(() => undefined);
       const result = await GoogleSignin.signIn();
+      // google-signin v16 resolves a cancel as `{ type: "cancelled", data: null }`
+      // instead of throwing; older versions throw SIGN_IN_CANCELLED (below).
+      if ((result as { type?: string } | null)?.type === "cancelled") {
+        return { error: null, cancelled: true };
+      }
       const idToken =
         (result as { idToken?: string; data?: { idToken?: string } }).idToken ??
         (result as { data?: { idToken?: string } }).data?.idToken ??

@@ -19,6 +19,11 @@ jest.mock("lucide-react-native", () => {
   return new Proxy({}, { get: (_t: Record<string, unknown>, prop: string) => (prop === "__esModule" ? true : stub) });
 });
 jest.mock("@/lib/supabase/client", () => ({ supabase: { tag: "client" } }));
+// Row photos resolve storage keys against the project URL.
+jest.mock("@/lib/env", () => ({
+  ...jest.requireActual("@/lib/env"),
+  env: { supabaseUrl: "https://example.supabase.co" },
+}));
 
 const mockCandidates = jest.fn();
 const mockPicks = jest.fn();
@@ -38,6 +43,7 @@ function card(id: string, name: string, over: Partial<TimekeeperCandidateCard> =
   return {
     athleteId: id,
     displayName: name,
+    profilePhotoUrl: null,
     avatarUrl: null,
     isLive: true,
     distanceBand: "on_the_mat",
@@ -83,6 +89,29 @@ beforeEach(() => {
   mockSetPicks.mockReset().mockImplementation((_s: unknown, _c: string, ids: string[]) => {
     server = [...ids];
     return Promise.resolve({ ok: true, data: picksOf(ids, NAMES) });
+  });
+});
+
+describe("row photos (jr_be profile_photo_in_cards)", () => {
+  it("shows the real photo first, the cartoon avatar as fallback, initials without either", async () => {
+    mockCandidates.mockResolvedValue({
+      ok: true,
+      data: {
+        recent: [
+          card("cruz", "Jorge Cruz", { profilePhotoUrl: "cruz/profile.jpg?v=3", avatarUrl: "cruz/avatars/1.png" }),
+          card("lima", "Rafael Lima", { avatarUrl: "lima/avatars/1.png" }),
+        ],
+        hereNow: [card("patel", "Sana Patel")],
+        friends: [],
+      },
+    });
+    const s = render(<PrePickList challengeId="ch-1" opponentName="Daniel Okafor" />);
+    await flush();
+    const uris = s.UNSAFE_queryAllByType(require("react-native").Image).map((i) => i.props.source?.uri);
+    expect(uris.some((u: string) => u?.endsWith("/athlete-photos/cruz/profile.jpg?v=3"))).toBe(true);
+    expect(uris.some((u: string) => u?.includes("cruz/avatars"))).toBe(false);
+    expect(uris.some((u: string) => u?.endsWith("/athlete-photos/lima/avatars/1.png"))).toBe(true);
+    expect(uris).toHaveLength(2);
   });
 });
 

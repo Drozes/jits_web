@@ -2,12 +2,14 @@ import * as React from "react";
 import { Alert, Linking } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { removeProfilePhoto, uploadProfilePhoto } from "@jits/shared/api/profile-photo";
+import { PROFILE_PHOTO_MAX_BYTES } from "@jits/shared/utils";
 import { supabase } from "@/lib/supabase/client";
 import { useAuth } from "@/lib/auth/hooks";
 import { toast } from "@/components/ui/toast";
 import {
   PROFILE_PHOTO_PICK_OPTIONS,
   isPhotoPermissionError,
+  isPickTooLarge,
   pickedPhotoMime,
 } from "./profile-photo-pick";
 
@@ -19,6 +21,7 @@ export const PROFILE_PHOTO_COPY = {
   uploadFailed: "Couldn't update your photo. Try again.",
   removeFailed: "Couldn't remove your photo. Try again.",
   pickFailed: "Couldn't open your photos. Try again.",
+  tooLarge: "That photo is over 5 MB. Choose a smaller one.",
   permissionTitle: "Allow photo access",
   permissionBody: "Turn on photo access for ELO RATED in Settings to choose a profile photo.",
   sheetTitle: "Profile photo",
@@ -83,6 +86,10 @@ export function useProfilePhotoUpload() {
         }
         const asset = result.canceled ? null : result.assets?.[0];
         if (!asset) return false;
+        if (isPickTooLarge(asset, PROFILE_PHOTO_MAX_BYTES)) {
+          toast.error(PROFILE_PHOTO_COPY.tooLarge);
+          return false;
+        }
 
         if (mounted.current) setStatus("uploading");
         let body: ArrayBuffer;

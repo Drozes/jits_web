@@ -63,21 +63,22 @@ export function isUploadedProfilePhoto(value: string | null | undefined): boolea
 }
 
 /**
- * Google serves avatars at 96 px by default (`...=s96-c`), which is soft on an
- * 80 pt avatar at 3x. Ask for a larger square crop; any other URL passes through.
+ * Google serves account avatars at 96 px by default (`/a/...=s96-c`), which is
+ * soft on an 80 pt avatar at 3x. Only a trailing `=s<N>` or `=s<N>-c` on an
+ * account-avatar path (`/a/` or `/a-/`) is rewritten to a larger square crop;
+ * any other URL (other paths, other directives, no directive) is left as is.
  */
 export function upsizeGooglePhotoUrl(url: string, size: number = GOOGLE_PHOTO_SIZE_PX): string {
-  let host: string;
+  let parsed: URL;
   try {
-    host = new URL(url).hostname;
+    parsed = new URL(url);
   } catch {
     return url;
   }
-  if (!host.endsWith("googleusercontent.com")) return url;
-  if (/=s\d+(-c)?$/.test(url)) return url.replace(/=s\d+(-c)?$/, `=s${size}-c`);
-  // No size directive at all: append one (a bare lh3 path serves its default).
-  if (!url.includes("=")) return `${url}=s${size}-c`;
-  return url;
+  if (!parsed.hostname.endsWith("googleusercontent.com")) return url;
+  if (!/^\/a-?\//.test(parsed.pathname)) return url;
+  if (parsed.search || parsed.hash) return url;
+  return /=s\d+(-c)?$/.test(url) ? url.replace(/=s\d+(-c)?$/, `=s${size}-c`) : url;
 }
 
 /**
