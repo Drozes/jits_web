@@ -228,9 +228,12 @@ const ALPHA_RE = /\p{L}/u;
  * `(https?://|www\.|\.(com|net|org|ca|io)\y)`, case-insensitive. PostgreSQL's
  * `\y` counts any letter, digit or `_` of its locale as a word character
  * ("ronin.caé" is not a URL), so the end of the TLD is a Unicode lookahead
- * here, not the ASCII-only JS `\b`. Checked against the SQL by the fixture.
+ * here, not the ASCII-only JS `\b`. Its digits are decimal and letter
+ * numbers only (`\p{Nd}`, `\p{Nl}`): "other" numbers such as ², ① and ¼
+ * are not word characters to `\y`, so "ronin.ca²" is a URL. Checked against
+ * the SQL by the fixture.
  */
-const URL_RE = /(https?:\/\/|www\.|\.(com|net|org|ca|io)(?![\p{L}\p{N}_]))/iu;
+const URL_RE = /(https?:\/\/|www\.|\.(com|net|org|ca|io)(?![\p{L}\p{Nd}\p{Nl}_]))/iu;
 
 /**
  * `_gym_name_sane(p_name)`: 2 to 80 characters after trim, at least one

@@ -129,6 +129,13 @@ describe("B4 _gym_clean_name (verified mismatches from the J1 review)", () => {
     expect(isGymNameSane("ronin.ca")).toBe(false);
     expect(isGymNameSane("ronin.ca-x")).toBe(false);
   });
+  it.each([
+    ["superscript two", "ronin.ca\u00b2"],
+    ["circled one", "ronin.ca\u2460"],
+    ["vulgar fraction", "ronin.ca\u00bc"],
+  ])("does not count a No digit (%s) as a word character after a TLD, like \\y", (_label, name) => {
+    expect(isGymNameSane(name)).toBe(false);
+  });
   it("did you mean searches with the whole cleaned name", () => {
     const listed = [{ id: "1", name: "Ronin BJJ", city: "Toronto", region: "ON" }];
     expect(rankDidYouMean(listed, `${" ".repeat(150)}Ronin${" ".repeat(150)}BJJ`, { cityLabel: TO }).map((g) => g.id)).toEqual(["1"]);

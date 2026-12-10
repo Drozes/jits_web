@@ -179,7 +179,7 @@ const saneInputs = [
   "x".repeat(80),
   "x".repeat(81),
   "Ronin\u0007BJJ",
-  "Ronin BJJ",
+  `Ronin${ch(0x2028)}BJJ`,
   "ronin.com",
   "ronin.comm",
   "Ronin BJJ www.ronin",
