@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Shared city list: every label is "City, Region, Country" (jr_be-3252)
+
+jr_be's `parse_city_label` (the `search_gyms` city tier and the gym seed loader) only accepts labels with exactly three ", " parts, so an athlete who picked "Washington, D.C., DC, USA" got no city tier in gym search. JS only (OTA-eligible).
+
+**Fixed**
+- `packages/shared/scripts/generate-na-cities.mjs`: keeps only the part of a raw city name before its first comma, then `packages/shared/src/geo/na-cities.ts` was regenerated. Four labels changed: "Washington, D.C., DC, USA" is now "Washington, DC, USA" (which also lets the curated "Washington, DC" metro boost apply), "New Century, KS, KS, USA" is "New Century, KS, USA", "Stambaugh, Iron River, MI, USA" is "Stambaugh, MI, USA" and "Boquerón, Cabo Rojo, PR, USA" is "Boquerón, PR, USA".
+- `apps/mobile/lib/profile-setup/signup-location/match-city.ts`: the DC geocoder alias now maps "Washington D.C." to the new "Washington" label.
+- `packages/shared/src/geo/geo.test.ts`: asserts every `NA_CITIES` label has exactly three parts and that "washington" and "dc" find Washington, DC first.
+
 ### Mobile profile setup: City suggestions by gym count (jits-n1f3)
 
 Before the athlete types, the City field suggested up to 30 distinct gym cities in alphabetical order, built from a full client-side fetch of every active gym (which PostgREST caps at 1000 rows once gyms are seeded). JS only (OTA-eligible). Needs the jr_be `gym_city_suggestions(p_limit)` RPC; without it the old list is shown.

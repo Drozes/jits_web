@@ -13,6 +13,17 @@ describe("NA_CITIES dataset", () => {
     expect(NA_CITIES).toContain("Vancouver, BC, Canada");
   });
 
+  it("gives every label exactly three parts (City, Region, Country)", () => {
+    // jr_be's parse_city_label (search_gyms city tier, gym loader) splits on
+    // ", " and rejects any other shape, so a comma inside the city part
+    // ("Washington, D.C., DC, USA") silently drops that city from gym search.
+    const bad = NA_CITIES.filter(
+      (c) => c.split(", ").length !== 3 || c.split(",").length !== 3,
+    );
+    expect(bad).toEqual([]);
+    expect(NA_CITIES).toContain("Washington, DC, USA");
+  });
+
   it("excludes counties, parishes, and municipios", () => {
     expect(NA_CITIES).not.toContain("Austin County, TX, USA");
     expect(NA_CITIES.some((c) => /\b(County|Parish|Municipio)\b/.test(c))).toBe(
@@ -49,6 +60,12 @@ describe("searchCities", () => {
   it("ranks prefix matches ahead of substring matches", () => {
     const results = searchCities("toronto");
     expect(results[0].startsWith("Toronto")).toBe(true);
+  });
+
+  it("finds Washington, DC by city name and by its region code", () => {
+    // "Washington, DC" is a curated metro, so it leads its tier.
+    expect(searchCities("washington")[0]).toBe("Washington, DC, USA");
+    expect(searchCities("dc")[0]).toBe("Washington, DC, USA");
   });
 
   it("surfaces a later word match (query is not the first word)", () => {

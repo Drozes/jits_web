@@ -21,7 +21,12 @@ const NON_CITY = /\b(county|parish|municipio)\b/i;
 const labels = new Set();
 for (const code of Object.keys(COUNTRY_LABEL)) {
   for (const c of City.getCitiesOfCountry(code) ?? []) {
-    const name = c.name?.trim();
+    // Labels must have exactly three ", " parts: jr_be's parse_city_label (the
+    // search_gyms city tier and the gym loader) splits on ", " and rejects
+    // anything else. A few raw names carry a qualifier after a comma
+    // ("Washington, D.C.", "Stambaugh, Iron River", "New Century, KS"), so keep
+    // only the part before the first comma.
+    const name = c.name?.split(",")[0].trim();
     if (!name || NON_CITY.test(name)) continue;
     const region = c.stateCode?.trim();
     const country = COUNTRY_LABEL[code];

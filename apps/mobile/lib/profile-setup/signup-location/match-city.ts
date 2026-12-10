@@ -80,8 +80,9 @@ function cityKey(city: string): string {
  */
 const CITY_ALIASES: Record<string, Record<string, string>> = {
   NY: { "new york": "new york city" },
-  // The list's label is "Washington, D.C., DC, USA" (key "washington dc").
-  DC: { washington: "washington dc" },
+  // The list's label is "Washington, DC, USA" (key "washington"); some
+  // geocoders write the city as "Washington D.C." (key "washington dc").
+  DC: { "washington dc": "washington" },
 };
 
 /** Geocoders report Puerto Rico as its own country (ISO PR); the list files it under USA, region PR. */
