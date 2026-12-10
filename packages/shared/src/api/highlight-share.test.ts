@@ -10,6 +10,7 @@ import {
   getPublicHighlights,
   logHighlightShareEvent,
   markHighlightSeen,
+  markPublicHighlightSeen,
   prepareHighlightShare,
   setOwnInstagramHandle,
   setTimekeeperCreditMe,
@@ -569,6 +570,38 @@ describe("markHighlightSeen", () => {
   });
 });
 
+describe("markPublicHighlightSeen (jr_be-iirf)", () => {
+  it("calls mark_public_highlight_seen with p_highlight_id and p_version and reports it recorded", async () => {
+    const { client, rpc } = rpcClient({ data: null, error: null });
+    await expect(markPublicHighlightSeen(client, HL, 4)).resolves.toEqual({ ok: true, data: true });
+    expect(rpc).toHaveBeenCalledWith("mark_public_highlight_seen", { p_highlight_id: HL, p_version: 4 });
+  });
+
+  it("swallows a missing function (PGRST202 or 42883): ok, not recorded", async () => {
+    for (const code of ["PGRST202", "42883"]) {
+      const { client } = rpcClient({ data: null, error: { code, message: "not found", details: "", hint: "" } });
+      await expect(markPublicHighlightSeen(client, HL, 1)).resolves.toEqual({ ok: true, data: false });
+    }
+  });
+
+  it("swallows HINT highlight_not_found (the reel became invisible while watched) like a missing function", async () => {
+    const { client } = rpcClient({ data: null, error: pgErr("highlight_not_found") });
+    await expect(markPublicHighlightSeen(client, HL, 1)).resolves.toEqual({ ok: true, data: false });
+  });
+
+  it("any other server error is still an error result", async () => {
+    const { client } = rpcClient({ data: null, error: pgErr("highlight_bad_event") });
+    const result = await markPublicHighlightSeen(client, HL, 1);
+    expect(!result.ok && result.error.code).toBe("HIGHLIGHT_EVENT_REJECTED");
+  });
+
+  it("never throws: a rejected call maps to an error result", async () => {
+    const rpc = vi.fn().mockRejectedValue(new Error("network"));
+    const result = await markPublicHighlightSeen({ rpc } as never, HL, 1);
+    expect(result.ok).toBe(false);
+  });
+});
+
 describe("prepareHighlightShare", () => {
   const SOURCE = {
     highlight_id: HL,
@@ -715,9 +748,29 @@ const MAPPED_PUBLIC = {
   sourceVideoIds: [VIDEO, "66666666-6666-4666-8666-666666666666"],
   audioMode: "best",
   relation: "other",
+  unseen: false,
 };
 
 describe("getPublicHighlights", () => {
+  it("reads unseen only from a literal true; a missing or odd key reads as false (jr_be-iirf fail-safe)", async () => {
+    const items = [
+      { ...PUBLIC_ITEM, highlight_id: "a", unseen: true },
+      { ...PUBLIC_ITEM, highlight_id: "b", unseen: false },
+      { ...PUBLIC_ITEM, highlight_id: "c" },
+      { ...PUBLIC_ITEM, highlight_id: "d", unseen: "true" },
+      { ...PUBLIC_ITEM, highlight_id: "e", unseen: null },
+    ];
+    const { client } = rpcClient({ data: { enabled: true, items }, error: null });
+    const res = await getPublicHighlights(client);
+    expect(res.ok && res.data.items.map((i) => [i.highlightId, i.unseen])).toEqual([
+      ["a", true],
+      ["b", false],
+      ["c", false],
+      ["d", false],
+      ["e", false],
+    ]);
+  });
+
   it("sends no arguments when no option is set", async () => {
     const { client, rpc } = rpcClient({ data: { enabled: true, items: [], next_before: null, next_before_id: null }, error: null });
     await getPublicHighlights(client);

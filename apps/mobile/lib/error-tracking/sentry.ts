@@ -20,8 +20,8 @@ const appEnv =
 
 let initialized = false;
 
-/** Tag prefixes that mark a funnel telemetry event (playback, upload, timekeeper mode: `lib/match-flow/timekeeper-telemetry.ts`). */
-const TELEMETRY_TAG_PREFIXES = ["video.playback.", "video.upload.", "tk."];
+/** Tag prefixes that mark a funnel telemetry event (playback, upload, timekeeper mode: `lib/match-flow/timekeeper-telemetry.ts`, the stories viewer: `components/highlight-viewer/transition/viewer-closed-telemetry.ts`). */
+const TELEMETRY_TAG_PREFIXES = ["video.playback.", "video.upload.", "tk.", "reels."];
 
 interface ScrubbableEvent {
   exception?: unknown;

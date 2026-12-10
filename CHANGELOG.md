@@ -32,6 +32,29 @@ OTA-eligible (no native dependency, no `app.json` change). The full-screen reel 
 - Android back also closes the viewer's Improve this reel sheet (not while a submit runs): `useHighlightRating` gains `closeSheet`; match detail is unchanged. Test: `apps/mobile/__tests__/lib/highlight/use-highlight-rating.test.tsx`.
 - Re-review: the tapped reel counts as watched only once it has played and drawn a frame (a frame decoded while the shell holds it during the zoom open does not count); the page's stage (`ViewerFrame`) stays mounted at one position from loading to playing, so the pooled video never remounts when progress lands (`ViewerFrame` gains `blank`); a cube turn cut short by another landing ends the drag; Android back is ignored (still consumed) while a report is sending (`ContentReportSheet` gains an optional `onBusyChange`).
 
+### Mobile: Stories viewer transitions, row and seen state (jits-19w7.2, specs/matches-tab 8.1, 8.4, 8.9, 8.10)
+
+**Added**
+- The highlight viewer route is a transparent modal with no native animation and no native swipe-back (`app/(app)/_layout.tsx`); the route mounts `ViewerShell` (`components/highlight-viewer/transition/viewer-shell.tsx`, `use-viewer-shell.ts`), which zooms the card out of the tapped tile, runs the interactive swipe-down dismiss (`use-dismiss-gesture.ts`, passed to the viewer as `dismissGesture`), and on every close (button, swipe down, end of list, Android back, accessibility escape) scrolls the opening row to the last watched reel and flies the card into that tile, or fades it out (scale 0.92, 200 ms) when there is no tile. The shell drives the viewer's new `chromeHidden` prop: true for the whole open and from the dismiss commit or close start, false once the open settles (spec amendment 082d9420). Reduce Motion turns the zoom into 200 ms fades and the dismiss into a vertical-only drag.
+- Transition geometry and constants in `lib/highlight/viewer-transition-math.ts`, springs and durations in `lib/motion/viewer-transition-motion.ts`.
+- `lib/highlight/reel-row-registry.ts` and `components/reels/use-reel-row.ts`: each reel row registers per lane, measures the tapped tile (`measureInWindow`) for the open, hides the lifted tile, and follows the last watched reel on close. Carousel snapping is unchanged.
+- One watched path for every reel, `lib/highlight/reel-seen.ts`: own reels through `mark_highlight_seen` and the own lanes' local seen set, other athletes' reels through the new `markPublicHighlightSeen` (`packages/shared/src/api/highlight-share.ts`, `mark_public_highlight_seen`, jr_be-iirf) and a public lanes' local seen set (`markPublicSeenLocally`, cleared on sign-out). A missing function or HINT `highlight_not_found` is swallowed, so the client is safe before or after the backend ships.
+- `reels.viewer_closed` Sentry funnel event once per viewer session (`components/highlight-viewer/transition/viewer-closed-telemetry.ts`).
+- The `StoriesViewer` interface file `components/highlight-viewer/stories/stories-viewer-types.ts` (spec 20.5).
+- DESIGN.md Motion registry (and `design/system/project/Motion.md`): reel cube turn, reel chrome fade, reel zoom open / close, reel swipe-down dismiss.
+
+**Changed**
+- Public reels read `unseen` from `get_public_highlights` (a missing key reads as false); `publicReelItem` no longer hard-codes `unseen: false` (reverses jr_be spec 025 O7, owner decision 2026-12-09). Home's order is unchanged.
+- The session store keeps the tapped tile's `originRect`; `openReelFromLane` and the carousels pass it through.
+- `useMarkHighlightSeen` goes through the shared watched path (it also clears the lanes' ring at once).
+
+**Fixed** (independent review of slice 2)
+- `reels.viewer_closed` no longer carries the email, username or name: `reels.` joined `TELEMETRY_TAG_PREFIXES` in `lib/error-tracking/sentry.ts`. Its extras are now `reels_viewed`, `reels_watched` (was `reels_completed`), `public_viewed` and `max_index`; `error_skips` was dropped (each skip is its own `reels.viewer_error_skip`).
+- Closing the viewer is final: a drag callback or a late pan end after a close started (Android back mid-drag, an end-of-list close as a drag starts) can no longer spring the card back over the close, leave the screen unpopped or log the close twice; the dismiss pan reads the closing flag on the UI thread and never commits on a cancelled pan.
+- The viewer no longer refetches every lane and the bell per watched reel: public marks never re-read, and own marks re-read once when the viewer is gone (`createWatchedTracker().flush()`).
+- A quick second tap on a reel tile can no longer stack a second viewer (the guard holds until the viewer closed, at least 500 ms, `OPEN_GUARD_MS`).
+- Android back while a sheet is open is consumed and does nothing (no viewer close, and no instant pop of the modal by React Navigation); a viewer sheet that should close on back registers its own handler.
+
 ### Tooling: Trello <-> beads sync (`tools/trello-sync/`)
 
 Dev tooling only; no app, backend or OTA impact. A plain-Node CLI that keeps the team's Trello planning board ("ELO RATED LANNING", `1WBeyrpN`) and the two beads databases (jits_web, jr_be) in step. Everything is a dry run unless `--apply` is passed; Trello-to-beads changes (links, new beads, status changes) run only for explicitly approved proposal ids.

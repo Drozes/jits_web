@@ -1,4 +1,5 @@
 import type { ReelItem, ReelLaneKey } from "@/lib/highlight/reel-types";
+import type { Rect } from "@/lib/highlight/viewer-transition-math";
 import { homeFeedOrder, reelHiddenByBlock, type HomeFeedPaging, type ReelCursor } from "@/lib/highlight/reel-lane";
 import { isBlocked } from "@/lib/moderation/block-store";
 import { highlightHref } from "@/lib/highlight/discovery";
@@ -14,6 +15,8 @@ export interface OpenReelRequest {
   lane: ReelLaneKey;
   /** The lane's next page for the pager (see `laneLoadMore`); omitted when the lane has no more. */
   loadMore?: () => Promise<ReelItem[]>;
+  /** The tapped tile's poster rect in window coordinates (the zoom open, spec 8.4); null or absent opens with a fade. */
+  originRect?: Rect | null;
 }
 
 /** What the lane already holds past the tiles, and where its next page starts. */
@@ -139,7 +142,7 @@ export function laneLoadMore(shown: readonly ReelItem[], source: LanePageSource)
 export function openReelFromLane(router: { push: (href: never) => void }, req: OpenReelRequest): boolean {
   const item = req.items[req.startIndex];
   if (!item) return false;
-  const token = openReelViewer({ items: req.items, startIndex: req.startIndex, lane: req.lane, loadMore: req.loadMore });
+  const token = openReelViewer({ items: req.items, startIndex: req.startIndex, lane: req.lane, loadMore: req.loadMore, originRect: req.originRect ?? null });
   if (token === null) router.push(highlightHref(item.highlightId, req.lane) as never);
   return true;
 }

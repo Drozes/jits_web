@@ -1,14 +1,14 @@
 import * as React from "react";
-import { supabase } from "@/lib/supabase/client";
-import { markHighlightSeen } from "@jits/shared/api/highlight-share";
-import { notifyHighlightsChanged } from "./highlight-store";
+import { markReelWatched } from "./reel-seen";
 
 /**
  * Marks the athlete's reel seen once per version while `highlightId` and
  * `version` are both set (jr_be spec 015 section 16.6.2, the match-detail
  * ready card): watching it there clears the Home card and the bell's unread
- * state. Fire and forget; a failure only leaves the item unread. Once the
- * mark lands, the bell and the Home card are told to re-read.
+ * state. It goes through the one watched path (`markReelWatched`, own
+ * reel; specs/matches-tab 8.9), so the lanes' ring clears at once too and,
+ * once the mark lands, the bell and the Home card are told to re-read. Fire
+ * and forget; a failure only leaves the item unread.
  */
 export function useMarkHighlightSeen(highlightId: string | null, version: number | null): void {
   const marked = React.useRef(new Set<string>());
@@ -17,10 +17,6 @@ export function useMarkHighlightSeen(highlightId: string | null, version: number
     const key = `${highlightId}:${version}`;
     if (marked.current.has(key)) return;
     marked.current.add(key);
-    void markHighlightSeen(supabase, highlightId, version)
-      .then((res) => {
-        if (res.ok) notifyHighlightsChanged();
-      })
-      .catch(() => {});
+    void markReelWatched({ highlightId, version, isOwn: true });
   }, [highlightId, version]);
 }
