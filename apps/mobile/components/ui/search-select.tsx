@@ -234,27 +234,42 @@ export function SearchSelect({
     reportQuery(next.trim());
   };
 
-  // Side effects of an opening: report the starting query, then onOpen. A
-  // trigger open already reported it synchronously (see openPicker), so the
-  // dedupe makes this a no-op then; it does the work for parent-driven opens.
-  // The dedupe is safe without a reset: the parent already holds whatever was
-  // last reported. Starts false so a picker mounted open still reports.
+  // Exactly one onQueryChange report per opening, with the query it opens on
+  // (the dedupe is reset first, so reopening on the same query reports again).
+  // A trigger open reports synchronously in openPicker, in the same event as
+  // the open, so a parent that derives rows from the query (CityAutocomplete)
+  // never renders one frame of the previous query's rows; the open-edge effect
+  // then skips its report. A parent-driven open is reported by the effect.
+  const reportedThisOpen = React.useRef(false);
+  const reportOpening = () => {
+    lastReported.current = null;
+    reportQuery((initialQuery ?? "").trim());
+  };
+  // Starts false so a picker mounted open still reports and fires onOpen.
   const opened = React.useRef(false);
   React.useEffect(() => {
     if (open && !opened.current) {
-      reportQuery((initialQuery ?? "").trim());
+      const start = (initialQuery ?? "").trim();
+      // Skip only the report the trigger already made for this same query.
+      if (!(reportedThisOpen.current && lastReported.current === start)) reportOpening();
       onOpen?.();
     }
+    // An open or close edge consumes the trigger's report either way.
+    if (open !== opened.current) reportedThisOpen.current = false;
     opened.current = open;
     // Only the open edge matters; the callbacks are read at that moment.
   }, [open]);
+  // Controlled: a parent that ignored the trigger's request leaves the picker
+  // closed; drop the pending flag on the next commit so a later
+  // parent-driven open still reports.
+  React.useEffect(() => {
+    if (!open) reportedThisOpen.current = false;
+  });
 
   const openPicker = () => {
     if (disabled) return;
-    // Report in the same event as the open so a parent that derives rows from
-    // the query (CityAutocomplete) renders the opening frame with the new
-    // query, never one frame of the previous query's rows.
-    reportQuery((initialQuery ?? "").trim());
+    reportOpening();
+    reportedThisOpen.current = true;
     requestOpen(true);
   };
   const close = () => requestOpen(false);

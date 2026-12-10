@@ -455,6 +455,115 @@ describe("SearchSelect reopen with a parent-owned query", () => {
   });
 });
 
+describe("SearchSelect reports exactly one query per opening", () => {
+  const reports = (fn: jest.Mock, q: string) => fn.mock.calls.filter((c) => c[0] === q).length;
+
+  it("uncontrolled open, close, open with nothing typed reports \"\" twice", () => {
+    const onQueryChange = jest.fn();
+    const s = render(
+      <SearchSelect
+        testID={T}
+        value=""
+        onSelect={jest.fn()}
+        title="Home Gym"
+        placeholder="Select"
+        options={[]}
+        onQueryChange={onQueryChange}
+      />,
+    );
+    open(s);
+    fireEvent.press(s.getByTestId(`${T}-close`));
+    open(s);
+    expect(onQueryChange.mock.calls.map((c) => c[0])).toEqual(["", ""]);
+  });
+
+  function Controlled({
+    onQueryChange,
+    initialQuery,
+  }: {
+    onQueryChange: (q: string) => void;
+    initialQuery?: string;
+  }) {
+    const [isOpen, setOpen] = React.useState(false);
+    const RN = require("react-native");
+    return (
+      <>
+        <SearchSelect
+          testID={T}
+          value=""
+          onSelect={jest.fn()}
+          title="Home Gym"
+          placeholder="Select"
+          options={[]}
+          open={isOpen}
+          onOpenChange={setOpen}
+          initialQuery={initialQuery}
+          onQueryChange={onQueryChange}
+        />
+        <RN.Pressable testID="reopen" onPress={() => setOpen(true)} />
+      </>
+    );
+  }
+
+  it("a parent-driven reopen on the typed query reports it again exactly once", () => {
+    const onQueryChange = jest.fn();
+    const s = render(<Controlled onQueryChange={onQueryChange} initialQuery="ron" />);
+    open(s);
+    type(s, "");
+    type(s, "ron");
+    fireEvent.press(s.getByTestId(`${T}-close`));
+    const before = reports(onQueryChange, "ron");
+    fireEvent.press(s.getByTestId("reopen"));
+    expect(s.getByTestId(`${T}-search`).props.value).toBe("ron");
+    expect(reports(onQueryChange, "ron") - before).toBe(1);
+  });
+
+  it("a parent that opens from onOpenChange gets one report per opening", () => {
+    const onQueryChange = jest.fn();
+    const s = render(<Controlled onQueryChange={onQueryChange} />);
+    open(s);
+    expect(reports(onQueryChange, "")).toBe(1);
+    fireEvent.press(s.getByTestId(`${T}-close`));
+    open(s);
+    expect(reports(onQueryChange, "")).toBe(2);
+    fireEvent.press(s.getByTestId(`${T}-close`));
+    fireEvent.press(s.getByTestId("reopen"));
+    expect(reports(onQueryChange, "")).toBe(3);
+  });
+
+  it("after the parent ignores a trigger request, its own later open still reports", () => {
+    const onQueryChange = jest.fn();
+    function Ignoring() {
+      const [isOpen, setOpen] = React.useState(false);
+      const [, bump] = React.useState(0);
+      const RN = require("react-native");
+      return (
+        <>
+          <SearchSelect
+            testID={T}
+            value=""
+            onSelect={jest.fn()}
+            title="Home Gym"
+            placeholder="Select"
+            options={[]}
+            open={isOpen}
+            onOpenChange={() => bump((n) => n + 1)}
+            onQueryChange={onQueryChange}
+          />
+          <RN.Pressable testID="reopen" onPress={() => setOpen(true)} />
+        </>
+      );
+    }
+    const s = render(<Ignoring />);
+    open(s);
+    expect(s.queryByTestId(`${T}-search`)).toBeNull();
+    expect(reports(onQueryChange, "")).toBe(1);
+    fireEvent.press(s.getByTestId("reopen"));
+    expect(s.getByTestId(`${T}-search`)).toBeTruthy();
+    expect(reports(onQueryChange, "")).toBe(2);
+  });
+});
+
 describe("existing callers are unchanged", () => {
   it("a plain list has no headers, no pinned rows and the old empty states", () => {
     const opts = [
