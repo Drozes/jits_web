@@ -2,6 +2,9 @@ import * as React from "react";
 import type { HighlightShareSourceTag, HighlightShareStep } from "@jits/shared/api/highlight-share";
 import { track } from "@/lib/highlight-share";
 import type { ReelPoolController } from "@/lib/highlight/reel-player-pool";
+import type { StoriesMethod } from "@/lib/highlight/stories-math";
+
+export type LandingMethod = Exclude<StoriesMethod, "open">;
 
 /** B4 step (jr_be-62n, allowlisted by jr_be 20261008200200; in HIGHLIGHT_SHARE_STEPS). */
 export const VIEWER_SWIPED: HighlightShareStep = "viewer_swiped";
@@ -10,14 +13,16 @@ interface Pending {
   highlightId: string;
   index: number;
   direction: "next" | "previous";
+  method: LandingMethod;
   at: number;
   prefetched: boolean;
 }
 
 /**
- * `viewer_swiped` (spec 8.7, B4) once per landing: `source`, `direction`,
- * `index`, `prefetched` (the page's player already held its item when the
- * swipe settled) and `first_frame_ms` (settle to the first frame on screen;
+ * `viewer_swiped` (spec 8.10, B4) once per landing on an own reel by any
+ * means: `source`, `direction`, `index`, `method` (`tap`, `swipe`, `auto`),
+ * `layout: "stories"`, `prefetched` (the page's player already held its
+ * item when the landing settled) and `first_frame_ms` (settle to the first frame on screen;
  * null when the athlete left first). Logged when the first frame shows, or
  * with null on the next landing / unmount. A rejected step is dropped by the
  * funnel wrapper, never surfaced.
@@ -36,6 +41,8 @@ export function useSwipeTelemetry(pool: ReelPoolController, source: HighlightSha
         index: p.index,
         prefetched: p.prefetched,
         first_frame_ms: firstFrameMs,
+        method: p.method,
+        layout: "stories",
       });
     },
     [source],
@@ -55,7 +62,7 @@ export function useSwipeTelemetry(pool: ReelPoolController, source: HighlightSha
   }, [pool, check, flush]);
 
   const landed = React.useCallback(
-    (l: { highlightId: string; index: number; direction: "next" | "previous" }) => {
+    (l: { highlightId: string; index: number; direction: "next" | "previous"; method: LandingMethod }) => {
       flush(null);
       pending.current = { ...l, at: Date.now(), prefetched: pool.isLoaded(l.index) };
     },

@@ -8,16 +8,17 @@ import { getReelMuted, primeReelMuted, reelMutedLoaded, useReelMuted } from "./r
 
 const TELEMETRY_META = { surface: "highlight", videoId: null, angle: null, angleCount: null } as const;
 
+/** Players never loop (spec 8.3): a reel that ends auto-advances, or holds on its last frame. */
 function setup(p: VideoPlayer): void {
-  p.loop = true;
+  p.loop = false;
   p.allowsExternalPlayback = false;
   p.timeUpdateEventInterval = 0.25;
 }
 
 /**
  * The viewer's three pooled expo-video players (previous, current, next) and
- * their controller (`reel-player-pool.ts`). The single-reel viewer uses the
- * same pool with one page, so both modes play, pause, mute and cover alike.
+ * their controller (`reel-player-pool.ts`). Single-reel mode uses the same
+ * pool with one page, so both modes play, pause, mute, end and cover alike.
  * `useVideoPlayer` releases each native player when the viewer unmounts.
  * Leaving the screen (blur) or the app (background) pauses. Focus and app
  * state are separate: foregrounding resumes only a focused viewer (never one
@@ -67,6 +68,7 @@ export function useReelPlayerPool(): ReelPoolController {
     const subs = pool.players.flatMap((player, k) => [
       player.addListener("statusChange", ({ status }) => pool.statusChanged(k, status)),
       player.addListener("playingChange", ({ isPlaying }) => pool.playingChanged(k, isPlaying)),
+      player.addListener("playToEnd", () => pool.playedToEnd(k)),
       player.addListener("videoTrackChange", ({ videoTrack }) => {
         if (videoTrack) pool.videoSize(k, videoTrack.size.width, videoTrack.size.height);
       }),
@@ -105,6 +107,19 @@ export function useSlotFirstFrame(pool: ReelPoolController, slot: number | null)
   return React.useCallback(() => {
     if (slot !== null) pool.firstFrame(slot);
   }, [pool, slot]);
+}
+
+const NO_POOL_SUB = () => () => undefined;
+const NOT_LOADED = () => false;
+
+/**
+ * The page's slot holds its item (the stories viewer prefetched and offered
+ * it): a neighbour page plays it on a cut even before its own progress read
+ * (spec 8.8, first frame on the cut). False without a pool.
+ */
+export function useReelLoaded(pool: ReelPoolController | null, index: number): boolean {
+  const get = React.useCallback(() => (pool ? pool.isLoaded(index) : false), [pool, index]);
+  return React.useSyncExternalStore(pool ? pool.subscribe : NO_POOL_SUB, pool ? get : NOT_LOADED, pool ? get : NOT_LOADED);
 }
 
 export function useReelSlot(pool: ReelPoolController, index: number): SlotSnapshot {

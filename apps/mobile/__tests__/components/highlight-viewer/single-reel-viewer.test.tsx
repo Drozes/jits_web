@@ -7,7 +7,10 @@
  */
 import * as React from "react";
 import { Linking } from "react-native";
-import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
+import { act, configure, fireEvent, render, waitFor, within } from "@testing-library/react-native";
+
+// The video surface is hidden from accessibility in the stories viewer (the gesture layer carries the label).
+configure({ defaultIncludeHiddenElements: true });
 
 // ---- mocks ----
 
@@ -100,9 +103,24 @@ jest.mock("@gorhom/bottom-sheet", () => {
 let mockProgress: Record<string, unknown> | null = null;
 let mockProgressError: Record<string, unknown> | null = null;
 const mockRefresh = jest.fn();
-jest.mock("@jits/shared/hooks/use-highlight-progress", () => ({
-  useHighlightProgress: () => ({ data: mockProgress, loading: false, error: mockProgressError, refresh: mockRefresh }),
-}));
+// The real hook re-renders its own component when progress lands; the memoised stories face would
+// otherwise never see a reassigned `mockProgress`, so every rerender also wakes the hook's users.
+const mockProgressListeners = new Set<() => void>();
+jest.mock("@jits/shared/hooks/use-highlight-progress", () => {
+  const R = jest.requireActual("react") as typeof import("react");
+  return {
+    useHighlightProgress: () => {
+      const [, wake] = R.useReducer((n: number) => n + 1, 0);
+      R.useEffect(() => {
+        mockProgressListeners.add(wake);
+        return () => {
+          mockProgressListeners.delete(wake);
+        };
+      }, []);
+      return { data: mockProgress, loading: false, error: mockProgressError, refresh: mockRefresh };
+    },
+  };
+});
 const mockSign = jest.fn();
 jest.mock("@jits/shared/api/highlights", () => ({
   signHighlightPlayback: (...a: unknown[]) => mockSign(...a),
@@ -115,10 +133,12 @@ const mockGetDetail = jest.fn();
 const mockMarkSeen = jest.fn(() => Promise.resolve({ ok: true, data: null }));
 const mockLog = jest.fn(() => Promise.resolve());
 const mockGetPublicDetail = jest.fn();
+const mockMarkPublicSeen = jest.fn(() => Promise.resolve({ ok: true, data: true }));
 jest.mock("@jits/shared/api/highlight-share", () => ({
   getHighlightDetail: (...a: unknown[]) => mockGetDetail(...a),
   getPublicHighlightDetail: (...a: unknown[]) => mockGetPublicDetail(...a),
   markHighlightSeen: (...a: unknown[]) => mockMarkSeen(...(a as [])),
+  markPublicHighlightSeen: (...a: unknown[]) => mockMarkPublicSeen(...(a as [])),
   logHighlightShareEvent: (...a: unknown[]) => mockLog(...(a as [])),
 }));
 
@@ -135,7 +155,39 @@ jest.mock("@/lib/highlight-share", () => ({
   track: (...a: unknown[]) => mockTrack(...a),
 }));
 
-import { ViewerScreen } from "@/components/highlight-viewer/viewer-screen";
+import type { HighlightShareSourceTag } from "@jits/shared/api/highlight-share";
+import { StoriesViewer } from "@/components/highlight-viewer/stories/stories-viewer";
+import type { StoriesWatched } from "@/components/highlight-viewer/stories/stories-viewer-types";
+import { useViewerClose } from "@/components/highlight-viewer/use-viewer-close";
+import { createWatchedTracker } from "@/lib/highlight/reel-seen";
+import { watchedReelOf } from "@/components/highlight-viewer/transition/use-viewer-shell";
+
+const NOOP = () => {};
+
+/**
+ * The route's single-reel mode without the shell's zoom (its open never
+ * settles under jest, so its chrome would stay hidden): the stories viewer
+ * with the shell's props, marking seen through the shell's watched path
+ * (`createWatchedTracker` and the shell's own `watchedReelOf`). The shell itself
+ * is covered by `transition/viewer-shell.test.tsx`.
+ */
+function ViewerScreen({ id, source, arrivalShare = false }: { id: string; source: HighlightShareSourceTag; arrivalShare?: boolean }) {
+  const mode = React.useMemo(() => ({ kind: "single" as const, highlightId: id, source, arrivalShare }), [id, source, arrivalShare]);
+  const close = useViewerClose();
+  const [tracker] = React.useState(() => createWatchedTracker());
+  const onReelWatched = React.useCallback((watched: StoriesWatched) => tracker.track(watchedReelOf(watched)), [tracker]);
+  return (
+    <StoriesViewer
+      mode={mode}
+      onActiveChange={NOOP}
+      onRequestClose={close}
+      onReelWatched={onReelWatched}
+      onGesturesBlockedChange={NOOP}
+      suspended={false}
+      chromeHidden={false}
+    />
+  );
+}
 
 // ---- fixtures ----
 
@@ -234,8 +286,26 @@ async function flush() {
   });
 }
 
+/** The reel's first frame shows (it counts as watched then, spec 8.9 amended 2026-12-09). */
+async function firstFrame(utils: ReturnType<typeof render>) {
+  const view = utils.getByTestId("expo-video-view");
+  await act(async () => {
+    // The global expo-video mock has no emitter: call the pool's playing listeners directly.
+    const player = view.props.player;
+    player.playing = true;
+    for (const [event, fn] of player.addListener.mock.calls) if (event === "playingChange") fn({ isPlaying: true });
+    view.props.onFirstFrameRender();
+  });
+  await flush();
+}
+
 async function renderViewer(source: "push" | "bell" | "home" | "profile" | "match_detail" = "home") {
   const utils = render(<ViewerScreen id="h1" source={source} />);
+  const rerender = utils.rerender;
+  utils.rerender = (el: React.ReactElement) => {
+    rerender(el);
+    act(() => mockProgressListeners.forEach((wake) => wake()));
+  };
   await flush();
   const frame = utils.queryByTestId("viewer-frame");
   if (frame) {
@@ -345,13 +415,15 @@ describe("viewer states", () => {
     expect(utils.getByTestId("viewer-making")).toBeTruthy();
     expect(mockSign).not.toHaveBeenCalled();
     // Realtime / polling (the shared progress hook) reports the new live version.
+    mockSign.mockResolvedValue({ ok: true, data: { url: "https://signed/v3.mp4", posterUrl: "https://signed/v3.jpg", version: 3, durationS: 31.2 } });
     mockProgress = progress("ready", { renderTotal: 3, playback: { ...(progress("ready").playback as object), version: 3 } });
     utils.rerender(<ViewerScreen id="h1" source="home" />);
     await flush();
-    fireEvent(utils.getByTestId("viewer-frame"), "layout", { nativeEvent: { layout: { width: 390, height: 700 } } });
     await waitFor(() => expect(utils.getByTestId("highlight-player")).toBeTruthy());
     expect(utils.queryByTestId("viewer-making")).toBeNull();
     expect(utils.getByTestId("viewer-meta")).toHaveTextContent("SEP 27 · 0:31");
+    expect(mockMarkSeen).not.toHaveBeenCalled();
+    await firstFrame(utils);
     expect(mockMarkSeen).toHaveBeenCalledWith({}, "h1", 3);
     expect(utils.getByTestId("viewer-share")).toBeTruthy();
   });
@@ -447,7 +519,8 @@ describe("viewer states", () => {
     const utils = await renderViewer();
     await waitFor(() => expect(utils.getByTestId("highlight-player")).toBeTruthy());
     expect(mockSign).toHaveBeenCalledTimes(1);
-    expect(utils.getByLabelText("Your highlight reel, 31 seconds")).toBeTruthy();
+    // C-V11 on the stories viewer's one adjustable element.
+    expect(utils.getByLabelText("Reel 1 of 1, Your highlight reel, 31 seconds")).toBeTruthy();
     expect(utils.queryByTestId("highlight-fullscreen")).toBeNull();
     const meta = utils.getByTestId("viewer-meta");
     // Spec 8.2 (owner R2-2): the mono line is the match date and the duration.
@@ -580,6 +653,8 @@ describe("share flag and primary CTA", () => {
 describe("seen and telemetry", () => {
   it("marks seen and logs viewer_opened ONCE per version, sweeps the cache once", async () => {
     const utils = await renderViewer("home");
+    expect(mockMarkSeen).not.toHaveBeenCalled();
+    await firstFrame(utils);
     expect(mockMarkSeen).toHaveBeenCalledTimes(1);
     expect(mockMarkSeen).toHaveBeenCalledWith({}, "h1", 2);
     expect(mockTrack).toHaveBeenCalledWith("h1", "viewer_opened", expect.objectContaining({ source: "home" }));
@@ -591,10 +666,12 @@ describe("seen and telemetry", () => {
     await flush();
     expect(mockMarkSeen).toHaveBeenCalledTimes(1);
 
-    // A regeneration lands while watching: the new version is seen too.
+    // A regeneration lands while watching: the new version is seen too, once it is on screen.
+    mockSign.mockResolvedValue({ ok: true, data: { url: "https://signed/v3.mp4", posterUrl: "https://signed/v3.jpg", version: 3, durationS: 31.2 } });
     mockProgress = progress("ready", { renderTotal: 3, playback: { ...(progress("ready").playback as object), version: 3 } });
     utils.rerender(<ViewerScreen id="h1" source="home" />);
     await flush();
+    await firstFrame(utils);
     expect(mockMarkSeen).toHaveBeenCalledTimes(2);
     expect(mockMarkSeen).toHaveBeenLastCalledWith({}, "h1", 3);
     expect(stepsLogged().filter((s) => s === "viewer_opened")).toHaveLength(2);
@@ -748,7 +825,7 @@ describe("pre-share sheet", () => {
     expect(utils.getByTestId("share-caption-text").props.selectable).toBe(true);
     expect(utils.getByTestId("share-press-hold")).toHaveTextContent("Press and hold the caption to copy it.");
     expect(utils.queryByText("Copy caption")).toBeNull();
-    fireEvent.press(utils.getByText("Share"));
+    fireEvent.press(within(sheet).getByText("Share"));
     expect(mockShare.handoff).toHaveBeenCalledWith("share_sheet");
     expect(redCtas(utils, sheet)).toHaveLength(1);
   });
@@ -984,7 +1061,6 @@ describe("the share flow follows the live version (minor 3)", () => {
     mockProgress = progress("ready");
     utils.rerender(<ViewerScreen id="h1" source="home" />);
     await flush();
-    fireEvent(utils.getByTestId("viewer-frame"), "layout", { nativeEvent: { layout: { width: 390, height: 700 } } });
     await flush();
     expect(utils.getByTestId("viewer-share")).toBeTruthy();
     expect(utils.queryByTestId("sheet")).toBeNull();
@@ -1072,12 +1148,29 @@ describe("single-reel public fallback (PA-11)", () => {
     const utils = await renderViewer();
     await flush();
     expect(utils.getByTestId("viewer-public-page")).toBeTruthy();
+    // The reel plays: its first frame counts it as watched, through the public path only.
+    await firstFrame(utils);
+    expect(mockMarkPublicSeen).toHaveBeenCalledWith({}, "h1", 4);
     expect(utils.getByTestId("viewer-subject")).toHaveTextContent("Sam LeeYOU TIMED");
     expect(utils.getByTestId("viewer-subject").props.accessibilityLabel).toBe("Sam Lee, from a match you timed");
     for (const id of ["viewer-share", "viewer-save", "viewer-improve"]) expect(utils.queryByTestId(id)).toBeNull();
     expect(utils.getByTestId("viewer-report")).toBeTruthy();
     expect(mockMarkSeen).not.toHaveBeenCalled();
     expect(mockLog).not.toHaveBeenCalled();
+  });
+
+  it("single mode, public fallback: after the first frame the reel is marked with mark_public_highlight_seen, never mark_highlight_seen (S33)", async () => {
+    mockGetDetail.mockResolvedValue({ ok: false, error: { code: "HIGHLIGHT_NOT_FOUND", message: "x" } });
+    mockGetPublicDetail.mockResolvedValue({ ok: true, data: publicDetail() });
+    mockSign.mockResolvedValue({ ok: true, data: { url: "https://signed/p4.mp4", posterUrl: "https://signed/p4.jpg", version: 4, durationS: 27.6 } });
+    const utils = await renderViewer();
+    await flush();
+    expect(utils.getByTestId("viewer-public-page")).toBeTruthy();
+    expect(mockMarkPublicSeen).not.toHaveBeenCalled();
+    await firstFrame(utils);
+    expect(mockMarkPublicSeen).toHaveBeenCalledTimes(1);
+    expect(mockMarkPublicSeen).toHaveBeenCalledWith({}, "h1", 4);
+    expect(mockMarkSeen).not.toHaveBeenCalled();
   });
 
   it("own not found and public not found: the not-found state", async () => {

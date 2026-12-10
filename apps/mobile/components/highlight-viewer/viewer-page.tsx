@@ -30,6 +30,12 @@ export function ViewerPage({ id, source, binding, onClose }: { id: string | unde
   const { detail, error, loading, reload } = useHighlightDetail(id);
   const ownMissing = !loading && error?.code === "HIGHLIGHT_NOT_FOUND" && !binding.item;
   const fallback = usePublicHighlightFallback(ownMissing ? id : undefined);
+  // Not found for good (a lane reel, or no public fallback either): the viewer skips it (spec 8.3).
+  const notFound = !loading && error?.code === "HIGHLIGHT_NOT_FOUND" && (!!binding.item || (!fallback.loading && !fallback.item));
+  const { onUnplayable, index } = binding;
+  React.useEffect(() => {
+    if (notFound) onUnplayable?.(index, "not_found");
+  }, [notFound, onUnplayable, index]);
   if ((loading && !detail) || (ownMissing && fallback.loading)) {
     return <ViewerFrame binding={binding} source={null} playbackFailed={false} onRetry={NOOP} />;
   }

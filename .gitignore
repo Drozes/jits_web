@@ -86,3 +86,7 @@ tools/match-loop/local.config.json
 .env*
 !.env.example
 !.env.*.example
+
+# trello-sync local state (plan snapshots and the write log)
+tools/trello-sync/.plan.json
+tools/trello-sync/sync-log.jsonl

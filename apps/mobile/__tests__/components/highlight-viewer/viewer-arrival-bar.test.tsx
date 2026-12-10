@@ -2,7 +2,7 @@
  * Slice E, P-TKS-08 (timekeeper mode, simplified): the arrival share bar
  * (LC-5), the one-time Instagram sheet (frame 3, PM-TKS-6, PM-TKS-13), the
  * `share_tapped` surface detail, and the loser's own reel keeping Share and
- * Save (C9, frame 7). Same harness as viewer-screen.test.tsx.
+ * Save (C9, frame 7). Same harness as single-reel-viewer.test.tsx.
  * (original header follows) Full-screen highlight viewer (jits-s6mi.4, jr_be spec 015 section 16.6.2):
  * every state with its exact copy, the one-Signal-Red-CTA rule, share and
  * save completely absent with `highlight_share_enabled` off, the label by
@@ -158,7 +158,39 @@ jest.mock("@/lib/highlight-share", () => ({
   track: (...a: unknown[]) => mockTrack(...a),
 }));
 
-import { ViewerScreen } from "@/components/highlight-viewer/viewer-screen";
+import type { HighlightShareSourceTag } from "@jits/shared/api/highlight-share";
+import { StoriesViewer } from "@/components/highlight-viewer/stories/stories-viewer";
+import type { StoriesWatched } from "@/components/highlight-viewer/stories/stories-viewer-types";
+import { useViewerClose } from "@/components/highlight-viewer/use-viewer-close";
+import { createWatchedTracker } from "@/lib/highlight/reel-seen";
+import { watchedReelOf } from "@/components/highlight-viewer/transition/use-viewer-shell";
+
+const NOOP = () => {};
+
+/**
+ * The route's single-reel mode without the shell's zoom (its open never
+ * settles under jest, so its chrome would stay hidden): the stories viewer
+ * with the shell's props, marking seen through the shell's watched path
+ * (`createWatchedTracker` and the shell's own `watchedReelOf`). The shell itself
+ * is covered by `transition/viewer-shell.test.tsx`.
+ */
+function ViewerScreen({ id, source, arrivalShare = false }: { id: string; source: HighlightShareSourceTag; arrivalShare?: boolean }) {
+  const mode = React.useMemo(() => ({ kind: "single" as const, highlightId: id, source, arrivalShare }), [id, source, arrivalShare]);
+  const close = useViewerClose();
+  const [tracker] = React.useState(() => createWatchedTracker());
+  const onReelWatched = React.useCallback((watched: StoriesWatched) => tracker.track(watchedReelOf(watched)), [tracker]);
+  return (
+    <StoriesViewer
+      mode={mode}
+      onActiveChange={NOOP}
+      onRequestClose={close}
+      onReelWatched={onReelWatched}
+      onGesturesBlockedChange={NOOP}
+      suspended={false}
+      chromeHidden={false}
+    />
+  );
+}
 
 // ---- fixtures ----
 

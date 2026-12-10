@@ -1,37 +1,43 @@
 import type { ReelPoolController } from "@/lib/highlight/reel-player-pool";
 import type { ReelItem } from "@/lib/highlight/reel-types";
+import type { StoriesMethod } from "@/lib/highlight/stories-math";
+
+/** Why a page cannot play (the `reels.viewer_error_skip` reason, spec 8.10). */
+export type ReelUnplayableReason = "player_error" | "failed" | "replaced" | "not_found";
 
 /**
- * What a viewer page needs from its host: the single-reel viewer (one page,
- * always visible, always the athlete's own reel) or the swipe pager.
+ * What a viewer page needs from the stories viewer (spec 8): the lane's
+ * reel (lane mode) or the one linked reel (single-reel mode).
  */
 export interface ReelBinding {
   pool: ReelPoolController;
-  /** The page's index in the lane (0 in the single-reel viewer). */
+  /** The page's index in the lane (0 in single-reel mode). */
   index: number;
-  /** The visible page: only it plays, marks seen and logs `viewer_opened`. */
+  /** The current page: only it plays, reads and subscribes to progress, and logs `viewer_opened`. */
   active: boolean;
   /**
    * `canManageReel(item)`: false hides Share to Instagram, Save to Photos and
    * Improve this reel (owner decision 2026-10-06, not-yours rule).
    */
   canManage: boolean;
-  /** Single-reel viewer only: the link carried `arrival=share` (the timekeeper-mode winner push, PM-TKS-82). */
+  /** Single-reel mode only: the link carried `arrival=share` (the timekeeper-mode winner push, PM-TKS-82). */
   arrivalShare?: boolean;
-  /** The page was reached by a swipe (`viewer_opened` detail `swiped: true`). */
+  /** The page is not the first one of the viewer session (`viewer_opened` detail `swiped: true`). */
   swiped: boolean;
-  /** Pager only: reuse the prefetched signature for the first sign. */
+  /** How the page was landed on (`viewer_opened` detail `method`, spec 8.10). */
+  method?: StoriesMethod;
+  /** Lane mode: reuse the prefetched signature and progress read. */
   prefetched: boolean;
-  /** Pager only: true the first time a reel is opened in this pager session. */
+  /** Lane mode: true the first time a reel is opened in this viewer session. */
   firstOpen?: (highlightId: string) => boolean;
-  /** Pager only: a sheet opened or closed on this page (paging is suspended while open). */
+  /** A sheet opened or closed on this page (the viewer's gestures are off while one is open). */
   onModalChange?: (open: boolean) => void;
-  /** Pager only: C-V1 shows on this page. */
-  showHint?: boolean;
-  /** Pager only: C-V2 "You're all caught up" shows on this (last) page. */
-  caughtUp?: boolean;
-  /** Pager only: the lane item (ownership, VoiceOver subject, the subject's Instagram handle). */
+  /** The page's live render version is known (single-reel mode's watched version); a public page passes its item. */
+  onVersion?: (index: number, version: number, item?: ReelItem | null, durationS?: number | null) => void;
+  /** The page cannot play (a skip in lane mode, spec 8.3); null when it can again. */
+  onUnplayable?: (index: number, reason: ReelUnplayableReason | null) => void;
+  /** Lane mode only: the lane item (ownership, VoiceOver subject, the subject's Instagram handle). */
   item?: ReelItem | null;
-  /** The lane's signed cover, shown while the page loads (pager only). */
+  /** The lane's signed cover, shown while the page loads (lane mode only). */
   poster?: { url: string | null; path: string | null } | null;
 }

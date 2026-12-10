@@ -362,6 +362,10 @@ LEGAL_MODAL = [M + "app/legal/[doc].tsx", M + "components/legal/legal-document.t
 # (use-film-status), for the boards that draw the plate (verdict, match detail) or its badge.
 FILM_STATUS_LIB = [M + "lib/video/film-status.ts", M + "lib/video/video-status-copy.ts"]
 
+# The App Store version gate's shared inputs: the modal shell it shares with the critical OTA
+# modal and the policy that decides which store screen shows (2026-12-09).
+STORE_GATE = [M + "components/updates/critical-update-modal.tsx", M + "lib/updates/store-version-policy.ts"]
+
 HV = "components/highlight-viewer/"
 SHARE_ONLY = [HV + x for x in ["pre-share-sheet.tsx", "share-sheet-body.tsx", "share-progress.tsx",
                                "share-failed.tsx", "share-returned.tsx"]]
@@ -434,6 +438,9 @@ BOARDS = {
     "33-Video-Player.dc.html": dict(seeds=APP + ["app/(app)/video/[id].tsx"]),
     "34-Highlight-Viewer.dc.html": dict(seeds=APP + ["app/(app)/highlight/[id].tsx"],
                                         exclude=SHARE_ONLY + [HV + "viewer-improve-sheet.tsx"]),
+    # Someone else's reel (public Home feed, 2026-12-09, jits-kpyo): Report only, FRIEND /
+    # YOU TIMED subject tag. Drawn from the public page the pager renders for non-own items.
+    "34b-Highlight-Viewer-Public.dc.html": dict(seeds=APP + [HV + "public-reel-page.tsx"]),
     # The pre-share caption is built by use-highlight-share (a hook, so not traversed) from
     # the shared highlight-caption util; list it explicitly.
     "35-Highlight-Share.dc.html": dict(seeds=APP + ["app/(app)/highlight/[id].tsx", "lib/highlight-share/share-copy.ts"],
@@ -463,6 +470,17 @@ BOARDS = {
     "48-System-Overlays.dc.html": dict(
         seeds=HOME + ["components/offline-banner.tsx", "components/updates/ota-update-bootstrap.tsx",
                       "lib/updates/update-policy.ts"]),
+    # App Store version gate (2026-12-09, OTAs for runtimes 1.0 and 1.1): the full-screen
+    # store update modals, mounted by ota-update-bootstrap. They shipped from the release
+    # branches (release/1.0-store-gate, release/1.1-store-gate) before feat/store-version-gate
+    # reached development, so the store files are listed as literal extras (the walk exits on
+    # a seed that is missing at the ref). The shell is shared with critical-update-modal.
+    "48b-Store-Update-Required.dc.html": dict(
+        seeds=["components/ui/elo-system/wordmark.tsx", "components/ui/elo-system/button.tsx"],
+        extra=STORE_GATE + [M + "components/updates/store-update-required-modal.tsx"]),
+    "48c-Store-Update-Recommended.dc.html": dict(
+        seeds=["components/ui/elo-system/wordmark.tsx", "components/ui/elo-system/button.tsx"],
+        extra=STORE_GATE + [M + "components/updates/store-update-recommended-modal.tsx"]),
     # Admin repeat disputers list (Settings > Admin > Repeat disputers).
     "49-Admin-Disputers.dc.html": dict(seeds=SETTINGS + ["app/(app)/settings/admin/disputers.tsx"]),
     # Video settings: playback quality (jits-xfvd.12; board approved 2026-10-06).
