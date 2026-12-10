@@ -8,7 +8,7 @@
  *     normalize-then-CHECK rule (`isValidInstagramInput`), blank is valid
  */
 import { checkDateOfBirth, isValidInstagramInput } from "@jits/shared/utils";
-import { FREE_AGENT_OPTION } from "../../components/profile-setup/types";
+import { FREE_AGENT_OPTION, NEW_GYM_OPTION } from "../../components/profile-setup/types";
 
 export const INSTAGRAM_HANDLE_ERROR =
   "Use up to 30 letters, numbers, periods or underscores.";
@@ -67,18 +67,22 @@ export function isIdentityComplete(values: {
 }
 
 /**
- * Training step is complete when a gym is selected (a real gym id OR the
- * free-agent sentinel), a city has been chosen, and the optional gym Instagram
- * is well-formed. An empty `gymId` means the picker is still on its
- * placeholder. The gym handle is ignored for free agents (the field is hidden).
+ * Training step is complete (spec 5.1 "Validation") when a city is set, a gym
+ * choice is present (a real gym id, the free-agent sentinel, or a New gym
+ * draft), and the optional gym Instagram is well-formed. An empty `gymId`
+ * means nothing is picked yet. The gym handle is ignored for free agents and
+ * new gyms (the field is hidden; a new gym's handle is checked in its sheet).
  */
 export function isTrainingComplete(values: {
   gymId: string;
   city: string;
   gymInstagram: string;
+  newGym?: unknown;
 }): boolean {
   if (!values.gymId) return false;
-  if (values.gymId !== FREE_AGENT_OPTION && !isValidInstagramInput(values.gymInstagram)) {
+  if (values.gymId === NEW_GYM_OPTION) {
+    if (!values.newGym) return false;
+  } else if (values.gymId !== FREE_AGENT_OPTION && !isValidInstagramInput(values.gymInstagram)) {
     return false;
   }
   return !!values.city.trim();

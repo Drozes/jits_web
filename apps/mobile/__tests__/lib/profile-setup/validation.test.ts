@@ -7,7 +7,7 @@ import {
   gymInstagramField,
   planGymInstagramWrite,
 } from "@/lib/profile-setup/gym-instagram";
-import { FREE_AGENT_OPTION } from "@/components/profile-setup/types";
+import { FREE_AGENT_OPTION, NEW_GYM_OPTION } from "@/components/profile-setup/types";
 
 const IDENTITY = {
   firstName: "Marcus",
@@ -51,6 +51,14 @@ describe("isTrainingComplete (Where You Train)", () => {
     expect(
       isTrainingComplete({ ...base, gymId: FREE_AGENT_OPTION, gymInstagram: "bad handle" }),
     ).toBe(true);
+  });
+
+  it("needs the draft for a new gym, and ignores the hidden gym handle then (jits-6mk1.3)", () => {
+    expect(isTrainingComplete({ ...base, gymId: NEW_GYM_OPTION })).toBe(false);
+    expect(
+      isTrainingComplete({ ...base, gymId: NEW_GYM_OPTION, newGym: { name: "Ronin BJJ" }, gymInstagram: "bad handle" }),
+    ).toBe(true);
+    expect(gymInstagramField(NEW_GYM_OPTION, [], { managedGymIds: [], isAdmin: true }).visible).toBe(false);
   });
 });
 

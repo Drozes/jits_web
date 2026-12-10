@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+### Mobile setup step: city first, gym search picker, New gym sheet, atomic submit (jits-6mk1.3)
+
+"Where You Train" for the unlisted-gyms signup (spec `specs/gym-signup-private-gyms/spec.md` 5.1, 9.1 and 10 J3; boards P-GS-E1 to E4). Fixes the "No matches." dead end of jits-avvg. Needs jr_be B3 and B4 (`search_gyms`, `preview_new_gym`, `set_my_home_gym`, `get_my_inviter_gym`, `log_gym_city_unsupported`) on the backend first. OTA-eligible (JS only).
+
+**Added**
+- `apps/mobile/components/profile-setup/gym-picker.tsx`: the Home Gym picker on `search_gyms` (server order, never re-sorted): sections `In your city · {City, Region}`, `Nearby`, `Other cities`, a city line on every row, `NOT LISTED YET` on unlisted rows; pinned in every state (zero results, loading, error) `Use "{typed}" as a new gym` (2+ characters), the inviter's gym as `Join {first name} at {gym}` (setup only, from `get_my_inviter_gym`), and `Free agent (no gym)`.
+- `apps/mobile/components/profile-setup/new-gym-sheet.tsx` and `new-gym-preview-cards.tsx`: the New gym sheet: title-cased name (`titleCaseGymName`), strict list city prefilled from the step's city only when it is a list label (Required), optional gym Instagram, `I own or coach here`, and the `preview_new_gym` cards in spec order (listed exact with `Use this` and the primary disabled, `Join them?` / `Edit name`, `Did you mean?`, blocked copy under the name). Nothing is written in the sheet; the draft is stored on the step. An unsupported city shows GS-14 and is logged once per sheet session with `log_gym_city_unsupported`.
+- `apps/mobile/components/profile-setup/home-gym-status.tsx`: the field's GS-21 value, GS-1 / GS-2 / GS-22 helper and `NOT LISTED YET` tag.
+- `apps/mobile/lib/profile-setup/gym-copy.ts` (copy deck GS-1 to GS-24), `use-gym-search.ts` (loading at once, 200 ms debounce, 1-character queries browse the city), `use-new-gym-preview.ts`, `use-inviter-gym.ts`.
+- `EloField` and `InstagramField` take an optional caps `tag` ("Required", "Optional").
+
+**Changed**
+- `apps/mobile/components/profile-setup/training-step.tsx`: City is the first field; Home Gym is disabled with `Pick your city first.` until City has a value; picking a gym no longer fills City; Gym Instagram follows Home Gym and is hidden for a new gym (its handle is in the sheet). A `header` slot above City is reserved for the signup location card (jits-6mk1.10).
+- `apps/mobile/lib/profile-setup/use-setup-submit.ts`: the athletes write no longer carries `primary_gym_id` / `free_agent`; the gym is set by ONE `set_my_home_gym` call (free agent, existing, or new) after it, then the gym Instagram (picked gyms only), waiver and activation check as before. A refusal stays on the step with the spec 9.4 copy (profile saved); `gym_exists` reopens the sheet on its listed gym; a `joined` outcome toasts `You joined {name}.`; a retry after a refusal updates the row an earlier attempt inserted; a second tap while a submit runs is ignored. Invite setup's forced free agent now also goes through `set_my_home_gym('free_agent')`.
+- `apps/mobile/lib/profile-setup/use-setup-data.ts`: reads the athlete's current gym whatever its status (an unlisted gym shows with its tag in Edit Profile); the active gym list now only feeds the City suggestions.
+- `isTrainingComplete`: a New gym needs its draft; the hidden gym handle is not checked for it.
+
+**Fixed**
+- `packages/shared`: J1 review nits: the URL rule's TLD lookahead is `[\p{L}\p{Nd}\p{Nl}_]` (², ① and ¼ are not word characters to PostgreSQL `\y`), and `gen-gym-parity.mjs` writes its U+2028 input escaped.
+
 ### Shared: unlisted gyms API, normalizer, ranking and status helpers (jits-6mk1.1)
 
 Shared layer for the unlisted-gyms signup (spec `specs/gym-signup-private-gyms/spec.md`, 10 J1; backend epic jr_be-8csw). No screen uses it yet (J3 to J7). OTA-eligible (JS only).

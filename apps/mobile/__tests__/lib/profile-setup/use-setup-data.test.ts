@@ -96,6 +96,31 @@ describe("useSetupData", () => {
     expect(result.current.data?.isAdmin).toBe(true);
   });
 
+  it("reads the current gym whatever its status (an unlisted gym keeps its tag in edit)", async () => {
+    seed({ data: { ...ATHLETE, primary_gym_id: "u1", status: "active" }, error: null });
+    mockTables.gyms.push({
+      data: { id: "u1", name: "Ronin BJJ", city: "Toronto", region: "ON", country: "Canada", status: "unlisted", instagram_handle: null },
+      error: null,
+    });
+    const { result } = renderHook(() => useSetupData("u-1"));
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.data?.currentGym).toEqual({
+      id: "u1",
+      name: "Ronin BJJ",
+      cityLabel: "Toronto, ON, Canada",
+      listed: false,
+      instagramHandle: null,
+    });
+  });
+
+  it("has no current gym for a free agent", async () => {
+    seed({ data: { ...ATHLETE, primary_gym_id: "u1", free_agent: true }, error: null });
+    const { result } = renderHook(() => useSetupData("u-1"));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.data?.currentGym).toBeNull();
+  });
+
   it("still treats a successful read with no row as a fresh setup", async () => {
     seed({ data: null, error: null });
     const { result } = renderHook(() => useSetupData("u-1"));

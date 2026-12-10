@@ -10,6 +10,8 @@ interface InstagramFieldProps {
   onChange: (text: string) => void;
   /** Shown but not editable (a gym handle only its managers can change). */
   readOnly?: boolean;
+  /** Caps tag after the label (the New gym sheet's "Optional"). */
+  tag?: string;
   testID?: string;
 }
 
@@ -25,11 +27,12 @@ export function InstagramField({
   value,
   onChange,
   readOnly = false,
+  tag,
   testID,
 }: InstagramFieldProps) {
   const valid = readOnly || isValidInstagramInput(value);
   return (
-    <EloField label={label} helper={helper} error={valid ? null : INSTAGRAM_HANDLE_ERROR}>
+    <EloField label={label} helper={helper} tag={tag} error={valid ? null : INSTAGRAM_HANDLE_ERROR}>
       <EloTextInput
         testID={testID}
         accessibilityLabel={label}

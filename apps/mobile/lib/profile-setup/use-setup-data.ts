@@ -1,6 +1,8 @@
 import * as React from "react";
 import { ATHLETE_STATUS } from "@jits/shared/constants";
 import { getManagedGyms } from "@jits/shared/api/queries";
+import { buildGymCityLabel } from "@jits/shared/gyms";
+import type { SelectedGym } from "@/components/profile-setup/types";
 import { supabase } from "@/lib/supabase/client";
 
 export interface SetupAthleteRow {
@@ -33,6 +35,11 @@ export interface GymOption {
 export interface SetupBootstrap {
   athlete: SetupAthleteRow | null;
   gyms: GymOption[];
+  /**
+   * The athlete's current gym (any status, so an unlisted one shows with its
+   * tag in Edit Profile), or null for a free agent or a new signup.
+   */
+  currentGym: SelectedGym | null;
   cities: string[];
   waiverId: string | null;
   hasAcceptedTos: boolean;
@@ -58,11 +65,45 @@ function buildCityList(gyms: GymOption[]): string[] {
   return cities.length > 0 ? cities : ["Toronto", "Vancouver"];
 }
 
+interface CurrentGymRow {
+  id: string;
+  name: string;
+  city: string | null;
+  region: string | null;
+  country: string | null;
+  status: string;
+  instagram_handle: string | null;
+}
+
+/**
+ * The athlete's current gym by id, whatever its status (`gyms_select_all`
+ * lets an athlete read every row). Null on error: the field then shows no
+ * gym and the athlete picks again.
+ */
+async function readCurrentGym(gymId: string | null): Promise<SelectedGym | null> {
+  if (!gymId) return null;
+  const { data } = await supabase
+    .from("gyms")
+    .select("id, name, city, region, country, status, instagram_handle")
+    .eq("id", gymId)
+    .maybeSingle();
+  const row = data as CurrentGymRow | null;
+  if (!row) return null;
+  return {
+    id: row.id,
+    name: row.name,
+    cityLabel: buildGymCityLabel(row.city, row.region, row.country),
+    listed: row.status === "active",
+    instagramHandle: row.instagram_handle,
+  };
+}
+
 /**
  * Loads the data the wizard needs at mount time. Mirrors the queries in
  * `apps/web/app/profile/setup/page.tsx`:
  *   - Existing athlete row keyed by `auth_user_id`.
- *   - Active gym list (id, name, city) for the gym picker.
+ *   - Active gym list (id, name, city), now only for the City suggestions
+ *     (the gym picker searches `search_gyms`), and the current gym (any status).
  *   - Active app waiver (`slug = "app-liability-v1"`).
  *   - Whether this athlete already has a waiver acknowledgement.
  *   - The gyms this athlete manages (`gym_managers`), so a manager can edit an
@@ -132,12 +173,14 @@ export function useSetupData(authUserId: string | null) {
       // Returns [] on error: worst case a manager sees their gym's existing
       // handle read-only, never a write the RPC would refuse.
       const managed = athlete ? await getManagedGyms(supabase, athlete.id) : [];
+      const currentGym = await readCurrentGym(athlete?.free_agent ? null : (athlete?.primary_gym_id ?? null));
       const role = athlete?.platform_role ?? null;
 
       const gymList = (gyms as GymOption[] | null) ?? [];
       setData({
         athlete: (athlete as SetupAthleteRow | null) ?? null,
         gyms: gymList,
+        currentGym,
         cities: buildCityList(gymList),
         waiverId: waiver?.id ?? null,
         hasAcceptedTos,

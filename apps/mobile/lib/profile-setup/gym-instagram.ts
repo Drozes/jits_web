@@ -1,5 +1,5 @@
 import { normalizeInstagramHandle } from "@jits/shared/utils";
-import { FREE_AGENT_OPTION, type WizardValues } from "../../components/profile-setup/types";
+import { FREE_AGENT_OPTION, NEW_GYM_OPTION, type WizardValues } from "../../components/profile-setup/types";
 import type { GymOption } from "./use-setup-data";
 
 /** Who may change a gym's handle: its managers, and platform admins. */
@@ -29,7 +29,8 @@ export function gymInstagramField(
   gyms: GymOption[],
   access: GymAccess,
 ): GymInstagramField {
-  if (!gymId || gymId === FREE_AGENT_OPTION) {
+  // A new gym's handle travels in set_my_home_gym (its sheet has the field).
+  if (!gymId || gymId === FREE_AGENT_OPTION || gymId === NEW_GYM_OPTION) {
     return { visible: false, readOnly: false, storedHandle: null, canManage: false };
   }
   const storedHandle = gyms.find((g) => g.id === gymId)?.instagram_handle ?? null;

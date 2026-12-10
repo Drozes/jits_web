@@ -10,7 +10,7 @@ import type { GymOption, SetupAthleteRow } from "@/lib/profile-setup/use-setup-d
 import { IdentityStep } from "./identity-step";
 import { TosStep } from "./tos-step";
 import { TrainingStep } from "./training-step";
-import { FREE_AGENT_OPTION, type WizardStep, type WizardValues } from "./types";
+import { FREE_AGENT_OPTION, type SelectedGym, type WizardStep, type WizardValues } from "./types";
 import { WizardProgress } from "./wizard-progress";
 
 const STEP_LABELS: Record<WizardStep, string> = {
@@ -45,6 +45,8 @@ interface SetupWizardProps {
   authUserId: string;
   athlete: SetupAthleteRow | null;
   gyms: GymOption[];
+  /** The athlete's current gym (any status); see `useSetupData`. */
+  currentGym?: SelectedGym | null;
   cities: string[];
   waiverId: string | null;
   hasAcceptedTos: boolean;
@@ -57,6 +59,7 @@ export function SetupWizard({
   authUserId,
   athlete,
   gyms,
+  currentGym = null,
   cities,
   waiverId,
   hasAcceptedTos,
@@ -94,8 +97,11 @@ export function SetupWizard({
     city: athlete?.city ?? "",
     instagram: formatInstagramHandle(athlete?.instagram_handle),
     gymInstagram: formatInstagramHandle(
-      gyms.find((g) => g.id === athlete?.primary_gym_id)?.instagram_handle,
+      currentGym?.instagramHandle ??
+        gyms.find((g) => g.id === athlete?.primary_gym_id)?.instagram_handle,
     ),
+    gym: athlete?.free_agent ? null : currentGym,
+    newGym: null,
   });
   const currentIdx = steps.indexOf(currentStep);
 
@@ -110,9 +116,17 @@ export function SetupWizard({
     [],
   );
 
+  // The picked gym's stored handle comes with its search row; the loaded
+  // active list covers a gym picked before this change.
+  const pickedGym = values.gym;
   const gymInstagramFor = React.useCallback(
-    (gymId: string) => gymInstagramField(gymId, gyms, gymAccess),
-    [gyms, gymAccess],
+    (gymId: string) => {
+      const known: GymOption[] = pickedGym
+        ? [...gyms, { id: pickedGym.id, name: pickedGym.name, city: null, instagram_handle: pickedGym.instagramHandle }]
+        : gyms;
+      return gymInstagramField(gymId, known, gymAccess);
+    },
+    [gyms, gymAccess, pickedGym],
   );
 
   const { loading, error, acceptTos, submit } = useSetupSubmit({
@@ -147,10 +161,9 @@ export function SetupWizard({
         <TrainingStep
           values={values}
           onChange={onChange}
-          onSubmit={(v) => submit(v)}
+          onSubmit={submit}
           loading={loading}
           isEditing={isEditing}
-          gyms={gyms}
           cities={cities}
           gymInstagram={gymInstagramFor(values.gymId)}
         />

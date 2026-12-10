@@ -1,88 +1,105 @@
 import * as React from "react";
-import { NativeSelect } from "@/components/ui/native-select";
 import { Plate } from "@/components/ui/elo-system";
 import { Button } from "@/components/ui/elo-system/button";
-import type { GymOption } from "@/lib/profile-setup/use-setup-data";
 import { formatInstagramHandle } from "@jits/shared/utils";
 import type { GymInstagramField } from "@/lib/profile-setup/gym-instagram";
 import { isTrainingComplete } from "@/lib/profile-setup/validation";
-import { FREE_AGENT_OPTION, type WizardValues } from "./types";
+import type { SetupSubmitOutcome } from "@/lib/profile-setup/use-setup-submit";
+import { useInviterGym } from "@/lib/profile-setup/use-inviter-gym";
+import { FREE_AGENT_OPTION, NEW_GYM_OPTION, type NewGymDraft, type SelectedGym, type WizardValues } from "./types";
 import { EloField } from "./elo-form-field";
 import { InstagramField } from "./instagram-field";
 import { CityAutocomplete } from "./city-autocomplete";
+import { GymPicker } from "./gym-picker";
+import { HomeGymStatus, homeGymHelper, homeGymLabel } from "./home-gym-status";
+import { NewGymSheet } from "./new-gym-sheet";
 
 interface TrainingStepProps {
   values: WizardValues;
   onChange: (patch: Partial<WizardValues>) => void;
-  onSubmit: (values: WizardValues) => void;
+  /** Resolves with the submit's outcome (a `GYM_EXISTS` refusal reopens the sheet). */
+  onSubmit: (values: WizardValues) => Promise<SetupSubmitOutcome | void> | void;
   loading: boolean;
   isEditing: boolean;
-  gyms: GymOption[];
   cities: string[];
   gymInstagram: GymInstagramField;
+  /**
+   * Drawn above City. Reserved for the signup location card (spec addendum
+   * "location at signup", jits-6mk1.10); nothing passes it yet.
+   */
+  header?: React.ReactNode;
+}
+
+interface SheetSession {
+  key: number;
+  typed: string;
+  draft: NewGymDraft | null;
 }
 
 /**
- * ELO-styled training step, the final submitting step of the wizard.
- * Collects gym (with free-agent folded in as the first picker option), the
- * optional gym Instagram (hidden for free agents; read-only when the gym
- * already has one and the athlete does not manage it), and the required city.
- * Weight moved to the identity step (jits-02vo.5). Free-agent status is derived from the gym picker:
- * selecting "Free agent (no gym)" sets `gymId` to the FREE_AGENT_OPTION
- * sentinel; selecting a real gym auto-fills city if empty.
+ * "Where You Train", the final submitting step (spec 5.1, board P-GS-E1).
+ * City comes first; Home Gym is disabled until City has a value (PM7, GS-1).
+ * The gym picker searches `search_gyms`; "Use ... as a new gym" opens the New
+ * gym sheet, whose draft is written only on Get Started (one atomic
+ * `set_my_home_gym`). Picking a gym no longer fills City.
  */
-export function TrainingStep({
-  values,
-  onChange,
-  onSubmit,
-  loading,
-  isEditing,
-  gyms,
-  cities,
-  gymInstagram,
-}: TrainingStepProps) {
+export function TrainingStep(props: TrainingStepProps) {
+  const { values, onChange, loading, isEditing, gymInstagram } = props;
   const canSubmit = isTrainingComplete(values) && !loading;
+  const hasCity = !!values.city.trim();
+  const inviter = useInviterGym(!isEditing);
 
-  const gymOptions = React.useMemo(
-    () => [
-      { label: "Free agent (no gym)", value: FREE_AGENT_OPTION },
-      ...gyms.map((g) => ({
-        label: g.city ? `${g.name} (${g.city})` : g.name,
-        value: g.id,
-      })),
-    ],
-    [gyms],
-  );
+  const [pickerOpen, setPickerOpen] = React.useState(false);
+  const [pickerQuery, setPickerQuery] = React.useState("");
+  const [sheet, setSheet] = React.useState<SheetSession | null>(null);
+  const openSheet = (typed: string, draft: NewGymDraft | null) =>
+    setSheet((s) => ({ key: (s?.key ?? 0) + 1, typed, draft }));
 
-  const onGymChange = (next: string) => {
-    if (next === FREE_AGENT_OPTION) {
-      onChange({ gymId: FREE_AGENT_OPTION, gymInstagram: "" });
-      return;
-    }
-    const gym = gyms.find((g) => g.id === next);
+  const pickGym = (gym: SelectedGym) => {
     // Each gym brings its own stored handle; a typed one never carries over.
-    const patch: Partial<WizardValues> = {
-      gymId: next,
-      gymInstagram: formatInstagramHandle(gym?.instagram_handle),
-    };
-    if (gym?.city && !values.city) patch.city = gym.city;
-    onChange(patch);
+    onChange({ gymId: gym.id, gym, newGym: null, gymInstagram: formatInstagramHandle(gym.instagramHandle) });
+  };
+  const pickFreeAgent = () => onChange({ gymId: FREE_AGENT_OPTION, gym: null, newGym: null, gymInstagram: "" });
+
+  const closeSheet = (reopenPicker: boolean) => {
+    if (reopenPicker && sheet) {
+      setPickerQuery(sheet.typed);
+      setPickerOpen(true);
+    }
+    setSheet(null);
+  };
+
+  const submit = async () => {
+    const res = await props.onSubmit(values);
+    if (res && !res.ok && res.code === "GYM_EXISTS" && values.newGym) openSheet(values.newGym.typed, values.newGym);
   };
 
   return (
     <Plate className="gap-5">
-      <EloField
-        label="Home Gym"
-        helper="Required to activate your profile and appear to other athletes."
-      >
-        <NativeSelect
+      {props.header}
+
+      <EloField label="City" helper="Required to activate your profile. The city you train in.">
+        <CityAutocomplete value={values.city} onChange={(v) => onChange({ city: v })} suggestions={props.cities} />
+      </EloField>
+
+      <EloField label="Home Gym" helper={homeGymHelper(values, hasCity)}>
+        <GymPicker
           value={values.gymId}
-          onValueChange={onGymChange}
-          options={gymOptions}
-          placeholder="Select your gym"
-          title="Home Gym"
-          searchPlaceholder="Search gyms"
+          displayLabel={homeGymLabel(values)}
+          city={values.city}
+          disabled={!hasCity}
+          inviter={inviter}
+          open={pickerOpen}
+          onOpenChange={(next) => {
+            setPickerOpen(next);
+            if (!next) setPickerQuery("");
+          }}
+          initialQuery={pickerQuery}
+          onPickGym={pickGym}
+          onPickFreeAgent={pickFreeAgent}
+          onNewGym={(typed) => openSheet(typed, null)}
         />
+        <HomeGymStatus values={values} />
       </EloField>
 
       {gymInstagram.visible ? (
@@ -90,9 +107,7 @@ export function TrainingStep({
           label="Gym Instagram"
           placeholder="@gymhandle"
           helper={
-            gymInstagram.readOnly
-              ? "Already set for your gym. Only a gym manager can change it."
-              : "Optional."
+            gymInstagram.readOnly ? "Already set for your gym. Only a gym manager can change it." : "Optional."
           }
           value={values.gymInstagram}
           onChange={(text) => onChange({ gymInstagram: text })}
@@ -101,22 +116,32 @@ export function TrainingStep({
         />
       ) : null}
 
-      <EloField
-        label="City"
-        helper="Required to activate your profile. The city you train in."
-      >
-        <CityAutocomplete
-          value={values.city}
-          onChange={(v) => onChange({ city: v })}
-          suggestions={cities}
-        />
-      </EloField>
-
       <Button
+        testID="setup-submit"
         label={loading ? "Saving..." : isEditing ? "Save Changes" : "Get Started"}
-        onPress={() => onSubmit(values)}
+        onPress={() => void submit()}
         disabled={!canSubmit}
+        busy={loading}
       />
+
+      {sheet ? (
+        <NewGymSheet
+          key={sheet.key}
+          open
+          typed={sheet.typed}
+          stepCity={values.city}
+          draft={sheet.draft}
+          onCancel={() => closeSheet(!sheet.draft)}
+          onUseDraft={(draft) => {
+            onChange({ gymId: NEW_GYM_OPTION, gym: null, newGym: draft, gymInstagram: "" });
+            closeSheet(false);
+          }}
+          onUseExisting={(gym) => {
+            pickGym(gym);
+            closeSheet(false);
+          }}
+        />
+      ) : null}
     </Plate>
   );
 }

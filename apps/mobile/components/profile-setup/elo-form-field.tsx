@@ -3,6 +3,7 @@ import { Text, TextInput, View, type TextInputProps } from "react-native";
 import { cn } from "@/lib/cn";
 import { typeSize } from "@/lib/typography";
 import { useThemedTokens } from "@/lib/theme/use-theme";
+import { MetaTag } from "@/components/ui/elo-system/meta-tag";
 
 /**
  * Reusable ELO-styled form field used by the profile setup wizard.
@@ -25,10 +26,12 @@ interface EloFieldProps {
   label: string;
   helper?: string;
   error?: string | null;
+  /** Small caps tag after the label (e.g. "Required", "Optional"). */
+  tag?: string;
   children: React.ReactNode;
 }
 
-export function EloField({ label, helper, error, children }: EloFieldProps) {
+export function EloField({ label, helper, error, tag, children }: EloFieldProps) {
   const [claims, setClaims] = React.useState(0);
   const field = React.useMemo(
     () => ({
@@ -45,14 +48,17 @@ export function EloField({ label, helper, error, children }: EloFieldProps) {
     <View className="gap-2">
       {/* When an EloTextInput inside carries this label as its accessible
           name, the visible label is hidden from VoiceOver / TalkBack. */}
-      <Text
-        accessible={labelHidden ? false : undefined}
-        importantForAccessibility={labelHidden ? "no-hide-descendants" : undefined}
-        accessibilityElementsHidden={labelHidden ? true : undefined}
-        className="font-heading text-micro text-ink-3 uppercase tracking-caps-xl"
-      >
-        {label}
-      </Text>
+      <View className="flex-row items-center gap-2">
+        <Text
+          accessible={labelHidden ? false : undefined}
+          importantForAccessibility={labelHidden ? "no-hide-descendants" : undefined}
+          accessibilityElementsHidden={labelHidden ? true : undefined}
+          className="font-heading text-micro text-ink-3 uppercase tracking-caps-xl"
+        >
+          {label}
+        </Text>
+        {tag ? <MetaTag>{tag}</MetaTag> : null}
+      </View>
       <EloFieldLabelContext.Provider value={field}>{children}</EloFieldLabelContext.Provider>
       {error ? (
         <Text className="font-body text-small text-negative">{error}</Text>
