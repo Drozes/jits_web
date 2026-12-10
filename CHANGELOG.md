@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### iOS location purpose string covers signup (jits-6mk1.11)
+
+Native change: needs a TestFlight build (an OTA cannot carry it). Version and runtime stay 1.1; the next production build is 30 (EAS-remote `autoIncrement`, last was 29), and the signup location card (jits-6mk1.10) shows only from that build.
+
+**Changed**
+- `apps/mobile/app.json`: `expo-location` `locationWhenInUsePermission` (iOS `NSLocationWhenInUseUsageDescription`) is now "ELO RATED uses your location to fill in your city and show gyms near you when you sign up, and when you go live or challenge someone so your match starts on the same mat." (spec `specs/gym-signup-private-gyms/spec.md`, Addendum: location at signup). Pinned by `apps/mobile/__tests__/app-json-native.test.ts`.
+- No `NSLocationTemporaryUsageDescriptionDictionary` (precise-location purpose string): expo-location 19 exposes no temporary full accuracy request, so the key would never be read; reduced precision is accepted for a city.
+
 ### Mobile setup step: city first, gym search picker, New gym sheet, atomic submit (jits-6mk1.3)
 
 "Where You Train" for the unlisted-gyms signup (spec `specs/gym-signup-private-gyms/spec.md` 5.1, 9.1 and 10 J3; boards P-GS-E1 to E4). Fixes the "No matches." dead end of jits-avvg. Needs jr_be B3 and B4 (`search_gyms`, `preview_new_gym`, `set_my_home_gym`, `get_my_inviter_gym`, `log_gym_city_unsupported`) on the backend first. OTA-eligible (JS only).
