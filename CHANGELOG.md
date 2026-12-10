@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Mobile: Stories viewer, runtime 1.1 production OTA (jits-19w7)
+
+Release branch `release/1.1-stories-viewer`: `release/1.1-store-gate` `70e1ff31` (the commit of production OTA group `116aee95`, App Store version gate) merged with `feat/stories-viewer` `a0badc26`, so the OTA carries everything already live on runtime 1.1 plus the Flat Stories viewer (core jits-19w7.1, shell and transitions jits-19w7.2, integration jits-19w7.3; the three sections below). `feat/stories-viewer` is based on `development` `018feb77`, whose app and package code is identical to `70e1ff31` (the store gate reached `development` through PR #132); the other `development` commits it brings along are tooling, docs, design map and beads only (`tools/trello-sync/`, `CHANGELOG.md`, `CLAUDE.md`, `design/native-screens/`, `.beads/`, root `package.json` scripts, `.gitignore`), none of which enter the bundle. JS-only, OTA-eligible: no dependency, lockfile, `app.json`, `app.config.js`, babel, metro, `eas.json` or plugin change; `runtimeVersion` policy `appVersion`, `expo.version` 1.1; the Android `surfaceType="textureView"` prop is already used by the live angle player. Non-critical (`update-critical-index.json` unchanged at 1). Backend: other athletes' reels are marked watched with `mark_public_highlight_seen` and read `unseen` from `get_public_highlights` (jr_be-iirf, migration `20261210100300_public_highlight_seen`, not yet on jr_be `main`); the client is fail-safe without it (no ring on public reels, a missing function is swallowed), so public rings appear only once that migration is applied on prod.
+
 ### Mobile: Stories viewer integration (jits-19w7.3, specs/matches-tab 8.9)
 
 OTA-eligible (no native dependency, no `app.json`, babel, metro or eas change). Joins the viewer core (jits-19w7.1) and the shell (jits-19w7.2).
