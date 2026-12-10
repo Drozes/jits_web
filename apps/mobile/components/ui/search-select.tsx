@@ -77,6 +77,12 @@ type SearchSelectProps = SearchSelectSource & {
   allowFreeText?: boolean;
   /** Hint shown when there is nothing to pick yet (empty query, no results). */
   emptyHint?: string;
+  /**
+   * Neutral note drawn under the search input, above the results, in every
+   * state of this opening (`-hint`, `ink-2`, announced politely), e.g. the
+   * signup location card's "No problem. Type your city." Never an error.
+   */
+  hint?: string | null;
   /** Fired when the overlay opens, e.g. to lazy-load a dataset. */
   onOpen?: () => void;
   disabled?: boolean;
@@ -172,6 +178,7 @@ export function SearchSelect({
   options: staticOptions,
   allowFreeText = false,
   emptyHint = "Start typing to search.",
+  hint,
   onOpen,
   disabled,
   testID,
@@ -383,6 +390,13 @@ export function SearchSelect({
       />
     </View>
   ) : null;
+  const hintRow = hint ? (
+    <View className="px-4 pt-4 pb-1">
+      <Text testID={tid("hint")} accessibilityLiveRegion="polite" className="font-body text-body text-ink-2">
+        {hint}
+      </Text>
+    </View>
+  ) : null;
   const pinnedFooter =
     pinned.length > 0 ? (
       <View className="mt-2 border-t border-hairline-strong">
@@ -513,7 +527,16 @@ export function SearchSelect({
               // bottom; track the keyboard so the lowest matches stay reachable
               // (iOS-only, no-op elsewhere) since there is no KeyboardAvoidingView.
               automaticallyAdjustKeyboardInsets
-              ListHeaderComponent={statusRow ?? loadingRow}
+              ListHeaderComponent={
+                hintRow ? (
+                  <>
+                    {hintRow}
+                    {statusRow ?? loadingRow}
+                  </>
+                ) : (
+                  (statusRow ?? loadingRow)
+                )
+              }
               ListFooterComponent={pinnedFooter}
               ListEmptyComponent={
                 errorText || loading ? null : (

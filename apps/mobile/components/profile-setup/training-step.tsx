@@ -13,6 +13,9 @@ import { CityAutocomplete } from "./city-autocomplete";
 import { GymPicker } from "./gym-picker";
 import { HomeGymStatus, homeGymHelper, homeGymLabel } from "./home-gym-status";
 import { NewGymSheet } from "./new-gym-sheet";
+import { FROM_YOUR_LOCATION } from "@/lib/profile-setup/signup-location/use-signup-location";
+
+const CITY_HELPER = "Required to activate your profile. The city you train in.";
 
 /**
  * PENDING OWNER DECISION (review round 1): whether first-time setup offers
@@ -31,10 +34,25 @@ interface TrainingStepProps {
   cities: string[];
   gymInstagram: GymInstagramField;
   /**
-   * Drawn above City. Reserved for the signup location card (spec addendum
-   * "location at signup", jits-6mk1.10); nothing passes it yet.
+   * Drawn above City: the signup location card (spec addendum "location at
+   * signup", jits-6mk1.10).
    */
   header?: React.ReactNode;
+  /** The signup location card's hold on the City field (first-time setup only). */
+  cityAssist?: CityAssist;
+}
+
+/** How the signup location card drives City (`useSignupLocation`). */
+export interface CityAssist {
+  /** Controlled City search: the card opens it focused on deny, timeout, no match or Type my city. */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Neutral note above the City results for that opening. */
+  hint: string | null;
+  /** The label the device location filled in; City shows "From your location" while it holds it. */
+  prefilledCity: string | null;
+  /** The card shows: Get Started is drawn neutral so Use my location is the one red button. */
+  quietSubmit: boolean;
 }
 
 interface SheetSession {
@@ -51,7 +69,8 @@ interface SheetSession {
  * `set_my_home_gym`). Picking a gym no longer fills City.
  */
 export function TrainingStep(props: TrainingStepProps) {
-  const { values, onChange, loading, isEditing, gymInstagram } = props;
+  const { values, onChange, loading, isEditing, gymInstagram, cityAssist } = props;
+  const fromLocation = !!cityAssist?.prefilledCity && values.city === cityAssist.prefilledCity;
   const canSubmit = isTrainingComplete(values) && !loading;
   const hasCity = !!values.city.trim();
   const inviter = useInviterGym(SHOW_INVITER_GYM_ROW && !isEditing);
@@ -105,8 +124,16 @@ export function TrainingStep(props: TrainingStepProps) {
     <Plate className="gap-5">
       {props.header}
 
-      <EloField label="City" helper="Required to activate your profile. The city you train in.">
-        <CityAutocomplete value={values.city} onChange={(v) => onChange({ city: v })} suggestions={props.cities} />
+      <EloField label="City" helper={fromLocation ? FROM_YOUR_LOCATION : CITY_HELPER}>
+        <CityAutocomplete
+          value={values.city}
+          onChange={(v) => onChange({ city: v })}
+          suggestions={props.cities}
+          testID="setup-city"
+          open={cityAssist?.open}
+          onOpenChange={cityAssist?.onOpenChange}
+          hint={cityAssist?.hint}
+        />
       </EloField>
 
       <EloField label="Home Gym" helper={homeGymHelper(values, hasCity)}>
@@ -144,6 +171,7 @@ export function TrainingStep(props: TrainingStepProps) {
       <Button
         testID="setup-submit"
         label={loading ? "Saving..." : isEditing ? "Save Changes" : "Get Started"}
+        variant={cityAssist?.quietSubmit ? "secondary" : "primary"}
         onPress={() => void submit()}
         disabled={!canSubmit}
         busy={loading}

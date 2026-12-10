@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Mobile signup location card: prefill City from device location (jits-6mk1.10)
+
+Spec `specs/gym-signup-private-gyms/spec.md`, Addendum: location at signup; boards P-GS-L1 and P-GS-L2. JS only (OTA-eligible), but on iOS the card shows only on build 30 and later, the first binary whose location purpose string covers signup (jits-6mk1.11); builds 29 and older keep the type-your-city flow.
+
+**Added**
+- `apps/mobile/components/profile-setup/signup-location-card.tsx`: the card at the top of "Where you train", above City: `Find your city and gyms near you`, `We use your location once to fill in your city. You can change it.`, `Use my location` (the step's one red button; Get Started is drawn neutral while the card shows) and `Type my city`.
+- `apps/mobile/lib/profile-setup/signup-location/use-signup-location.ts`: one check when the step first shows in a first-time setup with an empty City. Permission already granted: no card, one silent fix prefills City on a match. Askable: the card; `Use my location` asks once (`readLocationOnce`, 30 s prompt and 10 s fix budgets), reverse geocodes on the device (`reverseGeocodeAsync`, 10 s) and prefills the matched label, tagged `From your location`. Don't Allow, timeout, error, no match and `Type my city` all open the City search focused with the neutral hint `No problem. Type your city.` Not askable or location services off: no card. Never re-asks during the signup, never links to Settings; a city typed meanwhile is never overwritten. The fix is not stored or sent.
+- `apps/mobile/lib/profile-setup/signup-location/match-city.ts`: geocode to `na-cities` label (region names and codes, ISO or named country, accent and Saint/St. folding, New York to New York City); no fuzzy guesses.
+- `apps/mobile/lib/profile-setup/signup-location/build-gate.ts`: `SIGNUP_LOCATION_MIN_IOS_BUILD = 30`, read from the native build number (`expo-application`), which no OTA can change. Android is not gated (no purpose string); dev builds always show the card.
+- `apps/mobile/lib/profile-setup/signup-location/events.ts`: the nine `signup_location` events as Sentry breadcrumbs only; the backend `log_location_event` has no such event (follow-up), so nothing is sent there.
+- `SearchSelect` takes an optional neutral `hint` (`-hint`, ink-2, polite live region) above the results; `CityAutocomplete` passes `open`, `onOpenChange` and `hint` through; `TrainingStep` takes `cityAssist`.
+
 ### iOS location purpose string covers signup (jits-6mk1.11)
 
 Native change: needs a TestFlight build (an OTA cannot carry it). Version and runtime stay 1.1; the next production build is 30 (EAS-remote `autoIncrement`, last was 29), and the signup location card (jits-6mk1.10) shows only from that build.

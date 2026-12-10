@@ -10,6 +10,8 @@ import type { GymOption, SetupAthleteRow } from "@/lib/profile-setup/use-setup-d
 import { IdentityStep } from "./identity-step";
 import { TosStep } from "./tos-step";
 import { TrainingStep } from "./training-step";
+import { SignupLocationCard } from "./signup-location-card";
+import { useSignupLocation } from "@/lib/profile-setup/signup-location/use-signup-location";
 import { FREE_AGENT_OPTION, type SelectedGym, type WizardStep, type WizardValues } from "./types";
 import { WizardProgress } from "./wizard-progress";
 
@@ -143,6 +145,15 @@ export function SetupWizard({
     clearGymError();
   }, [values.gymId, values.newGym, clearGymError]);
 
+  // Signup location card (jits-6mk1.10): first-time setup only, from the
+  // first time "Where you train" shows; held here so it never comes back
+  // during this signup.
+  const location = useSignupLocation({
+    enabled: !isEditing && currentStep === "training",
+    city: values.city,
+    onCity: (city) => onChange({ city }),
+  });
+
   const handleExit = React.useCallback(async () => {
     await signOut();
     router.replace("/login");
@@ -171,6 +182,26 @@ export function SetupWizard({
           isEditing={isEditing}
           cities={cities}
           gymInstagram={gymInstagramFor(values.gymId)}
+          header={
+            location.showCard ? (
+              <SignupLocationCard
+                busy={location.phase === "locating"}
+                onUseLocation={location.requestLocation}
+                onTypeCity={location.typeCity}
+              />
+            ) : null
+          }
+          cityAssist={
+            isEditing
+              ? undefined
+              : {
+                  open: location.cityOpen,
+                  onOpenChange: location.setCityOpen,
+                  hint: location.cityHint,
+                  prefilledCity: location.prefilledCity,
+                  quietSubmit: location.showCard,
+                }
+          }
         />
       )}
 

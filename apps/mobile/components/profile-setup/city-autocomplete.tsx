@@ -39,6 +39,11 @@ interface CityAutocompleteProps {
   noMatchesText?: string;
   /** Base testID passed through to SearchSelect. */
   testID?: string;
+  /** Controlled open state (see SearchSelect); leave unset for the default. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Neutral note above the results (SearchSelect `hint`). */
+  hint?: string | null;
 }
 
 const LIMIT = 30;
@@ -61,6 +66,9 @@ export function CityAutocomplete({
   onNoMatch,
   noMatchesText,
   testID,
+  open,
+  onOpenChange,
+  hint,
 }: CityAutocompleteProps) {
   const [dataset, setDataset] = React.useState<CityDataset | null>(null);
   const [query, setQuery] = React.useState("");
@@ -138,6 +146,9 @@ export function CityAutocomplete({
       onOpen={loadDataset}
       onQueryChange={setQuery}
       testID={testID}
+      open={open}
+      onOpenChange={onOpenChange}
+      hint={hint}
     />
   );
 }
