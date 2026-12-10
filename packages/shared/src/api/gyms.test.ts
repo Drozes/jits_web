@@ -9,6 +9,7 @@ import {
   adminPublishGym,
   adminRenameUnlistedGym,
   adminUndoGymMerge,
+  getGymCitySuggestions,
   getMyInviterGym,
   logGymCityUnsupported,
   mapAdminGymError,
@@ -228,6 +229,34 @@ describe("getMyInviterGym and logGymCityUnsupported (pending B4)", () => {
     await logGymCityUnsupported(m2.supabase, { cityText: "Paris" });
     expect(m2.rpc).toHaveBeenCalledWith("log_gym_city_unsupported", { p_city_text: "Paris" });
     expect(await logGymCityUnsupported(refused("rate_limited").supabase, { cityText: "x" })).toMatchObject({ ok: false, error: { code: "RATE_LIMITED" } });
+  });
+});
+
+describe("getGymCitySuggestions (jits-n1f3)", () => {
+  it("calls gym_city_suggestions with the limit (default 20) and keeps server order", async () => {
+    const m = ok([
+      { city_label: "Toronto, ON, Canada", city: "Toronto", region: "ON", country: "Canada", gym_count: 12 },
+      { city_label: " Austin, TX, USA ", city: "Austin", region: "TX", country: "USA", gym_count: "3" },
+    ]);
+    const r = await getGymCitySuggestions(m.supabase);
+    expect(m.rpc).toHaveBeenCalledWith("gym_city_suggestions", { p_limit: 20 });
+    expect(r).toEqual({
+      ok: true,
+      data: [
+        { city_label: "Toronto, ON, Canada", city: "Toronto", region: "ON", country: "Canada", gym_count: 12 },
+        { city_label: "Austin, TX, USA", city: "Austin", region: "TX", country: "USA", gym_count: 3 },
+      ],
+    });
+    const m2 = ok([]);
+    await getGymCitySuggestions(m2.supabase, 5);
+    expect(m2.rpc).toHaveBeenCalledWith("gym_city_suggestions", { p_limit: 5 });
+  });
+
+  it("drops rows without a label, and maps a missing function or bad payload to an error", async () => {
+    const r = await getGymCitySuggestions(ok([{ city_label: "" }, { city: "X" }, "junk", { city_label: "Lyon, ARA, France" }]).supabase);
+    expect(r).toEqual({ ok: true, data: [{ city_label: "Lyon, ARA, France", city: null, region: null, country: null, gym_count: 0 }] });
+    expect(await getGymCitySuggestions(client({ data: null, error: MISSING }).supabase)).toMatchObject({ ok: false, error: { code: "RPC_MISSING" } });
+    expect(await getGymCitySuggestions(ok({ not: "a list" }).supabase)).toMatchObject({ ok: false, error: { code: "UNKNOWN" } });
   });
 });
 
