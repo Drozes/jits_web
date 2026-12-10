@@ -17,11 +17,16 @@
  *   search opens focused with the neutral hint. `Type my city` does the same.
  * - Not askable (denied before, restricted) or services off: no card, never
  *   a link to Settings.
+ * - Answered before on this device (`signup_location_asked`, set by either
+ *   button): no card, so a remount or restart never asks twice.
+ * - The City search only opens while the step is current (Back while
+ *   locating never pops it later), and the whole attempt is capped at 45 s.
  *
  * The fix is used once to find a city and is never stored or sent.
  */
 import * as React from "react";
 import { Platform } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Application from "expo-application";
 import * as Location from "expo-location";
 import { readLocationOnce } from "@/lib/invites/location";
@@ -37,6 +42,31 @@ export const SIGNUP_CITY_HINT = "No problem. Type your city.";
 export const FROM_YOUR_LOCATION = "From your location";
 /** Budget for the OS reverse geocode (it is a network call on both OSes). */
 export const GEOCODE_TIMEOUT_MS = 10_000;
+/**
+ * Hard cap on the whole Use my location attempt (prompt 30 s + fix 10 s +
+ * geocode 10 s can in theory run past it): the buttons are never busy longer.
+ */
+export const REQUEST_LOCATION_TIMEOUT_MS = 45_000;
+/**
+ * One-shot device flag, set when the athlete answers the card (either
+ * button). Once set the card never shows again on this device, even after the
+ * wizard remounts or the app restarts: Android 11+ keeps `canAskAgain` true
+ * after a first denial, so the OS state alone cannot stop a second prompt.
+ */
+export const SIGNUP_LOCATION_ASKED_KEY = "signup_location_asked";
+
+function markAsked(): void {
+  AsyncStorage.setItem(SIGNUP_LOCATION_ASKED_KEY, "1").catch(() => {});
+}
+
+/** True when the card was answered before, or when that cannot be read (fail closed: no card). */
+async function alreadyAsked(): Promise<boolean> {
+  try {
+    return (await AsyncStorage.getItem(SIGNUP_LOCATION_ASKED_KEY)) !== null;
+  } catch {
+    return true;
+  }
+}
 
 /**
  * `idle`: not started. `off`: never shows (old build, not askable, services
@@ -116,6 +146,15 @@ export function useSignupLocation({ enabled, city, onCity }: Options): SignupLoc
   onCityRef.current = onCity;
   const phaseRef = React.useRef(phase);
   phaseRef.current = phase;
+  // Whether "Where you train" is the current step: a late outcome (Back
+  // tapped while locating) must not pop the City search over another step.
+  const enabledRef = React.useRef(enabled);
+  enabledRef.current = enabled;
+  React.useEffect(() => {
+    if (enabled) return;
+    setCityOpenState(false);
+    setCityHint(null);
+  }, [enabled]);
 
   const report = (e: SignupLocationEvent) => reportSignupLocationEvent(e);
 
@@ -128,7 +167,7 @@ export function useSignupLocation({ enabled, city, onCity }: Options): SignupLoc
   };
 
   const openSearch = () => {
-    if (!mounted.current) return;
+    if (!mounted.current || !enabledRef.current) return;
     // Something the athlete already put in City wins: no search on top of it.
     if (cityRef.current.trim()) return;
     setCityHint(SIGNUP_CITY_HINT);
@@ -170,6 +209,7 @@ export function useSignupLocation({ enabled, city, onCity }: Options): SignupLoc
         report("skipped_not_askable");
         return;
       }
+      if (await alreadyAsked()) return;
       if (!(await servicesEnabled()) || !mounted.current) return;
       if (cityRef.current.trim()) return;
       setPhase("card");
@@ -181,23 +221,43 @@ export function useSignupLocation({ enabled, city, onCity }: Options): SignupLoc
     if (phaseRef.current !== "card") return;
     phaseRef.current = "locating";
     setPhase("locating");
+    markAsked();
     report("use_tapped");
-    void (async () => {
+    // Nothing reported or filled in once the overall cap has fired.
+    let live = true;
+    const emit = (e: SignupLocationEvent) => {
+      if (live) report(e);
+    };
+    const attempt = async (): Promise<string | null> => {
       const r = await readLocationOnce({ ask: true, fast: true });
       if (r.status === "denied") {
-        report("permission_denied");
-      } else if (r.status === "unavailable") {
-        if (r.reason === "timeout") report("timeout");
-      } else {
-        report("permission_granted");
-        const found = await cityForFix(r.reading.lat, r.reading.lng);
-        if (found === "timeout") report("timeout");
-        else if (found === "unmatched") report("city_unmatched");
-        else if (found !== "error" && prefill(found)) {
-          report("city_matched");
-          finish();
-          return;
-        }
+        emit("permission_denied");
+        return null;
+      }
+      if (r.status === "unavailable") {
+        if (r.reason === "timeout") emit("timeout");
+        return null;
+      }
+      emit("permission_granted");
+      const found = await cityForFix(r.reading.lat, r.reading.lng);
+      if (found === "timeout") emit("timeout");
+      else if (found === "unmatched") emit("city_unmatched");
+      return found === "timeout" || found === "unmatched" || found === "error" ? null : found;
+    };
+    void (async () => {
+      let label: string | null = null;
+      try {
+        const out = await within(attempt(), REQUEST_LOCATION_TIMEOUT_MS);
+        if (out === TIMED_OUT) report("timeout");
+        else label = out;
+      } catch {
+        label = null;
+      }
+      live = false;
+      if (label && prefill(label)) {
+        report("city_matched");
+        finish();
+        return;
       }
       finish();
       openSearch();
@@ -207,6 +267,7 @@ export function useSignupLocation({ enabled, city, onCity }: Options): SignupLoc
   const typeCity = React.useCallback(() => {
     if (phaseRef.current !== "card") return;
     phaseRef.current = "done";
+    markAsked();
     report("type_tapped");
     finish();
     openSearch();

@@ -29,12 +29,18 @@ export function SignupLocationCard({ busy, onUseLocation, onTypeCity }: SignupLo
       testID="signup-location-card"
       className="bg-surface-3 border border-hairline-strong rounded-md p-4 gap-4"
     >
-      <View className="flex-row items-start gap-3" accessible accessibilityRole="header">
-        <View className="h-9 w-9 items-center justify-center rounded-xs border border-hairline-strong bg-surface-4">
+      <View className="flex-row items-start gap-3">
+        <View
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
+          className="h-9 w-9 items-center justify-center rounded-xs border border-hairline-strong bg-surface-4"
+        >
           <Navigation size={16} color={tokens.textPrimary} />
         </View>
         <View className="flex-1 gap-1">
-          <Text className="font-heading text-callout text-ink">{SIGNUP_LOCATION_COPY.title}</Text>
+          <Text accessibilityRole="header" className="font-heading text-callout text-ink">
+            {SIGNUP_LOCATION_COPY.title}
+          </Text>
           <Text className="font-body text-small text-ink-2">{SIGNUP_LOCATION_COPY.body}</Text>
         </View>
       </View>

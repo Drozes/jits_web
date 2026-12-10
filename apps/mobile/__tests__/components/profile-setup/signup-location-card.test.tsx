@@ -9,7 +9,8 @@
  * not askable, services off), Type my city, no re-ask and no Settings link.
  */
 import * as React from "react";
-import { Linking, Platform } from "react-native";
+import { AccessibilityInfo, Linking, Platform } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { act, fireEvent, render } from "@testing-library/react-native";
 
 jest.mock("react-native-safe-area-context", () => ({
@@ -78,7 +79,12 @@ jest.mock("expo-location", () => ({
 }));
 
 import { SetupWizard } from "@/components/profile-setup/setup-wizard";
-import { SIGNUP_CITY_HINT, FROM_YOUR_LOCATION } from "@/lib/profile-setup/signup-location/use-signup-location";
+import {
+  SIGNUP_CITY_HINT,
+  FROM_YOUR_LOCATION,
+  SIGNUP_LOCATION_ASKED_KEY,
+} from "@/lib/profile-setup/signup-location/use-signup-location";
+import { loadCityDataset } from "@/lib/profile-setup/load-city-dataset";
 import { __resetLocationPermissionCacheForTests } from "@/lib/location/permission-cache";
 
 const TORONTO_PLACE = { city: "Toronto", region: "ON", country: "Canada", isoCountryCode: "CA" };
@@ -111,9 +117,11 @@ async function toTraining(isEditing = false, athlete: unknown = null) {
 const realDev = (global as { __DEV__?: boolean }).__DEV__;
 const realOS = Platform.OS;
 const openSettings = jest.spyOn(Linking, "openSettings").mockResolvedValue(undefined as never);
+const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibilityWithOptions").mockImplementation(() => {});
 
-beforeEach(() => {
+beforeEach(async () => {
   jest.clearAllMocks();
+  await AsyncStorage.clear();
   __resetLocationPermissionCacheForTests();
   (global as { __DEV__?: boolean }).__DEV__ = false;
   Platform.OS = "ios";
@@ -130,7 +138,10 @@ afterEach(() => {
   Platform.OS = realOS;
   jest.useRealTimers();
 });
-afterAll(() => openSettings.mockRestore());
+afterAll(() => {
+  openSettings.mockRestore();
+  announce.mockRestore();
+});
 
 /** Every way out lands here: City search open, neutral hint, nothing red, no Settings. */
 function expectSearchWithHint(s: ReturnType<typeof render>) {
@@ -153,7 +164,7 @@ describe("build gate", () => {
   it("the new build (30) shows the card at the top of Where you train", async () => {
     const s = await toTraining();
     expect(s.getByTestId("signup-location-card")).toBeTruthy();
-    expect(s.getByText("Find your city and gyms near you")).toBeTruthy();
+    expect(s.getByText("Find your city and gyms near you")).toHaveProp("accessibilityRole", "header");
     expect(s.getByText("We use your location once to fill in your city. You can change it.")).toBeTruthy();
     expect(s.getByTestId("signup-location-use")).toHaveProp("accessibilityLabel", "Use my location");
     expect(s.getByTestId("signup-location-type")).toHaveProp("accessibilityLabel", "Type my city");
@@ -330,6 +341,105 @@ describe("Use my location", () => {
     expect(s.getByTestId("setup-city")).toHaveProp("accessibilityLabel", "City, Austin");
     expect(s.queryByText(FROM_YOUR_LOCATION)).toBeNull();
     expect(s.queryByTestId("setup-city-search")).toBeNull();
+  });
+});
+
+describe("review round 1 (m1, m2, m4, m5)", () => {
+  it("m1: Android denial keeps canAskAgain true, yet a remount never shows the card or asks again", async () => {
+    Platform.OS = "android";
+    mockLocation.requestForegroundPermissionsAsync.mockResolvedValue({ granted: false, canAskAgain: true, status: "denied" });
+    const first = await toTraining();
+    fireEvent.press(first.getByTestId("signup-location-use"));
+    await flush();
+    expect(await AsyncStorage.getItem(SIGNUP_LOCATION_ASKED_KEY)).toBe("1");
+    first.unmount();
+
+    const again = await toTraining();
+    expect(again.queryByTestId("signup-location-card")).toBeNull();
+    expect(mockLocation.requestForegroundPermissionsAsync).toHaveBeenCalledTimes(1);
+    expect(events().filter((e) => e === "card_shown")).toHaveLength(1);
+  });
+
+  it("m1: Type my city also counts as answered across a remount", async () => {
+    const first = await toTraining();
+    fireEvent.press(first.getByTestId("signup-location-type"));
+    await flush();
+    first.unmount();
+    const again = await toTraining();
+    expect(again.queryByTestId("signup-location-card")).toBeNull();
+  });
+
+  it("m1: the flag does not stop a silent prefill when permission is already granted", async () => {
+    await AsyncStorage.setItem(SIGNUP_LOCATION_ASKED_KEY, "1");
+    mockLocation.getForegroundPermissionsAsync.mockResolvedValue({ granted: true, canAskAgain: true, status: "granted" });
+    const s = await toTraining();
+    expect(s.getByTestId("setup-city")).toHaveProp("accessibilityLabel", "City, Toronto, ON, Canada");
+  });
+
+  it("m2: Back while locating; a late no-match never pops the search on any step", async () => {
+    let answer!: (v: unknown) => void;
+    mockLocation.requestForegroundPermissionsAsync.mockImplementation(() => new Promise((r) => (answer = r)));
+    const s = await toTraining();
+    fireEvent.press(s.getByTestId("signup-location-use"));
+    await flush();
+    fireEvent.press(s.getByLabelText("Back"));
+    await flush();
+    await act(async () => answer({ granted: false, canAskAgain: true, status: "denied" }));
+    await flush();
+    expect(s.queryByTestId("setup-city-search")).toBeNull();
+    fireEvent.press(s.getByTestId("identity-next"));
+    await flush();
+    expect(s.queryByTestId("setup-city-search")).toBeNull();
+    expect(s.queryByTestId("signup-location-card")).toBeNull();
+    expect(events()).toContain("permission_denied");
+  });
+
+  it("m2: Back with the hinted search open; coming back finds it closed and the hint gone", async () => {
+    const s = await toTraining();
+    fireEvent.press(s.getByTestId("signup-location-type"));
+    await flush();
+    expect(s.getByTestId("setup-city-hint")).toBeTruthy();
+    fireEvent.press(s.getByLabelText("Back"));
+    await flush();
+    fireEvent.press(s.getByTestId("identity-next"));
+    await flush();
+    expect(s.queryByTestId("setup-city-search")).toBeNull();
+    fireEvent.press(s.getByTestId("setup-city"));
+    await flush();
+    expect(s.getByTestId("setup-city-search")).toBeTruthy();
+    expect(s.queryByTestId("setup-city-hint")).toBeNull();
+  });
+
+  it("m4: an attempt stuck on an unguarded step frees the buttons after 45 s", async () => {
+    jest.useFakeTimers();
+    (loadCityDataset as jest.Mock).mockImplementationOnce(never);
+    const s = await toTraining();
+    fireEvent.press(s.getByTestId("signup-location-use"));
+    await flush();
+    await act(async () => {
+      jest.advanceTimersByTime(44_000);
+    });
+    await flush();
+    expect(s.getByTestId("signup-location-use")).toHaveProp("accessibilityState", expect.objectContaining({ busy: true }));
+    await act(async () => {
+      jest.advanceTimersByTime(1_000);
+    });
+    await flush();
+    expectSearchWithHint(s);
+    expect(events()).toEqual(["card_shown", "use_tapped", "permission_granted", "timeout"]);
+  });
+
+  it("m5: VoiceOver hears the hint when the card opens the search, not on a plain opening", async () => {
+    const s = await toTraining();
+    fireEvent.press(s.getByTestId("signup-location-type"));
+    await flush();
+    expect(announce).toHaveBeenCalledWith(SIGNUP_CITY_HINT, { queue: true });
+    announce.mockClear();
+    fireEvent.press(s.getByTestId("setup-city-close"));
+    await flush();
+    fireEvent.press(s.getByTestId("setup-city"));
+    await flush();
+    expect(announce).not.toHaveBeenCalled();
   });
 });
 

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { ActivityIndicator, FlatList, Modal, Pressable, Text, TextInput, View } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, FlatList, Modal, Pressable, Text, TextInput, View } from "react-native";
 import { PressableScale } from "@/components/ui/pressable-scale";
 import { useWindowInsets } from "@/lib/layout/window-insets";
 import { X } from "lucide-react-native";
@@ -270,6 +270,10 @@ export function SearchSelect({
   const opened = React.useRef(false);
   React.useEffect(() => {
     if (open && !opened.current) {
+      // The hint is drawn above the results, but focus lands on the search
+      // input, so VoiceOver would never reach it: say it, queued behind the
+      // focus announcement.
+      if (hint) AccessibilityInfo.announceForAccessibilityWithOptions(hint, { queue: true });
       const start = (initialQuery ?? "").trim();
       // Skip only the report the trigger already made for this same query.
       if (!(reportedThisOpen.current && lastReported.current === start)) reportOpening();
