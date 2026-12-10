@@ -89,6 +89,11 @@ export function useStoriesGestures(input: StoriesGestureInput): StoriesGestures 
   React.useLayoutEffect(() => {
     // The landing is acknowledged: the cube is free again.
     activeIndex.value = input.active;
+    if (busy.value && q.value !== 0) {
+      // A landing from elsewhere (an accessibility action) cut a running turn
+      // short: its spring will never finish, so the drag ends here.
+      cbRef.current.onDragChange(false);
+    }
     q.value = 0;
     busy.value = false;
   }, [input.active, activeIndex, q, busy]);

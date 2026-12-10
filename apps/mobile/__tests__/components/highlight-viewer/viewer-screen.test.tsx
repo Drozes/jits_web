@@ -254,7 +254,14 @@ async function flush() {
 
 /** The reel's first frame shows (it counts as watched then, spec 8.9 amended 2026-12-09). */
 async function firstFrame(utils: ReturnType<typeof render>) {
-  await act(async () => utils.getByTestId("expo-video-view").props.onFirstFrameRender());
+  const view = utils.getByTestId("expo-video-view");
+  await act(async () => {
+    // The global expo-video mock has no emitter: call the pool's playing listeners directly.
+    const player = view.props.player;
+    player.playing = true;
+    for (const [event, fn] of player.addListener.mock.calls) if (event === "playingChange") fn({ isPlaying: true });
+    view.props.onFirstFrameRender();
+  });
   await flush();
 }
 

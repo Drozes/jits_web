@@ -179,10 +179,26 @@ function playerOf(index: number) {
   return fakePlayers[index % 3];
 }
 
-/** The current face's video drew its first frame. */
+type ViewProps = { onFirstFrameRender: () => void; player: { playing: boolean; emit: (e: string, p: unknown) => void } };
+
+function videoOf(utils: ReturnType<typeof render>, index: number) {
+  return within(utils.getByTestId(`stories-face-${index}`)).UNSAFE_getAllByType(VideoView as never)[0];
+}
+
+/** The face's video drew a first frame, without playing (decoded while paused or held). */
+async function frameOnly(utils: ReturnType<typeof render>, index: number) {
+  await act(async () => (videoOf(utils, index).props as ViewProps).onFirstFrameRender());
+  await flush();
+}
+
+/** The face's video is on screen: it plays and draws its first frame. */
 async function firstFrame(utils: ReturnType<typeof render>, index: number) {
-  const views = within(utils.getByTestId(`stories-face-${index}`)).UNSAFE_getAllByType(VideoView as never);
-  await act(async () => (views[0].props as { onFirstFrameRender: () => void }).onFirstFrameRender());
+  const props = videoOf(utils, index).props as ViewProps;
+  await act(async () => {
+    props.player.playing = true;
+    props.player.emit("playingChange", { isPlaying: true });
+    props.onFirstFrameRender();
+  });
   await flush();
 }
 
@@ -441,6 +457,21 @@ describe("single-reel mode", () => {
     expect(utils.h.onReelWatched).toHaveBeenCalledWith({ highlightId: "h1", version: 1, item: null });
   });
 
+  it("a first frame decoded while the shell holds the reel (zoom open) is not watched (review SF1)", async () => {
+    const h = handlers();
+    const session = createReelSession({ items: [reel(1), reel(2)], startIndex: 0, lane: "home" })!;
+    const el = (suspended: boolean) => <StoriesViewer mode={{ kind: "lane", session }} suspended={suspended} chromeHidden={false} {...h} />;
+    const utils = render(el(true));
+    await flush();
+    await frameOnly(utils, 0);
+    expect(h.onReelWatched).not.toHaveBeenCalled();
+    utils.rerender(el(false));
+    await flush();
+    expect(h.onReelWatched).not.toHaveBeenCalled();
+    await firstFrame(utils, 0);
+    expect(h.onReelWatched).toHaveBeenCalledWith(expect.objectContaining({ highlightId: "h1" }));
+  });
+
   it("an empty link reports no landing", async () => {
     const h = handlers();
     render(<StoriesViewer mode={{ kind: "single", highlightId: "", source: "push" }} suspended={false} chromeHidden={false} {...h} />);
@@ -590,6 +621,18 @@ describe("neighbours (S14, S15, review S5)", () => {
     const { getByTestId } = await openLane([reel(1), reel(2), reel(3)], 0);
     await flush(8);
     expect(within(getByTestId("stories-face-1")).getByTestId("highlight-player")).toBeTruthy();
+  });
+
+  it("the video keeps its identity when the page's progress arrives (no remount on the cut, review SF2)", async () => {
+    const utils = await openLane([reel(1), reel(2), reel(3)], 0);
+    await flush(8);
+    const before = videoOf(utils, 1);
+    await tap(300);
+    expect(utils.h.onActiveChange).toHaveBeenLastCalledWith("h2", 1);
+    // Now current: its own progress read has landed and the live page renders over the same stage.
+    expect(mockProgressReads).toContain("v2");
+    expect(within(utils.getByTestId("stories-face-1")).getByTestId("viewer-meta")).toBeTruthy();
+    expect(videoOf(utils, 1)).toBe(before);
   });
 });
 

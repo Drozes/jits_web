@@ -33,26 +33,32 @@ export function ViewerReady({ detail, source, binding }: { detail: HighlightDeta
   const { onReport, sheet: reportSheet } = useReelReport(subject.isOwn, detail.highlightId, binding);
   const entry = useShareEntry(detail.highlightId, source, vs.openSheet, source === "push" && binding.arrivalShare === true);
 
-  if (!progress || !playback) {
-    return <ViewerNoPlayback progress={progress} error={my.progressError} onRetry={my.reload} binding={binding} />;
-  }
+  // One stage at one position for every state, so the pooled video never remounts when progress lands.
+  const live = progress && playback ? progress : null;
+  const blank = !live && (progress !== null || my.progressError !== null);
   return (
     <View pointerEvents="box-none" className="flex-1">
-      <ViewerFrame binding={binding} source={my.source} playbackFailed={my.playbackFailed} onRetry={my.reload} />
-      <ReelScrims rail={binding.canManage} />
-      <ViewerBottom
-        binding={binding}
-        progress={progress}
-        meta={meta}
-        vs={vs}
-        entry={entry}
-        shareEnabled={shareEnabled}
-        source={source}
-        outcome={detail.caption.outcome}
-        improve={improve}
-        onReport={onReport}
-      />
-      <ViewerSheets canManage={binding.canManage} shareEnabled={shareEnabled} vs={vs} fb={fb} progress={progress} entry={entry} />
+      <ViewerFrame binding={binding} source={live ? my.source : null} playbackFailed={!!live && my.playbackFailed} onRetry={my.reload} blank={blank} />
+      {live ? (
+        <>
+          <ReelScrims rail={binding.canManage} />
+          <ViewerBottom
+            binding={binding}
+            progress={live}
+            meta={meta}
+            vs={vs}
+            entry={entry}
+            shareEnabled={shareEnabled}
+            source={source}
+            outcome={detail.caption.outcome}
+            improve={improve}
+            onReport={onReport}
+          />
+          <ViewerSheets canManage={binding.canManage} shareEnabled={shareEnabled} vs={vs} fb={fb} progress={live} entry={entry} />
+        </>
+      ) : (
+        <ViewerNoPlayback progress={progress} error={my.progressError} onRetry={my.reload} />
+      )}
       {reportSheet}
     </View>
   );

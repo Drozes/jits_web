@@ -35,10 +35,16 @@ export function useReelReport(
   binding: Pick<ReelBinding, "active" | "pool" | "onModalChange">,
 ): { onReport?: () => void; sheet: React.ReactNode } {
   const [target, setTarget] = React.useState<ReportTarget | null>(null);
+  const busyRef = React.useRef(false);
+  const onBusyChange = React.useCallback((busy: boolean) => {
+    busyRef.current = busy;
+  }, []);
   const open = target !== null;
   const { active, pool, onModalChange } = binding;
-  // Android back closes the report sheet, not the viewer.
-  useSheetBack(open, () => setTarget(null));
+  // Android back closes the report sheet, not the viewer (consumed, but ignored while a report is sending).
+  useSheetBack(open, () => {
+    if (!busyRef.current) setTarget(null);
+  });
   React.useEffect(() => {
     if (!open) return;
     onModalChange?.(true);
@@ -51,6 +57,6 @@ export function useReelReport(
   if (isOwn) return { sheet: null };
   return {
     onReport: () => setTarget({ type: "highlight", id: highlightId }),
-    sheet: <ContentReportSheet target={target} onClose={() => setTarget(null)} />,
+    sheet: <ContentReportSheet target={target} onClose={() => setTarget(null)} onBusyChange={onBusyChange} />,
   };
 }

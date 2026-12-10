@@ -203,10 +203,16 @@ export class ReelPoolController {
     return k !== null && this.slots[k].ended;
   }
 
-  /** The page's reel has drawn a first frame (it is on screen, not the poster). */
+  /**
+   * The page's reel is on screen: it has played and drawn a first frame (the
+   * pool's own "not covered" rule). A first frame decoded for a paused or
+   * held item (the shell's zoom open) does not count.
+   */
   hasShownFrame(index: number): boolean {
     const k = this.slotOf(index);
-    return k !== null && this.slots[k].url !== null && this.slots[k].firstFrame;
+    if (k === null) return false;
+    const s = this.slots[k];
+    return s.url !== null && s.played && s.firstFrame;
   }
 
   /** The render version loaded in the page's slot (null when none is). */

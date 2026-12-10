@@ -22,6 +22,8 @@ interface ViewerFrameProps {
   source: HighlightSource | null;
   playbackFailed: boolean;
   onRetry: () => void;
+  /** A message covers the stage (no live version, or the progress read failed): draw nothing, stay mounted. */
+  blank?: boolean;
 }
 
 /**
@@ -32,7 +34,7 @@ interface ViewerFrameProps {
  * blank first frame waiting for a layout pass). Touches pass through to the
  * stories gesture layer underneath, except the Try again button.
  */
-export function ViewerFrame({ binding, source, playbackFailed, onRetry }: ViewerFrameProps) {
+export function ViewerFrame({ binding, source, playbackFailed, onRetry, blank = false }: ViewerFrameProps) {
   const { width, height } = useWindowDimensions();
   // The lane's poster wins whenever there is one: the same image stays up from
   // the loading page through the player's first frame (no flash when the
@@ -50,7 +52,9 @@ export function ViewerFrame({ binding, source, playbackFailed, onRetry }: Viewer
       : (binding?.poster ?? null);
 
   let body: React.ReactNode = null;
-  if (playbackFailed) {
+  if (blank) {
+    body = null;
+  } else if (playbackFailed) {
     body = (
       <ViewerMessage
         testID="viewer-cannot-play"

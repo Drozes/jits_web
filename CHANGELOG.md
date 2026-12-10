@@ -30,6 +30,7 @@ OTA-eligible (no native dependency, no `app.json` change). The full-screen reel 
 - A neighbour page plays its prefetched slot on the cut even before its own progress read (`useReelLoaded`).
 - Android back closes an open viewer sheet (pre-share, Instagram handle, report) before the viewer: `apps/mobile/components/highlight-viewer/use-sheet-back.ts`.
 - Android back also closes the viewer's Improve this reel sheet (not while a submit runs): `useHighlightRating` gains `closeSheet`; match detail is unchanged. Test: `apps/mobile/__tests__/lib/highlight/use-highlight-rating.test.tsx`.
+- Re-review: the tapped reel counts as watched only once it has played and drawn a frame (a frame decoded while the shell holds it during the zoom open does not count); the page's stage (`ViewerFrame`) stays mounted at one position from loading to playing, so the pooled video never remounts when progress lands (`ViewerFrame` gains `blank`); a cube turn cut short by another landing ends the drag; Android back is ignored (still consumed) while a report is sending (`ContentReportSheet` gains an optional `onBusyChange`).
 
 ### Tooling: Trello <-> beads sync (`tools/trello-sync/`)
 
