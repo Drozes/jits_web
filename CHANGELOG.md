@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Shared: unlisted gyms API, normalizer, ranking and status helpers (jits-6mk1.1)
+
+Shared layer for the unlisted-gyms signup (spec `specs/gym-signup-private-gyms/spec.md`, 10 J1; backend epic jr_be-8csw). No screen uses it yet (J3 to J7). OTA-eligible (JS only).
+
+**Added**
+- `packages/shared/src/gyms/` (export `@jits/shared/gyms`): `normalize.ts` (a line-for-line port of the jr_be SQL normalizer: `normalizeGymName`, `gymCoreKey`, `gymCoreStrip`, `gymCityKey`, `foldGymText`, `parseCityLabel`, `buildGymCityLabel`, `formatGymCityLabel`, `gymRefCity`, `isGymNameSane`, `newGymEntryProblem`, `GYM_NORMALIZER_VERSION`), `trigram.ts` (a port of pg_trgm `similarity` / `word_similarity`, float4-exact), `rank.ts` (`rankGyms` mirrors `search_gyms` tiers and order, `rankDidYouMean` mirrors `preview_new_gym.did_you_mean`), `title-case.ts` (`titleCaseGymName`, spec 8.4), `status.ts` (`GymStatus`, `isListedGym`, `isUnlistedGym`, `isMergedGym`, `resolveGymId`, `resolveMergedGym`, `gymDisplayName`, `formatGymOptionLabel`, `canPickGym`).
+- `packages/shared/src/gyms/normalize-cases.json`: the spec 6.3 fixture, the same 11 rows as jr_be pgTAP 189.
+- `packages/shared/src/gyms/parity-cases.json` + `packages/shared/scripts/gen-gym-parity.mjs`: outputs captured by running the jr_be SQL (migrations `20261211100000` and `20261211100200`) on a scratch PostgreSQL 15; `gyms.test.ts` asserts the TypeScript port equals them (61 names, labels, name rules, pg_trgm pairs, 260 `search_gyms` orders, 11 previews).
+- `packages/shared/src/api/gyms.ts` (export `@jits/shared/api/gyms`): `searchGyms`, `previewNewGym`, `setMyHomeGym`, `getMyInviterGym`, `logGymCityUnsupported`, `adminListUnlistedGymGroups`, `adminGetUnlistedGymGroup`, `adminPublishGym`, `adminMergeGyms`, `adminRenameUnlistedGym`, `adminListGymMerges`, `adminUndoGymMerge`, `adminDetachAthlete`, all `Result`-returning, with `mapGymRpcError` (spec 9.4; `gym_exists` carries `existingGymId`). The B4 and B6 wrappers are written from the spec ahead of their migrations and marked PENDING.
+- `DomainErrorCode`: `GYM_NAME_INVALID`, `GYM_NAME_BLOCKED`, `CITY_REQUIRED`, `GYM_EXISTS`, `TOO_MANY_UNLISTED_GYMS`, `GYM_NOT_SELECTABLE`, `INVALID_INSTAGRAM_HANDLE`, `ADMIN_GYM_ACTION_FAILED`.
+
+**Changed**
+- `packages/shared/src/types/database.ts`: hand-edited to the jr_be-8csw migrations (B1, B2, B3, B5, B7): new `gyms` columns and foreign keys, `gym_merge_log`, `gym_name_blocklist`, `gym_city_requests`, `social_notifications.gym_id`, and the new functions. Regenerate with `npm run db:types` once B1 to B7 are on a local stack.
+- `getAllGyms` (admin gym-owner picker) lists only `status = 'active'` gyms and returns `status`.
+- `createGym` sends the trigger-maintained keys the new `Insert` type requires (the server recomputes them).
+- Mobile `useProfileData` selects the gym's `status` and returns `gymStatus`; `GymJoin` gains an optional `status`.
+
 ### Mobile UI kit: SearchSelect pinned rows, sections and async; strict city picker (jits-6mk1.2)
 
 Kit only, for the unlisted-gyms signup (spec `specs/gym-signup-private-gyms/spec.md`, 10 J2); nothing is wired into a screen yet (that is jits-6mk1.3). Every new prop is opt-in, so existing pickers render and behave as before. OTA-eligible (JS only).

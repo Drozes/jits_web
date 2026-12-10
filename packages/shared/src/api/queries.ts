@@ -2903,17 +2903,21 @@ export interface GymOption {
   id: string;
   name: string;
   city: string | null;
+  status: string;
 }
 
 /**
- * All gyms (id, name, city) ordered by name, for the admin gym-owner picker.
+ * Listed gyms (id, name, city, status) ordered by name, for the admin
+ * gym-owner picker. Only `status = 'active'`: an unlisted, merged or inactive
+ * gym can never have a manager (spec gym-signup-private-gyms 10 J1 item 4).
  * `gyms` is public-readable, so a plain SELECT is fine here. Aggregate read
  * style (returns [] on error).
  */
 export async function getAllGyms(supabase: Client): Promise<GymOption[]> {
   const { data, error } = await supabase
     .from("gyms")
-    .select("id, name, city")
+    .select("id, name, city, status")
+    .eq("status", "active")
     .order("name");
   if (error) {
     console.error("getAllGyms:", error);

@@ -9,11 +9,13 @@ import { sumEloThisMonth } from "./elo-this-month";
 interface ProfilePayload {
   stats: AthleteStatsRpc | null;
   gymName: string | null;
+  /** The gym's status (`unlisted` shows NOT LISTED YET, jits-6mk1.5). */
+  gymStatus: string | null;
   eloThisMonth: number;
   history: MatchHistoryRow[];
 }
 
-const EMPTY: ProfilePayload = { stats: null, gymName: null, eloThisMonth: 0, history: [] };
+const EMPTY: ProfilePayload = { stats: null, gymName: null, gymStatus: null, eloThisMonth: 0, history: [] };
 
 export interface UseProfileDataOptions {
   /**
@@ -42,7 +44,7 @@ export function useProfileData(
       const [stats, gymResult, history] = await Promise.all([
         getAthleteStatsRpc(supabase, athleteId),
         primaryGymId
-          ? supabase.from("gyms").select("name").eq("id", primaryGymId).maybeSingle()
+          ? supabase.from("gyms").select("name, status").eq("id", primaryGymId).maybeSingle()
           : Promise.resolve({ data: null }),
         getMatchHistory(supabase, athleteId),
       ]);
@@ -53,6 +55,7 @@ export function useProfileData(
       return {
         stats,
         gymName: (gymResult.data as { name: string } | null)?.name ?? null,
+        gymStatus: (gymResult.data as { status?: string } | null)?.status ?? null,
         eloThisMonth,
         history,
       };
@@ -67,6 +70,7 @@ export function useProfileData(
   return {
     stats: data?.stats ?? null,
     gymName: data?.gymName ?? null,
+    gymStatus: data?.gymStatus ?? null,
     eloThisMonth: data?.eloThisMonth ?? 0,
     history: data?.history ?? [],
     isLoading,

@@ -18,6 +18,7 @@ import {
   type AdminCardStatus,
 } from "./queries";
 import { mapTimekeeperError } from "./timekeeper";
+import { GYM_NORMALIZER_VERSION, gymCityKey, gymCoreKey, normalizeGymName } from "../gyms/normalize";
 
 type Client = SupabaseClient<Database>;
 
@@ -1074,9 +1075,19 @@ export async function createGym(
   supabase: Client,
   params: CreateGymParams,
 ): Promise<Result<{ id: string }>> {
+  // The three keys are NOT NULL and the BEFORE INSERT trigger recomputes them
+  // (jr_be-8csw); they are sent only to satisfy the generated Insert type.
+  // The server coerces a client insert to `unlisted` (T5); J6 retires this.
   const { data, error } = await supabase
     .from("gyms")
-    .insert({ name: params.name, city: params.city })
+    .insert({
+      name: params.name,
+      city: params.city,
+      normalized_name: normalizeGymName(params.name, params.city) ?? "",
+      core_key: gymCoreKey(params.name, params.city) ?? "",
+      city_key: gymCityKey(params.city, null, null),
+      normalizer_version: GYM_NORMALIZER_VERSION,
+    })
     .select("id")
     .single();
 

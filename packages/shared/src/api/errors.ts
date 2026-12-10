@@ -129,6 +129,16 @@ export type DomainErrorCode =
   | "PAUSE_TOO_LATE"
   | "RATE_LIMITED"
   | "QUERY_TOO_SHORT"
+  // Unlisted gyms (jits_web specs/gym-signup-private-gyms 9.4), mapped by
+  // `api/gyms.ts`.
+  | "GYM_NAME_INVALID"
+  | "GYM_NAME_BLOCKED"
+  | "CITY_REQUIRED"
+  | "GYM_EXISTS"
+  | "TOO_MANY_UNLISTED_GYMS"
+  | "GYM_NOT_SELECTABLE"
+  | "INVALID_INSTAGRAM_HANDLE"
+  | "ADMIN_GYM_ACTION_FAILED"
   | "RLS_VIOLATION"
   | "RPC_MISSING"
   | "UNKNOWN";

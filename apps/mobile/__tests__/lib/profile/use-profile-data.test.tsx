@@ -63,3 +63,18 @@ describe("useProfileData error toast", () => {
     await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("Could not load profile"));
   });
 });
+
+describe("useProfileData gym (jits-6mk1.1)", () => {
+  it("selects the gym's name and status, so an unlisted gym can show NOT LISTED YET", async () => {
+    const { supabase } = jest.requireMock("@/lib/supabase/client") as { supabase: { from: jest.Mock } };
+    const select = jest.fn();
+    const maybeSingle = jest.fn().mockResolvedValue({ data: { name: "Ronin BJJ", status: "unlisted" }, error: null });
+    select.mockReturnValue({ eq: jest.fn().mockReturnValue({ maybeSingle }) });
+    supabase.from.mockReturnValue({ select });
+    const { result } = renderHook(() => useProfileData(`gym-${seq}`, "g1"));
+    await waitFor(() => expect(result.current.gymName).toBe("Ronin BJJ"));
+    expect(supabase.from).toHaveBeenCalledWith("gyms");
+    expect(select).toHaveBeenCalledWith("name, status");
+    expect(result.current.gymStatus).toBe("unlisted");
+  });
+});
