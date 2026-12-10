@@ -6,7 +6,8 @@ import { clampIndex, mergeReelItems, prefetchTargets, shouldLoadMore } from "@/l
 import { prefetchReel, warmReelPoster } from "@/lib/highlight/reel-prefetch";
 import type { ReelPoolController } from "@/lib/highlight/reel-player-pool";
 import { useReelPlayerPool } from "@/lib/highlight/use-reel-player-pool";
-import { ERROR_SKIP_MS, isWatched, loadRetryDelay, nextDecision, type StoriesMethod } from "@/lib/highlight/stories-math";
+import { countsAsWatched } from "@/lib/highlight/reel-seen";
+import { ERROR_SKIP_MS, loadRetryDelay, nextDecision, type StoriesMethod } from "@/lib/highlight/stories-math";
 import { useSwipeTelemetry, type LandingMethod } from "../use-swipe-telemetry";
 import type { ReelUnplayableReason } from "../reel-binding";
 import { VIEWER_COPY } from "../viewer-copy";
@@ -279,8 +280,14 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
   /** The current reel counts as watched (S32): the tapped one at its first frame, any after 1 s or at its end. */
   const checkWatched = () => {
     const i = s.active;
-    const first = i === s.tapped && pool.hasShownFrame(i);
-    if (first || isWatched(pool.playedSeconds(i), pool.hasEnded(i))) emitWatched(i);
+    const watched = countsAsWatched({
+      tapped: i === s.tapped,
+      firstFrameShown: pool.hasShownFrame(i),
+      playedMs: pool.playedSeconds(i) * 1000,
+      reachedEnd: pool.hasEnded(i),
+      failed: Boolean(s.unplayable[i]),
+    });
+    if (watched) emitWatched(i);
   };
 
   // Every callback handed out is stable; they read the latest state from `s`.

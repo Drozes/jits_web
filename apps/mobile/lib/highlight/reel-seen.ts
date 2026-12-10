@@ -25,17 +25,19 @@ import { markPublicSeenLocally } from "./use-public-reel-lane";
  * ring on.
  */
 
-/** A reel counts as watched after this much cumulative playback while current (PM19, `STORIES_WATCHED_MS`). */
+/** A reel counts as watched after this much cumulative playback while current (PM19). */
 export const REEL_WATCHED_MS = 1000;
 
 /**
- * S32: the tapped reel counts at open; any other reel after 1 s of
- * cumulative playback while current, or at its end; a reel that failed to
- * play never counts. (The viewer, slice 1, applies this rule.)
+ * S32 (amended 2026-12-09): the tapped reel counts once its first frame
+ * shows (not at open, so a tapped reel that never plays keeps its ring);
+ * every reel, the tapped one included, also counts after 1 s of cumulative
+ * playback while current, or at its end; a reel that failed to play never
+ * counts. The stories viewer applies this rule (`use-stories-viewer.ts`).
  */
-export function countsAsWatched(p: { tapped: boolean; playedMs: number; reachedEnd: boolean; failed: boolean }): boolean {
+export function countsAsWatched(p: { tapped: boolean; firstFrameShown: boolean; playedMs: number; reachedEnd: boolean; failed: boolean }): boolean {
   if (p.failed) return false;
-  return p.tapped || p.reachedEnd || p.playedMs >= REEL_WATCHED_MS;
+  return (p.tapped && p.firstFrameShown) || p.reachedEnd || p.playedMs >= REEL_WATCHED_MS;
 }
 
 export interface WatchedReel {
@@ -74,27 +76,32 @@ export async function markReelWatched({ highlightId, version, isOwn }: WatchedRe
 }
 
 export interface WatchedTracker {
-  /** Marks a reel watched unless it already was this session; true when it marked. */
+  /** Marks a reel watched unless that render already was this session; true when it marked. */
   track: (reel: WatchedReel) => boolean;
   /** Once the viewer is gone: one `notifyHighlightsChanged()` after every mark settles, if any own mark was recorded. Idempotent. */
   flush: () => void;
 }
 
 /**
- * One viewer session's marker: each reel is marked at most once (S32). A
- * reel first reported without a version (single-reel mode before its detail
- * loads) may be reported once more when its version is known. Own marks do
- * not re-read per reel; `flush()` re-reads once (8.9). A mark that settles
- * after the flush re-reads on its own.
+ * One viewer session's marker: each reel is marked at most once per render
+ * (S32, 8.9 amended 2026-12-09: a regeneration that lands while the viewer
+ * is open is a new render and is marked again). A reel first reported
+ * without a version (single-reel mode before its detail loads) may be
+ * reported once more when its version is known; a versionless report after
+ * any mark of that reel is ignored. Own marks do not re-read per reel;
+ * `flush()` re-reads once (8.9). A mark that settles after the flush
+ * re-reads on its own.
  */
 export function createWatchedTracker(mark: (reel: WatchedReel, opts: { notify?: boolean }) => Promise<boolean> = markReelWatched): WatchedTracker {
-  const marked = new Map<string, number | null>();
+  const marked = new Map<string, Set<number | null>>();
   const inflight: Promise<boolean>[] = [];
   let flushed = false;
   return {
     track(reel) {
-      if (marked.has(reel.highlightId) && (marked.get(reel.highlightId) != null || reel.version == null)) return false;
-      marked.set(reel.highlightId, reel.version);
+      const renders = marked.get(reel.highlightId) ?? new Set<number | null>();
+      if (renders.has(reel.version) || (reel.version == null && renders.size > 0)) return false;
+      renders.add(reel.version);
+      marked.set(reel.highlightId, renders);
       const p = mark(reel, { notify: false }).catch(() => false);
       if (flushed) {
         void p.then((recorded) => {

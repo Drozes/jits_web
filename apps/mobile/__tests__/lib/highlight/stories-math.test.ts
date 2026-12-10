@@ -6,7 +6,6 @@ import {
   cubeDragProgress,
   cubeFace,
   cubeRelease,
-  isWatched,
   loadRetryDelay,
   lockAxis,
   nextDecision,
@@ -150,11 +149,6 @@ describe("watched (S32)", () => {
     expect(addPlayed(0, 0.25, 0.5)).toBeCloseTo(0.25);
     expect(addPlayed(1, 0.5, 12)).toBe(1);
     expect(addPlayed(1, 12, 0)).toBe(1);
-  });
-  it("counts after 1 s of playback or at the end", () => {
-    expect(isWatched(0.99, false)).toBe(false);
-    expect(isWatched(1, false)).toBe(true);
-    expect(isWatched(0.2, true)).toBe(true);
   });
 });
 

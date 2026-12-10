@@ -29,12 +29,6 @@ export const CUBE_EDGE_MAX = 0.18;
 export const STORIES_SEGMENT_WINDOW = 10;
 /** The current segment sits this many places from the left (fifth). */
 export const STORIES_SEGMENT_LEAD = 4;
-/**
- * A reel counts as watched after this much playback while current (PM19).
- * TODO(jits-19w7.3): at merge, switch to `REEL_WATCHED_MS` / `countsAsWatched`
- * from `lib/highlight/reel-seen.ts` (slice 2 owns it; not on this branch).
- */
-export const STORIES_WATCHED_MS = 1000;
 /** How long C-V10 shows on a reel that cannot play before it is skipped. */
 export const ERROR_SKIP_MS = 1500;
 /** A failed lane page read is retried after these delays (then the next request closes). */
@@ -46,7 +40,6 @@ export type TapZone = "previous" | "next";
 export type DragAxis = "x" | "down" | "up";
 /** How a landing happened (telemetry `method`); `open` is the first reel. */
 export type StoriesMethod = "open" | "tap" | "swipe" | "auto";
-export type StoriesDirection = -1 | 1;
 
 function clamp(v: number, lo: number, hi: number): number {
   "worklet";
@@ -195,7 +188,3 @@ export function addPlayed(total: number, prevTime: number | null, nextTime: numb
   return delta > 0 && delta <= PLAYED_TICK_MAX_S ? total + delta : total;
 }
 
-/** A reel counts as watched after `STORIES_WATCHED_MS` of playback while current, or at its end. */
-export function isWatched(playedS: number, ended: boolean): boolean {
-  return ended || playedS * 1000 >= STORIES_WATCHED_MS;
-}

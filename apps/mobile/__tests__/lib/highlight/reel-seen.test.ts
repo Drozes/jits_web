@@ -28,20 +28,27 @@ beforeEach(() => {
   mockPublicMark.mockResolvedValue({ ok: true, data: true });
 });
 
-describe("countsAsWatched (S32, PM19)", () => {
-  it("the tapped reel counts at open", () => {
-    expect(countsAsWatched({ tapped: true, playedMs: 0, reachedEnd: false, failed: false })).toBe(true);
+describe("countsAsWatched (S32 amended, PM19)", () => {
+  const base = { tapped: false, firstFrameShown: false, playedMs: 0, reachedEnd: false, failed: false };
+
+  it("the tapped reel counts once its first frame shows, not at open", () => {
+    expect(countsAsWatched({ ...base, tapped: true })).toBe(false);
+    expect(countsAsWatched({ ...base, tapped: true, firstFrameShown: true })).toBe(true);
   });
 
-  it("any other reel after 1 s of playback, or at its end", () => {
+  it("a first frame alone does not count for a reel that was not tapped", () => {
+    expect(countsAsWatched({ ...base, firstFrameShown: true })).toBe(false);
+  });
+
+  it("any reel after 1 s of playback, or at its end", () => {
     expect(REEL_WATCHED_MS).toBe(1000);
-    expect(countsAsWatched({ tapped: false, playedMs: 999, reachedEnd: false, failed: false })).toBe(false);
-    expect(countsAsWatched({ tapped: false, playedMs: 1000, reachedEnd: false, failed: false })).toBe(true);
-    expect(countsAsWatched({ tapped: false, playedMs: 400, reachedEnd: true, failed: false })).toBe(true);
+    expect(countsAsWatched({ ...base, playedMs: 999 })).toBe(false);
+    expect(countsAsWatched({ ...base, playedMs: 1000 })).toBe(true);
+    expect(countsAsWatched({ ...base, playedMs: 400, reachedEnd: true })).toBe(true);
   });
 
   it("a reel that failed to play never counts", () => {
-    expect(countsAsWatched({ tapped: true, playedMs: 5000, reachedEnd: true, failed: true })).toBe(false);
+    expect(countsAsWatched({ tapped: true, firstFrameShown: true, playedMs: 5000, reachedEnd: true, failed: true })).toBe(false);
   });
 });
 
@@ -116,14 +123,16 @@ describe("markReelWatched (S33, S34)", () => {
 describe("createWatchedTracker (at most once per viewer session, one re-read at close)", () => {
   const flushPromises = () => new Promise((r) => setTimeout(r, 0));
 
-  it("marks each reel once, without a per-reel re-read", () => {
+  it("marks each reel render once, without a per-reel re-read", () => {
     const mark = jest.fn(async () => true);
     const t = createWatchedTracker(mark);
     expect(t.track({ highlightId: "a", version: 1, isOwn: true })).toBe(true);
     expect(t.track({ highlightId: "a", version: 1, isOwn: true })).toBe(false);
     expect(t.track({ highlightId: "b", version: 1, isOwn: false })).toBe(true);
+    // A regeneration that landed while the viewer was open is a new render (8.9 amended).
+    expect(t.track({ highlightId: "a", version: 2, isOwn: true })).toBe(true);
     expect(t.track({ highlightId: "a", version: 2, isOwn: true })).toBe(false);
-    expect(mark).toHaveBeenCalledTimes(2);
+    expect(mark).toHaveBeenCalledTimes(3);
     expect(mark).toHaveBeenCalledWith({ highlightId: "a", version: 1, isOwn: true }, { notify: false });
   });
 
@@ -134,6 +143,7 @@ describe("createWatchedTracker (at most once per viewer session, one re-read at 
     expect(t.track({ highlightId: "s", version: null, isOwn: null })).toBe(false);
     expect(t.track({ highlightId: "s", version: 4, isOwn: null })).toBe(true);
     expect(t.track({ highlightId: "s", version: 4, isOwn: null })).toBe(false);
+    expect(t.track({ highlightId: "s", version: null, isOwn: null })).toBe(false);
     expect(mark).toHaveBeenCalledTimes(2);
   });
 
