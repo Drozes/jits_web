@@ -747,6 +747,10 @@ export interface AdminUndoGymMergeResult {
   target_gym_id: string;
   status: GymStatus;
   athletes_moved_back: number;
+  /** The target's staff claimant who moved back (claim cleared on the target), else null. */
+  cleared_staff_claim_athlete_id: string | null;
+  /** That claimant still manages the target: the admin may remove the grant by hand. */
+  claimant_manager_kept: boolean;
 }
 
 /** `admin_undo_gym_merge`: restore a merged entry to `unlisted` (AQ-11); no push. */
@@ -758,7 +762,15 @@ export async function adminUndoGymMerge(supabase: Client, mergeLogId: number): P
     const gymId = r ? str(r.gym_id) : null;
     const target = r ? str(r.target_gym_id) : null;
     if (!r || id == null || !gymId || !target || !isGymStatus(r.status)) return null;
-    return { merge_log_id: id, gym_id: gymId, target_gym_id: target, status: r.status, athletes_moved_back: num(r.athletes_moved_back) ?? 0 };
+    return {
+      merge_log_id: id,
+      gym_id: gymId,
+      target_gym_id: target,
+      status: r.status,
+      athletes_moved_back: num(r.athletes_moved_back) ?? 0,
+      cleared_staff_claim_athlete_id: str(r.cleared_staff_claim_athlete_id),
+      claimant_manager_kept: bool(r.claimant_manager_kept),
+    };
   });
 }
 
