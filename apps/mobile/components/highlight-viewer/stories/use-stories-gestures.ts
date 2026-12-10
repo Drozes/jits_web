@@ -5,6 +5,7 @@ import {
   cubeDragProgress,
   cubeDragTravel,
   finiteOr,
+  springBackVelocity,
   cubeRelease,
   STORIES_AXIS_LOCK_PT,
   STORIES_HOLD_MS,
@@ -189,7 +190,7 @@ export function useStoriesGestures(input: StoriesGestureInput): StoriesGestures 
           q.value = reduceMotion ? withTiming(dir, { duration: REDUCED_MOTION_FADE_MS }, done) : withSpring(dir, { ...CUBE_COMMIT_SPRING, velocity }, done);
           return;
         }
-        q.value = withSpring(0, { ...CUBE_SPRING_BACK, velocity }, () => {
+        q.value = withSpring(0, { ...CUBE_SPRING_BACK, velocity: springBackVelocity(q.value, velocity, hasPrev.value, hasNext.value) }, () => {
           busy.value = false;
           runOnJS(js.drag)(false);
           // Toward next at the end of the loaded lane: the end-of-list rule decides (close or hold).

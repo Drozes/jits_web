@@ -80,6 +80,12 @@ export interface FakePlayer {
 }
 
 export const fakePlayers: FakePlayer[] = [];
+/**
+ * Opt-in (jits-19w7.3 m2): a swap that resolves first emits `sourceLoad`
+ * for its source, as the native player does once the item is loaded (the
+ * stories pool accepts a first frame only for the loaded item). Reset off.
+ */
+export const fakeVideoOptions = { sourceLoadOnReplace: false };
 export const fakeViews: { mounts: number; props: Record<string, any>[] } = { mounts: 0, props: [] };
 
 export function resetFakeVideo(): void {
@@ -88,6 +94,7 @@ export function resetFakeVideo(): void {
   fakePlayers.length = 0;
   fakeViews.mounts = 0;
   fakeViews.props = [];
+  fakeVideoOptions.sourceLoadOnReplace = false;
 }
 
 export interface Deferred<T = void> {
@@ -211,7 +218,11 @@ function createPlayer(): FakePlayer {
       }
       p.status = "loading";
       const next = replaceQueue.get(p)?.shift();
-      return next ? next.promise : Promise.resolve();
+      const swap = next ? next.promise : Promise.resolve();
+      if (!fakeVideoOptions.sourceLoadOnReplace) return swap;
+      return swap.then(() => {
+        if (p.source === src) p.emit("sourceLoad", { videoSource: src, duration: p.duration });
+      });
     }),
     generateThumbnailsAsync: jest.fn((times: number | number[]) => {
       const plan = thumbQueue.get(p)?.shift();

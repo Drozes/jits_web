@@ -296,6 +296,9 @@ async function firstFrame(utils: ReturnType<typeof render>) {
     // The global expo-video mock has no emitter: call the pool's playing listeners directly.
     const player = view.props.player;
     player.playing = true;
+    // The item loaded (the pool accepts a first frame only for its current item, jits-19w7.3 m2).
+    const url = player.replaceAsync.mock.calls.at(-1)?.[0];
+    for (const [event, fn] of player.addListener.mock.calls) if (event === "sourceLoad") fn({ videoSource: url });
     for (const [event, fn] of player.addListener.mock.calls) if (event === "playingChange") fn({ isPlaying: true });
     view.props.onFirstFrameRender();
   });

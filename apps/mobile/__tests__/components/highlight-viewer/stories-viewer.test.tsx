@@ -143,7 +143,9 @@ jest.mock("@/lib/highlight-share", () => ({
 }));
 
 import { AccessibilityInfo } from "react-native";
-import { fakePlayers, fakeViews, readyPlayer, resetFakeVideo, tick, VideoView } from "../../support/fake-expo-video";
+import { ReelPoolController } from "@/lib/highlight/reel-player-pool";
+import { beginReelsGuardSession } from "@/lib/highlight/reel-guard";
+import { fakePlayers, fakeVideoOptions, fakeViews, readyPlayer, resetFakeVideo, tick, VideoView } from "../../support/fake-expo-video";
 import { Gesture } from "react-native-gesture-handler";
 import { storiesActions, storiesCommand } from "@/components/highlight-viewer/stories/stories-a11y";
 import { StoriesViewer } from "@/components/highlight-viewer/stories/stories-viewer";
@@ -243,6 +245,8 @@ async function endReel(index: number) {
 
 beforeEach(() => {
   resetFakeVideo();
+  fakeVideoOptions.sourceLoadOnReplace = true;
+  beginReelsGuardSession();
   __resetReelSessionsForTests();
   __resetReelPrefsForTests();
   resetReelPrefetch();
@@ -848,18 +852,37 @@ describe("crash and black-screen fixes (jits-19w7.3)", () => {
     expect(within(utils.getByTestId("stories-face-0")).getAllByTestId("highlight-poster")).toHaveLength(1);
   });
 
+  /** The drawn opacity of face `index`'s video layer (a UI thread style: one fake frame applies it). */
+  async function videoLayerOpacity(utils: ReturnType<typeof render>, index: number): Promise<number> {
+    await act(async () => {
+      jest.advanceTimersByTime(0);
+    });
+    const layer = within(utils.getByTestId(`stories-face-${index}`)).getByTestId("highlight-video-layer");
+    return (getAnimatedStyle(layer as never) as { opacity: number }).opacity;
+  }
+
   it("M2 (review): a covered video with no poster to cover it is not shown (never the reel the player had before)", async () => {
+    jest.useFakeTimers();
     const utils = await openLane([reel(1, { posterUrl: null as never }), reel(2, { posterUrl: null as never })], 0);
     await flush(8);
-    const layer = () => videoOf(utils, 0).parent as unknown as { props: { style: unknown } };
-    const opacity = () => {
-      const st = layer().props.style;
-      return (Array.isArray(st) ? Object.assign({}, ...st) : st).opacity;
-    };
-    expect(opacity()).toBe(0);
-    await act(async () => (videoOf(utils, 0).props as ViewProps).onFirstFrameRender());
-    await flush();
-    expect(opacity()).toBe(1);
+    expect(await videoLayerOpacity(utils, 0)).toBe(0);
+    await firstFrame(utils, 0);
+    expect(await videoLayerOpacity(utils, 0)).toBe(1);
+  });
+
+  it("black faces: every face's video layer is hidden while the cube turns (its poster shows) and back when it rests", async () => {
+    jest.useFakeTimers();
+    const utils = await openLane([reel(1), reel(2), reel(3)], 1);
+    await flush(8);
+    await firstFrame(utils, 1);
+    expect(await videoLayerOpacity(utils, 1)).toBe(1);
+    // Released short of the commit rule: the spring back is still running (q is not 0).
+    await drag(-60, 0, false);
+    expect(await videoLayerOpacity(utils, 1)).toBe(0);
+    expect(await videoLayerOpacity(utils, 2)).toBe(0);
+    expect(within(utils.getByTestId("stories-face-1")).getAllByTestId("highlight-poster").length).toBeGreaterThan(0);
+    await settleSprings();
+    expect(await videoLayerOpacity(utils, 1)).toBe(1);
   });
 
   it("B4: readyToPlay and playingChange alone never drop the poster", async () => {
@@ -941,6 +964,18 @@ describe("crash and black-screen fixes (jits-19w7.3)", () => {
       await act(async () => playerOf(0).emit("playToEnd"));
       await flush();
       expect(mockCaptureException).toHaveBeenCalledWith(expect.any(Error), undefined, { "reels.guard": "player.play_to_end" });
+    });
+
+    it("review M2: a throw on the first frame (the hot path) is reported, not fatal", async () => {
+      jest.useFakeTimers();
+      const frameSpy = jest.spyOn(ReelPoolController.prototype, "firstFrame").mockImplementationOnce(() => {
+        throw new Error("frame");
+      });
+      const utils = await openLane([reel(1), reel(2)], 0);
+      await flush(8);
+      expect(() => (videoOf(utils, 0).props as ViewProps).onFirstFrameRender()).not.toThrow();
+      expect(mockCaptureException).toHaveBeenCalledWith(expect.any(Error), undefined, { "reels.guard": "player.first_frame" });
+      frameSpy.mockRestore();
     });
 
     it("a throw in the page retry timer is reported, not fatal", async () => {

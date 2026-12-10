@@ -2,6 +2,7 @@ import * as React from "react";
 import { BackHandler, useWindowDimensions } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 import { useReduceMotion } from "@/lib/motion";
+import { beginReelsGuardSession, guardReels } from "@/lib/highlight/reel-guard";
 import { followReelRow, setReelRowHidden } from "@/lib/highlight/reel-row-registry";
 import { createWatchedTracker, type WatchedReel } from "@/lib/highlight/reel-seen";
 import { isUsableRect } from "@/lib/highlight/viewer-transition-math";
@@ -73,6 +74,8 @@ export function useViewerShell(mode: StoriesViewerMode) {
 
   // Open once: lift the tapped tile out of the row and zoom (or fade) in.
   React.useEffect(() => {
+    // A new viewer session: each guarded callback may report once again.
+    beginReelsGuardSession();
     if (lane) setReelRowHidden(lane, activeId.current);
     const origin = mode.kind === "lane" && isUsableRect(mode.session.originRect, width, height) ? mode.session.originRect : null;
     zoom.open(origin, () => {
@@ -107,7 +110,8 @@ export function useViewerShell(mode: StoriesViewerMode) {
   const closeRef = React.useRef(close);
   closeRef.current = close;
   React.useEffect(() => {
-    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+    // Guarded (jits-19w7.3 C4); a throw still consumes back.
+    const sub = BackHandler.addEventListener("hardwareBackPress", guardReels("shell.back", (): boolean => {
       // While a sheet or alert is open (N5) back is consumed and does nothing:
       // returning false would hand it to React Navigation, which pops this
       // modal with no zoom and no log (neither gorhom BottomSheetModal nor
@@ -116,7 +120,7 @@ export function useViewerShell(mode: StoriesViewerMode) {
       if (blockedRef.current) return true;
       closeRef.current("system_back");
       return true;
-    });
+    }, true));
     return () => sub.remove();
   }, []);
 

@@ -4,7 +4,7 @@
  * at 0 with the poster until a first frame, tap to pause, sheets and blur
  * pause, in-place swaps, error routing and the legacy-aspect fit.
  */
-import { isReelAspect, ReelPoolController } from "@/lib/highlight/reel-player-pool";
+import { isReelAspect, ReelPoolController, SWAP_STALL_REPORT_MS, SWAP_STALL_SKIP_MS } from "@/lib/highlight/reel-player-pool";
 import type { HighlightSource } from "@/lib/highlight/use-my-highlight";
 import { PUBLIC_SIGN_REUSE_MS, signReuseMs } from "@/lib/highlight/reel-pager-math";
 
@@ -63,6 +63,30 @@ function setup(count = 5, start = 0, now: () => number = Date.now) {
   return { pool, players, hooks };
 }
 
+function deferredPlayers() {
+  const players = [fakePlayer(), fakePlayer(), fakePlayer()];
+  const pending = players.map(() => [] as Array<{ url: string; resolve: () => void; reject: () => void }>);
+  let maxInFlight = 0;
+  players.forEach((p, k) => {
+    p.replaceAsync.mockImplementation(
+      (url: string) =>
+        new Promise<void>((resolve, reject) => {
+          pending[k].push({ url, resolve: () => { p.url = url; resolve(); }, reject: () => reject(new Error("x")) });
+          maxInFlight = Math.max(maxInFlight, pending[k].length);
+        }),
+    );
+  });
+  const settleOne = async (k: number, ok = true) => {
+    const next = pending[k].shift();
+    if (!next) return false;
+    if (ok) next.resolve();
+    else next.reject();
+    await flush();
+    return true;
+  };
+  return { players, pending, settleOne, maxInFlight: () => maxInFlight };
+}
+
 describe("ReelPoolController", () => {
   it("loads the visible page and its neighbours into their slots; only the visible one plays", async () => {
     const { pool, players } = setup(5, 1);
@@ -91,22 +115,53 @@ describe("ReelPoolController", () => {
     expect(players[0].playing).toBe(false);
   });
 
+  /** The player loaded its current item (`sourceLoad`), then its view drew a frame of it. */
+  function frameOf(pool: ReelPoolController, players: Fake[], k: number) {
+    pool.sourceLoaded(k, players[k].url);
+    pool.firstFrame(k);
+  }
+
   it("B4: covers a page with its poster until a frame of its item is up, never on readyToPlay or playingChange alone", async () => {
-    const { pool } = setup(3, 0);
+    const { pool, players } = setup(3, 0);
     await flush();
     expect(pool.snapshot(0).covered).toBe(true);
     pool.statusChanged(0, "readyToPlay");
     pool.playingChanged(0, true);
     // Ready and playing, but no frame drawn yet: the poster stays (an AVPlayerLayer can still be black).
     expect(pool.snapshot(0).covered).toBe(true);
+    frameOf(pool, players, 0);
+    expect(pool.snapshot(0).covered).toBe(false);
+    expect(pool.snapshot(4)).toMatchObject({ slot: null, player: null, covered: true });
+  });
+
+  it("M3: a preloaded neighbour keeps its poster, even with a frame drawn, until it has played as the visible page", async () => {
+    const { pool, players } = setup(5, 1);
+    await flush();
+    // The next reel's paused, never played layer drew its frame 0 off screen: it may be black on iOS.
+    frameOf(pool, players, 2);
+    expect(pool.snapshot(2).covered).toBe(true);
+    // Landing on it: the visible page uses the frame rule alone, so its poster drops at once.
+    pool.setActive(2, 5);
+    expect(pool.snapshot(2).covered).toBe(false);
+  });
+
+  it("m2: a superseded item's late first frame never drops the poster of the item now wanted", async () => {
+    const { players, settleOne } = deferredPlayers();
+    const pool = new ReelPoolController(players as never);
+    pool.offer(0, "h0:1", src(0));
+    pool.setActive(0, 3);
+    // A new version is wanted while the first swap runs.
+    pool.offer(0, "h0:2", src(0, { url: "https://signed/r0-v2.mp4", version: 2 }));
+    await settleOne(0); // the old item lands: the latest goes out
+    pool.sourceLoaded(0, "https://signed/r0.mp4");
+    pool.firstFrame(0); // the old item's frame, late
+    expect(pool.snapshot(0).covered).toBe(true);
+    await settleOne(0);
+    pool.firstFrame(0); // before its sourceLoad: not proven to be the new item
+    expect(pool.snapshot(0).covered).toBe(true);
+    pool.sourceLoaded(0, "https://signed/r0-v2.mp4");
     pool.firstFrame(0);
     expect(pool.snapshot(0).covered).toBe(false);
-    // A preloaded neighbour whose view drew its frame 0 is uncovered too (a real frame is up).
-    pool.statusChanged(1, "readyToPlay");
-    expect(pool.snapshot(1).covered).toBe(true);
-    pool.firstFrame(1);
-    expect(pool.snapshot(1).covered).toBe(false);
-    expect(pool.snapshot(4)).toMatchObject({ slot: null, player: null, covered: true });
   });
 
   it("B4: playback that moved past 0 uncovers when onFirstFrameRender never arrives", async () => {
@@ -123,7 +178,7 @@ describe("ReelPoolController", () => {
     const { pool, players, hooks } = setup(5, 1);
     await flush();
     pool.playingChanged(1, true);
-    pool.firstFrame(1);
+    frameOf(pool, players, 1);
     expect(pool.snapshot(1).covered).toBe(false);
     expect(hooks.firstFrame).toHaveBeenCalledTimes(1);
     pool.setActive(2, 5); // page 1 paused and rewound to 0
@@ -147,16 +202,28 @@ describe("ReelPoolController", () => {
     expect(hooks.firstFrame).toHaveBeenCalledTimes(1);
   });
 
-  it("B3: a re-sign of the same render covers until the new item's own first frame", async () => {
-    const { pool } = setup(3, 0);
-    await flush();
+  it("m3: a re-sign of the playing reel keeps it playing and its frame up while the swap runs, then resumes where it was", async () => {
+    const { players, settleOne } = deferredPlayers();
+    const pool = new ReelPoolController(players as never);
+    pool.offer(0, "h0:1", src(0));
+    pool.setActive(0, 3);
+    await settleOne(0);
     pool.playingChanged(0, true);
+    pool.sourceLoaded(0, "https://signed/r0.mp4");
     pool.firstFrame(0);
+    expect(players[0].playing).toBe(true);
+    players[0].currentTime = 9;
+    players[0].pause.mockClear();
     pool.offer(0, "h0:1", src(0, { url: "https://signed/r0.mp4?resigned" }));
-    expect(pool.snapshot(0).covered).toBe(true);
-    await flush();
-    pool.firstFrame(0);
+    expect(players[0].pause).not.toHaveBeenCalled();
+    expect(players[0].playing).toBe(true);
     expect(pool.snapshot(0).covered).toBe(false);
+    players[0].currentTime = 11; // it kept playing until the swap went out (at once here)
+    await settleOne(0);
+    expect(players[0].url).toBe("https://signed/r0.mp4?resigned");
+    expect(players[0].playing).toBe(true);
+    expect(pool.snapshot(0).covered).toBe(false);
+    expect(players[0].currentTime).toBe(9);
   });
 
   it("tap toggles pause / play on the visible page only; a new landing plays again", async () => {
@@ -365,30 +432,6 @@ describe("ReelPoolController", () => {
   });
 
   describe("one native swap per player at a time (C1, jits-19w7.3)", () => {
-    function deferredPlayers() {
-      const players = [fakePlayer(), fakePlayer(), fakePlayer()];
-      const pending = players.map(() => [] as Array<{ url: string; resolve: () => void; reject: () => void }>);
-      let maxInFlight = 0;
-      players.forEach((p, k) => {
-        p.replaceAsync.mockImplementation(
-          (url: string) =>
-            new Promise<void>((resolve, reject) => {
-              pending[k].push({ url, resolve: () => { p.url = url; resolve(); }, reject: () => reject(new Error("x")) });
-              maxInFlight = Math.max(maxInFlight, pending[k].length);
-            }),
-        );
-      });
-      const settleOne = async (k: number, ok = true) => {
-        const next = pending[k].shift();
-        if (!next) return false;
-        if (ok) next.resolve();
-        else next.reject();
-        await flush();
-        return true;
-      };
-      return { players, pending, settleOne, maxInFlight: () => maxInFlight };
-    }
-
     it("30 landings with no swap settling keep at most 1 in flight per player; the latest wanted source wins", async () => {
       const { players, pending, settleOne, maxInFlight } = deferredPlayers();
       const pool = new ReelPoolController(players as never);
@@ -447,6 +490,70 @@ describe("ReelPoolController", () => {
       expect(players[0].replaceAsync).toHaveBeenLastCalledWith("https://signed/r0-v2.mp4");
       await settleOne(0, false);
       expect(onError).toHaveBeenCalledTimes(1);
+    });
+
+    describe("m1: a stalled swap", () => {
+      beforeEach(() => jest.useFakeTimers());
+      afterEach(() => jest.useRealTimers());
+
+      it("is reported once after 5 s, and the visible page goes to its error path at 8 s and again 8 s later; never a second native call", async () => {
+        const { players } = deferredPlayers();
+        const swapStalled = jest.fn();
+        const pool = new ReelPoolController(players as never, { swapStalled });
+        const onError = jest.fn();
+        pool.onError(0, onError);
+        pool.offer(0, "h0:1", src(0));
+        pool.setActive(0, 3);
+        jest.advanceTimersByTime(SWAP_STALL_REPORT_MS - 1);
+        expect(swapStalled).not.toHaveBeenCalled();
+        jest.advanceTimersByTime(1);
+        expect(swapStalled).toHaveBeenCalledWith(0, true);
+        expect(onError).not.toHaveBeenCalled();
+        jest.advanceTimersByTime(SWAP_STALL_SKIP_MS - SWAP_STALL_REPORT_MS);
+        expect(onError).toHaveBeenCalledTimes(1);
+        jest.advanceTimersByTime(SWAP_STALL_SKIP_MS);
+        expect(onError).toHaveBeenCalledTimes(2);
+        jest.advanceTimersByTime(60_000);
+        expect(onError).toHaveBeenCalledTimes(2);
+        expect(swapStalled).toHaveBeenCalledTimes(1);
+        expect(players[0].replaceAsync).toHaveBeenCalledTimes(1);
+      });
+
+      it("a neighbour's stall is only reported, and a swap that settles in time is never reported", async () => {
+        const { players, settleOne } = deferredPlayers();
+        const swapStalled = jest.fn();
+        const pool = new ReelPoolController(players as never, { swapStalled });
+        const onError = jest.fn();
+        pool.onError(0, onError);
+        pool.onError(2, onError);
+        for (let i = 0; i < 5; i++) pool.offer(i, `h${i}:1`, src(i));
+        pool.setActive(1, 5);
+        await settleOne(1);
+        jest.advanceTimersByTime(30_000);
+        expect(swapStalled.mock.calls.map((c) => c[0]).sort()).toEqual([0, 2]);
+        expect(swapStalled).toHaveBeenCalledWith(0, false);
+        expect(onError).not.toHaveBeenCalled();
+      });
+    });
+
+    it("C4 (review M2): a page error handler that throws on a failed swap still re-applies playback and notifies", async () => {
+      const { players, settleOne } = deferredPlayers();
+      const pool = new ReelPoolController(players as never);
+      const listener = jest.fn();
+      pool.subscribe(listener);
+      pool.onError(0, () => {
+        throw new Error("page");
+      });
+      pool.offer(0, "h0:1", src(0));
+      pool.setActive(0, 3);
+      listener.mockClear();
+      await settleOne(0, false);
+      expect(listener).toHaveBeenCalled();
+      // The slot is free again: a re-signed source goes out and plays.
+      pool.offer(0, "h0:1", src(0, { url: "https://signed/r0.mp4?again" }));
+      expect(players[0].replaceAsync).toHaveBeenLastCalledWith("https://signed/r0.mp4?again");
+      await settleOne(0);
+      expect(players[0].playing).toBe(true);
     });
 
     it("m4: a swap still running when the pool is released is issued again when it is re-armed", async () => {

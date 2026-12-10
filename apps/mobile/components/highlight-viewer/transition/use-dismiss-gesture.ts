@@ -2,6 +2,7 @@ import * as React from "react";
 import { Gesture, type PanGesture } from "react-native-gesture-handler";
 import { runOnJS, useSharedValue, type SharedValue } from "react-native-reanimated";
 import { dismissAxis, dismissPose, shouldCommitDismiss } from "@/lib/highlight/viewer-transition-math";
+import { guardReels } from "@/lib/highlight/reel-guard";
 import type { CardValues } from "./use-zoom-transition";
 
 export interface DismissGestureOptions {
@@ -34,10 +35,13 @@ export function useDismissGesture({ enabled, reduceMotion, width, height, card, 
   const startY = useSharedValue(0);
   const latest = React.useRef({ onDragStart, onCommit, onCancel });
   latest.current = { onDragStart, onCommit, onCancel };
-  // Stable JS-side trampolines, so the gesture is rebuilt only when its config changes.
-  const dragStart = React.useCallback(() => latest.current.onDragStart(), []);
-  const commit = React.useCallback(() => latest.current.onCommit(), []);
-  const cancel = React.useCallback(() => latest.current.onCancel(), []);
+  // Stable JS-side trampolines, so the gesture is rebuilt only when its config
+  // changes; guarded, since a throw from `runOnJS` is fatal (jits-19w7.3 C4).
+  const [{ dragStart, commit, cancel }] = React.useState(() => ({
+    dragStart: guardReels("dismiss.drag_start", () => latest.current.onDragStart()),
+    commit: guardReels("dismiss.commit", () => latest.current.onCommit()),
+    cancel: guardReels("dismiss.cancel", () => latest.current.onCancel()),
+  }));
 
   return React.useMemo(() => {
     const { x, y, w, h, radius, backdrop } = card;

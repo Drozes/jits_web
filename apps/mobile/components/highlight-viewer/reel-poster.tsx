@@ -16,9 +16,8 @@ export interface ReelPoster {
  * at once instead of a blank frame while the URL loads. Loaded through the
  * one poster cache key (`highlightPosterCacheKey`, spec 8.5), so a poster
  * the tile or the warming already fetched comes from the cache. The ref is
- * released when the poster changes or the owner unmounts (expo-image's own
- * `useImage` keeps a stale ref in its cleanup and never releases it).
- * `onError` fires once when the poster cannot load.
+ * released (and never handed out again) when the poster changes or the
+ * owner unmounts. `onError` fires once when the poster cannot load.
  */
 export function useReelPosterRef(poster: ReelPoster | null, onError?: () => void): ImageRef | null {
   const url = poster?.url ?? null;
@@ -44,10 +43,14 @@ export function useReelPosterRef(poster: ReelPoster | null, onError?: () => void
       });
     return () => {
       live = false;
-      ref?.release?.();
+      const dead = ref;
+      if (!dead) return;
+      dead.release?.();
+      // A released ref is never handed out again (A, then B, then back to A
+      // must load A afresh, not draw the dead ref).
+      setHeld((h) => (h?.ref === dead ? null : h));
     };
   }, [url, cacheKey]);
-  // Never a ref whose effect was cleaned up (it is released).
   return held && held.url === url && held.cacheKey === cacheKey ? held.ref : null;
 }
 

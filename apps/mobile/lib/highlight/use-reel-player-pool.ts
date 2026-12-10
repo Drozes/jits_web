@@ -5,7 +5,18 @@ import { useVideoPlayer, type VideoPlayer } from "expo-video";
 import { usePlaybackTelemetry, type PlaybackTelemetry } from "@/lib/video/use-playback-telemetry";
 import { ReelPoolController, type SlotSnapshot } from "./reel-player-pool";
 import { getReelMuted, primeReelMuted, reelMutedLoaded, useReelMuted } from "./reel-prefs";
+import * as tracking from "@/lib/error-tracking/sentry";
 import { guardReels } from "./reel-guard";
+
+/** A native swap still running after 5 s (jits-19w7.3 m1); tag `reels.current` says whether it is the visible page's. */
+export const SWAP_STALLED_EVENT = "reels.swap_stalled";
+
+/** The URL a `sourceLoad` reports (a source given as a string or as `{ uri }`). */
+export function loadedSourceUri(source: unknown): string | null {
+  if (typeof source === "string") return source;
+  if (source && typeof source === "object" && typeof (source as { uri?: unknown }).uri === "string") return (source as { uri: string }).uri;
+  return null;
+}
 
 const TELEMETRY_META = { surface: "highlight", videoId: null, angle: null, angleCount: null } as const;
 
@@ -45,6 +56,13 @@ export function useReelPlayerPool(): ReelPoolController {
         },
         playIntent: (k, want) => telemetry.current[k]?.playIntent(want),
         firstFrame: (k) => telemetry.current[k]?.firstFrame(),
+        swapStalled: (_k, current) => {
+          try {
+            tracking.captureMessage(SWAP_STALLED_EVENT, { level: "warning", tags: { "reels.current": current ? "yes" : "no" } });
+          } catch {
+            /* telemetry never fails playback */
+          }
+        },
       }),
   );
 
@@ -73,6 +91,7 @@ export function useReelPlayerPool(): ReelPoolController {
       player.addListener("statusChange", guardReels("player.status", ({ status }) => pool.statusChanged(k, status))),
       player.addListener("playingChange", guardReels("player.playing", ({ isPlaying }) => pool.playingChanged(k, isPlaying))),
       player.addListener("playToEnd", guardReels("player.play_to_end", () => pool.playedToEnd(k))),
+      player.addListener("sourceLoad", guardReels("player.source_load", ({ videoSource }) => pool.sourceLoaded(k, loadedSourceUri(videoSource)))),
       player.addListener(
         "videoTrackChange",
         guardReels("player.video_track", ({ videoTrack }) => {
@@ -92,10 +111,13 @@ export function useReelPlayerPool(): ReelPoolController {
         }),
       ),
     ]);
-    const app = AppState.addEventListener("change", (next) => {
-      if (next === "background") pool.setAppActive(false);
-      else if (next === "active") pool.setAppActive(true);
-    });
+    const app = AppState.addEventListener(
+      "change",
+      guardReels("app_state", (next) => {
+        if (next === "background") pool.setAppActive(false);
+        else if (next === "active") pool.setAppActive(true);
+      }),
+    );
     return () => {
       subs.forEach((s) => s.remove());
       app.remove();

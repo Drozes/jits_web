@@ -2,6 +2,7 @@ import type { VideoPlayer } from "expo-video";
 import type { HighlightSource } from "./use-my-highlight";
 import { poolAssignment, REEL_SIGN_REUSE_MS } from "./reel-pager-math";
 import { addPlayed } from "./stories-math";
+import { guardReels } from "./reel-guard";
 
 /**
  * The stories viewer's player pool (jits-a4fw.5, Flat Stories jits-19w7.1),
@@ -31,11 +32,22 @@ import { addPlayed } from "./stories-math";
  *   flight plus the latest source it wants; when the call settles, only
  *   that latest source is issued (a superseded result is dropped, never
  *   re-issued).
+ * - A swap still running after SWAP_STALL_REPORT_MS is reported once
+ *   (`swapStalled`); while the visible page's swap is still stuck, every
+ *   SWAP_STALL_SKIP_MS hands the page to its error path (re-sign, then the
+ *   cannot-play skip). The native call is never cancelled or overlapped.
  * - The poster covers a slot until a frame of its current item is up: the
- *   VideoView's `onFirstFrameRender` for a new item, or, after a seek or a
- *   rewind (iOS does not fire it again for the same item), playback that
- *   moved past the seek point. Never `readyToPlay` or `playingChange` alone
- *   (both come before a frame is drawn; jits-19w7.3 B3, B4).
+ *   VideoView's `onFirstFrameRender`, accepted only once the player has
+ *   reported loading that item (`sourceLoad` with its URL, so a superseded
+ *   item's late frame never counts), or, after a seek or a rewind (iOS does
+ *   not fire it again for the same item), playback that moved past the seek
+ *   point. Never `readyToPlay` or `playingChange` alone (both come before a
+ *   frame is drawn; jits-19w7.3 B3, B4). A slot that is not the visible
+ *   page also keeps its poster until it has played (a paused, never played
+ *   AVPlayer layer off screen can draw black during a cube turn).
+ * - A re-sign of the playing reel (same render, new URL) keeps it playing
+ *   and keeps its frame up while the swap runs; it resumes at the position
+ *   it had when the swap went out.
  */
 export interface SlotSnapshot {
   /** The slot serving this page, null when no player is assigned. */
@@ -57,8 +69,15 @@ export function isReelAspect(width: number, height: number): boolean {
   return Math.abs(width / height - 9 / 16) / (9 / 16) <= 0.1;
 }
 
+/** A swap still running after this long is reported once (`swapStalled`). */
+export const SWAP_STALL_REPORT_MS = 5_000;
+/** The visible page's swap still running after this long (and every time again) goes to the page's error path. */
+export const SWAP_STALL_SKIP_MS = 8_000;
+
 export interface PoolHooks {
   sourceAttached?: (slot: number, resigned: boolean) => void;
+  /** A native swap is still running after `SWAP_STALL_REPORT_MS`; `current` when it is the visible page's. */
+  swapStalled?: (slot: number, current: boolean) => void;
   playIntent?: (slot: number, want: boolean) => void;
   firstFrame?: (slot: number) => void;
 }
@@ -97,6 +116,8 @@ interface Slot {
   frameFrom: number;
   /** The first frame of the current item was reported to telemetry. */
   frameReported: boolean;
+  /** The URL the player last reported loading (`sourceLoad`); null since the latest load. */
+  loadedUrl: string | null;
 }
 
 interface Offer {
@@ -143,6 +164,7 @@ function emptySlot(): Slot {
     resumeAt: 0,
     frameFrom: 0,
     frameReported: false,
+    loadedUrl: null,
   };
 }
 
@@ -162,6 +184,7 @@ export class ReelPoolController {
   private listeners = new Set<() => void>();
   private progressListeners = new Set<() => void>();
   private snapshots = new Map<number, SlotSnapshot>();
+  private stallTimers: (ReturnType<typeof setTimeout> | null)[] = [];
 
   constructor(
     readonly players: VideoPlayer[],
@@ -204,8 +227,9 @@ export class ReelPoolController {
     let snap = NO_SLOT;
     if (k !== null) {
       const s = this.slots[k];
-      // A frame of the current item is up (B4: never readyToPlay or playingChange alone).
-      const covered = !(s.url !== null && s.firstFrame);
+      // A frame of the current item is up (B4: never readyToPlay or playingChange
+      // alone); a page that is not the visible one also has to have played (M3).
+      const covered = !(s.url !== null && s.firstFrame && (index === this.active || s.played));
       snap = {
         slot: k,
         player: this.players[k],
@@ -297,6 +321,8 @@ export class ReelPoolController {
       s.playedS = 0;
       s.lastTime = null;
       s.frameFrom = 0;
+      s.loadedUrl = null;
+      s.resigned = false;
       this.pauseSlot(k);
       const offer = index === null ? undefined : this.offered.get(index);
       if (offer) this.load(k, offer);
@@ -419,7 +445,10 @@ export class ReelPoolController {
 
   release(): void {
     this.alive = false;
-    this.slots.forEach((_s, k) => this.pauseSlot(k));
+    this.slots.forEach((_s, k) => {
+      this.clearStall(k);
+      this.pauseSlot(k);
+    });
   }
 
   // ---- player events (wired by the hook) ----
@@ -445,10 +474,19 @@ export class ReelPoolController {
     }
   }
 
+  /**
+   * The player finished loading a source (`sourceLoad`). Only a frame drawn
+   * once the slot's current item has loaded counts (a superseded item's
+   * late frame never drops the poster).
+   */
+  sourceLoaded(k: number, uri: string | null | undefined): void {
+    this.slots[k].loadedUrl = uri ?? null;
+  }
+
   /** The slot's VideoView drew the first frame of its item (`onFirstFrameRender`). */
   firstFrame(k: number): void {
     const s = this.slots[k];
-    if (s.doneSeq !== s.seq || !s.url) return;
+    if (!s.url || s.loadedUrl !== s.url) return;
     if (!s.frameReported) {
       s.frameReported = true;
       this.hooks.firstFrame?.(k);
@@ -480,6 +518,8 @@ export class ReelPoolController {
     // the slot is meant to play, prove playback (so frames) is on screen. Two,
     // so a time update still on its way from before the seek never counts.
     if (!s.firstFrame && s.wantPlay && s.url && s.doneSeq === s.seq && s.lastTime !== null && s.lastTime >= s.frameFrom && currentTime > s.lastTime) {
+      // Moving playback is playing (no playingChange may arrive for it).
+      s.played = true;
       this.frameUp(k);
     }
     if (s.wantPlay) s.playedS = addPlayed(s.playedS, s.lastTime, currentTime);
@@ -509,26 +549,29 @@ export class ReelPoolController {
     if (s.url === source.url) return;
     if (this.now() - offer.signedAt >= offer.maxAgeMs) return; // expired: the page re-signs
     const sameKey = s.key === key && s.url !== null;
-    let at = 0;
-    if (sameKey) safe(() => (at = this.players[k].currentTime));
-    // The old item stops now: the new one lands paused and plays when it settles.
-    this.pauseSlot(k);
     s.key = key;
     s.url = source.url;
     s.version = source.version;
-    if (!sameKey) {
-      s.ready = s.played = s.offAspect = s.ended = false;
-      s.progress = 0;
-      s.playedS = 0;
+    s.loadedUrl = null;
+    s.resigned = sameKey;
+    s.seq += 1;
+    if (sameKey) {
+      // A re-sign of the same render (m3): the reel keeps playing and its
+      // frame stays up while the swap runs; it resumes where it was.
+      this.issue(k);
+      return;
     }
-    // A new item in the layer: the poster covers it until its own first frame (B3).
+    // A new item: the old one stops now, and the poster covers the new one
+    // until its own first frame (B3). It lands paused and plays once settled.
+    this.pauseSlot(k);
+    s.ready = s.played = s.offAspect = s.ended = false;
+    s.progress = 0;
+    s.playedS = 0;
     s.firstFrame = false;
     s.frameReported = false;
-    s.frameFrom = at;
+    s.frameFrom = 0;
     s.lastTime = null;
-    s.resigned = sameKey;
-    s.resumeAt = at;
-    s.seq += 1;
+    s.resumeAt = 0;
     this.issue(k);
   }
 
@@ -543,12 +586,16 @@ export class ReelPoolController {
     const player = this.players[k];
     const seq = s.seq;
     const url = s.url;
-    const at = s.resumeAt;
+    // A re-sign resumes where the reel is now (it kept playing until here).
+    let at = 0;
+    if (s.resigned) safe(() => (at = player.currentTime));
     s.issuedSeq = seq;
     s.inFlight = true;
     this.hooks.sourceAttached?.(k, s.resigned);
+    this.watchStall(k, 0);
     const settle = (ok: boolean) => {
       s.inFlight = false;
+      this.clearStall(k);
       if (!this.alive) {
         // Released meanwhile: a re-armed pool (`start`) issues the latest load again.
         s.issuedSeq = -1;
@@ -560,17 +607,23 @@ export class ReelPoolController {
         return;
       }
       s.doneSeq = seq;
-      if (!ok) {
-        const handler = s.index === null ? undefined : this.errorHandlers.get(s.index);
-        handler?.();
-        return;
+      // Playback is re-applied even if the page's handler throws.
+      try {
+        if (!ok) {
+          const handler = s.index === null ? undefined : this.errorHandlers.get(s.index);
+          handler?.();
+          return;
+        }
+        safe(() => {
+          if (player.status === "readyToPlay") s.ready = true;
+          if (at > 0) player.currentTime = at;
+          // A re-signed reel that kept playing goes on playing its new item.
+          if (s.resigned && s.wantPlay) player.play();
+        });
+      } finally {
+        this.applyPlayback();
+        this.emit();
       }
-      safe(() => {
-        if (player.status === "readyToPlay") s.ready = true;
-        if (at > 0) player.currentTime = at;
-      });
-      this.applyPlayback();
-      this.emit();
     };
     let swap: Promise<void>;
     try {
@@ -578,10 +631,42 @@ export class ReelPoolController {
     } catch {
       swap = Promise.reject(new Error("released"));
     }
+    // A throw in the page's handler is reported, never an unhandled rejection (C4).
     swap.then(
-      () => settle(true),
-      () => settle(false),
+      guardReels("player.swap_settle", () => settle(true)),
+      guardReels("player.swap_settle", () => settle(false)),
     );
+  }
+
+  /**
+   * Watches the slot's running swap for a stall (m1): phase 0 reports it at
+   * SWAP_STALL_REPORT_MS; phases 1 and 2 hand the visible page to its error
+   * path at SWAP_STALL_SKIP_MS and once more a SWAP_STALL_SKIP_MS later (a
+   * re-sign first, then the cannot-play skip). Then it stops watching.
+   */
+  private watchStall(k: number, phase: 0 | 1 | 2): void {
+    this.clearStall(k);
+    const delay = phase === 0 ? SWAP_STALL_REPORT_MS : phase === 1 ? SWAP_STALL_SKIP_MS - SWAP_STALL_REPORT_MS : SWAP_STALL_SKIP_MS;
+    this.stallTimers[k] = setTimeout(() => {
+      const s = this.slots[k];
+      this.stallTimers[k] = null;
+      if (!s.inFlight || !this.alive) return;
+      const current = s.index !== null && s.index === this.active;
+      if (phase === 0) {
+        this.hooks.swapStalled?.(k, current);
+        this.watchStall(k, 1);
+        return;
+      }
+      if (phase === 1) this.watchStall(k, 2);
+      const handler = current ? this.errorHandlers.get(s.index as number) : undefined;
+      handler?.();
+    }, delay);
+  }
+
+  private clearStall(k: number): void {
+    const t = this.stallTimers[k];
+    if (t) clearTimeout(t);
+    this.stallTimers[k] = null;
   }
 
   private rewind(k: number): void {
@@ -616,7 +701,8 @@ export class ReelPoolController {
     if (!this.alive) return;
     const may = this.screenFocused && this.appActive && !this.suspended && !this.held && this.ready && !this.userPaused;
     this.slots.forEach((s, k) => {
-      const play = may && s.index === this.active && s.url !== null && s.doneSeq === s.seq && !s.ended;
+      // A re-signed reel keeps playing while its swap runs (m3).
+      const play = may && s.index === this.active && s.url !== null && (s.doneSeq === s.seq || s.resigned) && !s.ended;
       if (!play) {
         this.pauseSlot(k);
         return;

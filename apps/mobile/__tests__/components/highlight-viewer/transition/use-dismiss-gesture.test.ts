@@ -6,6 +6,9 @@
  * committing, and the shell's closing flag making the pan inert.
  */
 import { renderHook } from "@testing-library/react-native";
+
+const mockCaptureException = jest.fn();
+jest.mock("@/lib/error-tracking/sentry", () => ({ captureException: (...a: unknown[]) => mockCaptureException(...a) }));
 import { useDismissGesture } from "@/components/highlight-viewer/transition/use-dismiss-gesture";
 
 type Handlers = Record<string, (...a: any[]) => void>;
@@ -89,5 +92,24 @@ describe("useDismissGesture", () => {
     expect(cb.onDragStart).not.toHaveBeenCalled();
     expect(cb.onCommit).not.toHaveBeenCalled();
     expect(cb.onCancel).not.toHaveBeenCalled();
+  });
+
+  it("C4 (review M2): a throw from the drag start, commit or cancel callback is reported under reels.guard, never fatal", async () => {
+    const { handlers, cb } = setup();
+    cb.onDragStart.mockImplementation(() => {
+      throw new Error("start");
+    });
+    cb.onCommit.mockImplementation(() => {
+      throw new Error("commit");
+    });
+    cb.onCancel.mockImplementation(() => {
+      throw new Error("cancel");
+    });
+    handlers.onStart({});
+    handlers.onEnd({ translationY: 140, velocityY: 0 }, true);
+    handlers.onEnd({ translationY: 10, velocityY: 0 }, true);
+    await tick();
+    const wheres = mockCaptureException.mock.calls.map((c) => c[2]["reels.guard"]).sort();
+    expect(wheres).toEqual(["dismiss.cancel", "dismiss.commit", "dismiss.drag_start"]);
   });
 });

@@ -8,6 +8,7 @@ import {
   cubeFace,
   CUBE_MAX_DEG,
   finiteOr,
+  springBackVelocity,
   cubeRelease,
   loadRetryDelay,
   lockAxis,
@@ -143,6 +144,14 @@ describe("cube faces", () => {
     expect(finiteOr(NaN, 0)).toBe(0);
     expect(finiteOr(-Infinity, 1)).toBe(1);
     expect(finiteOr(0.5, 1)).toBe(0.5);
+  });
+
+  it("m5: a spring back from a side with no face starts at rest; elsewhere it keeps the release velocity", () => {
+    expect(springBackVelocity(0.1, -12, true, false)).toBe(0);
+    expect(springBackVelocity(-0.1, 12, false, true)).toBe(0);
+    expect(springBackVelocity(0.1, -3, true, true)).toBe(-3);
+    expect(springBackVelocity(-0.1, 3, true, true)).toBe(3);
+    expect(springBackVelocity(0.1, NaN, true, true)).toBe(0);
   });
 
   it("Reduce Motion cross-fades instead of turning (S39)", () => {

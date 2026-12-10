@@ -23,6 +23,14 @@ let initialized = false;
 /** Tag prefixes that mark a funnel telemetry event (playback, upload, timekeeper mode: `lib/match-flow/timekeeper-telemetry.ts`, the stories viewer: `components/highlight-viewer/transition/viewer-closed-telemetry.ts`). */
 const TELEMETRY_TAG_PREFIXES = ["video.playback.", "video.upload.", "tk.", "reels."];
 
+/** The stories viewer's guarded-callback errors (`lib/highlight/reel-guard.ts`); the key is repeated here to keep this module free of feature imports. */
+const REELS_GUARD_TAG = "reels.guard";
+
+/** Whether an event is a stories viewer guarded-callback error (jits-19w7.3 C4). */
+export function isReelsGuardEvent(event: { tags?: Record<string, unknown> }): boolean {
+  return !!event.tags && REELS_GUARD_TAG in event.tags;
+}
+
 interface ScrubbableEvent {
   exception?: unknown;
   tags?: Record<string, unknown>;
@@ -37,7 +45,9 @@ interface ScrubbableEvent {
  * the upload abandon exception, are left exactly as they were.
  */
 export function scrubTelemetryUser<E extends ScrubbableEvent>(event: E): E {
-  if (event.exception) return event;
+  // The viewer's guarded-callback errors are scrubbed like telemetry: they
+  // are reported automatically, not by the athlete, so they carry the id only.
+  if (event.exception && !isReelsGuardEvent(event)) return event;
   const tags = event.tags ?? {};
   const isTelemetry = Object.keys(tags).some((k) => TELEMETRY_TAG_PREFIXES.some((p) => k.startsWith(p)));
   if (!isTelemetry || !event.user) return event;
@@ -99,8 +109,10 @@ export function initSentry(): void {
     enabled: !__DEV__,
     tracesSampleRate: 0.1,
     beforeSend: (event) => scrubTelemetryUser(event),
-    // Attach a screenshot of the screen at the moment an error is captured.
+    // Attach a screenshot of the screen at the moment an error is captured,
+    // except the stories viewer's guarded-callback errors (someone's reel).
     attachScreenshot: true,
+    beforeScreenshot: (event) => !isReelsGuardEvent(event),
     attachStacktrace: true,
     integrations: (integrations) => [
       ...integrations,

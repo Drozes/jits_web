@@ -9,6 +9,7 @@ import { useStoriesGestures } from "./use-stories-gestures";
 import { StoriesChromeContext, useStoriesChrome } from "./stories-chrome";
 import { StoriesGestureLayer } from "./stories-gesture-layer";
 import { StoriesCubeFace } from "./stories-cube";
+import { CubeTurnContext } from "./cube-turn";
 import { StoriesFace } from "./stories-face";
 import type { StoriesViewerProps } from "./stories-viewer-types";
 import { REEL_POOL_SIZE } from "@/lib/highlight/reel-pager-math";
@@ -77,37 +78,40 @@ export function StoriesViewer(props: StoriesViewerProps) {
     <ForceDarkTheme style={{ backgroundColor: ON_MEDIA.black }}>
       <StatusBar style="light" />
       <StoriesChromeContext.Provider value={chrome}>
-        <View testID="highlight-viewer" style={styles.fill}>
-          <StoriesGestureLayer gesture={gestures.gesture} m={m} />
-          {faceIndices(active, count, single).map((i, k) => {
-            const item = single || i === null ? null : (m.items[i] ?? null);
-            return (
-              // Keyed by the face's pooled player, never by the reel: a landing re-binds a face, it never remounts one.
-              <StoriesCubeFace key={`face-${k}`} index={i} slot={k} activeIndex={gestures.activeIndex} q={gestures.q} width={width} reduceMotion={reduceMotion} interactive={i === active}>
-                <StoriesFace
-                  index={i}
-                  slot={k}
-                  count={count}
-                  item={item}
-                  singleId={m.singleId}
-                  arrivalShare={m.arrivalShare}
-                  source={m.source}
-                  current={i === active}
-                  swiped={i !== null && m.wasSwiped(i)}
-                  method={i === null ? "open" : m.methodOf(i)}
-                  pool={m.pool}
-                  width={width}
-                  unplayable={single || i === null ? null : (m.unplayable[i] ?? null)}
-                  firstOpen={m.firstOpen}
-                  onModalChange={m.onModalChange}
-                  onVersion={m.onVersion}
-                  onUnplayable={m.onUnplayable}
-                  onClose={close}
-                />
-              </StoriesCubeFace>
-            );
-          })}
-        </View>
+        {/* The faces' video layers hide while the cube turns (their posters show). */}
+        <CubeTurnContext.Provider value={gestures.q}>
+          <View testID="highlight-viewer" style={styles.fill}>
+            <StoriesGestureLayer gesture={gestures.gesture} m={m} />
+            {faceIndices(active, count, single).map((i, k) => {
+              const item = single || i === null ? null : (m.items[i] ?? null);
+              return (
+                // Keyed by the face's pooled player, never by the reel: a landing re-binds a face, it never remounts one.
+                <StoriesCubeFace key={`face-${k}`} index={i} slot={k} activeIndex={gestures.activeIndex} q={gestures.q} width={width} reduceMotion={reduceMotion} interactive={i === active}>
+                  <StoriesFace
+                    index={i}
+                    slot={k}
+                    count={count}
+                    item={item}
+                    singleId={m.singleId}
+                    arrivalShare={m.arrivalShare}
+                    source={m.source}
+                    current={i === active}
+                    swiped={i !== null && m.wasSwiped(i)}
+                    method={i === null ? "open" : m.methodOf(i)}
+                    pool={m.pool}
+                    width={width}
+                    unplayable={single || i === null ? null : (m.unplayable[i] ?? null)}
+                    firstOpen={m.firstOpen}
+                    onModalChange={m.onModalChange}
+                    onVersion={m.onVersion}
+                    onUnplayable={m.onUnplayable}
+                    onClose={close}
+                  />
+                </StoriesCubeFace>
+              );
+            })}
+          </View>
+        </CubeTurnContext.Provider>
       </StoriesChromeContext.Provider>
     </ForceDarkTheme>
   );

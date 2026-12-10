@@ -91,6 +91,19 @@ export function cubeDragProgress(dx: number, width: number, hasPrev: boolean, ha
   return clamp(q, -1, 1);
 }
 
+/**
+ * The velocity a spring back starts with (turns per second). Toward a side
+ * with no face the turn is a damped rubber band, so it starts at rest: a hard
+ * flick there could otherwise carry the spring past `CUBE_EDGE_MAX` and show
+ * the void behind the face (jits-19w7.3 review m5).
+ */
+export function springBackVelocity(q: number, velocity: number, hasPrev: boolean, hasNext: boolean): number {
+  "worklet";
+  if (!Number.isFinite(velocity)) return 0;
+  if ((q > 0 && !hasNext) || (q < 0 && !hasPrev)) return 0;
+  return velocity;
+}
+
 /** The finger's travel as a share of the width (q > 0 toward next), undamped: what a release is judged on. */
 export function cubeDragTravel(dx: number, width: number): number {
   "worklet";

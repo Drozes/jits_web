@@ -62,9 +62,14 @@ const mockTrack = jest.fn();
 const mockFlush = jest.fn();
 jest.mock("@/lib/highlight/reel-seen", () => ({ createWatchedTracker: () => ({ track: mockTrack, flush: mockFlush }) }));
 const mockCapture = jest.fn();
-jest.mock("@/lib/error-tracking/sentry", () => ({ captureMessage: (...a: unknown[]) => mockCapture(...a) }));
+const mockCaptureException = jest.fn();
+jest.mock("@/lib/error-tracking/sentry", () => ({
+  captureMessage: (...a: unknown[]) => mockCapture(...a),
+  captureException: (...a: unknown[]) => mockCaptureException(...a),
+}));
 
 import { ViewerShell } from "@/components/highlight-viewer/transition/viewer-shell";
+import * as rowRegistry from "@/lib/highlight/reel-row-registry";
 import { __resetReelRowsForTests, registerReelRow } from "@/lib/highlight/reel-row-registry";
 import { __resetReelSessionsForTests, createReelSession } from "@/lib/highlight/reel-viewer-session";
 import { reel } from "../../../support/reel-fixtures";
@@ -385,5 +390,30 @@ describe("ViewerShell: one re-read at close (8.9, review S3)", () => {
     const { unmount } = render(<ViewerShell mode={laneMode()} />);
     unmount();
     expect(mockFlush).toHaveBeenCalled();
+  });
+});
+
+describe("ViewerShell: callbacks outside React's error boundary (jits-19w7.3 C4, review M2)", () => {
+  it("a throw while Android back closes is reported under reels.guard and back is still consumed", async () => {
+    const handlers: (() => boolean)[] = [];
+    const spy = jest.spyOn(BackHandler, "addEventListener").mockImplementation((_e, h) => {
+      handlers.push(h as () => boolean);
+      return { remove: jest.fn() };
+    });
+    const follow = jest.spyOn(rowRegistry, "followReelRow").mockImplementation(() => {
+      throw new Error("boom");
+    });
+    render(<ViewerShell mode={laneMode()} />);
+    let consumed = false;
+    expect(() =>
+      act(() => {
+        consumed = handlers[handlers.length - 1]();
+      }),
+    ).not.toThrow();
+    await flush();
+    expect(consumed).toBe(true);
+    expect(mockCaptureException).toHaveBeenCalledWith(expect.any(Error), undefined, { "reels.guard": "shell.back" });
+    follow.mockRestore();
+    spy.mockRestore();
   });
 });
