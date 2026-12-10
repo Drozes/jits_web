@@ -4,6 +4,7 @@ import { Image } from "expo-image";
 import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { Clapperboard } from "lucide-react-native";
 import type { ReelItem } from "@/lib/highlight/reel-types";
+import { highlightPosterCacheKey } from "@/lib/highlight/poster-cache-key";
 import { useReduceMotion } from "@/lib/motion";
 import { ON_MEDIA } from "@/lib/theme/palette";
 import { useThemedTokens } from "@/lib/theme/use-theme";
@@ -77,7 +78,7 @@ export function ReadyTile({
             {item.posterUrl ? (
               <Image
                 // Keyed by the storage path: a re-signed URL reuses the cached image.
-                source={{ uri: item.posterUrl, cacheKey: item.posterPath ?? undefined }}
+                source={{ uri: item.posterUrl, cacheKey: highlightPosterCacheKey(item.posterPath) }}
                 style={{ position: "absolute", top: 0, left: 0, width, height }}
                 contentFit="cover"
                 contentPosition="center"

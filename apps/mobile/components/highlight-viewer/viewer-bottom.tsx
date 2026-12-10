@@ -5,7 +5,6 @@ import type { ReelMetaInfo } from "@/lib/highlight/reel-meta";
 import { ViewerMeta } from "./viewer-meta";
 import { ViewerActions } from "./viewer-actions";
 import { ReelOverlay } from "./reel-overlay";
-import { reelTopLine } from "./reel-top-line";
 import { ArrivalShareBar, showArrivalShareBar } from "./arrival-share-bar";
 import type { ReelBinding } from "./reel-binding";
 import type { ViewerShare } from "./use-viewer-share";
@@ -31,12 +30,8 @@ export function ViewerBottom(p: {
 }) {
   const { binding, progress, vs, entry, shareEnabled } = p;
   const bar = showArrivalShareBar({ source: p.source, arrivalShare: binding.arrivalShare === true, outcome: p.outcome, canManage: binding.canManage, shareEnabled, primaryPath: vs.share.activePath });
-  const top = reelTopLine(binding);
   return (
     <ReelOverlay
-      pool={binding.pool}
-      index={binding.index}
-      top={top}
       meta={<ViewerMeta progress={progress} meta={p.meta} />}
       rail={
         <ViewerActions

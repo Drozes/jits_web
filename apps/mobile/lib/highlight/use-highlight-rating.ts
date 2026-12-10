@@ -43,6 +43,11 @@ export interface UseHighlightRatingResult {
   submit: (kind: FeedbackSubmitKind, payload: FeedbackPayload) => void;
   /** The sheet finished closing (swipe, backdrop, or after a submit). */
   onSheetClosed: () => void;
+  /**
+   * Asks the open sheet to close, as a swipe would (Android back in the reel
+   * viewer); `onSheetClosed` follows. Ignored while a submit runs.
+   */
+  closeSheet: () => void;
 }
 
 /**
@@ -178,6 +183,11 @@ export function useHighlightRating(
     [submit],
   );
 
+  const closeSheet = React.useCallback(() => {
+    if (busyRef.current) return;
+    setSheetOpen(false);
+  }, []);
+
   const onSheetClosed = React.useCallback(() => {
     const session = sessionRef.current;
     sessionRef.current = null;
@@ -198,5 +208,6 @@ export function useHighlightRating(
     openImprove,
     submit: submitAndForget,
     onSheetClosed,
+    closeSheet,
   };
 }

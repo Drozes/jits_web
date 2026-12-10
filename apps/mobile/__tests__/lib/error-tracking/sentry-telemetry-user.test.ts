@@ -1,4 +1,4 @@
-import { scrubTelemetryUser } from "@/lib/error-tracking/sentry";
+import { isReelsGuardEvent, scrubTelemetryUser } from "@/lib/error-tracking/sentry";
 
 /** m7: funnel telemetry carries the athlete id only; error events are untouched. */
 const USER = { id: "athlete-1", email: "kai@example.com", username: "kai", name: "kai" };
@@ -19,9 +19,25 @@ describe("scrubTelemetryUser", () => {
     expect(scrubTelemetryUser(event).user).toEqual({ id: "athlete-1", ip_address: null });
   });
 
+  it("keeps only the id on the stories viewer funnel (the reels. prefix, specs/matches-tab 8.10)", () => {
+    const event = {
+      message: "reels.viewer_closed",
+      tags: { "reels.lane": "home", "reels.reason": "button", "reels.transition": "zoom" },
+      user: { ...USER },
+    };
+    expect(scrubTelemetryUser(event).user).toEqual({ id: "athlete-1", ip_address: null });
+  });
+
   it("leaves error events alone, even with a telemetry tag", () => {
     const event = { exception: { values: [] }, tags: { "video.upload.outcome": "abandoned" }, user: { ...USER } };
     expect(scrubTelemetryUser(event).user).toEqual(USER);
+  });
+
+  it("keeps only the id on the stories viewer's guarded-callback errors (jits-19w7.3 C4, review m6)", () => {
+    const event = { exception: { values: [] }, tags: { "reels.guard": "player.time_update" }, user: { ...USER } };
+    expect(scrubTelemetryUser(event).user).toEqual({ id: "athlete-1", ip_address: null });
+    expect(isReelsGuardEvent(event)).toBe(true);
+    expect(isReelsGuardEvent({ tags: { "app.build": "25" } })).toBe(false);
   });
 
   it("leaves other messages (feedback, bug reports) alone", () => {
