@@ -54,10 +54,12 @@ jest.mock("@/lib/auth/hooks", () => ({
 }));
 const mockProfileRefetch = jest.fn();
 const mockHistory: Record<string, unknown>[] = [];
+const mockGym: { name: string | null; status: string | null } = { name: null, status: null };
 jest.mock("@/lib/profile/use-profile-data", () => ({
   useProfileData: () => ({
     stats: { wins: 3, losses: 1, totalMatches: 4, winStreak: 1, bestWinStreak: 2, winRate: 75 },
-    gymName: null,
+    gymName: mockGym.name,
+    gymStatus: mockGym.status,
     eloThisMonth: 0,
     history: mockHistory,
     isLoading: false,
@@ -84,7 +86,13 @@ function mockStub(testID: string) {
   const RN = require("react-native");
   return () => R.createElement(RN.View, { testID });
 }
-jest.mock("@/components/profile/profile-header", () => ({ ProfileHeader: mockStub("profile-header") }));
+const mockHeaderProps = jest.fn();
+jest.mock("@/components/profile/profile-header", () => ({
+  ProfileHeader: (props: unknown) => {
+    mockHeaderProps(props);
+    return mockStub("profile-header")();
+  },
+}));
 jest.mock("@/components/profile/profile-quick-stats", () => ({ ProfileQuickStats: mockStub("quick-stats") }));
 jest.mock("@/components/profile/account-section", () => ({ AccountSection: mockStub("account") }));
 jest.mock("@/components/notifications/notification-bell", () => ({
@@ -112,6 +120,8 @@ beforeEach(() => {
   __resetArenaStoreForTests();
   mockFocusCallbacks.length = 0;
   mockHistory.length = 0;
+  mockGym.name = null;
+  mockGym.status = null;
   jest.spyOn(Date, "now").mockImplementation(() => mockNow);
 });
 
@@ -232,6 +242,17 @@ describe("Profile tab", () => {
     expect(getByTestId("share-sheet")).toBeTruthy();
     expect(mockShareAthlete).toHaveBeenCalledWith(
       expect.objectContaining({ id: "me-1", displayName: "Me", elo: 1200, wins: 3, losses: 1 }),
+    );
+  });
+});
+
+describe("Profile gym status (jits-6mk1.5)", () => {
+  it("passes the gym's status to the header, so an unlisted gym shows NOT LISTED YET", () => {
+    mockGym.name = "Ronin BJJ";
+    mockGym.status = "unlisted";
+    render(<ProfileScreen />);
+    expect(mockHeaderProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ gymName: "Ronin BJJ", gymStatus: "unlisted" }),
     );
   });
 });

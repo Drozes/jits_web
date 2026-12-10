@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Modal, Platform, Pressable, Text, View } from "react-native";
+import { Keyboard, Modal, Platform, Pressable, Text, View } from "react-native";
 import { StatePressable } from "@/components/ui/state-pressable";
 import { PressableScale } from "@/components/ui/pressable-scale";
 import DateTimePicker, {
@@ -13,6 +13,9 @@ import { ON_MEDIA } from "@/lib/theme/palette";
 import { useModalAnimation } from "@/lib/motion";
 import { SHEET_RADIUS } from "@/components/ui/sheet";
 import { EloField } from "./elo-form-field";
+
+/** Present anyway if `keyboardDidHide` never arrives (hardware keyboard, Android). */
+export const KEYBOARD_HIDE_FALLBACK_MS = 400;
 
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -94,7 +97,7 @@ export function DateOfBirthPicker({ value, onChange }: DateOfBirthPickerProps) {
     });
   };
 
-  const open = () => {
+  const present = () => {
     if (Platform.OS === "android") {
       openAndroid();
       return;
@@ -102,6 +105,34 @@ export function DateOfBirthPicker({ value, onChange }: DateOfBirthPickerProps) {
     setDraft(fromYmd(value) ?? maximumDate);
     setTouched(false);
     setIosOpen(true);
+  };
+
+  // One tap opens the picker even while a text field above has the keyboard
+  // up (jits-6mk1.4 review d): dismiss it first, and present once it is gone
+  // (iOS would otherwise drop the sheet presented mid keyboard animation).
+  // Set while a tap waits for the keyboard to hide: a second tap in that
+  // window adds no second listener or timer, so the picker opens once.
+  const presentingRef = React.useRef(false);
+  const open = () => {
+    if (presentingRef.current) return;
+    if (!Keyboard.isVisible()) {
+      Keyboard.dismiss();
+      present();
+      return;
+    }
+    presentingRef.current = true;
+    let done = false;
+    const go = () => {
+      if (done) return;
+      done = true;
+      presentingRef.current = false;
+      sub.remove();
+      clearTimeout(fallback);
+      present();
+    };
+    const sub = Keyboard.addListener("keyboardDidHide", go);
+    const fallback = setTimeout(go, KEYBOARD_HIDE_FALLBACK_MS);
+    Keyboard.dismiss();
   };
 
   const confirmIos = () => {

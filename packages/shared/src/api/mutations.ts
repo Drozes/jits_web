@@ -1064,6 +1064,10 @@ export async function removePushDeviceByToken(
 // Gym mutations
 // ---------------------------------------------------------------------------
 
+type GymsInsert = Database["public"]["Tables"]["gyms"]["Insert"];
+/** A client gym insert: the trigger-maintained keys are never sent. */
+type GymClientInsert = Omit<GymsInsert, "normalized_name" | "core_key" | "city_key" | "normalizer_version">;
+
 interface CreateGymParams {
   name: string;
   city: string;
@@ -1074,9 +1078,14 @@ export async function createGym(
   supabase: Client,
   params: CreateGymParams,
 ): Promise<Result<{ id: string }>> {
+  // Exactly {name, city}: the key columns (jr_be-8csw) are filled by the
+  // BEFORE INSERT trigger, and sending them would fail with PGRST204 on a
+  // backend that does not have them yet. The server coerces a client insert
+  // to `unlisted` (T5); J6 retires this.
+  const payload: GymClientInsert = { name: params.name, city: params.city };
   const { data, error } = await supabase
     .from("gyms")
-    .insert({ name: params.name, city: params.city })
+    .insert(payload as GymsInsert)
     .select("id")
     .single();
 

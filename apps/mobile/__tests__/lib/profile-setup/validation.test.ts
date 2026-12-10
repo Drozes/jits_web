@@ -7,7 +7,7 @@ import {
   gymInstagramField,
   planGymInstagramWrite,
 } from "@/lib/profile-setup/gym-instagram";
-import { FREE_AGENT_OPTION } from "@/components/profile-setup/types";
+import { FREE_AGENT_OPTION, NEW_GYM_OPTION } from "@/components/profile-setup/types";
 
 const IDENTITY = {
   firstName: "Marcus",
@@ -52,40 +52,54 @@ describe("isTrainingComplete (Where You Train)", () => {
       isTrainingComplete({ ...base, gymId: FREE_AGENT_OPTION, gymInstagram: "bad handle" }),
     ).toBe(true);
   });
+
+  it("needs the draft for a new gym, and ignores the hidden gym handle then (jits-6mk1.3)", () => {
+    expect(isTrainingComplete({ ...base, gymId: NEW_GYM_OPTION })).toBe(false);
+    expect(
+      isTrainingComplete({ ...base, gymId: NEW_GYM_OPTION, newGym: { name: "Ronin BJJ", cityLabel: "Toronto, ON, CA", instagram: "", staffClaim: false, typed: "ronin bjj" }, gymInstagram: "bad handle" }),
+    ).toBe(true);
+    expect(gymInstagramField(NEW_GYM_OPTION, null, { managedGymIds: [], isAdmin: true }).visible).toBe(false);
+  });
 });
 
 describe("gym Instagram field + write plan", () => {
-  const gyms = [
-    { id: "g1", name: "Atos", city: "Austin", instagram_handle: "atos" },
-    { id: "g2", name: "Blank", city: "Austin", instagram_handle: null },
-  ];
+  // The selected gym (`values.gym`) carries its own stored handle (jits-jtqh).
+  const G1 = { id: "g1", instagramHandle: "atos" };
+  const G2 = { id: "g2", instagramHandle: null };
   const member = { managedGymIds: [], isAdmin: false };
   const manager = { managedGymIds: ["g1"], isAdmin: false };
 
   it("is hidden for free agents and before a gym is picked", () => {
-    expect(gymInstagramField(FREE_AGENT_OPTION, gyms, member).visible).toBe(false);
-    expect(gymInstagramField("", gyms, member).visible).toBe(false);
+    expect(gymInstagramField(FREE_AGENT_OPTION, null, member).visible).toBe(false);
+    expect(gymInstagramField("", null, member).visible).toBe(false);
   });
 
   it("is read-only for a member when the gym already has a handle", () => {
-    expect(gymInstagramField("g1", gyms, member)).toMatchObject({ visible: true, readOnly: true });
-    expect(gymInstagramField("g2", gyms, member)).toMatchObject({ visible: true, readOnly: false });
+    expect(gymInstagramField("g1", G1, member)).toMatchObject({ visible: true, readOnly: true });
+    expect(gymInstagramField("g2", G2, member)).toMatchObject({ visible: true, readOnly: false });
+  });
+
+  it("reads the stored handle only from the selected gym itself", () => {
+    expect(gymInstagramField("g1", G1, member).storedHandle).toBe("atos");
+    // A gym id with no matching selected gym (e.g. a failed current-gym read) has no stored handle.
+    expect(gymInstagramField("g1", G2, member)).toMatchObject({ storedHandle: null, readOnly: false });
+    expect(gymInstagramField("g1", null, member)).toMatchObject({ storedHandle: null, readOnly: false });
   });
 
   it("is editable for the gym's manager and for admins", () => {
-    expect(gymInstagramField("g1", gyms, manager).readOnly).toBe(false);
-    expect(gymInstagramField("g1", gyms, { managedGymIds: [], isAdmin: true }).readOnly).toBe(false);
+    expect(gymInstagramField("g1", G1, manager).readOnly).toBe(false);
+    expect(gymInstagramField("g1", G1, { managedGymIds: [], isAdmin: true }).readOnly).toBe(false);
   });
 
   it("plans a normalized write only when the handle changed", () => {
-    const blank = gymInstagramField("g2", gyms, member);
+    const blank = gymInstagramField("g2", G2, member);
     expect(planGymInstagramWrite({ gymId: "g2", gymInstagram: "@NewGym" }, blank)).toEqual({
       gymId: "g2",
       handle: "newgym",
     });
     expect(planGymInstagramWrite({ gymId: "g2", gymInstagram: "" }, blank)).toBeNull();
 
-    const managed = gymInstagramField("g1", gyms, manager);
+    const managed = gymInstagramField("g1", G1, manager);
     expect(planGymInstagramWrite({ gymId: "g1", gymInstagram: "@ATOS" }, managed)).toBeNull();
     // A manager clearing sends "" (the RPC normalizes it to NULL).
     expect(planGymInstagramWrite({ gymId: "g1", gymInstagram: "" }, managed)).toEqual({
@@ -95,9 +109,9 @@ describe("gym Instagram field + write plan", () => {
   });
 
   it("never writes a read-only or hidden field", () => {
-    const readOnly = gymInstagramField("g1", gyms, member);
+    const readOnly = gymInstagramField("g1", G1, member);
     expect(planGymInstagramWrite({ gymId: "g1", gymInstagram: "@other" }, readOnly)).toBeNull();
-    const hidden = gymInstagramField(FREE_AGENT_OPTION, gyms, member);
+    const hidden = gymInstagramField(FREE_AGENT_OPTION, null, member);
     expect(
       planGymInstagramWrite({ gymId: FREE_AGENT_OPTION, gymInstagram: "@x" }, hidden),
     ).toBeNull();

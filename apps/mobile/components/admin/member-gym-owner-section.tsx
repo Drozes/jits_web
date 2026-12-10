@@ -2,33 +2,33 @@ import * as React from "react";
 import { Alert, Pressable, Text, View } from "react-native";
 import { Button } from "@/components/ui/elo-system/button";
 import { Plate } from "@/components/ui/elo-system";
-import { NativeSelect } from "@/components/ui/native-select";
+import { SearchSelect } from "@/components/ui/search-select";
 import { toast } from "@/components/ui/toast";
 import { useManagedGyms } from "@/lib/admin/use-managed-gyms";
+import { useListedGymSearch } from "@/lib/admin/use-listed-gym-search";
 import { supabase } from "@/lib/supabase/client";
 import { addGymManager, removeGymManager } from "@jits/shared/api/mutations";
-import type {
-  AdminAthlete,
-  AdminManagedGym,
-  GymOption,
-} from "@jits/shared/api/queries";
+import { formatGymCityLabel } from "@jits/shared/gyms";
+import type { AdminAthlete, AdminManagedGym } from "@jits/shared/api/queries";
+
+export const GYM_OWNER_SEARCH_HINT = "Type at least 2 letters to search listed gyms.";
+export const GYM_OWNER_SEARCH_ERROR = "Couldn't search gyms. Try again.";
 
 /**
  * Gym-owner (gym_managers) manager for one selected member. Lists the gyms the
- * member owns (with revoke) and a gym picker to grant a new one. Available gyms
- * exclude already-owned ones; the list reloads after every grant/revoke. Any
- * admin can use this (the server gates on is_admin()).
+ * member owns (with revoke) and a gym picker to grant a new one. The picker
+ * searches listed gyms on the server (`search_gyms` with listed-only, as the
+ * merge picker does), never a full gym list (jits-jtqh); results exclude
+ * already-owned gyms, and the owned list reloads after every grant/revoke.
+ * Any admin can use this (the server gates on is_admin()).
  */
-export function MemberGymOwnerSection({
-  member,
-  gyms,
-}: {
-  member: AdminAthlete;
-  gyms: GymOption[];
-}) {
+export function MemberGymOwnerSection({ member }: { member: AdminAthlete }) {
   const { gyms: managed, isLoading, reload } = useManagedGyms(member.id);
-  const [pendingGymId, setPendingGymId] = React.useState("");
+  const [pending, setPending] = React.useState<{ id: string; name: string } | null>(null);
+  const pendingGymId = pending?.id ?? "";
   const [busy, setBusy] = React.useState(false);
+  const [query, setQuery] = React.useState("");
+  const search = useListedGymSearch(query, null);
 
   const managedIds = React.useMemo(
     () => new Set(managed.map((g) => g.gym_id)),
@@ -36,17 +36,22 @@ export function MemberGymOwnerSection({
   );
   const available = React.useMemo(
     () =>
-      gyms
+      search.results
         .filter((g) => !managedIds.has(g.id))
         .map((g) => ({
-          label: g.city ? `${g.name} — ${g.city}` : g.name,
+          label: g.name,
           value: g.id,
+          subtitle: formatGymCityLabel(g.city_label) ?? undefined,
         })),
-    [gyms, managedIds],
+    [search.results, managedIds],
   );
+  const pickGym = (id: string) => {
+    const row = search.results.find((g) => g.id === id);
+    if (row) setPending({ id: row.id, name: row.name });
+  };
 
   // Reset the pending pick when switching members.
-  React.useEffect(() => setPendingGymId(""), [member.id]);
+  React.useEffect(() => setPending(null), [member.id]);
 
   const handleAdd = React.useCallback(async () => {
     if (!pendingGymId) return;
@@ -58,7 +63,7 @@ export function MemberGymOwnerSection({
     setBusy(false);
     if (result.ok) {
       toast.success(`${member.display_name} is now a gym owner`);
-      setPendingGymId("");
+      setPending(null);
       reload();
     } else {
       toast.error(result.error.message);
@@ -145,13 +150,20 @@ export function MemberGymOwnerSection({
         <Text className="font-mono tabular-nums text-micro text-ink-3 uppercase tracking-caps-l">
           ADD GYM
         </Text>
-        <NativeSelect
+        <SearchSelect
+          testID="admin-gym-owner-gym"
           value={pendingGymId}
-          onValueChange={setPendingGymId}
+          displayLabel={pending?.name}
+          onSelect={pickGym}
           options={available}
+          onQueryChange={setQuery}
+          loading={search.loading}
+          errorText={search.failed ? GYM_OWNER_SEARCH_ERROR : undefined}
           placeholder="Select a gym"
           title="Gyms"
-          searchPlaceholder="Search gyms"
+          searchPlaceholder="Search listed gyms"
+          emptyHint={GYM_OWNER_SEARCH_HINT}
+          noMatchesText={query.length < 2 ? GYM_OWNER_SEARCH_HINT : "No listed gyms match."}
         />
         <Button
           variant="secondary"

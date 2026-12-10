@@ -1023,3 +1023,82 @@ describe("timekeeper mode, simplified: the no-link kinds and the weight dispute 
     expect(getTimekeeperNotice()).toBeNull();
   });
 });
+
+describe("unlisted gym pushes (spec gym-signup-private-gyms 8.8, jits-6mk1.5)", () => {
+  const ME = "0c1d2e3f-4a5b-4c6d-8e7f-aabbccddeeff";
+  const GYM = "0c1d2e3f-4a5b-4c6d-8e7f-112233445566";
+  const PROFILE = `/athlete/${ME}`;
+  const ADMIN_GYMS = "/settings/admin/unlisted-gyms";
+  /** As jr_be `buildGymPush` (social-payload.ts) builds it: type "gym", kind, gym_id and one link. */
+  const gym = (kind: string, link: Record<string, string>) => ({ type: "gym", kind, gym_id: GYM, ...link });
+
+  beforeEach(async () => {
+    markNotificationRouterReady();
+    await flush();
+  });
+
+  it.each(["gym_published", "gym_merged", "gym_detached"])("%s opens the athlete's profile via profile_href", (kind) => {
+    expect(notificationTarget(gym(kind, { profile_href: PROFILE }))).toBe(PROFILE);
+    tap(gym(kind, { profile_href: PROFILE }));
+    expect(mockPush).toHaveBeenCalledWith(PROFILE);
+  });
+
+  it.each(["admin_unlisted_gym_created", "admin_unlisted_gym_three"])("%s opens Admin > Unlisted gyms via admin_href", (kind) => {
+    expect(notificationTarget(gym(kind, { admin_href: ADMIN_GYMS }))).toBe(ADMIN_GYMS);
+    tap(gym(kind, { admin_href: ADMIN_GYMS }));
+    expect(mockPush).toHaveBeenCalledWith(ADMIN_GYMS);
+  });
+
+  it("the timekeeper reviews admin_href still opens", () => {
+    expect(notificationTarget({ admin_href: "/settings/admin/timekeeper-reviews" })).toBe(
+      "/settings/admin/timekeeper-reviews",
+    );
+  });
+
+  it("only the exact admin hrefs are accepted (no prefix, no lookalikes, no other admin page)", () => {
+    expect(notificationTarget(gym("admin_unlisted_gym_created", { admin_href: `${ADMIN_GYMS}/x` }))).toBeNull();
+    expect(notificationTarget(gym("admin_unlisted_gym_created", { admin_href: `${ADMIN_GYMS}?a=1` }))).toBeNull();
+    expect(notificationTarget(gym("admin_unlisted_gym_created", { admin_href: `https://evil.example${ADMIN_GYMS}` }))).toBeNull();
+    expect(notificationTarget(gym("admin_unlisted_gym_created", { admin_href: "/settings/admin/members" }))).toBeNull();
+    expect(notificationTarget(gym("admin_unlisted_gym_created", { admin_href: 42 as never }))).toBeNull();
+  });
+
+  it("a malformed profile_href goes nowhere", () => {
+    expect(notificationTarget(gym("gym_published", { profile_href: "/athlete/x" }))).toBeNull();
+    expect(notificationTarget(gym("gym_merged", { profile_href: `${PROFILE}/../settings` }))).toBeNull();
+  });
+
+  it("a gym push tapped during a match is held, never dropped, and opens after the exit", async () => {
+    const leave = enterMatch();
+    expect(holdsDuringMatch(gym("gym_published", { profile_href: PROFILE }))).toBe(true);
+    expect(dropsDuringMatch(gym("gym_published", { profile_href: PROFILE }))).toBe(false);
+    tap(gym("gym_merged", { profile_href: PROFILE }), "gym-held");
+    expect(mockPush).not.toHaveBeenCalled();
+    leave();
+    await tick();
+    expect(mockPush).toHaveBeenCalledWith(PROFILE);
+    expect(mockPush).toHaveBeenCalledTimes(1);
+  });
+
+  it("an unlisted gym admin alert tapped during a match is held like a timekeeper review", async () => {
+    const leave = enterMatch();
+    tap(gym("admin_unlisted_gym_three", { admin_href: ADMIN_GYMS }), "gym-admin-held");
+    expect(mockPush).not.toHaveBeenCalled();
+    leave();
+    await tick();
+    expect(mockPush).toHaveBeenCalledWith(ADMIN_GYMS);
+  });
+
+  it("a friend's profile_href push (not type gym) is not held: unchanged behaviour", () => {
+    expect(holdsDuringMatch({ type: "friend", profile_href: PROFILE })).toBe(false);
+  });
+
+  it("a gym push cold start opens once the router is ready", async () => {
+    resetNotificationRoutingForTests();
+    mockGetLast.mockResolvedValue(response(gym("gym_published", { profile_href: PROFILE }), "cold-gym"));
+    markNotificationRouterReady();
+    await flush();
+    expect(mockPush).toHaveBeenCalledWith(PROFILE);
+    expect(mockPush).toHaveBeenCalledTimes(1);
+  });
+});

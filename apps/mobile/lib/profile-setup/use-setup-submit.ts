@@ -7,11 +7,49 @@ import { formatInstagramHandle, normalizeInstagramHandle } from "@jits/shared/ut
 import { supabase } from "@/lib/supabase/client";
 import { useAuth } from "@/lib/auth/hooks";
 import { toast } from "@/components/ui/toast";
+import { setMyHomeGym, type GymDomainError, type SetMyHomeGymInput } from "@jits/shared/api/gyms";
 import {
   FREE_AGENT_OPTION,
+  NEW_GYM_OPTION,
   type WizardValues,
 } from "../../components/profile-setup/types";
 import { planGymInstagramWrite, type GymInstagramField } from "./gym-instagram";
+import { GYM_COPY, youJoined } from "./gym-copy";
+
+/** What `submit` resolved with: `code` is the gym error's code on a refusal. */
+export type SetupSubmitOutcome = { ok: true } | { ok: false; code?: string };
+
+/** The `set_my_home_gym` call for the step's gym choice, or null when nothing is picked. */
+export function homeGymInput(values: WizardValues): SetMyHomeGymInput | null {
+  if (values.gymId === FREE_AGENT_OPTION) return { mode: "free_agent" };
+  if (values.gymId === NEW_GYM_OPTION) {
+    const d = values.newGym;
+    if (!d) return null;
+    return {
+      mode: "new",
+      name: d.name,
+      cityLabel: d.cityLabel,
+      instagram: normalizeInstagramHandle(d.instagram),
+      staffClaim: d.staffClaim,
+    };
+  }
+  return values.gymId ? { mode: "existing", gymId: values.gymId } : null;
+}
+
+/**
+ * Inline copy for a `set_my_home_gym` refusal (spec 9.4): the mapped copy for
+ * the gym codes, a plain fallback for anything unexpected (network, missing
+ * function, unknown server error). The profile is already saved by then.
+ */
+export function homeGymErrorMessage(error: GymDomainError, hasGymField = true): string {
+  // Invite setup saves a free agent with no gym on screen: a missing backend
+  // or a sign-in problem must not talk about a gym (review minor 4).
+  if (!hasGymField && (error.code === "RPC_MISSING" || error.code === "NOT_AUTHORIZED" || !error.hint)) {
+    return GYM_COPY.saveFailedNeutral;
+  }
+  if (error.hint || error.code === "GYM_CHANGED_RETRY") return error.message;
+  return GYM_COPY.gymSaveFailed;
+}
 
 /**
  * The client validates the handle first, so a CHECK violation (23514) on
@@ -32,23 +70,29 @@ interface UseSetupSubmitArgs {
   onAfterTos: () => void;
   /** Gym Instagram field state for the gym picked at submit time. */
   gymInstagramFor: (gymId: string) => GymInstagramField;
+  /** False on a screen with no gym field (invite setup): neutral save errors. Default true. */
+  hasGymField?: boolean;
 }
 
 /**
- * Mirrors `apps/web/app/profile/setup/use-setup-submit.ts`:
- *   1. TOS acceptance INSERTs into `waiver_acknowledgements` with the same
- *      shape (`athlete_id`, `waiver_id`).
- *   2. Submit either UPDATEs an existing athlete row or INSERTs a new one
- *      (`auth_user_id` is required on insert because there is no row yet
- *      when the user has just signed up).
- *   3. Sets the gym's Instagram handle via `set_gym_instagram_handle`, only
- *      AFTER the athletes write: a non-manager may only fill the handle of
- *      their own primary gym, so `primary_gym_id` must already be saved. A
- *      failure or `applied: false` is non-blocking (the profile is saved) and
- *      is reported with the final toast.
- *   4. Verifies the trigger flipped status to `active`, then calls
- *      `refreshAthlete()` so the AuthContext reflects the activated state
- *      before we navigate.
+ * The setup step's submit (spec 5.1 step 6, jits-6mk1.3):
+ *   1. TOS acceptance INSERTs into `waiver_acknowledgements` (`acceptTos`).
+ *   2. Submit UPDATEs the athlete's profile fields, or INSERTs the row when
+ *      there is none yet (`auth_user_id` is required then), WITHOUT
+ *      `primary_gym_id` or `free_agent`.
+ *   3. Sets the gym with ONE atomic `set_my_home_gym` (free agent, an existing
+ *      gym, or a New gym draft that the server creates or joins); a pending
+ *      athlete with complete fields activates inside that call. A refusal
+ *      keeps the athlete on the step with inline copy; the profile is saved,
+ *      and a retry is safe (the call is idempotent, and a row inserted by a
+ *      failed attempt is updated, not inserted again).
+ *   4. For a picked gym only, sets its Instagram handle via
+ *      `set_gym_instagram_handle` AFTER step 3 (a member may only fill the
+ *      handle of their own gym). A failure or `applied: false` is non-blocking
+ *      and reported with the final toast. A new gym's handle went in step 3.
+ *   5. Records the waiver acknowledgement, verifies the trigger flipped status
+ *      to `active`, then calls `refreshAthlete()` before routing.
+ * A second tap while a submit runs is ignored.
  */
 export function useSetupSubmit({
   athleteId,
@@ -57,11 +101,18 @@ export function useSetupSubmit({
   isEditing,
   onAfterTos,
   gymInstagramFor,
+  hasGymField = true,
 }: UseSetupSubmitArgs) {
   const router = useRouter();
   const { refreshAthlete } = useAuth();
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const inFlight = React.useRef(false);
+  // The shown error came from set_my_home_gym (e.g. GYM_EXISTS): it goes
+  // stale once the athlete changes their gym choice.
+  const gymErrorShown = React.useRef(false);
+  // The row a previous attempt inserted: a retry updates it.
+  const insertedId = React.useRef<string | null>(null);
 
   const acceptTos = React.useCallback(async () => {
     // Only the edit/re-setup path reaches here with an existing athlete row;
@@ -92,16 +143,17 @@ export function useSetupSubmit({
     onAfterTos();
   }, [athleteId, waiverId, onAfterTos]);
 
-  const submit = React.useCallback(
-    async (values: WizardValues) => {
-      setLoading(true);
-      setError(null);
+  const run = React.useCallback(
+    async (values: WizardValues): Promise<SetupSubmitOutcome> => {
+      const gymInput = homeGymInput(values);
+      if (!gymInput) {
+        setError("Pick your home gym.");
+        return { ok: false };
+      }
 
       const firstName = values.firstName.trim();
       const lastName = values.lastName.trim();
-      // Free-agent is derived from the gym picker sentinel; never send the
-      // sentinel as a primary_gym_id. City is required, always written trimmed.
-      const freeAgent = values.gymId === FREE_AGENT_OPTION;
+      // No gym fields here: set_my_home_gym owns primary_gym_id / free_agent.
       const basePayload = {
         first_name: firstName,
         last_name: lastName,
@@ -112,28 +164,24 @@ export function useSetupSubmit({
         gender: values.gender,
         date_of_birth: values.dateOfBirth || null,
         city: values.city.trim(),
-        free_agent: freeAgent,
-        primary_gym_id: freeAgent ? null : values.gymId || null,
         // The server trigger normalizes too; blank clears (NULL).
         instagram_handle: normalizeInstagramHandle(values.instagram),
       };
 
-      let resolvedAthleteId = athleteId;
-      if (athleteId) {
+      let resolvedAthleteId = athleteId ?? insertedId.current;
+      if (resolvedAthleteId) {
         const { error: saveError } = await supabase
           .from("athletes")
           .update(basePayload)
-          .eq("id", athleteId);
+          .eq("id", resolvedAthleteId);
         if (saveError) {
           setError(athleteSaveMessage(saveError));
-          setLoading(false);
-          return;
+          return { ok: false };
         }
       } else {
         if (!authUserId) {
           setError("Missing auth user. Please sign in again.");
-          setLoading(false);
-          return;
+          return { ok: false };
         }
         const { data: inserted, error: saveError } = await supabase
           .from("athletes")
@@ -144,34 +192,15 @@ export function useSetupSubmit({
           setError(
             saveError ? athleteSaveMessage(saveError) : "Failed to create athlete profile.",
           );
-          setLoading(false);
-          return;
+          return { ok: false };
         }
         resolvedAthleteId = inserted.id;
+        insertedId.current = inserted.id;
       }
 
-      // Only after the athletes write (primary_gym_id saved), see step 3.
-      // Surfaced with the final toast: back-to-back toasts replace each other.
-      let gymNotice: { type: "error" | "info"; text1: string; description: string } | null = null;
-      const gymWrite = planGymInstagramWrite(values, gymInstagramFor(values.gymId));
-      if (gymWrite) {
-        const res = await setGymInstagramHandle(supabase, gymWrite);
-        if (!res.ok) {
-          gymNotice = {
-            type: "error",
-            text1: "Profile saved, gym Instagram not saved",
-            description: res.error.message,
-          };
-        } else if (!res.data.applied && res.data.instagramHandle) {
-          gymNotice = {
-            type: "info",
-            text1: "Gym Instagram already set",
-            description: `Your gym is tagged as ${formatInstagramHandle(res.data.instagramHandle)}.`,
-          };
-        }
-      }
-
-      // Record the TOS/waiver acknowledgement. On the primary signup path the
+      // Record the TOS/waiver acknowledgement right after the profile row
+      // exists and BEFORE the gym write, so a gym refusal (GYM_EXISTS, rate
+      // limit) never leaves a saved profile without its legal agreement. On the primary signup path the
       // athlete row does not exist until the insert above, so `acceptTos` (which
       // only fires when an athlete row already exists) skips it and the legal
       // agreement would be saved for nobody. Mirror web `eua-form.tsx`: the
@@ -194,9 +223,37 @@ export function useSetupSubmit({
             setError(
               "Failed to save Terms of Service acceptance. Please try again.",
             );
-            setLoading(false);
-            return;
+            return { ok: false };
           }
+        }
+      }
+
+      const gymRes = await setMyHomeGym(supabase, gymInput);
+      if (!gymRes.ok) {
+        setError(homeGymErrorMessage(gymRes.error, hasGymField));
+        gymErrorShown.current = true;
+        return { ok: false, code: gymRes.error.code };
+      }
+      const joinedName = gymRes.data.outcome === "joined" ? (gymRes.data.gym?.name ?? null) : null;
+
+      // Only after the gym is set (see step 4). Surfaced with the final
+      // toast: back-to-back toasts replace each other.
+      let gymNotice: { type: "error" | "info"; text1: string; description: string } | null = null;
+      const gymWrite = planGymInstagramWrite(values, gymInstagramFor(values.gymId));
+      if (gymWrite) {
+        const res = await setGymInstagramHandle(supabase, gymWrite);
+        if (!res.ok) {
+          gymNotice = {
+            type: "error",
+            text1: "Profile saved, gym Instagram not saved",
+            description: res.error.message,
+          };
+        } else if (!res.data.applied && res.data.instagramHandle) {
+          gymNotice = {
+            type: "info",
+            text1: "Gym Instagram already set",
+            description: `Your gym is tagged as ${formatInstagramHandle(res.data.instagramHandle)}.`,
+          };
         }
       }
 
@@ -209,8 +266,7 @@ export function useSetupSubmit({
         .single();
       if (updated?.status !== ATHLETE_STATUS.ACTIVE) {
         setError("Profile saved but activation failed. Please try again.");
-        setLoading(false);
-        return;
+        return { ok: false };
       }
 
       // Never navigate with a stale "pending" athlete in the context: that
@@ -219,6 +275,9 @@ export function useSetupSubmit({
 
       if (gymNotice?.type === "error") {
         toast.error(gymNotice);
+      } else if (joinedName) {
+        // GS-23 wins over the generic notices (one toast shows at a time).
+        toast.success(youJoined(joinedName));
       } else if (isEditing) {
         toast.success(
           gymNotice
@@ -234,9 +293,35 @@ export function useSetupSubmit({
       } else {
         router.replace("/");
       }
+      return { ok: true };
     },
-    [athleteId, authUserId, waiverId, isEditing, refreshAthlete, router, gymInstagramFor],
+    [athleteId, authUserId, waiverId, isEditing, refreshAthlete, router, gymInstagramFor, hasGymField],
   );
 
-  return { loading, error, acceptTos, submit };
+  const submit = React.useCallback(
+    async (values: WizardValues): Promise<SetupSubmitOutcome> => {
+      // A double tap lands before `loading` re-renders the button disabled.
+      if (inFlight.current) return { ok: false };
+      inFlight.current = true;
+      setLoading(true);
+      setError(null);
+      gymErrorShown.current = false;
+      try {
+        return await run(values);
+      } finally {
+        inFlight.current = false;
+        setLoading(false);
+      }
+    },
+    [run],
+  );
+
+  /** Clears the error only when it came from the gym call (review minor 5). */
+  const clearGymError = React.useCallback(() => {
+    if (!gymErrorShown.current) return;
+    gymErrorShown.current = false;
+    setError(null);
+  }, []);
+
+  return { loading, error, acceptTos, submit, clearGymError };
 }
