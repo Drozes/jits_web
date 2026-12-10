@@ -683,3 +683,25 @@ describe("hint (jits-6mk1.4 nit: TalkBack must not read it twice)", () => {
     announce.mockRestore();
   });
 });
+
+describe("autoFocusSearch (jits-6mk1.4 review N3)", () => {
+  const Picker = ({ autoFocusSearch }: { autoFocusSearch?: boolean }) => (
+    <SearchSelect
+      testID={T}
+      value=""
+      onSelect={jest.fn()}
+      title="Home Gym"
+      placeholder="Select your gym"
+      options={GYMS}
+      open
+      onOpenChange={jest.fn()}
+      autoFocusSearch={autoFocusSearch}
+    />
+  );
+  it("focuses the search by default", () => {
+    expect(render(<Picker />).getByTestId(`${T}-search`).props.autoFocus).toBe(true);
+  });
+  it("leaves it unfocused when asked (the app opened it itself)", () => {
+    expect(render(<Picker autoFocusSearch={false} />).getByTestId(`${T}-search`).props.autoFocus).toBe(false);
+  });
+});

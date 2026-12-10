@@ -122,3 +122,55 @@ describe("DateOfBirthPicker iOS sheet (WP1 chrome)", () => {
     expect(modalVisible()).toBe(false);
   });
 });
+
+describe("one tap opens it while a text field has the keyboard up (jits-6mk1.4 review d)", () => {
+  const { Keyboard } = require("react-native");
+  const originalOs = Platform.OS;
+  let listeners: Record<string, () => void>;
+  beforeEach(() => {
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+    listeners = {};
+    jest.spyOn(Keyboard, "dismiss").mockImplementation(() => {});
+    jest.spyOn(Keyboard, "addListener").mockImplementation(((evt: string, fn: () => void) => {
+      listeners[evt] = fn;
+      return { remove: jest.fn() };
+    }) as never);
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+  });
+
+  const sheetOpen = () => screen.UNSAFE_getAllByType(Modal).some((m) => m.props.visible);
+
+  it("keyboard down: opens at once (and still dismisses)", () => {
+    jest.spyOn(Keyboard, "isVisible").mockReturnValue(false);
+    render(<DateOfBirthPicker value="" onChange={jest.fn()} />);
+    fireEvent.press(screen.getByRole("button"));
+    expect(Keyboard.dismiss).toHaveBeenCalled();
+    expect(sheetOpen()).toBe(true);
+  });
+
+  it("keyboard up: dismisses it and opens once it has hidden", () => {
+    jest.spyOn(Keyboard, "isVisible").mockReturnValue(true);
+    render(<DateOfBirthPicker value="" onChange={jest.fn()} />);
+    fireEvent.press(screen.getByRole("button"));
+    expect(Keyboard.dismiss).toHaveBeenCalledTimes(1);
+    expect(sheetOpen()).toBe(false);
+    act(() => listeners.keyboardDidHide());
+    expect(sheetOpen()).toBe(true);
+  });
+
+  it("keyboard up but no keyboardDidHide: opens after the fallback", () => {
+    const { KEYBOARD_HIDE_FALLBACK_MS } = require("@/components/profile-setup/date-of-birth-picker");
+    jest.useFakeTimers();
+    jest.spyOn(Keyboard, "isVisible").mockReturnValue(true);
+    render(<DateOfBirthPicker value="" onChange={jest.fn()} />);
+    fireEvent.press(screen.getByRole("button"));
+    act(() => {
+      jest.advanceTimersByTime(KEYBOARD_HIDE_FALLBACK_MS);
+    });
+    expect(sheetOpen()).toBe(true);
+  });
+});

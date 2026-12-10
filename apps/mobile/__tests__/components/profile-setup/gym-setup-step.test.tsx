@@ -320,6 +320,18 @@ describe("New gym sheet (spec 5.1 step 4)", () => {
     expect(s.getByText("Optional")).toBeTruthy();
   });
 
+  it("GS-12 shows only when the capitals were tidied (review S1)", async () => {
+    const tidied = render(<Harness />);
+    await openSheet(tidied, "Atos Bjj");
+    expect(tidied.getByTestId("new-gym-name").props.value).toBe("Atos BJJ");
+    expect(tidied.getByText('We tidy capitals for you (you typed "Atos Bjj").')).toBeTruthy();
+    tidied.unmount();
+    const asTyped = render(<Harness />);
+    await openSheet(asTyped, "CrossFit Ronin");
+    expect(asTyped.getByTestId("new-gym-name").props.value).toBe("CrossFit Ronin");
+    expect(asTyped.queryByText(/We tidy capitals/)).toBeNull();
+  });
+
   it("does not prefill a free-text step city (strict list only)", async () => {
     const s = render(<Harness initial={{ city: "Toronto" }} />);
     await openSheet(s);

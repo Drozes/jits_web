@@ -62,13 +62,62 @@ jest.mock("@/components/profile-setup/identity-step", () => {
   const RN = require("react-native");
   const R = require("react");
   return {
-    IdentityStep: ({ onNext, beforeContinue }: { onNext: () => void; beforeContinue?: unknown }) =>
+    IdentityStep: ({
+      onNext,
+      beforeContinue,
+      continueLabel,
+      continueBusy,
+    }: {
+      onNext: () => void;
+      beforeContinue?: unknown;
+      continueLabel?: string;
+      continueBusy?: boolean;
+    }) =>
       R.createElement(
         RN.View,
         null,
         beforeContinue,
-        R.createElement(RN.Pressable, { onPress: onNext, testID: "identity-next" }, R.createElement(RN.Text, null, "Next")),
+        R.createElement(
+          RN.Pressable,
+          { onPress: onNext, testID: "identity-next", accessibilityState: { busy: !!continueBusy } },
+          R.createElement(RN.Text, null, continueLabel ?? "Continue"),
+        ),
       ),
+  };
+});
+
+// Clearing the pending invite is visible to the screen (review N2): the
+// mocked clear notifies the hook, which re-reads storage, so a redirect that
+// clears it really does flip `pending` to null under the screen.
+const mockPendingListeners = new Set<() => void>();
+jest.mock("@/lib/invites/pending-invite", () => {
+  const actual = jest.requireActual("@/lib/invites/pending-invite");
+  return {
+    ...actual,
+    clearPendingInvite: async () => {
+      await actual.clearPendingInvite();
+      mockPendingListeners.forEach((l) => l());
+    },
+  };
+});
+jest.mock("@/lib/invites/use-pending-invite", () => {
+  const R = require("react");
+  const { loadPendingInvite } = jest.requireActual("@/lib/invites/pending-invite");
+  return {
+    usePendingInvite: () => {
+      const [state, setState] = R.useState({ pending: null, loaded: false });
+      R.useEffect(() => {
+        let live = true;
+        const read = () => void loadPendingInvite().then((pending: unknown) => live && setState({ pending, loaded: true }));
+        read();
+        mockPendingListeners.add(read);
+        return () => {
+          live = false;
+          mockPendingListeners.delete(read);
+        };
+      }, []);
+      return state;
+    },
   };
 });
 
@@ -289,12 +338,19 @@ describe("J4: Join {inviter} at {gym}", () => {
     expect(await screen.findByTestId("invite-setup-gym-inviter")).toBeTruthy();
   });
 
-  it("a wrong code goes back to code entry without reading a gym", async () => {
-    mockAttribution.mockResolvedValue({ ok: true, data: { ok: true, result: "invalid" } });
+  it.each([
+    ["wrong", { ok: true, data: { ok: true, result: "invalid" } }],
+    ["throttled", { ok: true, data: { ok: false, code: "throttled", retry_after_s: 60 } }],
+  ])("a %s code goes back to code entry without reading a gym, even once pending is cleared", async (_k, res) => {
+    mockAttribution.mockResolvedValue(res);
     await withPending({ code: "K7Q4M2" }, "code");
     render(<InviteSetupScreen />);
     await waitFor(() => expect(mockReplace).toHaveBeenCalled());
     await flush();
+    // The clear reached the screen: the banner (shown only with a pending
+    // invite) is gone, so the no-pending path really ran, and was guarded.
+    expect(await AsyncStorage.getItem(PENDING_INVITE_KEY)).toBeNull();
+    await waitFor(() => expect(screen.queryByTestId("invite-setup-banner")).toBeNull());
     expect(mockInviterGym).not.toHaveBeenCalled();
   });
 
@@ -305,18 +361,36 @@ describe("J4: Join {inviter} at {gym}", () => {
     expect(mockAttribution).not.toHaveBeenCalled();
   });
 
-  it("Save while the lookup is in flight: a gym that arrives is shown first, nothing is saved yet", async () => {
+  it("the final button reads Get Started", async () => {
+    await withPending({ token: TOKEN }, "universal_link");
+    render(<InviteSetupScreen />);
+    await ready();
+    expect(screen.getByText("Get Started")).toBeTruthy();
+    expect(screen.queryByText("Continue")).toBeNull();
+  });
+
+  it("Save while the lookup is in flight: the button is busy, a gym that arrives is shown and announced, nothing is saved yet", async () => {
+    const { AccessibilityInfo } = require("react-native");
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => {});
     let answer!: (v: unknown) => void;
     mockInviterGym.mockImplementation(() => new Promise((r) => (answer = r)));
     await withPending({ token: TOKEN }, "universal_link");
     render(<InviteSetupScreen />);
     await ready();
+    expect(screen.getByTestId("identity-next").props.accessibilityState).toMatchObject({ busy: false });
     fireEvent.press(screen.getByTestId("identity-next"));
     await flush();
+    expect(screen.getByTestId("identity-next").props.accessibilityState).toMatchObject({ busy: true });
+    expect(announce).not.toHaveBeenCalled();
     await act(async () => answer({ ok: true, data: RONIN }));
     await flush();
     expect(mockSubmit).not.toHaveBeenCalled();
     expect(screen.getByTestId("invite-setup-gym-inviter")).toBeTruthy();
+    expect(screen.getByTestId("identity-next").props.accessibilityState).toMatchObject({ busy: false });
+    expect(announce).toHaveBeenCalledWith(
+      "Home Gym: Join Alex at Ronin BJJ, or Free agent. Check it, then tap Get Started.",
+    );
+    announce.mockRestore();
     fireEvent.press(screen.getByTestId("identity-next"));
     await flush();
     expect(mockSubmit).toHaveBeenCalledWith(expect.objectContaining({ gymId: "g1" }));

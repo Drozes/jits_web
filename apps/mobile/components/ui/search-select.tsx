@@ -146,6 +146,12 @@ type SearchSelectProps = SearchSelectSource & {
    * do it while this one is still animating out.
    */
   onDismiss?: () => void;
+  /**
+   * Focus the search input when the overlay opens (default true). False
+   * keeps the keyboard down so the first rows stay in view, e.g. a picker
+   * the app opens by itself on a ready list.
+   */
+  autoFocusSearch?: boolean;
 };
 
 type Row =
@@ -200,6 +206,7 @@ export function SearchSelect({
   initialQuery,
   pane,
   onDismiss,
+  autoFocusSearch = true,
 }: SearchSelectProps) {
   const tokens = useThemedTokens();
   const animationType = useModalAnimation("slide");
@@ -510,7 +517,7 @@ export function SearchSelect({
                 onChangeText={changeQuery}
                 placeholder={searchPlaceholder}
                 placeholderTextColor={tokens.textTertiary}
-                autoFocus
+                autoFocus={autoFocusSearch}
                 autoCapitalize="words"
                 autoCorrect={false}
                 returnKeyType={allowFreeText ? "done" : "search"}

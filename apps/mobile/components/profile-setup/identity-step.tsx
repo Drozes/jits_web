@@ -17,9 +17,20 @@ interface IdentityStepProps {
   onNext: () => void;
   /** Drawn just above Continue (invite setup's Home Gym choice, spec 5.2). */
   beforeContinue?: React.ReactNode;
+  /** The final button's label (invite setup: "Get Started", spec 5.2). */
+  continueLabel?: string;
+  /** Spinner on the button, e.g. while invite setup waits for the gym lookup. */
+  continueBusy?: boolean;
 }
 
-export function IdentityStep({ values, onChange, onNext, beforeContinue }: IdentityStepProps) {
+export function IdentityStep({
+  values,
+  onChange,
+  onNext,
+  beforeContinue,
+  continueLabel = "Continue",
+  continueBusy = false,
+}: IdentityStepProps) {
   const canContinue = isIdentityComplete(values);
   const weightValid = values.weight.length === 0 || isValidWeight(values.weight);
 
@@ -93,7 +104,7 @@ export function IdentityStep({ values, onChange, onNext, beforeContinue }: Ident
 
       {beforeContinue}
 
-      <Button label="Continue" onPress={onNext} disabled={!canContinue} />
+      <Button label={continueLabel} onPress={onNext} disabled={!canContinue} busy={continueBusy} />
     </Plate>
   );
 }

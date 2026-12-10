@@ -511,6 +511,8 @@ describe("Home Gym opens after Use my location fills City (owner decision 2026-1
     expect(s.getByTestId("setup-city")).toHaveProp("accessibilityLabel", "City, Toronto, ON, Canada");
     expect(s.queryByTestId("setup-city-search")).toBeNull();
     expect(s.getByTestId("setup-gym-search").props.value).toBe("");
+    // Opened by the app: no keyboard, so the city rows stay in view (review N3).
+    expect(s.getByTestId("setup-gym-search").props.autoFocus).toBe(false);
     expect(s.getByTestId("setup-gym-pinned-free_agent")).toBeTruthy();
     // The picker asked search_gyms for the city's list (empty query, the step's city).
     await act(async () => {
@@ -522,6 +524,10 @@ describe("Home Gym opens after Use my location fills City (owner decision 2026-1
     fireEvent.press(s.getByTestId("setup-gym-close"));
     await flush();
     expect(s.queryByTestId("setup-gym-search")).toBeNull();
+    // A manual open afterwards focuses the search as always.
+    fireEvent.press(s.getByTestId("setup-gym"));
+    await flush();
+    expect(s.getByTestId("setup-gym-search").props.autoFocus).toBe(true);
   });
 
   it("never opens after the silent already-granted prefill", async () => {

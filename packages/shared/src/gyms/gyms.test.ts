@@ -177,25 +177,33 @@ describe("titleCaseGymName (spec 8.4)", () => {
     ["école québec", "École Québec"],
     ["da silva bjj", "Da Silva BJJ"],
     ["", ""],
-    // Owner amendments 2026-12-10: mixed case is kept exactly as typed;
-    // only all-lower and all-upper words are re-cased.
+    // Owner decision 2026-12-10 (review S1): deliberate capitals (one after
+    // the first letter) are kept as typed...
     ["McDonald bjj", "McDonald BJJ"],
+    ["McDONALD bjj", "McDONALD BJJ"],
     ["CrossFit north york", "CrossFit North York"],
     ["iSport grappling", "iSport Grappling"],
-    ["Ronin bjj", "Ronin BJJ"],
-    ["Academy Of The Arts", "Academy Of The Arts"],
+    ["D'Arce Academy", "D'Arce Academy"],
+    // ...but the keyboard's autoCapitalize="words" output is re-cased.
+    ["Atos Bjj", "Atos BJJ"],
+    ["Gracie Barra Of Toronto", "Gracie Barra of Toronto"],
+    ["O'neil's Bjj", "O'Neil's BJJ"],
+    ["Ronin Bjj", "Ronin BJJ"],
+    ["Academy Of The Arts", "Academy of the Arts"],
+    ["Gb Mma", "GB MMA"],
+    ["Escola De Jiu-Jitsu", "Escola de Jiu-Jitsu"],
+    ["10th Planet Austin", "10th Planet Austin"],
     ["ACADEMY OF THE ARTS", "Academy of the Arts"],
-    ["GB Mma", "GB Mma"],
-    ["jiu-JITSU Gb", "Jiu-Jitsu Gb"],
+    ["jiu-JITSU Gb", "Jiu-Jitsu GB"],
     ["10TH planet", "10th Planet"],
     // Capitalise after an elision apostrophe, never in a possessive.
     ["o'neil's bjj", "O'Neil's BJJ"],
     ["O'NEIL'S BJJ", "O'Neil's BJJ"],
     ["d'arce academy", "D'Arce Academy"],
     ["joe's gym", "Joe's Gym"],
+    ["Joe's Gym", "Joe's Gym"],
     ["o\u2019neil grappling", "O\u2019Neil Grappling"],
     ["l'école", "L'École"],
-    ["O'neil", "O'neil"],
   ])("%s -> %s", (input, out) => {
     expect(titleCaseGymName(input)).toBe(out);
   });

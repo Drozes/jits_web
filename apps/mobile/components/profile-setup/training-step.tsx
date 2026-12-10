@@ -93,6 +93,13 @@ export function TrainingStep(props: TrainingStepProps) {
   // pane: it is open while either is wanted, so going from one to the other
   // (and Cancel back) never dismisses or presents a Modal (review B1).
   const [pickerOpen, setPickerOpen] = React.useState(false);
+  // The app opened the picker itself (location auto-open): no keyboard, so
+  // the "In your city" rows stay in view (review N3). A manual open focuses.
+  const [autoOpened, setAutoOpened] = React.useState(false);
+  const onPickerOpenChange = React.useCallback((open: boolean) => {
+    setAutoOpened(false);
+    setPickerOpen(open);
+  }, []);
   const [sheet, setSheet] = React.useState<SheetSession | null>(null);
   const overlayOpen = pickerOpen || !!sheet;
   const openSheet = (typed: string, draft: NewGymDraft | null) =>
@@ -106,6 +113,7 @@ export function TrainingStep(props: TrainingStepProps) {
 
   /** Back to the search pane (the query is kept), or close the overlay. */
   const closeSheet = (backToSearch: boolean) => {
+    setAutoOpened(false);
     setPickerOpen(backToSearch);
     setSheet(null);
   };
@@ -164,6 +172,7 @@ export function TrainingStep(props: TrainingStepProps) {
     }
     const task = InteractionManager.runAfterInteractions(() => {
       onGymOpenHandled?.();
+      setAutoOpened(true);
       setPickerOpen(true);
     });
     return () => task.cancel();
@@ -199,7 +208,8 @@ export function TrainingStep(props: TrainingStepProps) {
           disabled={!hasCity}
           inviter={inviter}
           open={overlayOpen}
-          onOpenChange={setPickerOpen}
+          onOpenChange={onPickerOpenChange}
+          autoFocusSearch={!autoOpened}
           initialQuery={sheet?.typed ?? ""}
           pane={sheet ? { content: sheetPane(sheet), onBack: () => closeSheet(!sheet.draft) } : null}
           onPickGym={pickGym}
