@@ -34,7 +34,7 @@ export function ViewerProgressState({ phase }: { phase: HighlightPhase }) {
  * The message over the stage before a live version is on screen: "can't
  * play" + Try again when the first progress read failed (never an endless
  * skeleton), else the calm state for the phase. While the first read runs it
- * draws nothing: the stage (`ViewerFrame`, mounted once by `ViewerReady`)
+ * draws nothing: the stage (`ViewerFrame`, drawn once per face by `StoriesFace`)
  * shows the poster frame or skeleton.
  */
 export function ViewerNoPlayback({

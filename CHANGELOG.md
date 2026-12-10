@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Mobile: Stories viewer crash and black-screen fixes (jits-19w7.3)
+
+OTA-eligible (JS only: no native dependency, no `app.json`, babel, metro or eas change). Fixes the causes found after the Stories viewer OTA was rolled back (the app was killed after about 2 minutes of flicking on an iPhone, and the incoming reel showed black during cube swipes).
+
+**Fixed**
+- Crash, native race (C1): each pooled player runs at most one `replaceAsync` at a time (`apps/mobile/lib/highlight/reel-player-pool.ts`). A slot keeps the latest source it wants and issues only that one when the running swap settles; a superseded result is dropped and never re-issued (the stale-settle reload is gone). expo-video's iOS source loader is not thread-safe.
+- Crash, memory churn (C2): the three cube faces are keyed by pool slot and live for the viewer's whole life (a spare face is parked, not unmounted), and each face draws its stage (`ViewerFrame`) at one tree position for every reel and page state, so its one `VideoView` is created once instead of about twice per landing. Pages hand the stage what to show through `PageFrame` (`binding.frame`).
+- Crash, memory (C3): poster warming (`warmReelPoster`) decodes at no more than the screen's pixels (`posterLoadOptions`) and releases the `ImageRef` at once.
+- Crash, defence (C4): the gesture callbacks, the expo-video listeners and the page retry timer run through `guardReels` (new `apps/mobile/lib/highlight/reel-guard.ts`): a throw is reported to Sentry with the `reels.guard` tag and the viewer carries on instead of reaching `RCTFatal`. `captureException` takes optional tags.
+- Black screen at the end of the lane (B1): dragging toward next with no next face rubber-bands like the first reel toward previous (25% of the travel, at most 18% of the width); the release is judged on the finger's travel and still springs back and applies the end-of-list rule (`cubeDragProgress`, new `cubeDragTravel` in `stories-math.ts`). Spec S6 and S7 amended.
+- Black screen on a fast second flick (B2): the pool assigns slots in a layout effect; the poster is always the bottom layer of a face (no opaque box) and is drawn from a held, screen-sized `ImageRef` (`useReelPosterRef` in `reel-poster.tsx`) that is released when the face moves on or closes.
+- Black screen when swiping back (B3): a rewind resets the cover; the poster stays up until a frame after the seek is up (the view's first frame, or playback past the seek point, since iOS fires no new `onFirstFrameRender` for the same item). A re-sign of the same render covers until its own first frame.
+- Poster dropping early (B4): the cover rule uses a drawn frame only, never `readyToPlay` or `playingChange`.
+- Review follow-ups: a face whose reel cannot play keeps its stage's Try again out of touch and screen reader focus under the cannot-play badge (C-V10, `stories-stage` wrapper in `stories-face.tsx`); a covered video with no poster is not shown, so a face never shows the reel its player held before (`reel-video.tsx`); a new item pauses the old one at once and the after-seek frame proof is two forward time updates while the slot is meant to play; a swap still running when the pool is released is issued again when it is re-armed; a held poster ref is never reused after its cache key changes; parked cube faces get unique test ids.
+
 ### Mobile: Stories viewer integration (jits-19w7.3, specs/matches-tab 8.9)
 
 OTA-eligible (no native dependency, no `app.json`, babel, metro or eas change). Joins the viewer core (jits-19w7.1) and the shell (jits-19w7.2).

@@ -39,7 +39,10 @@ jest.mock("lucide-react-native", () => {
 jest.mock("expo-image", () => {
   const R = require("react");
   const RN = require("react-native");
-  return { Image: (props: Record<string, unknown>) => R.createElement(RN.View, props) };
+  const Image = (props: Record<string, unknown>) => R.createElement(RN.View, props);
+  // The viewer holds its posters as decoded refs (jits-19w7.3 B2); none here, so it draws from the URL.
+  Image.loadAsync = () => Promise.resolve(null);
+  return { Image };
 });
 jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 // The signed-in athlete: the single-reel viewer is always their own reel.

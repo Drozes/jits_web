@@ -4,6 +4,7 @@ import {
   CUBE_DIM_MAX,
   CUBE_EDGE_MAX,
   cubeDragProgress,
+  cubeDragTravel,
   cubeFace,
   cubeRelease,
   loadRetryDelay,
@@ -38,17 +39,34 @@ describe("axis lock (8 pt)", () => {
 
 describe("cube drag and release (S5, S6, S7)", () => {
   it("follows the finger: a left drag turns toward next", () => {
-    expect(cubeDragProgress(-195, 390, true)).toBeCloseTo(0.5);
-    expect(cubeDragProgress(195, 390, true)).toBeCloseTo(-0.5);
-    expect(cubeDragProgress(-900, 390, true)).toBe(1);
-    expect(cubeDragProgress(-100, 0, true)).toBe(0);
+    expect(cubeDragProgress(-195, 390, true, true)).toBeCloseTo(0.5);
+    expect(cubeDragProgress(195, 390, true, true)).toBeCloseTo(-0.5);
+    expect(cubeDragProgress(-900, 390, true, true)).toBe(1);
+    expect(cubeDragProgress(-100, 0, true, true)).toBe(0);
   });
 
-  it("rubber-bands toward previous on the first reel only: 25% of the travel, at most 18% of the width", () => {
-    expect(cubeDragProgress(100, 400, false)).toBeCloseTo(-0.0625);
-    expect(cubeDragProgress(2000, 400, false)).toBe(-CUBE_EDGE_MAX);
-    // Toward next it follows the finger (the release follows the end-of-list rule).
-    expect(cubeDragProgress(-200, 400, false)).toBeCloseTo(0.5);
+  it("rubber-bands toward previous on the first reel: 25% of the travel, at most 18% of the width", () => {
+    expect(cubeDragProgress(100, 400, false, true)).toBeCloseTo(-0.0625);
+    expect(cubeDragProgress(2000, 400, false, true)).toBe(-CUBE_EDGE_MAX);
+    // Toward next with a next face it follows the finger.
+    expect(cubeDragProgress(-200, 400, false, true)).toBeCloseTo(0.5);
+  });
+
+  it("B1: rubber-bands toward next with no next face (the same curve), so the face never turns away over the void", () => {
+    expect(cubeDragProgress(-100, 400, true, false)).toBeCloseTo(0.0625);
+    expect(cubeDragProgress(-2000, 400, true, false)).toBe(CUBE_EDGE_MAX);
+    // Toward previous it still follows the finger.
+    expect(cubeDragProgress(200, 400, true, false)).toBeCloseTo(-0.5);
+    // A lone reel bands both ways.
+    expect(cubeDragProgress(-2000, 400, false, false)).toBe(CUBE_EDGE_MAX);
+    expect(cubeDragProgress(2000, 400, false, false)).toBe(-CUBE_EDGE_MAX);
+  });
+
+  it("judges a release on the finger's undamped travel", () => {
+    expect(cubeDragTravel(-300, 400)).toBeCloseTo(0.75);
+    expect(cubeDragTravel(900, 400)).toBe(-1);
+    expect(cubeDragTravel(-300, 0)).toBe(0);
+    expect(cubeRelease(cubeDragTravel(-300, 400), 0)).toBe(1);
   });
 
   it("commits past 25% or on a 450 pt/s flick in the drag direction, else springs back", () => {

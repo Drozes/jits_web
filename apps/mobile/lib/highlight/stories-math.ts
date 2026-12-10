@@ -62,17 +62,27 @@ export function lockAxis(dx: number, dy: number, lockPt: number = STORIES_AXIS_L
 
 /**
  * The cube's turn `q` for a horizontal drag of `dx` (q > 0 turns toward the
- * next reel). Only toward previous on the first reel does the turn
- * rubber-band (`CUBE_EDGE_RESIST` of the finger, capped at
- * `CUBE_EDGE_MAX`, spec 8.3). Toward next the turn follows the finger even
- * with no next reel loaded: its release follows the end-of-list rule.
+ * next reel). Toward a side with no face (previous on the first reel, next
+ * on the last loaded reel or while the next page is on its way) the turn
+ * rubber-bands (`CUBE_EDGE_RESIST` of the finger, capped at
+ * `CUBE_EDGE_MAX`, spec 8.3), so the current face never turns away over
+ * the void (jits-19w7.3 B1). Whether a release commits is decided on the
+ * finger's travel (`cubeDragTravel`), not on this damped turn.
  */
-export function cubeDragProgress(dx: number, width: number, hasPrev: boolean): number {
+export function cubeDragProgress(dx: number, width: number, hasPrev: boolean, hasNext: boolean): number {
   "worklet";
   if (!(width > 0)) return 0;
   const q = -dx / width;
   if (q < 0 && !hasPrev) return clamp(q * CUBE_EDGE_RESIST, -CUBE_EDGE_MAX, 0);
+  if (q > 0 && !hasNext) return clamp(q * CUBE_EDGE_RESIST, 0, CUBE_EDGE_MAX);
   return clamp(q, -1, 1);
+}
+
+/** The finger's travel as a share of the width (q > 0 toward next), undamped: what a release is judged on. */
+export function cubeDragTravel(dx: number, width: number): number {
+  "worklet";
+  if (!(width > 0)) return 0;
+  return clamp(-dx / width, -1, 1);
 }
 
 /**

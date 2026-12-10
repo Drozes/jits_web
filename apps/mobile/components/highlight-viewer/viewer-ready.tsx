@@ -3,7 +3,7 @@ import { View } from "react-native";
 import type { HighlightDetail, HighlightShareSourceTag } from "@jits/shared/api/highlight-share";
 import { pageMeta } from "@/lib/highlight/reel-meta";
 import { AuthContext } from "@/lib/auth/auth-context";
-import { ViewerFrame } from "./viewer-frame";
+import { PageFrame } from "./page-frame";
 import { ViewerNoPlayback } from "./viewer-progress-state";
 import { ViewerSheets } from "./viewer-sheets";
 import { useShareEntry } from "./use-share-entry";
@@ -33,12 +33,12 @@ export function ViewerReady({ detail, source, binding }: { detail: HighlightDeta
   const { onReport, sheet: reportSheet } = useReelReport(subject.isOwn, detail.highlightId, binding);
   const entry = useShareEntry(detail.highlightId, source, vs.openSheet, source === "push" && binding.arrivalShare === true);
 
-  // One stage at one position for every state, so the pooled video never remounts when progress lands.
+  // The face draws the stage at one position for every state and reel, so the pooled video never remounts (C2).
   const live = progress && playback ? progress : null;
   const blank = !live && (progress !== null || my.progressError !== null);
   return (
     <View pointerEvents="box-none" className="flex-1">
-      <ViewerFrame binding={binding} source={live ? my.source : null} playbackFailed={!!live && my.playbackFailed} onRetry={my.reload} blank={blank} />
+      <PageFrame binding={binding} source={live ? my.source : null} playbackFailed={!!live && my.playbackFailed} onRetry={my.reload} blank={blank} />
       {live ? (
         <>
           <ReelScrims rail={binding.canManage} />

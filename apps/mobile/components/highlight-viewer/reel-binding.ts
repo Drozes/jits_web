@@ -1,9 +1,21 @@
 import type { ReelPoolController } from "@/lib/highlight/reel-player-pool";
+import type { HighlightSource } from "@/lib/highlight/use-my-highlight";
 import type { ReelItem } from "@/lib/highlight/reel-types";
 import type { StoriesMethod } from "@/lib/highlight/stories-math";
 
 /** Why a page cannot play (the `reels.viewer_error_skip` reason, spec 8.10). */
 export type ReelUnplayableReason = "player_error" | "failed" | "replaced" | "not_found";
+
+/** What a page wants its face's stage to show (`PageFrame`, jits-19w7.3 C2). */
+export interface FrameReport {
+  /** The page's signed live render, null while it has none. */
+  source: HighlightSource | null;
+  playbackFailed: boolean;
+  /** "Try again" on the cannot-play note (re-read + re-sign). */
+  onRetry: () => void;
+  /** A message covers the stage (no live version, an error, not found, paused): draw nothing. */
+  blank?: boolean;
+}
 
 /**
  * What a viewer page needs from the stories viewer (spec 8): the lane's
@@ -40,4 +52,6 @@ export interface ReelBinding {
   item?: ReelItem | null;
   /** The lane's signed cover, shown while the page loads (lane mode only). */
   poster?: { url: string | null; path: string | null } | null;
+  /** Hands the page's stage to its face, which draws it at one stable position (`PageFrame`). */
+  frame: (report: FrameReport) => void;
 }

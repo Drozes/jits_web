@@ -5,6 +5,7 @@ import { useVideoPlayer, type VideoPlayer } from "expo-video";
 import { usePlaybackTelemetry, type PlaybackTelemetry } from "@/lib/video/use-playback-telemetry";
 import { ReelPoolController, type SlotSnapshot } from "./reel-player-pool";
 import { getReelMuted, primeReelMuted, reelMutedLoaded, useReelMuted } from "./reel-prefs";
+import { guardReels } from "./reel-guard";
 
 const TELEMETRY_META = { surface: "highlight", videoId: null, angle: null, angleCount: null } as const;
 
@@ -65,22 +66,31 @@ export function useReelPlayerPool(): ReelPoolController {
 
   React.useEffect(() => {
     pool.start();
+    // Native events run outside React's error boundary: a throw in the pool
+    // (or the viewer it notifies) is reported under `reels.guard` and the
+    // viewer carries on (jits-19w7.3 C4).
     const subs = pool.players.flatMap((player, k) => [
-      player.addListener("statusChange", ({ status }) => pool.statusChanged(k, status)),
-      player.addListener("playingChange", ({ isPlaying }) => pool.playingChanged(k, isPlaying)),
-      player.addListener("playToEnd", () => pool.playedToEnd(k)),
-      player.addListener("videoTrackChange", ({ videoTrack }) => {
-        if (videoTrack) pool.videoSize(k, videoTrack.size.width, videoTrack.size.height);
-      }),
-      player.addListener("timeUpdate", ({ currentTime }) => {
-        let duration = 0;
-        try {
-          duration = player.duration;
-        } catch {
-          // Released.
-        }
-        pool.timeUpdate(k, currentTime, duration);
-      }),
+      player.addListener("statusChange", guardReels("player.status", ({ status }) => pool.statusChanged(k, status))),
+      player.addListener("playingChange", guardReels("player.playing", ({ isPlaying }) => pool.playingChanged(k, isPlaying))),
+      player.addListener("playToEnd", guardReels("player.play_to_end", () => pool.playedToEnd(k))),
+      player.addListener(
+        "videoTrackChange",
+        guardReels("player.video_track", ({ videoTrack }) => {
+          if (videoTrack) pool.videoSize(k, videoTrack.size.width, videoTrack.size.height);
+        }),
+      ),
+      player.addListener(
+        "timeUpdate",
+        guardReels("player.time_update", ({ currentTime }) => {
+          let duration = 0;
+          try {
+            duration = player.duration;
+          } catch {
+            // Released.
+          }
+          pool.timeUpdate(k, currentTime, duration);
+        }),
+      ),
     ]);
     const app = AppState.addEventListener("change", (next) => {
       if (next === "background") pool.setAppActive(false);
@@ -100,13 +110,6 @@ export function useReelPlayerPool(): ReelPoolController {
     }, [pool]),
   );
   return pool;
-}
-
-/** First frame of a slot's item is on screen (VideoView `onFirstFrameRender`). */
-export function useSlotFirstFrame(pool: ReelPoolController, slot: number | null): () => void {
-  return React.useCallback(() => {
-    if (slot !== null) pool.firstFrame(slot);
-  }, [pool, slot]);
 }
 
 const NO_POOL_SUB = () => () => undefined;

@@ -196,15 +196,21 @@ export function setSentryTag(key: string, value: string): void {
 
 /**
  * Report an error to Sentry. Safe to call even when Sentry is not
- * initialized; the call is silently dropped.
+ * initialized; the call is silently dropped. `tags` make the event
+ * searchable (for example the stories viewer's `reels.guard`).
  */
 export function captureException(
   error: unknown,
   context?: Record<string, unknown>,
+  tags?: Record<string, string>,
 ): void {
   if (!initialized) return;
 
-  Sentry.captureException(error, context ? { extra: context } : undefined);
+  if (!context && !tags) {
+    Sentry.captureException(error);
+    return;
+  }
+  Sentry.captureException(error, { ...(context ? { extra: context } : {}), ...(tags ? { tags } : {}) });
 }
 
 /**
