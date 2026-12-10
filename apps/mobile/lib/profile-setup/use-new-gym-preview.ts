@@ -5,6 +5,12 @@ import { supabase } from "@/lib/supabase/client";
 
 /** Spec 5.1 step 4: the preview runs debounced while the name or city changes. */
 export const NEW_GYM_PREVIEW_DEBOUNCE_MS = 300;
+/**
+ * A preview with no reply this long after it was sent counts as failed
+ * (the Supabase fetch has no timeout of its own), so a hung request never
+ * leaves "Use {name}" disabled. A late reply for that input is ignored.
+ */
+export const NEW_GYM_PREVIEW_TIMEOUT_MS = 8000;
 
 export interface NewGymPreviewState {
   /**
@@ -41,9 +47,18 @@ export function useNewGymPreview(name: string, cityLabel: string | null): NewGym
   React.useEffect(() => {
     if (!askable) return;
     let cancelled = false;
+    let done = false;
+    let deadline: ReturnType<typeof setTimeout> | undefined;
     const timer = setTimeout(() => {
+      deadline = setTimeout(() => {
+        if (cancelled || done) return;
+        done = true;
+        setSettled({ key, preview: null });
+      }, NEW_GYM_PREVIEW_TIMEOUT_MS);
       void previewNewGym(supabase, { name, cityLabel }).then((res) => {
-        if (cancelled) return;
+        if (cancelled || done) return;
+        done = true;
+        clearTimeout(deadline);
         const preview = res.ok ? res.data : null;
         setSettled({ key, preview });
         setLastShown(preview);
@@ -52,6 +67,7 @@ export function useNewGymPreview(name: string, cityLabel: string | null): NewGym
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      clearTimeout(deadline);
     };
   }, [askable, key, name, cityLabel]);
 
