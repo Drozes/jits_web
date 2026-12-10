@@ -110,16 +110,22 @@ export function DateOfBirthPicker({ value, onChange }: DateOfBirthPickerProps) {
   // One tap opens the picker even while a text field above has the keyboard
   // up (jits-6mk1.4 review d): dismiss it first, and present once it is gone
   // (iOS would otherwise drop the sheet presented mid keyboard animation).
+  // Set while a tap waits for the keyboard to hide: a second tap in that
+  // window adds no second listener or timer, so the picker opens once.
+  const presentingRef = React.useRef(false);
   const open = () => {
+    if (presentingRef.current) return;
     if (!Keyboard.isVisible()) {
       Keyboard.dismiss();
       present();
       return;
     }
+    presentingRef.current = true;
     let done = false;
     const go = () => {
       if (done) return;
       done = true;
+      presentingRef.current = false;
       sub.remove();
       clearTimeout(fallback);
       present();

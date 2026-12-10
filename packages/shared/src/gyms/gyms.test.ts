@@ -202,6 +202,11 @@ describe("titleCaseGymName (spec 8.4)", () => {
     ["d'arce academy", "D'Arce Academy"],
     ["joe's gym", "Joe's Gym"],
     ["Joe's Gym", "Joe's Gym"],
+    // Street-style abbreviations are words, not acronyms.
+    ["Mt Royal bjj", "Mt Royal BJJ"],
+    ["MT ROYAL BJJ", "Mt Royal BJJ"],
+    ["st clair grappling", "St Clair Grappling"],
+    ["Ft York Mma", "Ft York MMA"],
     ["o\u2019neil grappling", "O\u2019Neil Grappling"],
     ["l'école", "L'École"],
   ])("%s -> %s", (input, out) => {

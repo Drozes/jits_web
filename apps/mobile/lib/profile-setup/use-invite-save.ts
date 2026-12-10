@@ -9,7 +9,7 @@ import type { SetupSubmitOutcome } from "./use-setup-submit";
 
 /** Said when a gym choice appears while Save waited for it (screen readers only). */
 export const gymChoiceArrivedAnnouncement = (joinLabel: string) =>
-  `Home Gym: ${joinLabel}, or Free agent. Check it, then tap Get Started.`;
+  `Not saved yet. Your Home Gym is set to ${joinLabel}. You can pick Free agent instead, then tap Get Started.`;
 
 interface Options {
   home: ReturnType<typeof useInviteHomeGym>;

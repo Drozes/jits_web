@@ -18,12 +18,15 @@
  * - `BJJ`, `MMA`, `JJ`, `UFC`, `USA` stay upper case, as does any 2 to 4
  *   letter word with no vowel ("GB", "DC"). `y` counts as a vowel here, or
  *   "gym" would become "GYM" (the cost: "nyc" becomes "Nyc"; editable).
+ *   Except the abbreviations `St`, `Mt` and `Ft`, which read as words.
  * - Ordinals like `10th` stay lower case.
  * - `of`, `and`, `the`, `de`, `da`, `do` are lower case unless first.
  * - Whitespace is collapsed and trimmed.
  */
 
 const ALWAYS_UPPER = new Set(["bjj", "mma", "jj", "ufc", "usa"]);
+/** Vowel-less abbreviations that read as words, not acronyms ("St Clair", "Mt Royal", "Ft York"). */
+const ABBREVIATIONS = new Set(["st", "mt", "ft"]);
 const SMALL_WORDS = new Set(["of", "and", "the", "de", "da", "do"]);
 const ORDINAL_RE = /^\d+(st|nd|rd|th)$/i;
 const VOWEL_RE = /[aeiouyàáâäãåāèéêëēìíîïīòóôöõøōùúûüūÿ]/i;
@@ -50,7 +53,7 @@ function casePart(part: string): string {
   const lower = part.toLowerCase();
   if (ALWAYS_UPPER.has(lower)) return part.toUpperCase();
   if (ORDINAL_RE.test(part)) return lower;
-  if (LETTERS_2_TO_4_RE.test(part) && !VOWEL_RE.test(part)) return part.toUpperCase();
+  if (LETTERS_2_TO_4_RE.test(part) && !VOWEL_RE.test(part) && !ABBREVIATIONS.has(lower)) return part.toUpperCase();
   const chars = Array.from(lower);
   if (!chars.length) return "";
   const capped = chars[0].toUpperCase() + chars.slice(1).join("");

@@ -388,7 +388,7 @@ describe("J4: Join {inviter} at {gym}", () => {
     expect(screen.getByTestId("invite-setup-gym-inviter")).toBeTruthy();
     expect(screen.getByTestId("identity-next").props.accessibilityState).toMatchObject({ busy: false });
     expect(announce).toHaveBeenCalledWith(
-      "Home Gym: Join Alex at Ronin BJJ, or Free agent. Check it, then tap Get Started.",
+      "Not saved yet. Your Home Gym is set to Join Alex at Ronin BJJ. You can pick Free agent instead, then tap Get Started.",
     );
     announce.mockRestore();
     fireEvent.press(screen.getByTestId("identity-next"));

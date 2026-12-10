@@ -15,14 +15,14 @@ Spec `specs/gym-signup-private-gyms/spec.md` 5.2, 8.4, 9.1 and 10 J4; owner deci
 
 **Changed**
 - `apps/mobile/app/invite-setup.tsx`: saves the chosen gym through `set_my_home_gym` instead of forcing free agent; no inviter gym or an error keeps today's free agent with neutral save copy. The final button reads `Get Started`.
-- `packages/shared/src/gyms/title-case.ts`: words with a capital after the first letter are kept as typed (`McDonald`, `CrossFit`, `iSport`, `McDONALD`); everything else is re-cased, including the keyboard's single leading capital (`Atos Bjj` to `Atos BJJ`, `Gracie Barra Of Toronto` to `Gracie Barra of Toronto`); a letter after a single-letter elision apostrophe is capitalised (`O'Neil's`, `D'Arce`), possessives stay lower (`Joe's`).
+- `packages/shared/src/gyms/title-case.ts`: words with a capital after the first letter are kept as typed (`McDonald`, `CrossFit`, `iSport`, `McDONALD`); everything else is re-cased, including the keyboard's single leading capital (`Atos Bjj` to `Atos BJJ`, `Gracie Barra Of Toronto` to `Gracie Barra of Toronto`); `St`, `Mt` and `Ft` read as words, not acronyms (`Mt Royal`); a letter after a single-letter elision apostrophe is capitalised (`O'Neil's`, `D'Arce`), possessives stay lower (`Joe's`).
 - `apps/mobile/lib/profile-setup/gym-copy.ts`: the Join card drops the count with 0 active athletes (`Ronin BJJ · not listed yet. Join them?`); the empty-city hint and gym save failure are now copy deck GS-26 and GS-27. `SHOW_INVITER_GYM_ROW` stays on (owner decision).
 
 **Fixed**
 - `use-new-gym-preview.ts`: a timed-out preview also drops the last shown cards, so stale cards never return while the next preview is pending.
 - `SearchSelect`: the hint an opening starts with is announced once and is no longer also a live region (TalkBack read it twice); a hint that arrives later stays a polite live region.
 - New gym sheet: GS-12 `We tidy capitals for you` shows only when the capitals were actually changed.
-- Date of birth: one tap opens the picker while a text field has the keyboard up (the keyboard is dismissed first; the sheet is presented once it has hidden, 400 ms fallback).
+- Date of birth: one tap opens the picker while a text field has the keyboard up (the keyboard is dismissed first; the sheet is presented once it has hidden, 400 ms fallback); a second tap while it hides opens it only once.
 - Invite setup: the no-pending gym lookup never runs once a wrong or throttled code redirect has started.
 - `use-setup-submit.ts`: `hasGymField` is in the submit callback's dependencies, so the error copy follows a gym choice that appears after mount.
 
