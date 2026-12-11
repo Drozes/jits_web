@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { extractInviteFromText, formatInviteCode, isInviteToken, normalizeInviteCode } from "./invite-codes";
 import { buildInviteShareMessage } from "./invite-share";
+import { checkDateOfBirth, utcTodayYmd } from "./age";
 import {
   ACCURACY_TOO_LOW_STRIP_COPY,
   BOOKED_STRIP_MAX_CHARS,
@@ -8,8 +9,6 @@ import {
   LOCATION_UNAVAILABLE_STRIP_COPY,
   bookedMessage,
   bookedStripMessage,
-  checkDateOfBirth,
-  utcTodayYmd,
   claimFailureView,
   createInviteErrorMessage,
   inviteSignupBanner,
@@ -86,7 +85,7 @@ describe("claim copy (contract section 7)", () => {
     ["used", "Someone already accepted this challenge."],
     ["revoked", "Alex withdrew this challenge."],
     ["self", "This is your own challenge. Send it to a training partner."],
-    ["underage", "You must be 16 or older to compete on ELO RATED."],
+    ["underage", "You must be 18 or older to compete on ELO RATED."],
     ["inviter_unavailable", "Alex can't take matches right now."],
     ["blocked", "You can't accept this challenge."],
     [
@@ -114,19 +113,20 @@ describe("claim copy (contract section 7)", () => {
   it("dob_required asks for the date of birth, never the underage copy", () => {
     expect(claimFailureView("dob_required")).toEqual({
       next: "dob",
-      message: "We need your date of birth before your first match. You must be 16 or older.",
+      message: "We need your date of birth before your first match. You must be 18 or older.",
     });
   });
   it("an unknown future code is a generic retry, never underage or invalid-link", () => {
     const v = claimFailureView("some_new_code", n);
     expect(v).toEqual({ next: "message", message: "Something went wrong opening this invite. Try again.", retryable: true });
-    expect(v.message).not.toMatch(/16 or older/);
+    expect(v.message).not.toMatch(/18 or older/);
   });
-  it("checkDateOfBirth: real date, not future, not before 1900, 16+", () => {
+  it("checkDateOfBirth: real date, not future, not before 1900, 18+", () => {
     const today = new Date(Date.UTC(2026, 9, 1, 12)); // 2026-10-01 UTC
     expect(checkDateOfBirth("1990-05-01", today)).toBe("ok");
-    expect(checkDateOfBirth("2010-10-01", today)).toBe("ok"); // 16th birthday today
-    expect(checkDateOfBirth("2010-10-02", today)).toBe("underage");
+    expect(checkDateOfBirth("2008-10-01", today)).toBe("ok"); // 18th birthday today
+    expect(checkDateOfBirth("2008-10-02", today)).toBe("underage");
+    expect(checkDateOfBirth("2010-10-01", today)).toBe("underage"); // 16, old minimum
     expect(checkDateOfBirth("2015-01-01", today)).toBe("underage");
     expect(checkDateOfBirth("2026-10-02", today)).toBe("invalid");
     expect(checkDateOfBirth("1899-12-31", today)).toBe("invalid");
@@ -202,13 +202,13 @@ describe("checkDateOfBirth on the UTC date, with the local zone behind UTC", () 
     expect(new Date("2026-10-02T01:00:00Z").getDate()).toBe(1);
   });
 
-  it("checkDateOfBirth: the 16th birthday follows the UTC date, like the server's current_date", () => {
+  it("checkDateOfBirth: the 18th birthday follows the UTC date, like the server's current_date", () => {
     // 01:00 UTC on Oct 2 is still Oct 1 in the Americas: the server already
-    // says Oct 2, so a 16th birthday on Oct 2 is old enough.
-    expect(checkDateOfBirth("2010-10-02", new Date("2026-10-02T01:00:00Z"))).toBe("ok");
+    // says Oct 2, so an 18th birthday on Oct 2 is old enough.
+    expect(checkDateOfBirth("2008-10-02", new Date("2026-10-02T01:00:00Z"))).toBe("ok");
     // 23:30 UTC on Oct 1 is already Oct 2 east of UTC: the server still says
     // Oct 1, so the same date is a day short.
-    expect(checkDateOfBirth("2010-10-02", new Date("2026-10-01T23:30:00Z"))).toBe("underage");
+    expect(checkDateOfBirth("2008-10-02", new Date("2026-10-01T23:30:00Z"))).toBe("underage");
     // "Today" on the server is not in the future even where the local date is behind.
     expect(checkDateOfBirth("2026-10-02", new Date("2026-10-02T01:00:00Z"))).toBe("underage");
     expect(utcTodayYmd(new Date("2026-10-02T01:00:00Z"))).toBe("2026-10-02");

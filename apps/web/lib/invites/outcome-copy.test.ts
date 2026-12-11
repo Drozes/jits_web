@@ -72,7 +72,7 @@ describe("claimOutcome", () => {
     ["used", "Someone already accepted this challenge."],
     ["revoked", "Alex withdrew this challenge."],
     ["self", "This is your own challenge. Send it to a training partner."],
-    ["underage", "You must be 16 or older to compete on ELO RATED."],
+    ["underage", "You must be 18 or older to compete on ELO RATED."],
     ["inviter_unavailable", "Alex can't take matches right now."],
     [
       "inviter_weekly_cap",
@@ -90,7 +90,7 @@ describe("claimOutcome", () => {
     expect(claimOutcome({ ok: false, code: "dob_required", inviter: ALEX })).toEqual({
       kind: "dob",
       title: "Confirm your date of birth",
-      body: "We need your date of birth before your first match. You must be 16 or older.",
+      body: "We need your date of birth before your first match. You must be 18 or older.",
       error: null,
     });
   });

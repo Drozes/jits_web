@@ -29,7 +29,7 @@ export function InviteDobStep({ outcome, pending, onSubmit }: InviteDobStepProps
     e.preventDefault();
     const check = checkDateOfBirth(value);
     if (check !== "ok") {
-      // An under-16 date (often a mistyped year) is never sent: saved, it
+      // An under-18 date (often a mistyped year) is never sent: saved, it
       // would be permanent and the claim would dead-end on `underage`.
       setLocalError(check === "underage" ? UNDERAGE_COPY : DOB_INVALID_COPY);
       return;

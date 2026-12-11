@@ -178,7 +178,7 @@ describe("dob_required", () => {
     expect(await AsyncStorage.getItem(PENDING_INVITE_KEY)).toBeNull();
   });
 
-  it("an under-16 date comes back underage and shows the underage copy", async () => {
+  it("an under-18 date comes back underage and shows the underage copy", async () => {
     const { result } = await reachDob();
     mockSetDob.mockResolvedValue({ ok: true, data: { date_of_birth: "2015-01-01" } });
     mockClaim.mockResolvedValueOnce({ ok: true, data: { ok: false, code: "underage", inviter } });
@@ -186,7 +186,7 @@ describe("dob_required", () => {
       await result.current.submitDob("2015-01-01");
     });
     expect(result.current.state).toMatchObject({
-      step: { type: "message", message: "You must be 16 or older to compete on ELO RATED.", terminal: true },
+      step: { type: "message", message: "You must be 18 or older to compete on ELO RATED.", terminal: true },
     });
   });
 

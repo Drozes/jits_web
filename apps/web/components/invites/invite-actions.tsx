@@ -111,7 +111,7 @@ export function InviteActions({ token, kind, inviterFirstName, viewer, inAppBrow
   }
 
   // Dead-end error (expired, taken, withdrawn, own link, link off, ...): no
-  // red CTA. An under-16 viewer is blocked from the app too, so they get
+  // red CTA. An under-18 viewer is blocked from the app too, so they get
   // neither Open in app nor the store badges.
   if (outcome?.kind === "error") {
     const underage = outcome.body === UNDERAGE_COPY;

@@ -4,7 +4,7 @@
 process.env.RNTL_SKIP_DEPS_CHECK = "true";
 
 // Run every suite in a zone behind UTC (the team's zone), the same on a dev
-// Mac and on the UTC GitHub runner. The DOB / under-16 cutoff suites assert
+// Mac and on the UTC GitHub runner. The DOB / age cutoff suites assert
 // that a cutoff follows the UTC date while the local date is a day behind.
 // Setting process.env.TZ inside a test file does not work: jest gives each
 // test file a sandboxed copy of process.env, so the real process keeps its
