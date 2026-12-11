@@ -2,6 +2,7 @@ import * as React from "react";
 import { AccessibilityInfo, ActivityIndicator, FlatList, Modal, Pressable, Text, TextInput, View } from "react-native";
 import { PressableScale } from "@/components/ui/pressable-scale";
 import { useWindowInsets } from "@/lib/layout/window-insets";
+import { useAndroidKeyboardHeight } from "@/lib/layout/android-keyboard-height";
 import { X } from "lucide-react-native";
 import { cn } from "@/lib/cn";
 import { useThemedTokens } from "@/lib/theme/use-theme";
@@ -214,6 +215,7 @@ export function SearchSelect({
   const [openState, setOpenState] = React.useState(false);
   const controlled = openProp !== undefined;
   const open = controlled ? openProp : openState;
+  const keyboardHeight = useAndroidKeyboardHeight(open);
   const requestOpen = (next: boolean) => {
     if (!controlled) setOpenState(next);
     onOpenChange?.(next);
@@ -544,7 +546,7 @@ export function SearchSelect({
 
           <FlatList
               style={{ flex: 1 }}
-              contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+              contentContainerStyle={{ paddingBottom: insets.bottom + 24 + keyboardHeight }}
               data={rows}
               // Index-based: a section may repeat out of order and a value may
               // sit in two sections, so kind:value alone is not unique.
@@ -554,6 +556,7 @@ export function SearchSelect({
               // Input is pinned at the top, but the results list runs to the
               // bottom; track the keyboard so the lowest matches stay reachable
               // (iOS-only, no-op elsewhere) since there is no KeyboardAvoidingView.
+              // Android pads by the keyboard height instead (jits-mafl.2 M9).
               automaticallyAdjustKeyboardInsets
               ListHeaderComponent={
                 hintRow ? (
