@@ -6,22 +6,24 @@ import { fireEvent, render, screen } from "@testing-library/react";
  * an unticked checkbox that names the waiver and gates the CTA.
  */
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn(), back: vi.fn() }) }));
-vi.mock("@/lib/supabase/client", () => ({ createClient: vi.fn() }));
+const createClient = vi.fn();
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => createClient() }));
 vi.mock("@/components/layout/app-header", () => ({ AppHeader: ({ title }: { title: string }) => <h1>{title}</h1> }));
 
 import { TERMS_EN, firstSection, parseLegalDocument } from "@jits/shared/legal";
 import { LegalExcerpt } from "@/components/legal/legal-document";
 import { EuaForm } from "./eua-form";
 
-const PROFILE = { weight: "", gender: "" as const, dateOfBirth: "", city: "", gymId: "", freeAgent: false };
+type Profile = React.ComponentProps<typeof EuaForm>["initialProfile"];
+const PROFILE: Profile = { weight: "", gender: "", dateOfBirth: "", city: "", gymId: "", freeAgent: false };
 
-function renderForm() {
+function renderForm(opts: { needsProfile?: boolean; profile?: Profile } = {}) {
   return render(
     <EuaForm
-      needsProfile={false}
+      needsProfile={opts.needsProfile ?? false}
       gyms={[]}
       cities={[]}
-      initialProfile={PROFILE}
+      initialProfile={opts.profile ?? PROFILE}
       terms={<LegalExcerpt blocks={firstSection(parseLegalDocument("terms", TERMS_EN.markdown))} />}
     />,
   );
@@ -59,5 +61,17 @@ describe("EuaForm", () => {
     expect((cta as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(box);
     expect((cta as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("refuses a profile under 18 with the 18 copy, before anything is written", () => {
+    const seventeen = `${new Date().getUTCFullYear() - 17}-01-01`;
+    renderForm({
+      needsProfile: true,
+      profile: { ...PROFILE, weight: "170", gender: "M", dateOfBirth: seventeen, city: "Toronto" },
+    });
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Create Account" }));
+    expect(screen.getByText("You must be at least 18 years old.")).toBeTruthy();
+    expect(createClient).not.toHaveBeenCalled();
   });
 });

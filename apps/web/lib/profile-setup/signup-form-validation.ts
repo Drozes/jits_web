@@ -4,7 +4,7 @@
  * weight is captured in pounds (50-400 range) with no conversion.
  */
 
-import { checkDateOfBirth } from "@jits/shared/utils";
+import { checkDateOfBirth, MIN_AGE, UNDERAGE_COPY } from "@jits/shared/utils";
 
 export interface SignupFormValues {
   email: string;
@@ -30,12 +30,15 @@ export const EMPTY_SIGNUP_VALUES: SignupFormValues = {
   gymId: "",
 };
 
+/** Signup copy for a date of birth under `MIN_AGE` (the invite path uses `UNDERAGE_COPY`). */
+export const MIN_AGE_COPY = `You must be at least ${MIN_AGE} years old.`;
+
 /**
- * 16 or older on the UTC calendar date: the shared check that mobile and the
- * claim RPC use too, so the three agree on the 16th birthday whatever the
- * browser's time zone.
+ * `MIN_AGE` (18) or older on the UTC calendar date: the shared check that
+ * mobile and the claim RPC use too, so they agree on the birthday whatever
+ * the browser's time zone.
  */
-export function isAtLeast16(isoDate: string, today: Date = new Date()): boolean {
+export function isAtLeastMinAge(isoDate: string, today: Date = new Date()): boolean {
   if (!isoDate) return false;
   return checkDateOfBirth(isoDate, today) === "ok";
 }
@@ -73,12 +76,10 @@ export function validateSignupForm(
   if (!values.firstName.trim() || !values.lastName.trim()) {
     return { valid: false, error: "First and last name are required." };
   }
-  if (!values.dateOfBirth || !isAtLeast16(values.dateOfBirth)) {
+  if (!values.dateOfBirth || !isAtLeastMinAge(values.dateOfBirth)) {
     return {
       valid: false,
-      error: options.invite
-        ? "You must be 16 or older to compete on ELO RATED."
-        : "You must be at least 16 years old.",
+      error: options.invite ? UNDERAGE_COPY : MIN_AGE_COPY,
     };
   }
   if (values.gender !== "M" && values.gender !== "F") {

@@ -1,5 +1,5 @@
 /**
- * The date of birth picker's under-16 cutoff (maximumDate) follows the UTC
+ * The date of birth picker's under-18 cutoff (maximumDate) follows the UTC
  * calendar date, like the claim RPC's age check, so the picker never allows
  * a date the server calls underage, and never blocks one it allows.
  *
@@ -27,7 +27,7 @@ import { DateOfBirthPicker } from "@/components/profile-setup/date-of-birth-pick
 const ymdLocal = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-describe("DateOfBirthPicker maximumDate (16 years before the UTC date)", () => {
+describe("DateOfBirthPicker maximumDate (18 years before the UTC date)", () => {
   const originalTz = process.env.TZ;
   const originalOs = Platform.OS;
   // A zone behind UTC: at 01:00 UTC on Oct 2 it is still Oct 1 locally, so a
@@ -49,14 +49,14 @@ describe("DateOfBirthPicker maximumDate (16 years before the UTC date)", () => {
     Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
   });
 
-  it("iOS: the spinner's maximumDate is the 16th birthday on today's UTC date", () => {
+  it("iOS: the spinner's maximumDate is the 18th birthday on today's UTC date", () => {
     expect(new Date().getDate()).toBe(1); // the pin is in effect: local date is behind
     render(<DateOfBirthPicker value="" onChange={jest.fn()} />);
     fireEvent.press(screen.getByRole("button"));
     const props = mockPickerProps[mockPickerProps.length - 1];
-    expect(ymdLocal(props.maximumDate as Date)).toBe("2010-10-02");
+    expect(ymdLocal(props.maximumDate as Date)).toBe("2008-10-02");
     // With no value, the spinner starts on the cutoff itself.
-    expect(ymdLocal(props.value as Date)).toBe("2010-10-02");
+    expect(ymdLocal(props.value as Date)).toBe("2008-10-02");
   });
 
   it("Android: the dialog opens with the same UTC cutoff", () => {
@@ -64,14 +64,30 @@ describe("DateOfBirthPicker maximumDate (16 years before the UTC date)", () => {
     render(<DateOfBirthPicker value="" onChange={jest.fn()} />);
     fireEvent.press(screen.getByRole("button"));
     expect(mockAndroidOpen).toHaveBeenCalledTimes(1);
-    expect(ymdLocal(mockAndroidOpen.mock.calls[0][0].maximumDate)).toBe("2010-10-02");
+    expect(ymdLocal(mockAndroidOpen.mock.calls[0][0].maximumDate)).toBe("2008-10-02");
   });
 
-  it("shows the under-16 error for a date after the UTC cutoff, not for the cutoff itself", () => {
-    const { rerender } = render(<DateOfBirthPicker value="2010-10-02" onChange={jest.fn()} />);
-    expect(screen.queryByText("You must be at least 16 to compete.")).toBeNull();
-    rerender(<DateOfBirthPicker value="2010-10-03" onChange={jest.fn()} />);
-    expect(screen.getByText("You must be at least 16 to compete.")).toBeTruthy();
+  it("shows the under-18 error for a date after the UTC cutoff, not for the cutoff itself", () => {
+    const { rerender } = render(<DateOfBirthPicker value="2008-10-02" onChange={jest.fn()} />);
+    expect(screen.queryByText("You must be at least 18 to compete.")).toBeNull();
+    rerender(<DateOfBirthPicker value="2008-10-03" onChange={jest.fn()} />);
+    expect(screen.getByText("You must be at least 18 to compete.")).toBeTruthy();
+  });
+});
+
+describe("DateOfBirthPicker maximumDate on 29 February", () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("is 28 February 18 years back (that year has no 29th), never 1 March", () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date("2028-02-29T12:00:00Z"));
+    mockPickerProps.length = 0;
+    render(<DateOfBirthPicker value="" onChange={jest.fn()} />);
+    fireEvent.press(screen.getByRole("button"));
+    const props = mockPickerProps[mockPickerProps.length - 1];
+    expect(ymdLocal(props.maximumDate as Date)).toBe("2010-02-28");
   });
 });
 

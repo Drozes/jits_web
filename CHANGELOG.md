@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Shared, Web, Mobile: minimum age raised to 18
+
+The owner decided on 2026-12-11 that the minimum age is 18, matching TERMS.md 3.1 and PRIVACY_POLICY.md section 19 (both unchanged). Every client age gate and every piece of age copy now reads one shared constant, `MIN_AGE = 18`. JS only (OTA-eligible); no native or backend change. The server's invite claim (`claim_challenge_invite`) still refuses only under 16, so until a jr_be follow-up raises it the client is the stricter check. No forced sign-out or data migration for existing 16 and 17 year old accounts (owner decision pending); on mobile they cannot save Edit Profile until their date of birth is 18 or older.
+
+**Added**
+- `packages/shared/src/utils/age.ts`: `MIN_AGE`, `checkDateOfBirth` and `utcTodayYmd` (moved from `invite-copy.ts`, exported from `@jits/shared/utils` as before), and `minAgeCutoffYmd`, the latest accepted date of birth on the UTC date (29 February becomes the 28th when the cutoff year has no 29th). A 29 February birthday turns 18 on 1 March in a non-leap year, a day stricter than Postgres `date + interval`, so the client never accepts a date the server refuses.
+- `packages/shared/src/utils/age.test.ts`: 17 years 364 days refused, exactly 18 accepted, 16 and 17 refused, leap-day birthdays and the cutoff helper.
+
+**Changed**
+- `packages/shared/src/utils/invite-copy.ts`: `UNDERAGE_COPY` and `DOB_REQUIRED_COPY` say 18, built from `MIN_AGE`.
+- `apps/web/lib/profile-setup/signup-form-validation.ts`: `isAtLeast16` renamed `isAtLeastMinAge` (18); new `MIN_AGE_COPY` ("You must be at least 18 years old."). Used by `/signup` and `apps/web/components/auth/eua-form.tsx`.
+- `apps/web/lib/invites/outcome-copy.ts`: the underage outcome title reads "18 and over".
+- `apps/mobile/lib/profile-setup/validation.ts`: `isAtLeast16` renamed `isAtLeastMinAge` (18); it gates the setup wizard's identity step, which is also Edit Profile, so a birthdate edited to under 18 is refused there too.
+- `apps/mobile/components/profile-setup/date-of-birth-picker.tsx`: the picker's latest selectable date is the 18th birthday on the UTC date (`minAgeCutoffYmd`, no longer rolling 29 February over to 1 March); helper and error read "You must be at least 18 to compete." (`MIN_AGE_PICKER_COPY`).
+- `apps/mobile/app/invite-setup.tsx`: uses `isAtLeastMinAge` and the shared `UNDERAGE_COPY` instead of a local 16 copy.
+- `STORE_LISTING.md`: Google Play target audience 18 and over; iOS notes the 18 minimum and flags the App Store Connect age rating for owner review.
+- Tests updated to the 18 boundary on shared, web and mobile, with 17 year old and leap-day cases.
+
 ### Web /gyms: list only gyms with members or sessions (jits-jtqh)
 
 `loadGymsWithSessions` (behind `getGymsWithSessions` and `getGymsWithSessionsResult`, used by web `/gyms`) read every active gym, which PostgREST caps at 1,000 rows and production will exceed (about 8,700 seeded gyms), silently cutting the list off alphabetically. Data layer only; the return shape is unchanged and no page code changed. Mobile does not call these functions.

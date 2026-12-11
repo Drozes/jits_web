@@ -5,9 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { LEGAL_WEB_PATHS } from "@jits/shared/legal/paths";
+import { UNDERAGE_COPY } from "@jits/shared/utils";
 import {
-  isAtLeast16,
+  isAtLeastMinAge,
   isValidWeight,
+  MIN_AGE_COPY,
 } from "@/lib/profile-setup/signup-form-validation";
 import { AppHeader } from "@/components/layout/app-header";
 import { Plate } from "@/components/ui/elo-system";
@@ -51,10 +53,8 @@ function validateProfile(v: ProfileValues, invite: boolean): string | null {
   if (v.gender !== "M" && v.gender !== "F") {
     return "Select a gender.";
   }
-  if (!v.dateOfBirth || !isAtLeast16(v.dateOfBirth)) {
-    return invite
-      ? "You must be 16 or older to compete on ELO RATED."
-      : "You must be at least 16 years old.";
+  if (!v.dateOfBirth || !isAtLeastMinAge(v.dateOfBirth)) {
+    return invite ? UNDERAGE_COPY : MIN_AGE_COPY;
   }
   if (!invite && !v.city.trim()) {
     return "Enter your city.";

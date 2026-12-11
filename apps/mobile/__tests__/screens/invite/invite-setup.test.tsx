@@ -2,7 +2,7 @@
  * One-screen invite setup (jr_be spec 016, AC2.4 and AC2.5): attribution runs
  * once per pending invite (a code attribution counts against the throttle),
  * a wrong or throttled code goes back to code entry before setup, the waiver
- * and the 16+ rule gate saving, an active athlete is sent on, and the banner
+ * and the 18+ rule gate saving, an active athlete is sent on, and the banner
  * reads as setup copy (the account already exists). The Terms and Privacy
  * Policy open in the legal modal (jits-rog5.8).
  *
@@ -224,9 +224,9 @@ it("shows the same waiver notice as profile setup: Terms key points with Section
   expect(mockPush.mock.calls).toEqual([["/legal/terms"], ["/legal/privacy"]]);
 });
 
-it("blocks an athlete under 16", async () => {
+it("blocks an athlete under 18 (a 17 year old the old 16 minimum let through)", async () => {
   const d = new Date();
-  mockValues.dob = `${d.getFullYear() - 15}-01-01`;
+  mockValues.dob = `${d.getUTCFullYear() - 17}-01-01`;
   await withPending({ token: TOKEN }, "universal_link");
   render(<InviteSetupScreen />);
   expect(await screen.findByTestId("invite-setup-underage")).toBeTruthy();

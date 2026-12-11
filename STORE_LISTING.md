@@ -15,6 +15,7 @@ This document captures the metadata required to submit ELO RATED to the Apple Ap
 - **Primary Category:** Sports
 - **Secondary Category:** Health & Fitness
 - **Content Rating:** 12+ (Frequent/Intense Sports themes)
+- **Minimum user age:** 18 (owner decision 2026-12-11; matches TERMS.md 3.1 and PRIVACY_POLICY.md section 19; the app refuses a date of birth under 18 at signup, profile edit and invite claim). **Owner to review in App Store Connect:** whether the age rating above should change to reflect an 18+ audience.
 - **Pricing:** Free
 
 ### Description (long form, up to 4000 chars)
@@ -99,7 +100,7 @@ ELO RATED is the matchmaking app for Brazilian Jiu-Jitsu practitioners. Find spa
 - **Package Name:** `com.elorated.mobile` (**PLACEHOLDER**)
 - **Default Language:** English (US)
 - **Category:** Sports
-- **Target Audience and Content:** Ages 13+
+- **Target Audience and Content:** 18 and over (owner decision 2026-12-11; matches TERMS.md 3.1, PRIVACY_POLICY.md section 19 and the in-app 18 age gate)
 - **Content Rating:** Everyone 10+ (intense sports themes, no violence depicted)
 - **Pricing:** Free, no in-app purchases
 

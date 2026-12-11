@@ -7,12 +7,16 @@ import DateTimePicker, {
   type DateTimePickerEvent,
 } from "@react-native-community/datetimepicker";
 import { useWindowInsets } from "@/lib/layout/window-insets";
-import { isAtLeast16 } from "@/lib/profile-setup/validation";
+import { MIN_AGE, minAgeCutoffYmd } from "@jits/shared/utils";
+import { isAtLeastMinAge } from "@/lib/profile-setup/validation";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 import { ON_MEDIA } from "@/lib/theme/palette";
 import { useModalAnimation } from "@/lib/motion";
 import { SHEET_RADIUS } from "@/components/ui/sheet";
 import { EloField } from "./elo-form-field";
+
+/** The picker's helper and its under-age error. */
+export const MIN_AGE_PICKER_COPY = `You must be at least ${MIN_AGE} to compete.`;
 
 /** Present anyway if `keyboardDidHide` never arrives (hardware keyboard, Android). */
 export const KEYBOARD_HIDE_FALLBACK_MS = 400;
@@ -60,18 +64,19 @@ export function DateOfBirthPicker({ value, onChange }: DateOfBirthPickerProps) {
   const animationType = useModalAnimation("slide");
   const [iosOpen, setIosOpen] = React.useState(false);
   // Track whether the user actually moved the iOS spinner; without this, tapping
-  // "Done" without scrolling would silently commit the default (today minus 16y).
+  // "Done" without scrolling would silently commit the default (the MIN_AGE cutoff).
   const [touched, setTouched] = React.useState(false);
 
   const now = new Date();
-  // Under-16 cannot be selected; default the picker to the 16th birthday cutoff.
-  // The cutoff follows the UTC date, like the server's `current_date` age
-  // check, so a date the picker allows is never one the server calls underage.
-  const maximumDate = React.useMemo(
-    () => new Date(now.getUTCFullYear() - 16, now.getUTCMonth(), now.getUTCDate()),
+  // Under MIN_AGE (18) cannot be selected; default the picker to the 18th
+  // birthday cutoff. The cutoff follows the UTC date, like the server's age
+  // check, so a date the picker allows is never one the server calls
+  // underage; on 29 February it is the 28th (`minAgeCutoffYmd`).
+  const maximumDate = React.useMemo(() => {
+    const [y, m, d] = minAgeCutoffYmd(now).split("-").map(Number);
+    return new Date(y, m - 1, d);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  );
+  }, []);
   const minimumDate = React.useMemo(
     () => new Date(now.getFullYear() - 100, now.getMonth(), now.getDate()),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -143,9 +148,9 @@ export function DateOfBirthPicker({ value, onChange }: DateOfBirthPickerProps) {
   };
 
   const formatted = formatDob(value);
-  const hasUnderageError = Boolean(value && !isAtLeast16(value));
-  const errorMsg = hasUnderageError ? "You must be at least 16 to compete." : null;
-  const helper = !value ? "You must be at least 16 to compete." : undefined;
+  const hasUnderageError = Boolean(value && !isAtLeastMinAge(value));
+  const errorMsg = hasUnderageError ? MIN_AGE_PICKER_COPY : null;
+  const helper = !value ? MIN_AGE_PICKER_COPY : undefined;
 
   return (
     <EloField label="Date of Birth" helper={helper} error={errorMsg}>

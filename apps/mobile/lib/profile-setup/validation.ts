@@ -2,7 +2,7 @@
  * Pure validation helpers for the profile-setup wizard.
  * Mirrors the rules used in `apps/web/app/profile/setup/steps/*`:
  *   - Display name: non-empty after trim
- *   - DOB: must parse to a real date and resolve to age >= 16
+ *   - DOB: must parse to a real date and resolve to age >= MIN_AGE (18)
  *   - Weight: numeric, 50–400 lbs
  *   - Instagram handles (athlete and gym): optional; the server's
  *     normalize-then-CHECK rule (`isValidInstagramInput`), blank is valid
@@ -29,12 +29,14 @@ export function isValidDateOfBirth(value: string): boolean {
 }
 
 /**
- * 16 or older on today's UTC calendar date: the server checks age against
- * Postgres `current_date` (UTC), and so do the shared `checkDateOfBirth` and
- * the DOB picker, so all three agree on the 16th birthday whatever the
- * device's time zone.
+ * `MIN_AGE` (18, `@jits/shared`) or older on today's UTC calendar date: the
+ * server checks age against the UTC date, and so do the shared
+ * `checkDateOfBirth` and the DOB picker, so all three agree on the birthday
+ * whatever the device's time zone. Gates the setup wizard's identity step,
+ * which is also Edit Profile, so a birthdate edited to under 18 is refused
+ * the same way as one entered at signup.
  */
-export function isAtLeast16(dateOfBirth: string, today: Date = new Date()): boolean {
+export function isAtLeastMinAge(dateOfBirth: string, today: Date = new Date()): boolean {
   if (!isValidDateOfBirth(dateOfBirth)) return false;
   return checkDateOfBirth(dateOfBirth, today) === "ok";
 }
@@ -45,7 +47,7 @@ export function isValidWeight(value: string): boolean {
 }
 
 /**
- * "Who Are You" step: name, gender, DOB (16+), weight (moved here from the
+ * "Who Are You" step: name, gender, DOB (18+), weight (moved here from the
  * training step, jits-02vo.5) and an optional, well-formed Instagram handle.
  */
 export function isIdentityComplete(values: {
@@ -60,7 +62,7 @@ export function isIdentityComplete(values: {
     !!values.firstName.trim() &&
     !!values.lastName.trim() &&
     !!values.gender &&
-    isAtLeast16(values.dateOfBirth) &&
+    isAtLeastMinAge(values.dateOfBirth) &&
     isValidWeight(values.weight) &&
     isValidInstagramInput(values.instagram)
   );
