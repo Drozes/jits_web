@@ -908,7 +908,8 @@ describe("DashboardScreen Highlights carousel (specs/matches-tab 7)", () => {
     mockGetMyHighlights.mockResolvedValue(highlightsPage([reel("h1", { unseen: true }), reel("h2")]));
     const utils = render(React.createElement(DashboardScreen));
     fireEvent.press(await utils.findByTestId("reel-tile-ready:h2"));
-    expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/highlight\/h2\?source=home&lane=home&session=.+/));
+    // The carousel measures the tapped tile before opening (the zoom open, jits-19w7.2): the push is async.
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/highlight\/h2\?source=home&lane=home&session=.+/)));
     const token = new URLSearchParams(String(mockPush.mock.calls[0][0]).split("?")[1]).get("session");
     const { getReelSession } = require("@/lib/highlight/reel-viewer-session") as typeof import("@/lib/highlight/reel-viewer-session");
     const session = getReelSession(token ?? undefined);
@@ -1268,18 +1269,27 @@ describe("DashboardScreen Highlights carousel with public winner reels (specs/ma
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it("M2: watching an own unseen reel clears its ring but never moves its tile, with public reels present", async () => {
+  it("M2: the tap keeps the ring; watching an own unseen reel clears it through the viewer's watched path, never moving its tile", async () => {
     mockGetFlags.mockResolvedValue(ON);
     mockGetMyHighlights.mockResolvedValue(highlightsPage([own("o-unseen", { unseen: true, readyAt: "2026-10-01T10:00:00Z" }), own("o-seen", { readyAt: "2026-10-02T10:00:00Z" })]));
     mockGetPublic.mockResolvedValue(publicPage([pub("p-new", { readyAt: "2026-10-09T10:00:00Z" })]));
     const utils = render(React.createElement(DashboardScreen));
-    await utils.findByTestId("reel-tile-ready:p-new");
+    await utils.findByTestId("reel-tile-ready:p-new", {}, { timeout: 5000 });
     expect(readyIds(utils)).toEqual(["o-unseen", "p-new", "o-seen"]);
     fireEvent.press(utils.getByTestId("reel-tile-ready:o-unseen"));
-    await act(async () => {});
-    expect(utils.queryByLabelText(/unwatched/)).toBeNull();
+    // Generous waits: this screen test is slow under full-suite load (it once timed out there).
+    await waitFor(() => expect(mockPush).toHaveBeenCalled(), { timeout: 5000 });
+    // S32 / 8.9: a reel the athlete never saw keeps its ring, so the tap alone clears nothing.
+    expect(utils.queryByLabelText(/unwatched/)).not.toBeNull();
+    // The viewer reports the reel watched (first frame, 1 s or its end); the shell's tracker marks it.
+    const { markReelWatched } = require("@/lib/highlight/reel-seen") as typeof import("@/lib/highlight/reel-seen");
+    await act(async () => {
+      await markReelWatched({ highlightId: "o-unseen", version: 2, isOwn: true }, { notify: false });
+    });
+    await waitFor(() => expect(utils.queryByLabelText(/unwatched/)).toBeNull(), { timeout: 5000 });
+    expect(mockMarkSeen).toHaveBeenCalledWith(expect.anything(), "o-unseen", 2);
     expect(readyIds(utils)).toEqual(["o-unseen", "p-new", "o-seen"]);
-  });
+  }, 20000);
 
   it("m1: an athlete with no reels never sees a CTA flash while the match count is unknown (public reels wait)", async () => {
     mockGetFlags.mockResolvedValue(ON);
@@ -1302,7 +1312,7 @@ describe("DashboardScreen Highlights carousel with public winner reels (specs/ma
     mockGetPublic.mockResolvedValue(publicPage([pub("p1")]));
     const utils = render(React.createElement(DashboardScreen));
     fireEvent.press(await utils.findByTestId("reel-tile-ready:p1"));
-    expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/highlight\/p1\?source=home&lane=home&session=.+/));
+    await waitFor(() => expect(mockPush).toHaveBeenCalledWith(expect.stringMatching(/^\/highlight\/p1\?source=home&lane=home&session=.+/)));
     expect(mockLogEvent).not.toHaveBeenCalled();
     expect(mockMarkSeen).not.toHaveBeenCalled();
   });

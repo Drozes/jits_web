@@ -1,0 +1,73 @@
+import * as React from "react";
+import { useRouter, type Href } from "expo-router";
+import { recordInviteAttribution } from "@jits/shared/api/invites";
+import { claimFailureView } from "@jits/shared/utils";
+import { supabase } from "@/lib/supabase/client";
+import { clearPendingInvite, deferPushUntilFirstMatch, type PendingInvite } from "./pending-invite";
+
+export const WRONG_CODE_COPY = "That code didn't match. Check it and try again.";
+
+const inviteKey = (p: PendingInvite) => p.token ?? `code:${p.code}`;
+
+interface Options {
+  userId: string | null;
+  pending: PendingInvite | null;
+  /** The pending invite has been read (`usePendingInvite().loaded`). */
+  loaded: boolean;
+  /** Runs once attribution is recorded (or there is nothing to attribute): reads the inviter's gym. */
+  onAttributed: () => void;
+}
+
+/**
+ * Invite setup's first step (jr_be spec 016, AC2.4; jits-6mk1.4).
+ *
+ * Attributes before anything else (idempotent server side, first write
+ * wins), once per pending invite: a code attribution counts against the code
+ * throttle, so it must not re-run on a token refresh or a remount. A wrong or
+ * throttled code goes back to code entry before setup, so the claim never
+ * counts the same wrong code a second time.
+ *
+ * `onAttributed` runs after attribution (also when it failed: an earlier
+ * attribution may exist), or at once with no pending invite on this device.
+ * It never runs once a wrong-code redirect has started, even if the pending
+ * invite is cleared under it (review N2).
+ */
+export function useInviteAttribution({ userId, pending, loaded, onAttributed }: Options): void {
+  const router = useRouter();
+  const attributedRef = React.useRef<string | null>(null);
+  const redirectingRef = React.useRef(false);
+
+  React.useEffect(() => {
+    if (userId && loaded && !pending && !redirectingRef.current) onAttributed();
+  }, [userId, loaded, pending, onAttributed]);
+
+  React.useEffect(() => {
+    if (!userId || !pending) return;
+    const key = `${userId}:${inviteKey(pending)}`;
+    if (attributedRef.current === key) return;
+    attributedRef.current = key;
+    void deferPushUntilFirstMatch();
+    void (async () => {
+      const res = await recordInviteAttribution(supabase, {
+        token: pending.token,
+        code: pending.code,
+        gateway: pending.gateway,
+        firstTouchAt: pending.first_touch_at,
+      });
+      const r = pending.code && res.ok ? res.data : null;
+      const throttled = !!r && !r.ok && r.code === "throttled";
+      if (!r || (!throttled && !(r.ok && r.result === "invalid"))) {
+        if (!redirectingRef.current) onAttributed();
+        return;
+      }
+      redirectingRef.current = true;
+      const retryAfterS = !r.ok ? r.retry_after_s : null;
+      const msg = throttled ? claimFailureView("throttled", { retryAfterS }).message : WRONG_CODE_COPY;
+      await clearPendingInvite();
+      router.replace({
+        pathname: "/invite-code",
+        params: { msg, ...(retryAfterS ? { until: String(Date.now() + retryAfterS * 1000) } : {}) },
+      } as Href);
+    })();
+  }, [userId, pending, router, onAttributed]);
+}

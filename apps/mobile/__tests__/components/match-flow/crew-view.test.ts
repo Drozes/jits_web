@@ -347,6 +347,7 @@ describe("finderSections and search", () => {
   const card = (id: string, over: Partial<TimekeeperCandidateCard> = {}): TimekeeperCandidateCard => ({
     athleteId: id,
     displayName: id,
+    profilePhotoUrl: null,
     avatarUrl: null,
     isLive: true,
     distanceBand: "on_the_mat",

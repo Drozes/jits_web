@@ -12,6 +12,7 @@ function card(id: string, over: Partial<TimekeeperCandidateCard> = {}): Timekeep
   return {
     athleteId: id,
     displayName: id,
+    profilePhotoUrl: null,
     avatarUrl: null,
     isLive: true,
     distanceBand: "on_the_mat",

@@ -3,9 +3,12 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { ProfilePhotoUpload } from "@/components/profile/profile-photo-upload";
 
 interface EditProfileFormProps {
   athleteId: string;
+  displayName: string;
+  profilePhotoUrl: string | null;
   firstName: string;
   lastName: string;
   weight: number | null;
@@ -16,6 +19,8 @@ interface EditProfileFormProps {
 
 export function EditProfileForm({
   athleteId,
+  displayName,
+  profilePhotoUrl,
   firstName: initialFirst,
   lastName: initialLast,
   weight: initialWeight,
@@ -73,6 +78,15 @@ export function EditProfileForm({
       className="mx-auto w-full max-w-md px-4 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))]"
       style={{ background: "var(--bg-primary)" }}
     >
+      {/* The photo saves on its own (upload, then the row), independent of Save Changes. */}
+      <div style={{ marginBottom: "var(--space-5)" }}>
+        <ProfilePhotoUpload
+          athleteId={athleteId}
+          displayName={displayName}
+          profilePhotoUrl={profilePhotoUrl}
+          onPhotoChange={() => router.refresh()}
+        />
+      </div>
       <Field label="First Name">
         <FieldInput value={first} onChange={setFirst} />
       </Field>

@@ -7,7 +7,7 @@
  * `matches_reel_tapped`. `laneLoadMore` pages past the tiles.
  */
 import * as React from "react";
-import { fireEvent, render } from "@testing-library/react-native";
+import { fireEvent, render, waitFor } from "@testing-library/react-native";
 
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({
@@ -76,8 +76,16 @@ describe("openReelFromLane (the viewer seam)", () => {
     const items = [reelItem("a"), reelItem("b")];
     const loadMore = jest.fn();
     expect(openReelFromLane(router, { items, startIndex: 1, lane: "matches", loadMore })).toBe(true);
-    expect(mockOpenViewer).toHaveBeenCalledWith({ items, startIndex: 1, lane: "matches", loadMore });
+    expect(mockOpenViewer).toHaveBeenCalledWith({ items, startIndex: 1, lane: "matches", loadMore, originRect: null });
     expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("passes the tapped tile's rect through to the session (the zoom open, spec 8.4)", () => {
+    const router = { push: jest.fn() };
+    const items = [reelItem("a")];
+    const originRect = { x: 12, y: 300, width: 104, height: 185 };
+    openReelFromLane(router, { items, startIndex: 0, lane: "home", originRect });
+    expect(mockOpenViewer).toHaveBeenCalledWith(expect.objectContaining({ originRect }));
   });
 
   it("falls back to the single-reel route only when the viewer declines", () => {
@@ -122,15 +130,16 @@ describe("laneLoadMore", () => {
 });
 
 describe("MatchesReelCarousel", () => {
-  it("titles itself Your highlights and opens a reel with matches_reel_tapped", () => {
+  it("titles itself Your highlights and opens a reel with matches_reel_tapped", async () => {
     const l = lane({ items: [reelItem("a", { unseen: true }), reelItem("b"), reelItem("c")] });
     const { getByText, getByTestId } = render(<MatchesReelCarousel lane={l} viewerId="me" />);
     expect(getByText("Your highlights")).toBeTruthy();
     fireEvent.press(getByTestId("reel-tile-ready:a"));
-    expect(mockOpenViewer).toHaveBeenCalledWith(expect.objectContaining({ items: l.items, startIndex: 0, lane: "matches" }));
+    await waitFor(() => expect(mockOpenViewer).toHaveBeenCalledWith(expect.objectContaining({ items: l.items, startIndex: 0, lane: "matches" })));
     expect(mockPush).not.toHaveBeenCalled();
     expect(mockLog).toHaveBeenCalledWith("a", "matches_reel_tapped", { source: "matches", position: 0, unseen: true });
-    expect(l.markSeenLocally).toHaveBeenCalledWith("a");
+    // The tap never clears the ring (S32, 8.9): the viewer's watched path does.
+    expect(l.markSeenLocally).not.toHaveBeenCalled();
   });
 
   it("is hidden with clips off and after a failed read with nothing cached", () => {
@@ -302,25 +311,25 @@ describe("laneLoadMore on Home with the public feed (contract D6)", () => {
 });
 
 describe("HomeHighlightsCarousel", () => {
-  it.each(["public", "friend", "timed"] as const)("a %s tile opens the viewer but logs nothing to the own-only funnel (spec 22.6)", (source) => {
+  it.each(["public", "friend", "timed"] as const)("a %s tile opens the viewer but logs nothing to the own-only funnel (spec 22.6)", async (source) => {
     const items = [reelItem("a"), reelItem("p", { source, isOwn: false, opponentName: "Dana" })];
     const tiles = buildLaneTiles({ laneKey: "home", items, building: [], clipsEnabled: true, loading: false, hasMore: false });
     const pageSource = { loaded: items, cursor: null, viewerId: "me" };
-    const { getByTestId } = render(<HomeHighlightsCarousel tiles={tiles} pageSource={pageSource} markSeenLocally={jest.fn()} />);
+    const { getByTestId } = render(<HomeHighlightsCarousel tiles={tiles} pageSource={pageSource} />);
     fireEvent.press(getByTestId("reel-tile-ready:p"));
-    expect(mockOpenViewer).toHaveBeenCalledWith(expect.objectContaining({ items, startIndex: 1, lane: "home" }));
+    await waitFor(() => expect(mockOpenViewer).toHaveBeenCalledWith(expect.objectContaining({ items, startIndex: 1, lane: "home" })));
     expect(mockLog).not.toHaveBeenCalled();
   });
 
-  it("opens a reel with home_card_tapped (surface carousel, position, unseen, reel_source)", () => {
+  it("opens a reel with home_card_tapped (surface carousel, position, unseen, reel_source)", async () => {
     const items = [reelItem("a"), reelItem("b", { unseen: true })];
     const tiles = buildLaneTiles({ laneKey: "home", items, building: [], clipsEnabled: true, loading: false, hasMore: false });
-    const markSeen = jest.fn();
     const pageSource = { loaded: items, cursor: { before: "t", beforeId: "b" }, viewerId: "me" };
-    const { getByText, getByTestId } = render(<HomeHighlightsCarousel tiles={tiles} pageSource={pageSource} markSeenLocally={markSeen} />);
+    const { getByText, getByTestId } = render(<HomeHighlightsCarousel tiles={tiles} pageSource={pageSource} />);
     expect(getByText("Highlights")).toBeTruthy();
     fireEvent.press(getByTestId("reel-tile-ready:b"));
-    expect(mockOpenViewer).toHaveBeenCalledWith({ items, startIndex: 1, lane: "home", loadMore: expect.any(Function) });
+    // The test renderer never answers measureInWindow: the open falls back to no rect (a fade).
+    await waitFor(() => expect(mockOpenViewer).toHaveBeenCalledWith({ items, startIndex: 1, lane: "home", loadMore: expect.any(Function), originRect: null }));
     expect(mockLog).toHaveBeenCalledWith("b", "home_card_tapped", {
       source: "home",
       surface: "carousel",
@@ -328,11 +337,10 @@ describe("HomeHighlightsCarousel", () => {
       unseen: true,
       reel_source: "own",
     });
-    expect(markSeen).toHaveBeenCalledWith("b");
   });
 
   it("renders nothing with no tiles", () => {
     const pageSource = { loaded: [], cursor: null, viewerId: null };
-    expect(render(<HomeHighlightsCarousel tiles={[]} pageSource={pageSource} markSeenLocally={jest.fn()} />).toJSON()).toBeNull();
+    expect(render(<HomeHighlightsCarousel tiles={[]} pageSource={pageSource} />).toJSON()).toBeNull();
   });
 });

@@ -1,5 +1,9 @@
 import * as React from "react";
-import { SearchSelect, type SearchSelectOption } from "@/components/ui/search-select";
+import {
+  SearchSelect,
+  type SearchSelectOption,
+  type SearchSelectPinned,
+} from "@/components/ui/search-select";
 
 /**
  * Option picker for the profile-setup wizard (the gym field). A thin wrapper
@@ -12,10 +16,8 @@ import { SearchSelect, type SearchSelectOption } from "@/components/ui/search-se
  * `value === ""` is treated as the unselected/placeholder state; never pass an
  * empty string as a real option value.
  */
-interface NativeSelectOption {
-  label: string;
-  value: string;
-}
+/** An option; `section`, `subtitle`, `tag` and `leading` pass through to SearchSelect. */
+type NativeSelectOption = SearchSelectOption;
 
 interface NativeSelectProps {
   value: string;
@@ -27,6 +29,8 @@ interface NativeSelectProps {
   /** Search-input placeholder inside the overlay. */
   searchPlaceholder?: string;
   disabled?: boolean;
+  /** Rows always shown after the filtered list (see SearchSelect `pinnedOptions`). */
+  pinnedOptions?: SearchSelectPinned;
 }
 
 export function NativeSelect({
@@ -37,6 +41,7 @@ export function NativeSelect({
   title,
   searchPlaceholder = "Search",
   disabled,
+  pinnedOptions,
 }: NativeSelectProps) {
   const getOptions = React.useCallback(
     (q: string): SearchSelectOption[] => {
@@ -47,7 +52,10 @@ export function NativeSelect({
     [options],
   );
 
-  const displayLabel = options.find((o) => o.value === value)?.label;
+  const displayLabel = React.useMemo(() => {
+    const pinned = typeof pinnedOptions === "function" ? undefined : pinnedOptions;
+    return [...options, ...(pinned ?? [])].find((o) => o.value === value)?.label;
+  }, [options, pinnedOptions, value]);
 
   return (
     <SearchSelect
@@ -60,6 +68,7 @@ export function NativeSelect({
       getOptions={getOptions}
       emptyHint="No matches."
       disabled={disabled}
+      pinnedOptions={pinnedOptions}
     />
   );
 }

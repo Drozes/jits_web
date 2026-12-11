@@ -122,3 +122,97 @@ describe("DateOfBirthPicker iOS sheet (WP1 chrome)", () => {
     expect(modalVisible()).toBe(false);
   });
 });
+
+describe("one tap opens it while a text field has the keyboard up (jits-6mk1.4 review d)", () => {
+  const { Keyboard } = require("react-native");
+  const originalOs = Platform.OS;
+  let listeners: Record<string, () => void>;
+  beforeEach(() => {
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+    listeners = {};
+    jest.spyOn(Keyboard, "dismiss").mockImplementation(() => {});
+    jest.spyOn(Keyboard, "addListener").mockImplementation(((evt: string, fn: () => void) => {
+      listeners[evt] = fn;
+      return { remove: jest.fn() };
+    }) as never);
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+  });
+
+  const sheetOpen = () => screen.UNSAFE_getAllByType(Modal).some((m) => m.props.visible);
+
+  it("keyboard down: opens at once (and still dismisses)", () => {
+    jest.spyOn(Keyboard, "isVisible").mockReturnValue(false);
+    render(<DateOfBirthPicker value="" onChange={jest.fn()} />);
+    fireEvent.press(screen.getByRole("button"));
+    expect(Keyboard.dismiss).toHaveBeenCalled();
+    expect(sheetOpen()).toBe(true);
+  });
+
+  it("keyboard up: dismisses it and opens once it has hidden", () => {
+    jest.spyOn(Keyboard, "isVisible").mockReturnValue(true);
+    render(<DateOfBirthPicker value="" onChange={jest.fn()} />);
+    fireEvent.press(screen.getByRole("button"));
+    expect(Keyboard.dismiss).toHaveBeenCalledTimes(1);
+    expect(sheetOpen()).toBe(false);
+    act(() => listeners.keyboardDidHide());
+    expect(sheetOpen()).toBe(true);
+  });
+
+  it("keyboard up but no keyboardDidHide: opens after the fallback", () => {
+    const { KEYBOARD_HIDE_FALLBACK_MS } = require("@/components/profile-setup/date-of-birth-picker");
+    jest.useFakeTimers();
+    jest.spyOn(Keyboard, "isVisible").mockReturnValue(true);
+    render(<DateOfBirthPicker value="" onChange={jest.fn()} />);
+    fireEvent.press(screen.getByRole("button"));
+    act(() => {
+      jest.advanceTimersByTime(KEYBOARD_HIDE_FALLBACK_MS);
+    });
+    expect(sheetOpen()).toBe(true);
+  });
+});
+
+describe("a second tap while the keyboard hides (jits-6mk1.4 review R1)", () => {
+  const { Keyboard } = require("react-native");
+  const originalOs = Platform.OS;
+  let listeners: Array<() => void>;
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+  });
+  const setup = (os: "ios" | "android") => {
+    Object.defineProperty(Platform, "OS", { value: os, configurable: true });
+    listeners = [];
+    jest.spyOn(Keyboard, "dismiss").mockImplementation(() => {});
+    jest.spyOn(Keyboard, "isVisible").mockReturnValue(true);
+    jest.spyOn(Keyboard, "addListener").mockImplementation(((_e: string, fn: () => void) => {
+      listeners.push(fn);
+      return { remove: jest.fn() };
+    }) as never);
+  };
+
+  it.each(["ios", "android"] as const)("%s: adds one listener and timer, opens once, and a later tap opens again", (os) => {
+    jest.useFakeTimers();
+    setup(os);
+    const timers = jest.spyOn(global, "setTimeout");
+    render(<DateOfBirthPicker value="" onChange={jest.fn()} />);
+    const before = timers.mock.calls.length;
+    fireEvent.press(screen.getByRole("button"));
+    fireEvent.press(screen.getByRole("button"));
+    expect(listeners).toHaveLength(1);
+    expect(timers.mock.calls.length - before).toBe(1);
+    act(() => listeners[0]());
+    act(() => {
+      jest.runOnlyPendingTimers();
+    });
+    if (os === "android") expect(mockAndroidOpen).toHaveBeenCalledTimes(1);
+    else expect(screen.UNSAFE_getAllByType(Modal).some((m) => m.props.visible)).toBe(true);
+    // The ref is cleared once it has presented: the next tap works.
+    fireEvent.press(screen.getAllByRole("button")[0]);
+    expect(listeners).toHaveLength(2);
+  });
+});

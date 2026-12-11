@@ -127,6 +127,14 @@ describe("friends", () => {
     ]);
     expect(list?.map((f) => f.athlete_id)).toEqual(["c", "a", "b"]);
   });
+  it("reads profile_photo_url when the server sends it, else null, keeping avatar_url", () => {
+    const list = parseFriends([
+      { athlete_id: "a", display_name: "Abe", profile_photo_url: "a/profile.jpg?v=1", avatar_url: "a/avatars/1.png" },
+      { athlete_id: "b", display_name: "Bea", avatar_url: "b/avatars/1.png" },
+    ]);
+    expect(list?.[0]).toMatchObject({ profile_photo_url: "a/profile.jpg?v=1", avatar_url: "a/avatars/1.png" });
+    expect(list?.[1]).toMatchObject({ profile_photo_url: null, avatar_url: "b/avatars/1.png" });
+  });
   it("returns an error result when the rpc fails", async () => {
     const { supabase } = client({ data: null, error: { message: "nope", hint: "not_authenticated" } });
     const res = await getMyFriends(supabase as never);

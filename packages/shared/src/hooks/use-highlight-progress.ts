@@ -53,14 +53,39 @@ export interface UseHighlightProgressResult {
  *
  * Platform-agnostic: it does not watch app foreground/background. Callers
  * call `refresh()` on foreground (mobile does, via AppState).
+ *
+ * `live: false` (the mobile stories viewer's pages that are not current,
+ * specs/matches-tab 8.3) makes no read, no realtime subscription and no
+ * poll: the hook shows `seed` (a cached read of this id, or nothing).
+ * Turning `live` on reads at once and subscribes; turning it off drops the
+ * subscription and the poll and keeps the last snapshot. The defaults are
+ * the always-live hook.
  */
+export interface UseHighlightProgressOptions {
+  /** Read, subscribe and poll (default true). */
+  live?: boolean;
+  /** Shown while not live (and until the first live read lands); ignored unless it is this id's. */
+  seed?: HighlightProgress | null;
+}
+
+function seedOf(seed: HighlightProgress | null | undefined, id: string | null): HighlightProgress | null {
+  return seed && id && seed.matchVideoId === id ? seed : null;
+}
+
 export function useHighlightProgress(
   supabase: SupabaseClient<Database>,
   matchVideoId: string | null,
+  { live: liveOpt = true, seed = null }: UseHighlightProgressOptions = {},
 ): UseHighlightProgressResult {
-  const [data, setData] = useState<HighlightProgress | null>(null);
-  const [loading, setLoading] = useState<boolean>(!!matchVideoId);
+  const [data, setData] = useState<HighlightProgress | null>(() => seedOf(seed, matchVideoId));
+  const [loading, setLoading] = useState<boolean>(!!matchVideoId && liveOpt);
   const [error, setError] = useState<DomainError | null>(null);
+  const liveRef = useRef(liveOpt);
+  liveRef.current = liveOpt;
+  const seedRef = useRef(seed);
+  seedRef.current = seed;
+  /** The id the last live read was issued for (null: none yet for this id). */
+  const readForRef = useRef<string | null>(null);
 
   // Which id the state belongs to: a response for a previous id (or after
   // unmount) never lands.
@@ -90,21 +115,24 @@ export function useHighlightProgress(
   );
 
   const refresh = useCallback(() => {
-    if (!matchVideoId) return;
+    // Not live: no reads at all (the page reads when it becomes current).
+    if (!matchVideoId || !liveRef.current) return;
     clearTimer(debounceRef);
     void fetchSnapshot(matchVideoId, versionRef.current);
   }, [matchVideoId, fetchSnapshot]);
 
-  // Initial read per id.
+  // Initial read per id (none while not live: the seed stands in).
   useEffect(() => {
     versionRef.current += 1;
     const myVersion = versionRef.current;
-    setData(null);
+    setData(seedOf(seedRef.current, matchVideoId));
     setError(null);
-    if (!matchVideoId) {
+    readForRef.current = null;
+    if (!matchVideoId || !liveRef.current) {
       setLoading(false);
       return;
     }
+    readForRef.current = matchVideoId;
     setLoading(true);
     void fetchSnapshot(matchVideoId, myVersion);
     return () => {
@@ -114,13 +142,26 @@ export function useHighlightProgress(
     };
   }, [matchVideoId, fetchSnapshot]);
 
+  // Becoming live (a stories page became current): read now; the
+  // subscription below follows. Going quiet forgets the read, so the next
+  // time the page is current it reads again.
+  useEffect(() => {
+    if (!liveOpt) {
+      readForRef.current = null;
+      return;
+    }
+    if (!matchVideoId || readForRef.current === matchVideoId) return;
+    readForRef.current = matchVideoId;
+    void fetchSnapshot(matchVideoId, versionRef.current);
+  }, [liveOpt, matchVideoId, fetchSnapshot]);
+
   // Realtime only once a successful read says there is something to watch:
   // no socket traffic for the (common) disabled / unavailable reel.
   // Only a snapshot of THIS id counts (the reset to null on an id change
   // lands in the same commit, but never trust it across ids).
   const current = data && data.matchVideoId === matchVideoId ? data : null;
   const phase = current?.phase ?? null;
-  const live = phase !== null && !HIGHLIGHT_QUIET_PHASES.has(phase);
+  const live = liveOpt && phase !== null && !HIGHLIGHT_QUIET_PHASES.has(phase);
 
   useEffect(() => {
     if (!live || !matchVideoId) return;
@@ -165,7 +206,7 @@ export function useHighlightProgress(
     };
   }, [live, supabase, matchVideoId, fetchSnapshot]);
 
-  const polling = phase !== null && HIGHLIGHT_ACTIVE_PHASES.has(phase);
+  const polling = liveOpt && phase !== null && HIGHLIGHT_ACTIVE_PHASES.has(phase);
 
   useEffect(() => {
     if (!polling || !matchVideoId) return;

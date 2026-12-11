@@ -1,10 +1,8 @@
 import { Text, View } from "react-native";
-import { Image } from "expo-image";
 import { MetaTag, Mono } from "@/components/ui/elo-system";
-import { cn } from "../../lib/cn";
-import { athletePhotoSource } from "../../lib/athlete-photo";
-import { getInitials } from "@jits/shared/utils";
+import { ProfileAvatar } from "./profile-avatar";
 import type { AthleteGuardRow } from "@jits/shared/api/queries";
+import { ProfileMetaLine } from "./profile-meta-line";
 
 interface ProfileHeaderProps {
   athlete: Pick<
@@ -12,8 +10,12 @@ interface ProfileHeaderProps {
     "display_name" | "current_elo" | "highest_elo" | "current_weight" | "profile_photo_url" | "gender"
   >;
   gymName: string | null;
+  /** The gym's status: `unlisted` shows NOT LISTED YET and the info line (jits-6mk1.5). */
+  gymStatus?: string | null;
   /** Optional global rank caption, ink not red (e.g. "#847 GLOBAL"). */
   rank?: number;
+  /** Own profile: tapping the avatar changes the photo (`useProfilePhotoUpload`). */
+  photo?: { onPress: () => void; busy: boolean };
 }
 
 /**
@@ -21,45 +23,28 @@ interface ProfileHeaderProps {
  * 80x80 plate avatar with large initials, name in font-heading, meta line
  * (gym, weight, gender), then a single hero ELO tile with rank caption below.
  */
-export function ProfileHeader({ athlete, gymName, rank }: ProfileHeaderProps) {
-  const photoSrc = athletePhotoSource(athlete.profile_photo_url);
-  const initials = getInitials(athlete.display_name ?? "");
-  const metaParts = [
-    gymName ?? null,
+export function ProfileHeader({ athlete, gymName, gymStatus, rank, photo }: ProfileHeaderProps) {
+  const restParts = [
     athlete.current_weight != null ? `${athlete.current_weight} lbs` : null,
     athlete.gender ? athlete.gender : null,
   ].filter(Boolean) as string[];
+  const hasMeta = !!gymName || restParts.length > 0;
 
   return (
     <View className="items-center gap-3">
-      <View
-        className={cn(
-          "h-20 w-20 rounded-md bg-surface-3 border border-hairline items-center justify-center overflow-hidden",
-        )}
-      >
-        {photoSrc ? (
-          <Image
-            source={photoSrc}
-            style={{ width: "100%", height: "100%" }}
-            contentFit="cover"
-            transition={150}
-          />
-        ) : (
-          <Text className="font-mono-bold tabular-nums text-headline text-ink tracking-caps">
-            {initials}
-          </Text>
-        )}
-      </View>
+      <ProfileAvatar
+        testID="profile-avatar"
+        displayName={athlete.display_name}
+        profilePhotoUrl={athlete.profile_photo_url}
+        onPress={photo?.onPress}
+        busy={photo?.busy}
+      />
 
       <View className="items-center gap-1">
         <Text className="font-heading text-headline text-ink" numberOfLines={1}>
           {athlete.display_name}
         </Text>
-        {metaParts.length > 0 ? (
-          <Text className="font-mono tabular-nums text-micro text-ink-3 uppercase tracking-caps-xl text-center">
-            {metaParts.join("  ·  ")}
-          </Text>
-        ) : null}
+        <ProfileMetaLine gymName={gymName} gymStatus={gymStatus} rest={restParts} />
       </View>
 
       <View className="items-center gap-2 w-full">
@@ -84,7 +69,7 @@ export function ProfileHeader({ athlete, gymName, rank }: ProfileHeaderProps) {
             </Text>
           ) : null}
         </View>
-        {metaParts.length === 0 ? (
+        {!hasMeta ? (
           <View className="flex-row gap-2">
             <MetaTag>No-Gi</MetaTag>
             <MetaTag>Sub-Only</MetaTag>

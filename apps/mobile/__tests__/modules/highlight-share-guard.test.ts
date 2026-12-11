@@ -350,7 +350,7 @@ describe("3b. the allowed importers do not launder the share module", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("only the viewer route imports components/highlight-viewer/ (the screen), plus the verdict step (the share block only)", () => {
+  it("only the viewer route imports components/highlight-viewer/ (the stories shell), plus the verdict step (the share block only)", () => {
     const offenders: string[] = [];
     for (const file of appSourceFiles()) {
       if (isInside(file, VIEWER_ROOT)) continue;
@@ -359,7 +359,8 @@ describe("3b. the allowed importers do not launder the share module", () => {
         if (target === null || !isInside(target, VIEWER_ROOT)) continue;
         const rel = mobileRelative(file);
         const ok =
-          (rel === VIEWER_ROUTE && path.basename(target) === "viewer-screen") ||
+          // The route mounts the stories viewer's shell (jits-19w7.2), which reaches the viewer inside the directory.
+          (rel === VIEWER_ROUTE && path.basename(target) === "viewer-shell") ||
           // D-3 (PM-TKS-62): the verdict mounts the share block, and only that file of the viewer directory.
           (rel === VERDICT_STEP && path.basename(target) === "verdict-share-block");
         if (!ok) offenders.push(`${rel}: imports ${ref.specifier}`);

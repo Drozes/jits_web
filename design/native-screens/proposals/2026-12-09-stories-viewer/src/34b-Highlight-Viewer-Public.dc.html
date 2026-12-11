@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Highlight reel viewer: someone else's reel</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@400;500;700&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500;700&display=swap">
+<style>
+body{margin:0;background:#0D0F14;font-family:'Inter',sans-serif;color:#E8EDF2;line-height:1.25}
+a{color:#EC6A74;text-decoration:none}a:hover{color:#F0556B}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0D0F14; color: #E8EDF2; overflow: hidden; position: relative">
+
+  <!-- ReelPager (components/highlight-viewer/reel-pager.tsx), opened from the Home Highlights carousel (lane=home) with the public feed on.
+       Third page of the lane (after your own reel and Sam Whitfield's timed reel): PublicReelPage (components/highlight-viewer/public-reel-page.tsx), Leo Tanaka's winner reel (a FRIEND), 31 s, playing.
+       Another athlete's reel makes none of the own-only calls: no share, no save, no improve; Report is the only rail action (viewer-report.tsx ViewerReportRail).
+       VoiceOver on the reel: "Leo Tanaka's highlight reel, 31 seconds" (lib/highlight/highlight-copy.ts reelPlayerLabel).
+       No top line: the swipe hint is gone after the first swipe, and this is not the last page (reel-top-line.tsx). -->
+
+  <!-- ViewerFrame -> ReelVideo: the reel edge to edge (cover), tap toggles pause / play; playing, so no play glyph -->
+  <button aria-label="Leo Tanaka's highlight reel, 31 seconds" style="position: absolute; top: 0; left: 0; right: 0; bottom: 0; width: 390px; height: 844px; border: 0; padding: 0; margin: 0; background: #1E222B; cursor: pointer; display: flex; align-items: center; justify-content: center; font-family: 'JetBrains Mono', monospace; font-weight: 500; font-size: 10px; letter-spacing: 2px; color: rgba(232,237,242,0.35)">HIGHLIGHT REEL 9:16 (PLAYING)</button>
+
+  <!-- ReelScrims rail={false}: top void 50% to 0 over 120, bottom 0 to void 70% over 400; no right-edge rail band on a public page -->
+  <div aria-hidden="true" style="position: absolute; top: 0; left: 0; right: 0; height: 120px; background: linear-gradient(to bottom, rgba(13,15,20,0.5), rgba(13,15,20,0)); pointer-events: none"></div>
+  <div aria-hidden="true" style="position: absolute; bottom: 0; left: 0; right: 0; height: 400px; background: linear-gradient(to bottom, rgba(13,15,20,0), rgba(13,15,20,0.7)); pointer-events: none"></div>
+
+  <!-- ReelOverlay: bottom, paddingBottom = inset 34 -->
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; padding-bottom: 34px; display: flex; flex-direction: column">
+    <!-- meta + rail row (items-end, gap-3, pb-3, pl 16, pr 12) -->
+    <div style="display: flex; flex-direction: row; align-items: flex-end; gap: 10.5px; padding: 0 12px 10.5px 16px">
+      <!-- ViewerMeta (gap-1) with a subject line (viewer-subject-line.tsx): the subject's name (font-heading text-callout, ON_MEDIA.text), then its source tag on the on-media badge
+           (FRIEND here; YOU TIMED for a match you timed; no tag for anyone else's reel), read as one element "Leo Tanaka, from a friend". Then the mono date line and
+           the subject's Instagram handle (sample @leotanaka; no handle, no line). -->
+      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3.5px">
+        <div role="group" aria-label="Leo Tanaka, from a friend" style="display: flex; flex-direction: row; align-items: center; gap: 7px">
+          <span style="flex-shrink: 1; min-width: 0; font-family: 'DM Sans', sans-serif; font-weight: 700; font-size: 14px; line-height: 18px; color: #E8EDF2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Leo Tanaka</span>
+          <span style="height: 18px; box-sizing: border-box; padding: 0 5.25px; border-radius: 2px; background: rgba(0,0,0,0.88); display: flex; align-items: center; font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 10px; line-height: 13px; letter-spacing: 1.12px; font-variant-numeric: tabular-nums; color: rgba(255,255,255,0.85); white-space: nowrap">FRIEND</span>
+        </div>
+        <div style="font-family: 'JetBrains Mono', monospace; font-weight: 400; font-size: 12px; line-height: 16px; text-transform: uppercase; font-variant-numeric: tabular-nums; color: rgba(232,237,242,0.72)">SEP 24 · 0:31</div>
+        <a href="https://www.instagram.com/leotanaka/" aria-label="Instagram, @leotanaka" title="Opens Instagram" style="align-self: flex-start; padding: 3.5px 0; font-family: 'Inter', sans-serif; font-weight: 400; font-size: 12px; line-height: 16px; color: #E8EDF2">@leotanaka</a>
+      </div>
+
+      <!-- ViewerReportRail (items-center, gap-5): Report only (secondary plate on the on-media scrim), 64 wide, 44 plate, caption label -->
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 17.5px">
+        <div style="width: 64px; display: flex; flex-direction: column; align-items: center; gap: 3.5px">
+          <button aria-label="Report reel" style="width: 44px; height: 44px; box-sizing: border-box; border: 0; padding: 0; border-radius: 3px; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; color: #E8EDF2; cursor: pointer">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"></path></svg>
+          </button>
+          <span aria-hidden="true" style="font-family: 'DM Sans', sans-serif; font-weight: 700; font-size: 11px; line-height: 14px; text-align: center; color: #E8EDF2; white-space: nowrap">Report</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ReelProgressBar: 2 pt, ink fill on ink-3 track at 40%; about 40% through the 31 s reel -->
+    <div aria-hidden="true" style="position: relative; height: 2px; overflow: hidden">
+      <div style="position: absolute; left: 0; right: 0; top: 0; height: 2px; background: #8D929D; opacity: 0.4"></div>
+      <div style="position: relative; height: 2px; width: 40%; background: #E8EDF2"></div>
+    </div>
+  </div>
+
+  <!-- ViewerHeader: Close (top left) and the mute toggle (top right), paddingTop = inset 47 + 4, px-4 -->
+  <div style="position: absolute; top: 0; left: 0; right: 0; box-sizing: border-box; padding: 51px 14px 0 14px; min-height: 44px; display: flex; flex-direction: row; align-items: center; justify-content: space-between">
+    <a href="Main.dc.html" aria-label="Close" style="width: 44px; height: 44px; box-sizing: border-box; border-radius: 4px; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; color: #E8EDF2">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+    </a>
+    <button aria-label="Mute" style="width: 44px; height: 44px; box-sizing: border-box; border: 0; padding: 0; border-radius: 4px; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; color: #E8EDF2; cursor: pointer">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"></path><path d="M16 9a5 5 0 0 1 0 6"></path><path d="M19.364 18.364a9 9 0 0 0 0-12.728"></path></svg>
+    </button>
+  </div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

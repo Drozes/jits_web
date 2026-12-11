@@ -69,6 +69,8 @@ export function HighlightPlayer({ source, onError, frameStyle, showFullscreenBut
           onFullscreenEnter={fullscreen.onFullscreenEnter}
           onFullscreenExit={fullscreen.onFullscreenExit}
           allowsPictureInPicture={false}
+          // No iOS video frame analysis overlay over a reel (jits-19w7.3).
+          allowsVideoFrameAnalysis={false}
           onFirstFrameRender={onFirstFrame}
         />
         {source.posterUrl && covered ? (

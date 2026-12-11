@@ -125,7 +125,7 @@ function PrePickRow({
       onPress={onPress}
       className={cn("flex-row items-center gap-3 rounded-sm border px-3 py-3", selectionSurface(ticked))}
     >
-      <Avatar32 name={card.displayName} photoUrl={card.avatarUrl} />
+      <Avatar32 name={card.displayName} photoUrl={card.profilePhotoUrl ?? card.avatarUrl} />
       <View className="flex-1 gap-0.5">
         <Text maxFontSizeMultiplier={MAX_SCALE} numberOfLines={1} className="font-heading text-callout text-ink">
           {name}

@@ -3,12 +3,12 @@ import { track } from "@/lib/analytics";
 
 /**
  * PostHog `highlight_viewed` for a public reel (product analytics only; the
- * public page logs nothing else, marks nothing seen): the first time it is
- * the visible page with a playable render. In the pager it counts once per
- * reel per pager session through the session's `firstOpen` set (the same one
- * own reels use for `viewer_opened`; a reel id is either own or public, so
- * the two never compete), so a page that scrolls out and back is not counted
- * again. The single-reel viewer has no session set: once per mount there.
+ * public page logs nothing else): the first time it is the current page of
+ * the stories viewer with a playable render. It counts once per reel per
+ * viewer session through the session's `firstOpen` set (the same one own
+ * reels use for `viewer_opened`; a reel id is either own or public, so the
+ * two never compete), so landing on a reel again in the same open viewer is
+ * not counted again. Without a session set it counts once per mount.
  */
 export function usePublicReelViewed(
   highlightId: string,

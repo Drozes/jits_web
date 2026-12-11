@@ -1450,6 +1450,12 @@ export function tickTimekeeperMatch(supabase: Client, matchId: string): Promise<
 export interface TimekeeperCandidateCard {
   athleteId: string;
   displayName: string;
+  /**
+   * The person's real photo (storage key or SSO URL): jr_be
+   * `20261212100200_profile_photo_in_cards` adds it to `_tk_candidate_card`.
+   * Null on an older backend without the key; show it before `avatarUrl`.
+   */
+  profilePhotoUrl: string | null;
   avatarUrl: string | null;
   isLive: boolean;
   /** The shipped band id ("on_the_mat" or a band); null is NOT NEARBY. Never a distance. */
@@ -1475,6 +1481,7 @@ function parseCard(r: Row): TimekeeperCandidateCard | null {
   return {
     athleteId,
     displayName: str(r.display_name) ?? "",
+    profilePhotoUrl: str(r.profile_photo_url),
     avatarUrl: str(r.avatar_url),
     isLive: r.is_live === true,
     distanceBand: str(r.distance_band),

@@ -31,6 +31,15 @@ describe("openReelViewer", () => {
     expect(session!.items.map((r) => r.highlightId)).toEqual(["h1", "h2", "h3"]);
   });
 
+  it("parks the tapped tile's rect for the zoom open (spec 8.4); without one it is null", () => {
+    const rect = { x: 12, y: 300, width: 104, height: 185 };
+    const token = openReelViewer({ items: [reel(1)], startIndex: 0, lane: "home", originRect: rect });
+    const session = getReelSession(token!)!;
+    expect(session.originRect).toEqual(rect);
+    expect(session.originRect).not.toBe(rect);
+    expect(createReelSession({ items: [reel(1)], startIndex: 0, lane: "home" })!.originRect).toBeNull();
+  });
+
   it("an empty lane opens nothing", () => {
     expect(openReelViewer({ items: [], startIndex: 0, lane: "home" })).toBeNull();
     expect(mockPush).not.toHaveBeenCalled();

@@ -1,0 +1,4 @@
+# Generated media, run artefacts and local-only state (credentials) never get committed.
+.media/
+.runs/
+.state/

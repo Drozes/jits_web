@@ -89,7 +89,13 @@ beforeEach(() => {
 describe("useMyHighlight", () => {
   it("passes the app client and the video id to the shared hook", () => {
     renderHook(() => useMyHighlight("v1"));
-    expect(mockUseProgress).toHaveBeenCalledWith({ tag: "client" }, "v1");
+    expect(mockUseProgress).toHaveBeenCalledWith({ tag: "client" }, "v1", { live: true, seed: null });
+  });
+
+  it("a neighbour page reads nothing live and starts from the prefetched seed", () => {
+    const seed = { matchVideoId: "v1" } as never;
+    renderHook(() => useMyHighlight("v1", 0, { live: false, seed }));
+    expect(mockUseProgress).toHaveBeenLastCalledWith({ tag: "client" }, "v1", { live: false, seed });
   });
 
   it("does not sign without a live version", async () => {

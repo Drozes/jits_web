@@ -28,7 +28,7 @@ jest.mock("@jits/shared/api/highlight-share", () => ({
   getMyHighlights: (...a: unknown[]) => mockGetMy(...a),
 }));
 
-import { resetReelLanes, useReelLane, LANE_POSTER_RESIGN_AFTER_MS } from "@/lib/highlight/use-reel-lane";
+import { markOwnSeenLocally, resetReelLanes, useReelLane, LANE_POSTER_RESIGN_AFTER_MS } from "@/lib/highlight/use-reel-lane";
 import {
   __setHighlightReadThrottleForTests,
   notifyHighlightsChanged,
@@ -335,6 +335,20 @@ describe("useReelLane", () => {
     act(() => home.result.current.refetch(true));
     await settle();
     expect(home.result.current.items.find((i) => i.highlightId === "2")?.unseen).toBe(false);
+  });
+
+  it("markOwnSeenLocally (the stories viewer's watched path, no lane hook) clears the ring in every own lane", async () => {
+    mockGetMy.mockResolvedValue(page([item("1", { unseen: true }), item("2", { unseen: true })]));
+    const home = renderHook(() => useReelLane("ath-1", "home"));
+    const matches = renderHook(() => useReelLane("ath-1", "matches"));
+    await settle();
+    act(() => markOwnSeenLocally("1"));
+    expect(home.result.current.items.find((i) => i.highlightId === "1")?.unseen).toBe(false);
+    expect(matches.result.current.items.find((i) => i.highlightId === "1")?.unseen).toBe(false);
+    expect(home.result.current.items.find((i) => i.highlightId === "2")?.unseen).toBe(true);
+    act(() => home.result.current.refetch(true));
+    await settle();
+    expect(home.result.current.items.find((i) => i.highlightId === "1")?.unseen).toBe(false);
   });
 
   it("re-reads on focus, on match exit and (forced) on notifyHighlightsChanged", async () => {

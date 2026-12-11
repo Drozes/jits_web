@@ -25,7 +25,7 @@ const pluginOptions = (name: string) => {
 const CAMERA = "ELO RATED uses your camera to record your matches.";
 const MICROPHONE = "ELO RATED uses your microphone so your match recordings include audio.";
 const LOCATION =
-  "ELO RATED uses your location when you go live or challenge someone, so nearby athletes can find you and your match can start on the same mat.";
+  "ELO RATED uses your location to fill in your city and show gyms near you when you sign up, and when you go live or challenge someone so your match starts on the same mat.";
 const PHOTOS_READ = "ELO RATED uses your photo library to save your match highlights.";
 const PHOTOS_ADD = "ELO RATED saves your match highlights to your photo library.";
 const EM_DASH = String.fromCharCode(0x2014);
@@ -62,7 +62,7 @@ describe("app.json native config", () => {
     expect(pluginOptions("expo-media-library").savePhotosPermission).toBe(PHOTOS_ADD);
   });
 
-  it("asks for location only while in use, for going live", () => {
+  it("asks for location only while in use, for signup city, going live and challenges (jits-6mk1.11)", () => {
     const loc = pluginOptions("expo-location");
     expect(loc.locationWhenInUsePermission).toBe(LOCATION);
     // false deletes the key; leaving it unset writes a generic default string.

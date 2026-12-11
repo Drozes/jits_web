@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Highlight reel viewer</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@400;500;700&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500;700&display=swap">
+<style>
+body{margin:0;background:#0D0F14;font-family:'Inter',sans-serif;color:#E8EDF2;line-height:1.25}
+a{color:#EC6A74;text-decoration:none}a:hover{color:#F0556B}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0D0F14; color: #E8EDF2; overflow: hidden; position: relative">
+
+  <!-- ReelPager (components/highlight-viewer/reel-pager.tsx), opened from the Home Highlights carousel (lane=home).
+       One full-screen page (reel-pager-page.tsx, ViewerPage -> ViewerReady): Marcus's OWN ready reel (match vs Dana Okafor), 28 s, playing. No title over the reel (spec 020); VoiceOver on the reel: "Your highlight reel, 28 seconds".
+       Mute default: unmuted (lib/highlight/reel-prefs.ts, muted=false unless stored "1"), so Volume2 + label "Mute".
+       Swipe hint C-V1 IS shown: first open on this install with a lane of 2+ reels (lib/highlight/use-swipe-hint.ts, gone after the first swipe or 4 s). -->
+
+  <!-- ViewerFrame -> ReelVideo: the reel edge to edge (cover), tap toggles pause / play; playing, so no play glyph -->
+  <button aria-label="Your highlight reel, 28 seconds" style="position: absolute; top: 0; left: 0; right: 0; bottom: 0; width: 390px; height: 844px; border: 0; padding: 0; margin: 0; background: #1E222B; cursor: pointer; display: flex; align-items: center; justify-content: center; font-family: 'JetBrains Mono', monospace; font-weight: 500; font-size: 10px; letter-spacing: 2px; color: rgba(232,237,242,0.35)">HIGHLIGHT REEL 9:16 (PLAYING)</button>
+
+  <!-- ReelScrims: top void 50% to 0 over 120, bottom 0 to void 70% over 400, rail band 0 to void 45% over 96 (own reel, rail drawn) -->
+  <div aria-hidden="true" style="position: absolute; top: 0; left: 0; right: 0; height: 120px; background: linear-gradient(to bottom, rgba(13,15,20,0.5), rgba(13,15,20,0)); pointer-events: none"></div>
+  <div aria-hidden="true" style="position: absolute; bottom: 0; left: 0; right: 0; height: 400px; background: linear-gradient(to bottom, rgba(13,15,20,0), rgba(13,15,20,0.7)); pointer-events: none"></div>
+  <div aria-hidden="true" style="position: absolute; top: 0; bottom: 0; right: 0; width: 96px; background: linear-gradient(to right, rgba(13,15,20,0), rgba(13,15,20,0.45)); pointer-events: none"></div>
+
+  <!-- ReelOverlay: bottom, paddingBottom = inset 34 -->
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; padding-bottom: 34px; display: flex; flex-direction: column">
+    <!-- top slot: SwipeHint (pb-2, clear of the rail: pl 16, pr 84) -->
+    <div style="padding: 0 84px 7px 16px">
+      <div role="note" style="display: flex; flex-direction: row; align-items: center; gap: 3.5px">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="rgba(232,237,242,0.72)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"></path></svg>
+        <span style="font-family: 'JetBrains Mono', monospace; font-weight: 400; font-size: 11px; line-height: 14px; letter-spacing: 1.12px; text-transform: uppercase; font-variant-numeric: tabular-nums; color: rgba(232,237,242,0.72)">Swipe up for the next one</span>
+      </div>
+    </div>
+
+    <!-- meta + rail row (items-end, gap-3, pb-3, pl 16, pr 12) -->
+    <div style="display: flex; flex-direction: row; align-items: flex-end; gap: 10.5px; padding: 0 12px 10.5px 16px">
+      <!-- ViewerMeta (gap-1): no title since spec 020 (the burned-in name is the only name). Under the mono date line,
+           the reel subject's Instagram handle (own reel: the signed-in athlete's), a small link that opens their Instagram
+           profile (https://www.instagram.com/marcusreyes/); it replaced Open match / View profile. No handle, no line. -->
+      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3.5px">
+        <div style="font-family: 'JetBrains Mono', monospace; font-weight: 400; font-size: 12px; line-height: 16px; text-transform: uppercase; font-variant-numeric: tabular-nums; color: rgba(232,237,242,0.72)">SEP 29 · 0:28</div>
+        <a href="https://www.instagram.com/marcusreyes/" aria-label="Instagram, @marcusreyes" title="Opens Instagram" style="align-self: flex-start; padding: 3.5px 0; font-family: 'Inter', sans-serif; font-weight: 400; font-size: 12px; line-height: 16px; color: #E8EDF2">@marcusreyes</a>
+      </div>
+
+      <!-- ViewerActions rail (items-center, gap-5): Share (primary, Signal Red), Save, Improve; each 64 wide, 44 plate, caption label -->
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 17.5px">
+        <div style="width: 64px; display: flex; flex-direction: column; align-items: center; gap: 3.5px">
+          <a href="35-Highlight-Share.dc.html" aria-label="Share to Instagram" style="width: 44px; height: 44px; box-sizing: border-box; border-radius: 3px; background: #E63946; display: flex; align-items: center; justify-content: center; color: #0D0F14">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"></path><path d="m21.854 2.147-10.94 10.939"></path></svg>
+          </a>
+          <span aria-hidden="true" style="font-family: 'DM Sans', sans-serif; font-weight: 700; font-size: 11px; line-height: 14px; text-align: center; color: #E8EDF2; white-space: nowrap">Share</span>
+        </div>
+        <div style="width: 64px; display: flex; flex-direction: column; align-items: center; gap: 3.5px">
+          <button aria-label="Save to Photos" style="width: 44px; height: 44px; box-sizing: border-box; border: 0; padding: 0; border-radius: 3px; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; color: #E8EDF2; cursor: pointer">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"></path><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><path d="m7 10 5 5 5-5"></path></svg>
+          </button>
+          <span aria-hidden="true" style="font-family: 'DM Sans', sans-serif; font-weight: 700; font-size: 11px; line-height: 14px; text-align: center; color: #E8EDF2; white-space: nowrap">Save</span>
+        </div>
+        <div style="width: 64px; display: flex; flex-direction: column; align-items: center; gap: 3.5px">
+          <button aria-label="Improve this reel" style="width: 44px; height: 44px; box-sizing: border-box; border: 0; padding: 0; border-radius: 3px; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; color: #E8EDF2; cursor: pointer">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5H3"></path><path d="M12 19H3"></path><path d="M14 3v4"></path><path d="M16 17v4"></path><path d="M21 12h-9"></path><path d="M21 19h-5"></path><path d="M21 5h-7"></path><path d="M8 10v4"></path><path d="M8 12H3"></path></svg>
+          </button>
+          <span aria-hidden="true" style="font-family: 'DM Sans', sans-serif; font-weight: 700; font-size: 11px; line-height: 14px; text-align: center; color: #E8EDF2; white-space: nowrap">Improve</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ReelProgressBar: 2 pt, ink fill on ink-3 track at 40%; about 40% through the 28 s reel -->
+    <div aria-hidden="true" style="position: relative; height: 2px; overflow: hidden">
+      <div style="position: absolute; left: 0; right: 0; top: 0; height: 2px; background: #8D929D; opacity: 0.4"></div>
+      <div style="position: relative; height: 2px; width: 40%; background: #E8EDF2"></div>
+    </div>
+  </div>
+
+  <!-- ViewerHeader: Close (top left) and the mute toggle (top right), paddingTop = inset 47 + 4, px-4 -->
+  <div style="position: absolute; top: 0; left: 0; right: 0; box-sizing: border-box; padding: 51px 14px 0 14px; min-height: 44px; display: flex; flex-direction: row; align-items: center; justify-content: space-between">
+    <a href="Main.dc.html" aria-label="Close" style="width: 44px; height: 44px; box-sizing: border-box; border-radius: 4px; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; color: #E8EDF2">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>
+    </a>
+    <button aria-label="Mute" style="width: 44px; height: 44px; box-sizing: border-box; border: 0; padding: 0; border-radius: 4px; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; color: #E8EDF2; cursor: pointer">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"></path><path d="M16 9a5 5 0 0 1 0 6"></path><path d="M19.364 18.364a9 9 0 0 0 0-12.728"></path></svg>
+    </button>
+  </div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

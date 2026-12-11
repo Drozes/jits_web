@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "../types/database";
 import {
   HIGHLIGHT_DOWNLOAD_URL_TTL_S,
@@ -115,6 +115,8 @@ export interface RawPublicHighlightItem {
   audio_mode: string | null;
   /** How the reel relates to the caller (home feed contract, 2026-12). Absent on an older backend: read as `other`. */
   relation?: string | null;
+  /** The caller has not watched this render (jr_be-iirf). Absent on an older backend: read as false (no ring). */
+  unseen?: boolean | null;
 }
 
 /** `get_public_highlights(p_limit, p_before, p_before_id, p_circle)` */
@@ -278,6 +280,12 @@ export interface PublicHighlightItem {
   audioMode: string | null;
   /** How the reel relates to the caller; an unknown or missing value reads as `other` (no badge). */
   relation: PublicHighlightRelation;
+  /**
+   * The caller has not watched the live render (jr_be-iirf, specs/matches-tab
+   * 8.9). Only a literal `true` counts: a missing key (a backend without
+   * jr_be-iirf) reads as false, so no ring appears until the server sends it.
+   */
+  unseen: boolean;
 }
 
 export interface PublicHighlights {
@@ -569,6 +577,7 @@ export function toPublicHighlightItem(raw: unknown): PublicHighlightItem | null 
     sourceVideoIds: sourceIds,
     audioMode: strOrNull(raw.audio_mode),
     relation: relationOf(raw.relation),
+    unseen: raw.unseen === true,
   };
 }
 
@@ -679,6 +688,44 @@ export async function markHighlightSeen(
     return { ok: true, data: null };
   } catch (err) {
     return { ok: false, error: unexpected("markHighlightSeen", err) };
+  }
+}
+
+/**
+ * Mark another athlete's public reel watched up to `version`
+ * (`mark_public_highlight_seen`, jr_be-iirf; specs/matches-tab 8.9). Idempotent;
+ * the server keeps the higher version. Resolves `ok: true` with `true` once the
+ * server recorded it, and `ok: true` with `false` on a backend without the
+ * function ("function not found", the client is fail-safe before jr_be-iirf
+ * ships) or when the server answers HINT `highlight_not_found` (the reel
+ * stopped being visible to the caller while it was watched): the caller
+ * then only clears the ring locally and reports nothing. Not in the generated
+ * types until `npm run db:types` runs against that migration.
+ */
+export async function markPublicHighlightSeen(
+  supabase: Client,
+  highlightId: string,
+  version: number,
+): Promise<Result<boolean>> {
+  try {
+    const call = supabase.rpc as unknown as (
+      f: string,
+      a: Record<string, unknown>,
+    ) => PromiseLike<{ data: unknown; error: PostgrestError | null }>;
+    const { error } = await call.call(supabase, "mark_public_highlight_seen", {
+      p_highlight_id: highlightId,
+      p_version: version,
+    });
+    if (error) {
+      // A missing function (no jr_be-iirf yet), or a reel that stopped being visible while it
+      // was watched (a block, the flag off, a disputed match, a superseded angle pick: HINT
+      // highlight_not_found), is swallowed: not recorded, no error surface, the local ring stays cleared.
+      if (isMissingRpcError(error) || (error.code === "P0001" && error.hint === "highlight_not_found")) return { ok: true, data: false };
+      return { ok: false, error: mapPostgrestError(error, "highlight_public_seen") };
+    }
+    return { ok: true, data: true };
+  } catch (err) {
+    return { ok: false, error: unexpected("markPublicHighlightSeen", err) };
   }
 }
 

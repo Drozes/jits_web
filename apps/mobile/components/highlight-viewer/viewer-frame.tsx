@@ -1,12 +1,12 @@
 import * as React from "react";
-import { StyleSheet, View, type LayoutChangeEvent, type ViewStyle } from "react-native";
-import type { HighlightSource } from "@/lib/highlight/use-my-highlight";
-import type { ReelSubject } from "@/lib/highlight/highlight-copy";
+import { StyleSheet, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { VIEWER_COPY } from "./viewer-copy";
 import { SHARE_COPY } from "@/lib/highlight-share";
 import { ViewerMessage, ViewerSkeleton } from "./viewer-states";
-import { ReelPosterImage, ReelVideo, type ReelPoster } from "./reel-video";
-import type { ReelBinding } from "./reel-binding";
+import { ReelVideo, type ReelPoster, type ReelStageMode } from "./reel-video";
+import type { FrameReport } from "./reel-binding";
+import type { FaceStage } from "./page-frame";
+import { useReelLoaded } from "@/lib/highlight/use-reel-player-pool";
 
 const GUTTER = 16;
 
@@ -16,60 +16,54 @@ export function fitFrame(width: number, height: number): ViewStyle {
   return { width: w, height: (w * 16) / 9, alignSelf: "center" };
 }
 
-interface ViewerFrameProps {
-  /** Needed to play; absent for the loading frame. */
-  binding?: ReelBinding | null;
-  source: HighlightSource | null;
-  /** Whose reel this is (the player's VoiceOver label); absent reads as your own. */
-  subject?: ReelSubject | null;
-  playbackFailed: boolean;
-  onRetry: () => void;
-}
-
 /**
- * The full-bleed stage behind the viewer's overlays: the pooled player edge
- * to edge, or the lane's cover while the page loads (pager), else the 9:16
- * skeleton; the cannot-play note with "Try again" (re-read + re-sign) when
- * playback failed.
+ * The full-bleed stage behind a face's overlays (jits-19w7.3 C2), drawn by
+ * the stories face at ONE tree position for every state of every reel the
+ * face shows, so its VideoView never remounts: the pooled player edge to
+ * edge, the reel's poster while the page loads, else the 9:16 skeleton; the
+ * cannot-play note with "Try again" when playback failed. `report` is what
+ * the face's page asked for (`PageFrame`); null draws nothing (a message
+ * covers the stage, or the face is parked). Sized from the window on its
+ * first render (spec 8.2). Touches pass through to the gesture layer
+ * underneath, except the Try again button.
  */
-export function ViewerFrame({ binding, source, subject, playbackFailed, onRetry }: ViewerFrameProps) {
-  const [size, setSize] = React.useState<{ w: number; h: number } | null>(null);
-  const onLayout = React.useCallback((e: LayoutChangeEvent) => {
-    const { width, height } = e.nativeEvent.layout;
-    setSize((prev) => (prev && prev.w === width && prev.h === height ? prev : { w: width, h: height }));
-  }, []);
-  // The lane's poster wins whenever there is one: the same image stays up from
-  // the loading page through the player's first frame (no flash when the
-  // page's own signed source arrives with a different URL). If it fails to
-  // load (an expired lane URL, nothing cached), the page's own poster takes over.
-  const [laneFailed, setLaneFailed] = React.useState(false);
-  const onPosterError = React.useCallback(() => setLaneFailed(true), []);
-  const lane = binding?.poster?.url && !laneFailed ? binding.poster : null;
-  const poster: ReelPoster | null = lane
-    ? lane
-    : source
-      ? { url: source.posterUrl, path: source.posterPath }
-      : (binding?.poster ?? null);
+export function ViewerFrame({ stage, report }: { stage: FaceStage; report: FrameReport | null }) {
+  const { width, height } = useWindowDimensions();
+  const { pool, slot, index } = stage;
+  // The lane's poster wins whenever there is one (the same image from the loading page through the
+  // first frame); if it fails to load (an expired lane URL, nothing cached) the page's own takes over.
+  const [failedLane, setFailedLane] = React.useState<string | null>(null);
+  // The slot may hold the item before this page's own read (a prefetched neighbour): play it then too.
+  const loaded = useReelLoaded(index === null ? null : pool, index ?? -1);
+  const laneUrl = stage.poster?.url ?? null;
+  const onPosterError = React.useCallback(() => setFailedLane(laneUrl), [laneUrl]);
+  const source = report?.source ?? null;
+  const lane = laneUrl && laneUrl !== failedLane ? stage.poster : null;
+  const poster: ReelPoster | null = lane ? lane : source ? { url: source.posterUrl, path: source.posterPath } : (stage.poster ?? null);
 
-  let body: React.ReactNode = null;
-  if (playbackFailed) {
-    body = (
+  let mode: ReelStageMode = "hidden";
+  let overlay: React.ReactNode = null;
+  if (index === null || !report || report.blank) {
+    mode = "hidden";
+  } else if (report.playbackFailed) {
+    overlay = (
       <ViewerMessage
         testID="viewer-cannot-play"
         message={VIEWER_COPY.cannotPlay}
-        action={{ testID: "viewer-play-retry", label: SHARE_COPY.tryAgain, variant: "secondary", onPress: onRetry }}
+        action={{ testID: "viewer-play-retry", label: SHARE_COPY.tryAgain, variant: "secondary", onPress: report.onRetry }}
       />
     );
-  } else if (source && binding) {
-    body = <ReelVideo pool={binding.pool} index={binding.index} durationS={source.durationS} subject={subject} poster={poster ?? { url: null, path: null }} onPosterError={lane ? onPosterError : undefined} />;
+  } else if (source || loaded) {
+    mode = "video";
   } else if (poster?.url) {
-    body = <ReelPosterImage poster={poster} onError={lane ? onPosterError : undefined} />;
-  } else if (size) {
-    body = <ViewerSkeleton frameStyle={fitFrame(size.w, size.h)} />;
+    mode = "poster";
+  } else {
+    overlay = <ViewerSkeleton frameStyle={fitFrame(width, height)} />;
   }
   return (
-    <View testID="viewer-frame" style={[StyleSheet.absoluteFill, { justifyContent: "center" }]} onLayout={onLayout}>
-      {body}
+    <View testID="viewer-frame" pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: "center" }]}>
+      <ReelVideo pool={pool} slot={slot} index={index} poster={poster} mode={mode} onPosterError={lane ? onPosterError : undefined} />
+      {overlay}
     </View>
   );
 }

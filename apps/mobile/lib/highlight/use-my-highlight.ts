@@ -61,9 +61,18 @@ export function useMyHighlight(
    * pager's prefetched signature (`reel-prefetch.ts`), so the pooled player
    * keeps the item it already buffered. Re-signs always sign fresh.
    */
-  { preferCached = false }: { preferCached?: boolean } = {},
+  {
+    preferCached = false,
+    live = true,
+    seed = null,
+  }: {
+    preferCached?: boolean;
+    /** Stories viewer (jits-19w7.1): only the current page reads, subscribes and polls; the others show `seed`. */
+    live?: boolean;
+    seed?: HighlightProgress | null;
+  } = {},
 ): UseMyHighlightResult {
-  const { data, error: progressError, refresh } = useHighlightProgress(supabase, matchVideoId);
+  const { data, error: progressError, refresh } = useHighlightProgress(supabase, matchVideoId, { live, seed });
   const playback = data?.playback ?? null;
   const key = playback ? `${playback.version}:${playback.storagePath}` : null;
   const playbackRef = React.useRef(playback);

@@ -18,9 +18,11 @@ export interface OpponentJoin {
   display_name: string;
 }
 
-/** FK join shape: gyms!fk_athletes_primary_gym(name) */
+/** FK join shape: gyms!fk_athletes_primary_gym(name) or (name, status) */
 export interface GymJoin {
   name: string;
+  /** `active`, `unlisted`, `merged` or `inactive` when selected (jits-6mk1.1). */
+  status?: string;
 }
 
 /** FK join shape: matches!fk_participants_match(completed_at, status) */

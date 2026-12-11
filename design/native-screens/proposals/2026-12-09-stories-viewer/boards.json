@@ -1,0 +1,80 @@
+[
+  {
+    "file": "P-SV-00-Map.dc.html",
+    "title": "Proposed (Dec 9): Stories viewer map (Flat Stories, Option B): flow, gestures, what changes, decisions, open points",
+    "w": 1440,
+    "h": 1542
+  },
+  {
+    "file": "P-SV-01-Home-Row-Tap.dc.html",
+    "title": "Proposed (Dec 9): Home row: tap a tile to open the story",
+    "w": 390,
+    "h": 1670
+  },
+  {
+    "file": "P-SV-02-Zoom-Open.dc.html",
+    "title": "Proposed (Dec 9): Zoom open from the tile",
+    "w": 390,
+    "h": 1653
+  },
+  {
+    "file": "P-SV-03-Viewer-Own.dc.html",
+    "title": "Proposed (Dec 9): Viewer: your own reel (bars on top, close top-right, rail with red Share)",
+    "w": 390,
+    "h": 1820
+  },
+  {
+    "file": "P-SV-04-Viewer-Friend.dc.html",
+    "title": "Proposed (Dec 9): Viewer: a friend's or public reel (Report only)",
+    "w": 390,
+    "h": 1510
+  },
+  {
+    "file": "P-SV-05-Tap-Zones.dc.html",
+    "title": "Proposed (Dec 9): Tap zones: left third back, right two thirds next",
+    "w": 390,
+    "h": 1539
+  },
+  {
+    "file": "P-SV-06-Cube-Swipe.dc.html",
+    "title": "Proposed (Dec 9): Cube swipe between reels (interactive)",
+    "w": 390,
+    "h": 1607
+  },
+  {
+    "file": "P-SV-07-Hold-To-Pause.dc.html",
+    "title": "Proposed (Dec 9): Hold to pause (chrome fades)",
+    "w": 390,
+    "h": 1534
+  },
+  {
+    "file": "P-SV-08-Swipe-Down-Dismiss.dc.html",
+    "title": "Proposed (Dec 9): Swipe down to close (card shrinks, flies back into the tile)",
+    "w": 390,
+    "h": 1863
+  },
+  {
+    "file": "P-SV-09-Home-After-Close.dc.html",
+    "title": "Proposed (Dec 9): Home after closing: row follows, watched rings cleared",
+    "w": 390,
+    "h": 1572
+  },
+  {
+    "file": "P-SV-10-Next-Page-And-End.dc.html",
+    "title": "Proposed (Dec 9): Paging ahead (no spinner) and the true end",
+    "w": 390,
+    "h": 2629
+  },
+  {
+    "file": "P-SV-11-Accessibility.dc.html",
+    "title": "Proposed (Dec 9): Screen readers and Reduce Motion",
+    "w": 390,
+    "h": 1735
+  },
+  {
+    "file": "P-SV-12-Playback-Error.dc.html",
+    "title": "Proposed (Dec 9): Error: a reel fails to play (skips after 1.5 s)",
+    "w": 390,
+    "h": 1508
+  }
+]

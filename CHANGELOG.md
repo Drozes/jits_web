@@ -51,6 +51,307 @@ Docs only, no app code. Drafted for owner and legal sign-off before merge (open 
 **Fixed**
 - `STORE_LISTING.md`: Crash data and Performance data (iOS) and Crash logs and Diagnostics (Play) were declared not linked to the user, but Sentry reports carry the user ID, email and username (`apps/mobile/lib/error-tracking/sentry-user-bootstrap.tsx`); now declared linked, matching the privacy policy.
 
+### Web /gyms: list only gyms with members or sessions (jits-jtqh)
+
+`loadGymsWithSessions` (behind `getGymsWithSessions` and `getGymsWithSessionsResult`, used by web `/gyms`) read every active gym, which PostgREST caps at 1,000 rows and production will exceed (about 8,700 seeded gyms), silently cutting the list off alphabetically. Data layer only; the return shape is unchanged and no page code changed. Mobile does not call these functions.
+
+**Changed**
+- `packages/shared/src/api/queries.ts`: the candidate gyms are the union of `get_gym_member_counts` rows and active/scheduled session gym ids; only those are read, by id (`in("id", ...)`, `status = 'active'`), in parallel chunks of the new exported `GYM_LIST_ID_CHUNK` (100). A gym with no members and no sessions is no longer in the list (it is found through gym search). Unlisted, merged and inactive gyms stay out through the status filter. A failed `get_gym_member_counts` read is now fatal for `getGymsWithSessionsResult` (it used to degrade counts to 0), because the counts now decide which gyms are listed; the legacy `getGymsWithSessions` still returns whatever it built.
+- `packages/shared/src/api/queries.test.ts`: directory composition tests (empty, members only, sessions only, both, status filter, chunking with merge and sort, one failed chunk) and the existing tests updated to the new candidate rule.
+
+**Fixed** (review follow-up)
+- `packages/shared/src/api/queries.ts`: gyms with a `gym_managers` row are candidates too, so the manager of a gym with no members and no sessions keeps the link from `/gyms` to `/gyms/<id>/manage` (web has no gym search; the finder only filters this list by city, so the earlier "found through gym search" note was wrong). `gym_managers` is readable by every authenticated user and `/gyms` runs behind `requireAthlete()`, so every managed gym is listed for everyone. A failed managers read is fatal for `getGymsWithSessionsResult`.
+- `packages/shared/src/api/queries.ts`: sessions add a gym to the candidates only when live (`active`, ending in the future) or upcoming (`scheduled`, starting in the future), the same test the counts use (new `gymListSessionState`), so stale sessions no longer list empty gyms.
+- `packages/shared/src/api/queries.ts`: `getGymsWithSessionsResult` skips the chunked gyms reads when the sessions, member-count or managers read already failed; the legacy `getGymsWithSessions` still reads them and returns what it built.
+- Known limit, documented in code and filed as jits-f4ll: `get_gym_member_counts` returns a table, so it and the sessions and managers reads are each capped at PostgREST's 1,000 rows.
+- `packages/shared/src/api/queries.test.ts`: managed gym listed, stale sessions not listed, and no gyms read after a failed sessions, member-count or managers read (legacy still reads).
+
+### Mobile: no client-side fetch of every active gym (jits-jtqh)
+
+PostgREST caps a response at 1,000 rows and production will hold about 8,700 seeded gyms, so no mobile code path reads the whole active gym list any more. JS only (OTA-eligible, runtime 1.1, ships with Option E); no backend change.
+
+**Added**
+- `packages/shared/src/api/gyms.ts`: `getGymInstagramHandle(supabase, gymId)`, a single-row `gyms.instagram_handle` read by id (null on no handle, no row, an error or a throw).
+- `apps/mobile/lib/profile-setup/use-picked-gym-handle.ts`: reads the stored handle of a gym whose source carried none (the inviter's gym from `get_my_inviter_gym`, marked `SelectedGym.handleUnknown`; or Edit Profile's `primary_gym_id` when the current gym read failed), and the wizard shows it as a pick with a handle would (read-only for a member; a manager who already typed keeps the typed value). Search rows and the current gym read carry the handle, so their null means none and is never read. A found handle is kept for the wizard's life; a null (none or a failed read) is not, so the next pick of that gym reads again. A read for a gym picked before the current one, or finishing after unmount, is dropped.
+- Tests: `apps/mobile/__tests__/components/profile-setup/picked-gym-handle.test.tsx`, `apps/mobile/__tests__/components/admin/member-gym-owner-section.test.tsx`, and `getGymInstagramHandle` cases in `packages/shared/src/api/gyms.test.ts`.
+
+**Changed**
+- `apps/mobile/lib/profile-setup/use-setup-data.ts`: the active gym list query and `SetupBootstrap.gyms` are gone. City suggestions come from `gym_city_suggestions` first; when the RPC errors, is missing (an older backend) or returns no rows, the City field offers a static list of eight major North American metros instead (`FALLBACK_CITY_SUGGESTIONS`, labels copied verbatim from `NA_CITIES`, a test keeps them in step). It never falls back to a gym list read, and typing searches the offline city list as before.
+- `apps/mobile/lib/profile-setup/gym-instagram.ts`: `gymInstagramField(gymId, gym, access)` takes the selected gym (its own stored handle) instead of a gym list; `SetupWizard` lost its `gyms` prop.
+- `apps/mobile/components/admin/member-gym-owner-section.tsx`: the Admin > Members gym-owner picker searches listed gyms on the server (`useListedGymSearch`, `search_gyms` with listed-only, 2+ letters) instead of filtering a full list; gyms the member owns are still left out. `useAdminMembers` no longer loads gyms.
+
+**Fixed**
+- A gym manager who picked the inviter's gym in setup saw a blank gym Instagram field, and submitting it cleared the gym's stored handle; the field now shows the stored handle.
+
+**Removed**
+- `packages/shared/src/api/queries.ts`: `getAllGyms` and its `GymOption` type (no other caller, web included), with `packages/shared/src/api/get-all-gyms.test.ts`.
+
+### Shared city list: every label is "City, Region, Country" (jr_be-3252)
+
+jr_be's `parse_city_label` (the `search_gyms` city tier and the gym seed loader) only accepts labels with exactly three ", " parts, so an athlete who picked "Washington, D.C., DC, USA" got no city tier in gym search. JS only (OTA-eligible).
+
+**Fixed**
+- `packages/shared/scripts/generate-na-cities.mjs`: keeps only the part of a raw city name before its first comma, then `packages/shared/src/geo/na-cities.ts` was regenerated. Four labels changed: "Washington, D.C., DC, USA" is now "Washington, DC, USA" (which also lets the curated "Washington, DC" metro boost apply), "New Century, KS, KS, USA" is "New Century, KS, USA", "Stambaugh, Iron River, MI, USA" is "Stambaugh, MI, USA" and "Boquerón, Cabo Rojo, PR, USA" became "Boquerón, PR, USA".
+- `packages/shared/scripts/generate-na-cities.mjs`: labels that differ only by accents or case keep one entry (the one from a raw name with no comma qualifier, else the first seen), so the cut "Boquerón, PR, USA" is dropped and the existing "Boqueron, PR, USA" stays; `geo.test.ts` asserts no accent or case duplicates.
+- `apps/mobile/lib/profile-setup/signup-location/match-city.ts`: the DC geocoder alias now maps "Washington D.C." to the new "Washington" label.
+- `packages/shared/src/geo/geo.test.ts`: asserts every `NA_CITIES` label has exactly three parts and that "washington" and "dc" find Washington, DC first.
+
+### Mobile profile setup: City suggestions by gym count (jits-n1f3)
+
+Before the athlete types, the City field suggested up to 30 distinct gym cities in alphabetical order, built from a full client-side fetch of every active gym (which PostgREST caps at 1000 rows once gyms are seeded). JS only (OTA-eligible). Needs the jr_be `gym_city_suggestions(p_limit)` RPC; without it a static list of major metros is shown.
+
+**Added**
+- `packages/shared/src/api/gyms.ts`: `getGymCitySuggestions(supabase, limit = 20)` calls `gym_city_suggestions` and returns `{city_label, city, region, country, gym_count}` rows in server order. Not in the generated `database.ts` yet, so it goes through `pendingRpc`; switch to the typed call after `npm run db:types`.
+
+**Changed**
+- `apps/mobile/lib/profile-setup/use-setup-data.ts`: `cities` now comes from `buildCitySuggestions`: the RPC's `city_label` values ("Toronto, ON, Canada", busiest first), the same string a typed search result commits, so `search_gyms` tiers "In your city" either way. An RPC error (older backend), a throw or an empty list falls back to a static list of eight major North American metros (Toronto, Vancouver, Montréal, Calgary, New York City, Los Angeles, Chicago, Houston; `NA_CITIES` labels), never to a gym list read (the active gym list read is gone, jits-jtqh).
+
+### Mobile Profile and Edit Profile: NOT LISTED YET tag, info line, gym push links (jits-6mk1.5)
+
+Spec `specs/gym-signup-private-gyms/spec.md` 5.3, 8.8 and 10 J5; board P-GS-E2 frame 2 (the spec's `NOT LISTED YET` wins over the board's `ONLY YOU`). JS only (OTA-eligible). Needs jr_be B5 (`20261211100400_unlisted_gym_pushes`) for the pushes. The admin unlisted-gym alert link (`/settings/admin/unlisted-gyms`) opens the Admin > Unlisted gyms screen, which J7 (jits-6mk1.7) adds: J5 and J7 ship in the same OTA. Builds without this change ignore that `admin_href`, so a tap only opens the app (spec PM10).
+
+**Added**
+- `apps/mobile/components/profile/profile-meta-line.tsx`: the own Profile's meta line. While the gym is `unlisted`, the gym name carries the `NOT LISTED YET` tag (GS-5) and one info line follows (GS-22, `Teammates can join it when they search. Our team adds it to the public list.`); both go once the gym is `active`. The gym row reads as one element to screen readers (`{gym}, not listed yet, {weight}, {gender}`) and the info icon is hidden from them. Other athletes' profiles are unchanged (plain name, spec 5.3).
+- `apps/mobile/lib/profile/profile-gym.ts`: `readProfileGym` reads the gym's name and status and follows a merged entry to its target (`gymDisplayName`); the merged row's own name is kept only when the target cannot be read.
+
+**Changed**
+- `apps/mobile/lib/profile/use-profile-data.ts` reads the gym through `readProfileGym`; `ProfileHeader` takes `gymStatus`.
+- Edit Profile: `readCurrentGym` (`apps/mobile/lib/profile-setup/use-setup-data.ts`) reads a merged current gym as its target, and the wizard seeds `gymId` from it, so the field names and saves the gym the athlete is really on. Only an `unlisted` current gym shows the tag and GS-22 (an `inactive` one no longer does), matching Profile. An unlisted current gym already showed with its tag and GS-22 (jits-6mk1.3); now covered by tests.
+- `apps/mobile/lib/notifications/handlers.ts`: `admin_href` `/settings/admin/unlisted-gyms` is accepted (exact match, next to the timekeeper reviews href) for `admin_unlisted_gym_created` and `admin_unlisted_gym_three`; `gym_published`, `gym_merged` and `gym_detached` open through `profile_href`. Every `data.type` `gym` push and both admin links are held during a match and open after the exit.
+
+### Mobile admin: Unlisted gyms queue (jits-6mk1.7)
+
+Admin queue for the gyms athletes typed at signup (spec `specs/gym-signup-private-gyms/spec.md` 5.5, 9.2 AQ-1 to AQ-13, 10 J7; board P-GS-E3). Needs jr_be B6 (`admin_*` unlisted-gym RPCs, `20261211100500`) on the backend first. OTA-eligible (JS only).
+
+**Added**
+- `apps/mobile/app/(app)/settings/admin/unlisted-gyms.tsx`: the queue (`{g} groups · {n} athletes`, intro, group rows with the athlete count, AQ-4 line, `OWNER OR COACH` tag and amber `Likely match`), empty and loading states, and Recent merges (last 20) with Undo behind `Undo this merge?`. After an undo that kept the claimant's manager grant on the target (`claimant_manager_kept`), it offers `Remove {name} as manager?` (`removeGymManager`). Re-reads on focus.
+- `apps/mobile/app/(app)/settings/admin/unlisted-gyms/[gymId].tsx`: group detail with entry ticks (all on), athletes per entry with Detach (AQ-13 confirm and toast), the `Keep this entry` survivor radio, `Public name` / strict `City` / `Instagram` prefilled from the busiest entry, and `Publish as new gym` (AQ-9 confirm with `Make {claimant} a manager`, sent atomically as `grantManager`), `Merge into existing gym` (listed-only search, AQ-10 confirm with the push preview) and `Rename only`. A publish refused with `gym_exists` opens the merge confirm on that listed gym. The confirms are panes in place of the form, not stacked Modals.
+- `apps/mobile/lib/admin/`: `unlisted-gyms-copy.ts`, `unlisted-gym-selection.ts` (ticks, survivor, claimant, prefill), `use-unlisted-gym-queue.ts`, `use-unlisted-gym-group.ts`, `use-listed-gym-search.ts`; every write has a ref double-tap guard and an AQ-12 toast.
+- `apps/mobile/components/admin/`: `unlisted-gym-group-row.tsx`, `gym-merge-row.tsx`, `unlisted-gym-entry-card.tsx`, `unlisted-gym-group-form.tsx`, `unlisted-gym-publish-pane.tsx`, `unlisted-gym-merge-pane.tsx`, `likely-match-line.tsx`.
+
+**Changed**
+- `apps/mobile/app/(app)/settings/admin.tsx`: `UNLISTED GYMS` is the top hub entry.
+- `packages/shared/src/api/gyms.ts`: `adminUndoGymMerge` also returns `cleared_staff_claim_athlete_id` and `claimant_manager_kept` (B6 review round 1).
+- Review round 1: after `gym_exists` the merge search starts from the typed name and the confirm, push preview and toast switch to the listed gym's stored name; the survivor and claimant follow the server order (`created_at`, then `gym_id`) and only count a claimant still on their entry; a requested manager grant that did not happen (`manager_granted` false) is toasted; a group handled elsewhere (`gym_not_found` / `gym_not_unlisted`) toasts and returns to the queue, and other failed re-reads show Retry above the group; group detail lifts the form above the keyboard; `The entry becomes a redirect.` for one entry, no push sentence on publish when no athlete gets one; AQ-14 remove-manager copy; `Couldn't search gyms.` with Retry in the merge search; `Keep this entry` is a round radio; ticks lock during a write; the queue spinner shows on the first load only.
+
+### Mobile invite setup: Join {inviter} at {gym}, plus signup polish (jits-6mk1.4)
+
+Spec `specs/gym-signup-private-gyms/spec.md` 5.2, 8.4, 9.1 and 10 J4; owner decisions of 2026-12-10. JS only (OTA-eligible). Needs jr_be B4 (`get_my_inviter_gym`, `set_my_home_gym('existing')` accepting the active inviter's unlisted gym).
+
+**Added**
+- `apps/mobile/components/profile-setup/inviter-gym-choice.tsx`: invite setup's Home Gym choice above Get Started: `Join {first name} at {gym}` (GS-24, `{City, Region}` line, `NOT LISTED YET` when unlisted), selected by default, or `Free agent (no gym)`; radio rows with the one selected treatment.
+- `apps/mobile/lib/profile-setup/use-invite-home-gym.ts`: `get_my_inviter_gym` once attribution is recorded (straight away with no pending invite on the device); any error settles as no gym. Save tapped during the lookup waits up to 3 s (`INVITER_GYM_WAIT_MS`) with the button busy: a gym that arrives is shown first and announced to screen readers, and nothing is saved; no answer saves free agent.
+- After `Use my location` fills City, the Home Gym picker opens on `In your city` (board L1 phone 3), only once any City search Modal has fully dismissed (iOS `onDismiss`, `CITY_DISMISS_FALLBACK_MS` 1 s fallback), only while City holds the prefilled label and no gym is picked, never after the silent already-granted prefill, and never after Back. Opened this way the search is not focused (no keyboard over the city rows); a manual open focuses it.
+- `SearchSelect` and `CityAutocomplete` take an optional `onDismiss` (the RN Modal's, iOS only). `SearchSelect` and `GymPicker` take `autoFocusSearch` (default true). `IdentityStep` takes an optional `beforeContinue` slot, `continueLabel` and `continueBusy`.
+- `apps/mobile/lib/invites/use-invite-attribution.ts`, `apps/mobile/lib/profile-setup/use-invite-save.ts`, `apps/mobile/lib/profile-setup/invite-setup-values.ts`: invite setup's attribution and wrong-code redirect, Save, and starting values, split out of the screen (no behaviour change).
+
+**Changed**
+- `apps/mobile/app/invite-setup.tsx`: saves the chosen gym through `set_my_home_gym` instead of forcing free agent; no inviter gym or an error keeps today's free agent with neutral save copy. The final button reads `Get Started`.
+- `packages/shared/src/gyms/title-case.ts`: words with a capital after the first letter are kept as typed (`McDonald`, `CrossFit`, `iSport`, `McDONALD`); everything else is re-cased, including the keyboard's single leading capital (`Atos Bjj` to `Atos BJJ`, `Gracie Barra Of Toronto` to `Gracie Barra of Toronto`); `St`, `Mt` and `Ft` read as words, not acronyms (`Mt Royal`); a letter after a single-letter elision apostrophe is capitalised (`O'Neil's`, `D'Arce`), possessives stay lower (`Joe's`).
+- `apps/mobile/lib/profile-setup/gym-copy.ts`: the Join card drops the count with 0 active athletes (`Ronin BJJ · not listed yet. Join them?`); the empty-city hint and gym save failure are now copy deck GS-26 and GS-27. `SHOW_INVITER_GYM_ROW` stays on (owner decision).
+
+**Fixed**
+- `use-new-gym-preview.ts`: a timed-out preview also drops the last shown cards, so stale cards never return while the next preview is pending.
+- `SearchSelect`: the hint an opening starts with is announced once and is no longer also a live region (TalkBack read it twice); a hint that arrives later stays a polite live region.
+- New gym sheet: GS-12 `We tidy capitals for you` shows only when the capitals were actually changed.
+- Date of birth: one tap opens the picker while a text field has the keyboard up (the keyboard is dismissed first; the sheet is presented once it has hidden, 400 ms fallback); a second tap while it hides opens it only once.
+- Invite setup: the no-pending gym lookup never runs once a wrong or throttled code redirect has started.
+- `use-setup-submit.ts`: `hasGymField` is in the submit callback's dependencies, so the error copy follows a gym choice that appears after mount.
+
+### Mobile signup location card: prefill City from device location (jits-6mk1.10)
+
+Spec `specs/gym-signup-private-gyms/spec.md`, Addendum: location at signup; boards P-GS-L1 and P-GS-L2. JS only (OTA-eligible), but on iOS the card shows only on build 30 and later, the first binary whose location purpose string covers signup (jits-6mk1.11); builds 29 and older keep the type-your-city flow.
+
+**Added**
+- `apps/mobile/components/profile-setup/signup-location-card.tsx`: the card at the top of "Where you train", above City: `Find your city and gyms near you`, `We use your location once to fill in your city. You can change it.`, `Use my location` (the step's one red button; Get Started is drawn neutral while the card shows) and `Type my city`.
+- `apps/mobile/lib/profile-setup/signup-location/use-signup-location.ts`: one check when the step first shows in a first-time setup with an empty City. Permission already granted: no card, one silent fix prefills City on a match. Askable: the card; `Use my location` asks once (`readLocationOnce`, 30 s prompt and 10 s fix budgets), reverse geocodes on the device (`reverseGeocodeAsync`, 10 s) and prefills the matched label, tagged `From your location`. Don't Allow, timeout, error, no match and `Type my city` all open the City search focused with the neutral hint `No problem. Type your city.` Not askable or location services off: no card. Never re-asks during the signup, never links to Settings; a city typed meanwhile is never overwritten. The fix is not stored or sent.
+- `apps/mobile/lib/profile-setup/signup-location/match-city.ts`: geocode to `na-cities` label (region names and codes, ISO or named country, accent and Saint/St. folding, New York to New York City); no fuzzy guesses.
+- `apps/mobile/lib/profile-setup/signup-location/build-gate.ts`: `SIGNUP_LOCATION_MIN_IOS_BUILD = 30`, read from the native build number (`expo-application`), which no OTA can change. Android is not gated (no purpose string); dev builds always show the card.
+- `apps/mobile/lib/profile-setup/signup-location/events.ts`: the nine `signup_location` events as Sentry breadcrumbs only; the backend `log_location_event` has no such event (follow-up), so nothing is sent there.
+- Review round 1: answering the card (either button) sets the AsyncStorage flag `signup_location_asked`, so the card never shows again on the device (Android 11+ keeps `canAskAgain` true after a denial); a late outcome after Back never opens the City search, and leaving the step closes it and drops the hint; the whole Use my location attempt is capped at 45 s (`REQUEST_LOCATION_TIMEOUT_MS`); the hint is announced to VoiceOver (queued) when the card opens the search; only the card title is a header. City matching: `Washington` in DC finds `Washington, D.C., DC, USA`, and ISO `PR` (Puerto Rico) maps to USA, region PR.
+- `SearchSelect` takes an optional neutral `hint` (`-hint`, ink-2, polite live region) above the results; `CityAutocomplete` passes `open`, `onOpenChange` and `hint` through; `TrainingStep` takes `cityAssist`.
+
+### iOS location purpose string covers signup (jits-6mk1.11)
+
+Native change: needs a TestFlight build (an OTA cannot carry it). Version and runtime stay 1.1; the next production build is 30 (EAS-remote `autoIncrement`, last was 29), and the signup location card (jits-6mk1.10) shows only from that build.
+
+**Changed**
+- `apps/mobile/app.json`: `expo-location` `locationWhenInUsePermission` (iOS `NSLocationWhenInUseUsageDescription`) is now "ELO RATED uses your location to fill in your city and show gyms near you when you sign up, and when you go live or challenge someone so your match starts on the same mat." (spec `specs/gym-signup-private-gyms/spec.md`, Addendum: location at signup). Pinned by `apps/mobile/__tests__/app-json-native.test.ts`.
+- No `NSLocationTemporaryUsageDescriptionDictionary` (precise-location purpose string): expo-location 19 exposes no temporary full accuracy request, so the key would never be read; reduced precision is accepted for a city.
+
+### Mobile setup step: city first, gym search picker, New gym sheet, atomic submit (jits-6mk1.3)
+
+"Where You Train" for the unlisted-gyms signup (spec `specs/gym-signup-private-gyms/spec.md` 5.1, 9.1 and 10 J3; boards P-GS-E1 to E4). Fixes the "No matches." dead end of jits-avvg. Needs jr_be B3 and B4 (`search_gyms`, `preview_new_gym`, `set_my_home_gym`, `get_my_inviter_gym`, `log_gym_city_unsupported`) on the backend first. OTA-eligible (JS only).
+
+**Added**
+- `apps/mobile/components/profile-setup/gym-picker.tsx`: the Home Gym picker on `search_gyms` (server order, never re-sorted): sections `In your city · {City, Region}`, `Nearby`, `Other cities`, a city line on every row, `NOT LISTED YET` on unlisted rows; pinned in every state (zero results, loading, error) `Use "{typed}" as a new gym` (2+ characters), the inviter's gym as `Join {first name} at {gym}` (setup only, from `get_my_inviter_gym`), and `Free agent (no gym)`.
+- `apps/mobile/components/profile-setup/new-gym-sheet.tsx` and `new-gym-preview-cards.tsx`: the New gym sheet: title-cased name (`titleCaseGymName`), strict list city prefilled from the step's city only when it is a list label (Required), optional gym Instagram, `I own or coach here`, and the `preview_new_gym` cards in spec order (listed exact with `Use this` and the primary disabled, `Join them?` / `Edit name`, `Did you mean?`, blocked copy under the name). Nothing is written in the sheet; the draft is stored on the step. An unsupported city shows GS-14 and is logged once per sheet session with `log_gym_city_unsupported`.
+- `apps/mobile/components/profile-setup/home-gym-status.tsx`: the field's GS-21 value, GS-1 / GS-2 / GS-22 helper and `NOT LISTED YET` tag.
+- `apps/mobile/lib/profile-setup/gym-copy.ts` (copy deck GS-1 to GS-24), `use-gym-search.ts` (loading at once, 200 ms debounce, 1-character queries browse the city), `use-new-gym-preview.ts`, `use-inviter-gym.ts`.
+- `EloField` and `InstagramField` take an optional caps `tag` ("Required", "Optional"); an `EloField` error is announced (`accessibilityRole="alert"`, polite live region).
+- `apps/mobile/components/ui/search-select.tsx`: an optional `pane` (`{ content, onBack }`) drawn inside the open overlay in place of the search, so a second screen never needs its own Modal; Android back calls `onBack`. A `SearchSelectOption` may set `selected` (the inviter's pinned row shows its check).
+
+**Changed**
+- `apps/mobile/components/profile-setup/training-step.tsx`: City is the first field; Home Gym is disabled with `Pick your city first.` until City has a value; picking a gym no longer fills City; Gym Instagram follows Home Gym and is hidden for a new gym (its handle is in the sheet). A `header` slot above City is reserved for the signup location card (jits-6mk1.10).
+- `apps/mobile/lib/profile-setup/use-setup-submit.ts`: the athletes write no longer carries `primary_gym_id` / `free_agent`; the gym is set by ONE `set_my_home_gym` call (free agent, existing, or new) after it, then the gym Instagram (picked gyms only), waiver and activation check as before. A refusal stays on the step with the spec 9.4 copy (profile saved); `gym_exists` reopens the sheet on its listed gym; a `joined` outcome toasts `You joined {name}.`; a retry after a refusal updates the row an earlier attempt inserted; a second tap while a submit runs is ignored. Invite setup's forced free agent now also goes through `set_my_home_gym('free_agent')`.
+- The New gym sheet is the gym picker's second pane (review B1): opening it and Cancel back to the search never dismiss or present a Modal, so iOS cannot refuse the handoff and leave the Home Gym field dead. `Use {name}` (and `Join them`) stay disabled until the preview for the current name and city arrives; a FAILED preview does not block (the server checks again on submit), and a preview with no reply within 8 s (`NEW_GYM_PREVIEW_TIMEOUT_MS`) counts as failed, with a late reply ignored; the last cards stay visible while the next preview is pending. The waiver acknowledgement is recorded before `set_my_home_gym`; a gym refusal shown above the step clears once the gym choice changes; invite setup (no gym field) shows `Couldn't save. Try again.` for a missing backend or sign-in failure. The inviter row sits behind `SHOW_INVITER_GYM_ROW` in `training-step.tsx` (pending owner decision).
+- `apps/mobile/lib/profile-setup/use-setup-data.ts`: reads the athlete's current gym whatever its status (an unlisted gym shows with its tag in Edit Profile); the active gym list now only feeds the City suggestions.
+- `isTrainingComplete`: a New gym needs its draft; the hidden gym handle is not checked for it.
+
+**Fixed**
+- `packages/shared`: J1 review nits: the URL rule's TLD lookahead is `[\p{L}\p{Nd}\p{Nl}_]` (², ① and ¼ are not word characters to PostgreSQL `\y`), and `gen-gym-parity.mjs` writes its U+2028 input escaped.
+
+### Shared: unlisted gyms API, normalizer, ranking and status helpers (jits-6mk1.1)
+
+Shared layer for the unlisted-gyms signup (spec `specs/gym-signup-private-gyms/spec.md`, 10 J1; backend epic jr_be-8csw). No screen uses it yet (J3 to J7). OTA-eligible (JS only).
+
+**Added**
+- `packages/shared/src/gyms/` (export `@jits/shared/gyms`): `normalize.ts` (a line-for-line port of the jr_be SQL normalizer: `normalizeGymName`, `gymCoreKey`, `gymCoreStrip`, `gymCityKey`, `foldGymText`, `parseCityLabel`, `buildGymCityLabel`, `formatGymCityLabel`, `gymRefCity`, `isGymNameSane`, `newGymEntryProblem`, `GYM_NORMALIZER_VERSION`), `trigram.ts` (a port of pg_trgm `similarity` / `word_similarity`, float4-exact), `rank.ts` (`rankGyms` mirrors `search_gyms` tiers and order, `rankDidYouMean` mirrors `preview_new_gym.did_you_mean`), `title-case.ts` (`titleCaseGymName`, spec 8.4), `status.ts` (`GymStatus`, `isListedGym`, `isUnlistedGym`, `isMergedGym`, `resolveGymId`, `resolveMergedGym`, `gymDisplayName`, `formatGymOptionLabel`, `canPickGym`).
+- `packages/shared/src/gyms/normalize-cases.json`: the spec 6.3 fixture, the same 11 rows as jr_be pgTAP 189.
+- `packages/shared/src/gyms/__fixtures__/parity-cases.json` + `packages/shared/scripts/gen-gym-parity.mjs`: outputs captured by running the jr_be SQL (migrations `20261211100000`, `20261211100200`, and B4's `20261211100300` redefinitions of `_gym_clean_name`, `_gym_new_entry_problem` and `preview_new_gym`) on a scratch PostgreSQL 15; `gyms.test.ts` asserts the TypeScript port equals them (73 names incl. Unicode spaces, labels, name rules incl. padded and over-2000-character input, pg_trgm pairs, 260 `search_gyms` orders, 14 previews). `cleanGymName` mirrors B4's `_gym_clean_name` (PostgreSQL's `\s` class, which keeps no-break spaces).
+- `packages/shared/src/api/gyms.ts` (export `@jits/shared/api/gyms`): `searchGyms`, `previewNewGym`, `setMyHomeGym`, `getMyInviterGym`, `logGymCityUnsupported`, `adminListUnlistedGymGroups`, `adminGetUnlistedGymGroup`, `adminPublishGym`, `adminMergeGyms`, `adminRenameUnlistedGym`, `adminListGymMerges`, `adminUndoGymMerge`, `adminDetachAthlete`, all `Result`-returning, with `mapGymRpcError` (spec 9.4; `gym_exists` carries `existingGymId`; `gym_changed_retry` is `GYM_CHANGED_RETRY`, retryable, and `setMyHomeGym` repeats once on it) and `mapAdminGymError` (every admin refusal but `gym_exists` is `ADMIN_GYM_ACTION_FAILED` with its hint). The B4 and B6 wrappers are typed to the jr_be contracts at B4 `84b3aa3` and B6 `7aa8212` (still in review) and isolated as PENDING; `adminPublishGym` takes `grantManager`.
+- `DomainErrorCode`: `GYM_NAME_INVALID`, `GYM_NAME_BLOCKED`, `CITY_REQUIRED`, `GYM_EXISTS`, `TOO_MANY_UNLISTED_GYMS`, `GYM_NOT_SELECTABLE`, `INVALID_INSTAGRAM_HANDLE`, `ADMIN_GYM_ACTION_FAILED`, `GYM_CHANGED_RETRY`.
+
+**Changed**
+- `packages/shared/src/types/database.ts`: hand-edited to the jr_be-8csw migrations (B1, B2, B3, B5, B7): new `gyms` columns and foreign keys, `gym_merge_log`, `gym_name_blocklist`, `gym_city_requests`, `social_notifications.gym_id`, and the new functions. Regenerate with `npm run db:types` once B1 to B7 are on a local stack.
+- `getAllGyms` (admin gym-owner picker) lists only `status = 'active'` gyms and returns `status`.
+- `createGym` still inserts exactly `{name, city}` (an `Omit`-based payload type satisfies the new `Insert` type; the trigger fills the keys, and a backend without them would reject unknown columns).
+- Mobile `useProfileData` selects the gym's `status` and returns `gymStatus`; `GymJoin` gains an optional `status`.
+
+### Mobile UI kit: SearchSelect pinned rows, sections and async; strict city picker (jits-6mk1.2)
+
+Kit only, for the unlisted-gyms signup (spec `specs/gym-signup-private-gyms/spec.md`, 10 J2); nothing is wired into a screen yet (that is jits-6mk1.3). Every new prop is opt-in, so existing pickers render and behave as before. OTA-eligible (JS only).
+
+**Added**
+- `apps/mobile/components/ui/search-select.tsx`: `pinnedOptions` (a list or a function of the trimmed query) drawn after the results in every state (empty query, results, zero results, loading, error; testIDs `-pinned-<value>`); option `section` (a mono caps header above each run of a section, `-section-<name>`), `subtitle` (second line), `tag` (a `MetaTag`) and `leading`; an async source: `options` (shown verbatim, no local filter) with `onQueryChange` (trimmed, deduped, "" on open), `loading` (a `textTertiary` spinner, `-loading`, stale rows kept) and `errorText` (replaces the rows and the empty hint, `-error`; pinned rows stay).
+- `apps/mobile/components/profile-setup/city-autocomplete.tsx`: `strict` (list labels from `@jits/shared/geo` only: no free text, no `Use "..."` row, Done never commits, non-list suggestions hidden), `onNoMatch(query)` (once per distinct unmatched query of 2+ characters, against the loaded list), `noMatchesText` and `testID`.
+- `apps/mobile/components/ui/native-select.tsx`: `pinnedOptions` passthrough; options accept the new fields.
+- `apps/mobile/lib/profile-setup/load-city-dataset.ts`: the lazy city-list import, split out so tests can mock it.
+- `SearchSelect` controlled open: `open` / `onOpenChange` (both modes report open and close requests) and `initialQuery` (the query an opening starts on, reported through `onQueryChange`), so a parent can close the picker for a sheet and reopen it with the typed query kept (spec 5.1 step 4).
+
+**Changed** (independent review)
+- `SearchSelect` rows without a subtitle are at least 44 px tall (`min-h-[44px]`; `min-h-11` was 38.5 px at rem 14). This also applies to every existing picker.
+- `SearchSelect` reports the opening query exactly once per opening, even when it equals the last report (reopen to retry, Cancel back to the same query): a trigger open reports in the same event as the open, so a parent that derives rows from the query never renders one frame of the previous query's rows on reopen, and a parent-driven open reports from the open-edge effect.
+- `SearchSelect` keys rows by index, so a section that recurs out of order or a value in two sections never clashes; the error copy is a polite live region.
+- `CityAutocomplete` scans the list once per query (rows and the no-match check share it), builds the label set only in strict mode, and in strict mode shows the spinner instead of the no-match copy while the list is still loading.
+- Tests: `apps/mobile/__tests__/components/ui/search-select.test.tsx`, `apps/mobile/__tests__/components/profile-setup/city-autocomplete.test.tsx`.
+
+### Profile photos on (mobile + web) and Google on Register
+
+Owner-approved 2026-12-09. JS-only on mobile (OTA-eligible for runtimes 1.0 and 1.1: `expo-image-picker` has been linked since build 19; no `app.json`, plugin or dependency change). No backend change is needed for uploads: the `athlete-photos` bucket and its own-folder storage RLS (jr_be `20260215125414_profile_photos.sql`) already allow the write, and `profile_photo_url` is client-writable.
+
+**Added**
+- `packages/shared/src/utils/profile-photo.ts`: the one resolver for `athletes.profile_photo_url` (`resolveProfilePhotoUrl`: storage key to public URL, SSO URL passed through, and a trailing `=s96-c` on a Google account-avatar path (`/a/`, `/a-/`) asked for at `=s256-c`; no other Google URL is changed), plus `buildProfilePhotoPath`, `versionedProfilePhotoPath` (`?v=<ms>` cache-bust), `profilePhotoStorageKey`, `toProfilePhotoMimeType` and the bucket limits.
+- `packages/shared/src/api/profile-photo.ts` (`@jits/shared/api/profile-photo`): `uploadProfilePhoto` (upsert to `{athleteId}/profile.{ext}`, then writes the `?v=` versioned key to the row, then removes an old key with another extension) and `removeProfilePhoto` (nulls the column, then deletes the uploaded object; an SSO URL is just cleared). Never throws; zero updated rows count as a failure.
+- Mobile: tap the avatar on the Profile tab to change the photo (choose from library, or remove when there is one), and a photo block (Change photo / Remove) at the top of Edit Profile. `apps/mobile/lib/profile/use-profile-photo-upload.ts` (pick with a square crop, JPEG quality 0.4, a pick over 5 MB refused before it is read, upload, re-read the auth athlete; permission-denied alert with Open Settings, error toasts, busy state), `apps/mobile/lib/profile/profile-photo-pick.ts`, `apps/mobile/components/profile/profile-avatar.tsx` (80 pt plate, camera mark, busy overlay), `apps/mobile/components/profile/profile-photo-editor.tsx`.
+- Mobile Register (jits-r75.5): Apple, then "Continue with Google", above the email form ("Or sign up with email"). `apps/mobile/components/auth/google-sign-in-button.tsx` is the one Google button for login and signup; a new Google account lands in profile setup through `/`.
+
+**Changed**
+- Web `/profile/edit` shows the photo upload again (`apps/web/components/profile/profile-photo-upload.tsx`, restyled to the ELO plate: 4 px radius, mono initials, no gradient or shadow; uploads through the shared helper). Web `getProfilePhotoUrl` and mobile `athletePhotoSource` / `buildPhotoUrl` delegate to the shared resolver.
+- Mobile Friends list and the timekeeper pre-pick list show a person's real photo first, then the cartoon `avatar_url` (`FriendCard.profile_photo_url`, `TimekeeperCandidateCard.profilePhotoUrl`). Needs jr_be `20261212100200_profile_photo_in_cards` (branch `feat/sso-profile-photo`) for the field; an older backend without the key falls back to `avatar_url`.
+- Web notification toasts and the session lobby participant card resolve the photo through `getProfilePhotoUrl` instead of using the raw column value (a storage key was rendered as a broken relative URL).
+
+**Fixed**
+- Mobile Google sign-in: `@react-native-google-signin` v16 resolves a cancel as `{ type: "cancelled" }` instead of throwing; it is now a silent cancel on Login and Register (it toasted "Google did not return an ID token."). The native module is loaded through `apps/mobile/lib/auth/google-module.ts` (a test seam). Test: `__tests__/lib/auth/google-sign-in-result.test.tsx`.
+
+**Not done (follow-ups)**
+- No 512 px resize: that needs `expo-image-manipulator` (native, TestFlight, jits-j5na). Avatars are served at the uploaded size because Supabase image transformations could not be confirmed on the prod project.
+- The iOS photo library purpose string still says it is for saving highlights; the library picker needs no permission, but the wording changes with the next TestFlight build.
+
+### Mobile: Stories viewer, runtime 1.1 production OTA (jits-19w7)
+
+Release branch `release/1.1-stories-viewer`: `release/1.1-store-gate` `70e1ff31` (the commit of production OTA group `116aee95`, App Store version gate) merged with `feat/stories-viewer` `a0badc26`, so the OTA carries everything already live on runtime 1.1 plus the Flat Stories viewer (core jits-19w7.1, shell and transitions jits-19w7.2, integration jits-19w7.3; the three sections below). `feat/stories-viewer` is based on `development` `018feb77`, whose app and package code is identical to `70e1ff31` (the store gate reached `development` through PR #132); the other `development` commits it brings along are tooling, docs, design map and beads only (`tools/trello-sync/`, `CHANGELOG.md`, `CLAUDE.md`, `design/native-screens/`, `.beads/`, root `package.json` scripts, `.gitignore`), none of which enter the bundle. JS-only, OTA-eligible: no dependency, lockfile, `app.json`, `app.config.js`, babel, metro, `eas.json` or plugin change; `runtimeVersion` policy `appVersion`, `expo.version` 1.1; the Android `surfaceType="textureView"` prop is already used by the live angle player. Non-critical (`update-critical-index.json` unchanged at 1). Backend: other athletes' reels are marked watched with `mark_public_highlight_seen` and read `unseen` from `get_public_highlights` (jr_be-iirf, migration `20261210100300_public_highlight_seen`, not yet on jr_be `main`); the client is fail-safe without it (no ring on public reels, a missing function is swallowed), so public rings appear only once that migration is applied on prod.
+
+### Mobile: Stories viewer crash and black-screen fixes (jits-19w7.3)
+
+OTA-eligible (JS only: no native dependency, no `app.json`, babel, metro or eas change). Fixes the causes found after the Stories viewer OTA was rolled back (the app was killed after about 2 minutes of flicking on an iPhone, and the incoming reel showed black during cube swipes).
+
+**Fixed**
+- Crash found in the simulator stress run (uncaught `NSException` from `-[CALayer setPosition:]` in VisionKit's `VKCActionInfoView`, the iOS video frame analysis overlay laying out under the cube's 3D transform): every reel `VideoView` (`reel-video.tsx`, the match detail `highlight-player.tsx`) sets `allowsVideoFrameAnalysis={false}` from its first render, alongside `nativeControls` and picture in picture off. The cube math can no longer emit a non-finite transform (a width of 0, a NaN turn or index, a non-finite release velocity) and no face is ever exactly edge-on (`CUBE_MAX_DEG` 89, `finiteOr` in `stories-math.ts`).
+- Crash, native race (C1): each pooled player runs at most one `replaceAsync` at a time (`apps/mobile/lib/highlight/reel-player-pool.ts`). A slot keeps the latest source it wants and issues only that one when the running swap settles; a superseded result is dropped and never re-issued (the stale-settle reload is gone). expo-video's iOS source loader is not thread-safe.
+- Crash, memory churn (C2): the three cube faces are keyed by pool slot and live for the viewer's whole life (a spare face is parked, not unmounted), and each face draws its stage (`ViewerFrame`) at one tree position for every reel and page state, so its one `VideoView` is created once instead of about twice per landing. Pages hand the stage what to show through `PageFrame` (`binding.frame`).
+- Crash, memory (C3): poster warming (`warmReelPoster`) decodes at no more than the screen's pixels (`posterLoadOptions`) and releases the `ImageRef` at once.
+- Crash, defence (C4): the gesture callbacks, the expo-video listeners and the page retry timer run through `guardReels` (new `apps/mobile/lib/highlight/reel-guard.ts`): a throw is reported to Sentry with the `reels.guard` tag and the viewer carries on instead of reaching `RCTFatal`. `captureException` takes optional tags.
+- Black screen at the end of the lane (B1): dragging toward next with no next face rubber-bands like the first reel toward previous (25% of the travel, at most 18% of the width); the release is judged on the finger's travel and still springs back and applies the end-of-list rule (`cubeDragProgress`, new `cubeDragTravel` in `stories-math.ts`). Spec S6 and S7 amended.
+- Black screen on a fast second flick (B2): the pool assigns slots in a layout effect; the poster is always the bottom layer of a face (no opaque box) and is drawn from a held, screen-sized `ImageRef` (`useReelPosterRef` in `reel-poster.tsx`) that is released when the face moves on or closes.
+- Black screen when swiping back (B3): a rewind resets the cover; the poster stays up until a frame after the seek is up (the view's first frame, or playback past the seek point, since iOS fires no new `onFirstFrameRender` for the same item). A re-sign of the same render covers until its own first frame.
+- Poster dropping early (B4): the cover rule uses a drawn frame only, never `readyToPlay` or `playingChange`.
+- Review follow-ups: a face whose reel cannot play keeps its stage's Try again out of touch and screen reader focus under the cannot-play badge (C-V10, `stories-stage` wrapper in `stories-face.tsx`); a covered video with no poster is not shown, so a face never shows the reel its player held before (`reel-video.tsx`); a new item pauses the old one at once and the after-seek frame proof is two forward time updates while the slot is meant to play; a swap still running when the pool is released is issued again when it is re-armed; a held poster ref is never reused after its cache key changes; parked cube faces get unique test ids.
+- Black faces during cube turns (simulator stress run: the whole screen black, video, poster and chrome, for 0.5 to 1.1 s on most turns, on the shipped build too). The cause was the view tree, not the video: a view with a 3D transform that is a direct child of the viewer container loses everything behind that container's z = 0 plane, and mid-turn both faces are behind it. The faces now sit in one non-collapsable, full-screen, touch-through wrapper (`stories-faces` in `apps/mobile/components/highlight-viewer/stories/stories-viewer.tsx`), with the same transform, perspective and pivot; live video keeps playing through a turn. An earlier mitigation that hid every face's video during turns (`cube-turn.tsx`) was removed. A face that is not the visible page also keeps its poster until it has played as the visible page (a paused, never played layer can draw black).
+- Second review round: a released poster `ImageRef` is never handed back to an image (A, then B, then back to A loads A afresh); a first frame counts only once the player reported loading that item (`sourceLoad` with its URL), so a superseded item's late frame never drops the poster; a re-sign of the playing reel keeps it playing with its frame up and resumes where it was; a swap still running after 5 s is reported (`reels.swap_stalled`) and the visible page's stuck swap goes to its error path at 8 s and once more 8 s later (the native call is never cancelled or overlapped); the swap settle always re-applies playback; a spring back toward a side with no face starts at rest (`springBackVelocity`); more callbacks are guarded (the first frame, the dismiss pan, the zoom completions, Android back, the app state listener, the swap settle). `guardReels` reports each callback once per viewer session (`beginReelsGuardSession`), logs to the console in development, and its events carry only the athlete id and no screenshot (`isReelsGuardEvent`, `beforeScreenshot` in `lib/error-tracking/sentry.ts`). Posters decode at no more than 2x the screen's points (`POSTER_MAX_SCALE` in `lib/highlight/reel-prefetch.ts`), about half the memory of a full 1080x1920 decode per face on a 3x phone.
+- Third review round: a re-sign of a reel whose first load never finished (the stall path re-signs the visible page) is loaded as a new item, so the slot's previous item never plays under the poster, never adds watched time and the new URL starts at 0 (`load()` in `apps/mobile/lib/highlight/reel-player-pool.ts`); a first frame that reaches JS before its `sourceLoad` is kept and applied when the matching `sourceLoad` arrives; the stall timer callback is guarded (`player.swap_stall`); `reels.swap_stalled` is reported only for the visible page, once per viewer session; a swap that stays stuck keeps handing the visible page to its error path every 8 s (the page re-signs once, then shows cannot play and the viewer skips), including a page landed on while its preload is still stuck.
+
+### Mobile: Stories viewer integration (jits-19w7.3, specs/matches-tab 8.9)
+
+OTA-eligible (no native dependency, no `app.json`, babel, metro or eas change). Joins the viewer core (jits-19w7.1) and the shell (jits-19w7.2).
+
+**Changed**
+- One watched rule: the viewer applies `countsAsWatched` and `REEL_WATCHED_MS` from `apps/mobile/lib/highlight/reel-seen.ts` (the slice 1 duplicates `STORIES_WATCHED_MS` and `isWatched` left `stories-math.ts`). `countsAsWatched` follows the amended S32: the tapped reel counts once its first frame shows (new `firstFrameShown` input), not at open.
+- The shell's watched tracker (`createWatchedTracker`) marks each reel once per render, not once per reel: a regeneration that lands while the viewer is open is marked at its new version (8.9 amended).
+- The highlight route mounts only `ViewerShell`; the share guard (`__tests__/modules/highlight-share-guard.test.ts`) now allows the route that one file of the viewer directory.
+
+**Fixed** (final review)
+- Opening a reel from a Home or Film row no longer clears its ring at the tap (`components/reels/lane-carousels.tsx`): a reel the athlete never saw keeps it (S32, 8.9), and the watched path clears it. `HomeHighlightsCarousel` loses its `markSeenLocally` prop and `useHomeHighlights` its `markSeenLocally`.
+- Single-reel mode holds the watched report until the page has reported its render, so another athlete's reel (the public fallback) whose first frame arrives first never goes down the own path.
+- The shell's watched mapping is the exported `watchedReelOf` (`use-viewer-shell.ts`), which the viewer test harnesses call instead of a copy. New test: single mode with a public fallback marks with `mark_public_highlight_seen` only; the timekeeper first-look test plays a first frame.
+
+**Removed**
+- The interim adapters in `apps/mobile/components/highlight-viewer/viewer-screen.tsx` (`ViewerScreen`, `ReelPager`, their own-only `markOwnWatched`). Their behaviour suite moved to `apps/mobile/__tests__/components/highlight-viewer/single-reel-viewer.test.tsx` (and `viewer-arrival-bar.test.tsx`), which mount the stories viewer with the shell's props and the shell's watched path.
+- Unused `lerp` (`viewer-transition-math.ts`) and `StoriesDirection` (`stories-math.ts`).
+
+### Mobile: Flat Stories viewer core (jits-19w7.1, specs/matches-tab section 8)
+
+OTA-eligible (no native dependency, no `app.json` change). The full-screen reel viewer becomes horizontal Stories: tap zones, press and hold, a 3D cube swipe, segmented progress bars and auto-advance. The shell (zoom open and close, swipe-down dismiss, seen marking, route) is jits-19w7.2, merged with it in jits-19w7.3 (section below).
+
+**Added**
+- `apps/mobile/components/highlight-viewer/stories/`: `stories-viewer.tsx` (`StoriesViewer`, standalone over `StoriesViewerProps`), `stories-viewer-types.ts` (the slice 1 / slice 2 interface, byte-identical to spec 20.5), `use-stories-viewer.ts` (lane, landings, end-of-list rule with page retries after 2 s and 5 s, page-ahead at 5 remaining, preload of the next two reels with posters warmed, auto-advance on `playToEnd`, watched rule, error skip, landing telemetry), `use-stories-gestures.ts` (tap, 220 ms hold, cube pan on the UI thread raced against the shell's `dismissGesture`), `stories-cube.tsx`, `stories-face.tsx`, `stories-progress-bars.tsx` (10-segment window, current fifth from the left), `stories-gesture-layer.tsx` (the gesture layer behind the faces and the screen reader's one adjustable element with C-V11 to C-V15), `stories-chrome.tsx` (chrome fade on hold and on the shell's `chromeHidden`, 150 ms, instant under Reduce Motion), `stories-cannot-play.tsx` (C-V10 on-media badge, a polite live region), `stories-a11y.ts`, `stories-telemetry.ts` (`reels.viewer_error_skip` Sentry funnel event).
+- `apps/mobile/lib/highlight/stories-math.ts` (tap zones, axis lock, cube drag, release and face transforms, segment window, end-of-list decision, retry delays, watched rule), `apps/mobile/lib/highlight/poster-cache-key.ts` (one poster cache key for tile and viewer), `apps/mobile/lib/motion/stories-motion.ts` (cube springs, `CHROME_FADE_MS`), `apps/mobile/components/highlight-viewer/use-page-status.ts`.
+- `useHighlightProgress` (`packages/shared/src/hooks/use-highlight-progress.ts`) takes `{ live, seed }`: a neighbour page reads nothing and subscribes to nothing until it is current, starting from the prefetched progress.
+- Player pool: players no longer loop; `playToEnd` holds the last frame and tells the viewer; `setHeld`, `restart`, cumulative played seconds; Android uses `surfaceType="textureView"`.
+- Tests: `__tests__/components/highlight-viewer/stories-viewer.test.tsx`, `__tests__/lib/highlight/stories-math.test.ts`, stories cases in `reel-player-pool.test.ts`, `use-highlight-progress.test.ts` and `use-my-highlight.test.tsx`.
+
+**Changed**
+- Top row: mute then Close, right-aligned at the top right; the left side is empty. `viewer_opened` and `viewer_swiped` carry `layout: "stories"` and the landing `method` (`open`, `tap`, `swipe`, `auto`).
+- `viewer_opened` no longer marks the reel seen: the viewer emits `onReelWatched` (the tapped reel once its first frame shows, any reel after 1 s of playback or at its end, never a reel that failed) and the shell marks it.
+- The viewer lays out from `useWindowDimensions` on its first render (no blank first frame); page-ahead threshold `REEL_LOAD_MORE_THRESHOLD` is 5.
+
+**Removed**
+- The vertical pager (`reel-pager.tsx`, `reel-pager-page.tsx`, `use-reel-pager.ts`), the 2 pt bottom progress bar (`reel-progress-bar.tsx`), the tap-to-pause glyph, the swipe hint C-V1 (`swipe-hint.tsx`, `lib/highlight/swipe-hint.ts`, `lib/highlight/use-swipe-hint.ts`; `reels:swipe-hint:v1` is no longer read or written), the caught-up caption C-V2 and `reel-top-line.tsx`, with their tests.
+
+**Fixed (review round 1)**
+- Cube: a committed turn keeps the cube busy until React lands on the target (index, edges and busy synced in a layout effect), the commit passes the absolute target index, a pan that began while busy is ignored to its end, and a refused landing puts the current face back. No rubber band toward next: a release past the threshold on the last loaded reel follows the end-of-list rule.
+- Watched rule amended (spec 8.9, S32): the tapped reel counts once its first frame shows, not at open, so a failed reel keeps its ring; the version marked is the render on screen (`ReelPoolController.loadedVersion`, `hasShownFrame`).
+- One close: after the first close request every later close, tap, auto-advance and skip is ignored. A landing waiting on the next page, or a reel that ended, while held, dragged, suspended or under a sheet runs on release.
+- `reels.viewer_error_skip` tags are `reels.lane`, `reels.kind`, `reels.reason`.
+- Accessibility: on iOS the custom actions are named with the copy (Next reel, Previous reel, Pause or Play, Close); Android keeps increment and decrement. Off-screen cube faces and the page under the C-V10 badge are hidden from screen readers and take no touches; the chrome takes no touches while the shell hides it.
+- A neighbour page plays its prefetched slot on the cut even before its own progress read (`useReelLoaded`).
+- Android back closes an open viewer sheet (pre-share, Instagram handle, report) before the viewer: `apps/mobile/components/highlight-viewer/use-sheet-back.ts`.
+- Android back also closes the viewer's Improve this reel sheet (not while a submit runs): `useHighlightRating` gains `closeSheet`; match detail is unchanged. Test: `apps/mobile/__tests__/lib/highlight/use-highlight-rating.test.tsx`.
+- Re-review: the tapped reel counts as watched only once it has played and drawn a frame (a frame decoded while the shell holds it during the zoom open does not count); the page's stage (`ViewerFrame`) stays mounted at one position from loading to playing, so the pooled video never remounts when progress lands (`ViewerFrame` gains `blank`); a cube turn cut short by another landing ends the drag; Android back is ignored (still consumed) while a report is sending (`ContentReportSheet` gains an optional `onBusyChange`).
+
+### Mobile: Stories viewer transitions, row and seen state (jits-19w7.2, specs/matches-tab 8.1, 8.4, 8.9, 8.10)
+
+**Added**
+- The highlight viewer route is a transparent modal with no native animation and no native swipe-back (`app/(app)/_layout.tsx`); the route mounts `ViewerShell` (`components/highlight-viewer/transition/viewer-shell.tsx`, `use-viewer-shell.ts`), which zooms the card out of the tapped tile, runs the interactive swipe-down dismiss (`use-dismiss-gesture.ts`, passed to the viewer as `dismissGesture`), and on every close (button, swipe down, end of list, Android back, accessibility escape) scrolls the opening row to the reel current at close and flies the card into that tile, or fades it out (scale 0.92, 200 ms) when there is no tile. The shell drives the viewer's new `chromeHidden` prop: true for the whole open and from the dismiss commit or close start, false once the open settles (spec amendment 082d9420). Reduce Motion turns the zoom into 200 ms fades and the dismiss into a vertical-only drag.
+- Transition geometry and constants in `lib/highlight/viewer-transition-math.ts`, springs and durations in `lib/motion/viewer-transition-motion.ts`.
+- `lib/highlight/reel-row-registry.ts` and `components/reels/use-reel-row.ts`: each reel row registers per lane, measures the tapped tile (`measureInWindow`) for the open, hides the lifted tile, and follows the reel current at close. Carousel snapping is unchanged.
+- One watched path for every reel, `lib/highlight/reel-seen.ts`: own reels through `mark_highlight_seen` and the own lanes' local seen set, other athletes' reels through the new `markPublicHighlightSeen` (`packages/shared/src/api/highlight-share.ts`, `mark_public_highlight_seen`, jr_be-iirf) and a public lanes' local seen set (`markPublicSeenLocally`, cleared on sign-out). A missing function or HINT `highlight_not_found` is swallowed, so the client is safe before or after the backend ships.
+- `reels.viewer_closed` Sentry funnel event once per viewer session (`components/highlight-viewer/transition/viewer-closed-telemetry.ts`).
+- The `StoriesViewer` interface file `components/highlight-viewer/stories/stories-viewer-types.ts` (spec 20.5).
+- DESIGN.md Motion registry (and `design/system/project/Motion.md`): reel cube turn, reel chrome fade, reel zoom open / close, reel swipe-down dismiss.
+
+**Changed**
+- Public reels read `unseen` from `get_public_highlights` (a missing key reads as false); `publicReelItem` no longer hard-codes `unseen: false` (reverses jr_be spec 025 O7, owner decision 2026-12-09). Home's order is unchanged.
+- The session store keeps the tapped tile's `originRect`; `openReelFromLane` and the carousels pass it through.
+- `useMarkHighlightSeen` goes through the shared watched path (it also clears the lanes' ring at once).
+
+**Fixed** (independent review of slice 2)
+- `reels.viewer_closed` no longer carries the email, username or name: `reels.` joined `TELEMETRY_TAG_PREFIXES` in `lib/error-tracking/sentry.ts`. Its extras are now `reels_viewed`, `reels_watched` (was `reels_completed`), `public_viewed` and `max_index`; `error_skips` was dropped (each skip is its own `reels.viewer_error_skip`).
+- Closing the viewer is final: a drag callback or a late pan end after a close started (Android back mid-drag, an end-of-list close as a drag starts) can no longer spring the card back over the close, leave the screen unpopped or log the close twice; the dismiss pan reads the closing flag on the UI thread and never commits on a cancelled pan.
+- The viewer no longer refetches every lane and the bell per watched reel: public marks never re-read, and own marks re-read once when the viewer is gone (`createWatchedTracker().flush()`).
+- A quick second tap on a reel tile can no longer stack a second viewer (the guard holds until the viewer closed, at least 500 ms, `OPEN_GUARD_MS`).
+- Android back while a sheet is open is consumed and does nothing (no viewer close, and no instant pop of the modal by React Navigation); a viewer sheet that should close on back registers its own handler.
+
 ### Tooling: Trello <-> beads sync (`tools/trello-sync/`)
 
 Dev tooling only; no app, backend or OTA impact. A plain-Node CLI that keeps the team's Trello planning board ("ELO RATED LANNING", `1WBeyrpN`) and the two beads databases (jits_web, jr_be) in step. Everything is a dry run unless `--apply` is passed; Trello-to-beads changes (links, new beads, status changes) run only for explicitly approved proposal ids.

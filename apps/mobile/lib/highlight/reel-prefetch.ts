@@ -1,26 +1,34 @@
+import { Dimensions, PixelRatio } from "react-native";
+import { Image, type ImageLoadOptions } from "expo-image";
 import { supabase } from "@/lib/supabase/client";
 import {
   getHighlightProgress,
   signHighlightPlayback,
   type HighlightPlayback,
   type HighlightPlaybackUrls,
+  type HighlightProgress,
 } from "@jits/shared/api/highlights";
 import type { Result } from "@jits/shared/api/errors";
 import type { ReelItem, ReelPlayback } from "./reel-types";
 import type { HighlightSource } from "./use-my-highlight";
 import { PUBLIC_SIGN_REUSE_MS, PUBLIC_SIGN_TTL_S, REEL_PROGRESS_TTL_MS, REEL_SIGN_REUSE_MS, signReuseMs } from "./reel-pager-math";
 import { onHighlightStoreReset } from "./reset-registry";
+import { highlightPosterCacheKey } from "./poster-cache-key";
 
 export { REEL_SIGN_REUSE_MS };
 
 /**
- * Signed-URL cache shared by the pager's prefetch and the page's own reel
+ * Signed-URL cache shared by the viewer's prefetch and the page's own reel
  * hook (`useMyHighlight(..., { preferCached: true })`), so a prefetched page
  * and its mounted player load the SAME URL: the player never reloads an item
  * it already buffered. Keyed by the live render (`version:storagePath`); an
  * entry is reused while younger than `REEL_SIGN_REUSE_MS` (45 min, see
- * `reel-pager-math.ts`). Prefetch's progress reads are cached per match video
- * for `REEL_PROGRESS_TTL_MS`, so swiping back and forth costs no RPC.
+ * `reel-pager-math.ts`). Progress reads (the prefetch's and the current
+ * page's) are cached per match video: the prefetch reuses one for
+ * `REEL_PROGRESS_TTL_MS`, so moving back and forth costs no RPC, and a page
+ * that is not current draws from the cached read instead of reading and
+ * subscribing itself (spec 8.3, `peekHighlightProgress`). Posters of the
+ * next two reels are warmed under the one poster cache key (spec 8.5).
  * Everything is forgotten on sign-out (`onHighlightStoreReset`).
  *
  * A public reel (jr_be spec 025 section 14) is signed for `PUBLIC_SIGN_TTL_S` (900 s) and its
@@ -46,7 +54,8 @@ export interface PrefetchedReel {
 
 const signed = new Map<string, Entry>();
 const signing = new Map<string, Promise<Result<HighlightPlaybackUrls> & { signedAt?: number }>>();
-const progressRead = new Map<string, { at: number; playback: HighlightPlayback | null }>();
+const progressRead = new Map<string, { at: number; progress: HighlightProgress }>();
+const warmedPosters = new Set<string>();
 const prefetching = new Map<string, Promise<PrefetchedReel | null>>();
 
 function keyOf(p: Pick<HighlightPlayback, "version" | "storagePath">): string {
@@ -91,13 +100,63 @@ export function signPlaybackCached(
   return tracked;
 }
 
+/** Records a progress read (the prefetch's, or the current page's own), so a neighbour page can draw from it. */
+export function rememberHighlightProgress(progress: HighlightProgress): void {
+  progressRead.set(progress.matchVideoId, { at: Date.now(), progress });
+}
+
+/** The last progress read of a match video, whatever its age (a neighbour page's seed; the current page re-reads). */
+export function peekHighlightProgress(matchVideoId: string | null): HighlightProgress | null {
+  return matchVideoId ? (progressRead.get(matchVideoId)?.progress ?? null) : null;
+}
+
 async function livePlayback(matchVideoId: string): Promise<HighlightPlayback | null> {
   const hit = progressRead.get(matchVideoId);
-  if (hit && Date.now() - hit.at < REEL_PROGRESS_TTL_MS) return hit.playback;
+  if (hit && Date.now() - hit.at < REEL_PROGRESS_TTL_MS) return hit.progress.playback;
   const res = await getHighlightProgress(supabase, matchVideoId);
   if (!res.ok) return null; // not cached: the next landing may try again
-  progressRead.set(matchVideoId, { at: Date.now(), playback: res.data.playback });
+  rememberHighlightProgress(res.data);
   return res.data.playback;
+}
+
+/** The densest a poster is decoded at: it only shows for moments, under or before the video. */
+export const POSTER_MAX_SCALE = 2;
+
+/**
+ * A poster is decoded at no more than the screen's points times
+ * POSTER_MAX_SCALE (jits-19w7.3 C3): a 1080x1920 poster would otherwise
+ * decode at full size on a 3x phone (about 8 MB each), memory the brief
+ * poster never needs. `maxWidth` / `maxHeight` only ever scale down.
+ */
+export function posterLoadOptions(): ImageLoadOptions {
+  const { width, height } = Dimensions.get("window");
+  const scale = Math.min(PixelRatio.get(), POSTER_MAX_SCALE);
+  return { maxWidth: Math.round(width * scale), maxHeight: Math.round(height * scale) };
+}
+
+/**
+ * Warms a lane reel's poster into the image cache entry the viewer page
+ * draws (`highlightPosterCacheKey`), so a landing paints it from the cache
+ * (spec 8.5). `Image.loadAsync` takes the cache key in its source
+ * (expo-image 3; `Image.prefetch` cannot, so its entry would never be hit).
+ * The decode is capped at the screen's pixels and the returned `ImageRef`
+ * is released at once (jits-19w7.3 C3): the warm only fills the cache; the
+ * face that draws the poster holds its own ref. Once per poster; a failure
+ * is ignored (the page loads it itself).
+ */
+export function warmReelPoster(item: Pick<ReelItem, "posterUrl" | "posterPath">): void {
+  const cacheKey = highlightPosterCacheKey(item.posterPath);
+  if (!item.posterUrl || !cacheKey || warmedPosters.has(cacheKey)) return;
+  warmedPosters.add(cacheKey);
+  try {
+    Image.loadAsync({ uri: item.posterUrl, cacheKey }, posterLoadOptions())
+      .then((ref) => ref?.release?.())
+      .catch(() => {
+        warmedPosters.delete(cacheKey);
+      });
+  } catch {
+    warmedPosters.delete(cacheKey);
+  }
 }
 
 /** A lane item's live render as the shared playback shape (no segments: the viewer never reads them). */
@@ -107,10 +166,8 @@ export function toHighlightPlayback(p: ReelPlayback): HighlightPlayback {
 
 /**
  * Warms a page that is not on screen yet: its signed playback URL (one
- * progress read, one sign, both cached). Posters are not prefetched here:
- * `Image.prefetch` cannot take the `highlight-poster:<posterPath>` cache key
- * the page renders with, so it would warm a different cache entry; the next
- * page is mounted by the pager's render window and loads its poster itself. Resolves the
+ * progress read, one sign, both cached). Its poster is warmed separately
+ * (`warmReelPoster`). Resolves the
  * source the page's player can preload, with its signing time (null when the
  * reel has no live render or a call failed; the page then signs when it
  * mounts, as it would without prefetch).
@@ -150,6 +207,7 @@ export function resetReelPrefetch(): void {
   signing.clear();
   progressRead.clear();
   prefetching.clear();
+  warmedPosters.clear();
 }
 
 onHighlightStoreReset(resetReelPrefetch);

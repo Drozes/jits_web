@@ -12,10 +12,15 @@ export const VIEWER_COPY = {
   cannotPlay: "We couldn't play this reel right now.",
   making: "Your reel is being made. It will play here as soon as it's ready.",
   noHighlight: "No highlight for this video.",
-  /** C-V1 (specs/matches-tab section 11). */
-  swipeHint: "Swipe up for the next one",
-  /** C-V2. */
-  caughtUp: "You're all caught up",
+  /** C-V10 (specs/matches-tab section 11): a reel that cannot play, shown 1.5 s before it is skipped. */
+  cannotPlayShort: "Couldn't play this one",
+  /** C-V12 to C-V14: the stories viewer's accessibility actions. */
+  nextReel: "Next reel",
+  previousReel: "Previous reel",
+  pause: "Pause",
+  play: "Play",
+  /** C-V15: announced when a reel ends with a screen reader running. */
+  reelEnded: "Reel ended",
   /** The reel subject's `@handle` line (owner decision 2026-10-14; replaced Open match / View profile). */
   instagramLabel: (handle: string) => `Instagram, ${handle}`,
   instagramHint: "Opens Instagram",
@@ -28,6 +33,11 @@ export const VIEWER_COPY = {
   mute: "Mute",
   unmute: "Unmute",
 } as const;
+
+/** C-V11: the video area's label. `{total}` is the loaded count, with `+` while more may load. */
+export function storiesPositionLabel(n: number, total: number, more: boolean, subjectLine: string): string {
+  return `Reel ${n} of ${total}${more ? "+" : ""}, ${subjectLine}`;
+}
 
 /** `progress` is a 0..1 fraction (or null before the first byte): whole percent. */
 export function progressPercent(progress: number | null): number {

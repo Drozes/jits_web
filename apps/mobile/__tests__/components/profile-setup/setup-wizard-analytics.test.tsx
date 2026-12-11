@@ -1,7 +1,9 @@
 /**
  * PostHog setup_step_viewed (spec posthog-analytics, section 7 row 4): one
  * event per step shown, with the 0-based index and step count, never for
- * Edit Profile.
+ * Edit Profile. The steps are still tos, identity, training after the gym
+ * signup work (jits-6mk1): the city-first location card, gym search and New
+ * gym sheet all live inside the training step.
  *
  * Source: apps/mobile/components/profile-setup/setup-wizard.tsx
  */
@@ -21,8 +23,13 @@ jest.mock("@/lib/profile-setup/use-setup-submit", () => ({
     error: null,
     acceptTos: onAfterTos,
     submit: jest.fn(),
+    clearGymError: jest.fn(),
   }),
 }));
+jest.mock("@/lib/profile-setup/signup-location/use-signup-location", () => ({
+  useSignupLocation: () => ({ showCard: false, phase: "idle", cityOpen: false, setCityOpen: jest.fn(), cityHint: null }),
+}));
+jest.mock("@/lib/profile-setup/use-picked-gym-handle", () => ({ usePickedGymHandle: () => undefined }));
 jest.mock("@/components/profile-setup/tos-step", () => {
   const { Pressable } = jest.requireActual("react-native");
   return { TosStep: ({ onAccept }: { onAccept: () => void }) => <Pressable testID="tos-accept" onPress={onAccept} /> };
@@ -38,7 +45,6 @@ import { SetupWizard } from "@/components/profile-setup/setup-wizard";
 const PROPS = {
   authUserId: "u1",
   athlete: null,
-  gyms: [],
   cities: [],
   waiverId: "w1",
   gymAccess: { kind: "none" } as never,

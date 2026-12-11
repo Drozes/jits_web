@@ -394,3 +394,67 @@ describe("useHighlightProgress", () => {
     expect(m.rpc).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("useHighlightProgress live option (stories pages that are not current, specs/matches-tab 8.3)", () => {
+  const seed = { matchVideoId: "v1", phase: "rendering", highlightId: "h1" } as never;
+
+  it("not live: no read, no channel, no poll; shows this id's seed", async () => {
+    const m = createClient();
+    const { result } = renderHook(() => useHighlightProgress(m.client as never, "v1", { live: false, seed }));
+    expect(result.current.data).toBe(seed);
+    expect(result.current.loading).toBe(false);
+    await flush();
+    await act(async () => {
+      vi.advanceTimersByTime(HIGHLIGHT_POLL_MS * 2);
+    });
+    expect(m.rpc).not.toHaveBeenCalled();
+    expect(m.channels).toHaveLength(0);
+  });
+
+  it("not live: refresh reads nothing", async () => {
+    const m = createClient();
+    const { result } = renderHook(() => useHighlightProgress(m.client as never, "v1", { live: false }));
+    act(() => result.current.refresh());
+    await flush();
+    expect(m.rpc).not.toHaveBeenCalled();
+  });
+
+  it("ignores a seed of another id", () => {
+    const m = createClient();
+    const other = { matchVideoId: "v2", phase: "ready" } as never;
+    const { result } = renderHook(() => useHighlightProgress(m.client as never, "v1", { live: false, seed: other }));
+    expect(result.current.data).toBeNull();
+  });
+
+  it("becoming live reads once and subscribes; going quiet drops the channel and keeps the snapshot; live again reads again", async () => {
+    const m = createClient();
+    const { result, rerender } = renderHook(({ live }: { live: boolean }) => useHighlightProgress(m.client as never, "v1", { live, seed }), {
+      initialProps: { live: false },
+    });
+    await flush();
+    expect(m.rpc).not.toHaveBeenCalled();
+    rerender({ live: true });
+    await flush();
+    expect(m.rpc).toHaveBeenCalledTimes(1);
+    expect(result.current.data?.phase).toBe("planning");
+    expect(m.channels).toHaveLength(1);
+    rerender({ live: false });
+    await flush();
+    expect(m.channels[0].removed).toBe(true);
+    expect(result.current.data?.phase).toBe("planning");
+    await act(async () => {
+      vi.advanceTimersByTime(HIGHLIGHT_POLL_MS * 2);
+    });
+    expect(m.rpc).toHaveBeenCalledTimes(1);
+    rerender({ live: true });
+    await flush();
+    expect(m.rpc).toHaveBeenCalledTimes(2);
+  });
+
+  it("live from mount reads exactly once (no double read from the live switch)", async () => {
+    const m = createClient();
+    renderHook(() => useHighlightProgress(m.client as never, "v1", { live: true }));
+    await flush();
+    expect(m.rpc).toHaveBeenCalledTimes(1);
+  });
+});

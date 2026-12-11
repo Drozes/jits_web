@@ -118,3 +118,39 @@ describe("login screen order", () => {
     expect(apple).toBeLessThan(google);
   });
 });
+
+describe("signup screen SSO (jits-r75.5)", () => {
+  const order = () => {
+    const ids: string[] = [];
+    const walk = (node: unknown): void => {
+      if (!node || typeof node !== "object") return;
+      if (Array.isArray(node)) {
+        node.forEach(walk);
+        return;
+      }
+      const n = node as { props?: { testID?: string }; children?: unknown };
+      if (n.props?.testID) ids.push(n.props.testID);
+      walk(n.children);
+    };
+    walk(screen.toJSON());
+    return ids;
+  };
+
+  it("puts Apple, then Google, above the email form", () => {
+    render(<SignupScreen />);
+    const ids = order();
+    const apple = ids.indexOf("apple-sign-in");
+    const google = ids.indexOf("signup-google");
+    const email = ids.indexOf("signup-submit");
+    expect(apple).toBeGreaterThanOrEqual(0);
+    expect(google).toBeGreaterThan(apple);
+    expect(email).toBeGreaterThan(google);
+    expect(screen.getByText("Or sign up with email")).toBeTruthy();
+  });
+
+  it("keeps Google when the Apple kill switch is off", () => {
+    mockEnv.APPLE_SIGN_IN_ENABLED = false;
+    render(<SignupScreen />);
+    expect(screen.getByTestId("signup-google")).toBeTruthy();
+  });
+});

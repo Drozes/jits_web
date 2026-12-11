@@ -18,16 +18,33 @@ const COUNTRY_LABEL = { US: "USA", CA: "Canada" };
 // ("Austin County" ahead of "Austin"). Drop those so only real places remain.
 const NON_CITY = /\b(county|parish|municipio)\b/i;
 
-const labels = new Set();
+// Labels that differ only by accents or case ("Boqueron, PR, USA" and
+// "Boquerón, PR, USA") are one place to a search that folds accents, so keep
+// one per folded key. Prefer the label built from a raw name with no comma
+// qualifier (it is the label the list already carried before qualifiers were
+// cut, so stored city labels keep matching); otherwise keep the first seen.
+const fold = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const byKey = new Map(); // folded key -> { label, qualified }
 for (const code of Object.keys(COUNTRY_LABEL)) {
   for (const c of City.getCitiesOfCountry(code) ?? []) {
-    const name = c.name?.trim();
+    // Labels must have exactly three ", " parts: jr_be's parse_city_label (the
+    // search_gyms city tier and the gym loader) splits on ", " and rejects
+    // anything else. A few raw names carry a qualifier after a comma
+    // ("Washington, D.C.", "Stambaugh, Iron River", "New Century, KS"), so keep
+    // only the part before the first comma.
+    const raw = c.name ?? "";
+    const name = raw.split(",")[0].trim();
     if (!name || NON_CITY.test(name)) continue;
     const region = c.stateCode?.trim();
     const country = COUNTRY_LABEL[code];
-    labels.add(region ? `${name}, ${region}, ${country}` : `${name}, ${country}`);
+    const label = region ? `${name}, ${region}, ${country}` : `${name}, ${country}`;
+    const qualified = raw.includes(",");
+    const key = fold(label);
+    const seen = byKey.get(key);
+    if (!seen || (seen.qualified && !qualified)) byKey.set(key, { label, qualified });
   }
 }
+const labels = new Set(Array.from(byKey.values(), (v) => v.label));
 
 const sorted = Array.from(labels).sort((a, b) => a.localeCompare(b));
 

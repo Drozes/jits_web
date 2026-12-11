@@ -182,7 +182,6 @@ export default function DashboardScreen() {
             <HomeHighlightsCarousel
               tiles={highlights.tiles}
               pageSource={highlights.pageSource}
-              markSeenLocally={highlights.markSeenLocally}
               onCtaPress={onHighlightsCta}
             />
           </MilestoneMoment>

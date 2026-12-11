@@ -113,7 +113,8 @@ export default function FriendsScreen() {
                 onPress={() => router.push(`/athlete/${item.athlete_id}` as Href)}
                 className="flex-1 flex-row items-center gap-3 active:opacity-70"
               >
-                <Avatar32 name={item.display_name} photoUrl={item.avatar_url} />
+                {/* Real photo first, cartoon avatar as the fallback. */}
+                <Avatar32 name={item.display_name} photoUrl={item.profile_photo_url ?? item.avatar_url} />
                 <View className="flex-1">
                   <Text className="font-heading text-callout text-ink" numberOfLines={1}>{item.display_name}</Text>
                   <Text className="font-mono text-small tabular-nums text-ink-3">{item.current_elo} ELO</Text>

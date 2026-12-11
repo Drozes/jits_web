@@ -6,6 +6,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getInitials } from "@jits/shared/utils";
+import { getProfilePhotoUrl } from "@/lib/utils";
 import type { LobbyParticipant } from "@jits/shared/types/session";
 
 interface ParticipantCardProps {
@@ -23,7 +24,7 @@ export function ParticipantCard({ participant, onChallenge, isBusy }: Participan
       <CardContent className="p-3 space-y-2">
         <div className="flex items-center gap-2">
           <Avatar className="h-8 w-8">
-            <AvatarImage src={participant.profilePhotoUrl ?? undefined} />
+            <AvatarImage src={getProfilePhotoUrl(participant.profilePhotoUrl) ?? undefined} />
             <AvatarFallback className="text-xs">{getInitials(participant.displayName)}</AvatarFallback>
           </Avatar>
           <span className="truncate text-sm font-medium">{participant.displayName}</span>

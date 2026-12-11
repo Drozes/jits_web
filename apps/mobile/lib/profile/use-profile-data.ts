@@ -5,15 +5,18 @@ import type { MatchHistoryRow } from "@jits/shared/types/composites";
 import { useCachedResource, type CancelToken } from "@/lib/cache/use-cached-resource";
 import { toast } from "@/components/ui/toast";
 import { sumEloThisMonth } from "./elo-this-month";
+import { readProfileGym } from "./profile-gym";
 
 interface ProfilePayload {
   stats: AthleteStatsRpc | null;
   gymName: string | null;
+  /** The gym's status (`unlisted` shows NOT LISTED YET, jits-6mk1.5). */
+  gymStatus: string | null;
   eloThisMonth: number;
   history: MatchHistoryRow[];
 }
 
-const EMPTY: ProfilePayload = { stats: null, gymName: null, eloThisMonth: 0, history: [] };
+const EMPTY: ProfilePayload = { stats: null, gymName: null, gymStatus: null, eloThisMonth: 0, history: [] };
 
 export interface UseProfileDataOptions {
   /**
@@ -41,9 +44,8 @@ export function useProfileData(
       // rather than a parallel pair followed by a serial leg.
       const [stats, gymResult, history] = await Promise.all([
         getAthleteStatsRpc(supabase, athleteId),
-        primaryGymId
-          ? supabase.from("gyms").select("name").eq("id", primaryGymId).maybeSingle()
-          : Promise.resolve({ data: null }),
+        // Name and status; a merged entry shows its target (jits-6mk1.5).
+        readProfileGym(supabase, primaryGymId),
         getMatchHistory(supabase, athleteId),
       ]);
 
@@ -52,7 +54,8 @@ export function useProfileData(
 
       return {
         stats,
-        gymName: (gymResult.data as { name: string } | null)?.name ?? null,
+        gymName: gymResult?.name ?? null,
+        gymStatus: gymResult?.status ?? null,
         eloThisMonth,
         history,
       };
@@ -67,6 +70,7 @@ export function useProfileData(
   return {
     stats: data?.stats ?? null,
     gymName: data?.gymName ?? null,
+    gymStatus: data?.gymStatus ?? null,
     eloThisMonth: data?.eloThisMonth ?? 0,
     history: data?.history ?? [],
     isLoading,

@@ -1,8 +1,9 @@
 /**
  * jits-02vo.5 (boards P-Setup-Who / P-Setup-Where): weight moves to "Who Are
- * You" with an optional athlete Instagram; "Where You Train" gains an optional
- * Gym Instagram between Home Gym and City, hidden for free agents and
- * read-only when the gym already has a handle the athlete cannot change.
+ * You" with an optional athlete Instagram; "Where You Train" has an optional
+ * Gym Instagram, hidden for free agents and read-only when the gym already
+ * has a handle the athlete cannot change. jits-6mk1.3: City comes first, then
+ * Home Gym (the search picker, stubbed here), then Gym Instagram.
  */
 import * as React from "react";
 import { fireEvent, render } from "@testing-library/react-native";
@@ -17,11 +18,13 @@ jest.mock("@/lib/theme/use-theme", () => ({
   useResolvedColorScheme: () => "light",
   useThemedTokens: () => ({ textTertiary: "#999", textSecondary: "#666" }),
 }));
-jest.mock("@/components/ui/native-select", () => {
+jest.mock("@/components/profile-setup/gym-picker", () => {
   const R = require("react");
   const RN = require("react-native");
-  return { NativeSelect: () => R.createElement(RN.View, { testID: "gym-select" }) };
+  return { GymPicker: () => R.createElement(RN.View, { testID: "gym-select" }) };
 });
+jest.mock("@/lib/profile-setup/use-inviter-gym", () => ({ useInviterGym: () => null }));
+jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 jest.mock("@/components/profile-setup/city-autocomplete", () => {
   const R = require("react");
   const RN = require("react-native");
@@ -72,7 +75,6 @@ function renderTraining(values: Partial<WizardValues>, gymInstagram: GymInstagra
       onSubmit={jest.fn()}
       loading={false}
       isEditing={false}
-      gyms={[{ id: "g1", name: "Atos", city: "Austin", instagram_handle: null }]}
       cities={["Austin"]}
       gymInstagram={gymInstagram}
     />,
@@ -106,6 +108,26 @@ describe("IdentityStep", () => {
     expect(onNext).not.toHaveBeenCalled();
   });
 
+  it("labels the final button Continue by default, or as asked (invite setup: Get Started)", () => {
+    const plain = render(<IdentityStep values={VALUES} onChange={jest.fn()} onNext={jest.fn()} />);
+    expect(plain.getByText("Continue")).toBeTruthy();
+    plain.unmount();
+    const onNext = jest.fn();
+    const invite = render(
+      <IdentityStep values={VALUES} onChange={jest.fn()} onNext={onNext} continueLabel="Get Started" />,
+    );
+    expect(invite.queryByText("Continue")).toBeNull();
+    fireEvent.press(invite.getByText("Get Started"));
+    expect(onNext).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the button busy (and inert) while continueBusy", () => {
+    const onNext = jest.fn();
+    const utils = render(<IdentityStep values={VALUES} onChange={jest.fn()} onNext={onNext} continueBusy />);
+    const button = utils.getByRole("button", { name: "Continue" });
+    expect(button.props.accessibilityState).toMatchObject({ busy: true, disabled: true });
+  });
+
   it("forwards typed handles", () => {
     const onChange = jest.fn();
     const utils = render(<IdentityStep values={VALUES} onChange={onChange} onNext={jest.fn()} />);
@@ -115,9 +137,9 @@ describe("IdentityStep", () => {
 });
 
 describe("TrainingStep", () => {
-  it("orders Home Gym, Gym Instagram, City and no longer asks for weight", () => {
+  it("orders City, Home Gym, Gym Instagram and no longer asks for weight", () => {
     const utils = renderTraining({});
-    expect(labelOrder(utils)).toEqual(["Home Gym", "Gym Instagram", "City"]);
+    expect(labelOrder(utils)).toEqual(["City", "Home Gym", "Gym Instagram"]);
     expect(utils.getByPlaceholderText("@gymhandle")).toBeTruthy();
     expect(utils.getByText("Optional.")).toBeTruthy();
     expect(utils.queryByText(/shared highlights/)).toBeNull();
@@ -148,7 +170,6 @@ describe("TrainingStep", () => {
         onSubmit={onSubmit}
         loading={false}
         isEditing={false}
-        gyms={[]}
         cities={[]}
         gymInstagram={editable}
       />,

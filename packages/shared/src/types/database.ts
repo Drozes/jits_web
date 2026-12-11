@@ -951,6 +951,38 @@ export type Database = {
         };
         Relationships: [];
       };
+      gym_city_requests: {
+        Row: {
+          athlete_id: string | null;
+          city_text: string;
+          created_at: string;
+          gym_name: string | null;
+          id: number;
+        };
+        Insert: {
+          athlete_id?: string | null;
+          city_text: string;
+          created_at?: string;
+          gym_name?: string | null;
+          id?: never;
+        };
+        Update: {
+          athlete_id?: string | null;
+          city_text?: string;
+          created_at?: string;
+          gym_name?: string | null;
+          id?: never;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "gym_city_requests_athlete_id_fkey";
+            columns: ["athlete_id"];
+            isOneToOne: false;
+            referencedRelation: "athletes";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       gym_managers: {
         Row: {
           athlete_id: string;
@@ -996,6 +1028,57 @@ export type Database = {
             referencedColumns: ["id"];
           },
         ];
+      };
+      gym_merge_log: {
+        Row: {
+          actor_athlete_id: string;
+          athlete_ids: string[];
+          created_at: string;
+          id: number;
+          merged_gym_id: string;
+          previous_status: string;
+          target_gym_id: string;
+          undone_at: string | null;
+          undone_by: string | null;
+          via: string;
+        };
+        Insert: {
+          actor_athlete_id: string;
+          athlete_ids: string[];
+          created_at?: string;
+          id?: never;
+          merged_gym_id: string;
+          previous_status: string;
+          target_gym_id: string;
+          undone_at?: string | null;
+          undone_by?: string | null;
+          via: string;
+        };
+        Update: {
+          actor_athlete_id?: string;
+          athlete_ids?: string[];
+          created_at?: string;
+          id?: never;
+          merged_gym_id?: string;
+          previous_status?: string;
+          target_gym_id?: string;
+          undone_at?: string | null;
+          undone_by?: string | null;
+          via?: string;
+        };
+        Relationships: [];
+      };
+      gym_name_blocklist: {
+        Row: {
+          word: string;
+        };
+        Insert: {
+          word: string;
+        };
+        Update: {
+          word?: string;
+        };
+        Relationships: [];
       };
       gym_schedules: {
         Row: {
@@ -1058,46 +1141,108 @@ export type Database = {
         Row: {
           address: string | null;
           city: string | null;
+          city_key: string;
+          core_key: string;
           country: string | null;
           created_at: string;
+          created_by: string | null;
           id: string;
           instagram_handle: string | null;
           is_verified: boolean;
           latitude: number | null;
           longitude: number | null;
+          merged_into_id: string | null;
           name: string;
+          normalized_name: string;
+          normalizer_version: number;
           region: string | null;
+          retired_at: string | null;
+          reviewed_at: string | null;
+          reviewed_by: string | null;
+          staff_claim_athlete_id: string | null;
           status: string;
+          three_alerted_at: string | null;
         };
         Insert: {
           address?: string | null;
           city?: string | null;
+          city_key: string;
+          core_key: string;
           country?: string | null;
           created_at?: string;
+          created_by?: string | null;
           id?: string;
           instagram_handle?: string | null;
           is_verified?: boolean;
           latitude?: number | null;
           longitude?: number | null;
+          merged_into_id?: string | null;
           name: string;
+          normalized_name: string;
+          normalizer_version: number;
           region?: string | null;
+          retired_at?: string | null;
+          reviewed_at?: string | null;
+          reviewed_by?: string | null;
+          staff_claim_athlete_id?: string | null;
           status?: string;
+          three_alerted_at?: string | null;
         };
         Update: {
           address?: string | null;
           city?: string | null;
+          city_key?: string;
+          core_key?: string;
           country?: string | null;
           created_at?: string;
+          created_by?: string | null;
           id?: string;
           instagram_handle?: string | null;
           is_verified?: boolean;
           latitude?: number | null;
           longitude?: number | null;
+          merged_into_id?: string | null;
           name?: string;
+          normalized_name?: string;
+          normalizer_version?: number;
           region?: string | null;
+          retired_at?: string | null;
+          reviewed_at?: string | null;
+          reviewed_by?: string | null;
+          staff_claim_athlete_id?: string | null;
           status?: string;
+          three_alerted_at?: string | null;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "gyms_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "athletes";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "gyms_merged_into_id_fkey";
+            columns: ["merged_into_id"];
+            isOneToOne: false;
+            referencedRelation: "gyms";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "gyms_reviewed_by_fkey";
+            columns: ["reviewed_by"];
+            isOneToOne: false;
+            referencedRelation: "athletes";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "gyms_staff_claim_athlete_id_fkey";
+            columns: ["staff_claim_athlete_id"];
+            isOneToOne: false;
+            referencedRelation: "athletes";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       highlight_rebuild_items: {
         Row: {
@@ -4155,6 +4300,7 @@ export type Database = {
         Row: {
           challenge_id: string | null;
           created_at: string;
+          gym_id: string | null;
           id: number;
           invite_id: string | null;
           kind: string;
@@ -4166,6 +4312,7 @@ export type Database = {
         Insert: {
           challenge_id?: string | null;
           created_at?: string;
+          gym_id?: string | null;
           id?: never;
           invite_id?: string | null;
           kind: string;
@@ -4177,6 +4324,7 @@ export type Database = {
         Update: {
           challenge_id?: string | null;
           created_at?: string;
+          gym_id?: string | null;
           id?: never;
           invite_id?: string | null;
           kind?: string;
@@ -4191,6 +4339,13 @@ export type Database = {
             columns: ["challenge_id"];
             isOneToOne: false;
             referencedRelation: "challenges";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "social_notifications_gym_id_fkey";
+            columns: ["gym_id"];
+            isOneToOne: false;
+            referencedRelation: "gyms";
             referencedColumns: ["id"];
           },
           {
@@ -5585,7 +5740,58 @@ export type Database = {
           tag_max_age: string;
         }[];
       };
+      _gym_core_strip: { Args: { p_normalized: string }; Returns: string };
+      _gym_fold_text: { Args: { p_text: string }; Returns: string };
+      _gym_join_match: {
+        Args: { p_city_key: string; p_core_key: string };
+        Returns: {
+          athlete_count: number;
+          gym_id: string;
+        }[];
+      };
+      _gym_label: {
+        Args: { p_city: string; p_country: string; p_region: string };
+        Returns: string;
+      };
+      _gym_listed_exact_id: {
+        Args: { p_city: string; p_normalized_name: string; p_region: string };
+        Returns: string;
+      };
+      _gym_name_sane: { Args: { p_name: string }; Returns: boolean };
+      _gym_new_entry_problem: {
+        Args: { p_city_label: string; p_name: string };
+        Returns: string;
+      };
+      _gym_notify_admins: {
+        Args: {
+          p_actor_id?: string;
+          p_creator_id: string;
+          p_gym_id: string;
+          p_kind: string;
+        };
+        Returns: number;
+      };
+      _gym_notify_athletes: {
+        Args: {
+          p_actor_id?: string;
+          p_athlete_ids: string[];
+          p_gym_id: string;
+          p_kind: string;
+        };
+        Returns: number;
+      };
       _gym_range_cutoff: { Args: { p_range: string }; Returns: string };
+      _gym_ref_city: {
+        Args: { p_text: string };
+        Returns: {
+          city_fold: string;
+          region: string;
+        }[];
+      };
+      _gym_strip_trailing: {
+        Args: { p_suffix: string; p_text: string };
+        Returns: string;
+      };
       _haversine_m: {
         Args: {
           p_lat1: number;
@@ -6211,6 +6417,8 @@ export type Database = {
         Args: { p_match_id: string };
         Returns: Json;
       };
+      _retire_orphan_unlisted_gyms: { Args: Record<PropertyKey, never>; Returns: number };
+      _revive_retired_unlisted_gyms: { Args: Record<PropertyKey, never>; Returns: number };
       _scrub_highlight_message: {
         Args: { p_max?: number; p_text: string };
         Returns: string;
@@ -6261,6 +6469,8 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: number;
       };
+      _sweep_unlisted_gyms: { Args: Record<PropertyKey, never>; Returns: Json };
+      _sync_gym_chat_members: { Args: { p_gym_id: string }; Returns: number };
       _sync_source_rank: { Args: { p_source: string }; Returns: number };
       _timekeeper_busy: { Args: { p_athlete: string }; Returns: boolean };
       _timekeeper_sheet: {
@@ -6654,6 +6864,7 @@ export type Database = {
         Args: { p_athlete_id: string; p_gym_id: string };
         Returns: undefined;
       };
+      admin_renormalize_gyms: { Args: Record<PropertyKey, never>; Returns: number };
       admin_replay_ratings: { Args: { p_dry_run?: boolean }; Returns: Json };
       admin_resolve_content_report: {
         Args: { p_note?: string; p_report_id: string; p_status: string };
@@ -7274,6 +7485,12 @@ export type Database = {
       get_video_analysis: { Args: { p_video_id: string }; Returns: Json };
       get_video_progress: { Args: { p_video_id: string }; Returns: Json };
       get_weight_division: { Args: { p_weight: number }; Returns: number };
+      gym_city_key: {
+        Args: { p_city: string; p_country: string; p_region: string };
+        Returns: string;
+      };
+      gym_core_key: { Args: { p_city?: string; p_name: string }; Returns: string };
+      gym_normalizer_version: { Args: Record<PropertyKey, never>; Returns: number };
       highlight_plan_deadline_seconds: {
         Args: Record<PropertyKey, never>;
         Returns: number;
@@ -7441,6 +7658,7 @@ export type Database = {
         Args: { p_analysis: Json; p_technique_tags: Json; p_video_id: string };
         Returns: string;
       };
+      normalize_gym_name: { Args: { p_city?: string; p_name: string }; Returns: string };
       normalize_instagram_handle: { Args: { p: string }; Returns: string };
       notify_chunk_analyze: {
         Args: { p_chunk_id: string };
@@ -7511,6 +7729,14 @@ export type Database = {
           name: string;
         }[];
       };
+      parse_city_label: {
+        Args: { p_label: string };
+        Returns: {
+          city: string;
+          country: string;
+          region: string;
+        }[];
+      };
       pause_match: { Args: { p_match_id: string }; Returns: Json };
       pause_match_at: {
         Args: { p_match_id: string; p_tapped_at: string };
@@ -7540,6 +7766,10 @@ export type Database = {
       };
       prepare_highlight_share: {
         Args: { p_highlight_id: string };
+        Returns: Json;
+      };
+      preview_new_gym: {
+        Args: { p_city_label: string; p_name: string };
         Returns: Json;
       };
       prune_cron_job_run_details: {
@@ -7687,6 +7917,7 @@ export type Database = {
         };
         Returns: Json;
       };
+      resolve_gym_id: { Args: { p_gym_id: string }; Returns: string };
       respond_timekeeper_request: {
         Args: { p_accept: boolean; p_request_id: string };
         Returns: Json;
@@ -7716,6 +7947,27 @@ export type Database = {
       scrub_presence_coordinates: {
         Args: Record<PropertyKey, never>;
         Returns: Json;
+      };
+      search_gyms: {
+        Args: {
+          p_city?: string;
+          p_limit?: number;
+          p_listed_only?: boolean;
+          p_query: string;
+        };
+        Returns: {
+          city: string;
+          city_label: string;
+          country: string;
+          id: string;
+          instagram_handle: string;
+          is_listed: boolean;
+          is_mine: boolean;
+          name: string;
+          region: string;
+          score: number;
+          tier: string;
+        }[];
       };
       search_timekeeper_candidates: {
         Args: { p_match_id: string; p_query: string };

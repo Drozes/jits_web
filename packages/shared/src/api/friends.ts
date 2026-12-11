@@ -13,6 +13,12 @@ export interface FriendCard {
   display_name: string;
   first_name: string | null;
   last_name: string | null;
+  /**
+   * The friend's real photo (storage key or SSO URL), when the server sends it.
+   * `get_my_friends` (jr_be 016) returns only `avatar_url` (the cartoon
+   * column) today, so this is null until the RPC adds it; display it first.
+   */
+  profile_photo_url: string | null;
   avatar_url: string | null;
   current_elo: number;
   current_weight: number | null;
@@ -45,6 +51,7 @@ export function parseFriends(data: unknown): FriendCard[] | null {
       display_name: typeof raw.display_name === "string" ? raw.display_name : "",
       first_name: typeof raw.first_name === "string" ? raw.first_name : null,
       last_name: typeof raw.last_name === "string" ? raw.last_name : null,
+      profile_photo_url: typeof raw.profile_photo_url === "string" ? raw.profile_photo_url : null,
       avatar_url: typeof raw.avatar_url === "string" ? raw.avatar_url : null,
       current_elo: typeof raw.current_elo === "number" ? raw.current_elo : 0,
       current_weight: typeof raw.current_weight === "number" ? raw.current_weight : null,
