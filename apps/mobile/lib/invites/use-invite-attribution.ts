@@ -3,6 +3,7 @@ import { useRouter, type Href } from "expo-router";
 import { recordInviteAttribution } from "@jits/shared/api/invites";
 import { claimFailureView } from "@jits/shared/utils";
 import { supabase } from "@/lib/supabase/client";
+import { invitePlatform } from "./platform";
 import { clearPendingInvite, deferPushUntilFirstMatch, type PendingInvite } from "./pending-invite";
 
 export const WRONG_CODE_COPY = "That code didn't match. Check it and try again.";
@@ -52,6 +53,7 @@ export function useInviteAttribution({ userId, pending, loaded, onAttributed }: 
         token: pending.token,
         code: pending.code,
         gateway: pending.gateway,
+        platform: invitePlatform(),
         firstTouchAt: pending.first_touch_at,
       });
       const r = pending.code && res.ok ? res.data : null;
