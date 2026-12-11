@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+### Mobile: Android UX fixes (jits-mafl.2, jits-mafl.2.1, jits-3dc2)
+
+JavaScript only (OTA-eligible); it only matters once an Android build exists. Rebased onto development (PR #100). Cancelling Google sign-in (M10) was already silent on development (`lib/auth/auth-context.tsx`, `google-sign-in-result.test.tsx`), so this section carries no Google change. The status bar over media fix (jits-mafl.2.2) edits `app/_layout.tsx` and lands separately.
+
+**Added**
+- `components/ui/use-sheet-back-handler.ts` (`useSheetBackHandler`): while a gorhom sheet this component presented is open, the Android hardware back closes it once (further presses during the close are swallowed, an 800 ms watchdog recovers a close that never reports) and never reaches the screen behind; swallowed while the sheet is busy. Used by `Sheet` / `SheetContent`, `FormSheet`, the notification panel, the pre-share sheet, the drift prompt (back = swipe down: dismissed, still live) and Your numbers; guard tests keep every `BottomSheet` / `BottomSheetModal` on it with `onChange` and `onDismiss` wired.
+- `lib/permissions/permission-request.ts` (`trackPermissionRequest`, `permissionRequestInFlight`, `permissionDialogBackgroundGuard`): the system permission prompt counter. Location, the recorder's camera and microphone (`lib/video/use-video-recorder.ts`), the face-off camera card (`lib/video/capture-permissions.ts`), the timekeeper's post-accept asks (`components/match-flow/crew/use-post-accept-permissions.ts`) and the write-only Photos ask (`lib/highlight-share/save-photos.ts`) are all tracked.
+- `lib/invites/claim-back-guard.ts`: the claim screen (`app/(app)/invite/claim.tsx`) consumes the Android back while the claim is checking, locating, claiming or saving the date of birth.
+- `lib/layout/android-keyboard-height.ts` (`useAndroidKeyboardHeight`).
+- `PRECISE_LOCATION_TITLE_ANDROID` / `PRECISE_LOCATION_COPY_ANDROID` (`packages/shared/src/utils/invite-copy.ts`): the Android path to "Use precise location", shown by the Go Live precise sheet on Android; iOS copy unchanged.
+- Tests: `__tests__/lib/permissions/prompt-sites-tracked.test.ts`, `__tests__/components/highlight-viewer/viewer-improve-sheet-back.test.tsx` and the jits-3dc2 cases in `__tests__/lib/match-flow/use-timekeeper-presence.test.ts`.
+
+**Fixed**
+- Android approximate location can be upgraded: `readLocationOnce` (`lib/invites/location.ts`) asks once for precise location when only approximate is granted and the OS can still ask, only for the Go Live flow (`upgrade: true`). At most one system prompt per call; a hung dialog reads with the approximate grant.
+- Android permission dialogs no longer take a live athlete offline (jits-3dc2): the AppState "background" a runtime permission dialog emits is ignored while a request is in flight by `use-arena-live`, `use-online-presence`, `arena-store`, `use-live-drift-check`, `upload-background-notice` and now the seated timekeeper's beat (`lib/match-flow/use-timekeeper-presence.ts`: no background beat, so the athletes do not see AWAY while the timekeeper answers the camera prompt). Android only; a request stops counting after 30 s; Home pressed with the dialog up replays each owner's background branch 1 s after the dialog settles.
+- A sheet closed by Android back while it is still presenting closes cleanly instead of sticking (jits-mafl.2.1).
+- Keyboard under Android edge-to-edge: Profile setup, Feedback and Delete account use `KeyboardAvoidingView` behavior `height` on Android; `SearchSelect` pads its results list by the Android keyboard height. A guard test keeps every `KeyboardAvoidingView` on an Android behavior.
+
+**Removed**
+- `components/highlight-viewer/use-sheet-back.ts` and its use in the reel viewer's report and improve sheets: it registered a second back handler around `FormSheet` that closed by state, bypassing the sheet's own handler. `FormSheet` owns the back now; `useHighlightRating` drops `closeSheet` and `ContentReportSheet` drops `onBusyChange`, which only that wrapper used.
+
 ### Web /gyms: list only gyms with members or sessions (jits-jtqh)
 
 `loadGymsWithSessions` (behind `getGymsWithSessions` and `getGymsWithSessionsResult`, used by web `/gyms`) read every active gym, which PostgREST caps at 1,000 rows and production will exceed (about 8,700 seeded gyms), silently cutting the list off alphabetically. Data layer only; the return shape is unchanged and no page code changed. Mobile does not call these functions.

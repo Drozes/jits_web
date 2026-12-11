@@ -375,3 +375,76 @@ describe("the background beat's order (review C-r1 m-2)", () => {
     expect(kinds()).toEqual(["beat", "background", "beat"]);
   });
 });
+
+// jits-3dc2 (Android): the camera and microphone asks of this seat show a
+// system dialog that reports "background". The beat keeps flowing through it
+// (CONTRACT part 2, 5.4) and no AWAY is stamped; Home pressed with the dialog
+// up sends the background beat once it settles. iOS never ignores.
+describe("the Android permission dialog (jits-3dc2)", () => {
+  const RN = require("react-native");
+  const ORIGINAL_OS = RN.Platform.OS;
+  const perms = () =>
+    jest.requireActual("@/lib/permissions/permission-request") as typeof import("@/lib/permissions/permission-request");
+  const backgroundBeats = () => mockTouch.mock.calls.filter((c) => (c[2] as { backgrounded?: boolean }).backgrounded).length;
+
+  afterEach(() => {
+    Object.defineProperty(RN.Platform, "OS", { value: ORIGINAL_OS, configurable: true });
+    perms().__resetPermissionRequestsForTests();
+  });
+
+  it("a dialog's background sends no background beat and the beat keeps going", async () => {
+    Object.defineProperty(RN.Platform, "OS", { value: "android", configurable: true });
+    renderHook(() => useTimekeeperPresence("M1", true));
+    await flush();
+    let answer!: () => void;
+    let request!: Promise<void>;
+    act(() => {
+      request = perms().trackPermissionRequest(() => new Promise<void>((r) => (answer = r)));
+    });
+    setAppState("background");
+    await advance(TIMEKEEPER_HEARTBEAT_MS);
+    expect(backgroundBeats()).toBe(0);
+    expect(mockTouch).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      answer();
+      await request;
+    });
+    setAppState("active");
+    await flush();
+    expect(backgroundBeats()).toBe(0);
+    expect(mockBackgrounded).not.toHaveBeenCalled();
+  });
+
+  it("Home pressed with the dialog up: the background beat goes once the prompt settles", async () => {
+    Object.defineProperty(RN.Platform, "OS", { value: "android", configurable: true });
+    renderHook(() => useTimekeeperPresence("M1", true));
+    await flush();
+    let answer!: () => void;
+    let request!: Promise<void>;
+    act(() => {
+      request = perms().trackPermissionRequest(() => new Promise<void>((r) => (answer = r)));
+    });
+    Object.defineProperty(AppState, "currentState", { value: "background", configurable: true });
+    setAppState("background");
+    await flush();
+    expect(backgroundBeats()).toBe(0);
+    await act(async () => {
+      answer();
+      await request;
+    });
+    await advance(perms().SETTLE_REPLAY_DELAY_MS);
+    expect(backgroundBeats()).toBe(1);
+  });
+
+  it("iOS: a background with a prompt up is a real one", async () => {
+    Object.defineProperty(RN.Platform, "OS", { value: "ios", configurable: true });
+    renderHook(() => useTimekeeperPresence("M1", true));
+    await flush();
+    act(() => {
+      void perms().trackPermissionRequest(() => new Promise<void>(() => undefined));
+    });
+    setAppState("background");
+    await flush();
+    expect(backgroundBeats()).toBe(1);
+  });
+});

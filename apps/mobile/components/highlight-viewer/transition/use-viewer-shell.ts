@@ -114,9 +114,10 @@ export function useViewerShell(mode: StoriesViewerMode) {
     const sub = BackHandler.addEventListener("hardwareBackPress", guardReels("shell.back", (): boolean => {
       // While a sheet or alert is open (N5) back is consumed and does nothing:
       // returning false would hand it to React Navigation, which pops this
-      // modal with no zoom and no log (neither gorhom BottomSheetModal nor
-      // FormSheet handles back). A sheet that wants back registers its own
-      // handler while open; BackHandler runs newest first, so it wins.
+      // modal with no zoom and no log. Every gorhom sheet (Sheet, FormSheet,
+      // the pre-share sheet) registers its own handler while open
+      // (useSheetBackHandler, jits-mafl.2 M7); BackHandler runs newest
+      // first, so the sheet wins.
       if (blockedRef.current) return true;
       closeRef.current("system_back");
       return true;

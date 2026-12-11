@@ -1,5 +1,6 @@
 import { Camera } from "expo-camera";
 import { devSimCamera } from "@/lib/dev/dev-sim-hooks";
+import { trackPermissionRequest } from "@/lib/permissions/permission-request";
 
 /**
  * Camera and microphone permission reads and requests for the timekeeper's
@@ -29,12 +30,16 @@ export interface CapturePermissionSource {
   requestMicrophone: () => Promise<CapturePermission>;
 }
 
-/** expo-camera, as shipped. */
+/**
+ * expo-camera, as shipped. Each request is held as a system permission
+ * prompt, so the Android dialog's "background" is not read as leaving the app
+ * (the seated timekeeper's beat, live status and presence; jits-3dc2).
+ */
 export const EXPO_CAPTURE_PERMISSIONS: CapturePermissionSource = {
   getCamera: () => Camera.getCameraPermissionsAsync(),
-  requestCamera: () => Camera.requestCameraPermissionsAsync(),
+  requestCamera: () => trackPermissionRequest(() => Camera.requestCameraPermissionsAsync()),
   getMicrophone: () => Camera.getMicrophonePermissionsAsync(),
-  requestMicrophone: () => Camera.requestMicrophonePermissionsAsync(),
+  requestMicrophone: () => trackPermissionRequest(() => Camera.requestMicrophonePermissionsAsync()),
 };
 
 /** The simulated microphone: granted, or refused with no re-ask. */
