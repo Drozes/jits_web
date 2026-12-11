@@ -103,6 +103,10 @@ export function SetupWizard({
     newGym: null,
   });
   const currentIdx = steps.indexOf(currentStep);
+  // Edit Profile only (an existing, non-pending athlete): the saved date of
+  // birth, which passes the 18 gate while unchanged. Athletes who joined
+  // under the old 16 minimum are grandfathered, not locked out of editing.
+  const storedDob = isEditing ? (athlete?.date_of_birth ?? null) : null;
 
   const goNext = React.useCallback(() => {
     if (currentIdx < steps.length - 1) setCurrentStep(steps[currentIdx + 1]);
@@ -194,7 +198,12 @@ export function SetupWizard({
         <TosStep onAccept={acceptTos} onExit={handleExit} />
       )}
       {currentStep === "identity" && (
-        <IdentityStep values={values} onChange={onChange} onNext={goNext} />
+        <IdentityStep
+          values={values}
+          onChange={onChange}
+          onNext={goNext}
+          storedDob={storedDob}
+        />
       )}
       {currentStep === "training" && (
         <TrainingStep

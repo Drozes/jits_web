@@ -232,3 +232,88 @@ describe("a second tap while the keyboard hides (jits-6mk1.4 review R1)", () => 
     expect(listeners).toHaveLength(2);
   });
 });
+
+describe("Edit Profile: a grandfathered stored date of birth under 18", () => {
+  const ERROR = "You must be at least 18 to compete.";
+  const STORED = "2010-05-05"; // 16 on 2026-10-02: joined under the old minimum
+  const originalOs = Platform.OS;
+  beforeEach(() => {
+    mockPickerProps.length = 0;
+    mockAndroidOpen.mockReset();
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date("2026-10-02T12:00:00Z"));
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    Object.defineProperty(Platform, "OS", { value: originalOs, configurable: true });
+  });
+
+  it("shows no under-age error while unchanged", () => {
+    render(<DateOfBirthPicker value={STORED} onChange={jest.fn()} storedDob={STORED} />);
+    expect(screen.queryByText(ERROR)).toBeNull();
+    expect(screen.getByText("May 5, 2010")).toBeTruthy();
+  });
+
+  it("shows the error for a different under-18 date, and none for an 18+ one", () => {
+    const { rerender } = render(<DateOfBirthPicker value="2010-05-06" onChange={jest.fn()} storedDob={STORED} />);
+    expect(screen.getByText(ERROR)).toBeTruthy();
+    rerender(<DateOfBirthPicker value="2000-01-01" onChange={jest.fn()} storedDob={STORED} />);
+    expect(screen.queryByText(ERROR)).toBeNull();
+  });
+
+  it("new user (no stored date): the same under-18 date still shows the error", () => {
+    render(<DateOfBirthPicker value={STORED} onChange={jest.fn()} />);
+    expect(screen.getByText(ERROR)).toBeTruthy();
+  });
+
+  it("Android: opens clamped to the cutoff (maximumDate unchanged); OK on it keeps the stored date", () => {
+    Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
+    const onChange = jest.fn();
+    render(<DateOfBirthPicker value={STORED} onChange={onChange} storedDob={STORED} />);
+    fireEvent.press(screen.getByRole("button"));
+    const opts = mockAndroidOpen.mock.calls[0][0];
+    expect(ymdLocal(opts.maximumDate)).toBe("2008-10-02");
+    expect(ymdLocal(opts.value)).toBe("2008-10-02");
+    expect((opts.value as Date).getTime()).toBeLessThanOrEqual(new Date(2008, 9, 2, 23, 59).getTime());
+    act(() => opts.onChange({ type: "set" }, new Date(2008, 9, 2, 12)));
+    expect(onChange).not.toHaveBeenCalled();
+    act(() => opts.onChange({ type: "set" }, new Date(1999, 6, 1, 12)));
+    expect(onChange).toHaveBeenCalledWith("1999-07-01");
+  });
+
+  it("iOS: the spinner opens on the cutoff; Done without moving keeps the stored date", () => {
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+    const onChange = jest.fn();
+    render(<DateOfBirthPicker value={STORED} onChange={onChange} storedDob={STORED} />);
+    fireEvent.press(screen.getByRole("button"));
+    const props = mockPickerProps[mockPickerProps.length - 1];
+    expect(ymdLocal(props.maximumDate as Date)).toBe("2008-10-02");
+    expect(ymdLocal(props.value as Date)).toBe("2008-10-02");
+    fireEvent.press(screen.getByText("Done"));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("iOS: a real pick from the clamped spinner is committed", () => {
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+    const onChange = jest.fn();
+    render(<DateOfBirthPicker value={STORED} onChange={onChange} storedDob={STORED} />);
+    fireEvent.press(screen.getByRole("button"));
+    const props = mockPickerProps[mockPickerProps.length - 1];
+    act(() => {
+      (props.onChange as (e: unknown, d: Date) => void)({}, new Date(1999, 6, 1, 12));
+    });
+    fireEvent.press(screen.getByText("Done"));
+    expect(onChange).toHaveBeenCalledWith("1999-07-01");
+  });
+
+  it("an 18+ stored date is not clamped: Done without moving commits it unchanged", () => {
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+    const onChange = jest.fn();
+    render(<DateOfBirthPicker value="1995-01-01" onChange={onChange} storedDob="1995-01-01" />);
+    fireEvent.press(screen.getByRole("button"));
+    const props = mockPickerProps[mockPickerProps.length - 1];
+    expect(ymdLocal(props.value as Date)).toBe("1995-01-01");
+    fireEvent.press(screen.getByText("Done"));
+    expect(onChange).toHaveBeenCalledWith("1995-01-01");
+  });
+});

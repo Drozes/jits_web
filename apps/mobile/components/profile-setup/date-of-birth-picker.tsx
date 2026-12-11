@@ -8,7 +8,7 @@ import DateTimePicker, {
 } from "@react-native-community/datetimepicker";
 import { useWindowInsets } from "@/lib/layout/window-insets";
 import { MIN_AGE, minAgeCutoffYmd } from "@jits/shared/utils";
-import { isAtLeastMinAge } from "@/lib/profile-setup/validation";
+import { isDateOfBirthAccepted } from "@/lib/profile-setup/validation";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 import { ON_MEDIA } from "@/lib/theme/palette";
 import { useModalAnimation } from "@/lib/motion";
@@ -56,9 +56,17 @@ function formatDob(value: string): string | null {
 interface DateOfBirthPickerProps {
   value: string;
   onChange: (dateOfBirth: string) => void;
+  /**
+   * Edit Profile only: the athlete's saved date of birth. While `value` is
+   * still this date it shows no under-age error, even under 18 (athletes who
+   * joined under the old 16 minimum are grandfathered); a different date is
+   * checked against `MIN_AGE`. The picker's maximum date stays the 18 cutoff
+   * either way, so no other under-18 date can be picked.
+   */
+  storedDob?: string | null;
 }
 
-export function DateOfBirthPicker({ value, onChange }: DateOfBirthPickerProps) {
+export function DateOfBirthPicker({ value, onChange, storedDob = null }: DateOfBirthPickerProps) {
   const tokens = useThemedTokens();
   const insets = useWindowInsets();
   const animationType = useModalAnimation("slide");
@@ -72,18 +80,32 @@ export function DateOfBirthPicker({ value, onChange }: DateOfBirthPickerProps) {
   // birthday cutoff. The cutoff follows the UTC date, like the server's age
   // check, so a date the picker allows is never one the server calls
   // underage; on 29 February it is the 28th (`minAgeCutoffYmd`).
-  const maximumDate = React.useMemo(() => {
-    const [y, m, d] = minAgeCutoffYmd(now).split("-").map(Number);
-    return new Date(y, m - 1, d);
+  const cutoffYmd = React.useMemo(
+    () => minAgeCutoffYmd(now),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    [],
+  );
+  const maximumDate = React.useMemo(() => {
+    const [y, m, d] = cutoffYmd.split("-").map(Number);
+    return new Date(y, m - 1, d);
+  }, [cutoffYmd]);
   const minimumDate = React.useMemo(
     () => new Date(now.getFullYear() - 100, now.getMonth(), now.getDate()),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
 
-  const selectedDate = fromYmd(value) ?? maximumDate;
+  // A value later than the cutoff (a grandfathered under-18 date of birth in
+  // Edit Profile) opens the picker on the cutoff instead: the native pickers
+  // are never handed a value past their maximumDate, and maximumDate stays
+  // the cutoff, so a different under-18 date cannot be picked. That clamped
+  // opening date is never committed unless the athlete moves off it (iOS:
+  // `touched`; Android: a "set" that returns the cutoff is ignored), so
+  // opening the picker and confirming keeps the stored date rather than
+  // replacing it with a false one. YYYY-MM-DD compares as a string.
+  const parsed = fromYmd(value);
+  const clamped = parsed !== null && value > cutoffYmd;
+  const selectedDate = parsed === null || clamped ? maximumDate : parsed;
   // iOS draft: the spinner emits continuously, commit on "Done".
   const [draft, setDraft] = React.useState<Date>(selectedDate);
 
@@ -97,7 +119,11 @@ export function DateOfBirthPicker({ value, onChange }: DateOfBirthPickerProps) {
       maximumDate,
       minimumDate,
       onChange: (event: DateTimePickerEvent, date?: Date) => {
-        if (event.type === "set" && date) commit(date);
+        if (event.type !== "set" || !date) return;
+        // OK on the clamped opening date (the cutoff) is not a pick: keep
+        // the stored date. Android cannot report whether the athlete moved.
+        if (clamped && toYmd(date) === cutoffYmd) return;
+        commit(date);
       },
     });
   };
@@ -107,7 +133,7 @@ export function DateOfBirthPicker({ value, onChange }: DateOfBirthPickerProps) {
       openAndroid();
       return;
     }
-    setDraft(fromYmd(value) ?? maximumDate);
+    setDraft(selectedDate);
     setTouched(false);
     setIosOpen(true);
   };
@@ -142,13 +168,14 @@ export function DateOfBirthPicker({ value, onChange }: DateOfBirthPickerProps) {
 
   const confirmIos = () => {
     // Only commit if the user interacted (or is editing an existing value), so a
-    // new user cannot tap "Done" through to an unintended default date.
-    if (touched || value) commit(draft);
+    // new user cannot tap "Done" through to an unintended default date. A
+    // clamped value is not shown as itself, so it needs a real pick too.
+    if (touched || (value && !clamped)) commit(draft);
     setIosOpen(false);
   };
 
   const formatted = formatDob(value);
-  const hasUnderageError = Boolean(value && !isAtLeastMinAge(value));
+  const hasUnderageError = Boolean(value && !isDateOfBirthAccepted(value, storedDob));
   const errorMsg = hasUnderageError ? MIN_AGE_PICKER_COPY : null;
   const helper = !value ? MIN_AGE_PICKER_COPY : undefined;
 

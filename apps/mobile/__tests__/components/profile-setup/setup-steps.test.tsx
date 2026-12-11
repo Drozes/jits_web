@@ -128,6 +128,41 @@ describe("IdentityStep", () => {
     expect(button.props.accessibilityState).toMatchObject({ busy: true, disabled: true });
   });
 
+  describe("age gate (18) with Edit Profile's stored date of birth", () => {
+    const STORED = `${new Date().getUTCFullYear() - 16}-05-05`;
+    const continueDisabled = (utils: ReturnType<typeof render>) =>
+      utils.getByRole("button", { name: "Continue" }).props.accessibilityState.disabled as boolean;
+
+    it("edit mode: an unchanged stored under-18 date lets the athlete continue", () => {
+      const utils = render(
+        <IdentityStep values={{ ...VALUES, dateOfBirth: STORED }} onChange={jest.fn()} onNext={jest.fn()} storedDob={STORED} />,
+      );
+      expect(continueDisabled(utils)).toBe(false);
+    });
+
+    it("edit mode: changing it to another under-18 date blocks Continue", () => {
+      const other = `${new Date().getUTCFullYear() - 17}-01-01`;
+      const utils = render(
+        <IdentityStep values={{ ...VALUES, dateOfBirth: other }} onChange={jest.fn()} onNext={jest.fn()} storedDob={STORED} />,
+      );
+      expect(continueDisabled(utils)).toBe(true);
+    });
+
+    it("edit mode: changing it to an 18+ date lets the athlete continue", () => {
+      const utils = render(
+        <IdentityStep values={{ ...VALUES, dateOfBirth: "1999-07-01" }} onChange={jest.fn()} onNext={jest.fn()} storedDob={STORED} />,
+      );
+      expect(continueDisabled(utils)).toBe(false);
+    });
+
+    it("new-user setup: an under-18 date blocks Continue", () => {
+      const utils = render(
+        <IdentityStep values={{ ...VALUES, dateOfBirth: STORED }} onChange={jest.fn()} onNext={jest.fn()} />,
+      );
+      expect(continueDisabled(utils)).toBe(true);
+    });
+  });
+
   it("forwards typed handles", () => {
     const onChange = jest.fn();
     const utils = render(<IdentityStep values={VALUES} onChange={onChange} onNext={jest.fn()} />);

@@ -34,11 +34,31 @@ export function isValidDateOfBirth(value: string): boolean {
  * `checkDateOfBirth` and the DOB picker, so all three agree on the birthday
  * whatever the device's time zone. Gates the setup wizard's identity step,
  * which is also Edit Profile, so a birthdate edited to under 18 is refused
- * the same way as one entered at signup.
+ * the same way as one entered at signup (an unchanged stored one is
+ * grandfathered by `isDateOfBirthAccepted`).
  */
 export function isAtLeastMinAge(dateOfBirth: string, today: Date = new Date()): boolean {
   if (!isValidDateOfBirth(dateOfBirth)) return false;
   return checkDateOfBirth(dateOfBirth, today) === "ok";
+}
+
+/**
+ * The identity step's age rule. A new or changed date of birth must be
+ * `MIN_AGE` (18) or older. `storedDob` is the athlete's saved date of birth,
+ * passed only by Edit Profile (an existing, non-pending athlete): left
+ * unchanged, it passes whatever age it gives. Athletes who joined while the
+ * minimum was 16 are grandfathered (no forced migration), so they can still
+ * edit the rest of their profile; picking a different date puts them through
+ * the 18 check like everyone else. New users (setup, pending accounts, invite
+ * setup, the claim DOB step) pass no `storedDob` and keep the strict gate.
+ */
+export function isDateOfBirthAccepted(
+  dateOfBirth: string,
+  storedDob?: string | null,
+  today: Date = new Date(),
+): boolean {
+  if (storedDob && dateOfBirth === storedDob && isValidDateOfBirth(dateOfBirth)) return true;
+  return isAtLeastMinAge(dateOfBirth, today);
 }
 
 export function isValidWeight(value: string): boolean {
@@ -49,20 +69,25 @@ export function isValidWeight(value: string): boolean {
 /**
  * "Who Are You" step: name, gender, DOB (18+), weight (moved here from the
  * training step, jits-02vo.5) and an optional, well-formed Instagram handle.
+ * `storedDob` is Edit Profile's saved date of birth: unchanged, it passes the
+ * age rule (see `isDateOfBirthAccepted`).
  */
-export function isIdentityComplete(values: {
-  firstName: string;
-  lastName: string;
-  gender: string;
-  dateOfBirth: string;
-  weight: string;
-  instagram: string;
-}): boolean {
+export function isIdentityComplete(
+  values: {
+    firstName: string;
+    lastName: string;
+    gender: string;
+    dateOfBirth: string;
+    weight: string;
+    instagram: string;
+  },
+  storedDob?: string | null,
+): boolean {
   return (
     !!values.firstName.trim() &&
     !!values.lastName.trim() &&
     !!values.gender &&
-    isAtLeastMinAge(values.dateOfBirth) &&
+    isDateOfBirthAccepted(values.dateOfBirth, storedDob) &&
     isValidWeight(values.weight) &&
     isValidInstagramInput(values.instagram)
   );

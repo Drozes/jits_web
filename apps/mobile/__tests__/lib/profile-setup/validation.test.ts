@@ -1,5 +1,6 @@
 import {
   isAtLeastMinAge,
+  isDateOfBirthAccepted,
   isIdentityComplete,
   isTrainingComplete,
 } from "@/lib/profile-setup/validation";
@@ -166,5 +167,37 @@ describe("isIdentityComplete age gate (signup and Edit Profile share it)", () =>
     const seventeen = `${new Date().getUTCFullYear() - 17}-01-01`;
     expect(isIdentityComplete({ ...IDENTITY, dateOfBirth: seventeen })).toBe(false);
     expect(isIdentityComplete({ ...IDENTITY, dateOfBirth: `${new Date().getUTCFullYear() - 19}-01-01` })).toBe(true);
+  });
+});
+
+describe("Edit Profile grandfathers an unchanged stored date of birth", () => {
+  const now = new Date("2026-12-11T12:00:00Z");
+  const STORED_UNDER_18 = "2010-05-05"; // 16 on `now`: joined under the old minimum
+
+  it("an unchanged stored under-18 date passes", () => {
+    expect(isDateOfBirthAccepted(STORED_UNDER_18, STORED_UNDER_18, now)).toBe(true);
+    expect(isIdentityComplete({ ...IDENTITY, dateOfBirth: STORED_UNDER_18 }, STORED_UNDER_18)).toBe(true);
+  });
+
+  it("changing it to another under-18 date is refused", () => {
+    expect(isDateOfBirthAccepted("2010-05-06", STORED_UNDER_18, now)).toBe(false);
+    expect(isDateOfBirthAccepted("2009-01-01", STORED_UNDER_18, now)).toBe(false);
+    expect(isIdentityComplete({ ...IDENTITY, dateOfBirth: "2010-05-06" }, STORED_UNDER_18)).toBe(false);
+  });
+
+  it("changing it to an 18+ date is accepted", () => {
+    expect(isDateOfBirthAccepted("2008-12-11", STORED_UNDER_18, now)).toBe(true);
+    expect(isIdentityComplete({ ...IDENTITY, dateOfBirth: "1999-07-01" }, STORED_UNDER_18)).toBe(true);
+  });
+
+  it("a new user (no stored date) under 18 is still refused", () => {
+    expect(isDateOfBirthAccepted(STORED_UNDER_18, null, now)).toBe(false);
+    expect(isDateOfBirthAccepted(STORED_UNDER_18, undefined, now)).toBe(false);
+    expect(isIdentityComplete({ ...IDENTITY, dateOfBirth: STORED_UNDER_18 })).toBe(false);
+    expect(isIdentityComplete({ ...IDENTITY, dateOfBirth: STORED_UNDER_18 }, null)).toBe(false);
+  });
+
+  it("an empty value never passes as grandfathered", () => {
+    expect(isDateOfBirthAccepted("", "", now)).toBe(false);
   });
 });
