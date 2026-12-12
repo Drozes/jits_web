@@ -27,7 +27,8 @@ const NOOP = () => undefined;
 export function useReelPage(detail: HighlightDetail, source: HighlightShareSourceTag, binding: ReelBinding) {
   const { pool, index, active, canManage } = binding;
   const seed = binding.prefetched ? peekHighlightProgress(detail.matchVideoId) : null;
-  const my = useMyHighlight(detail.matchVideoId, 0, { preferCached: binding.prefetched, live: active, seed });
+  // Every page signs through the shared signature cache (round 4): a reopen within the reuse window loads the same URL.
+  const my = useMyHighlight(detail.matchVideoId, 0, { preferCached: true, live: active, seed });
   useViewerRefresh(active ? my.reload : NOOP);
   const playback = my.progress?.playback ?? null;
   const version = playback?.version ?? detail.version;

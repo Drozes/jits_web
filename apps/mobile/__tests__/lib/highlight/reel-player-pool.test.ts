@@ -14,6 +14,7 @@ import {
   NEIGHBOUR_LOAD_DELAY_MS,
   PLAY_START_MAX_WAIT_MS,
   PLAY_START_TIMEOUT_MS,
+  STALL_RESUME_MS,
   redactReelUrl,
   ReelPoolController,
   sanitizeReelError,
@@ -986,16 +987,20 @@ describe("stuck reels: start watch, recovery ladder, visible first (jits-19w7.5)
     expect(onError).toHaveBeenCalledTimes(2);
   });
 
-  it("a reel whose buffer is still growing gets more time, up to PLAY_START_MAX_WAIT_MS", async () => {
-    const { players, recovered } = stuckPool();
+  it("a reel whose buffer is still growing gets more time, up to PLAY_START_MAX_WAIT_MS, and is never reloaded (round 4: its download is kept)", async () => {
+    const { players, made, recovered } = stuckPool();
     let buffered = 0;
     Object.defineProperty(players[0], "bufferedPosition", { get: () => (buffered += 1) });
     await flush();
     jest.advanceTimersByTime(PLAY_START_MAX_WAIT_MS - 1);
     expect(recovered).not.toHaveBeenCalled();
     jest.advanceTimersByTime(1);
-    expect(steps(recovered)).toEqual(["reload"]);
+    // Still downloading at the cap: the player is the suspect, so a fresh one (no reload of the same item first).
+    expect(steps(recovered)).toEqual(["fresh_player"]);
+    expect(players[0].replaceAsync.mock.calls.filter((c) => c[0] !== null)).toHaveLength(1);
+    expect(made).toHaveLength(1);
     expect(warn).toHaveBeenCalledWith("[reel-pool] start_stuck", expect.stringContaining('"waitedMs":20000'));
+    expect(warn).toHaveBeenCalledWith("[reel-pool] start_stuck", expect.stringContaining('"growing":true'));
   });
 
   it("a playing frame ends the watch and starts the ladder over", async () => {
@@ -1598,5 +1603,211 @@ describe("stuck reels: start watch, recovery ladder, visible first (jits-19w7.5)
   it("redactReelUrl keeps the last two path segments and drops the query", () => {
     expect(redactReelUrl("https://x.co/storage/v1/object/sign/b/m1/clip.mp4?token=abc")).toBe("m1/clip.mp4");
     expect(redactReelUrl(null)).toBeNull();
+  });
+});
+
+describe("start now, hitch if needed (jits-19w7.5 round 4)", () => {
+  let warn: jest.SpyInstance;
+  beforeEach(() => {
+    jest.useFakeTimers();
+    warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    warn.mockRestore();
+  });
+
+  function pool1(count = 1) {
+    const players = [fakePlayer(), fakePlayer(), fakePlayer()];
+    const made: Fake[] = [];
+    const freshPlayer = jest.fn(() => {
+      const p = fakePlayer();
+      made.push(p);
+      return p;
+    });
+    const recovered = jest.fn();
+    const pool = new TestPool(players as never, { recovered, freshPlayer: freshPlayer as never });
+    for (let i = 0; i < count; i++) pool.offer(i, `h${i}:1`, src(i));
+    pool.setActive(0, count);
+    return { pool, players, made, recovered };
+  }
+
+  function plays(pool: ReelPoolController, url: string | null, k = 0) {
+    pool.sourceLoaded(k, url);
+    pool.firstFrame(k);
+    pool.playingChanged(k, true);
+  }
+
+  const steps = (recovered: jest.Mock) => recovered.mock.calls.map((c) => c[1]);
+  const stallLines = () => warn.mock.calls.filter((c) => c[0] === "[reel-pool] stall");
+
+  it("a stall after the first playing frame is a hitch: the reel is told to play again until it does, never recovered", async () => {
+    const { pool, players, recovered } = pool1();
+    await flush();
+    plays(pool, players[0].url);
+    players[0].play.mockClear();
+    // AVPlayer with waitsToMinimizeStalling off stops when its buffer runs dry.
+    players[0].playing = false;
+    pool.playingChanged(0, false);
+    expect(players[0].play).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(STALL_RESUME_MS);
+    expect(players[0].play).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(STALL_RESUME_MS * 3);
+    expect(players[0].play).toHaveBeenCalledTimes(4);
+    // It plays again: the nudges stop.
+    pool.playingChanged(0, true);
+    jest.advanceTimersByTime(STALL_RESUME_MS * 5);
+    expect(players[0].play).toHaveBeenCalledTimes(4);
+    // No recovery step for a reel that already showed a playing frame, however long the stall.
+    pool.playingChanged(0, false);
+    jest.advanceTimersByTime(120_000);
+    expect(recovered).not.toHaveBeenCalled();
+    expect(pool.snapshot(0).covered).toBe(false);
+    expect(stallLines()).toHaveLength(2);
+    expect(stallLines()[0][1]).toContain('"count":1');
+  });
+
+  it("data arriving again (readyToPlay) resumes a stalled reel at once", async () => {
+    const { pool, players } = pool1();
+    await flush();
+    plays(pool, players[0].url);
+    pool.playingChanged(0, false);
+    players[0].play.mockClear();
+    pool.statusChanged(0, "loading");
+    expect(players[0].play).not.toHaveBeenCalled();
+    pool.statusChanged(0, "readyToPlay");
+    expect(players[0].play).toHaveBeenCalledTimes(1);
+  });
+
+  it("a stop the controller asked for (the athlete's pause, a hold, the end) and a neighbour are never resumed", async () => {
+    const { pool, players } = pool1(3);
+    await flush();
+    plays(pool, players[0].url);
+    players[0].play.mockClear();
+    // The athlete's pause.
+    pool.toggle(0);
+    pool.playingChanged(0, false);
+    pool.statusChanged(0, "readyToPlay");
+    jest.advanceTimersByTime(STALL_RESUME_MS * 5);
+    expect(players[0].play).not.toHaveBeenCalled();
+    pool.toggle(0);
+    pool.playingChanged(0, true);
+    players[0].play.mockClear();
+    // A hold while a stall's nudge is pending cancels it.
+    pool.playingChanged(0, false);
+    pool.setHeld(true);
+    jest.advanceTimersByTime(STALL_RESUME_MS * 5);
+    expect(players[0].play).not.toHaveBeenCalled();
+    pool.setHeld(false);
+    pool.playingChanged(0, true);
+    players[0].play.mockClear();
+    // The end of the reel.
+    pool.playedToEnd(0);
+    pool.playingChanged(0, false);
+    jest.advanceTimersByTime(STALL_RESUME_MS * 5);
+    expect(players[0].play).not.toHaveBeenCalled();
+    // A neighbour that stops is not the visible reel.
+    pool.playingChanged(1, false);
+    pool.statusChanged(1, "readyToPlay");
+    jest.advanceTimersByTime(STALL_RESUME_MS * 5);
+    expect(players[1].play).not.toHaveBeenCalled();
+    // Only the stop before the hold was a stall (the athlete's pause, the end and the neighbour were not).
+    expect(stallLines()).toHaveLength(1);
+  });
+
+  it("a release stops the nudges", async () => {
+    const { pool, players } = pool1();
+    await flush();
+    plays(pool, players[0].url);
+    pool.playingChanged(0, false);
+    pool.release();
+    players[0].play.mockClear();
+    jest.advanceTimersByTime(STALL_RESUME_MS * 5);
+    expect(players[0].play).not.toHaveBeenCalled();
+  });
+
+  it("a reel waiting to start with a growing buffer is nudged to play on each extension", async () => {
+    const { pool, players, recovered } = pool1();
+    let buffered = 0;
+    Object.defineProperty(players[0], "bufferedPosition", { get: () => (buffered += 1) });
+    players[0].buffering = true; // play() is only an intent, as while the item loads
+    await flush();
+    players[0].play.mockClear();
+    jest.advanceTimersByTime(PLAY_START_TIMEOUT_MS);
+    expect(players[0].play).toHaveBeenCalledTimes(1);
+    expect(recovered).not.toHaveBeenCalled();
+    // It starts: a playing frame ends the watch.
+    plays(pool, players[0].url);
+    jest.advanceTimersByTime(PLAY_START_MAX_WAIT_MS * 2);
+    expect(recovered).not.toHaveBeenCalled();
+  });
+
+  it("a reel whose whole file is buffered but never plays skips the reload (nothing to download again) and gets a fresh player", async () => {
+    const { pool, players, made, recovered } = pool1();
+    Object.defineProperty(players[0], "bufferedPosition", { get: () => 28 });
+    Object.defineProperty(players[0], "duration", { get: () => 28 });
+    await flush();
+    jest.advanceTimersByTime(PLAY_START_TIMEOUT_MS);
+    expect(steps(recovered)).toEqual(["fresh_player"]);
+    expect(made).toHaveLength(1);
+    expect(warn).toHaveBeenCalledWith("[reel-pool] start_stuck", expect.stringContaining('"complete":true'));
+    expect(pool.playerOf(0)).toBe(made[0]);
+  });
+
+  it("a partial download that stopped arriving is still reloaded first (a new request may get it going)", async () => {
+    const { players, recovered } = pool1();
+    Object.defineProperty(players[0], "bufferedPosition", { get: () => 3 });
+    Object.defineProperty(players[0], "duration", { get: () => 28 });
+    await flush();
+    jest.advanceTimersByTime(PLAY_START_TIMEOUT_MS);
+    expect(steps(recovered)).toEqual(["reload"]);
+    expect(players[0].replaceAsync).toHaveBeenCalledTimes(2);
+  });
+
+  it("with the iOS options, the reel swiped to gets waitsToMinimizeStalling false before it is told to play", async () => {
+    const players = [fakePlayer(), fakePlayer(), fakePlayer()];
+    const order: string[] = [];
+    players.forEach((p, k) => {
+      let value: unknown;
+      Object.defineProperty(p, "bufferOptions", {
+        get: () => value,
+        set: (v: unknown) => {
+          value = v;
+          order.push(`buffer${k}:${JSON.stringify(v)}`);
+        },
+      });
+      const play = p.play;
+      p.play = jest.fn(() => {
+        order.push(`play${k}`);
+        play();
+      }) as never;
+    });
+    const buffer = {
+      visible: { preferredForwardBufferDuration: 0, waitsToMinimizeStalling: false },
+      neighbour: { preferredForwardBufferDuration: 2, waitsToMinimizeStalling: false },
+    };
+    const pool = new TestPool(players as never, {}, Date.now, { visibleFirst: true, buffer });
+    for (let i = 0; i < 3; i++) pool.offer(i, `h${i}:1`, src(i));
+    pool.setActive(0, 3);
+    await flush();
+    plays(pool, players[0].url);
+    await flush();
+    order.length = 0;
+    pool.setActive(1, 3);
+    const write = order.indexOf(`buffer1:${JSON.stringify(buffer.visible)}`);
+    expect(write).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf("play1")).toBeGreaterThan(write);
+    expect(players.every((p) => (p.bufferOptions as { waitsToMinimizeStalling: boolean }).waitsToMinimizeStalling === false)).toBe(true);
+  });
+
+  it("the start watch keys on a played frame: playback moving forward proves it, with no playingChange at all", async () => {
+    const { pool, players, recovered } = pool1();
+    await flush();
+    pool.timeUpdate(0, 0.1, 28);
+    pool.timeUpdate(0, 0.4, 28);
+    jest.advanceTimersByTime(PLAY_START_MAX_WAIT_MS * 2);
+    expect(recovered).not.toHaveBeenCalled();
+    expect(pool.snapshot(0).covered).toBe(false);
+    expect(players[0].replaceAsync).toHaveBeenCalledTimes(1);
   });
 });

@@ -327,6 +327,8 @@ function stepsLogged(): string[] {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  // Single mode signs through the shared signature cache too (jits-19w7.5 round 4): each test starts cold.
+  require("@/lib/highlight/reel-prefetch").resetReelPrefetch();
   mockRouter.canGoBack.mockReturnValue(true);
   mockProgress = progress("ready");
   mockProgressError = null;
@@ -519,6 +521,17 @@ describe("viewer states", () => {
     expect(mockMarkSeen).not.toHaveBeenCalled();
     expect(mockTrack).not.toHaveBeenCalled();
     expect(redCtas(utils)).toHaveLength(0);
+  });
+
+  it("a reopen within the reuse window loads the same signed URL (no second sign; jits-19w7.5 round 4)", async () => {
+    const first = await renderViewer();
+    await waitFor(() => expect(first.getByTestId("highlight-player")).toBeTruthy());
+    expect(mockSign).toHaveBeenCalledTimes(1);
+    first.unmount();
+    const again = await renderViewer();
+    await waitFor(() => expect(again.getByTestId("highlight-player")).toBeTruthy());
+    expect(mockSign).toHaveBeenCalledTimes(1);
+    expect(again.getByTestId("expo-video-view").props.player.source).toBe("https://signed/v2.mp4");
   });
 
   it("ready: plays the signed LIVE version, mono meta, Share / Save / Improve", async () => {

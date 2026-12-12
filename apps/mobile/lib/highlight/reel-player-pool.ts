@@ -90,6 +90,19 @@ import { guardReels } from "./reel-guard";
  * - A rejected swap is a player error (the slot is marked broken and the
  *   visible one recovers), and an error the slot's own player reports while
  *   a swap is in flight still marks it broken (round 3 review).
+ * - Start now, hitch if needed (jits-19w7.5 round 4, device logs): with
+ *   AVPlayer's `automaticallyWaitsToMinimizeStalling` off (the iOS buffer
+ *   options), a reel starts as soon as it can, and a stall the player cannot
+ *   ride out leaves it stopped instead of waiting. So the visible slot that
+ *   is meant to play is nudged to play again (`play()`) whenever its player
+ *   stopped on its own: at once when the item reports `readyToPlay` again,
+ *   and every STALL_RESUME_MS while it stays stopped. A stall after the
+ *   first playing frame is a hitch, never a recovery step: the start watch
+ *   only ever watches a load until it shows a playing frame.
+ * - The start watch's reload step never throws away a download that is still
+ *   arriving or already complete (round 4): a stuck reel whose buffer grew
+ *   in the last check, or holds the whole reel, skips the reload (the player
+ *   is the suspect, not the network) and goes to a fresh player.
  */
 export interface SlotSnapshot {
   /** The slot serving this page, null when no player is assigned. */
@@ -122,6 +135,10 @@ export const PLAY_START_TIMEOUT_MS = 6_000;
 export const PLAY_START_MAX_WAIT_MS = 20_000;
 /** With `visibleFirst`, neighbours load this long after a landing even if the visible reel has not started. */
 export const NEIGHBOUR_LOAD_DELAY_MS = 3_000;
+/** A visible reel its player stopped on its own (a stall) is told to play again this often while it stays stopped. */
+export const STALL_RESUME_MS = 1_000;
+/** Stalls logged per load (a device log shows the first few, never a flood). */
+const STALL_LOG_MAX = 5;
 /** Fresh native players the viewer may create between proven playing frames of the visible reel (a playing frame and Try again refill it). */
 export const MAX_FRESH_PLAYERS = 4;
 /** Fresh native players one viewer session may create in all, refills included (a hard bound on native allocations). */
@@ -276,6 +293,10 @@ interface Slot {
   broken: boolean;
   /** The `seq` an error was last acted on (one recovery step per load, however often the player says "error"). */
   errorSeq: number;
+  /** The player's last `playingChange` (false until it reports playing; a stall makes it false again). */
+  playing: boolean;
+  /** Stalls seen for the current load (logged up to STALL_LOG_MAX). */
+  stalls: number;
 }
 
 interface Offer {
@@ -332,6 +353,8 @@ function emptySlot(): Slot {
     gaveUpSeq: -1,
     broken: false,
     errorSeq: -1,
+    playing: false,
+    stalls: 0,
   };
 }
 
@@ -355,6 +378,7 @@ export class ReelPoolController {
   /** A stalled swap was reported this viewer session (one report each). */
   private stallReported = false;
   private startTimers: (ReturnType<typeof setTimeout> | null)[] = [];
+  private resumeTimers: (ReturnType<typeof setTimeout> | null)[] = [];
   /** Neighbours may load (visible-first): the visible reel played, or the landing delay passed. */
   private gateOpen = false;
   private gateTimer: ReturnType<typeof setTimeout> | null = null;
@@ -526,6 +550,8 @@ export class ReelPoolController {
       s.frameFrom = 0;
       s.loadedUrl = null;
       s.resigned = false;
+      s.playing = false;
+      s.stalls = 0;
       // A new page gets its own recovery ladder and start watch.
       s.recoveryLevel = 0;
       s.lastError = null;
@@ -694,6 +720,7 @@ export class ReelPoolController {
       this.clearStall(k);
       this.clearStart(k);
       this.pauseSlot(k);
+      this.clearResume(k);
     });
   }
 
@@ -750,19 +777,45 @@ export class ReelPoolController {
       return;
     }
     if (!current) return;
-    if (status === "readyToPlay" && !s.ready) {
-      s.ready = true;
-      this.emit();
+    if (status === "readyToPlay") {
+      // Data arrived again after a stall (or for the first time): a visible
+      // reel its player left stopped plays now (round 4).
+      if (this.shouldResume(k)) this.nudge(k);
+      if (!s.ready) {
+        s.ready = true;
+        this.emit();
+      }
     }
   }
 
   playingChanged(k: number, isPlaying: boolean): void {
     const s = this.slots[k];
-    if (isPlaying && s.doneSeq === s.seq && s.url && !s.played) {
-      s.played = true;
-      this.proven(k);
-      this.emit();
+    s.playing = isPlaying;
+    if (isPlaying) {
+      this.clearResume(k);
+      if (s.doneSeq === s.seq && s.url && !s.played) {
+        s.played = true;
+        this.proven(k);
+        this.emit();
+      }
+      return;
     }
+    // The player stopped while the controller still wants it playing: a stall
+    // (round 4). It is told to play again until it does; never a recovery step.
+    if (!this.shouldResume(k)) return;
+    if (s.played && s.stalls < STALL_LOG_MAX) {
+      s.stalls += 1;
+      reelPoolWarn("stall", {
+        slot: k,
+        index: s.index,
+        count: s.stalls,
+        at: s.lastTime,
+        buffered: this.buffered(k),
+        status: this.statusOf(k),
+        file: redactReelUrl(s.url),
+      });
+    }
+    this.armResume(k);
   }
 
   /**
@@ -899,7 +952,8 @@ export class ReelPoolController {
     // A new item: the old one stops now, and the poster covers the new one
     // until its own first frame (B3). It lands paused and plays once settled.
     this.pauseSlot(k);
-    s.ready = s.played = s.offAspect = s.ended = false;
+    s.ready = s.played = s.offAspect = s.ended = s.playing = false;
+    s.stalls = 0;
     s.progress = 0;
     s.playedS = 0;
     s.firstFrame = false;
@@ -1071,6 +1125,7 @@ export class ReelPoolController {
   /** Always pauses (idempotent); reports the intent change once. */
   private pauseSlot(k: number): void {
     const s = this.slots[k];
+    this.clearResume(k);
     safe(() => this.players[k].pause());
     if (s.wantPlay) {
       s.wantPlay = false;
@@ -1126,9 +1181,13 @@ export class ReelPoolController {
     if (s.firstFrame && s.played) return;
     const waited = this.now() - (s.startedAt ?? this.now());
     const buffered = this.buffered(k);
-    if (buffered > s.lastBuffered + 0.05 && waited < PLAY_START_MAX_WAIT_MS) {
-      // Slow but still arriving: give it more time, up to the cap.
+    const growing = buffered > s.lastBuffered + 0.05;
+    if (growing && waited < PLAY_START_MAX_WAIT_MS) {
+      // Slow but still arriving (a player waiting to play, expo-video status
+      // `loading`, whose buffer grows): more time, up to the cap, and a nudge
+      // in case its player stopped on its own (round 4).
       s.lastBuffered = buffered;
+      if (!s.playing) this.nudge(k);
       const wait = Math.max(500, Math.min(PLAY_START_TIMEOUT_MS, PLAY_START_MAX_WAIT_MS - waited));
       this.startTimers[k] = setTimeout(
         guardReels("player.start_watch", () => this.startTick(k)),
@@ -1136,16 +1195,22 @@ export class ReelPoolController {
       );
       return;
     }
+    // A download still arriving, or already whole, is never thrown away by a
+    // reload of the same item: the player is the suspect then (round 4).
+    const complete = this.bufferedWhole(k, buffered);
     reelPoolWarn("start_stuck", {
       slot: k,
       index: s.index,
       waitedMs: waited,
       buffered,
+      growing,
+      complete,
+      playing: s.playing,
       status: this.statusOf(k),
       level: s.recoveryLevel,
       file: redactReelUrl(s.url),
     });
-    this.recover(k, "stuck");
+    this.recover(k, "stuck", growing || complete);
   }
 
   private clearStart(k: number): void {
@@ -1154,6 +1219,58 @@ export class ReelPoolController {
     this.startTimers[k] = null;
     const s = this.slots[k];
     if (s) s.startedAt = null;
+  }
+
+  /** The slot's buffer holds its whole reel (the download is complete). */
+  private bufferedWhole(k: number, buffered: number): boolean {
+    let duration = 0;
+    safe(() => {
+      const d = this.players[k].duration;
+      if (typeof d === "number" && Number.isFinite(d)) duration = d;
+    });
+    return duration > 0 && buffered >= duration - 0.25;
+  }
+
+  // ---- stalls (round 4) ----
+
+  /** The visible slot's settled item is meant to play, has not ended, and its player is not playing. */
+  private shouldResume(k: number): boolean {
+    const s = this.slots[k];
+    return (
+      this.alive &&
+      s.wantPlay &&
+      !s.playing &&
+      !s.ended &&
+      s.url !== null &&
+      s.doneSeq === s.seq &&
+      s.index !== null &&
+      s.index === this.active
+    );
+  }
+
+  /** Tells the slot's player to play again (a no-op for a player that already plays). */
+  private nudge(k: number): void {
+    safe(() => this.players[k].play());
+  }
+
+  /** While the slot stays stopped and wanted, it is told to play again every STALL_RESUME_MS. */
+  private armResume(k: number): void {
+    if (this.resumeTimers[k]) return;
+    this.resumeTimers[k] = setTimeout(
+      guardReels("player.stall_resume", () => {
+        this.resumeTimers[k] = null;
+        if (!this.shouldResume(k)) return;
+        this.nudge(k);
+        this.armResume(k);
+      }),
+      STALL_RESUME_MS,
+    );
+  }
+
+  private clearResume(k: number): void {
+    const t = this.resumeTimers[k];
+    if (t) clearTimeout(t);
+    this.resumeTimers[k] = null;
   }
 
   private buffered(k: number): number {
@@ -1180,13 +1297,14 @@ export class ReelPoolController {
    * (re-sign once, then cannot play), every time from there on. Bounded: each
    * step is taken once per page until a playing frame, a new page or Try again.
    */
-  private recover(k: number, reason: RecoveryReason): void {
+  private recover(k: number, reason: RecoveryReason, downloading = false): void {
     const s = this.slots[k];
     // Only the visible page climbs the ladder (a neighbour's error only marks its slot broken).
     if (s.index === null || s.index !== this.active || !this.alive) return;
     this.clearStart(k);
     let step: RecoveryStep;
-    if (reason === "stuck" && s.recoveryLevel < 1 && !s.broken) step = "reload";
+    // A reload of the same item would start its download over: only when nothing is arriving (round 4).
+    if (reason === "stuck" && s.recoveryLevel < 1 && !s.broken && !downloading) step = "reload";
     else if (s.recoveryLevel < 2 && this.canFresh()) step = "fresh_player";
     else step = "page";
     if (step === "reload") {
@@ -1279,7 +1397,9 @@ export class ReelPoolController {
     // A swap still running on the broken player is abandoned (its result is dropped).
     s.inFlight = false;
     s.broken = false;
+    s.playing = false;
     this.clearStall(k);
+    this.clearResume(k);
     s.bufferMode = null;
     const muted = this.muted;
     if (muted !== null) safe(() => (fresh!.muted = muted));
@@ -1381,7 +1501,8 @@ export class ReelPoolController {
     s.seq += 1;
     s.loadedUrl = null;
     s.resigned = false;
-    s.ready = s.played = s.ended = false;
+    s.ready = s.played = s.ended = s.playing = false;
+    s.stalls = 0;
     s.firstFrame = false;
     s.frameReported = false;
     s.frameSeenSeq = -1;

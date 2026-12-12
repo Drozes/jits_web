@@ -14,15 +14,31 @@ export const SWAP_STALLED_EVENT = "reels.swap_stalled";
 export const REEL_RECOVERED_EVENT = "reels.recovered";
 
 /**
- * Visible first (jits-19w7.5): the visible reel buffers with the platform's
- * defaults, so its start is never slower than before. iOS: 0 = AVPlayer
- * decides the forward buffer. Android: no forward target (ExoPlayer's
- * default) and expo-video's default 1 s start buffer (DefaultLoadControl
- * DEFAULT_BUFFER_FOR_PLAYBACK_MS = 1000; expo-video applies the same value
- * after a rebuffer). Neighbours buffer only 2 s ahead (Android: start after
- * 1 s), enough for an instant first frame on a swipe without three full
- * reels downloading at once. Every set of options is applied in full on a
- * swipe, so a neighbour's 2 s target never sticks to a reel that becomes
+ * Visible first (jits-19w7.5). iOS (round 4, owner device logs): every
+ * player has AVPlayer's `automaticallyWaitsToMinimizeStalling` OFF
+ * (`waitsToMinimizeStalling: false`). With it on, a visible progressive MP4
+ * sat in `timeControlStatus` waiting (`AVPlayerWaitingToMinimizeStallsReason`,
+ * `...WhileEvaluatingBufferingRate`) for as long as AVPlayer predicted it
+ * could not play through on a 130 ms RTT link with three reels downloading,
+ * with no error: the frozen first frame. Off, the reel starts as soon as a
+ * frame can be decoded and may hitch; a stall that stops the player is
+ * resumed by the pool (`STALL_RESUME_MS`). expo-video applies the flag to the
+ * AVPlayer itself (VideoPlayer.swift `bufferOptions.didSet`), so it holds for
+ * every item the player gets and takes effect at once. Neighbours carry the
+ * same flag (it only matters once a player plays, and a neighbour plays only
+ * after the swipe gave it the visible options in the same pass), so no
+ * player ever reaches a visible play still waiting.
+ * The visible reel's forward buffer stays automatic (0: AVPlayer fetches
+ * ahead as fast as the link allows, which is what keeps a hitching reel
+ * going); a few seconds' cap would only starve the reel on screen.
+ * Neighbours buffer only 2 s ahead, enough for an instant first frame on a
+ * swipe without three full reels downloading at once.
+ * Android: ExoPlayer has no such flag and rebuffers on its own; no forward
+ * target for the visible reel and expo-video's default 1 s start buffer
+ * (DefaultLoadControl DEFAULT_BUFFER_FOR_PLAYBACK_MS = 1000), neighbours 2 s
+ * ahead. Every set of options is applied in full on a swipe (expo-video's
+ * native record defaults any missing field, `waitsToMinimizeStalling` to
+ * true), so a neighbour's 2 s target never sticks to a reel that becomes
  * visible.
  */
 export const REEL_POOL_OPTIONS: PoolOptions = {
@@ -32,11 +48,11 @@ export const REEL_POOL_OPTIONS: PoolOptions = {
       ? {
           visible: {
             preferredForwardBufferDuration: 0,
-            waitsToMinimizeStalling: true,
+            waitsToMinimizeStalling: false,
           },
           neighbour: {
             preferredForwardBufferDuration: 2,
-            waitsToMinimizeStalling: true,
+            waitsToMinimizeStalling: false,
           },
         }
       : {

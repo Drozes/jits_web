@@ -31,9 +31,14 @@ describe("REEL_POOL_OPTIONS", () => {
     expect(o.buffer.neighbour).toEqual({ preferredForwardBufferDuration: 2, minBufferForPlayback: 1 });
   });
 
-  it("iOS: the visible reel lets AVPlayer decide; neighbours 2 s ahead", () => {
+  it("iOS: no player waits to minimize stalling (round 4); the visible reel's forward buffer stays automatic, neighbours 2 s ahead", () => {
     const o = optionsOn("ios");
-    expect(o.buffer.visible).toEqual({ preferredForwardBufferDuration: 0, waitsToMinimizeStalling: true });
-    expect(o.buffer.neighbour).toEqual({ preferredForwardBufferDuration: 2, waitsToMinimizeStalling: true });
+    expect(o.buffer.visible).toEqual({ preferredForwardBufferDuration: 0, waitsToMinimizeStalling: false });
+    expect(o.buffer.neighbour).toEqual({ preferredForwardBufferDuration: 2, waitsToMinimizeStalling: false });
+  });
+
+  it("every option set is complete (expo-video's native record defaults a missing waitsToMinimizeStalling to true)", () => {
+    const o = optionsOn("ios");
+    for (const set of [o.buffer.visible, o.buffer.neighbour]) expect(set).toHaveProperty("waitsToMinimizeStalling", false);
   });
 });
