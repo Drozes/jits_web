@@ -83,7 +83,13 @@ import { guardReels } from "./reel-guard";
  *   neighbours and one bad patch cannot use it up for good) and at most
  *   MAX_FRESH_PLAYERS_PER_VIEWER in all. A retired player drops its item
  *   (once any swap still running on it settles) and is then handed to the
- *   hook (`retired`) to release.
+ *   hook (`retired`) to release. Installing a fresh player always notifies
+ *   (`emit`), and the hook releases a retired player only once no mounted
+ *   VideoView renders it (`bindView` / `whenUnbound`), never while one still
+ *   holds it.
+ * - A rejected swap is a player error (the slot is marked broken and the
+ *   visible one recovers), and an error the slot's own player reports while
+ *   a swap is in flight still marks it broken (round 3 review).
  */
 export interface SlotSnapshot {
   /** The slot serving this page, null when no player is assigned. */
@@ -206,7 +212,8 @@ export interface PoolHooks {
   /**
    * A player a recovery replaced has dropped its item (`replaceAsync(null)`,
    * after any swap still running on it settled): the hook may release it if
-   * it created it. Never called for a slot's current player.
+   * it created it, once no VideoView renders it (`whenUnbound`). Never called
+   * for a slot's current player.
    */
   retired?: (player: VideoPlayer) => void;
 }
@@ -361,6 +368,10 @@ export class ReelPoolController {
   private freshTotal = 0;
   /** Retired players whose abandoned swap is still running: cleared once it settles. */
   private retiring = new Set<VideoPlayer>();
+  /** How many mounted VideoViews render each player (`bindView`). */
+  private viewRefs = new Map<VideoPlayer, number>();
+  /** Waiting for a player's last view to move off it (`whenUnbound`). */
+  private unboundWaiters = new Map<VideoPlayer, Array<() => void>>();
   private muted: boolean | null = null;
   /** The slots' players; a broken one is replaced by a fresh one (jits-19w7.5), so read it through `playerOf`. */
   readonly players: VideoPlayer[];
@@ -695,6 +706,14 @@ export class ReelPoolController {
    * what the player said. Only the first error of a load acts: the slot is
    * marked broken, and the visible slot takes one recovery step (a
    * neighbour waits until it is the visible page).
+   *
+   * The hook passes only the events of the slot's CURRENT player (a retired
+   * player's late events never reach here). So an error that arrives while a
+   * swap is still in flight (or for an item the slot has since moved off)
+   * still comes from the player the slot is using: it takes no recovery step
+   * (that item is not this page's settled load), but the slot is marked
+   * broken, so the next load and the start watch go to a fresh player and
+   * never reload into this one (review 2026-12-11, round 3).
    */
   statusChanged(k: number, status: string, message?: string | null): void {
     const s = this.slots[k];
@@ -709,12 +728,19 @@ export class ReelPoolController {
         index: s.index,
         visible,
         stale: !current,
+        inFlight: s.inFlight,
         repeat,
         level: s.recoveryLevel,
         message: text,
         file: redactReelUrl(s.url),
       });
-      if (!current || repeat) return;
+      if (!current) {
+        // The player itself said error (it may be a terminally failed AVPlayer): it is never given another item.
+        s.broken = true;
+        s.lastError = text;
+        return;
+      }
+      if (repeat) return;
       s.errorSeq = s.seq;
       s.lastError = text;
       // A player that failed is never given another item (it may be a terminally failed AVPlayer).
@@ -844,10 +870,12 @@ export class ReelPoolController {
     if (s.url === source.url) {
       // The page's re-sign after an error came back with the same URL: the
       // visible slot's player is broken, so the item loads again on a fresh
-      // player (never left on the broken one). With none left the page was
-      // already told `{ final: true }`.
-      if (s.broken && !s.inFlight && s.index !== null && s.index === this.active && this.canFresh()) {
-        this.reissue(k);
+      // player (never left on the broken one). With none left the page is
+      // told `{ final: true }` (cannot play, Try again) instead of waiting on
+      // a reel that will never load (review 2026-12-11, round 3).
+      if (s.broken && !s.inFlight && s.index !== null && s.index === this.active) {
+        if (this.canFresh()) this.reissue(k);
+        else this.handToPage(k, "error", true);
       }
       return;
     }
@@ -933,13 +961,25 @@ export class ReelPoolController {
       // Playback is re-applied even if the page's handler throws.
       try {
         if (!ok) {
+          const visible = s.index !== null && s.index === this.active;
+          const repeat = s.errorSeq === s.seq;
           reelPoolWarn("swap_rejected", {
             slot: k,
             index: s.index,
+            visible,
+            repeat,
+            level: s.recoveryLevel,
             file: redactReelUrl(url),
           });
-          const handler = s.index === null ? undefined : this.errorHandlers.get(s.index);
-          handler?.();
+          // A rejected swap is a player error (review 2026-12-11, round 3): the
+          // player is never given another item, so the page's re-sign lands on
+          // a fresh player. One step per load, as for a status error.
+          if (repeat) return;
+          s.errorSeq = s.seq;
+          s.lastError = "swap_rejected";
+          s.broken = true;
+          if (visible) this.recover(k, "error");
+          else this.pauseSlot(k);
           return;
         }
         safe(() => {
@@ -1234,11 +1274,7 @@ export class ReelPoolController {
     this.freshTotal += 1;
     const s = this.slots[k];
     safe(() => broken.pause());
-    // The broken player drops its item (and any download still running for
-    // it). With a swap still in flight there (one swap per player, C1), it
-    // does so once that swap settles (`issue`'s settle).
-    if (s.inFlight) this.retiring.add(broken);
-    else this.clearRetired(broken);
+    const swapping = s.inFlight;
     this.players[k] = fresh;
     // A swap still running on the broken player is abandoned (its result is dropped).
     s.inFlight = false;
@@ -1248,12 +1284,78 @@ export class ReelPoolController {
     const muted = this.muted;
     if (muted !== null) safe(() => (fresh!.muted = muted));
     this.applyBuffers();
+    // The slot's VideoView moves to the fresh player now, on every path (a
+    // load can install it without any other notification): a retired player
+    // is released only once no view renders it (`bindView`, review round 3).
+    this.emit();
+    // The broken player drops its item (and any download still running for
+    // it). With a swap still in flight there (one swap per player, C1), it
+    // does so once that swap settles (`issue`'s settle).
+    if (swapping) this.retiring.add(broken);
+    else this.clearRetired(broken);
     return true;
   }
 
-  /** A retired player drops its item, then goes to the hook to be released (if the hook made it). */
+  // ---- view bindings (review 2026-12-11, round 3) ----
+
+  /**
+   * A mounted VideoView now renders `player` (the view calls it from a layout
+   * effect, so after the commit that gave it the player). Returns the
+   * unbind, for the effect's cleanup. A retired player is released only once
+   * no view renders it (`whenUnbound`), so a native player is never released
+   * while a VideoView still holds it.
+   */
+  bindView(player: VideoPlayer): () => void {
+    this.viewRefs.set(player, (this.viewRefs.get(player) ?? 0) + 1);
+    let bound = true;
+    return () => {
+      if (!bound) return;
+      bound = false;
+      const n = (this.viewRefs.get(player) ?? 1) - 1;
+      if (n > 0) {
+        this.viewRefs.set(player, n);
+        return;
+      }
+      this.viewRefs.delete(player);
+      const waiters = this.unboundWaiters.get(player);
+      if (!waiters) return;
+      this.unboundWaiters.delete(player);
+      for (const fn of waiters) {
+        try {
+          fn();
+        } catch {
+          // Releasing never fails playback.
+        }
+      }
+    };
+  }
+
+  /** A mounted VideoView renders `player`. */
+  isViewBound(player: VideoPlayer): boolean {
+    return (this.viewRefs.get(player) ?? 0) > 0;
+  }
+
+  /** Runs `fn` once no mounted VideoView renders `player` (at once when none does). */
+  whenUnbound(player: VideoPlayer, fn: () => void): void {
+    if (!this.isViewBound(player)) {
+      fn();
+      return;
+    }
+    const waiters = this.unboundWaiters.get(player) ?? [];
+    waiters.push(fn);
+    this.unboundWaiters.set(player, waiters);
+  }
+
+  /**
+   * A retired player drops its item (`replaceAsync(null)`, so it stops
+   * downloading; this covers the viewer's own useVideoPlayer originals too,
+   * which only their hook releases), then goes to the hook to be released
+   * (if the hook made it). After the pool is released (unmount) a retired
+   * player is not touched: useVideoPlayer may already have released an
+   * original, and the hook releases the fresh ones it made.
+   */
   private clearRetired(player: VideoPlayer): void {
-    if (!this.alive) return; // the unmount releases what is left
+    if (!this.alive) return;
     const done = () => {
       try {
         this.hooks.retired?.(player);

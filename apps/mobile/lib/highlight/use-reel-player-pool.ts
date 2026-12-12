@@ -57,8 +57,10 @@ export function loadedSourceUri(source: unknown): string | null {
 
 const TELEMETRY_META = { surface: "highlight", videoId: null, angle: null, angleCount: null } as const;
 
-/** A retired fresh player is released this long after it dropped its item (its VideoView has moved to the new player by then). */
+/** A retired fresh player is released this long after it dropped its item and its last VideoView moved to another player. */
 export const RETIRED_RELEASE_DELAY_MS = 2_000;
+/** On unmount, the fresh players are released this long after their VideoViews unmounted (the native views go first). */
+export const UNMOUNT_RELEASE_DELAY_MS = 500;
 
 /** Players never loop (spec 8.3): a reel that ends auto-advances, or holds on its last frame. */
 function setup(p: VideoPlayer): void {
@@ -218,15 +220,23 @@ export function useReelPlayerPool(): ReelPoolController {
       return player;
     };
     // A fresh player a later recovery replaced is released once it dropped its
-    // item, after a short delay (useVideoPlayer's three are released on unmount).
+    // item and no mounted VideoView renders it any more, RETIRED_RELEASE_DELAY_MS
+    // after its last view moved off it (review round 3: a native player is
+    // never released while a VideoView still holds it). useVideoPlayer's three
+    // are never released here (their hook does it on unmount).
+    let closed = false;
     const releaseTimers = new Set<ReturnType<typeof setTimeout>>();
-    retirePlayer.current = (player) => {
-      if (!created.includes(player)) return;
+    const releaseWhenFree = (player: VideoPlayer) => {
+      if (closed) return; // the unmount release below takes it
       const t = setTimeout(() => {
         releaseTimers.delete(t);
-        const i = created.indexOf(player);
-        if (i === -1) return;
-        created.splice(i, 1);
+        if (closed || !created.includes(player)) return;
+        // A view still (or again) renders it: wait for that view to move off, then the delay again.
+        if (pool.isViewBound(player)) {
+          pool.whenUnbound(player, () => releaseWhenFree(player));
+          return;
+        }
+        created.splice(created.indexOf(player), 1);
         try {
           player.release();
         } catch {
@@ -234,6 +244,10 @@ export function useReelPlayerPool(): ReelPoolController {
         }
       }, RETIRED_RELEASE_DELAY_MS);
       releaseTimers.add(t);
+    };
+    retirePlayer.current = (player) => {
+      if (!created.includes(player)) return;
+      pool.whenUnbound(player, () => releaseWhenFree(player));
     };
     const app = AppState.addEventListener(
       "change",
@@ -243,6 +257,7 @@ export function useReelPlayerPool(): ReelPoolController {
       }),
     );
     return () => {
+      closed = true;
       freshPlayer.current = null;
       retirePlayer.current = null;
       releaseTimers.forEach(clearTimeout);
@@ -250,12 +265,19 @@ export function useReelPlayerPool(): ReelPoolController {
       subs.forEach((slot) => slot.forEach((s) => s.remove()));
       app.remove();
       pool.release();
-      for (const p of created) {
-        try {
-          p.release();
-        } catch {
-          // Already gone.
-        }
+      // The fresh players this viewer made are released only after their
+      // VideoViews have unmounted (this cleanup can run before the native
+      // views are gone), UNMOUNT_RELEASE_DELAY_MS after the last one let go.
+      for (const p of created.splice(0)) {
+        pool.whenUnbound(p, () => {
+          setTimeout(() => {
+            try {
+              p.release();
+            } catch {
+              // Already gone.
+            }
+          }, UNMOUNT_RELEASE_DELAY_MS);
+        });
       }
     };
   }, [pool]);
@@ -291,6 +313,16 @@ export function useReelSlot(pool: ReelPoolController, index: number): SlotSnapsh
 export function useReelPlayer(pool: ReelPoolController, slot: number): VideoPlayer {
   const get = React.useCallback(() => pool.playerOf(slot), [pool, slot]);
   return React.useSyncExternalStore(pool.subscribe, get, get);
+}
+
+/**
+ * Tells the pool which player this mounted VideoView renders (review round
+ * 3): bound in a layout effect, so from the commit that hands the view the
+ * player until the commit that moves it off (or unmounts it). The pool's
+ * hook releases a retired player only once no view is bound to it.
+ */
+export function useReelViewBinding(pool: ReelPoolController, player: VideoPlayer): void {
+  React.useLayoutEffect(() => pool.bindView(player), [pool, player]);
 }
 
 export function useReelProgress(pool: ReelPoolController, index: number): number {

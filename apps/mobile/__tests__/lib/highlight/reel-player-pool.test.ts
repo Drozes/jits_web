@@ -701,13 +701,19 @@ describe("ReelPoolController", () => {
       pool.offer(0, "h0:1", src(0));
       pool.setActive(0, 3);
       listener.mockClear();
+      const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
       await settleOne(0, false);
       expect(listener).toHaveBeenCalled();
-      // The slot is free again: a re-signed source goes out and plays.
+      // The slot is free again (nothing in flight), but a rejected swap marks
+      // its player broken (round 3): with no fresh player in this pool, a
+      // re-signed source is never loaded into it.
+      expect(pool.inFlight()).toEqual([0, 0, 0]);
+      const page = jest.fn();
+      pool.onError(0, page);
       pool.offer(0, "h0:1", src(0, { url: "https://signed/r0.mp4?again" }));
-      expect(players[0].replaceAsync).toHaveBeenLastCalledWith("https://signed/r0.mp4?again");
-      await settleOne(0);
-      expect(players[0].playing).toBe(true);
+      expect(players[0].replaceAsync).toHaveBeenCalledTimes(1);
+      expect(page).toHaveBeenCalledWith({ final: true });
+      warn.mockRestore();
     });
 
     it("m4: a swap still running when the pool is released is issued again when it is re-armed", async () => {
@@ -1329,6 +1335,183 @@ describe("stuck reels: start watch, recovery ladder, visible first (jits-19w7.5)
       expect(retired).not.toHaveBeenCalled();
       await settleOne(0);
       expect(retired).toHaveBeenCalledWith(players[0]);
+    });
+  });
+
+  describe("round 3 review (2026-12-11)", () => {
+    function rejectOnce(p: Fake, message = "HTTP 403") {
+      p.replaceAsync.mockImplementationOnce(() => Promise.reject(new Error(message)));
+    }
+
+    function freshHooks() {
+      const made: Fake[] = [];
+      const freshPlayer = jest.fn(() => {
+        const p = fakePlayer();
+        made.push(p);
+        return p;
+      });
+      return { made, freshPlayer, recovered: jest.fn(), retired: jest.fn() };
+    }
+
+    it("1: a rejected swap on the visible slot marks it broken and recovers like an error: a fresh player now, and the page's re-sign lands on another fresh one", async () => {
+      const { players, settleOne } = deferredPlayers();
+      const { made, freshPlayer, recovered, retired } = freshHooks();
+      const pool = new TestPool(players as never, { recovered, retired, freshPlayer: freshPlayer as never });
+      const onError = jest.fn();
+      pool.onError(0, onError);
+      pool.offer(0, "h0:1", src(0));
+      pool.setActive(0, 1);
+      await settleOne(0, false);
+      expect(warn).toHaveBeenCalledWith("[reel-pool] swap_rejected", expect.stringContaining('"visible":true'));
+      expect(recovered.mock.calls).toEqual([[0, "fresh_player", "error", "swap_rejected"]]);
+      expect(onError).not.toHaveBeenCalled();
+      // The rejected player only drops its item; the same reel goes out on the fresh one.
+      expect(pool.playerOf(0)).toBe(made[0]);
+      expect(players[0].replaceAsync.mock.calls.map((c) => c[0])).toEqual(["https://signed/r0.mp4", null]);
+      expect(made[0].replaceAsync).toHaveBeenCalledWith("https://signed/r0.mp4");
+      // The fresh player's swap is rejected too: the page re-signs (budget left, not final)...
+      rejectOnce(made[0]);
+      pool.offer(0, "h0:1", src(0, { url: "https://signed/r0.mp4?again" }));
+      await flush();
+      expect(steps(recovered)).toEqual(["fresh_player", "page"]);
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(onError.mock.calls[0]).toEqual([]);
+      // ...and its re-sign never goes into the player whose swap was rejected.
+      const before = made[0].replaceAsync.mock.calls.length;
+      pool.offer(0, "h0:1", src(0, { url: "https://signed/r0.mp4?resigned" }));
+      expect(pool.playerOf(0)).toBe(made[1]);
+      expect(made[1].replaceAsync).toHaveBeenCalledWith("https://signed/r0.mp4?resigned");
+      expect(made[0].replaceAsync.mock.calls.length).toBe(before + 1);
+      expect(made[0].replaceAsync).toHaveBeenLastCalledWith(null);
+      await flush();
+      expect(retired).toHaveBeenCalledWith(made[0]);
+    });
+
+    it("1: a neighbour's rejected swap only marks its slot (no page, no fresh player); landing on it loads on a fresh player", async () => {
+      const players = [fakePlayer(), fakePlayer(), fakePlayer()];
+      const { made, freshPlayer, recovered } = freshHooks();
+      const pool = new TestPool(players as never, { recovered, freshPlayer: freshPlayer as never });
+      const onError = [jest.fn(), jest.fn(), jest.fn()];
+      onError.forEach((h, i) => pool.onError(i, h));
+      pool.offer(1, "h1:1", src(1));
+      pool.setActive(1, 3);
+      await flush();
+      const n = pool.slotOf(2)!;
+      rejectOnce(players[n]);
+      pool.offer(2, "h2:1", src(2));
+      await flush();
+      expect(warn).toHaveBeenCalledWith("[reel-pool] swap_rejected", expect.stringContaining('"visible":false'));
+      expect(onError[2]).not.toHaveBeenCalled();
+      expect(freshPlayer).not.toHaveBeenCalled();
+      expect(recovered).not.toHaveBeenCalled();
+      pool.setActive(2, 3);
+      expect(pool.playerOf(n)).toBe(made[0]);
+      expect(made[0].replaceAsync).toHaveBeenCalledWith("https://signed/r2.mp4");
+      expect(players[n].replaceAsync.mock.calls).toEqual([["https://signed/r2.mp4"], [null]]);
+    });
+
+    it("1: a rejected swap and a status error for the same load take one step", async () => {
+      const { players, settleOne } = deferredPlayers();
+      const { recovered } = freshHooks();
+      const pool = new TestPool(players as never, { recovered });
+      const onError = jest.fn();
+      pool.onError(0, onError);
+      pool.offer(0, "h0:1", src(0));
+      pool.setActive(0, 1);
+      await settleOne(0, false);
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(onError).toHaveBeenCalledWith({ final: true });
+      pool.statusChanged(0, "error", "same load");
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(recovered).toHaveBeenCalledTimes(1);
+    });
+
+    it("2: a fresh player installed on the load path notifies before the retired one is handed over, and the view is told first", async () => {
+      const { pool, made, retired } = stuckPool();
+      await flush();
+      pool.statusChanged(0, "error", "first");
+      await flush();
+      pool.statusChanged(0, "error", "second");
+      const log: string[] = [];
+      pool.subscribe(() => log.push(`emit:${made.indexOf(pool.playerOf(0) as unknown as Fake)}`));
+      retired.mockImplementation((p: Fake) => log.push(`retired:${made.indexOf(p)}`));
+      // The page's re-sign with a new URL: load -> issue -> a fresh player (no other notification on this path).
+      pool.offer(0, "h0:1", src(0, { url: "https://signed/r0.mp4?resigned" }));
+      expect(log[0]).toBe("emit:1");
+      await flush();
+      expect(log).toContain("retired:0");
+      expect(log.indexOf("emit:1")).toBeLessThan(log.indexOf("retired:0"));
+    });
+
+    it("2: view bindings: a player is free once its last view moves off; a repeated unbind counts once", () => {
+      const { pool, players } = stuckPool();
+      const p = players[0] as never;
+      const ran = jest.fn();
+      pool.whenUnbound(p, ran);
+      expect(ran).toHaveBeenCalledTimes(1);
+      const a = pool.bindView(p);
+      const b = pool.bindView(p);
+      expect(pool.isViewBound(p)).toBe(true);
+      pool.whenUnbound(p, ran);
+      a();
+      a();
+      expect(ran).toHaveBeenCalledTimes(1);
+      expect(pool.isViewBound(p)).toBe(true);
+      b();
+      expect(ran).toHaveBeenCalledTimes(2);
+      expect(pool.isViewBound(p)).toBe(false);
+    });
+
+    it("3: an error from the slot's own player while its swap is in flight marks it broken: the watchdog then skips the reload on that player", async () => {
+      const { players, settleOne } = deferredPlayers();
+      const { made, freshPlayer, recovered } = freshHooks();
+      const pool = new TestPool(players as never, { recovered, freshPlayer: freshPlayer as never });
+      const onError = jest.fn();
+      pool.onError(0, onError);
+      pool.offer(0, "h0:1", src(0));
+      pool.setActive(0, 1);
+      pool.statusChanged(0, "error", "failed while loading");
+      expect(warn).toHaveBeenCalledWith("[reel-pool] player_error", expect.stringContaining('"inFlight":true'));
+      // No step for an item that has not settled...
+      expect(recovered).not.toHaveBeenCalled();
+      expect(onError).not.toHaveBeenCalled();
+      await settleOne(0);
+      jest.advanceTimersByTime(PLAY_START_TIMEOUT_MS);
+      // ...but the stuck start goes straight to a fresh player, never a reload on the errored one.
+      expect(steps(recovered)).toEqual(["fresh_player"]);
+      expect(recovered.mock.calls[0][3]).toBe("failed while loading");
+      expect(players[0].replaceAsync.mock.calls.map((c) => c[0])).toEqual(["https://signed/r0.mp4", null]);
+      expect(made[0].replaceAsync).toHaveBeenCalledWith("https://signed/r0.mp4");
+    });
+
+    it("3: an error during a swap superseded by a newer load still marks the player; the newer load goes to a fresh player", async () => {
+      const { players, settleOne } = deferredPlayers();
+      const { made, freshPlayer } = freshHooks();
+      const pool = new TestPool(players as never, { freshPlayer: freshPlayer as never });
+      pool.offer(0, "h0:1", src(0));
+      pool.setActive(0, 1);
+      pool.offer(0, "h0:2", src(0, { url: "https://signed/r0-v2.mp4", version: 2 }));
+      pool.statusChanged(0, "error", "x");
+      await settleOne(0);
+      // The superseded swap settled: the latest load is never handed to the errored player.
+      expect(players[0].replaceAsync.mock.calls.map((c) => c[0])).toEqual(["https://signed/r0.mp4", null]);
+      expect(made[0].replaceAsync).toHaveBeenCalledWith("https://signed/r0-v2.mp4");
+    });
+
+    it("4: a same-URL offer for a broken visible slot with no fresh player left tells the page final (never silent)", async () => {
+      const { players, settleOne } = deferredPlayers();
+      const pool = new TestPool(players as never);
+      const onError = jest.fn();
+      pool.onError(0, onError);
+      pool.offer(0, "h0:1", src(0));
+      pool.setActive(0, 1);
+      pool.statusChanged(0, "error", "x");
+      await settleOne(0);
+      expect(onError).not.toHaveBeenCalled();
+      // The page offers the same source again (its effect re-ran, or its re-sign came back unchanged).
+      pool.offer(0, "h0:1", src(0));
+      expect(onError).toHaveBeenCalledWith({ final: true });
+      expect(players[0].replaceAsync).toHaveBeenCalledTimes(1);
     });
   });
 
