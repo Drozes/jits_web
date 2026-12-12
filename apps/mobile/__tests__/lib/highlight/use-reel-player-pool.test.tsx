@@ -10,6 +10,7 @@
  */
 import * as React from "react";
 import { act, render } from "@testing-library/react-native";
+import { AppState } from "react-native";
 
 jest.mock("expo-video", () => require("../../support/fake-expo-video"));
 jest.mock("expo-router", () => ({
@@ -241,5 +242,40 @@ describe("useReelPlayerPool: fresh players and release safety (review round 3)",
       jest.advanceTimersByTime(UNMOUNT_RELEASE_DELAY_MS);
     });
     expect(f1.release).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useReelPlayerPool: app state (jits-19w7.5 round 5)", () => {
+  beforeEach(() => {
+    resetFakeVideo();
+    __resetReelPrefsForTests();
+  });
+
+  it("inactive marks the pool inactive without pausing it; background pauses; active clears both", async () => {
+    const handlers: ((s: string) => void)[] = [];
+    const spy = jest.spyOn(AppState, "addEventListener").mockImplementation(((_e: unknown, h: (s: string) => void) => {
+      handlers.push(h);
+      return { remove: jest.fn() };
+    }) as never);
+    try {
+      let pool!: ReelPoolController;
+      render(<Harness onPool={(p) => (pool = p)} />);
+      await act(async () => {
+        await flush();
+      });
+      const setInactive = jest.spyOn(pool, "setInactive");
+      const setAppActive = jest.spyOn(pool, "setAppActive");
+      const emit = (s: string) => act(() => handlers.forEach((h) => h(s)));
+      emit("inactive");
+      expect(setInactive).toHaveBeenLastCalledWith(true);
+      expect(setAppActive).not.toHaveBeenCalled();
+      emit("background");
+      expect(setAppActive).toHaveBeenLastCalledWith(false);
+      emit("active");
+      expect(setInactive).toHaveBeenLastCalledWith(false);
+      expect(setAppActive).toHaveBeenLastCalledWith(true);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

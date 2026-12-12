@@ -103,6 +103,29 @@ import { guardReels } from "./reel-guard";
  *   arriving or already complete (round 4): a stuck reel whose buffer grew
  *   in the last check, or holds the whole reel, skips the reload (the player
  *   is the suspect, not the network) and goes to a fresh player.
+ * - Only real stalls are nudged (round 5 review). With waits off, a pause the
+ *   OS made (headphones or AirPods unplugged, an audio interruption: a call,
+ *   Siri, an alarm, Music started from Control Center) and a stall both read
+ *   as `isPlaying` false. A stall leaves the item without data (expo-video
+ *   status `loading`); an OS pause leaves it `readyToPlay`. So a stop is
+ *   nudged only while the status is not `readyToPlay`, at most
+ *   STALL_NUDGE_MAX times by timer per stall (plus once each time data comes
+ *   back, `readyToPlay`). A stop that stays `readyToPlay` for STALL_RESUME_MS
+ *   is an OS pause: the reel stays paused, as if the athlete paused it
+ *   (`paused` in the snapshot, `isUserPaused`, the accessibility Play
+ *   action), until the athlete resumes it (Play, a hold released, a swipe,
+ *   a restart or Try again). Nothing is nudged or resumed while the app is
+ *   `inactive` (Control Center, Siri, the notification shade, a call
+ *   banner); the reel is not paused for it either.
+ * - Mid-play stall watch (round 5): a stalled visible reel whose currentTime
+ *   and buffered position both stay put for STALL_ESCALATE_MS (time while
+ *   the app is inactive does not count) climbs the same ladder as a stuck
+ *   start: reload (only when the reel is not whole in the buffer), then a
+ *   fresh player, then the page (re-sign once, then cannot play with Try
+ *   again). That ladder is per page and is not reset by a playing frame (a
+ *   reel that stalls at the same spot every time still ends in Try again); a
+ *   new page and Try again start it over. A slow download that still makes
+ *   progress is never escalated.
  */
 export interface SlotSnapshot {
   /** The slot serving this page, null when no player is assigned. */
@@ -137,6 +160,10 @@ export const PLAY_START_MAX_WAIT_MS = 20_000;
 export const NEIGHBOUR_LOAD_DELAY_MS = 3_000;
 /** A visible reel its player stopped on its own (a stall) is told to play again this often while it stays stopped. */
 export const STALL_RESUME_MS = 1_000;
+/** A stall is nudged by timer at most this often (a `readyToPlay` after a stall still nudges once each time). */
+export const STALL_NUDGE_MAX = 10;
+/** A stalled visible reel whose currentTime and buffered position both stay put this long climbs the recovery ladder (round 5). */
+export const STALL_ESCALATE_MS = 15_000;
 /** Stalls logged per load (a device log shows the first few, never a flood). */
 const STALL_LOG_MAX = 5;
 /** Fresh native players the viewer may create between proven playing frames of the visible reel (a playing frame and Try again refill it). */
@@ -155,8 +182,12 @@ export interface PageErrorInfo {
 
 /** A recovery step for a reel that will not play (jits-19w7.5). */
 export type RecoveryStep = "reload" | "fresh_player" | "page";
-/** Why a reel is being recovered: no playing frame in time, a player error, or a native swap that never settled. */
-export type RecoveryReason = "stuck" | "error" | "stall";
+/**
+ * Why a reel is being recovered: no playing frame in time, a player error, a
+ * native swap that never settled, or a stall after it played that made no
+ * progress for STALL_ESCALATE_MS (round 5).
+ */
+export type RecoveryReason = "stuck" | "error" | "stall" | "playback_stall";
 
 /** expo-video's `bufferOptions` (only the fields the pool sets). */
 export interface PoolBufferOptions {
@@ -297,6 +328,16 @@ interface Slot {
   playing: boolean;
   /** Stalls seen for the current load (logged up to STALL_LOG_MAX). */
   stalls: number;
+  /** The player stopped without data (status not `readyToPlay`) while the reel was meant to play: a stall being nudged and watched (round 5). */
+  stalled: boolean;
+  /** Timer nudges spent on the current stall (at most STALL_NUDGE_MAX). */
+  nudges: number;
+  /** The current stall's last progress: currentTime and buffered position, s, and when they last moved. */
+  stallTime: number;
+  stallBuffered: number;
+  stallAt: number;
+  /** Mid-play stall escalations' ladder level for this page (kept across playing frames; a new page and Try again reset it). */
+  stallLevel: number;
 }
 
 interface Offer {
@@ -355,6 +396,12 @@ function emptySlot(): Slot {
     errorSeq: -1,
     playing: false,
     stalls: 0,
+    stalled: false,
+    nudges: 0,
+    stallTime: 0,
+    stallBuffered: 0,
+    stallAt: 0,
+    stallLevel: 0,
   };
 }
 
@@ -362,6 +409,10 @@ export class ReelPoolController {
   private slots: Slot[];
   private active = 0;
   private userPaused = false;
+  /** The OS paused the visible reel (route change, audio interruption): it stays paused until the athlete resumes it (round 5). */
+  private osPaused = false;
+  /** The app is `inactive` (Control Center, Siri, the notification shade): nothing is nudged or resumed, nothing paused for it. */
+  private inactive = false;
   private held = false;
   private endedHandler: ((index: number) => void) | null = null;
   private screenFocused = true;
@@ -455,7 +506,7 @@ export class ReelPoolController {
         slot: k,
         player: this.players[k],
         covered,
-        paused: index === this.active && this.userPaused,
+        paused: index === this.active && (this.userPaused || this.osPaused),
         fit: s.offAspect ? "contain" : "cover",
       };
     }
@@ -510,9 +561,9 @@ export class ReelPoolController {
     return k === null ? null : this.slots[k].version;
   }
 
-  /** The athlete paused the current reel (accessibility Pause or the magic tap). */
+  /** The current reel is paused until the athlete resumes it: they paused it (accessibility Pause or the magic tap), or the OS did (round 5). */
   isUserPaused(): boolean {
-    return this.userPaused;
+    return this.userPaused || this.osPaused;
   }
 
   // ---- inputs ----
@@ -526,7 +577,7 @@ export class ReelPoolController {
     const moved = active !== prev;
     this.active = active;
     this.count = count;
-    if (moved) this.userPaused = false;
+    if (moved) this.userPaused = this.osPaused = false;
     // Visible first: each landing holds new neighbour loads until the reel landed on plays.
     if (moved || !this.landed) {
       this.landed = true;
@@ -554,6 +605,7 @@ export class ReelPoolController {
       s.stalls = 0;
       // A new page gets its own recovery ladder and start watch.
       s.recoveryLevel = 0;
+      s.stallLevel = 0;
       s.lastError = null;
       this.clearStart(k);
       // A swap still stuck there now blocks this page: watch it afresh for it.
@@ -616,12 +668,14 @@ export class ReelPoolController {
   /** Pause / play the visible page (the accessibility Pause / Play action, the magic tap). */
   toggle(index: number): void {
     if (index !== this.active) return;
-    this.setUserPaused(!this.userPaused);
+    this.setUserPaused(!this.isUserPaused());
   }
 
+  /** The athlete's pause; playing again also ends an OS pause (round 5). */
   setUserPaused(paused: boolean): void {
-    if (paused === this.userPaused) return;
+    if (paused === this.userPaused && (paused || !this.osPaused)) return;
     this.userPaused = paused;
+    if (!paused) this.osPaused = false;
     this.applyPlayback();
     this.emit();
   }
@@ -634,7 +688,11 @@ export class ReelPoolController {
   setHeld(held: boolean): void {
     if (held === this.held) return;
     this.held = held;
+    // The athlete touched the reel: a hold released also ends an OS pause (round 5).
+    const resumed = !held && this.osPaused;
+    if (resumed) this.osPaused = false;
     this.applyPlayback();
+    if (resumed) this.emit();
   }
 
   /** The current reel ended (`playToEnd`); one handler, the viewer's. */
@@ -647,7 +705,7 @@ export class ReelPoolController {
     const k = this.slotOf(index);
     if (k === null) return;
     this.rewind(k);
-    if (index === this.active) this.userPaused = false;
+    if (index === this.active) this.userPaused = this.osPaused = false;
     this.applyPlayback();
     this.emit();
     this.emitProgress();
@@ -668,13 +726,17 @@ export class ReelPoolController {
     if (k === null) return;
     const s = this.slots[k];
     s.recoveryLevel = 0;
+    s.stallLevel = 0;
     s.lastError = null;
     s.gaveUpSeq = -1;
     s.errorSeq = -1;
     // The athlete's tap buys fresh players again (still capped per viewer).
     this.freshBudget = MAX_FRESH_PLAYERS;
     this.clearStart(k);
+    const resumed = index === this.active && this.osPaused;
+    if (resumed) this.osPaused = false;
     this.applyPlayback();
+    if (resumed) this.emit();
   }
 
   /** A sheet or alert is open on the visible page: it pauses until closed (spec 8.3). */
@@ -693,6 +755,15 @@ export class ReelPoolController {
   setAppActive(active: boolean): void {
     this.appActive = active;
     this.applyPlayback();
+  }
+
+  /**
+   * The app is `inactive` (Control Center, Siri, the notification shade, a
+   * call banner; round 5): the reel is not paused for it, but nothing is
+   * nudged, resumed or escalated until it is active again.
+   */
+  setInactive(inactive: boolean): void {
+    this.inactive = inactive;
   }
 
   /** Holds the first play until the mute preference is known (no blast of sound for a muted athlete). */
@@ -777,10 +848,32 @@ export class ReelPoolController {
       return;
     }
     if (!current) return;
+    if (status === "loading") {
+      // The buffer ran dry under a reel that played and is meant to play: a
+      // stall (round 5; its playingChange may have come first, while the
+      // status still read readyToPlay).
+      if (this.stoppedWhileWanted(k) && !s.stalled) this.markStall(k);
+      return;
+    }
     if (status === "readyToPlay") {
-      // Data arrived again after a stall (or for the first time): a visible
-      // reel its player left stopped plays now (round 4).
-      if (this.shouldResume(k)) this.nudge(k);
+      // Data arrived again after a stall, or for the first time: the visible
+      // reel its player left stopped plays now (round 4). Only after a STALL
+      // (round 5): a stop that was not one (an OS pause) is never resumed,
+      // and nothing is resumed while the app is inactive.
+      if (s.stalled && this.stoppedWhileWanted(k) && !this.inactive) {
+        // The stall is over: one nudge; still stopped at the next check (it
+        // stays readyToPlay) is the OS's pause, never nudged again.
+        s.stalled = false;
+        s.nudges = 0;
+        this.nudge(k);
+        this.armResume(k);
+      } else if (s.stalled && this.inactive) {
+        // Data came back while the app was inactive (Control Center, Siri):
+        // the audio may belong to someone else now, so this is not resumed;
+        // still stopped once active again reads as the OS's pause.
+        s.stalled = false;
+        s.nudges = 0;
+      } else if (!s.ready && this.waitingToStart(k)) this.nudge(k);
       if (!s.ready) {
         s.ready = true;
         this.emit();
@@ -792,7 +885,7 @@ export class ReelPoolController {
     const s = this.slots[k];
     s.playing = isPlaying;
     if (isPlaying) {
-      this.clearResume(k);
+      this.endStall(k);
       if (s.doneSeq === s.seq && s.url && !s.played) {
         s.played = true;
         this.proven(k);
@@ -800,22 +893,13 @@ export class ReelPoolController {
       }
       return;
     }
-    // The player stopped while the controller still wants it playing: a stall
-    // (round 4). It is told to play again until it does; never a recovery step.
-    if (!this.shouldResume(k)) return;
-    if (s.played && s.stalls < STALL_LOG_MAX) {
-      s.stalls += 1;
-      reelPoolWarn("stall", {
-        slot: k,
-        index: s.index,
-        count: s.stalls,
-        at: s.lastTime,
-        buffered: this.buffered(k),
-        status: this.statusOf(k),
-        file: redactReelUrl(s.url),
-      });
-    }
-    this.armResume(k);
+    // The player stopped on its own while the controller still wants it
+    // playing (round 5): without data it is a stall (nudged and watched);
+    // with the item still readyToPlay it is the OS's pause, decided by the
+    // check STALL_RESUME_MS from now (the status may still catch up).
+    if (!this.stoppedWhileWanted(k)) return;
+    if (!s.stalled && this.stallStatus(k)) this.markStall(k);
+    else this.armResume(k);
   }
 
   /**
@@ -1125,7 +1209,7 @@ export class ReelPoolController {
   /** Always pauses (idempotent); reports the intent change once. */
   private pauseSlot(k: number): void {
     const s = this.slots[k];
-    this.clearResume(k);
+    this.endStall(k);
     safe(() => this.players[k].pause());
     if (s.wantPlay) {
       s.wantPlay = false;
@@ -1135,7 +1219,7 @@ export class ReelPoolController {
 
   private applyPlayback(): void {
     if (!this.alive) return;
-    const may = this.screenFocused && this.appActive && !this.suspended && !this.held && this.ready && !this.userPaused;
+    const may = this.screenFocused && this.appActive && !this.suspended && !this.held && this.ready && !this.userPaused && !this.osPaused;
     this.slots.forEach((s, k) => {
       // A re-signed reel keeps playing while its swap runs (m3).
       const play = may && s.index === this.active && s.url !== null && (s.doneSeq === s.seq || s.resigned) && !s.ended;
@@ -1149,6 +1233,9 @@ export class ReelPoolController {
       s.wantPlay = true;
       safe(() => this.players[k].play());
       this.hooks.playIntent?.(k, true);
+      // A reel that played before (a hold released, a sheet closed) gets no
+      // new playingChange if its player stays stopped: checked like a stop.
+      if (s.played) this.armResume(k);
     });
   }
 
@@ -1179,6 +1266,16 @@ export class ReelPoolController {
     const s = this.slots[k];
     if (!this.alive || s.index === null || s.index !== this.active || !s.wantPlay) return;
     if (s.firstFrame && s.played) return;
+    if (this.inactive) {
+      // Control Center, Siri, a call banner (round 5): the wait does not count and nothing is recovered.
+      s.startedAt = this.now();
+      s.lastBuffered = this.buffered(k);
+      this.startTimers[k] = setTimeout(
+        guardReels("player.start_watch", () => this.startTick(k)),
+        PLAY_START_TIMEOUT_MS,
+      );
+      return;
+    }
     const waited = this.now() - (s.startedAt ?? this.now());
     const buffered = this.buffered(k);
     const growing = buffered > s.lastBuffered + 0.05;
@@ -1187,7 +1284,8 @@ export class ReelPoolController {
       // `loading`, whose buffer grows): more time, up to the cap, and a nudge
       // in case its player stopped on its own (round 4).
       s.lastBuffered = buffered;
-      if (!s.playing) this.nudge(k);
+      // Only a player without data is nudged (round 5): never one the OS paused, never while inactive.
+      if (!s.playing && this.stallStatus(k)) this.nudge(k);
       const wait = Math.max(500, Math.min(PLAY_START_TIMEOUT_MS, PLAY_START_MAX_WAIT_MS - waited));
       this.startTimers[k] = setTimeout(
         guardReels("player.start_watch", () => this.startTick(k)),
@@ -1231,14 +1329,19 @@ export class ReelPoolController {
     return duration > 0 && buffered >= duration - 0.25;
   }
 
-  // ---- stalls (round 4) ----
+  // ---- stalls (round 4, round 5) ----
 
-  /** The visible slot's settled item is meant to play, has not ended, and its player is not playing. */
-  private shouldResume(k: number): boolean {
+  /**
+   * The visible slot's settled item played, is meant to play, has not ended,
+   * and its player is not playing: it stopped on its own (a stall or an OS
+   * pause; round 5).
+   */
+  private stoppedWhileWanted(k: number): boolean {
     const s = this.slots[k];
     return (
       this.alive &&
       s.wantPlay &&
+      s.played &&
       !s.playing &&
       !s.ended &&
       s.url !== null &&
@@ -1248,23 +1351,184 @@ export class ReelPoolController {
     );
   }
 
-  /** Tells the slot's player to play again (a no-op for a player that already plays). */
+  /** The visible slot's settled item is meant to play and has not started yet (its first `readyToPlay` nudges it). */
+  private waitingToStart(k: number): boolean {
+    const s = this.slots[k];
+    return this.alive && s.wantPlay && !s.played && !s.playing && s.url !== null && s.doneSeq === s.seq && s.index === this.active;
+  }
+
+  /** The slot's player has no data to play (any status but `readyToPlay`; an error goes its own way). */
+  private stallStatus(k: number): boolean {
+    const status = this.statusOf(k);
+    return status !== null && status !== "readyToPlay" && status !== "error";
+  }
+
+  /** Tells the slot's player to play again (a no-op for a player that already plays); never while the app is inactive. */
   private nudge(k: number): void {
+    if (this.inactive) return;
     safe(() => this.players[k].play());
   }
 
-  /** While the slot stays stopped and wanted, it is told to play again every STALL_RESUME_MS. */
+  private currentTimeOf(k: number): number {
+    let t = 0;
+    safe(() => {
+      const v = this.players[k].currentTime;
+      if (typeof v === "number" && Number.isFinite(v)) t = v;
+    });
+    return t;
+  }
+
+  /** A stall starts: logged (STALL_LOG_MAX per load), its progress noted, and the check armed. */
+  private markStall(k: number): void {
+    const s = this.slots[k];
+    s.stalled = true;
+    s.nudges = 0;
+    s.stallTime = this.currentTimeOf(k);
+    s.stallBuffered = this.buffered(k);
+    s.stallAt = this.now();
+    if (s.stalls < STALL_LOG_MAX) {
+      s.stalls += 1;
+      reelPoolWarn("stall", {
+        slot: k,
+        index: s.index,
+        count: s.stalls,
+        at: s.lastTime,
+        buffered: s.stallBuffered,
+        status: this.statusOf(k),
+        file: redactReelUrl(s.url),
+      });
+    }
+    this.armResume(k);
+  }
+
+  /** The stall (or the pending stop check) is over: the player plays, or the controller paused it. */
+  private endStall(k: number): void {
+    const s = this.slots[k];
+    s.stalled = false;
+    s.nudges = 0;
+    this.clearResume(k);
+  }
+
+  /** Checks the stopped slot again every STALL_RESUME_MS while it stays stopped and wanted. */
   private armResume(k: number): void {
     if (this.resumeTimers[k]) return;
     this.resumeTimers[k] = setTimeout(
       guardReels("player.stall_resume", () => {
         this.resumeTimers[k] = null;
-        if (!this.shouldResume(k)) return;
-        this.nudge(k);
-        this.armResume(k);
+        this.stopTick(k);
       }),
       STALL_RESUME_MS,
     );
+  }
+
+  /**
+   * One check of a reel that stopped on its own (round 5). Inactive: nothing
+   * is done and the time does not count. Still `readyToPlay`: the OS paused
+   * it, so it stays paused until the athlete resumes it. Otherwise a stall:
+   * nudged (STALL_NUDGE_MAX per stall) and escalated once neither its
+   * currentTime nor its buffered position moved for STALL_ESCALATE_MS.
+   */
+  private stopTick(k: number): void {
+    const s = this.slots[k];
+    if (!this.stoppedWhileWanted(k)) {
+      s.stalled = false;
+      s.nudges = 0;
+      return;
+    }
+    const time = this.currentTimeOf(k);
+    const buffered = this.buffered(k);
+    if (this.inactive) {
+      // Data back while inactive is not resumed (see statusChanged).
+      if (s.stalled && this.statusOf(k) === "readyToPlay") {
+        s.stalled = false;
+        s.nudges = 0;
+      }
+      if (s.stalled) {
+        s.stallTime = time;
+        s.stallBuffered = buffered;
+        s.stallAt = this.now();
+      }
+      this.armResume(k);
+      return;
+    }
+    const status = this.statusOf(k);
+    if (status === null || status === "error") return;
+    if (status === "readyToPlay") {
+      if (s.stalled) {
+        // Data came back (its statusChange may still be on its way): one
+        // nudge, as that event gives; still stopped at the next check is the OS's pause.
+        s.stalled = false;
+        s.nudges = 0;
+        this.nudge(k);
+        this.armResume(k);
+        return;
+      }
+      this.osPause(k, status);
+      return;
+    }
+    if (!s.stalled) {
+      this.markStall(k);
+      return;
+    }
+    if (time > s.stallTime + 0.05 || buffered > s.stallBuffered + 0.05) {
+      // Slow but moving: the clock starts again.
+      s.stallTime = time;
+      s.stallBuffered = buffered;
+      s.stallAt = this.now();
+    } else if (this.now() - s.stallAt >= STALL_ESCALATE_MS) {
+      this.escalateStall(k, buffered);
+      return;
+    }
+    if (s.nudges < STALL_NUDGE_MAX) {
+      s.nudges += 1;
+      this.nudge(k);
+    }
+    this.armResume(k);
+  }
+
+  /**
+   * The OS stopped the visible reel while its item could play (round 5:
+   * headphones unplugged, a call, Siri, Music taking the audio): it stays
+   * paused, shown as paused, until the athlete resumes it. Never nudged.
+   */
+  private osPause(k: number, status: string): void {
+    const s = this.slots[k];
+    reelPoolWarn("os_pause", {
+      slot: k,
+      index: s.index,
+      at: s.lastTime,
+      status,
+      file: redactReelUrl(s.url),
+    });
+    this.osPaused = true;
+    this.applyPlayback();
+    this.emit();
+  }
+
+  /**
+   * A stall that made no progress for STALL_ESCALATE_MS climbs the page's
+   * stall ladder (round 5): reload (only when the reel is not whole in the
+   * buffer), then a fresh player, then the page. The ladder level is kept
+   * across playing frames, so it always ends in Try again.
+   */
+  private escalateStall(k: number, buffered: number): void {
+    const s = this.slots[k];
+    const complete = this.bufferedWhole(k, buffered);
+    reelPoolWarn("stall_stuck", {
+      slot: k,
+      index: s.index,
+      at: s.lastTime,
+      buffered,
+      complete,
+      nudges: s.nudges,
+      status: this.statusOf(k),
+      level: s.stallLevel,
+      file: redactReelUrl(s.url),
+    });
+    this.endStall(k);
+    s.recoveryLevel = Math.max(s.recoveryLevel, s.stallLevel);
+    this.recover(k, "playback_stall", complete);
+    s.stallLevel = Math.max(s.stallLevel, s.recoveryLevel);
   }
 
   private clearResume(k: number): void {
@@ -1304,7 +1568,7 @@ export class ReelPoolController {
     this.clearStart(k);
     let step: RecoveryStep;
     // A reload of the same item would start its download over: only when nothing is arriving (round 4).
-    if (reason === "stuck" && s.recoveryLevel < 1 && !s.broken && !downloading) step = "reload";
+    if ((reason === "stuck" || reason === "playback_stall") && s.recoveryLevel < 1 && !s.broken && !downloading) step = "reload";
     else if (s.recoveryLevel < 2 && this.canFresh()) step = "fresh_player";
     else step = "page";
     if (step === "reload") {
@@ -1399,7 +1663,7 @@ export class ReelPoolController {
     s.broken = false;
     s.playing = false;
     this.clearStall(k);
-    this.clearResume(k);
+    this.endStall(k);
     s.bufferMode = null;
     const muted = this.muted;
     if (muted !== null) safe(() => (fresh!.muted = muted));

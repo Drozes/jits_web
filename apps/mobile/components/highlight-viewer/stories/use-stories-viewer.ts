@@ -104,6 +104,13 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
   const [dragging, setDraggingState] = React.useState(false);
   const [exhausted, setExhausted] = React.useState(!session?.loadMore);
   const [userPaused, setUserPaused] = React.useState(false);
+  // The pool may pause the reel itself (an OS pause, round 5) or resume it (a hold released): the Play / Pause action follows it.
+  React.useEffect(() => {
+    const off = pool.subscribe(() => setUserPaused(pool.isUserPaused()));
+    return () => {
+      off();
+    };
+  }, [pool]);
   const [skipDue, setSkipDue] = React.useState<number | null>(null);
   const [singleInfo, setSingleInfo] = React.useState<StoriesViewerModel["singleInfo"]>(null);
   const screenReader = useScreenReaderEnabled();

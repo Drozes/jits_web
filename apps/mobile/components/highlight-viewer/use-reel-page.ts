@@ -54,9 +54,11 @@ export function useReelPage(detail: HighlightDetail, source: HighlightShareSourc
   }, [canManage, detail.highlightId, openImprove, source]);
 
   const src = my.source;
+  const { signedAt, signMaxAgeMs } = my;
+  // The signature's real age (round 5): a URL from the cache may be up to 45 min old already.
   React.useEffect(() => {
-    pool.offer(index, src ? `${detail.highlightId}:${src.version}` : "", src);
-  }, [pool, index, detail.highlightId, src]);
+    pool.offer(index, src ? `${detail.highlightId}:${src.version}` : "", src, signedAt ?? undefined, signMaxAgeMs);
+  }, [pool, index, detail.highlightId, src, signedAt, signMaxAgeMs]);
   const { onPlayerError } = my;
   React.useEffect(() => {
     pool.onError(index, onPlayerError);

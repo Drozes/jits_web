@@ -268,8 +268,14 @@ export function useReelPlayerPool(): ReelPoolController {
     const app = AppState.addEventListener(
       "change",
       guardReels("app_state", (next) => {
+        // "inactive" (Control Center, Siri, the notification shade, a call
+        // banner) does not pause the reel, but nothing is nudged or resumed
+        // while it lasts (round 5: the audio may belong to someone else).
         if (next === "background") pool.setAppActive(false);
-        else if (next === "active") pool.setAppActive(true);
+        else if (next === "active") {
+          pool.setInactive(false);
+          pool.setAppActive(true);
+        } else if (next === "inactive") pool.setInactive(true);
       }),
     );
     return () => {

@@ -14,6 +14,8 @@ import {
   NEIGHBOUR_LOAD_DELAY_MS,
   PLAY_START_MAX_WAIT_MS,
   PLAY_START_TIMEOUT_MS,
+  STALL_ESCALATE_MS,
+  STALL_NUDGE_MAX,
   STALL_RESUME_MS,
   redactReelUrl,
   ReelPoolController,
@@ -1641,12 +1643,14 @@ describe("start now, hitch if needed (jits-19w7.5 round 4)", () => {
   const steps = (recovered: jest.Mock) => recovered.mock.calls.map((c) => c[1]);
   const stallLines = () => warn.mock.calls.filter((c) => c[0] === "[reel-pool] stall");
 
-  it("a stall after the first playing frame is a hitch: the reel is told to play again until it does, never recovered", async () => {
+  it("a stall after the first playing frame is nudged until it plays (round 4); one that makes no progress for STALL_ESCALATE_MS is reloaded (round 5)", async () => {
     const { pool, players, recovered } = pool1();
     await flush();
     plays(pool, players[0].url);
     players[0].play.mockClear();
-    // AVPlayer with waitsToMinimizeStalling off stops when its buffer runs dry.
+    // AVPlayer with waitsToMinimizeStalling off stops when its buffer runs dry (expo-video: loading).
+    players[0].buffering = true;
+    players[0].status = "loading";
     players[0].playing = false;
     pool.playingChanged(0, false);
     expect(players[0].play).not.toHaveBeenCalled();
@@ -1658,11 +1662,18 @@ describe("start now, hitch if needed (jits-19w7.5 round 4)", () => {
     pool.playingChanged(0, true);
     jest.advanceTimersByTime(STALL_RESUME_MS * 5);
     expect(players[0].play).toHaveBeenCalledTimes(4);
-    // No recovery step for a reel that already showed a playing frame, however long the stall.
-    pool.playingChanged(0, false);
-    jest.advanceTimersByTime(120_000);
     expect(recovered).not.toHaveBeenCalled();
-    expect(pool.snapshot(0).covered).toBe(false);
+    // A second stall with no progress at all: STALL_NUDGE_MAX nudges, then the ladder at STALL_ESCALATE_MS.
+    players[0].play.mockClear();
+    pool.playingChanged(0, false);
+    jest.advanceTimersByTime(STALL_ESCALATE_MS - STALL_RESUME_MS);
+    expect(players[0].play).toHaveBeenCalledTimes(STALL_NUDGE_MAX);
+    expect(recovered).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(STALL_RESUME_MS);
+    expect(steps(recovered)).toEqual(["reload"]);
+    expect(recovered.mock.calls[0][2]).toBe("playback_stall");
+    expect(players[0].replaceAsync).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledWith("[reel-pool] stall_stuck", expect.stringContaining('"complete":false'));
     expect(stallLines()).toHaveLength(2);
     expect(stallLines()[0][1]).toContain('"count":1');
   });
@@ -1809,5 +1820,324 @@ describe("start now, hitch if needed (jits-19w7.5 round 4)", () => {
     expect(recovered).not.toHaveBeenCalled();
     expect(pool.snapshot(0).covered).toBe(false);
     expect(players[0].replaceAsync).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("only real stalls are nudged; OS pauses stay paused; mid-play stall watch (jits-19w7.5 round 5)", () => {
+  let warn: jest.SpyInstance;
+  beforeEach(() => {
+    jest.useFakeTimers();
+    warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    warn.mockRestore();
+  });
+
+  function playingPool(opts: { buffered?: () => number; duration?: number } = {}) {
+    const players = [fakePlayer(), fakePlayer(), fakePlayer()];
+    const made: Fake[] = [];
+    const freshPlayer = jest.fn(() => {
+      const p = fakePlayer();
+      made.push(p);
+      return p;
+    });
+    const recovered = jest.fn();
+    const pool = new TestPool(players as never, { recovered, freshPlayer: freshPlayer as never });
+    const onError = jest.fn();
+    pool.onError(0, onError);
+    pool.offer(0, "h0:1", src(0));
+    pool.setActive(0, 1);
+    if (opts.buffered) Object.defineProperty(players[0], "bufferedPosition", { get: opts.buffered });
+    if (opts.duration) Object.defineProperty(players[0], "duration", { get: () => opts.duration });
+    return { pool, players, made, recovered, onError };
+  }
+
+  async function startPlaying(pool: ReelPoolController, p: Fake, k = 0) {
+    await flush();
+    p.status = "readyToPlay";
+    pool.sourceLoaded(k, p.url);
+    pool.firstFrame(k);
+    pool.playingChanged(k, true);
+    p.play.mockClear();
+  }
+
+  /** The player stops on its own with `status` (expo-video's status at that moment). */
+  function stops(pool: ReelPoolController, p: Fake, status: string, k = 0) {
+    p.status = status;
+    p.playing = false;
+    p.buffering = status !== "readyToPlay";
+    pool.playingChanged(k, false);
+  }
+
+  const steps = (recovered: jest.Mock) => recovered.mock.calls.map((c) => c[1]);
+  const lines = (event: string) => warn.mock.calls.filter((c) => c[0] === `[reel-pool] ${event}`);
+
+  describe("OS pauses (headphones unplugged, audio interruptions)", () => {
+    it("a stop while the item stays readyToPlay is never nudged: the reel stays paused and shows it", async () => {
+      const { pool, players, recovered } = playingPool();
+      await startPlaying(pool, players[0]);
+      const emitted = jest.fn();
+      pool.subscribe(emitted);
+      // AirPods out: Apple pauses the AVPlayer on the route change; the item can still play.
+      stops(pool, players[0], "readyToPlay");
+      // The route change can re-send readyToPlay: still no play().
+      pool.statusChanged(0, "readyToPlay");
+      jest.advanceTimersByTime(STALL_RESUME_MS);
+      expect(players[0].play).not.toHaveBeenCalled();
+      expect(pool.snapshot(0).paused).toBe(true);
+      expect(pool.isUserPaused()).toBe(true);
+      expect(emitted).toHaveBeenCalled();
+      expect(lines("os_pause")).toHaveLength(1);
+      // However long it sits there: no nudge, no recovery, no stall log.
+      jest.advanceTimersByTime(120_000);
+      pool.statusChanged(0, "readyToPlay");
+      expect(players[0].play).not.toHaveBeenCalled();
+      expect(players[0].pause).toHaveBeenCalled();
+      expect(recovered).not.toHaveBeenCalled();
+      expect(lines("stall")).toHaveLength(0);
+    });
+
+    it("the athlete resumes an OS pause: Play (accessibility, magic tap) or a hold released", async () => {
+      const { pool, players } = playingPool();
+      await startPlaying(pool, players[0]);
+      stops(pool, players[0], "readyToPlay");
+      jest.advanceTimersByTime(STALL_RESUME_MS);
+      expect(pool.snapshot(0).paused).toBe(true);
+      // Play (C-V14 / magic tap toggles it).
+      pool.toggle(0);
+      expect(players[0].play).toHaveBeenCalledTimes(1);
+      expect(pool.snapshot(0).paused).toBe(false);
+      pool.playingChanged(0, true);
+      // The OS pauses it again; this time a hold, released, resumes it.
+      players[0].play.mockClear();
+      stops(pool, players[0], "readyToPlay");
+      jest.advanceTimersByTime(STALL_RESUME_MS);
+      expect(pool.snapshot(0).paused).toBe(true);
+      pool.setHeld(true);
+      expect(players[0].play).not.toHaveBeenCalled();
+      pool.setHeld(false);
+      expect(players[0].play).toHaveBeenCalledTimes(1);
+      expect(pool.isUserPaused()).toBe(false);
+    });
+
+    it("a hold released while the player stays stopped (readyToPlay) is checked again: the OS still holds it, so it shows paused", async () => {
+      const { pool, players } = playingPool();
+      await startPlaying(pool, players[0]);
+      pool.setHeld(true);
+      pool.playingChanged(0, false);
+      players[0].play.mockImplementation(() => undefined); // play() does not take (an interruption is on)
+      pool.setHeld(false);
+      expect(players[0].play).toHaveBeenCalledTimes(1);
+      jest.advanceTimersByTime(STALL_RESUME_MS);
+      expect(players[0].play).toHaveBeenCalledTimes(1);
+      expect(pool.snapshot(0).paused).toBe(true);
+    });
+
+    it("a quick hold whose stale playingChange(false) lands after the release is not an OS pause (it plays within the check)", async () => {
+      const { pool, players } = playingPool();
+      await startPlaying(pool, players[0]);
+      pool.setHeld(true);
+      pool.setHeld(false);
+      // The pause's event arrives after the release, then the play's.
+      pool.playingChanged(0, false);
+      pool.playingChanged(0, true);
+      jest.advanceTimersByTime(STALL_RESUME_MS * 5);
+      expect(pool.snapshot(0).paused).toBe(false);
+      expect(lines("os_pause")).toHaveLength(0);
+    });
+
+    it("the status catching up after the stop (loading) makes it a stall after all: nudged, never paused", async () => {
+      const { pool, players } = playingPool();
+      await startPlaying(pool, players[0]);
+      stops(pool, players[0], "readyToPlay");
+      // isPlaybackBufferEmpty's KVO lands after timeControlStatus's.
+      players[0].status = "loading";
+      players[0].buffering = true;
+      pool.statusChanged(0, "loading");
+      jest.advanceTimersByTime(STALL_RESUME_MS);
+      expect(players[0].play).toHaveBeenCalledTimes(1);
+      expect(pool.snapshot(0).paused).toBe(false);
+      expect(lines("stall")).toHaveLength(1);
+    });
+
+    it("data back after a stall gives one nudge; a player that still does not play (an OS pause meanwhile) then shows paused, nudged no more", async () => {
+      const { pool, players } = playingPool();
+      await startPlaying(pool, players[0]);
+      stops(pool, players[0], "loading");
+      jest.advanceTimersByTime(STALL_RESUME_MS * 2);
+      expect(players[0].play).toHaveBeenCalledTimes(2);
+      players[0].play.mockClear();
+      players[0].play.mockImplementation(() => undefined);
+      players[0].status = "readyToPlay";
+      pool.statusChanged(0, "readyToPlay");
+      expect(players[0].play).toHaveBeenCalledTimes(1);
+      pool.statusChanged(0, "readyToPlay");
+      jest.advanceTimersByTime(STALL_RESUME_MS * 30);
+      expect(players[0].play).toHaveBeenCalledTimes(1);
+      expect(pool.snapshot(0).paused).toBe(true);
+    });
+  });
+
+  describe("app inactive (Control Center, Siri, notification shade)", () => {
+    it("inactive alone does not pause the reel", async () => {
+      const { pool, players } = playingPool();
+      await startPlaying(pool, players[0]);
+      players[0].pause.mockClear();
+      pool.setInactive(true);
+      expect(players[0].pause).not.toHaveBeenCalled();
+      expect(pool.snapshot(0).paused).toBe(false);
+    });
+
+    it("a stall while inactive is never nudged nor escalated; the clock starts when active again", async () => {
+      const { pool, players, recovered } = playingPool();
+      await startPlaying(pool, players[0]);
+      pool.setInactive(true);
+      stops(pool, players[0], "loading");
+      jest.advanceTimersByTime(STALL_ESCALATE_MS * 4);
+      expect(players[0].play).not.toHaveBeenCalled();
+      expect(recovered).not.toHaveBeenCalled();
+      // Data back while inactive: not resumed either (Music may own the audio now).
+      pool.setInactive(false);
+      jest.advanceTimersByTime(STALL_RESUME_MS);
+      expect(players[0].play).toHaveBeenCalledTimes(1);
+      jest.advanceTimersByTime(STALL_ESCALATE_MS - STALL_RESUME_MS * 2);
+      expect(recovered).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(STALL_RESUME_MS);
+      expect(steps(recovered)).toEqual(["reload"]);
+    });
+
+    it("data back while inactive is not resumed: once active, the stopped reel shows paused", async () => {
+      const { pool, players } = playingPool();
+      await startPlaying(pool, players[0]);
+      stops(pool, players[0], "loading");
+      pool.setInactive(true);
+      players[0].status = "readyToPlay";
+      pool.statusChanged(0, "readyToPlay");
+      jest.advanceTimersByTime(STALL_RESUME_MS * 10);
+      expect(players[0].play).not.toHaveBeenCalled();
+      pool.setInactive(false);
+      jest.advanceTimersByTime(STALL_RESUME_MS * 10);
+      expect(players[0].play).not.toHaveBeenCalled();
+      expect(pool.snapshot(0).paused).toBe(true);
+    });
+
+    it("an OS pause while inactive (Siri, Control Center Music) is not resumed and shows paused once active", async () => {
+      const { pool, players } = playingPool();
+      await startPlaying(pool, players[0]);
+      pool.setInactive(true);
+      stops(pool, players[0], "readyToPlay");
+      jest.advanceTimersByTime(30_000);
+      expect(players[0].play).not.toHaveBeenCalled();
+      pool.setInactive(false);
+      jest.advanceTimersByTime(STALL_RESUME_MS);
+      expect(players[0].play).not.toHaveBeenCalled();
+      expect(pool.snapshot(0).paused).toBe(true);
+    });
+
+    it("the start watch neither nudges nor recovers while inactive", async () => {
+      const { pool, players, recovered } = playingPool({ buffered: (() => { let b = 0; return () => (b += 1); })() });
+      players[0].buffering = true;
+      players[0].status = "loading";
+      await flush();
+      players[0].play.mockClear();
+      pool.setInactive(true);
+      jest.advanceTimersByTime(PLAY_START_MAX_WAIT_MS * 3);
+      expect(players[0].play).not.toHaveBeenCalled();
+      expect(recovered).not.toHaveBeenCalled();
+      pool.setInactive(false);
+      jest.advanceTimersByTime(PLAY_START_TIMEOUT_MS);
+      expect(players[0].play).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("nudge cap and mid-play stall watch", () => {
+    it("a stall is nudged at most STALL_NUDGE_MAX times by timer; data coming back still nudges", async () => {
+      let b = 0;
+      const { pool, players, recovered } = playingPool({ buffered: () => (b += 0.5) });
+      await startPlaying(pool, players[0]);
+      stops(pool, players[0], "loading");
+      jest.advanceTimersByTime(120_000);
+      expect(players[0].play).toHaveBeenCalledTimes(STALL_NUDGE_MAX);
+      // Slow but arriving: never escalated.
+      expect(recovered).not.toHaveBeenCalled();
+      players[0].status = "readyToPlay";
+      pool.statusChanged(0, "readyToPlay");
+      expect(players[0].play).toHaveBeenCalledTimes(STALL_NUDGE_MAX + 1);
+    });
+
+    it("a slow download whose playback still creeps forward is never escalated", async () => {
+      let t = 3;
+      const { pool, players, recovered } = playingPool();
+      Object.defineProperty(players[0], "currentTime", { get: () => (t += 0.2), set: () => undefined, configurable: true });
+      await startPlaying(pool, players[0]);
+      stops(pool, players[0], "loading");
+      jest.advanceTimersByTime(STALL_ESCALATE_MS * 8);
+      expect(recovered).not.toHaveBeenCalled();
+    });
+
+    it("a stall that never progresses climbs the ladder across playing frames: reload, fresh player, then the page", async () => {
+      const { pool, players, made, recovered, onError } = playingPool();
+      await startPlaying(pool, players[0]);
+      stops(pool, players[0], "loading");
+      jest.advanceTimersByTime(STALL_ESCALATE_MS);
+      expect(steps(recovered)).toEqual(["reload"]);
+      // The reload plays (a playing frame resets the start ladder, not the stall one), then stalls again.
+      players[0].buffering = false;
+      await startPlaying(pool, players[0]);
+      stops(pool, players[0], "loading");
+      jest.advanceTimersByTime(STALL_ESCALATE_MS);
+      expect(steps(recovered)).toEqual(["reload", "fresh_player"]);
+      expect(pool.playerOf(0)).toBe(made[0]);
+      await startPlaying(pool, made[0]);
+      stops(pool, made[0], "loading");
+      jest.advanceTimersByTime(STALL_ESCALATE_MS);
+      expect(steps(recovered)).toEqual(["reload", "fresh_player", "page"]);
+      expect(recovered.mock.calls.map((c) => c[2])).toEqual(["playback_stall", "playback_stall", "playback_stall"]);
+      expect(onError).toHaveBeenCalledTimes(1);
+    });
+
+    it("a stalled reel whose whole file is buffered skips the reload (fresh player first)", async () => {
+      const { pool, players, recovered } = playingPool({ buffered: () => 28, duration: 28 });
+      await startPlaying(pool, players[0]);
+      stops(pool, players[0], "loading");
+      jest.advanceTimersByTime(STALL_ESCALATE_MS);
+      expect(steps(recovered)).toEqual(["fresh_player"]);
+      expect(warn).toHaveBeenCalledWith("[reel-pool] stall_stuck", expect.stringContaining('"complete":true'));
+    });
+
+    it("Try again and a new page start the stall ladder over", async () => {
+      const { pool, players, recovered } = playingPool();
+      await startPlaying(pool, players[0]);
+      stops(pool, players[0], "loading");
+      jest.advanceTimersByTime(STALL_ESCALATE_MS);
+      expect(steps(recovered)).toEqual(["reload"]);
+      pool.resetRecovery(0);
+      players[0].buffering = false;
+      await startPlaying(pool, players[0]);
+      stops(pool, players[0], "loading");
+      jest.advanceTimersByTime(STALL_ESCALATE_MS);
+      expect(steps(recovered)).toEqual(["reload", "reload"]);
+    });
+
+    it("a hold, a sheet, a blur or the background during a stall stop the watch; the clock starts over after", async () => {
+      const { pool, players, recovered } = playingPool();
+      await startPlaying(pool, players[0]);
+      stops(pool, players[0], "loading");
+      jest.advanceTimersByTime(STALL_ESCALATE_MS - STALL_RESUME_MS);
+      pool.setSuspended(true);
+      jest.advanceTimersByTime(STALL_ESCALATE_MS * 2);
+      expect(recovered).not.toHaveBeenCalled();
+      pool.setAppActive(false);
+      pool.setSuspended(false);
+      jest.advanceTimersByTime(STALL_ESCALATE_MS * 2);
+      expect(recovered).not.toHaveBeenCalled();
+      pool.setAppActive(true);
+      // Re-wanted: checked again, a fresh stall clock (the check, then STALL_ESCALATE_MS).
+      jest.advanceTimersByTime(STALL_ESCALATE_MS);
+      expect(recovered).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(STALL_RESUME_MS);
+      expect(steps(recovered)).toEqual(["reload"]);
+    });
   });
 });
