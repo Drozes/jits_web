@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/elo-system/button";
 import { usePalette } from "@/lib/theme/palette";
 import { TABULAR, typeStep } from "@/lib/typography";
 import { filmRowA11yLabel, type FilmRow } from "@/lib/video/film-status";
-import { BEST_ANGLE } from "@/lib/video/video-status-copy";
+import { BEST_ANGLE, REMINDER_DISMISS_COPY } from "@/lib/video/video-status-copy";
 import { DISCARD_LABEL, TRY_AGAIN_A11Y, TRY_AGAIN_LABEL } from "@/lib/video/use-upload-actions";
 import { CONTROL_HEIGHT } from "./film-status-bits";
 import { FilmRowInfo, rowUploading } from "./film-row-info";
@@ -20,6 +20,10 @@ interface FilmStatusRowProps {
   watchLabel?: (row: FilmRow) => string;
   onRetry: () => void;
   onDiscard: () => void;
+  /** "I didn't film this" (jits-8pyo); the row is not offered it without one. */
+  onDismissReminder?: () => void;
+  /** "Stop reminders" after a Discard here (jits-8pyo); the row is not offered it without one. */
+  onStopReminders?: () => void;
   /**
    * A trailing control for a playable row, beside its Watch control (match detail's Save to Photos, for an athlete
    * of the match). Absent: the shipped row, unchanged (the verdict, the timekeeper's film).
@@ -33,7 +37,7 @@ interface FilmStatusRowProps {
  * chevron; any other row is one accessible element (deck 10.2) with its
  * 44 px Try again or Discard beside it.
  */
-export function FilmStatusRow({ row, last, onWatch, watchLabel, onRetry, onDiscard, rowAction }: FilmStatusRowProps) {
+export function FilmStatusRow({ row, last, onWatch, watchLabel, onRetry, onDiscard, onDismissReminder, onStopReminders, rowAction }: FilmStatusRowProps) {
   const p = usePalette();
   const border = last ? undefined : { borderBottomWidth: 1, borderBottomColor: p.hairline };
   const uploading = rowUploading(row);
@@ -91,6 +95,26 @@ export function FilmStatusRow({ row, last, onWatch, watchLabel, onRetry, onDisca
       {row.action === "discard" ? (
         // A quiet secondary action, never red (deck 12).
         <Button testID={`film-row-discard-${row.key}`} variant="ghost" height={CONTROL_HEIGHT} label={DISCARD_LABEL} onPress={onDiscard} />
+      ) : null}
+      {row.action === "dismiss" && onDismissReminder ? (
+        <Button
+          testID={`film-row-dismiss-${row.key}`}
+          variant="ghost"
+          height={CONTROL_HEIGHT}
+          label={REMINDER_DISMISS_COPY.label}
+          accessibilityLabel={REMINDER_DISMISS_COPY.a11y}
+          onPress={onDismissReminder}
+        />
+      ) : null}
+      {row.action === "stopReminders" && onStopReminders ? (
+        <Button
+          testID={`film-row-stop-reminders-${row.key}`}
+          variant="ghost"
+          height={CONTROL_HEIGHT}
+          label={REMINDER_DISMISS_COPY.stopLabel}
+          accessibilityLabel={REMINDER_DISMISS_COPY.stopA11y}
+          onPress={onStopReminders}
+        />
       ) : null}
     </View>
   );

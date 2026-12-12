@@ -57,6 +57,10 @@
  *   exit like a highlight: the server refuses an Accept during a real match,
  *   but nothing refuses one during practice, and the match would open over
  *   the practice screen and its camera.
+ * - Upload reminders (jr_be-1m4s): open the match page with
+ *   `?from=upload_reminder` (or the Film tab for several matches), are held
+ *   during a match, and show no foreground banner during a match or when the
+ *   upload is already running on this phone.
  * - Sign-out: `resetNotificationRouterReady()` forgets readiness and drops
  *   every held tap, so the next account never gets the previous one's tap.
  *
@@ -68,6 +72,8 @@ import { router } from "expo-router";
 import { HOME_HREF, isRetiredRoute } from "@/lib/deep-links/retired-routes";
 import { isInArenaMatch, isInArenaMatchFor, isInPracticeOnly, subscribeArenaMatch } from "@/lib/arena/arena-store";
 import { isTabRootHref, openHref } from "@/lib/deep-links/tab-root-route";
+import { getMatchUpload } from "@/lib/video/match-upload-store";
+import { UPLOAD_REMINDER_FROM, UPLOAD_REMINDER_PUSH_TYPE } from "./upload-reminder";
 import {
   isTimekeepSheetOpenFor,
   isTimekeepTapHeld,
@@ -109,6 +115,7 @@ interface NotificationData {
   timekeep_href?: unknown;
   admin_href?: unknown;
   match_id?: unknown;
+  match_ids?: unknown;
   kind?: unknown;
   reason?: unknown;
 }
@@ -329,9 +336,85 @@ export function isMatchVideoNotification(data: unknown): boolean {
   return typeof d.type === "string" && MATCH_VIDEO_PUSH_TYPES.has(d.type);
 }
 
+/**
+ * The upload reminder push (jr_be-1m4s, upload reminders PLAN 2.4): this
+ * phone recorded a match whose film has not reached the server. `data = {
+ * type, id: <match_id>, match_ids: [...], route }`, where `route` is
+ * `/match-detail/<id>` for one match and `/matches` (the Film tab) for
+ * several. The match detail link is opened with `?from=upload_reminder`, so
+ * the page can resume a parked upload once (`shouldRetryFromReminder`).
+ */
+export { UPLOAD_REMINDER_FROM, UPLOAD_REMINDER_PUSH_TYPE };
+
+/** The Film tab (route `matches`), a reminder about several matches. */
+const UPLOAD_REMINDER_MULTI_ROUTE = "/matches";
+
+/** Case-insensitive; ids are lowercased before use, as the upload store keys them. */
+const MATCH_ID_RE = /^[0-9a-f-]{36}$/i;
+
+/** An upload reminder push. */
+export function isUploadReminderNotification(data: unknown): boolean {
+  return ((data ?? {}) as NotificationData).type === UPLOAD_REMINDER_PUSH_TYPE;
+}
+
+/**
+ * `match_ids` as sent: normally a JSON array, but tolerate a JSON string of
+ * one, a comma-separated string, or nothing (push providers can stringify
+ * nested data).
+ */
+function rawMatchIds(v: unknown): unknown[] {
+  if (Array.isArray(v)) return v;
+  if (typeof v !== "string" || v.trim() === "") return [];
+  const t = v.trim();
+  if (t.startsWith("[")) {
+    try {
+      const parsed: unknown = JSON.parse(t);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return t.split(",").map((x) => x.trim());
+}
+
+/** Every match an upload reminder is about (`match_ids`, else `id`), validated. */
+export function uploadReminderMatchIds(data: unknown): string[] {
+  if (!isUploadReminderNotification(data)) return [];
+  const d = (data ?? {}) as NotificationData;
+  const ids = rawMatchIds(d.match_ids)
+    .filter((v): v is string => typeof v === "string" && MATCH_ID_RE.test(v))
+    .map((v) => v.toLowerCase());
+  if (ids.length > 0) return [...new Set(ids)];
+  return typeof d.id === "string" && MATCH_ID_RE.test(d.id) ? [d.id.toLowerCase()] : [];
+}
+
+/**
+ * Where an upload reminder leads: its `/matches` route, else the match page
+ * of `data.id` (also when `route` is missing or malformed), always tagged
+ * `from=upload_reminder`. Null when it names no match.
+ */
+function uploadReminderTarget(d: NotificationData): string | null {
+  const route = typeof d.route === "string" ? d.route.trim() : "";
+  if (route === UPLOAD_REMINDER_MULTI_ROUTE) return route;
+  const fromRoute = MATCH_DETAIL_ROUTE_RE.test(route) ? route.replace("/(app)", "") : null;
+  const target = fromRoute ?? (typeof d.id === "string" && MATCH_ID_RE.test(d.id) ? `/match-detail/${d.id.toLowerCase()}` : null);
+  return target ? `${target}?from=${UPLOAD_REMINDER_FROM}` : null;
+}
+
+/**
+ * A reminder with no reason to show a banner now: every match it names is
+ * already uploading on this phone (the strip says so). During a match the
+ * banner is quiet for any reminder (see `setupNotificationHandlers`).
+ */
+export function isUploadReminderAlreadyRunning(data: unknown): boolean {
+  const ids = uploadReminderMatchIds(data);
+  return ids.length > 0 && ids.every((id) => getMatchUpload(id)?.status === "uploading");
+}
+
 /** Where a tapped notification leads, or null when it carries nowhere to go. */
 export function notificationTarget(data: unknown): string | null {
   const d = (data ?? {}) as NotificationData;
+  if (isUploadReminderNotification(d)) return uploadReminderTarget(d);
   let route: string | null =
     typeof d.route === "string" && d.route.trim().length > 0 ? d.route : null;
   if (!route) route = inviteHref(d);
@@ -360,7 +443,7 @@ export function isHighlightNotification(data: unknown): boolean {
 
 /**
  * A tap that waits for the match to end: a highlight or a match video push
- * (film ready, no film), an admin's push (TK-N12 timekeeper review, a 24
+ * (film ready, no film), an upload reminder (jr_be-1m4s), an admin's push (TK-N12 timekeeper review, a 24
  * hour target, or an unlisted gym alert), an unlisted gym push (published,
  * merged, detached; jits-6mk1.5), or a timekeeper-mode push about another match (see
  * `isOtherMatchTimekeeperNotification`): never worth pushing a page over a
@@ -375,6 +458,7 @@ export function holdsDuringMatch(data: unknown): boolean {
   return (
     isHighlightNotification(data) ||
     isMatchVideoNotification(data) ||
+    isUploadReminderNotification(data) ||
     isAdminReviewNotification(data) ||
     isGymNotification(data) ||
     isOtherMatchTimekeeperNotification(data)
@@ -396,6 +480,9 @@ export function holdsDuringMatch(data: unknown): boolean {
  * target a non-tab-root screen, or be added to `holdsDuringMatch`.
  */
 export function dropsDuringMatch(data: unknown): boolean {
+  // An upload reminder about several matches opens the Film tab (a tab
+  // root), but it is still owed after the match: held, never dropped.
+  if (isUploadReminderNotification(data)) return false;
   const target = notificationTarget(data);
   return target !== null && isTabRootHref(target);
 }
@@ -535,9 +622,13 @@ export function setupNotificationHandlers(): void {
       } catch {
         // A banner is never worth breaking the notification over.
       }
+      // An upload reminder is quiet during a match, and when every match it
+      // names is already uploading on this phone.
       const quiet =
-        (isInArenaMatch() && (isHighlightNotification(data) || isMatchVideoNotification(data))) ||
-        isAboutCurrentMatch(data);
+        (isInArenaMatch() &&
+          (isHighlightNotification(data) || isMatchVideoNotification(data) || isUploadReminderNotification(data))) ||
+        isAboutCurrentMatch(data) ||
+        isUploadReminderAlreadyRunning(data);
       return {
         shouldPlaySound: false,
         shouldSetBadge: true,

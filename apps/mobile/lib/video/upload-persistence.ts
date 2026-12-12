@@ -365,6 +365,34 @@ export async function loadUploadJob(matchId: string): Promise<PendingUploadJob |
   return serialize(matchId, () => readRaw(matchId));
 }
 
+/**
+ * What this phone knows about a match's job (jits-8pyo): "found", "missing"
+ * (storage answered and holds no record), or "unknown" (storage could not be
+ * read, or the record is unreadable). `loadUploadJob` folds a failed read
+ * into null; a caller that must not claim "this phone has no clip" on a
+ * storage error reads this instead.
+ */
+export type UploadJobProbe = { state: "found"; job: PendingUploadJob } | { state: "missing" } | { state: "unknown" };
+
+export async function probeUploadJob(matchId: string): Promise<UploadJobProbe> {
+  return serialize(matchId, async (): Promise<UploadJobProbe> => {
+    let raw: string | null;
+    try {
+      raw = await AsyncStorage.getItem(keyFor(matchId));
+    } catch {
+      return { state: "unknown" };
+    }
+    if (!raw) return { state: "missing" };
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      // A malformed record is left for `readRaw` to drop; until then it is unknown.
+      return isValidJob(parsed) ? { state: "found", job: normaliseJob(parsed) } : { state: "unknown" };
+    } catch {
+      return { state: "unknown" };
+    }
+  });
+}
+
 /** Every persisted job, oldest first, with malformed records dropped. */
 export async function loadUploadJobs(): Promise<PendingUploadJob[]> {
   let keys: readonly string[];
@@ -505,6 +533,93 @@ export async function loadPendingAbandons(): Promise<PendingAbandon[]> {
       }
     } catch {
       /* skip */
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Pending upload reminder dismissals (jits-8pyo)
+// ---------------------------------------------------------------------------
+
+/**
+ * A `dismiss_match_upload_reminder` ("I didn't film this", or a Discard of a
+ * clip that never reached the server) the server has not taken yet. Written
+ * BEFORE the call, removed once the server takes it, and retried on the
+ * resume sweep (foreground, reconnect, launch), so a dismiss made offline
+ * still stops the reminders. Keyed by athlete: the RPC acts as the signed-in
+ * athlete, so only their own records are ever sent.
+ */
+export interface PendingReminderDismiss {
+  athleteId: string;
+  matchId: string;
+  createdAt: number;
+}
+
+export const PENDING_REMINDER_DISMISS_PREFIX = "elo-video-reminder-dismiss::";
+
+/**
+ * Reminders stop on their own after the next-day slot (upload reminders
+ * PLAN 8.1), so a dismiss still unsent after 3 days is dropped.
+ */
+export const REMINDER_DISMISS_RETENTION_MS = 3 * 24 * 60 * 60 * 1000;
+
+const pendingDismissKey = (athleteId: string, matchId: string) =>
+  `${PENDING_REMINDER_DISMISS_PREFIX}${athleteId}::${matchId}`;
+
+/** Save an unsent dismiss. Resolves false when it could not be persisted; never throws. */
+export async function savePendingReminderDismiss(rec: PendingReminderDismiss): Promise<boolean> {
+  try {
+    await AsyncStorage.setItem(pendingDismissKey(rec.athleteId, rec.matchId), JSON.stringify(rec));
+    return true;
+  } catch (err) {
+    console.warn(`[video] could not persist the pending reminder dismiss of ${rec.matchId}:`, err);
+    return false;
+  }
+}
+
+export async function removePendingReminderDismiss(athleteId: string, matchId: string): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(pendingDismissKey(athleteId, matchId));
+  } catch {
+    /* resent harmlessly next sweep: the RPC is idempotent */
+  }
+}
+
+/** This athlete's unsent dismisses, dropping expired and malformed records. */
+export async function loadPendingReminderDismisses(athleteId: string, now = Date.now()): Promise<PendingReminderDismiss[]> {
+  const prefix = `${PENDING_REMINDER_DISMISS_PREFIX}${athleteId}::`;
+  let keys: readonly string[];
+  try {
+    keys = await AsyncStorage.getAllKeys();
+  } catch {
+    return [];
+  }
+  const out: PendingReminderDismiss[] = [];
+  for (const key of keys) {
+    if (!key.startsWith(prefix)) continue;
+    try {
+      const raw = await AsyncStorage.getItem(key);
+      const rec = raw ? (JSON.parse(raw) as Partial<PendingReminderDismiss>) : null;
+      const valid =
+        rec &&
+        rec.athleteId === athleteId &&
+        typeof rec.matchId === "string" &&
+        key === pendingDismissKey(athleteId, rec.matchId) &&
+        typeof rec.createdAt === "number" &&
+        Number.isFinite(rec.createdAt);
+      if (!valid || now - (rec.createdAt as number) > REMINDER_DISMISS_RETENTION_MS) {
+        await AsyncStorage.removeItem(key);
+        continue;
+      }
+      out.push({ athleteId, matchId: rec.matchId as string, createdAt: rec.createdAt as number });
+    } catch {
+      // Unparseable: drop it rather than re-reading it on every sweep.
+      try {
+        await AsyncStorage.removeItem(key);
+      } catch {
+        /* nothing else to try */
+      }
     }
   }
   return out;

@@ -7,6 +7,8 @@
  *   2. Request permission (silently if already granted).
  *   3. Fetch the Expo push token (requires a physical device).
  *   4. Persist the token via the shared `registerPushDevice` mutation.
+ *   5. Best effort: record the device's time zone on that row
+ *      (`setPushDeviceTimezone`, upload reminder quiet hours, jr_be-1m4s).
  *
  * Returns a discriminated `RegisterPushResult` so callers can surface a
  * meaningful error / log line. Does NOT throw on permission denial -- it just
@@ -18,7 +20,7 @@ import * as Notifications from "expo-notifications";
 import Constants from "expo-constants";
 import { darkTokens } from "../tokens";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { registerPushDevice, removePushDeviceByToken } from "@jits/shared/api/mutations";
+import { registerPushDevice, removePushDeviceByToken, setPushDeviceTimezone } from "@jits/shared/api/mutations";
 
 /** The token this process registered for the signed-in athlete (for sign-out). */
 let registeredToken: string | null = null;
@@ -105,6 +107,35 @@ function deviceLabel(): string | undefined {
   return `${os} - ${model}`;
 }
 
+/**
+ * The device's IANA time zone, from Hermes Intl (no `expo-localization`: that
+ * is a native module and would need a build). Undefined when Intl cannot
+ * tell, and then nothing is sent (the server uses its default zone).
+ */
+export function deviceTimeZone(): string | undefined {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return typeof tz === "string" && tz.trim().length > 0 ? tz : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Never fails registration: an older server without the column refuses the
+ * write (PGRST204) and the reminder sweep then uses its default zone.
+ */
+async function recordTimeZone(supabase: SupabaseClient, athleteId: string, token: string): Promise<void> {
+  const timezone = deviceTimeZone();
+  if (!timezone) return;
+  try {
+    const res = await setPushDeviceTimezone(supabase, { athleteId, token, timezone });
+    if (!res.ok) console.warn(`[push] time zone not recorded: ${res.error.message}`);
+  } catch (err) {
+    console.warn("[push] time zone not recorded", err);
+  }
+}
+
 function resolveProjectId(): string | undefined {
   const fromExpoConfig = Constants?.expoConfig?.extra?.eas?.projectId as
     | string
@@ -160,6 +191,9 @@ export async function registerForPushNotifications(
   }
 
   // Signed out while this was in flight: the token is not this session's.
-  if (generation === signOutGeneration) registeredToken = token;
+  if (generation !== signOutGeneration) return { ok: true, token };
+  registeredToken = token;
+  // Fire and forget: registration never waits on the zone write.
+  void recordTimeZone(supabase, athleteId, token);
   return { ok: true, token };
 }
