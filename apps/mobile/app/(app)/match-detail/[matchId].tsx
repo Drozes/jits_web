@@ -24,6 +24,7 @@ import { usePalette } from "@/lib/theme/palette";
 import { ThemedStatusBar } from "@/lib/theme/themed-status-bar";
 import { angleWatchable, localAngleJob } from "@/lib/video/angle-status";
 import { useFilmStatus } from "@/lib/video/use-film-status";
+import { useUploadReminderRetry } from "@/lib/video/use-upload-reminder-retry";
 import { useAuth } from "@/lib/auth/hooks";
 import { useShowAnalysisLabels } from "@/lib/video/use-show-analysis-labels";
 import { deriveUploadBannerState, showRecorderBanner } from "@/lib/video/upload-banner-state";
@@ -50,7 +51,7 @@ import type { FilmRow } from "@/lib/video/film-status";
  * and suppresses challenge prompts. Reading an old match changes no presence.
  */
 export default function MatchDetailScreen() {
-  const { matchId } = useLocalSearchParams<{ matchId: string }>();
+  const { matchId, from } = useLocalSearchParams<{ matchId: string; from?: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const p = usePalette();
@@ -71,6 +72,7 @@ export default function MatchDetailScreen() {
     [state, data],
   );
   const filmStatus = useFilmStatus(matchId, athlete?.id, playable);
+  useUploadReminderRetry(matchId, from);
   const fsView = filmStatus.view;
   // The wave 2 film rows stand in when the status could not be read.
   const legacyFilm = !fsView && !filmStatus.loading;

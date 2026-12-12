@@ -94,6 +94,8 @@ const mockTouchRow = jest.fn();
 const mockFinalizeRow = jest.fn();
 const mockAbandonRow = jest.fn();
 const mockReadKey = jest.fn();
+const mockMarkRecordingSaved = jest.fn(async (_p: unknown): Promise<"ok" | "missing" | "failed"> => "ok");
+const mockDismissUploadReminder = jest.fn(async (_m: unknown): Promise<"ok" | "missing" | "failed"> => "ok");
 let mockKeySeq = 0;
 
 // The transport is doubled; the retry CLASSIFIER is not (see the
@@ -109,6 +111,8 @@ jest.mock("@/lib/video/upload-recording", () => ({
   finalizeMatchVideoRow: (...a: unknown[]) => mockFinalizeRow(...a),
   abandonMatchVideoRow: (...a: unknown[]) => mockAbandonRow(...a),
   readMatchVideoKey: (...a: unknown[]) => mockReadKey(...a),
+  markRecordingSaved: (p: unknown) => mockMarkRecordingSaved(p),
+  dismissUploadReminder: (m: unknown) => mockDismissUploadReminder(m),
   buildVideoPath: (matchId: string, athleteId: string, ext = "mp4") => `${matchId}/${athleteId}/rekey-${++mockKeySeq}.${ext}`,
 }));
 
@@ -132,9 +136,11 @@ jest.mock("@/lib/error-tracking/sentry", () => ({
 }));
 
 import { AppState } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   FOREGROUND_RETRY_BASE_MS,
   FOREGROUND_RETRY_MAX_MS,
+  MARKER_RPC_MISSING_TTL_MS,
   ROW_MAX_ATTEMPTS,
   STALL_CHECK_INTERVAL_MS,
   discardMatchVideoUpload,
@@ -163,6 +169,8 @@ import { getMatchUpload, resetMatchUploadStore } from "@/lib/video/match-upload-
 import { describeUploadFailure } from "@/lib/video/upload-errors";
 import { __resetUploadTelemetry } from "@/lib/video/upload-telemetry";
 import { __resetAiConsentForTests } from "@/lib/moderation/ai-consent";
+import { __resetReminderDismissalsForTests, wasReminderDismissedHere } from "@/lib/video/reminder-dismissals";
+import { dismissMatchUploadReminder } from "@/lib/video/upload-control";
 
 const SIZE = 600_000_000;
 
@@ -250,6 +258,7 @@ beforeEach(() => {
 afterEach(() => {
   __resetVideoUploadManager();
   __resetUploadTelemetry();
+  __resetReminderDismissalsForTests();
   warnSpy.mockRestore();
 });
 
@@ -2650,5 +2659,304 @@ describe("round 2 review", () => {
     expect(mockRemoveUploadedObject).not.toHaveBeenCalled();
     expect(mockFinalizeRow).not.toHaveBeenCalled();
     expect(mockWriteMatchVideoRow).toHaveBeenCalledWith(expect.objectContaining({ storagePath: START.storagePath }));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// jits-8pyo: the upload reminder marker and discard -> dismiss
+// ---------------------------------------------------------------------------
+
+describe("upload reminder marker (jits-8pyo)", () => {
+  it("is sent once the job is saved, before preflight and consent, with the clip's size and length", async () => {
+    let jobAtMark: PendingUploadJob | null = null;
+    mockMarkRecordingSaved.mockImplementationOnce(async () => {
+      jobAtMark = await loadUploadJob("M1");
+      return "ok";
+    });
+    const outcome = await startMatchVideoUpload({ ...START, recordDurationMs: 61_234.4 });
+
+    expect(outcome.ok).toBe(true);
+    expect(mockMarkRecordingSaved).toHaveBeenCalledTimes(1);
+    expect(mockMarkRecordingSaved).toHaveBeenCalledWith({ matchId: "M1", durationMs: 61_234, sizeBytes: SIZE });
+    expect(jobAtMark).toMatchObject({ matchId: "M1", videoId: null });
+    expect(mockMarkRecordingSaved.mock.invocationCallOrder[0]).toBeLessThan(mockPreflight.mock.invocationCallOrder[0]);
+  });
+
+  it("is sent even when preflight then refuses the upload", async () => {
+    mockPreflight.mockResolvedValue({ allowed: false, reason: "rate_limited" });
+    await startMatchVideoUpload(START);
+    expect(mockMarkRecordingSaved).toHaveBeenCalledTimes(1);
+  });
+
+  it("never fails or delays the upload when the server refuses it (old backend)", async () => {
+    mockMarkRecordingSaved.mockResolvedValueOnce("failed");
+    const outcome = await startMatchVideoUpload(START);
+    expect(outcome).toEqual({ ok: true, videoId: "VID-1" });
+  });
+
+  it("is not sent when the clip is missing before the job is saved", async () => {
+    mockGetRecordingSize.mockResolvedValue(null);
+    await startMatchVideoUpload(START);
+    expect(mockMarkRecordingSaved).not.toHaveBeenCalled();
+  });
+
+  it("is re-sent on the resume sweep while the job has no videoId, until the server takes it", async () => {
+    seedJob({ needsUser: true, errorClass: "offline", recordDurationMs: 90_000 });
+    mockMarkRecordingSaved.mockResolvedValueOnce("failed");
+
+    await resumeMatchVideoUploads();
+    await flush();
+    expect(mockMarkRecordingSaved).toHaveBeenCalledTimes(1);
+    expect(mockMarkRecordingSaved).toHaveBeenLastCalledWith({ matchId: "M1", durationMs: 90_000, sizeBytes: SIZE });
+
+    await resumeMatchVideoUploads();
+    await flush();
+    expect(mockMarkRecordingSaved).toHaveBeenCalledTimes(2);
+
+    // Taken: later sweeps in this process stay quiet.
+    await resumeMatchVideoUploads();
+    await flush();
+    expect(mockMarkRecordingSaved).toHaveBeenCalledTimes(2);
+  });
+
+  it("is not re-sent for a job with a server row, a missing clip, or another athlete's job", async () => {
+    seedJob({ matchId: "M1", needsUser: true, errorClass: "offline", videoId: "VID-1", protocol: 2 });
+    seedJob({ matchId: "M2", needsUser: true, errorClass: "file_missing" });
+    seedJob({ matchId: "M3", uploaderAthleteId: "B9", needsUser: true, errorClass: "offline" });
+    await resumeMatchVideoUploads();
+    await flush();
+    expect(mockMarkRecordingSaved).not.toHaveBeenCalled();
+  });
+});
+
+describe("upload reminder marker: review fixes (jits-8pyo)", () => {
+  it("stops resending once the backend has no such RPC (404 / PGRST202)", async () => {
+    seedJob({ needsUser: true, errorClass: "offline" });
+    mockMarkRecordingSaved.mockResolvedValueOnce("missing");
+    await resumeMatchVideoUploads();
+    await flush();
+    expect(mockMarkRecordingSaved).toHaveBeenCalledTimes(1);
+    seedJob({ matchId: "M2", needsUser: true, errorClass: "offline" });
+    await resumeMatchVideoUploads();
+    await flush();
+    await startMatchVideoUpload({ ...START, matchId: "M3", storagePath: "M3/A1/1.mp4" });
+    expect(mockMarkRecordingSaved).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again 10 minutes after the backend said it has no such RPC", async () => {
+    const t0 = Date.now();
+    const now = jest.spyOn(Date, "now").mockReturnValue(t0);
+    try {
+      seedJob({ needsUser: true, errorClass: "offline" });
+      mockMarkRecordingSaved.mockResolvedValueOnce("missing");
+      await resumeMatchVideoUploads();
+      await flush();
+      expect(mockMarkRecordingSaved).toHaveBeenCalledTimes(1);
+
+      now.mockReturnValue(t0 + MARKER_RPC_MISSING_TTL_MS - 1);
+      await resumeMatchVideoUploads();
+      await flush();
+      expect(mockMarkRecordingSaved).toHaveBeenCalledTimes(1);
+
+      now.mockReturnValue(t0 + MARKER_RPC_MISSING_TTL_MS);
+      await resumeMatchVideoUploads();
+      await flush();
+      expect(mockMarkRecordingSaved).toHaveBeenCalledTimes(2);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("is cached per athlete and forgotten on sign-out", async () => {
+    seedJob({ needsUser: true, errorClass: "offline" });
+    await resumeMatchVideoUploads();
+    await flush();
+    expect(mockMarkRecordingSaved).toHaveBeenCalledTimes(1);
+    stopMatchVideoUploadsForSignOut();
+    setUploadOwner("A1");
+    await resumeMatchVideoUploads();
+    await flush();
+    expect(mockMarkRecordingSaved).toHaveBeenCalledTimes(2);
+  });
+
+  it("a second sweep while the first marker is on the wire does not double it", async () => {
+    seedJob({ needsUser: true, errorClass: "offline" });
+    let release: (v: "ok") => void = () => undefined;
+    mockMarkRecordingSaved.mockImplementationOnce(() => new Promise((r) => (release = r)));
+    await resumeMatchVideoUploads();
+    await resumeMatchVideoUploads();
+    expect(mockMarkRecordingSaved).toHaveBeenCalledTimes(1);
+    release("ok");
+    await flush();
+  });
+});
+
+describe("discard -> dismiss the upload reminder (jits-8pyo)", () => {
+  it("dismisses the reminder when the discarded job never reached the server", async () => {
+    seedJob({ needsUser: true, errorClass: "too_large" });
+    await resumeMatchVideoUploads();
+    expect(await discardMatchVideoUpload("M1")).toBe(true);
+    expect(mockDismissUploadReminder).toHaveBeenCalledWith("M1");
+  });
+
+  it("does not dismiss when the job already had a server row", async () => {
+    seedJob({ phase: "row", needsUser: true, errorClass: "reslice_limit", videoId: "VID-1", protocol: 2 });
+    await resumeMatchVideoUploads();
+    expect(await discardMatchVideoUpload("M1")).toBe(true);
+    expect(mockDismissUploadReminder).not.toHaveBeenCalled();
+  });
+
+  it("does not dismiss when there was nothing to discard", async () => {
+    expect(await discardMatchVideoUpload("NOPE")).toBe(false);
+    expect(mockDismissUploadReminder).not.toHaveBeenCalled();
+  });
+});
+
+describe("pending reminder dismisses (jits-8pyo review fix 1)", () => {
+  const PENDING_KEY = "elo-video-reminder-dismiss::A1::M1";
+
+  it("a dismiss the server took leaves no pending record and marks the match dismissed here", async () => {
+    seedJob({ needsUser: true, errorClass: "too_large" });
+    await resumeMatchVideoUploads();
+    expect(await discardMatchVideoUpload("M1")).toBe(true);
+    await flush();
+    expect(mockStore.has(PENDING_KEY)).toBe(false);
+    expect(wasReminderDismissedHere("A1", "M1")).toBe(true);
+  });
+
+  it("a failed dismiss is kept and resent on the next resume sweep (foreground, reconnect, launch)", async () => {
+    seedJob({ needsUser: true, errorClass: "too_large" });
+    await resumeMatchVideoUploads();
+    mockDismissUploadReminder.mockResolvedValueOnce("failed");
+    expect(await discardMatchVideoUpload("M1")).toBe(true);
+    await flush();
+    expect(mockStore.has(PENDING_KEY)).toBe(true);
+    expect(wasReminderDismissedHere("A1", "M1")).toBe(false);
+
+    await resumeMatchVideoUploads();
+    await flush();
+    expect(mockDismissUploadReminder).toHaveBeenCalledTimes(2);
+    expect(mockDismissUploadReminder).toHaveBeenLastCalledWith("M1");
+    expect(mockStore.has(PENDING_KEY)).toBe(false);
+    expect(wasReminderDismissedHere("A1", "M1")).toBe(true);
+
+    // Nothing left: later sweeps stay quiet.
+    await resumeMatchVideoUploads();
+    await flush();
+    expect(mockDismissUploadReminder).toHaveBeenCalledTimes(2);
+  });
+
+  it("a reconnect resends a pending dismiss", async () => {
+    mockStore.set(PENDING_KEY, JSON.stringify({ athleteId: "A1", matchId: "M1", createdAt: Date.now() }));
+    ensureUploadListeners();
+    await flush();
+    mockNetListeners.forEach((l) => l({ isConnected: false }));
+    mockNetListeners.forEach((l) => l({ isConnected: true }));
+    await flush();
+    expect(mockDismissUploadReminder).toHaveBeenCalledWith("M1");
+    expect(mockStore.has(PENDING_KEY)).toBe(false);
+  });
+
+  it("an older backend without the RPC is a quiet success: the record goes and the match is marked dismissed", async () => {
+    mockStore.set(PENDING_KEY, JSON.stringify({ athleteId: "A1", matchId: "M1", createdAt: Date.now() }));
+    mockDismissUploadReminder.mockResolvedValueOnce("missing");
+    await resumeMatchVideoUploads();
+    await flush();
+    expect(mockStore.has(PENDING_KEY)).toBe(false);
+    expect(wasReminderDismissedHere("A1", "M1")).toBe(true);
+  });
+
+  it("the tap on an older backend without the RPC resolves done and marks the match dismissed", async () => {
+    mockDismissUploadReminder.mockResolvedValueOnce("missing");
+    await expect(dismissMatchUploadReminder("M1", "A1")).resolves.toBe("done");
+    expect(mockStore.has(PENDING_KEY)).toBe(false);
+    expect(wasReminderDismissedHere("A1", "M1")).toBe(true);
+  });
+
+  it("never sends another athlete's pending dismiss, and drops an expired one", async () => {
+    mockStore.set("elo-video-reminder-dismiss::B9::M1", JSON.stringify({ athleteId: "B9", matchId: "M1", createdAt: Date.now() }));
+    mockStore.set(PENDING_KEY, JSON.stringify({ athleteId: "A1", matchId: "M1", createdAt: Date.now() - 4 * 24 * 60 * 60 * 1000 }));
+    await resumeMatchVideoUploads();
+    await flush();
+    expect(mockDismissUploadReminder).not.toHaveBeenCalled();
+    expect(mockStore.has("elo-video-reminder-dismiss::B9::M1")).toBe(true);
+    expect(mockStore.has(PENDING_KEY)).toBe(false);
+  });
+
+  it("the athlete's tap goes through the registry for the signed-in athlete; offline it is queued, then done", async () => {
+    mockDismissUploadReminder.mockResolvedValueOnce("failed");
+    await expect(dismissMatchUploadReminder("M1")).resolves.toBe("queued");
+    expect(mockStore.has(PENDING_KEY)).toBe(true);
+    await expect(dismissMatchUploadReminder("M1")).resolves.toBe("done");
+    expect(mockStore.has(PENDING_KEY)).toBe(false);
+    expect(wasReminderDismissedHere("A1", "M1")).toBe(true);
+  });
+
+  it("the tap is failed only when the send fails and the dismiss could not even be saved", async () => {
+    const setItem = jest.spyOn(AsyncStorage, "setItem").mockRejectedValueOnce(new Error("disk full"));
+    try {
+      mockDismissUploadReminder.mockResolvedValueOnce("failed");
+      await expect(dismissMatchUploadReminder("M1", "A1")).resolves.toBe("failed");
+      expect(mockStore.has(PENDING_KEY)).toBe(false);
+    } finally {
+      setItem.mockRestore();
+    }
+  });
+
+  it("an unsaved dismiss the server takes now is still done", async () => {
+    const setItem = jest.spyOn(AsyncStorage, "setItem").mockRejectedValueOnce(new Error("disk full"));
+    try {
+      await expect(dismissMatchUploadReminder("M1", "A1")).resolves.toBe("done");
+      expect(wasReminderDismissedHere("A1", "M1")).toBe(true);
+    } finally {
+      setItem.mockRestore();
+    }
+  });
+
+  it("the tap is a safe failed while nobody is signed in and the UI names nobody", async () => {
+    stopMatchVideoUploadsForSignOut();
+    await expect(dismissMatchUploadReminder("M1")).resolves.toBe("failed");
+    expect(mockDismissUploadReminder).not.toHaveBeenCalled();
+    expect(mockStore.has(PENDING_KEY)).toBe(false);
+  });
+
+  it("a tap before the manager has its owner is sent under the UI's viewer id, never dropped", async () => {
+    setUploadOwner(null);
+    await expect(dismissMatchUploadReminder("M1", "A1")).resolves.toBe("done");
+    expect(mockDismissUploadReminder).toHaveBeenCalledWith("M1");
+    expect(mockStore.has(PENDING_KEY)).toBe(false);
+    expect(wasReminderDismissedHere("A1", "M1")).toBe(true);
+  });
+
+  it("a tap before the owner is set that fails offline is queued for the viewer and sent once they are the owner", async () => {
+    setUploadOwner(null);
+    mockDismissUploadReminder.mockResolvedValueOnce("failed");
+    await expect(dismissMatchUploadReminder("M1", "A1")).resolves.toBe("queued");
+    expect(mockStore.has(PENDING_KEY)).toBe(true);
+    setUploadOwner("A1");
+    await resumeMatchVideoUploads();
+    await flush();
+    expect(mockDismissUploadReminder).toHaveBeenCalledTimes(2);
+    expect(mockStore.has(PENDING_KEY)).toBe(false);
+    expect(wasReminderDismissedHere("A1", "M1")).toBe(true);
+  });
+
+  it("while the owner is another athlete (account switch in flight) the viewer's tap is saved, not sent as them", async () => {
+    setUploadOwner("B9");
+    await expect(dismissMatchUploadReminder("M1", "A1")).resolves.toBe("queued");
+    expect(mockDismissUploadReminder).not.toHaveBeenCalled();
+    expect(mockStore.has(PENDING_KEY)).toBe(true);
+  });
+
+  it("a pending dismiss waits for its own athlete to sign in again", async () => {
+    mockStore.set(PENDING_KEY, JSON.stringify({ athleteId: "A1", matchId: "M1", createdAt: Date.now() }));
+    setUploadOwner("B9");
+    await resumeMatchVideoUploads();
+    await flush();
+    expect(mockDismissUploadReminder).not.toHaveBeenCalled();
+    setUploadOwner("A1");
+    await resumeMatchVideoUploads();
+    await flush();
+    expect(mockDismissUploadReminder).toHaveBeenCalledWith("M1");
   });
 });

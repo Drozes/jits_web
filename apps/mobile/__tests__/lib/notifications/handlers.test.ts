@@ -73,7 +73,9 @@ import { resolveSystemPath } from "@/lib/deep-links/system-path";
 import { exitMatchTo } from "@/lib/match-flow/exit-to";
 import { ARENA_HREF } from "@/lib/arena/constants";
 import { __setAppStackOnTabsForTests } from "@/lib/deep-links/tab-root-route";
+import * as h from "@/lib/notifications/handlers";
 import { dropsDuringMatch, holdsDuringMatch } from "@/lib/notifications/handlers";
+import * as store from "@/lib/video/match-upload-store";
 
 let seq = 0;
 function response(data: unknown, identifier = `n-${++seq}`) {
@@ -1100,5 +1102,94 @@ describe("unlisted gym pushes (spec gym-signup-private-gyms 8.8, jits-6mk1.5)", 
     await flush();
     expect(mockPush).toHaveBeenCalledWith(PROFILE);
     expect(mockPush).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("upload reminder pushes (jits-8pyo, jr_be-1m4s)", () => {
+  const A = "aaaaaaaa-1111-4111-8111-111111111111";
+  const B = "bbbbbbbb-2222-4222-8222-222222222222";
+  const one = (over: Record<string, unknown> = {}) => ({ type: "upload_reminder", id: A, match_ids: [A], route: `/match-detail/${A}`, ...over });
+  const many = (over: Record<string, unknown> = {}) => ({ type: "upload_reminder", id: A, match_ids: [A, B], route: "/matches", ...over });
+
+  beforeEach(async () => {
+    store.resetMatchUploadStore();
+    markNotificationRouterReady();
+    await flush();
+  });
+
+  it("opens the match page tagged from=upload_reminder", () => {
+    expect(h.UPLOAD_REMINDER_PUSH_TYPE).toBe("upload_reminder");
+    expect(notificationTarget(one())).toBe(`/match-detail/${A}?from=upload_reminder`);
+    tap(one());
+    expect(mockPush).toHaveBeenCalledWith(`/match-detail/${A}?from=upload_reminder`);
+  });
+
+  it("falls back to /match-detail/<id> when the route is missing or malformed", () => {
+    expect(notificationTarget(one({ route: undefined }))).toBe(`/match-detail/${A}?from=upload_reminder`);
+    expect(notificationTarget(one({ route: "/arena" }))).toBe(`/match-detail/${A}?from=upload_reminder`);
+    expect(notificationTarget(one({ route: 42 }))).toBe(`/match-detail/${A}?from=upload_reminder`);
+    expect(notificationTarget(one({ route: `/(app)/match-detail/${A}` }))).toBe(`/match-detail/${A}?from=upload_reminder`);
+  });
+
+  it("names no target without a valid match id", () => {
+    expect(notificationTarget({ type: "upload_reminder" })).toBeNull();
+    expect(notificationTarget({ type: "upload_reminder", id: "not-a-match" })).toBeNull();
+  });
+
+  it("accepts an upper-case match id (case-insensitive), lowercased as the upload store keys it", () => {
+    const UP = A.toUpperCase();
+    expect(notificationTarget(one({ route: undefined, id: UP }))).toBe(`/match-detail/${A}?from=upload_reminder`);
+    expect(h.uploadReminderMatchIds(one({ match_ids: [UP, A] }))).toEqual([A]);
+    expect(h.uploadReminderMatchIds({ type: "upload_reminder", id: UP })).toEqual([A]);
+  });
+
+  it("a reminder about several matches opens the Film tab", () => {
+    expect(notificationTarget(many())).toBe("/matches");
+  });
+
+  it("reads match_ids defensively: array, JSON string, comma string, or missing", () => {
+    expect(h.uploadReminderMatchIds(many())).toEqual([A, B]);
+    expect(h.uploadReminderMatchIds(many({ match_ids: JSON.stringify([A, B, A]) }))).toEqual([A, B]);
+    expect(h.uploadReminderMatchIds(many({ match_ids: `${A}, ${B}` }))).toEqual([A, B]);
+    expect(h.uploadReminderMatchIds(many({ match_ids: undefined }))).toEqual([A]);
+    expect(h.uploadReminderMatchIds(many({ match_ids: "[broken" }))).toEqual([A]);
+    expect(h.uploadReminderMatchIds(many({ match_ids: [7, "x", B] }))).toEqual([B]);
+    expect(h.uploadReminderMatchIds({ type: "film_ready", id: A })).toEqual([]);
+  });
+
+  it("is held during a live match (both routes) and opens on the way out, never dropped", async () => {
+    expect(holdsDuringMatch(one())).toBe(true);
+    expect(holdsDuringMatch(many())).toBe(true);
+    expect(dropsDuringMatch(one())).toBe(false);
+    expect(dropsDuringMatch(many())).toBe(false);
+    const leave = enterMatch();
+    tap(one());
+    expect(mockPush).not.toHaveBeenCalled();
+    leave();
+    await tick();
+    expect(mockPush).toHaveBeenCalledWith(`/match-detail/${A}?from=upload_reminder`);
+  });
+
+  it("no banner over a live match; it stays in the list", async () => {
+    const handler = mockSetHandler.mock.calls[mockSetHandler.mock.calls.length - 1][0].handleNotification;
+    const leave = enterMatch();
+    const during = await handler({ request: { content: { data: one() } } });
+    expect(during).toMatchObject({ shouldShowBanner: false, shouldShowList: true });
+    leave();
+    const after = await handler({ request: { content: { data: one() } } });
+    expect(after.shouldShowBanner).toBe(true);
+  });
+
+  it("no banner when every match it names is already uploading on this phone", async () => {
+    const handler = mockSetHandler.mock.calls[mockSetHandler.mock.calls.length - 1][0].handleNotification;
+    store.setMatchUpload(A, { status: "uploading" });
+    expect(h.isUploadReminderAlreadyRunning(one())).toBe(true);
+    expect((await handler({ request: { content: { data: one() } } })).shouldShowBanner).toBe(false);
+    // One of two still waiting: the banner shows.
+    expect(h.isUploadReminderAlreadyRunning(many())).toBe(false);
+    expect((await handler({ request: { content: { data: many() } } })).shouldShowBanner).toBe(true);
+    // A paused job is not running: remind.
+    store.setMatchUpload(A, { status: "paused" });
+    expect((await handler({ request: { content: { data: one() } } })).shouldShowBanner).toBe(true);
   });
 });

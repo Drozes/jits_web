@@ -1,4 +1,5 @@
 import { markDiscardedHere } from "./discard-markers";
+import { loadReminderDismissals, markReminderDismissedHere } from "./reminder-dismissals";
 import { AppState, type AppStateStatus } from "react-native";
 import NetInfo from "@react-native-community/netinfo";
 import { backoffDelayMs, classifyUploadError } from "@jits/shared/utils";
@@ -6,8 +7,10 @@ import { captureException } from "@/lib/error-tracking/sentry";
 import {
   abandonMatchVideoRow,
   buildVideoPath,
+  dismissUploadReminder,
   finalizeMatchVideoRow,
   getRecordingSize,
+  markRecordingSaved,
   preflightMatchVideoUpload,
   readMatchVideoKey,
   removeUploadedObject,
@@ -25,8 +28,11 @@ import {
   UPLOAD_JOB_MAX_AGE_MS,
   isJobExpired,
   loadPendingAbandons,
+  loadPendingReminderDismisses,
   removePendingAbandon,
+  removePendingReminderDismiss,
   savePendingAbandon,
+  savePendingReminderDismiss,
   loadUploadJob,
   loadUploadJobs,
   patchUploadJob,
@@ -54,7 +60,7 @@ import {
   isTerminalUploadClass,
   type UploadErrorClass,
 } from "./upload-errors";
-import { registerUploadControl } from "./upload-control";
+import { registerUploadControl, type ReminderDismissResult } from "./upload-control";
 import {
   trackAttemptFailed,
   trackParked,
@@ -1601,7 +1607,124 @@ async function prepareAndRun(
   if (!isCurrent()) {
     return { ok: false, error: "Superseded by a newer recording", willRetryLater: false };
   }
+  // The clip is safe on this phone: tell the server, before preflight and
+  // consent, so an upload that never starts can still be reminded about.
+  sendRecordingSavedMarker(job);
   return runJob(job, handle, "start");
+}
+
+/**
+ * Jobs whose "recording saved" marker the server took in this process
+ * (jits-8pyo), keyed `${athleteId}:${matchId}`. A resume sweep re-sends the
+ * marker only for a job that is not in here, so a foreground does not write
+ * a server row every time. Cleared on sign-out.
+ */
+const markedSaved = new Set<string>();
+/** Markers on the wire right now, so two sweeps never double one. */
+const markersInFlight = new Set<string>();
+/**
+ * How long an "RPC missing" answer to the marker is believed: 10 minutes,
+ * so a backend that gains `mark_match_recording_saved` mid-session is asked
+ * again without waiting for a cold start.
+ */
+export const MARKER_RPC_MISSING_TTL_MS = 10 * 60 * 1000;
+/**
+ * Until when the marker is not sent: the backend answered that it has no
+ * `mark_match_recording_saved` (an older server: 404 / PGRST202), so the
+ * resume sweep stops resending it on every foreground for a while.
+ */
+let markerRpcMissingUntil = 0;
+
+const reminderKey = (athleteId: string, matchId: string) => `${athleteId}:${matchId}`;
+
+/**
+ * Fire and forget the upload reminder marker (jr_be-1m4s) for a saved job
+ * of the signed-in athlete that has no server row yet. Never throws and
+ * never delays the upload; an older backend without the RPC is a no-op.
+ * Not sent for a clip that is gone from this phone.
+ */
+function sendRecordingSavedMarker(job: PendingUploadJob): void {
+  if (Date.now() < markerRpcMissingUntil) return;
+  if (job.videoId || job.errorClass === "file_missing") return;
+  const key = reminderKey(job.uploaderAthleteId, job.matchId);
+  if (markedSaved.has(key) || markersInFlight.has(key)) return;
+  markersInFlight.add(key);
+  void markRecordingSaved({
+    matchId: job.matchId,
+    durationMs: job.recordDurationMs ?? null,
+    sizeBytes: job.fileSizeBytes,
+  })
+    .then((outcome) => {
+      if (outcome === "ok") markedSaved.add(key);
+      else if (outcome === "missing") markerRpcMissingUntil = Date.now() + MARKER_RPC_MISSING_TTL_MS;
+    })
+    .finally(() => markersInFlight.delete(key));
+}
+
+/** Dismisses on the wire right now (same key), shared by a tap and a sweep. */
+const dismissesInFlight = new Map<string, Promise<boolean>>();
+
+/**
+ * Send one recorded dismiss. True once it is settled: the record goes and
+ * the match is marked dismissed on this phone. The server took it, or is an
+ * older backend without the RPC, which sends no reminders at all (a quiet
+ * success, so the row stops offering the action). Any other failure keeps
+ * it for the next resume sweep. Only the signed-in athlete's own dismiss is
+ * sent: the RPC acts as whoever is signed in. `fromTap` is the athlete's own
+ * tap with the UI's viewer id, sent before the manager has its owner.
+ */
+function sendReminderDismiss(athleteId: string, matchId: string, fromTap = false): Promise<boolean> {
+  const key = reminderKey(athleteId, matchId);
+  const running = dismissesInFlight.get(key);
+  if (running) return running;
+  const p = (async () => {
+    if (owner ? owner !== athleteId : !fromTap) return false;
+    const outcome = await dismissUploadReminder(matchId);
+    if (outcome === "failed") return false;
+    await markReminderDismissedHere(athleteId, matchId);
+    await removePendingReminderDismiss(athleteId, matchId);
+    return true;
+  })().finally(() => dismissesInFlight.delete(key));
+  dismissesInFlight.set(key, p);
+  return p;
+}
+
+/**
+ * Stop the upload reminder for `athleteId`'s angle of the match ("I didn't
+ * film this", or a Discard of a clip that never reached the server). The
+ * dismiss is recorded BEFORE it is sent and forgotten only once the server
+ * answers, so one made offline is retried on the next foreground, reconnect
+ * or launch sweep (`retryPendingReminderDismisses`). Resolves "done" when it
+ * settled now, "queued" when it is saved for a later sweep, "failed" when it
+ * could not even be saved. Never throws.
+ */
+async function queueReminderDismiss(athleteId: string, matchId: string, fromTap = false): Promise<ReminderDismissResult> {
+  // A send already on the wire was recorded by whoever started it.
+  const saved = dismissesInFlight.has(reminderKey(athleteId, matchId))
+    ? true
+    : await savePendingReminderDismiss({ athleteId, matchId, createdAt: Date.now() });
+  if (await sendReminderDismiss(athleteId, matchId, fromTap)) return "done";
+  return saved ? "queued" : "failed";
+}
+
+/**
+ * The registry's "I didn't film this" / "Stop reminders", for the athlete
+ * the UI shows (`viewerId`), else the manager's owner. The owner is set by
+ * the bootstrap's effect, so a tap can land before it: the dismiss is then
+ * saved and sent under the viewer's id rather than dropped. While the owner
+ * is another athlete (an account switch in flight) it is only saved, and
+ * that athlete's own sweep sends it. "failed" when nobody is signed in.
+ */
+function dismissReminderForOwner(matchId: string, viewerId?: string | null): Promise<ReminderDismissResult> {
+  const athleteId = viewerId ?? owner;
+  return athleteId ? queueReminderDismiss(athleteId, matchId, true) : Promise.resolve("failed");
+}
+
+/** Resend this athlete's unanswered dismisses (fire and forget, from the resume sweep). */
+async function retryPendingReminderDismisses(): Promise<void> {
+  const mine = owner;
+  if (!mine) return;
+  for (const rec of await loadPendingReminderDismisses(mine)) void sendReminderDismiss(rec.athleteId, rec.matchId);
 }
 
 /**
@@ -1638,8 +1761,13 @@ export async function resumeMatchVideoUploads(): Promise<void> {
   ensureUploadListeners();
   if (!owner) return;
   void retryPendingAbandons();
+  void retryPendingReminderDismisses();
+  void loadReminderDismissals(owner);
   const jobs = await loadUploadJobs();
   for (const job of jobs) {
+    // Re-send the reminder marker while the job has no server row (an
+    // earlier send can have failed offline, or hit an older backend).
+    if (job.uploaderAthleteId === owner) sendRecordingSavedMarker(job);
     const pending = sweepJob(job);
     if (pending) await pending;
   }
@@ -1691,6 +1819,10 @@ export async function discardMatchVideoUpload(matchId: string): Promise<boolean>
   // This phone recorded and dropped the clip: remembered across restarts so
   // the Film status keeps this phone's own copy (jits-n2im.25).
   void markDiscardedHere(job.uploaderAthleteId, matchId);
+  // Nothing reached the server: stop the upload reminder for this angle
+  // (jits-8pyo). With a row, the server already knows the upload ended.
+  // An unanswered dismiss is kept and retried on the resume sweep.
+  if (!job.videoId && owner && job.uploaderAthleteId === owner) void queueReminderDismiss(owner, matchId);
   await abandonJob(job, "discarded by the athlete");
   return true;
 }
@@ -1715,6 +1847,9 @@ export function stopMatchVideoUploadsForSignOut(): void {
   if (hadRunners) emitActivity();
   clearAllRetryTimers();
   resetMatchUploadStore();
+  // The next account re-sends its own markers (the cache is per athlete
+  // anyway, but nothing of the leaving athlete is kept in memory).
+  markedSaved.clear();
 }
 
 /** Cut short any pending backoff sleep, e.g. the network just came back. */
@@ -1803,6 +1938,10 @@ export function __resetVideoUploadManager(): void {
     requestWake(handle);
   }
   runners.clear();
+  markedSaved.clear();
+  markersInFlight.clear();
+  markerRpcMissingUntil = 0;
+  dismissesInFlight.clear();
   generationCounter = 0;
   lastKnownConnected = true;
   owner = null;
@@ -1823,4 +1962,5 @@ registerUploadControl({
   discard: discardMatchVideoUpload,
   hasPending: hasPendingVideoUploads,
   stopForSignOut: stopMatchVideoUploadsForSignOut,
+  dismissReminder: dismissReminderForOwner,
 });

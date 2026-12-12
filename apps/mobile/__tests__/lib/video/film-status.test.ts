@@ -481,3 +481,67 @@ describe("round 2 R2-M1 (v2.5): whose film is in", () => {
     expect({ tag: v.phaseTag, line: v.line, helper: v.helper }).toEqual({ tag: "Uploading", line: "Film is coming in.", helper: "Keep ELO RATED open until your film uploads." });
   });
 });
+
+describe("upload reminder: \"I didn't film this\" (jits-8pyo)", () => {
+  const waitingMine = { angles: [angle("me", "waiting_for_phone"), angle("opp", "uploading", { progress_pct: 30 })] };
+  const OPEN_TO_START = "Open ELO RATED on the phone that recorded to start the upload.";
+
+  it("offers it when the server waits on my phone, this phone has no job and no dismiss is confirmed", () => {
+    const r = row(view(waitingMine, { noLocalJob: true, reminderDismissed: false }), "Your angle");
+    // Another phone on the account may have the film: the helper still points there.
+    expect(r).toMatchObject({ tag: "Waiting for your phone", helper: OPEN_TO_START, action: "dismiss", tone: "waiting" });
+  });
+
+  it("never while this phone's jobs are unknown (another phone may have recorded)", () => {
+    const r = row(view(waitingMine, { reminderDismissed: false }), "Your angle");
+    expect(r).toMatchObject({ helper: OPEN_TO_START, action: null });
+  });
+
+  it.each([null, undefined])("never while this phone's dismissals are still loading (%p)", (reminderDismissed) => {
+    const r = row(view(waitingMine, { noLocalJob: true, reminderDismissed }), "Your angle");
+    expect(r).toMatchObject({ tag: "Waiting for your phone", helper: OPEN_TO_START, action: null });
+  });
+
+  it("never when this phone has a job for the match (its own row wins)", () => {
+    const r = row(view(waitingMine, { noLocalJob: true, reminderDismissed: false, local: local({ status: "paused", message: null }) }), "Your angle");
+    expect(r.action).toBe("retry");
+  });
+
+  it("after a Discard here, with no dismiss confirmed, offers \"Stop reminders\" instead (the Discard's own can have failed)", () => {
+    const r = row(view(waitingMine, { noLocalJob: true, discardedHere: true, reminderDismissed: false }), "Your angle");
+    expect(r).toMatchObject({ tag: "Not uploaded", helper: "The clip isn't on this phone anymore.", action: "stopReminders" });
+    // Also before this phone's jobs are read: the Discard marker alone says it filmed.
+    const early = row(view(waitingMine, { discardedHere: true, reminderDismissed: false }), "Your angle");
+    expect(early.action).toBe("stopReminders");
+  });
+
+  it("an old backend's quiet dismiss (marked here) settles the row: no action, the settled helper", () => {
+    const r = row(view(waitingMine, { noLocalJob: true, reminderDismissed: true }), "Your angle");
+    expect(r).toMatchObject({ tag: "Not uploaded", helper: "This phone doesn't have the film for this match.", action: null });
+  });
+
+  it("carries the viewer's id on the view (the plate queues a dismiss for them)", () => {
+    expect(view(waitingMine, { noLocalJob: true, reminderDismissed: false }).viewerId).toBe(ME);
+  });
+
+  it("not after a Discard here once the dismiss is confirmed, or while that is unknown (the discard copy stands)", () => {
+    for (const reminderDismissed of [true, null]) {
+      const r = row(view(waitingMine, { noLocalJob: true, discardedHere: true, reminderDismissed }), "Your angle");
+      expect(r).toMatchObject({ tag: "Not uploaded", helper: "The clip isn't on this phone anymore.", action: null });
+    }
+  });
+
+  it("after the tap the row settles and my angle no longer counts as coming", () => {
+    const v = view(waitingMine, { noLocalJob: true, reminderDismissed: true });
+    expect(row(v, "Your angle")).toMatchObject({ tag: "Not uploaded", helper: "This phone doesn't have the film for this match.", action: null, tone: "info" });
+    // The phase treats it as a Discard here: my angle is not pending.
+    const discarded = view(waitingMine, { discardedHere: true });
+    expect({ key: v.phaseKey, line: v.line, helper: v.helper }).toEqual({ key: discarded.phaseKey, line: discarded.line, helper: discarded.helper });
+    expect(v.line).not.toBe(view(waitingMine).line);
+  });
+
+  it("only for my own angle, never someone else's", () => {
+    const v = view({ angles: [angle("me", "ready"), angle("opp", "waiting_for_phone")] }, { noLocalJob: true, reminderDismissed: false });
+    expect(row(v, "D. Okafor's angle").action).toBeNull();
+  });
+});
