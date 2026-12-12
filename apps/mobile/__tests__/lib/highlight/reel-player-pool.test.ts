@@ -1921,7 +1921,7 @@ describe("only real stalls are nudged; OS pauses stay paused; mid-play stall wat
       expect(pool.isUserPaused()).toBe(false);
     });
 
-    it("a hold released while the player stays stopped (readyToPlay) is checked again: the OS still holds it, so it shows paused", async () => {
+    it("a hold released while the player stays stopped (readyToPlay) is checked again: the OS still holds it, so it reads paused (the viewer draws its play glyph, round 6)", async () => {
       const { pool, players } = playingPool();
       await startPlaying(pool, players[0]);
       pool.setHeld(true);
@@ -1961,7 +1961,7 @@ describe("only real stalls are nudged; OS pauses stay paused; mid-play stall wat
       expect(lines("stall")).toHaveLength(1);
     });
 
-    it("data back after a stall gives one nudge; a player that still does not play (an OS pause meanwhile) then shows paused, nudged no more", async () => {
+    it("data back after a stall gives one nudge; a player that still does not play (an OS pause meanwhile) then reads paused (the viewer draws its play glyph, round 6), nudged no more", async () => {
       const { pool, players } = playingPool();
       await startPlaying(pool, players[0]);
       stops(pool, players[0], "loading");
@@ -2007,7 +2007,7 @@ describe("only real stalls are nudged; OS pauses stay paused; mid-play stall wat
       expect(steps(recovered)).toEqual(["reload"]);
     });
 
-    it("data back while inactive is not resumed: once active, the stopped reel shows paused", async () => {
+    it("data back while inactive is not resumed: once active, the stopped reel reads paused (the viewer draws its play glyph, round 6)", async () => {
       const { pool, players } = playingPool();
       await startPlaying(pool, players[0]);
       stops(pool, players[0], "loading");
@@ -2022,7 +2022,7 @@ describe("only real stalls are nudged; OS pauses stay paused; mid-play stall wat
       expect(pool.snapshot(0).paused).toBe(true);
     });
 
-    it("an OS pause while inactive (Siri, Control Center Music) is not resumed and shows paused once active", async () => {
+    it("an OS pause while inactive (Siri, Control Center Music) is not resumed and reads paused (the viewer draws its play glyph, round 6) once active", async () => {
       const { pool, players } = playingPool();
       await startPlaying(pool, players[0]);
       pool.setInactive(true);

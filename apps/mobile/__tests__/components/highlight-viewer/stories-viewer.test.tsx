@@ -145,7 +145,9 @@ jest.mock("@/lib/highlight-share", () => ({
 import { AccessibilityInfo, StyleSheet } from "react-native";
 import { ReelPoolController } from "@/lib/highlight/reel-player-pool";
 import { beginReelsGuardSession } from "@/lib/highlight/reel-guard";
-import { fakePlayers, fakeVideoOptions, fakeViews, readyPlayer, resetFakeVideo, tick, VideoView } from "../../support/fake-expo-video";
+import { emitPlaying, fakePlayers, fakeVideoOptions, fakeViews, readyPlayer, resetFakeVideo, tick, VideoView } from "../../support/fake-expo-video";
+import { STALL_RESUME_MS } from "@/lib/highlight/reel-player-pool";
+import { ON_MEDIA } from "@/lib/theme/palette";
 import { Gesture } from "react-native-gesture-handler";
 import { storiesActions, storiesCommand } from "@/components/highlight-viewer/stories/stories-a11y";
 import { StoriesViewer } from "@/components/highlight-viewer/stories/stories-viewer";
@@ -157,6 +159,8 @@ import type { ReelItem } from "@/lib/highlight/reel-types";
 import { reel } from "../../support/reel-fixtures";
 import { getAnimatedStyle } from "react-native-reanimated";
 import { useStoriesViewer, type StoriesViewerModel } from "@/components/highlight-viewer/stories/use-stories-viewer";
+import { StoriesChromeContext } from "@/components/highlight-viewer/stories/stories-chrome";
+import { ViewerHeader } from "@/components/highlight-viewer/viewer-header";
 
 // Chrome mount counters (jits-19w7.4): how often the face chrome mounts.
 const mockChromeMounts = { overlay: 0, header: 0 };
@@ -177,6 +181,24 @@ jest.mock("@/components/highlight-viewer/reel-overlay", () => {
 jest.mock("@/components/highlight-viewer/viewer-header", () => {
   const actual = jest.requireActual("@/components/highlight-viewer/viewer-header");
   return { ...actual, ViewerHeader: mockCountMounts("header", actual.ViewerHeader) };
+});
+
+/**
+ * The viewer's gesture input and output (round 6): RNGH's test events always
+ * finish a gesture, so a test that needs the viewer mid-hold drives the
+ * hold's JS side (`onHoldChange`) itself. (The chrome's UI-thread fade cannot
+ * be driven here: the reanimated mock makes a new shared value per render.)
+ */
+const mockGestures: { input: { onHoldChange: (held: boolean) => void } | null } = { input: null };
+jest.mock("@/components/highlight-viewer/stories/use-stories-gestures", () => {
+  const actual = jest.requireActual("@/components/highlight-viewer/stories/use-stories-gestures");
+  return {
+    ...actual,
+    useStoriesGestures: (input: { onHoldChange: (held: boolean) => void }) => {
+      mockGestures.input = input;
+      return actual.useStoriesGestures(input);
+    },
+  };
 });
 
 async function flush(n = 4) {
@@ -346,8 +368,12 @@ describe("layout (S9, S10)", () => {
     expect(segs).not.toContain("stories-segment-5");
   });
 
-  it("top row: mute then Close at the right; no swipe hint, no caught-up caption, no pause glyph", async () => {
-    const { getAllByTestId, queryByTestId, getAllByLabelText } = await openLane([reel(1)]);
+  it("top row: play / pause, mute, then Close at the right; no swipe hint, no caught-up caption, no play glyph while playing", async () => {
+    const { getAllByTestId, queryByTestId, getAllByLabelText, getByTestId } = await openLane([reel(1)]);
+    const row = within(getByTestId("stories-face-0")).getByTestId("viewer-header-chrome");
+    const ids = within(row).getAllByTestId(/^viewer-(play-pause|mute|close)$/).map((n) => n.props.testID);
+    expect(ids).toEqual(["viewer-play-pause", "viewer-mute", "viewer-close"]);
+    expect(queryByTestId("stories-paused-glyph")).toBeNull();
     expect(getAllByTestId("viewer-close").length).toBeGreaterThan(0);
     expect(getAllByLabelText("Close").length).toBeGreaterThan(0);
     expect(queryByTestId("swipe-hint")).toBeNull();
@@ -1041,5 +1067,213 @@ describe("crash and black-screen fixes (jits-19w7.3)", () => {
       expect(loadMore).toHaveBeenCalledTimes(2);
       expect(mockCaptureException).toHaveBeenCalledWith(expect.any(Error), undefined, { "reels.guard": "load_retry" });
     });
+  });
+});
+
+describe("play / pause (jits-19w7.5 round 6)", () => {
+  beforeEach(() => jest.useFakeTimers());
+
+  const face = (utils: ReturnType<typeof render>, index: number) => within(utils.getByTestId(`stories-face-${index}`));
+
+  /** Reel `index` plays on screen (its item is ready, it plays and draws a frame). */
+  async function playing(utils: ReturnType<typeof render>, index: number) {
+    await act(async () => readyPlayer(index % 3));
+    await firstFrame(utils, index);
+  }
+
+  /** The OS stops the playing reel while its item can still play (headphones out, a call): an OS pause after STALL_RESUME_MS. */
+  async function osPause(index: number) {
+    await act(async () => {
+      emitPlaying(index % 3, false);
+      jest.advanceTimersByTime(STALL_RESUME_MS);
+    });
+    await flush();
+  }
+
+  async function pressPlayPause(utils: ReturnType<typeof render>, index: number) {
+    await act(async () => fireEvent.press(face(utils, index).getByTestId("viewer-play-pause")));
+    await flush();
+  }
+
+  async function hold(states: State[]) {
+    await act(async () => {
+      fireGestureHandler(getByGestureTestId("stories-hold"), states.map((state) => ({ state })));
+    });
+    await flush();
+  }
+
+  it("a playing reel shows no play glyph, its button reads Pause, and taps move as before", async () => {
+    const utils = await openLane([reel(1), reel(2), reel(3)], 0);
+    await playing(utils, 0);
+    expect(face(utils, 0).queryByTestId("stories-paused-glyph")).toBeNull();
+    expect(face(utils, 0).getByTestId("viewer-play-pause").props.accessibilityLabel).toBe("Pause");
+    await tap(300);
+    expect(utils.h.onActiveChange).toHaveBeenLastCalledWith("h2", 1);
+  });
+
+  it("an OS pause shows the play glyph and Play; a tap anywhere plays the reel and does not move", async () => {
+    const utils = await openLane([reel(1), reel(2), reel(3)], 0);
+    await playing(utils, 0);
+    await osPause(0);
+    expect(face(utils, 0).getByTestId("stories-paused-glyph")).toBeTruthy();
+    expect(face(utils, 0).getByTestId("viewer-play-pause").props.accessibilityLabel).toBe("Play");
+    expect(utils.getByTestId("stories-gesture-layer").props.accessibilityActions.map((a: { name: string }) => a.name)).toContain("Play");
+    playerOf(0).play.mockClear();
+    await tap(300);
+    expect(utils.h.onActiveChange).toHaveBeenCalledTimes(1);
+    expect(playerOf(0).play).toHaveBeenCalled();
+    expect(face(utils, 0).queryByTestId("stories-paused-glyph")).toBeNull();
+    // A left tap plays too (it never restarts or goes back while paused).
+    await osPause(0);
+    playerOf(0).seeks.length = 0;
+    await tap(20);
+    expect(playerOf(0).seeks).toEqual([]);
+    expect(face(utils, 0).queryByTestId("stories-paused-glyph")).toBeNull();
+    // Playing again: taps move.
+    await tap(300);
+    expect(utils.h.onActiveChange).toHaveBeenLastCalledWith("h2", 1);
+  });
+
+  it("the Play / Pause button pauses the reel with the glyph, blocks auto-advance, and plays it again; its touch never moves the viewer", async () => {
+    const utils = await openLane([reel(1), reel(2), reel(3)], 0);
+    await playing(utils, 0);
+    playerOf(0).pause.mockClear();
+    await pressPlayPause(utils, 0);
+    expect(playerOf(0).pause).toHaveBeenCalled();
+    expect(face(utils, 0).getByTestId("stories-paused-glyph")).toBeTruthy();
+    expect(face(utils, 0).getByTestId("viewer-play-pause").props.accessibilityLabel).toBe("Play");
+    expect(utils.h.onActiveChange).toHaveBeenCalledTimes(1);
+    // The button sits on the face, outside the gesture layer (its touch is never a tap zone).
+    expect(within(utils.getByTestId("stories-gesture-layer")).queryByTestId("viewer-play-pause")).toBeNull();
+    // Still paused long after (a user pause is never resumed by the pool).
+    await act(async () => jest.advanceTimersByTime(30_000));
+    expect(face(utils, 0).getByTestId("stories-paused-glyph")).toBeTruthy();
+    playerOf(0).play.mockClear();
+    await pressPlayPause(utils, 0);
+    expect(playerOf(0).play).toHaveBeenCalled();
+    expect(face(utils, 0).queryByTestId("stories-paused-glyph")).toBeNull();
+    expect(face(utils, 0).getByTestId("viewer-play-pause").props.accessibilityLabel).toBe("Pause");
+    expect(utils.h.onActiveChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("a reel that ends while paused waits; playing it again moves on", async () => {
+    const utils = await openLane([reel(1), reel(2)], 0);
+    await playing(utils, 0);
+    await pressPlayPause(utils, 0);
+    await endReel(0);
+    expect(utils.h.onActiveChange).toHaveBeenCalledTimes(1);
+    await pressPlayPause(utils, 0);
+    expect(utils.h.onActiveChange).toHaveBeenLastCalledWith("h2", 1);
+  });
+
+  it("the Play button ends an OS pause", async () => {
+    const utils = await openLane([reel(1), reel(2)], 0);
+    await playing(utils, 0);
+    await osPause(0);
+    playerOf(0).play.mockClear();
+    await pressPlayPause(utils, 0);
+    expect(playerOf(0).play).toHaveBeenCalled();
+    expect(face(utils, 0).queryByTestId("stories-paused-glyph")).toBeNull();
+  });
+
+  /** Mid-hold: the hold's JS side as the gesture calls it at its start and its release. */
+  async function holdStart() {
+    await act(async () => mockGestures.input!.onHoldChange(true));
+    await flush();
+  }
+
+  async function holdEnd() {
+    await act(async () => mockGestures.input!.onHoldChange(false));
+    await flush();
+  }
+
+  it("the button is part of the faded chrome: hidden with it during a hold", () => {
+    const opacity = { value: 0 } as never;
+    const utils = render(
+      <StoriesChromeContext.Provider value={{ opacity, hidden: false }}>
+        <ViewerHeader onClose={jest.fn()} playback={{ paused: false, toggle: jest.fn() }} />
+      </StoriesChromeContext.Provider>,
+    );
+    const chrome = utils.getByTestId("viewer-header-chrome");
+    expect(chrome).toHaveStyle({ opacity: 0 });
+    expect(within(chrome).getByTestId("viewer-play-pause")).toBeTruthy();
+  });
+
+  it("the header outside the stories viewer has no play / pause button without `playback`", () => {
+    const utils = render(<ViewerHeader onClose={jest.fn()} />);
+    expect(utils.queryByTestId("viewer-play-pause")).toBeNull();
+    expect(utils.getByTestId("viewer-mute")).toBeTruthy();
+  });
+
+  it("a hold hides the glyph; the release brings back the glyph of a user pause", async () => {
+    const utils = await openLane([reel(1), reel(2)], 0);
+    await playing(utils, 0);
+    await pressPlayPause(utils, 0);
+    expect(face(utils, 0).getByTestId("stories-paused-glyph")).toBeTruthy();
+    await holdStart();
+    expect(face(utils, 0).queryByTestId("stories-paused-glyph")).toBeNull();
+    expect(within(face(utils, 0).getByTestId("viewer-header-chrome")).getByTestId("viewer-play-pause")).toBeTruthy();
+    await holdEnd();
+    expect(face(utils, 0).getByTestId("stories-paused-glyph")).toBeTruthy();
+    expect(utils.h.onActiveChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("a hold on an OS-paused reel shows no glyph under the finger; its release plays the reel (round 5)", async () => {
+    const utils = await openLane([reel(1), reel(2)], 0);
+    await playing(utils, 0);
+    await osPause(0);
+    expect(face(utils, 0).getByTestId("stories-paused-glyph")).toBeTruthy();
+    await holdStart();
+    expect(face(utils, 0).queryByTestId("stories-paused-glyph")).toBeNull();
+    playerOf(0).play.mockClear();
+    await holdEnd();
+    expect(playerOf(0).play).toHaveBeenCalled();
+    expect(face(utils, 0).queryByTestId("stories-paused-glyph")).toBeNull();
+    expect(utils.h.onActiveChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("the real hold gesture on a user-paused reel neither moves nor plays it (a hold is never a tap)", async () => {
+    const utils = await openLane([reel(1), reel(2)], 0);
+    await playing(utils, 0);
+    await pressPlayPause(utils, 0);
+    await hold([State.BEGAN, State.ACTIVE, State.END]);
+    expect(face(utils, 0).getByTestId("stories-paused-glyph")).toBeTruthy();
+    expect(utils.h.onActiveChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("the glyph is display only: no touches, hidden from a screen reader, on the badge ground", async () => {
+    const utils = await openLane([reel(1), reel(2)], 0);
+    await playing(utils, 0);
+    await osPause(0);
+    const glyph = face(utils, 0).getByTestId("stories-paused-glyph");
+    expect(glyph.props.pointerEvents).toBe("none");
+    expect(glyph.props.accessibilityElementsHidden).toBe(true);
+    expect(glyph.props.importantForAccessibility).toBe("no-hide-descendants");
+    expect(StyleSheet.flatten(glyph.children[0].props.style)).toEqual(expect.objectContaining({ backgroundColor: ON_MEDIA.badge, width: 64, height: 64 }));
+  });
+
+  it("a swipe to another reel ends the pause (the landed reel plays, no glyph)", async () => {
+    const utils = await openLane([reel(1), reel(2), reel(3)], 0);
+    await playing(utils, 0);
+    await pressPlayPause(utils, 0);
+    await drag(-300, -800);
+    expect(utils.h.onActiveChange).toHaveBeenLastCalledWith("h2", 1);
+    expect(utils.queryByTestId("stories-paused-glyph")).toBeNull();
+  });
+
+  it("with a screen reader running, taps on a paused reel still move (unchanged) and the Play action plays it", async () => {
+    jest.spyOn(AccessibilityInfo, "isScreenReaderEnabled").mockResolvedValue(true);
+    const utils = await openLane([reel(1), reel(2), reel(3)], 0);
+    await playing(utils, 0);
+    await act(async () => utils.getByTestId("stories-gesture-layer").props.onAccessibilityAction({ nativeEvent: { actionName: "Pause" } }));
+    await flush();
+    expect(face(utils, 0).getByTestId("stories-paused-glyph")).toBeTruthy();
+    await act(async () => utils.getByTestId("stories-gesture-layer").props.onAccessibilityAction({ nativeEvent: { actionName: "Play" } }));
+    await flush();
+    expect(face(utils, 0).queryByTestId("stories-paused-glyph")).toBeNull();
+    await act(async () => utils.getByTestId("stories-gesture-layer").props.onAccessibilityAction({ nativeEvent: { actionName: "Pause" } }));
+    await flush();
+    await tap(300);
+    expect(utils.h.onActiveChange).toHaveBeenLastCalledWith("h2", 1);
   });
 });

@@ -112,9 +112,10 @@ import { guardReels } from "./reel-guard";
  *   STALL_NUDGE_MAX times by timer per stall (plus once each time data comes
  *   back, `readyToPlay`). A stop that stays `readyToPlay` for STALL_RESUME_MS
  *   is an OS pause: the reel stays paused, as if the athlete paused it
- *   (`paused` in the snapshot, `isUserPaused`, the accessibility Play
- *   action), until the athlete resumes it (Play, a hold released, a swipe,
- *   a restart or Try again). Nothing is nudged or resumed while the app is
+ *   (`paused` in the snapshot, `isUserPaused`: the Stories viewer's play
+ *   glyph, its Play button and accessibility action), until the athlete
+ *   resumes it (Play, a tap on the reel, a hold released, a swipe, a restart
+ *   or Try again). Nothing is nudged or resumed while the app is
  *   `inactive` (Control Center, Siri, the notification shade, a call
  *   banner); the reel is not paused for it either.
  * - Mid-play stall watch (round 5): a stalled visible reel whose currentTime

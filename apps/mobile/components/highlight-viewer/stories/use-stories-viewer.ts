@@ -32,15 +32,25 @@ export interface StoriesViewerModel {
   /** A sheet is open on the current page: gestures off, playback suspended. */
   sheetOpen: boolean;
   screenReader: boolean;
+  /** The current reel is paused until the athlete resumes it (their pause or the OS's, round 5). */
   userPaused: boolean;
+  /** A press is held on the reel (it pauses and hides the chrome; no play glyph meanwhile). */
+  held: boolean;
   /** Single-reel mode's link. */
   singleId: string | null;
   arrivalShare: boolean;
   next: (method: LandingMethod) => void;
   prev: (method: LandingMethod) => void;
-  /** A tap zone (ignored while held, dragging, suspended or under a sheet). */
+  /**
+   * A tap zone (ignored while held, dragging, suspended or under a sheet).
+   * On a paused reel with no screen reader running, any tap plays it
+   * instead of moving (jits-19w7.5 round 6).
+   */
   tap: (zone: "previous" | "next") => void;
+  /** The accessibility Play / Pause action and the magic tap. */
   togglePause: () => void;
+  /** The top row's play / pause button: the same toggle; playing again also runs what waited on the pause (an ended reel advances). */
+  togglePlayback: () => void;
   setHeld: (held: boolean) => void;
   setDragging: (dragging: boolean) => void;
   /**
@@ -305,21 +315,42 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
     if (watched) emitWatched(i);
   };
 
+  /** The athlete plays the paused reel (a tap or the Play button): a reel that ended meanwhile then moves on. */
+  const play = () => {
+    pool.setUserPaused(false);
+    setUserPaused(pool.isUserPaused());
+    resume();
+  };
+
   // Every callback handed out is stable; they read the latest state from `s`.
-  const api = React.useRef({ land, next, prev, load, emitWatched, close, blockedNow, resume, checkWatched });
-  api.current = { land, next, prev, load, emitWatched, close, blockedNow, resume, checkWatched };
+  const api = React.useRef({ land, next, prev, load, emitWatched, close, blockedNow, resume, checkWatched, play });
+  api.current = { land, next, prev, load, emitWatched, close, blockedNow, resume, checkWatched, play };
 
   const [stable] = React.useState(() => ({
     next: (method: LandingMethod) => api.current.next(method),
     prev: (method: LandingMethod) => api.current.prev(method),
     tap: (zone: "previous" | "next") => {
       if (s.closing || api.current.blockedNow()) return;
+      // Paused (by the athlete or the OS): a tap plays the reel, it never moves (owner request 2026-12-11).
+      // A screen reader keeps its taps as they were (it plays with the Play action or the magic tap).
+      if (!s.screenReader && pool.isUserPaused()) {
+        api.current.play();
+        return;
+      }
       if (zone === "previous") api.current.prev("tap");
       else api.current.next("tap");
     },
     togglePause: () => {
       pool.toggle(s.active);
       setUserPaused(pool.isUserPaused());
+    },
+    togglePlayback: () => {
+      if (s.closing) return;
+      if (pool.isUserPaused()) api.current.play();
+      else {
+        pool.toggle(s.active);
+        setUserPaused(pool.isUserPaused());
+      }
     },
     // The pool hears a hold or a drag at once (not after a render), so a quick hold still pauses.
     setHeld: (next: boolean) => {
@@ -497,6 +528,7 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
     sheetOpen,
     screenReader,
     userPaused,
+    held,
     singleId,
     singleInfo,
     arrivalShare: mode.kind === "single" && mode.arrivalShare === true,
