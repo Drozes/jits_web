@@ -38,12 +38,14 @@ export interface StoriesFaceProps {
   onVersion: (index: number, version: number, item?: ReelItem | null, durationS?: number | null) => void;
   onUnplayable: (index: number, reason: ReelUnplayableReason | null) => void;
   onClose: () => void;
-  /** The current reel is paused (the athlete's or the OS's pause): the top row shows Play. False on every other face. */
+  /** The current reel is paused (the athlete's or the OS's pause) or ended and holding (round 7): the top row shows Play. False on every other face. */
   paused: boolean;
   /** Draw the centred play glyph (paused and not in a hold, jits-19w7.5 round 6). */
   pausedGlyph: boolean;
   /** Toggle the visible reel's pause (the top row's play / pause button). */
   onTogglePause: () => void;
+  /** Whether this face's reel shows a live playable video (the viewer's tap reads it, round 7). */
+  onPlayable: (index: number, playable: boolean) => void;
 }
 
 /**
@@ -54,9 +56,9 @@ export interface StoriesFaceProps {
  * the reel's page (the own page `ViewerPage`, or `PublicReelPage` for a
  * public feed reel, which never reads the own-only RPCs) is keyed by the
  * reel and hands the stage what to show (`PageFrame`). Above them: the top
- * chrome (segmented bars, play / pause, mute, close), the play glyph over a
- * paused reel that is playing its video and, in lane mode, C-V10 over a reel
- * that cannot play. Memoised: a landing re-renders only the faces whose
+ * chrome (segmented bars, play / pause while a playable video shows, mute,
+ * close), the play glyph over a paused reel that is playing its video and,
+ * in lane mode, C-V10 over a reel that cannot play. Memoised: a landing re-renders only the faces whose
  * reel or `current` changed (spec 8.3).
  */
 export const StoriesFace = React.memo(function StoriesFace(props: StoriesFaceProps) {
@@ -101,11 +103,19 @@ export const StoriesFace = React.memo(function StoriesFace(props: StoriesFacePro
   );
   const stage = React.useMemo<FaceStage>(() => ({ pool, slot, index, poster }), [pool, slot, index, poster]);
   const report = pageKey === null ? null : frame && frame.key === pageKey ? frame.report : LOADING_FRAME;
-  const { paused, onTogglePause } = props;
+  const { paused, onTogglePause, onPlayable } = props;
   const playback = React.useMemo(() => ({ paused, toggle: onTogglePause }), [paused, onTogglePause]);
 
   // Under C-V10 the stage's own note (cannot play, Try again) takes no touch and no screen reader focus either.
   const skipping = binding !== null && !!item && props.unplayable !== null;
+  // The reel's own live video is on the stage: never a loading page with no source, a message,
+  // a failed player or C-V10. Only then do the play glyph and the play / pause button show (round 7).
+  const playable = binding !== null && !skipping && !!report?.source && !report.playbackFailed && !report.blank;
+  React.useEffect(() => {
+    if (index === null) return;
+    onPlayable(index, playable);
+    return () => onPlayable(index, false);
+  }, [index, playable, onPlayable]);
   let page: React.ReactNode = null;
   if (binding) {
     const body =
@@ -129,8 +139,9 @@ export const StoriesFace = React.memo(function StoriesFace(props: StoriesFacePro
         </View>
         {skipping && item ? <StoriesCannotPlay item={item} current={current} /> : null}
         {/* Only over the reel's own video: never over a message, a failed player or C-V10. */}
-        {props.pausedGlyph && !skipping && report?.source && !report.playbackFailed && !report.blank ? <StoriesPausedGlyph /> : null}
-        <ViewerHeader playback={playback} onClose={props.onClose} bars={<StoriesProgressBars pool={pool} index={binding.index} count={props.count} current={current} width={props.width} />} />
+        {props.pausedGlyph && playable ? <StoriesPausedGlyph /> : null}
+        {/* No play / pause button without a playable video: a pause there would trap the next tap (round 7). */}
+        <ViewerHeader playback={playable ? playback : undefined} onClose={props.onClose} bars={<StoriesProgressBars pool={pool} index={binding.index} count={props.count} current={current} width={props.width} />} />
       </>
     );
   }

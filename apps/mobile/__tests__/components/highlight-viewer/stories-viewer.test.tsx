@@ -1276,4 +1276,114 @@ describe("play / pause (jits-19w7.5 round 6)", () => {
     await tap(300);
     expect(utils.h.onActiveChange).toHaveBeenLastCalledWith("h2", 1);
   });
+
+  describe("round 7 (review of round 6)", () => {
+    async function openSingleReel() {
+      const h = handlers();
+      const utils = render(<StoriesViewer mode={{ kind: "single", highlightId: "h1", source: "push" }} suspended={false} chromeHidden={false} {...h} />);
+      await flush(6);
+      return { ...utils, h };
+    }
+
+    const label = (utils: ReturnType<typeof render>, index: number) => face(utils, index).getByTestId("viewer-play-pause").props.accessibilityLabel;
+
+    it("single-reel mode: an ended reel's button reads Play, and Play starts it again from 0", async () => {
+      const utils = await openSingleReel();
+      await playing(utils, 0);
+      expect(label(utils, 0)).toBe("Pause");
+      await endReel(0);
+      expect(label(utils, 0)).toBe("Play");
+      // An end is not a pause: no play glyph.
+      expect(face(utils, 0).queryByTestId("stories-paused-glyph")).toBeNull();
+      playerOf(0).seeks.length = 0;
+      playerOf(0).play.mockClear();
+      await pressPlayPause(utils, 0);
+      expect(playerOf(0).seeks).toEqual([0]);
+      expect(playerOf(0).play).toHaveBeenCalled();
+      expect(label(utils, 0)).toBe("Pause");
+      expect(utils.h.onRequestClose).not.toHaveBeenCalled();
+    });
+
+    it("lane mode: a reel ending still auto-advances (the button never reads Play on the next reel)", async () => {
+      const utils = await openLane([reel(1), reel(2), reel(3)], 0);
+      await playing(utils, 0);
+      await endReel(0);
+      expect(utils.h.onActiveChange).toHaveBeenLastCalledWith("h2", 1);
+      expect(face(utils, 1).queryByTestId("stories-paused-glyph")).toBeNull();
+      await playing(utils, 1);
+      expect(label(utils, 1)).toBe("Pause");
+    });
+
+    it("lane mode with a screen reader: an ended reel holds, its button reads Play and starts it again", async () => {
+      jest.spyOn(AccessibilityInfo, "isScreenReaderEnabled").mockResolvedValue(true);
+      const utils = await openLane([reel(1), reel(2), reel(3)], 0);
+      await playing(utils, 0);
+      await endReel(0);
+      expect(utils.h.onActiveChange).toHaveBeenCalledTimes(1);
+      expect(label(utils, 0)).toBe("Play");
+      playerOf(0).seeks.length = 0;
+      await pressPlayPause(utils, 0);
+      expect(playerOf(0).seeks).toEqual([0]);
+      expect(label(utils, 0)).toBe("Pause");
+      expect(utils.h.onActiveChange).toHaveBeenCalledTimes(1);
+    });
+
+    it("lane mode waiting for its next page: Play on the ended last reel starts it again; the page then lands only at its end", async () => {
+      let resolve: (items: ReelItem[]) => void = () => {};
+      const loadMore = jest.fn(() => new Promise<ReelItem[]>((r) => (resolve = r)));
+      const utils = await openLane([reel(1), reel(2)], 1, loadMore);
+      await playing(utils, 1);
+      await endReel(1);
+      expect(label(utils, 1)).toBe("Play");
+      playerOf(1).seeks.length = 0;
+      await pressPlayPause(utils, 1);
+      expect(playerOf(1).seeks).toEqual([0]);
+      expect(label(utils, 1)).toBe("Pause");
+      // The page arriving does not pull the athlete off the reel they chose to replay.
+      await act(async () => resolve([reel(3), reel(4)]));
+      await flush();
+      expect(utils.h.onActiveChange).toHaveBeenLastCalledWith("h2", 1);
+      await endReel(1);
+      expect(utils.h.onActiveChange).toHaveBeenLastCalledWith("h3", 2);
+    });
+
+    it("no play / pause button and no glyph on a lane page that cannot play (C-V10); a paused tap there moves", async () => {
+      mockMissing.add("h1");
+      const utils = await openLane([reel(1), reel(2), reel(3)], 0);
+      expect(face(utils, 0).getByTestId("stories-cannot-play")).toBeTruthy();
+      expect(face(utils, 0).queryByTestId("viewer-play-pause")).toBeNull();
+      // Paused by the accessibility action on a page with no video: the next tap still moves.
+      await act(async () => utils.getByTestId("stories-gesture-layer").props.onAccessibilityAction({ nativeEvent: { actionName: "Pause" } }));
+      await flush();
+      expect(face(utils, 0).queryByTestId("stories-paused-glyph")).toBeNull();
+      await tap(300);
+      expect(utils.h.onActiveChange).toHaveBeenLastCalledWith("h2", 1);
+    });
+
+    it("no play / pause button on a single-reel message page (not found)", async () => {
+      mockMissing.add("h1");
+      const utils = await openSingleReel();
+      expect(utils.queryByTestId("viewer-play-pause")).toBeNull();
+      expect(utils.getByTestId("viewer-mute")).toBeTruthy();
+      expect(utils.getByTestId("viewer-close")).toBeTruthy();
+    });
+
+    it("a lane landing waiting for its next page holds while the athlete has paused, and lands when they play", async () => {
+      let resolve: (items: ReelItem[]) => void = () => {};
+      const loadMore = jest.fn(() => new Promise<ReelItem[]>((r) => (resolve = r)));
+      const utils = await openLane([reel(1), reel(2)], 1, loadMore);
+      await playing(utils, 1);
+      // A right tap on the last loaded reel waits for the page in flight.
+      await tap(300);
+      expect(utils.h.onActiveChange).toHaveBeenCalledTimes(1);
+      await pressPlayPause(utils, 1);
+      expect(label(utils, 1)).toBe("Play");
+      await act(async () => resolve([reel(3), reel(4)]));
+      await flush();
+      expect(utils.h.onActiveChange).toHaveBeenLastCalledWith("h2", 1);
+      expect(face(utils, 1).getByTestId("stories-paused-glyph")).toBeTruthy();
+      await pressPlayPause(utils, 1);
+      expect(utils.h.onActiveChange).toHaveBeenLastCalledWith("h3", 2);
+    });
+  });
 });

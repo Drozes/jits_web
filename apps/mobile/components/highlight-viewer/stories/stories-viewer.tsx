@@ -111,9 +111,10 @@ export function StoriesViewer(props: StoriesViewerProps) {
                     onVersion={m.onVersion}
                     onUnplayable={m.onUnplayable}
                     onClose={close}
-                    paused={i === active && m.userPaused}
+                    paused={i === active && (m.userPaused || m.ended)}
                     pausedGlyph={i === active && m.userPaused && !m.held}
                     onTogglePause={m.togglePlayback}
+                    onPlayable={m.onPlayable}
                   />
                 </StoriesCubeFace>
               );
