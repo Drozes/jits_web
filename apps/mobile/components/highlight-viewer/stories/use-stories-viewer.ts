@@ -32,15 +32,39 @@ export interface StoriesViewerModel {
   /** A sheet is open on the current page: gestures off, playback suspended. */
   sheetOpen: boolean;
   screenReader: boolean;
+  /** The current reel is paused until the athlete resumes it (their pause or the OS's, round 5). */
   userPaused: boolean;
+  /** A press is held on the reel (it pauses and hides the chrome; no play glyph meanwhile). */
+  held: boolean;
+  /**
+   * The current reel played to its end and holds on its last frame (single-reel
+   * mode, a screen reader, a lane waiting for its next page): the top row's
+   * button reads Play and starts it again (jits-19w7.5 round 7).
+   */
+  ended: boolean;
   /** Single-reel mode's link. */
   singleId: string | null;
   arrivalShare: boolean;
   next: (method: LandingMethod) => void;
   prev: (method: LandingMethod) => void;
-  /** A tap zone (ignored while held, dragging, suspended or under a sheet). */
+  /**
+   * A tap zone (ignored while held, dragging, suspended or under a sheet).
+   * On a paused reel that shows its video (the play glyph is up) with no
+   * screen reader running, any tap plays it instead of moving (jits-19w7.5
+   * round 6); a paused page with no playable video (loading, a message, a
+   * failed player, C-V10) moves as a tap always did (round 7).
+   */
   tap: (zone: "previous" | "next") => void;
+  /** The accessibility Play / Pause action and the magic tap: the same as `togglePlayback` (round 8). */
   togglePause: () => void;
+  /**
+   * The top row's play / pause button: the same toggle; playing again also
+   * runs what waited on the pause (an ended reel advances, a page that
+   * arrived lands), and an ended reel that stays starts again (round 7).
+   */
+  togglePlayback: () => void;
+  /** A face reports whether reel `index` shows a live playable video (the play glyph and the button may show). */
+  onPlayable: (index: number, playable: boolean) => void;
   setHeld: (held: boolean) => void;
   setDragging: (dragging: boolean) => void;
   /**
@@ -104,6 +128,7 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
   const [dragging, setDraggingState] = React.useState(false);
   const [exhausted, setExhausted] = React.useState(!session?.loadMore);
   const [userPaused, setUserPaused] = React.useState(false);
+  const [ended, setEnded] = React.useState(false);
   const [skipDue, setSkipDue] = React.useState<number | null>(null);
   const [singleInfo, setSingleInfo] = React.useState<StoriesViewerModel["singleInfo"]>(null);
   const screenReader = useScreenReaderEnabled();
@@ -143,6 +168,8 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
     suspended: props.suspended,
     sheetOpen: false,
     screenReader: false,
+    /** Reels whose face shows a live playable video, by index (round 7). */
+    playable: new Set<number>(),
   }).current;
   s.items = items;
   s.suspended = props.suspended;
@@ -189,6 +216,7 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
     setActive(index);
     setSkipDue(null);
     setUserPaused(false);
+    setEnded(false);
     cb.current.onActiveChange(item.highlightId, index);
     return true;
   };
@@ -222,8 +250,9 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
         s.items = merged;
         setItems(merged);
         const waiting = s.waiting;
-        // A held, dragged, suspended or sheet-covered viewer lands when released (`resume`).
-        if (waiting && !blockedNow()) land(s.active + 1, waiting);
+        // A held, dragged, suspended or sheet-covered viewer lands when released (`resume`);
+        // a reel the athlete paused lands when they play it (`play` runs the waiting next, round 7).
+        if (waiting && !blockedNow() && !pausedOnReel()) land(s.active + 1, waiting);
       })
       .catch(() => {
         s.loading = false;
@@ -273,6 +302,15 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
     return s.held || s.dragging || s.suspended || s.sheetOpen;
   }
 
+  /**
+   * The current reel is paused over its own video (the play glyph's rule, less
+   * the hold): a tap plays it and a waiting landing holds. A pause on a page
+   * with no playable video never traps the athlete there (round 7).
+   */
+  function pausedOnReel(): boolean {
+    return pool.isUserPaused() && s.playable.has(s.active);
+  }
+
   /** Released: a landing that waited for the next page, or a reel that ended meanwhile, goes now. */
   const resume = () => {
     if (s.closing || blockedNow()) return;
@@ -298,22 +336,55 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
     if (watched) emitWatched(i);
   };
 
+  /**
+   * The athlete plays the paused or ended reel (a tap or the Play button): a
+   * reel that ended meanwhile moves on, a waiting landing lands; an ended reel
+   * that stays (single-reel mode, a screen reader, a lane still waiting for
+   * its next page) starts again from 0 (round 7).
+   */
+  const play = () => {
+    const from = s.active;
+    pool.setUserPaused(false);
+    setUserPaused(pool.isUserPaused());
+    resume();
+    if (s.closing || s.active !== from || !pool.hasEnded(from)) return;
+    // Playing it again is the athlete's choice: a page that lands meanwhile no longer pulls them on.
+    s.waiting = null;
+    pool.restart(from);
+  };
+
+  /** Play a paused or ended reel (`play`), else pause the playing one. */
+  const togglePlayback = () => {
+    if (s.closing) return;
+    if (pool.isUserPaused() || pool.hasEnded(s.active)) play();
+    else {
+      pool.toggle(s.active);
+      setUserPaused(pool.isUserPaused());
+    }
+  };
+
   // Every callback handed out is stable; they read the latest state from `s`.
-  const api = React.useRef({ land, next, prev, load, emitWatched, close, blockedNow, resume, checkWatched });
-  api.current = { land, next, prev, load, emitWatched, close, blockedNow, resume, checkWatched };
+  const api = React.useRef({ land, next, prev, load, emitWatched, close, blockedNow, pausedOnReel, resume, checkWatched, play, togglePlayback });
+  api.current = { land, next, prev, load, emitWatched, close, blockedNow, pausedOnReel, resume, checkWatched, play, togglePlayback };
 
   const [stable] = React.useState(() => ({
     next: (method: LandingMethod) => api.current.next(method),
     prev: (method: LandingMethod) => api.current.prev(method),
     tap: (zone: "previous" | "next") => {
       if (s.closing || api.current.blockedNow()) return;
+      // Paused (by the athlete or the OS): a tap plays the reel, it never moves (owner request 2026-12-11).
+      // A screen reader keeps its taps as they were (it plays with the Play action or the magic tap).
+      // Only over the reel's own video (the glyph shows): elsewhere a tap moves (round 7).
+      if (!s.screenReader && api.current.pausedOnReel()) {
+        api.current.play();
+        return;
+      }
       if (zone === "previous") api.current.prev("tap");
       else api.current.next("tap");
     },
-    togglePause: () => {
-      pool.toggle(s.active);
-      setUserPaused(pool.isUserPaused());
-    },
+    // The screen reader's Play / Pause and the magic tap act as the button does: an ended reel plays again (round 8).
+    togglePause: () => api.current.togglePlayback(),
+    togglePlayback: () => api.current.togglePlayback(),
     // The pool hears a hold or a drag at once (not after a render), so a quick hold still pauses.
     setHeld: (next: boolean) => {
       s.held = next;
@@ -361,9 +432,26 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
       s.opened.add(id);
       return true;
     },
+    onPlayable: (index: number, playable: boolean) => {
+      if (playable) s.playable.add(index);
+      else s.playable.delete(index);
+    },
     wasSwiped: (index: number) => s.swiped.has(index),
     methodOf: (index: number): StoriesMethod => s.methods.get(index) ?? "open",
   }));
+
+  // The pool may pause the reel itself (an OS pause, round 5) or resume it (a hold released), and the
+  // current reel may end or start again: the Play / Pause action and the top row's button follow it.
+  React.useEffect(() => {
+    const sync = () => {
+      setUserPaused(pool.isUserPaused());
+      setEnded(pool.hasEnded(s.active));
+    };
+    const off = pool.subscribe(sync);
+    return () => {
+      off();
+    };
+  }, [pool, s]);
 
   // The pool follows the current reel (it preloads the next and keeps the previous). In a
   // layout effect (jits-19w7.3 B2): a face re-bound by a landing has its player assigned before
@@ -490,6 +578,8 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
     sheetOpen,
     screenReader,
     userPaused,
+    held,
+    ended,
     singleId,
     singleInfo,
     arrivalShare: mode.kind === "single" && mode.arrivalShare === true,

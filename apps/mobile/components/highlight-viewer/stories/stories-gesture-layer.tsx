@@ -33,7 +33,7 @@ export function StoriesGestureLayer({ gesture, m }: { gesture: ComposedGesture |
         accessible
         accessibilityRole="adjustable"
         accessibilityLabel={storiesLabel(m.active, m.count, m.more, item, m.singleInfo?.durationS ?? null)}
-        accessibilityActions={storiesActions(m.userPaused)}
+        accessibilityActions={storiesActions(m.userPaused || m.ended)}
         onAccessibilityAction={onAction}
         onAccessibilityEscape={() => close("accessibility")}
         onMagicTap={togglePause}

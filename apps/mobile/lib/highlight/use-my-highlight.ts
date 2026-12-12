@@ -8,6 +8,7 @@ import {
 } from "@jits/shared/api/highlights";
 import type { DomainError } from "@jits/shared/api/errors";
 import { signPlaybackCached } from "./reel-prefetch";
+import { REEL_SIGN_REUSE_MS } from "./reel-pager-math";
 
 /** Signed URLs live 1 h; one older than this is renewed on demand. */
 export const HIGHLIGHT_RESIGN_AFTER_MS = 50 * 60_000;
@@ -29,9 +30,22 @@ export interface UseMyHighlightResult {
   progressError: DomainError | null;
   /** Signed live render; kept while a new version is being made. */
   source: HighlightSource | null;
+  /**
+   * When `source` was signed (ms epoch): the cached signature's own time when
+   * it came from the signature cache (up to `signMaxAgeMs` old), else the
+   * sign's. Null without a source. Pool offers pass it (round 5).
+   */
+  signedAt: number | null;
+  /** How long after `signedAt` the source may still be loaded into a player (the own hour's reuse window). */
+  signMaxAgeMs: number;
   /** The live render could not be signed, or played after a fresh re-sign. */
   playbackFailed: boolean;
-  onPlayerError: () => void;
+  /**
+   * The player failed: re-sign once, then cannot play. `{ final: true }` (the
+   * stories pool: the player is known broken and no fresh one is left) shows
+   * cannot play at once, without a re-sign (jits-19w7.5).
+   */
+  onPlayerError: (info?: { final?: boolean }) => void;
   /** Re-read progress only (after a mutation). */
   refresh: () => void;
   /** Re-read progress and re-sign when playback failed or the URL is old. */
@@ -81,7 +95,7 @@ export function useMyHighlight(
     playbackRef.current = playback;
   });
 
-  const [source, setSource] = React.useState<HighlightSource | null>(null);
+  const [signed, setSigned] = React.useState<{ source: HighlightSource; at: number } | null>(null);
   const [playbackFailed, setPlaybackFailed] = React.useState(false);
   const [signTick, setSignTick] = React.useState(0);
   const signedAtRef = React.useRef(0);
@@ -90,7 +104,7 @@ export function useMyHighlight(
   React.useEffect(() => {
     const current = playbackRef.current;
     if (!key || !current) {
-      setSource(null);
+      setSigned(null);
       return;
     }
     let cancelled = false;
@@ -105,7 +119,7 @@ export function useMyHighlight(
       }
       const cachedAt = "signedAt" in result ? result.signedAt : undefined;
       signedAtRef.current = typeof cachedAt === "number" ? cachedAt : Date.now();
-      setSource({ ...result.data, posterPath: current.posterPath, generation: signTick });
+      setSigned({ source: { ...result.data, posterPath: current.posterPath, generation: signTick }, at: signedAtRef.current });
       setPlaybackFailed(false);
     })();
     return () => {
@@ -122,8 +136,12 @@ export function useMyHighlight(
 
   const resign = React.useCallback(() => setSignTick((n) => n + 1), []);
 
-  const onPlayerError = React.useCallback(() => {
+  const onPlayerError = React.useCallback((info?: { final?: boolean }) => {
     if (!key) return;
+    if (info?.final === true) {
+      setPlaybackFailed(true);
+      return;
+    }
     const fresh = Date.now() - signedAtRef.current < HIGHLIGHT_RESIGN_AFTER_MS;
     if (resignedForErrorRef.current && fresh) {
       setPlaybackFailed(true);
@@ -172,5 +190,15 @@ export function useMyHighlight(
     return () => sub.remove();
   }, [reload]);
 
-  return { progress: data, progressError, source, playbackFailed, onPlayerError, refresh, reload };
+  return {
+    progress: data,
+    progressError,
+    source: signed?.source ?? null,
+    signedAt: signed?.at ?? null,
+    signMaxAgeMs: REEL_SIGN_REUSE_MS,
+    playbackFailed,
+    onPlayerError,
+    refresh,
+    reload,
+  };
 }

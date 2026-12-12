@@ -46,6 +46,7 @@ jest.mock("@jits/shared/api/highlights", () => ({
 }));
 
 import { HIGHLIGHT_RESIGN_AFTER_MS, useMyHighlight } from "@/lib/highlight/use-my-highlight";
+import { REEL_SIGN_REUSE_MS } from "@/lib/highlight/reel-pager-math";
 import { FULLSCREEN_ENTER_TIMEOUT_MS } from "@/lib/highlight/use-fullscreen-controls";
 import { HighlightPlayer } from "@/components/match-detail/highlight/highlight-player";
 
@@ -250,6 +251,20 @@ describe("useMyHighlight", () => {
     expect(result.current.playbackFailed).toBe(true);
   });
 
+  it("a final player error (the stories pool has no fresh player left) reports playback failed at once, with no re-sign; reload re-signs", async () => {
+    mockProgress = progress(1);
+    const { result } = renderHook(() => useMyHighlight("v1"));
+    await flush();
+    act(() => result.current.onPlayerError({ final: true }));
+    await flush();
+    expect(mockSign).toHaveBeenCalledTimes(1);
+    expect(result.current.playbackFailed).toBe(true);
+    act(() => result.current.reload());
+    await flush();
+    expect(mockSign).toHaveBeenCalledTimes(2);
+    expect(result.current.playbackFailed).toBe(false);
+  });
+
   it("reports playback failed when signing fails (e.g. VIDEO_FILE_MISSING)", async () => {
     mockSign.mockResolvedValue({ ok: false, error: { code: "VIDEO_FILE_MISSING", message: "x" } });
     mockProgress = progress(1);
@@ -269,6 +284,41 @@ describe("useMyHighlight", () => {
     await act(async () => resolve(signed(1)));
     expect(spy).not.toHaveBeenCalled();
     spy.mockRestore();
+  });
+
+  it("returns when the source was signed and its reuse window (round 5: the pool offer's real age)", async () => {
+    jest.useFakeTimers({ now: 1_000_000 });
+    try {
+      mockProgress = progress(41);
+      const { result } = renderHook(() => useMyHighlight("v1"));
+      expect(result.current.signedAt).toBeNull();
+      await flush();
+      expect(result.current.source?.version).toBe(41);
+      expect(result.current.signedAt).toBe(1_000_000);
+      expect(result.current.signMaxAgeMs).toBe(REEL_SIGN_REUSE_MS);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("a source from the signature cache keeps the cached signature's time, not the moment it was read", async () => {
+    jest.useFakeTimers({ now: 2_000_000 });
+    try {
+      mockProgress = progress(42);
+      const first = renderHook(() => useMyHighlight("v1", 0, { preferCached: true }));
+      await flush();
+      expect(first.result.current.signedAt).toBe(2_000_000);
+      first.unmount();
+      // Ten minutes later the pager lands on it: the cached URL is reused, and it is ten minutes old.
+      jest.setSystemTime(2_000_000 + 10 * 60_000);
+      const second = renderHook(() => useMyHighlight("v1", 0, { preferCached: true }));
+      await flush();
+      expect(mockSign).toHaveBeenCalledTimes(1);
+      expect(second.result.current.source?.version).toBe(42);
+      expect(second.result.current.signedAt).toBe(2_000_000);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("refreshes on a return from background, not on inactive", () => {

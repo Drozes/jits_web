@@ -42,7 +42,9 @@ export function faceIndices(active: number, count: number, single: boolean): (nu
  * `onLayout`, so the first frame is the poster). The gesture layer sits
  * BEHIND the faces: everything on a face that is not a control passes
  * touches through (`box-none` / `none`), so taps on the rail, mute or close
- * reach those buttons and never also count as a tap zone. The same layer
+ * reach those buttons and never also count as a tap zone. A paused reel
+ * (the Play / Pause button or the OS) shows a centred play glyph, except
+ * during a hold, and a tap on it plays it (jits-19w7.5 round 6). The same layer
  * is the screen reader's one adjustable element (8.7).
  */
 export function StoriesViewer(props: StoriesViewerProps) {
@@ -109,6 +111,10 @@ export function StoriesViewer(props: StoriesViewerProps) {
                     onVersion={m.onVersion}
                     onUnplayable={m.onUnplayable}
                     onClose={close}
+                    paused={i === active && (m.userPaused || m.ended)}
+                    pausedGlyph={i === active && m.userPaused && !m.held}
+                    onTogglePause={m.togglePlayback}
+                    onPlayable={m.onPlayable}
                   />
                 </StoriesCubeFace>
               );
