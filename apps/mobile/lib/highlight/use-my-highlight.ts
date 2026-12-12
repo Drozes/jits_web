@@ -31,7 +31,12 @@ export interface UseMyHighlightResult {
   source: HighlightSource | null;
   /** The live render could not be signed, or played after a fresh re-sign. */
   playbackFailed: boolean;
-  onPlayerError: () => void;
+  /**
+   * The player failed: re-sign once, then cannot play. `{ final: true }` (the
+   * stories pool: the player is known broken and no fresh one is left) shows
+   * cannot play at once, without a re-sign (jits-19w7.5).
+   */
+  onPlayerError: (info?: { final?: boolean }) => void;
   /** Re-read progress only (after a mutation). */
   refresh: () => void;
   /** Re-read progress and re-sign when playback failed or the URL is old. */
@@ -122,8 +127,12 @@ export function useMyHighlight(
 
   const resign = React.useCallback(() => setSignTick((n) => n + 1), []);
 
-  const onPlayerError = React.useCallback(() => {
+  const onPlayerError = React.useCallback((info?: { final?: boolean }) => {
     if (!key) return;
+    if (info?.final === true) {
+      setPlaybackFailed(true);
+      return;
+    }
     const fresh = Date.now() - signedAtRef.current < HIGHLIGHT_RESIGN_AFTER_MS;
     if (resignedForErrorRef.current && fresh) {
       setPlaybackFailed(true);

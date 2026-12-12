@@ -690,16 +690,20 @@ describe("C-V10 covers the page (review S2)", () => {
     jest.useFakeTimers();
     const utils = await openLane([reel(1), reel(2), reel(3)], 1);
     await flush(8);
-    await act(async () => {
-      playerOf(1).status = "error";
-      playerOf(1).emit("statusChange", { status: "error", error: { message: "x" } });
-    });
-    await flush(8);
-    await act(async () => {
-      playerOf(1).status = "error";
-      playerOf(1).emit("statusChange", { status: "error", error: { message: "x" } });
-    });
-    await flush(8);
+    // Error, a fresh player; error, a re-sign that loads on another fresh
+    // player (never the broken one, jits-19w7.5 review); error, cannot play.
+    // Each error comes from the face's CURRENT player (a retired one is ignored).
+    for (let i = 0; i < 3; i++) {
+      const current = (videoOf(utils, 1).props as ViewProps).player as unknown as {
+        status: string;
+        emit: (e: string, p: unknown) => void;
+      };
+      await act(async () => {
+        current.status = "error";
+        current.emit("statusChange", { status: "error", error: { message: "x" } });
+      });
+      await flush(8);
+    }
     const face = within(utils.getByTestId("stories-face-1"));
     expect(face.getByTestId("stories-cannot-play-badge")).toBeTruthy();
     expect(face.getByTestId("viewer-cannot-play")).toBeTruthy();

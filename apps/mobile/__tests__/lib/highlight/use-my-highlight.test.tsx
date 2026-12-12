@@ -250,6 +250,20 @@ describe("useMyHighlight", () => {
     expect(result.current.playbackFailed).toBe(true);
   });
 
+  it("a final player error (the stories pool has no fresh player left) reports playback failed at once, with no re-sign; reload re-signs", async () => {
+    mockProgress = progress(1);
+    const { result } = renderHook(() => useMyHighlight("v1"));
+    await flush();
+    act(() => result.current.onPlayerError({ final: true }));
+    await flush();
+    expect(mockSign).toHaveBeenCalledTimes(1);
+    expect(result.current.playbackFailed).toBe(true);
+    act(() => result.current.reload());
+    await flush();
+    expect(mockSign).toHaveBeenCalledTimes(2);
+    expect(result.current.playbackFailed).toBe(false);
+  });
+
   it("reports playback failed when signing fails (e.g. VIDEO_FILE_MISSING)", async () => {
     mockSign.mockResolvedValue({ ok: false, error: { code: "VIDEO_FILE_MISSING", message: "x" } });
     mockProgress = progress(1);

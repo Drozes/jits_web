@@ -3,7 +3,7 @@ import { AppState, Platform } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { createVideoPlayer, useVideoPlayer, type VideoPlayer } from "expo-video";
 import { usePlaybackTelemetry, type PlaybackTelemetry } from "@/lib/video/use-playback-telemetry";
-import { ReelPoolController, type PoolOptions, type SlotSnapshot } from "./reel-player-pool";
+import { ReelPoolController, sanitizeReelError, type PoolOptions, type SlotSnapshot } from "./reel-player-pool";
 import { getReelMuted, primeReelMuted, reelMutedLoaded, useReelMuted } from "./reel-prefs";
 import * as tracking from "@/lib/error-tracking/sentry";
 import { guardReels } from "./reel-guard";
@@ -14,10 +14,16 @@ export const SWAP_STALLED_EVENT = "reels.swap_stalled";
 export const REEL_RECOVERED_EVENT = "reels.recovered";
 
 /**
- * Visible first (jits-19w7.5): the visible reel buffers as the platform
- * likes (iOS 0 = automatic; Android its default target), its neighbours only
- * 2 s ahead, enough for an instant first frame on a swipe without three full
- * reels downloading at once.
+ * Visible first (jits-19w7.5): the visible reel buffers with the platform's
+ * defaults, so its start is never slower than before. iOS: 0 = AVPlayer
+ * decides the forward buffer. Android: no forward target (ExoPlayer's
+ * default) and expo-video's default 1 s start buffer (DefaultLoadControl
+ * DEFAULT_BUFFER_FOR_PLAYBACK_MS = 1000; expo-video applies the same value
+ * after a rebuffer). Neighbours buffer only 2 s ahead (Android: start after
+ * 1 s), enough for an instant first frame on a swipe without three full
+ * reels downloading at once. Every set of options is applied in full on a
+ * swipe, so a neighbour's 2 s target never sticks to a reel that becomes
+ * visible.
  */
 export const REEL_POOL_OPTIONS: PoolOptions = {
   visibleFirst: true,
@@ -34,7 +40,7 @@ export const REEL_POOL_OPTIONS: PoolOptions = {
           },
         }
       : {
-          visible: { minBufferForPlayback: 2 },
+          visible: { minBufferForPlayback: 1 },
           neighbour: {
             preferredForwardBufferDuration: 2,
             minBufferForPlayback: 1,
@@ -50,6 +56,9 @@ export function loadedSourceUri(source: unknown): string | null {
 }
 
 const TELEMETRY_META = { surface: "highlight", videoId: null, angle: null, angleCount: null } as const;
+
+/** A retired fresh player is released this long after it dropped its item (its VideoView has moved to the new player by then). */
+export const RETIRED_RELEASE_DELAY_MS = 2_000;
 
 /** Players never loop (spec 8.3): a reel that ends auto-advances, or holds on its last frame. */
 function setup(p: VideoPlayer): void {
@@ -77,6 +86,7 @@ export function useReelPlayerPool(): ReelPoolController {
   const t1 = usePlaybackTelemetry(fresh[1] ?? p1, TELEMETRY_META);
   const t2 = usePlaybackTelemetry(fresh[2] ?? p2, TELEMETRY_META);
   const freshPlayer = React.useRef<((k: number) => VideoPlayer | null) | null>(null);
+  const retirePlayer = React.useRef<((player: VideoPlayer) => void) | null>(null);
   const telemetry = React.useRef<PlaybackTelemetry[]>([]);
   telemetry.current = [t0, t1, t2];
 
@@ -103,12 +113,14 @@ export function useReelPlayerPool(): ReelPoolController {
             }
           },
           freshPlayer: (k) => freshPlayer.current?.(k) ?? null,
+          retired: (player) => retirePlayer.current?.(player),
           recovered: (_k, step, reason, message) => {
             try {
               tracking.captureMessage(REEL_RECOVERED_EVENT, {
                 level: "warning",
                 tags: { "reels.step": step, "reels.reason": reason },
-                extra: { message },
+                // The pool passes it sanitised; sanitised again so no URL, host or token reaches Sentry.
+                extra: { message: sanitizeReelError(message) },
               });
             } catch {
               /* telemetry never fails playback */
@@ -146,7 +158,8 @@ export function useReelPlayerPool(): ReelPoolController {
       player.addListener(
         "statusChange",
         guardReels("player.status", ({ status, error }) => {
-          if (pool.playerOf(k) === player) pool.statusChanged(k, status, error?.message ?? null);
+          // The native message can carry the signed URL or the storage host: sanitised before any log.
+          if (pool.playerOf(k) === player) pool.statusChanged(k, status, sanitizeReelError(error?.message));
         }),
       ),
       player.addListener(
@@ -204,6 +217,24 @@ export function useReelPlayerPool(): ReelPoolController {
       setFresh((prev) => prev.map((p, i) => (i === k ? player : p)));
       return player;
     };
+    // A fresh player a later recovery replaced is released once it dropped its
+    // item, after a short delay (useVideoPlayer's three are released on unmount).
+    const releaseTimers = new Set<ReturnType<typeof setTimeout>>();
+    retirePlayer.current = (player) => {
+      if (!created.includes(player)) return;
+      const t = setTimeout(() => {
+        releaseTimers.delete(t);
+        const i = created.indexOf(player);
+        if (i === -1) return;
+        created.splice(i, 1);
+        try {
+          player.release();
+        } catch {
+          // Already gone.
+        }
+      }, RETIRED_RELEASE_DELAY_MS);
+      releaseTimers.add(t);
+    };
     const app = AppState.addEventListener(
       "change",
       guardReels("app_state", (next) => {
@@ -213,6 +244,9 @@ export function useReelPlayerPool(): ReelPoolController {
     );
     return () => {
       freshPlayer.current = null;
+      retirePlayer.current = null;
+      releaseTimers.forEach(clearTimeout);
+      releaseTimers.clear();
       subs.forEach((slot) => slot.forEach((s) => s.remove()));
       app.remove();
       pool.release();

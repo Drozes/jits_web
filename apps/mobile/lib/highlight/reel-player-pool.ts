@@ -69,7 +69,21 @@ import { guardReels } from "./reel-guard";
  *   again). Each step is one-shot per page; a playing frame, a new page or
  *   Try again (`resetRecovery`) starts the ladder over. Every error and step
  *   is logged with `console.warn("[reel-pool] ...")` (device logs; the
- *   signed URL's query is never logged).
+ *   signed URL's query is never logged, and the native message is sanitised).
+ * - A player that reported an error is never given another item (review
+ *   2026-12-11): the slot is marked broken and its next load goes to a fresh
+ *   player. Only the VISIBLE slot climbs the ladder; a neighbour's error just
+ *   marks it, and it gets its fresh player when it becomes the visible page
+ *   (a broken neighbour holds any new load until then). When no fresh player
+ *   is left, the page is told `{ final: true }` and shows cannot play at
+ *   once instead of re-signing into the broken player. One error per load
+ *   acts (a repeated `error` for the same item is logged only).
+ * - Fresh players are bounded: MAX_FRESH_PLAYERS between proven playing
+ *   frames of the visible reel (a playing frame or Try again refills it, so
+ *   neighbours and one bad patch cannot use it up for good) and at most
+ *   MAX_FRESH_PLAYERS_PER_VIEWER in all. A retired player drops its item
+ *   (once any swap still running on it settles) and is then handed to the
+ *   hook (`retired`) to release.
  */
 export interface SlotSnapshot {
   /** The slot serving this page, null when no player is assigned. */
@@ -102,8 +116,19 @@ export const PLAY_START_TIMEOUT_MS = 6_000;
 export const PLAY_START_MAX_WAIT_MS = 20_000;
 /** With `visibleFirst`, neighbours load this long after a landing even if the visible reel has not started. */
 export const NEIGHBOUR_LOAD_DELAY_MS = 3_000;
-/** Fresh native players one viewer session may create to replace broken ones (a bound on native allocations). */
+/** Fresh native players the viewer may create between proven playing frames of the visible reel (a playing frame and Try again refill it). */
 export const MAX_FRESH_PLAYERS = 4;
+/** Fresh native players one viewer session may create in all, refills included (a hard bound on native allocations). */
+export const MAX_FRESH_PLAYERS_PER_VIEWER = 12;
+
+/**
+ * What a page's error handler is told (jits-19w7.5). `final`: the slot's
+ * player is known broken and no fresh one is left, so a re-sign would only
+ * load into that player again: show cannot play (Try again) now.
+ */
+export interface PageErrorInfo {
+  final: boolean;
+}
 
 /** A recovery step for a reel that will not play (jits-19w7.5). */
 export type RecoveryStep = "reload" | "fresh_player" | "page";
@@ -140,6 +165,30 @@ export function redactReelUrl(url: string | null | undefined): string | null {
   return path.split("/").slice(-2).join("/");
 }
 
+const URL_RE = /[a-z][a-z0-9+.-]*:\/\/[^\s,;}"'()<>]+/gi;
+const JWT_RE = /\beyJ[\w-]+\.[\w-]+(?:\.[\w-]+)?/g;
+const QUERY_RE = /\?[^\s,;}"'()<>]*=[^\s,;}"'()<>]*/g;
+const SECRET_PARAM_RE = /\b(token|sig|signature|key|apikey|x-amz-[a-z-]+)=[^\s&,;}"'()<>]+/gi;
+const HOST_RE = /(^|[^\w/.-])((?:[a-z0-9-]+\.)+[a-z]{2,})(?![\w.-])/gi;
+const ERROR_MESSAGE_MAX = 300;
+
+/**
+ * A native player error message made safe for a log or Sentry: a URL keeps
+ * only its last two path segments (`redactReelUrl`), and any query string,
+ * signing token, JWT or host name left in the text is removed. Null for none.
+ */
+export function sanitizeReelError(message: string | null | undefined): string | null {
+  if (message == null) return null;
+  let out = String(message)
+    .replace(URL_RE, (u) => `<url:${redactReelUrl(u) ?? ""}>`)
+    .replace(JWT_RE, "<token>")
+    .replace(QUERY_RE, "?<query>")
+    .replace(SECRET_PARAM_RE, "$1=<redacted>")
+    .replace(HOST_RE, "$1<host>");
+  if (out.length > ERROR_MESSAGE_MAX) out = `${out.slice(0, ERROR_MESSAGE_MAX)}...`;
+  return out;
+}
+
 export interface PoolHooks {
   sourceAttached?: (slot: number, resigned: boolean) => void;
   /** The visible page's native swap is still running after `SWAP_STALL_REPORT_MS` (once per viewer session; `current` is always true). */
@@ -152,8 +201,14 @@ export interface PoolHooks {
    * one. Null when it cannot; the ladder then goes to the page.
    */
   freshPlayer?: (slot: number, broken: VideoPlayer) => VideoPlayer | null;
-  /** A recovery step was taken (telemetry). `message` is the player's error, when there was one. */
+  /** A recovery step was taken (telemetry; once per step per load). `message` is the player's error (sanitised), when there was one. */
   recovered?: (slot: number, step: RecoveryStep, reason: RecoveryReason, message: string | null) => void;
+  /**
+   * A player a recovery replaced has dropped its item (`replaceAsync(null)`,
+   * after any swap still running on it settled): the hook may release it if
+   * it created it. Never called for a slot's current player.
+   */
+  retired?: (player: VideoPlayer) => void;
 }
 
 interface Slot {
@@ -206,6 +261,14 @@ interface Slot {
   bufferMode: "visible" | "neighbour" | null;
   /** The start watchdog gave up on this `seq` (the page was handed the reel): not watched again until a new load. */
   gaveUpSeq: number;
+  /**
+   * The slot's player reported an error (review 2026-12-11): it is never
+   * given another item. The slot's next load goes to a fresh player (when it
+   * is the visible page; a broken neighbour holds its load until then).
+   */
+  broken: boolean;
+  /** The `seq` an error was last acted on (one recovery step per load, however often the player says "error"). */
+  errorSeq: number;
 }
 
 interface Offer {
@@ -260,6 +323,8 @@ function emptySlot(): Slot {
     lastError: null,
     bufferMode: null,
     gaveUpSeq: -1,
+    broken: false,
+    errorSeq: -1,
   };
 }
 
@@ -275,7 +340,7 @@ export class ReelPoolController {
   private ready = true;
   private alive = true;
   private offered = new Map<number, Offer>();
-  private errorHandlers = new Map<number, () => void>();
+  private errorHandlers = new Map<number, (info?: PageErrorInfo) => void>();
   private listeners = new Set<() => void>();
   private progressListeners = new Set<() => void>();
   private snapshots = new Map<number, SlotSnapshot>();
@@ -290,7 +355,12 @@ export class ReelPoolController {
   private landed = false;
   /** The lane's length at the last `setActive`. */
   private count = 0;
-  private freshCount = 0;
+  /** Fresh players left before the visible reel proves a playing frame (or Try again). */
+  private freshBudget = MAX_FRESH_PLAYERS;
+  /** Fresh players made this viewer session (capped at MAX_FRESH_PLAYERS_PER_VIEWER). */
+  private freshTotal = 0;
+  /** Retired players whose abandoned swap is still running: cleared once it settles. */
+  private retiring = new Set<VideoPlayer>();
   private muted: boolean | null = null;
   /** The slots' players; a broken one is replaced by a fresh one (jits-19w7.5), so read it through `playerOf`. */
   readonly players: VideoPlayer[];
@@ -463,6 +533,14 @@ export class ReelPoolController {
       // The page landed on may still be stuck behind a swap: watch it from now.
       const landed = this.slotOf(active);
       if (landed !== null && this.slots[landed].inFlight && !this.stallTimers[landed]) this.watchStall(landed, "skip", SWAP_STALL_SKIP_MS);
+      // A neighbour whose player broke while it waited: its item loads again,
+      // on a fresh player (never on the broken one; jits-19w7.5 review).
+      // (A load it held, never issued, just goes out now.)
+      const ls = landed === null ? null : this.slots[landed];
+      if (landed !== null && ls && ls.broken && ls.url !== null && !ls.inFlight) {
+        if (ls.issuedSeq === ls.seq) this.reissue(landed);
+        else this.issue(landed);
+      }
     }
     this.applyPlayback();
     this.emit();
@@ -492,7 +570,8 @@ export class ReelPoolController {
     if (k !== null) this.load(k, offer);
   }
 
-  onError(index: number, handler: (() => void) | null): void {
+  /** The page's error path: re-sign once, then cannot play; `{ final: true }` means show cannot play now (no re-sign). */
+  onError(index: number, handler: ((info?: PageErrorInfo) => void) | null): void {
     if (handler) this.errorHandlers.set(index, handler);
     else this.errorHandlers.delete(index);
   }
@@ -554,6 +633,9 @@ export class ReelPoolController {
     s.recoveryLevel = 0;
     s.lastError = null;
     s.gaveUpSeq = -1;
+    s.errorSeq = -1;
+    // The athlete's tap buys fresh players again (still capped per viewer).
+    this.freshBudget = MAX_FRESH_PLAYERS;
     this.clearStart(k);
     this.applyPlayback();
   }
@@ -608,25 +690,37 @@ export class ReelPoolController {
 
   /**
    * The player's `statusChange`. `message` is the error's text (expo-video's
-   * `error.message`), logged with the `[reel-pool]` prefix every time, even
-   * for a stale item, so a device log shows what the player said.
+   * `error.message`, sanitised here), logged with the `[reel-pool]` prefix
+   * every time, even for a stale item or a repeat, so a device log shows
+   * what the player said. Only the first error of a load acts: the slot is
+   * marked broken, and the visible slot takes one recovery step (a
+   * neighbour waits until it is the visible page).
    */
   statusChanged(k: number, status: string, message?: string | null): void {
     const s = this.slots[k];
     // Only about the slot's current, settled item: a stale item's error is not this page's.
     const current = s.doneSeq === s.seq && !!s.url;
     if (status === "error") {
-      s.lastError = message ?? null;
+      const text = sanitizeReelError(message);
+      const visible = s.index !== null && s.index === this.active;
+      const repeat = current && s.errorSeq === s.seq;
       reelPoolWarn("player_error", {
         slot: k,
         index: s.index,
-        visible: s.index !== null && s.index === this.active,
+        visible,
         stale: !current,
+        repeat,
         level: s.recoveryLevel,
-        message: message ?? null,
+        message: text,
         file: redactReelUrl(s.url),
       });
-      if (current) this.recover(k, "error");
+      if (!current || repeat) return;
+      s.errorSeq = s.seq;
+      s.lastError = text;
+      // A player that failed is never given another item (it may be a terminally failed AVPlayer).
+      s.broken = true;
+      if (visible) this.recover(k, "error");
+      else this.pauseSlot(k);
       return;
     }
     if (!current) return;
@@ -695,7 +789,11 @@ export class ReelPoolController {
     this.clearStart(k);
     s.recoveryLevel = 0;
     s.gaveUpSeq = -1;
-    if (s.index !== null && s.index === this.active) this.openGate();
+    if (s.index !== null && s.index === this.active) {
+      // The visible reel plays: the fresh-player budget is whole again.
+      this.freshBudget = MAX_FRESH_PLAYERS;
+      this.openGate();
+    }
   }
 
   videoSize(k: number, width: number, height: number): void {
@@ -743,7 +841,16 @@ export class ReelPoolController {
   private load(k: number, offer: Offer): void {
     const s = this.slots[k];
     const { key, source } = offer;
-    if (s.url === source.url) return;
+    if (s.url === source.url) {
+      // The page's re-sign after an error came back with the same URL: the
+      // visible slot's player is broken, so the item loads again on a fresh
+      // player (never left on the broken one). With none left the page was
+      // already told `{ final: true }`.
+      if (s.broken && !s.inFlight && s.index !== null && s.index === this.active && this.canFresh()) {
+        this.reissue(k);
+      }
+      return;
+    }
     if (this.now() - offer.signedAt >= offer.maxAgeMs) return; // expired: the page re-signs
     // A re-sign only when the same render is really up (its load settled and
     // a frame drawn); a re-sign of a reel still loading is a new item, so the
@@ -786,6 +893,13 @@ export class ReelPoolController {
     // Visible first: a neighbour waits until the visible reel plays (or the landing delay).
     // (The loading page after the last reel has no reel to wait for.)
     if (!this.gateOpen && s.index !== this.active && this.active < this.count) return;
+    // A broken player never gets a new item: a neighbour holds its load until
+    // it is the visible page; the visible page loads on a fresh player, or is
+    // told it cannot play when none is left (jits-19w7.5 review).
+    if (s.broken) {
+      if (s.index === null || s.index !== this.active) return;
+      if (!this.replaceBroken(k)) return;
+    }
     const player = this.players[k];
     const seq = s.seq;
     const url = s.url;
@@ -797,8 +911,12 @@ export class ReelPoolController {
     this.hooks.sourceAttached?.(k, s.resigned);
     this.watchStall(k, "report", SWAP_STALL_REPORT_MS);
     const settle = (ok: boolean) => {
-      // A swap on a player the slot has since replaced (a recovery) is not the slot's any more.
-      if (this.players[k] !== player) return;
+      // A swap on a player the slot has since replaced (a recovery) is not the
+      // slot's any more: the retired player now drops that item.
+      if (this.players[k] !== player) {
+        if (this.retiring.delete(player)) this.clearRetired(player);
+        return;
+      }
       s.inFlight = false;
       this.clearStall(k);
       if (!this.alive) {
@@ -1024,12 +1142,51 @@ export class ReelPoolController {
    */
   private recover(k: number, reason: RecoveryReason): void {
     const s = this.slots[k];
-    if (s.index === null || !this.alive) return;
+    // Only the visible page climbs the ladder (a neighbour's error only marks its slot broken).
+    if (s.index === null || s.index !== this.active || !this.alive) return;
     this.clearStart(k);
     let step: RecoveryStep;
-    if (reason === "stuck" && s.recoveryLevel < 1) step = "reload";
+    if (reason === "stuck" && s.recoveryLevel < 1 && !s.broken) step = "reload";
     else if (s.recoveryLevel < 2 && this.canFresh()) step = "fresh_player";
     else step = "page";
+    if (step === "reload") {
+      this.noteStep(k, step, reason);
+      s.recoveryLevel = 1;
+      this.reissue(k);
+      return;
+    }
+    if (step === "fresh_player" && this.freshPlayer(k)) {
+      this.noteStep(k, step, reason);
+      s.recoveryLevel = 2;
+      this.reissue(k);
+      return;
+    }
+    // The page: a known-broken player with no fresh one left is never re-signed
+    // into; the page shows cannot play at once. Otherwise the page re-signs
+    // once, and that load goes to a fresh player when the slot is broken.
+    const final = s.broken && !this.canFresh();
+    this.handToPage(k, reason, final);
+  }
+
+  /**
+   * The page's error path, once per load for telemetry (a stuck swap is
+   * handed over again every SWAP_STALL_SKIP_MS, without a new event).
+   */
+  private handToPage(k: number, reason: RecoveryReason, final: boolean): void {
+    const s = this.slots[k];
+    if (s.index === null) return;
+    if (s.gaveUpSeq !== s.seq) this.noteStep(k, "page", reason, { final });
+    s.recoveryLevel = 3;
+    s.gaveUpSeq = s.seq;
+    const handler = this.errorHandlers.get(s.index);
+    if (!handler) return;
+    if (final) handler({ final: true });
+    else handler();
+  }
+
+  /** Logs a recovery step and reports it to telemetry. */
+  private noteStep(k: number, step: RecoveryStep, reason: RecoveryReason, extra: Record<string, unknown> = {}): void {
+    const s = this.slots[k];
     reelPoolWarn("recover", {
       slot: k,
       index: s.index,
@@ -1038,25 +1195,29 @@ export class ReelPoolController {
       level: s.recoveryLevel,
       message: s.lastError,
       file: redactReelUrl(s.url),
+      ...extra,
     });
     this.hooks.recovered?.(k, step, reason, s.lastError);
-    if (step === "reload") {
-      s.recoveryLevel = 1;
-      this.reissue(k);
-      return;
+  }
+
+  /**
+   * The visible slot's player is broken and a load is about to go out: the
+   * slot gets a fresh player first. False when none is left: the page is
+   * told it cannot play (once per load) and nothing loads into the broken one.
+   */
+  private replaceBroken(k: number): boolean {
+    const s = this.slots[k];
+    if (this.canFresh() && this.freshPlayer(k)) {
+      this.noteStep(k, "fresh_player", "error");
+      s.recoveryLevel = Math.max(s.recoveryLevel, 2);
+      return true;
     }
-    if (step === "fresh_player" && this.freshPlayer(k)) {
-      s.recoveryLevel = 2;
-      this.reissue(k);
-      return;
-    }
-    s.recoveryLevel = 3;
-    s.gaveUpSeq = s.seq;
-    this.errorHandlers.get(s.index)?.();
+    if (s.gaveUpSeq !== s.seq) this.handToPage(k, "error", true);
+    return false;
   }
 
   private canFresh(): boolean {
-    return !!this.hooks.freshPlayer && this.freshCount < MAX_FRESH_PLAYERS;
+    return !!this.hooks.freshPlayer && this.freshBudget > 0 && this.freshTotal < MAX_FRESH_PLAYERS_PER_VIEWER;
   }
 
   /** Swaps the slot's player for a fresh one from the hook; false when none came. */
@@ -1069,26 +1230,45 @@ export class ReelPoolController {
       fresh = null;
     }
     if (!fresh) return false;
-    this.freshCount += 1;
+    this.freshBudget -= 1;
+    this.freshTotal += 1;
     const s = this.slots[k];
     safe(() => broken.pause());
     // The broken player drops its item (and any download still running for
-    // it), unless a swap is still in flight there (one swap per player, C1).
-    if (!s.inFlight) {
-      safe(() => {
-        const cleared = broken.replaceAsync(null) as Promise<void> | undefined;
-        cleared?.catch?.(() => undefined);
-      });
-    }
+    // it). With a swap still in flight there (one swap per player, C1), it
+    // does so once that swap settles (`issue`'s settle).
+    if (s.inFlight) this.retiring.add(broken);
+    else this.clearRetired(broken);
     this.players[k] = fresh;
-    // A swap still running on the broken player is abandoned (its settle is ignored).
+    // A swap still running on the broken player is abandoned (its result is dropped).
     s.inFlight = false;
+    s.broken = false;
     this.clearStall(k);
     s.bufferMode = null;
     const muted = this.muted;
     if (muted !== null) safe(() => (fresh!.muted = muted));
     this.applyBuffers();
     return true;
+  }
+
+  /** A retired player drops its item, then goes to the hook to be released (if the hook made it). */
+  private clearRetired(player: VideoPlayer): void {
+    if (!this.alive) return; // the unmount releases what is left
+    const done = () => {
+      try {
+        this.hooks.retired?.(player);
+      } catch {
+        // Releasing never fails playback.
+      }
+    };
+    let cleared: Promise<void> | undefined;
+    try {
+      cleared = player.replaceAsync(null) as Promise<void> | undefined;
+    } catch {
+      done();
+      return;
+    }
+    Promise.resolve(cleared).then(done, done);
   }
 
   /** Loads the slot's current source again as a new item (the poster covers until its own frame). */

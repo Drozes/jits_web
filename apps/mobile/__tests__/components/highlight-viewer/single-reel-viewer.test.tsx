@@ -570,7 +570,7 @@ describe("viewer states", () => {
     }
   });
 
-  it("player error: a fresh player first (jits-19w7.5), then a re-sign (phase-1 renewal), then cannot-play + Try again", async () => {
+  it("player error: a fresh player first (jits-19w7.5), then a re-sign on another fresh player, then cannot-play + Try again", async () => {
     const utils = await renderViewer();
     await waitFor(() => expect(utils.getByTestId("highlight-player")).toBeTruthy());
     const player = utils.getByTestId("expo-video-view").props.player;
@@ -587,7 +587,10 @@ describe("viewer states", () => {
     await act(async () => fresh.emitStatus({ status: "error" }));
     await flush();
     expect(mockSign).toHaveBeenCalledTimes(2);
-    await act(async () => fresh.emitStatus({ status: "error" }));
+    // The re-signed load goes to another fresh player, never the broken one (jits-19w7.5 review).
+    const fresh2 = utils.getByTestId("expo-video-view").props.player;
+    expect(fresh2).not.toBe(fresh);
+    await act(async () => fresh2.emitStatus({ status: "error" }));
     await flush();
     expect(utils.getByTestId("viewer-cannot-play")).toHaveTextContent("We couldn't play this reel right now.Try again");
     fireEvent.press(utils.getByTestId("viewer-play-retry"));

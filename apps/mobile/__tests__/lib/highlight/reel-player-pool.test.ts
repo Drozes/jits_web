@@ -9,11 +9,14 @@ jest.mock("@/lib/error-tracking/sentry", () => ({ captureException: (...a: unkno
 
 import {
   isReelAspect,
+  MAX_FRESH_PLAYERS,
+  MAX_FRESH_PLAYERS_PER_VIEWER,
   NEIGHBOUR_LOAD_DELAY_MS,
   PLAY_START_MAX_WAIT_MS,
   PLAY_START_TIMEOUT_MS,
   redactReelUrl,
   ReelPoolController,
+  sanitizeReelError,
   SWAP_STALL_REPORT_MS,
   SWAP_STALL_SKIP_MS,
 } from "@/lib/highlight/reel-player-pool";
@@ -342,16 +345,24 @@ describe("ReelPoolController", () => {
     expect(players[0].playing).toBe(true);
   });
 
-  it("routes a player error to the page that owns the slot", async () => {
+  it("routes a player error to the page that owns the slot (the visible one at once, a neighbour once it is visible)", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
     const { pool } = setup(2, 0);
     await flush();
     const onError = jest.fn();
+    const onError0 = jest.fn();
+    pool.onError(0, onError0);
     pool.onError(1, onError);
+    pool.statusChanged(0, "error");
+    expect(onError0).toHaveBeenCalledTimes(1);
+    // A neighbour's error only marks its slot (jits-19w7.5 review): its page hears of it on landing.
     pool.statusChanged(1, "error");
+    expect(onError).not.toHaveBeenCalled();
+    pool.setActive(1, 2);
+    // No fresh player in this pool: the broken player gets nothing new, the page cannot play.
     expect(onError).toHaveBeenCalledTimes(1);
-    pool.onError(1, null);
-    pool.statusChanged(1, "error");
-    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledWith({ final: true });
+    warn.mockRestore();
   });
 
   it("mutes every player; reports a preloaded page; stops driving players after release", async () => {
@@ -485,6 +496,9 @@ describe("ReelPoolController", () => {
     expect(onError).not.toHaveBeenCalled();
     await flush();
     pool.statusChanged(0, "error");
+    // Page 3 is a neighbour: its page hears of the error once it is the visible page.
+    expect(onError).not.toHaveBeenCalled();
+    pool.setActive(3, 5);
     expect(onError).toHaveBeenCalledTimes(1);
   });
 
@@ -897,12 +911,13 @@ describe("stuck reels: start watch, recovery ladder, visible first (jits-19w7.5)
       return p;
     });
     const recovered = jest.fn();
-    const pool = new TestPool(players as never, { recovered, ...(opts.withFresh === false ? {} : { freshPlayer: freshPlayer as never }) });
+    const retired = jest.fn();
+    const pool = new TestPool(players as never, { recovered, retired, ...(opts.withFresh === false ? {} : { freshPlayer: freshPlayer as never }) });
     const onError = jest.fn();
     pool.onError(0, onError);
     pool.offer(0, "h0:1", src(0, opts.url ? { url: opts.url } : {}));
     pool.setActive(0, 1);
-    return { pool, players, made, freshPlayer, recovered, onError };
+    return { pool, players, made, freshPlayer, recovered, retired, onError };
   }
 
   function plays(pool: ReelPoolController, url: string | null, k = 0) {
@@ -1082,12 +1097,15 @@ describe("stuck reels: start watch, recovery ladder, visible first (jits-19w7.5)
     expect(made[0].replaceAsync).toHaveBeenCalledWith("https://signed/r0.mp4");
     await flush();
     expect(made[0].play).toHaveBeenCalled();
-    // The broken player's late settle changes nothing.
+    // The broken player's late settle changes nothing for the slot...
     await settleOne(0);
     expect(pool.inFlight()).toEqual([0, 0, 0]);
     expect(pool.playerOf(0)).toBe(made[0]);
     plays(pool, made[0].url);
     expect(pool.snapshot(0).covered).toBe(false);
+    // ...and the retired player now drops the abandoned item (review nit 4).
+    expect(players[0].replaceAsync).toHaveBeenCalledTimes(2);
+    expect(players[0].replaceAsync).toHaveBeenLastCalledWith(null);
   });
 
   it("a fresh player gets the athlete's mute and the visible buffer", async () => {
@@ -1113,6 +1131,221 @@ describe("stuck reels: start watch, recovery ladder, visible first (jits-19w7.5)
     pool.statusChanged(0, "error", "x");
     expect(made[0].muted).toBe(true);
     expect(made[0].bufferOptions).toEqual(buffer.visible);
+  });
+
+  describe("broken players and the fresh-player budget (review 2026-12-11)", () => {
+    function lanePool(count = 5, start = 1, opts: { fresh?: boolean } = {}) {
+      const players = [fakePlayer(), fakePlayer(), fakePlayer()];
+      const made: Fake[] = [];
+      const freshPlayer = jest.fn(() => {
+        const p = fakePlayer();
+        made.push(p);
+        return p;
+      });
+      const recovered = jest.fn();
+      const retired = jest.fn();
+      const pool = new TestPool(players as never, { recovered, retired, ...(opts.fresh === false ? {} : { freshPlayer: freshPlayer as never }) });
+      const onError = Array.from({ length: count }, () => jest.fn());
+      onError.forEach((h, i) => pool.onError(i, h));
+      for (let i = 0; i < count; i++) pool.offer(i, `h${i}:1`, src(i));
+      pool.setActive(start, count);
+      return { pool, players, made, freshPlayer, recovered, retired, onError };
+    }
+
+    it("a neighbour's error spends nothing and reaches no page; landing on it loads its item on a fresh player, never on the broken one", async () => {
+      const { pool, players, made, freshPlayer, recovered, onError } = lanePool();
+      await flush();
+      const n = pool.slotOf(2)!;
+      pool.statusChanged(n, "error", "decode failed");
+      expect(recovered).not.toHaveBeenCalled();
+      expect(freshPlayer).not.toHaveBeenCalled();
+      expect(onError[2]).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith("[reel-pool] player_error", expect.stringContaining('"visible":false'));
+      pool.setActive(2, 5);
+      expect(freshPlayer).toHaveBeenCalledTimes(1);
+      expect(pool.playerOf(n)).toBe(made[0]);
+      expect(made[0].replaceAsync).toHaveBeenCalledWith("https://signed/r2.mp4");
+      // The broken player only dropped its item: no reload on it.
+      expect(players[n].replaceAsync.mock.calls).toEqual([["https://signed/r2.mp4"], [null]]);
+      expect(recovered.mock.calls).toEqual([[n, "fresh_player", "error", "decode failed"]]);
+      expect(onError[2]).not.toHaveBeenCalled();
+      await flush();
+      plays(pool, made[0].url, n);
+      expect(pool.snapshot(2).covered).toBe(false);
+    });
+
+    it("one media-services reset failing all three players costs one fresh player now, and each neighbour one only when it is reached", async () => {
+      const { pool, players, made, freshPlayer, recovered, onError } = lanePool();
+      await flush();
+      const v = pool.slotOf(1)!;
+      for (let k = 0; k < 3; k++) pool.statusChanged(k, "error", "media services were reset");
+      expect(freshPlayer).toHaveBeenCalledTimes(1);
+      expect(steps(recovered)).toEqual(["fresh_player"]);
+      await flush();
+      plays(pool, made[0].url, v);
+      // A swipe re-points page 0's broken slot to page 3: it holds that load (nothing goes into the broken player).
+      const s0 = pool.slotOf(0)!;
+      pool.setActive(2, 5);
+      expect(pool.slotOf(3)).toBe(s0);
+      expect(players[s0].replaceAsync.mock.calls).toEqual([["https://signed/r0.mp4"]]);
+      expect(freshPlayer).toHaveBeenCalledTimes(2);
+      await flush();
+      plays(pool, made[1].url, pool.slotOf(2)!);
+      pool.setActive(3, 5);
+      expect(freshPlayer).toHaveBeenCalledTimes(3);
+      expect(pool.playerOf(s0)).toBe(made[2]);
+      expect(made[2].replaceAsync).toHaveBeenCalledWith("https://signed/r3.mp4");
+      expect(steps(recovered)).toEqual(["fresh_player", "fresh_player", "fresh_player"]);
+      onError.forEach((h) => expect(h).not.toHaveBeenCalled());
+    });
+
+    it("after a fresh player, a second error hands the page its re-sign, and that re-sign lands on another fresh player", async () => {
+      const { pool, made, recovered, onError } = stuckPool();
+      await flush();
+      pool.statusChanged(0, "error", "first");
+      await flush();
+      pool.statusChanged(0, "error", "second");
+      expect(steps(recovered)).toEqual(["fresh_player", "page"]);
+      // Budget left: the page re-signs as usual (no `final`).
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(onError.mock.calls[0]).toEqual([]);
+      pool.offer(0, "h0:1", src(0, { url: "https://signed/r0.mp4?resigned" }));
+      expect(made).toHaveLength(2);
+      expect(pool.playerOf(0)).toBe(made[1]);
+      expect(made[1].replaceAsync).toHaveBeenCalledWith("https://signed/r0.mp4?resigned");
+      // The errored player got nothing new: it only dropped its item.
+      expect(made[0].replaceAsync.mock.calls).toEqual([["https://signed/r0.mp4"], [null]]);
+      expect(steps(recovered)).toEqual(["fresh_player", "page", "fresh_player"]);
+    });
+
+    it("a re-sign that comes back with the SAME url still reloads the broken visible slot on a fresh player (and only once)", async () => {
+      const { pool, made, recovered, onError } = stuckPool();
+      await flush();
+      pool.statusChanged(0, "error", "first");
+      await flush();
+      pool.statusChanged(0, "error", "second");
+      expect(onError).toHaveBeenCalledTimes(1);
+      pool.offer(0, "h0:1", src(0));
+      expect(made).toHaveLength(2);
+      expect(pool.playerOf(0)).toBe(made[1]);
+      expect(made[1].replaceAsync).toHaveBeenCalledWith("https://signed/r0.mp4");
+      expect(made[0].replaceAsync.mock.calls).toEqual([["https://signed/r0.mp4"], [null]]);
+      expect(steps(recovered)).toEqual(["fresh_player", "page", "fresh_player"]);
+      // The slot is no longer broken: offering the same url again changes nothing.
+      pool.offer(0, "h0:1", src(0));
+      expect(made).toHaveLength(2);
+      expect(made[1].replaceAsync).toHaveBeenCalledTimes(1);
+    });
+
+    it("with no fresh player left, the page is told final at once and nothing is loaded into the broken player; Try again refills", async () => {
+      const { pool, made, freshPlayer, onError } = stuckPool();
+      await flush();
+      // Every load fails before a frame: the first error takes the ladder's
+      // fresh player, each later one goes to the page, whose re-sign takes another.
+      pool.statusChanged(0, "error", "e0");
+      await flush();
+      for (let i = 1; i < MAX_FRESH_PLAYERS; i++) {
+        pool.statusChanged(0, "error", `e${i}`);
+        expect(onError).toHaveBeenCalledTimes(i);
+        pool.offer(0, "h0:1", src(0, { url: `https://signed/r0.mp4?s=${i}` }));
+        await flush();
+      }
+      expect(freshPlayer).toHaveBeenCalledTimes(MAX_FRESH_PLAYERS);
+      const last = made[MAX_FRESH_PLAYERS - 1];
+      const callsBefore = last.replaceAsync.mock.calls.length;
+      onError.mockClear();
+      pool.statusChanged(0, "error", "out of players");
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(onError).toHaveBeenCalledWith({ final: true });
+      // Even a re-sign that still arrives never goes into the broken player (and the page is not told twice).
+      pool.offer(0, "h0:1", src(0, { url: "https://signed/r0.mp4?late" }));
+      await flush();
+      expect(last.replaceAsync.mock.calls.length).toBe(callsBefore);
+      expect(freshPlayer).toHaveBeenCalledTimes(MAX_FRESH_PLAYERS);
+      // Try again: the ladder and the budget start over, the retry plays on a fresh player.
+      pool.resetRecovery(0);
+      pool.offer(0, "h0:1", src(0, { url: "https://signed/r0.mp4?retry" }));
+      expect(freshPlayer).toHaveBeenCalledTimes(MAX_FRESH_PLAYERS + 1);
+      expect(pool.playerOf(0).replaceAsync).toHaveBeenCalledWith("https://signed/r0.mp4?retry");
+    });
+
+    it("a playing frame refills the budget, but a viewer never makes more than MAX_FRESH_PLAYERS_PER_VIEWER", async () => {
+      const { pool, freshPlayer, onError } = stuckPool();
+      await flush();
+      for (let i = 0; i < MAX_FRESH_PLAYERS_PER_VIEWER; i++) {
+        pool.statusChanged(0, "error", "x");
+        await flush();
+        plays(pool, (pool.playerOf(0) as unknown as Fake).url);
+      }
+      expect(freshPlayer).toHaveBeenCalledTimes(MAX_FRESH_PLAYERS_PER_VIEWER);
+      expect(onError).not.toHaveBeenCalled();
+      pool.statusChanged(0, "error", "x");
+      expect(freshPlayer).toHaveBeenCalledTimes(MAX_FRESH_PLAYERS_PER_VIEWER);
+      expect(onError).toHaveBeenCalledWith({ final: true });
+    });
+
+    it("an error repeated for the same load takes one step, calls the page once and reports once", async () => {
+      const { pool, recovered, onError } = stuckPool();
+      await flush();
+      pool.statusChanged(0, "error", "a");
+      await flush();
+      pool.statusChanged(0, "error", "b");
+      pool.statusChanged(0, "error", "b");
+      pool.statusChanged(0, "error", "b");
+      expect(steps(recovered)).toEqual(["fresh_player", "page"]);
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith("[reel-pool] player_error", expect.stringContaining('"repeat":true'));
+    });
+
+    it("without a fresh-player hook, a repeated error still reaches the page once", async () => {
+      const { pool, onError } = stuckPool({ withFresh: false });
+      await flush();
+      pool.statusChanged(0, "error", "x");
+      pool.statusChanged(0, "error", "x");
+      expect(onError).toHaveBeenCalledTimes(1);
+    });
+
+    it("a retired player with nothing in flight drops its item at once and is handed to the hook", async () => {
+      const { pool, players, retired } = stuckPool();
+      await flush();
+      pool.statusChanged(0, "error", "x");
+      expect(players[0].replaceAsync).toHaveBeenLastCalledWith(null);
+      expect(retired).not.toHaveBeenCalled();
+      await flush();
+      expect(retired).toHaveBeenCalledWith(players[0]);
+    });
+
+    it("a retired player whose swap was abandoned is cleared once it settles, then handed to the hook", async () => {
+      const { players, settleOne, pending } = deferredPlayers();
+      const retired = jest.fn();
+      const pool = new TestPool(players as never, { retired, freshPlayer: jest.fn(() => fakePlayer()) as never });
+      pool.offer(0, "h0:1", src(0));
+      pool.setActive(0, 1);
+      jest.advanceTimersByTime(SWAP_STALL_SKIP_MS);
+      expect(pool.playerOf(0)).not.toBe(players[0]);
+      expect(players[0].replaceAsync).toHaveBeenCalledTimes(1);
+      await settleOne(0);
+      expect(pending[0].map((c) => c.url)).toEqual([null]);
+      expect(retired).not.toHaveBeenCalled();
+      await settleOne(0);
+      expect(retired).toHaveBeenCalledWith(players[0]);
+    });
+  });
+
+  it("sanitizeReelError strips URLs to their file, queries, tokens and hosts", () => {
+    const raw =
+      'Error Domain=NSURLErrorDomain Code=-1001 "The request timed out." UserInfo={NSErrorFailingURLStringKey=https://rzowigdcdojlovlwwpkx.supabase.co/storage/v1/object/sign/highlights/m1/4ae9976d.mp4?token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.sig, _kCFStreamErrorDomainKey=4} host cdn.example.com said no ?token=abc&x=1';
+    const out = sanitizeReelError(raw)!;
+    expect(out).toContain("<url:m1/4ae9976d.mp4>");
+    expect(out).toContain("<host>");
+    expect(out).toContain("-1001");
+    expect(out).not.toMatch(/supabase\.co|example\.com|eyJ|token=abc|rzowigdcdojlovlwwpkx/);
+    expect(sanitizeReelError("The operation could not be completed (CoreMediaErrorDomain error -12939.)")).toBe(
+      "The operation could not be completed (CoreMediaErrorDomain error -12939.)",
+    );
+    expect(sanitizeReelError(null)).toBeNull();
+    expect(sanitizeReelError(undefined)).toBeNull();
+    expect(sanitizeReelError("x".repeat(1000))!.length).toBeLessThanOrEqual(303);
   });
 
   describe("visible first", () => {
