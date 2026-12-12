@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Mobile: viewer sheets no longer open behind the reels (jits-fpiv)
+
+**Fixed**
+- `apps/mobile/app/(app)/highlight/[id].tsx`: the full-screen reel viewer route now hosts its own `BottomSheetModalProvider` around `ViewerShell`. The route is a native `transparentModal` (since the Stories viewer, Dec 9), so every gorhom sheet opened from it (pre-share, the Instagram handle sheet, Improve this reel, Report) portalled to the root layout's provider underneath the modal: tapping Share opened the sheet behind the reels while the viewer counted a sheet open, paused playback and turned gestures off, so the video looked frozen and the app stuck. Sheets opened inside the viewer now render inside the modal; sheets elsewhere still use the root provider. JS only (OTA-eligible). Test: `apps/mobile/__tests__/app/highlight-route.test.tsx` (the viewer renders inside the route's provider).
+
 ### Mobile: stuck reels in the Stories viewer recover, and the visible reel loads first (jits-19w7.5)
 
 In production a reel in the full-screen Stories viewer sometimes showed its poster or first frame and never played, and reopening the viewer often left the same reel stuck. expo-video resolves `replaceAsync` before the new item is on the native player, so the pool's swap stall watch never saw a reel that settled and then never started, and a player error was answered only by re-signing into the same native player (an AVPlayer that has failed stays failed whatever item it is given). All three pooled reels also downloaded in full at once, competing with the one on screen. JS only (OTA-eligible, runtime 1.1): no native dependency or `app.json` change, only APIs expo-video 3.0.16 already ships.

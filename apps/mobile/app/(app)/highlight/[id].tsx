@@ -1,5 +1,6 @@
 import * as React from "react";
 import { useLocalSearchParams } from "expo-router";
+import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import { ViewerShell } from "@/components/highlight-viewer/transition/viewer-shell";
 import { parseHighlightSource } from "@/lib/highlight/discovery";
 import { getReelSession, laneSource, parseReelLane } from "@/lib/highlight/reel-viewer-session";
@@ -23,6 +24,12 @@ type ViewerMode = React.ComponentProps<typeof ViewerShell>["mode"];
  *   single-reel mode. An unknown or missing source counts as
  *   `match_detail`. `&arrival=share` (the timekeeper-mode winner push only,
  *   PM-TKS-82) lets the viewer draw the arrival share bar.
+ *
+ * The route has its own `BottomSheetModalProvider`: a native modal sits
+ * above the root layout's provider, so a sheet portalled there (share,
+ * Instagram handle, Improve this reel, report) would open BEHIND the reels
+ * while the viewer counts it open and pauses (frozen video, no gestures).
+ * Sheets opened inside the viewer portal here, inside the modal.
  */
 export default function HighlightViewerRoute() {
   const { id, source, lane, session, arrival } = useLocalSearchParams<{ id: string; source?: string; lane?: string; session?: string; arrival?: string }>();
@@ -37,5 +44,9 @@ export default function HighlightViewerRoute() {
     const entry = laneKey ? laneSource(laneKey) : parseHighlightSource(source);
     return { kind: "single", highlightId: id ?? "", source: entry, ...(arrival === "share" ? { arrivalShare: true } : {}) };
   });
-  return <ViewerShell mode={mode} />;
+  return (
+    <BottomSheetModalProvider>
+      <ViewerShell mode={mode} />
+    </BottomSheetModalProvider>
+  );
 }
