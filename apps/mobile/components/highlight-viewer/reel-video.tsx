@@ -2,7 +2,7 @@ import * as React from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { VideoView } from "expo-video";
 import { darkTokens } from "@/lib/tokens";
-import { useReelSlot } from "@/lib/highlight/use-reel-player-pool";
+import { useReelPlayer, useReelSlot } from "@/lib/highlight/use-reel-player-pool";
 import { guardReels } from "@/lib/highlight/reel-guard";
 import { ReelPosterImage, useReelPosterRef, type ReelPoster } from "./reel-poster";
 import type { ReelPoolController } from "@/lib/highlight/reel-player-pool";
@@ -40,6 +40,7 @@ export function ReelVideo({ pool, slot, index, poster, mode, onPosterError }: {
   onPosterError?: () => void;
 }) {
   const snap = useReelSlot(pool, index ?? -1);
+  const player = useReelPlayer(pool, slot); // fresh after a recovery replaced a broken one (jits-19w7.5)
   // A ref that fails to load only falls back to the URL image below, whose own onError decides.
   const image = useReelPosterRef(mode === "hidden" ? null : poster);
   const onFirstFrame = React.useMemo(() => guardReels("player.first_frame", () => pool.firstFrame(slot)), [pool, slot]);
@@ -61,7 +62,7 @@ export function ReelVideo({ pool, slot, index, poster, mode, onPosterError }: {
       {/* Without a poster to cover it, a covered layer is not shown at all (it may still hold the reel this player had before). */}
       <View pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: video && (!covered || shown) ? 1 : 0 }]}>
         <VideoView
-          player={pool.players[slot]}
+          player={player}
           style={StyleSheet.absoluteFill}
           contentFit={snap.fit}
           nativeControls={false}

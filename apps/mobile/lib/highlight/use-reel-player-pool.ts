@@ -1,15 +1,46 @@
 import * as React from "react";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 import { useFocusEffect } from "expo-router";
-import { useVideoPlayer, type VideoPlayer } from "expo-video";
+import { createVideoPlayer, useVideoPlayer, type VideoPlayer } from "expo-video";
 import { usePlaybackTelemetry, type PlaybackTelemetry } from "@/lib/video/use-playback-telemetry";
-import { ReelPoolController, type SlotSnapshot } from "./reel-player-pool";
+import { ReelPoolController, type PoolOptions, type SlotSnapshot } from "./reel-player-pool";
 import { getReelMuted, primeReelMuted, reelMutedLoaded, useReelMuted } from "./reel-prefs";
 import * as tracking from "@/lib/error-tracking/sentry";
 import { guardReels } from "./reel-guard";
 
 /** A native swap still running after 5 s (jits-19w7.3 m1); tag `reels.current` says whether it is the visible page's. */
 export const SWAP_STALLED_EVENT = "reels.swap_stalled";
+/** The pool took a recovery step for a reel that would not play (jits-19w7.5); tags `reels.step` and `reels.reason`. */
+export const REEL_RECOVERED_EVENT = "reels.recovered";
+
+/**
+ * Visible first (jits-19w7.5): the visible reel buffers as the platform
+ * likes (iOS 0 = automatic; Android its default target), its neighbours only
+ * 2 s ahead, enough for an instant first frame on a swipe without three full
+ * reels downloading at once.
+ */
+export const REEL_POOL_OPTIONS: PoolOptions = {
+  visibleFirst: true,
+  buffer:
+    Platform.OS === "ios"
+      ? {
+          visible: {
+            preferredForwardBufferDuration: 0,
+            waitsToMinimizeStalling: true,
+          },
+          neighbour: {
+            preferredForwardBufferDuration: 2,
+            waitsToMinimizeStalling: true,
+          },
+        }
+      : {
+          visible: { minBufferForPlayback: 2 },
+          neighbour: {
+            preferredForwardBufferDuration: 2,
+            minBufferForPlayback: 1,
+          },
+        },
+};
 
 /** The URL a `sourceLoad` reports (a source given as a string or as `{ uri }`). */
 export function loadedSourceUri(source: unknown): string | null {
@@ -40,30 +71,53 @@ export function useReelPlayerPool(): ReelPoolController {
   const p0 = useVideoPlayer(null, setup);
   const p1 = useVideoPlayer(null, setup);
   const p2 = useVideoPlayer(null, setup);
-  const t0 = usePlaybackTelemetry(p0, TELEMETRY_META);
-  const t1 = usePlaybackTelemetry(p1, TELEMETRY_META);
-  const t2 = usePlaybackTelemetry(p2, TELEMETRY_META);
+  // A slot whose player broke gets a fresh one (jits-19w7.5); telemetry follows it.
+  const [fresh, setFresh] = React.useState<(VideoPlayer | null)[]>([null, null, null]);
+  const t0 = usePlaybackTelemetry(fresh[0] ?? p0, TELEMETRY_META);
+  const t1 = usePlaybackTelemetry(fresh[1] ?? p1, TELEMETRY_META);
+  const t2 = usePlaybackTelemetry(fresh[2] ?? p2, TELEMETRY_META);
+  const freshPlayer = React.useRef<((k: number) => VideoPlayer | null) | null>(null);
   const telemetry = React.useRef<PlaybackTelemetry[]>([]);
   telemetry.current = [t0, t1, t2];
 
   const [pool] = React.useState(
     () =>
-      new ReelPoolController([p0, p1, p2], {
-        sourceAttached: (k, resigned) => {
-          const t = telemetry.current[k];
-          if (resigned) t?.resigned();
-          t?.sourceAttached("highlight");
+      new ReelPoolController(
+        [p0, p1, p2],
+        {
+          sourceAttached: (k, resigned) => {
+            const t = telemetry.current[k];
+            if (resigned) t?.resigned();
+            t?.sourceAttached("highlight");
+          },
+          playIntent: (k, want) => telemetry.current[k]?.playIntent(want),
+          firstFrame: (k) => telemetry.current[k]?.firstFrame(),
+          swapStalled: (_k, current) => {
+            try {
+              tracking.captureMessage(SWAP_STALLED_EVENT, {
+                level: "warning",
+                tags: { "reels.current": current ? "yes" : "no" },
+              });
+            } catch {
+              /* telemetry never fails playback */
+            }
+          },
+          freshPlayer: (k) => freshPlayer.current?.(k) ?? null,
+          recovered: (_k, step, reason, message) => {
+            try {
+              tracking.captureMessage(REEL_RECOVERED_EVENT, {
+                level: "warning",
+                tags: { "reels.step": step, "reels.reason": reason },
+                extra: { message },
+              });
+            } catch {
+              /* telemetry never fails playback */
+            }
+          },
         },
-        playIntent: (k, want) => telemetry.current[k]?.playIntent(want),
-        firstFrame: (k) => telemetry.current[k]?.firstFrame(),
-        swapStalled: (_k, current) => {
-          try {
-            tracking.captureMessage(SWAP_STALLED_EVENT, { level: "warning", tags: { "reels.current": current ? "yes" : "no" } });
-          } catch {
-            /* telemetry never fails playback */
-          }
-        },
-      }),
+        Date.now,
+        REEL_POOL_OPTIONS,
+      ),
   );
 
   const muted = useReelMuted();
@@ -87,20 +141,42 @@ export function useReelPlayerPool(): ReelPoolController {
     // Native events run outside React's error boundary: a throw in the pool
     // (or the viewer it notifies) is reported under `reels.guard` and the
     // viewer carries on (jits-19w7.3 C4).
-    const subs = pool.players.flatMap((player, k) => [
-      player.addListener("statusChange", guardReels("player.status", ({ status }) => pool.statusChanged(k, status))),
-      player.addListener("playingChange", guardReels("player.playing", ({ isPlaying }) => pool.playingChanged(k, isPlaying))),
-      player.addListener("playToEnd", guardReels("player.play_to_end", () => pool.playedToEnd(k))),
-      player.addListener("sourceLoad", guardReels("player.source_load", ({ videoSource }) => pool.sourceLoaded(k, loadedSourceUri(videoSource)))),
+    // A slot's listeners follow its current player; a retired one's late events are ignored.
+    const bind = (player: VideoPlayer, k: number) => [
+      player.addListener(
+        "statusChange",
+        guardReels("player.status", ({ status, error }) => {
+          if (pool.playerOf(k) === player) pool.statusChanged(k, status, error?.message ?? null);
+        }),
+      ),
+      player.addListener(
+        "playingChange",
+        guardReels("player.playing", ({ isPlaying }) => {
+          if (pool.playerOf(k) === player) pool.playingChanged(k, isPlaying);
+        }),
+      ),
+      player.addListener(
+        "playToEnd",
+        guardReels("player.play_to_end", () => {
+          if (pool.playerOf(k) === player) pool.playedToEnd(k);
+        }),
+      ),
+      player.addListener(
+        "sourceLoad",
+        guardReels("player.source_load", ({ videoSource }) => {
+          if (pool.playerOf(k) === player) pool.sourceLoaded(k, loadedSourceUri(videoSource));
+        }),
+      ),
       player.addListener(
         "videoTrackChange",
         guardReels("player.video_track", ({ videoTrack }) => {
-          if (videoTrack) pool.videoSize(k, videoTrack.size.width, videoTrack.size.height);
+          if (videoTrack && pool.playerOf(k) === player) pool.videoSize(k, videoTrack.size.width, videoTrack.size.height);
         }),
       ),
       player.addListener(
         "timeUpdate",
         guardReels("player.time_update", ({ currentTime }) => {
+          if (pool.playerOf(k) !== player) return;
           let duration = 0;
           try {
             duration = player.duration;
@@ -110,7 +186,24 @@ export function useReelPlayerPool(): ReelPoolController {
           pool.timeUpdate(k, currentTime, duration);
         }),
       ),
-    ]);
+    ];
+    const subs = pool.players.map((player, k) => bind(player, k));
+    // Fresh players this viewer made (released here; the first three are useVideoPlayer's).
+    const created: VideoPlayer[] = [];
+    freshPlayer.current = (k) => {
+      let player: VideoPlayer;
+      try {
+        player = createVideoPlayer(null);
+        setup(player);
+      } catch {
+        return null;
+      }
+      subs[k]?.forEach((s) => s.remove());
+      subs[k] = bind(player, k);
+      created.push(player);
+      setFresh((prev) => prev.map((p, i) => (i === k ? player : p)));
+      return player;
+    };
     const app = AppState.addEventListener(
       "change",
       guardReels("app_state", (next) => {
@@ -119,9 +212,17 @@ export function useReelPlayerPool(): ReelPoolController {
       }),
     );
     return () => {
-      subs.forEach((s) => s.remove());
+      freshPlayer.current = null;
+      subs.forEach((slot) => slot.forEach((s) => s.remove()));
       app.remove();
       pool.release();
+      for (const p of created) {
+        try {
+          p.release();
+        } catch {
+          // Already gone.
+        }
+      }
     };
   }, [pool]);
 
@@ -149,6 +250,12 @@ export function useReelLoaded(pool: ReelPoolController | null, index: number): b
 
 export function useReelSlot(pool: ReelPoolController, index: number): SlotSnapshot {
   const get = React.useCallback(() => pool.snapshot(index), [pool, index]);
+  return React.useSyncExternalStore(pool.subscribe, get, get);
+}
+
+/** The slot's current player (it changes when a recovery gives the slot a fresh one, jits-19w7.5). */
+export function useReelPlayer(pool: ReelPoolController, slot: number): VideoPlayer {
+  const get = React.useCallback(() => pool.playerOf(slot), [pool, slot]);
   return React.useSyncExternalStore(pool.subscribe, get, get);
 }
 

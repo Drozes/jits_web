@@ -51,6 +51,25 @@ import { guardReels } from "./reel-guard";
  *   and a frame up) keeps it playing and keeps its frame up while the swap
  *   runs; it resumes at the position it had when the swap went out. A
  *   re-sign of a reel that never loaded is a new item (paused, covered, 0).
+ * - Visible first (jits-19w7.5): with `visibleFirst`, a slot that is not the
+ *   visible page loads only once the visible reel shows a playing frame, or
+ *   NEIGHBOUR_LOAD_DELAY_MS after the landing, so three full reels never
+ *   share the link while the one on screen starts. Neighbours buffer at most
+ *   `buffer.neighbour` ahead; the visible slot gets `buffer.visible`.
+ * - Start watchdog (jits-19w7.5): expo-video resolves `replaceAsync` before
+ *   the item is even on the AVPlayer, so the swap stall watch never sees a
+ *   reel that settles and then never plays (a buffer that never fills, a
+ *   failed AVPlayer that ignores every new item and reports no new error).
+ *   The visible slot, settled and meant to play, has PLAY_START_TIMEOUT_MS
+ *   to show a playing frame (longer while its buffer still grows, up to
+ *   PLAY_START_MAX_WAIT_MS). A stuck slot, and a player error, recover in
+ *   steps: reload the same item (stuck only), then a FRESH native player for
+ *   the slot (a failed AVPlayer cannot be revived by replacing its item),
+ *   then the page's error path (re-sign once, then cannot play with Try
+ *   again). Each step is one-shot per page; a playing frame, a new page or
+ *   Try again (`resetRecovery`) starts the ladder over. Every error and step
+ *   is logged with `console.warn("[reel-pool] ...")` (device logs; the
+ *   signed URL's query is never logged).
  */
 export interface SlotSnapshot {
   /** The slot serving this page, null when no player is assigned. */
@@ -77,12 +96,64 @@ export const SWAP_STALL_REPORT_MS = 5_000;
 /** A stuck swap hands the visible page to its error path after this long, and again every time after it. */
 export const SWAP_STALL_SKIP_MS = 8_000;
 
+/** The visible reel, settled and meant to play, has this long to show a playing frame before it is treated as stuck (jits-19w7.5). */
+export const PLAY_START_TIMEOUT_MS = 6_000;
+/** A visible reel whose buffer is still growing may wait this long in all before it is treated as stuck. */
+export const PLAY_START_MAX_WAIT_MS = 20_000;
+/** With `visibleFirst`, neighbours load this long after a landing even if the visible reel has not started. */
+export const NEIGHBOUR_LOAD_DELAY_MS = 3_000;
+/** Fresh native players one viewer session may create to replace broken ones (a bound on native allocations). */
+export const MAX_FRESH_PLAYERS = 4;
+
+/** A recovery step for a reel that will not play (jits-19w7.5). */
+export type RecoveryStep = "reload" | "fresh_player" | "page";
+/** Why a reel is being recovered: no playing frame in time, a player error, or a native swap that never settled. */
+export type RecoveryReason = "stuck" | "error" | "stall";
+
+/** expo-video's `bufferOptions` (only the fields the pool sets). */
+export interface PoolBufferOptions {
+  preferredForwardBufferDuration?: number;
+  waitsToMinimizeStalling?: boolean;
+  minBufferForPlayback?: number;
+}
+
+export interface PoolOptions {
+  /** Neighbours load only after the visible reel plays (or NEIGHBOUR_LOAD_DELAY_MS). */
+  visibleFirst?: boolean;
+  /** Buffer options for the visible slot and for the others; none set when absent. */
+  buffer?: { visible: PoolBufferOptions; neighbour: PoolBufferOptions };
+}
+
+/** The device-log line for a reel pool event (`console.warn` reaches the device log in a release build). */
+export function reelPoolWarn(event: string, detail: Record<string, unknown>): void {
+  try {
+    console.warn(`[reel-pool] ${event}`, JSON.stringify(detail));
+  } catch {
+    // Logging never fails playback.
+  }
+}
+
+/** A signed URL without its query (the token never reaches a log): the last two path segments. */
+export function redactReelUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const path = url.split("?")[0];
+  return path.split("/").slice(-2).join("/");
+}
+
 export interface PoolHooks {
   sourceAttached?: (slot: number, resigned: boolean) => void;
   /** The visible page's native swap is still running after `SWAP_STALL_REPORT_MS` (once per viewer session; `current` is always true). */
   swapStalled?: (slot: number, current: boolean) => void;
   playIntent?: (slot: number, want: boolean) => void;
   firstFrame?: (slot: number) => void;
+  /**
+   * A fresh native player for `slot`, to replace `broken` (jits-19w7.5): the
+   * hook creates and binds it (listeners, telemetry) and retires the broken
+   * one. Null when it cannot; the ladder then goes to the page.
+   */
+  freshPlayer?: (slot: number, broken: VideoPlayer) => VideoPlayer | null;
+  /** A recovery step was taken (telemetry). `message` is the player's error, when there was one. */
+  recovered?: (slot: number, step: RecoveryStep, reason: RecoveryReason, message: string | null) => void;
 }
 
 interface Slot {
@@ -123,6 +194,18 @@ interface Slot {
   loadedUrl: string | null;
   /** A first frame of this `seq`'s settled load arrived before its `sourceLoad` (-1: none). */
   frameSeenSeq: number;
+  /** Recovery steps taken for this page (0 none, 1 reloaded, 2 fresh player, 3 handed to the page; jits-19w7.5). */
+  recoveryLevel: number;
+  /** When the start watchdog first armed for the current load (null: not armed). */
+  startedAt: number | null;
+  /** The buffered position at the last watchdog check, s. */
+  lastBuffered: number;
+  /** The last error message the player reported. */
+  lastError: string | null;
+  /** The buffer options applied to this slot's player ("visible" / "neighbour"; null: none yet). */
+  bufferMode: "visible" | "neighbour" | null;
+  /** The start watchdog gave up on this `seq` (the page was handed the reel): not watched again until a new load. */
+  gaveUpSeq: number;
 }
 
 interface Offer {
@@ -171,6 +254,12 @@ function emptySlot(): Slot {
     frameReported: false,
     loadedUrl: null,
     frameSeenSeq: -1,
+    recoveryLevel: 0,
+    startedAt: null,
+    lastBuffered: 0,
+    lastError: null,
+    bufferMode: null,
+    gaveUpSeq: -1,
   };
 }
 
@@ -193,13 +282,32 @@ export class ReelPoolController {
   private stallTimers: (ReturnType<typeof setTimeout> | null)[] = [];
   /** A stalled swap was reported this viewer session (one report each). */
   private stallReported = false;
+  private startTimers: (ReturnType<typeof setTimeout> | null)[] = [];
+  /** Neighbours may load (visible-first): the visible reel played, or the landing delay passed. */
+  private gateOpen = false;
+  private gateTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The first `setActive` happened (the first landing closes the gate too). */
+  private landed = false;
+  /** The lane's length at the last `setActive`. */
+  private count = 0;
+  private freshCount = 0;
+  private muted: boolean | null = null;
+  /** The slots' players; a broken one is replaced by a fresh one (jits-19w7.5), so read it through `playerOf`. */
+  readonly players: VideoPlayer[];
 
   constructor(
-    readonly players: VideoPlayer[],
+    players: VideoPlayer[],
     private hooks: PoolHooks = {},
     private now: () => number = Date.now,
+    private options: PoolOptions = {},
   ) {
+    this.players = [...players];
     this.slots = players.map(emptySlot);
+  }
+
+  /** The slot's current player (a fresh one after a recovery replaced a broken one). */
+  playerOf(slot: number): VideoPlayer {
+    return this.players[slot];
   }
 
   // ---- subscriptions (useSyncExternalStore) ----
@@ -312,7 +420,13 @@ export class ReelPoolController {
     const prev = this.active;
     const moved = active !== prev;
     this.active = active;
+    this.count = count;
     if (moved) this.userPaused = false;
+    // Visible first: each landing holds new neighbour loads until the reel landed on plays.
+    if (moved || !this.landed) {
+      this.landed = true;
+      this.closeGate();
+    }
     const plan = poolAssignment(active, count, this.slots.length);
     plan.forEach((index, k) => {
       const s = this.slots[k];
@@ -331,6 +445,10 @@ export class ReelPoolController {
       s.frameFrom = 0;
       s.loadedUrl = null;
       s.resigned = false;
+      // A new page gets its own recovery ladder and start watch.
+      s.recoveryLevel = 0;
+      s.lastError = null;
+      this.clearStart(k);
       // A swap still stuck there now blocks this page: watch it afresh for it.
       if (s.inFlight) this.watchStall(k, "skip", SWAP_STALL_SKIP_MS);
       else this.clearStall(k);
@@ -338,6 +456,7 @@ export class ReelPoolController {
       const offer = index === null ? undefined : this.offered.get(index);
       if (offer) this.load(k, offer);
     });
+    this.applyBuffers();
     if (moved) {
       const k = this.slotOf(prev);
       if (k !== null) this.rewind(k);
@@ -419,7 +538,24 @@ export class ReelPoolController {
   }
 
   setMuted(muted: boolean): void {
+    this.muted = muted;
     for (const p of this.players) safe(() => (p.muted = muted));
+  }
+
+  /**
+   * The athlete asked to try the page again (Try again): its recovery ladder
+   * starts over, so the next stuck start is reloaded and then given a fresh
+   * player before the page is told again (jits-19w7.5).
+   */
+  resetRecovery(index: number): void {
+    const k = this.slotOf(index);
+    if (k === null) return;
+    const s = this.slots[k];
+    s.recoveryLevel = 0;
+    s.lastError = null;
+    s.gaveUpSeq = -1;
+    this.clearStart(k);
+    this.applyPlayback();
   }
 
   /** A sheet or alert is open on the visible page: it pauses until closed (spec 8.3). */
@@ -459,22 +595,42 @@ export class ReelPoolController {
 
   release(): void {
     this.alive = false;
+    if (this.gateTimer) clearTimeout(this.gateTimer);
+    this.gateTimer = null;
     this.slots.forEach((_s, k) => {
       this.clearStall(k);
+      this.clearStart(k);
       this.pauseSlot(k);
     });
   }
 
   // ---- player events (wired by the hook) ----
 
-  statusChanged(k: number, status: string): void {
+  /**
+   * The player's `statusChange`. `message` is the error's text (expo-video's
+   * `error.message`), logged with the `[reel-pool]` prefix every time, even
+   * for a stale item, so a device log shows what the player said.
+   */
+  statusChanged(k: number, status: string, message?: string | null): void {
     const s = this.slots[k];
     // Only about the slot's current, settled item: a stale item's error is not this page's.
-    if (s.doneSeq !== s.seq || !s.url) return;
+    const current = s.doneSeq === s.seq && !!s.url;
     if (status === "error") {
-      const handler = s.index === null ? undefined : this.errorHandlers.get(s.index);
-      handler?.();
-    } else if (status === "readyToPlay" && !s.ready) {
+      s.lastError = message ?? null;
+      reelPoolWarn("player_error", {
+        slot: k,
+        index: s.index,
+        visible: s.index !== null && s.index === this.active,
+        stale: !current,
+        level: s.recoveryLevel,
+        message: message ?? null,
+        file: redactReelUrl(s.url),
+      });
+      if (current) this.recover(k, "error");
+      return;
+    }
+    if (!current) return;
+    if (status === "readyToPlay" && !s.ready) {
       s.ready = true;
       this.emit();
     }
@@ -484,6 +640,7 @@ export class ReelPoolController {
     const s = this.slots[k];
     if (isPlaying && s.doneSeq === s.seq && s.url && !s.played) {
       s.played = true;
+      this.proven(k);
       this.emit();
     }
   }
@@ -523,7 +680,22 @@ export class ReelPoolController {
     const s = this.slots[k];
     if (s.firstFrame) return;
     s.firstFrame = true;
+    this.proven(k);
     this.emit();
+  }
+
+  /**
+   * The slot may have shown a playing frame (a frame of its item, and it
+   * played): its start watch ends and its recovery ladder starts over, and
+   * when it is the visible page its neighbours may now load (visible first).
+   */
+  private proven(k: number): void {
+    const s = this.slots[k];
+    if (!(s.firstFrame && s.played && s.url !== null && s.doneSeq === s.seq)) return;
+    this.clearStart(k);
+    s.recoveryLevel = 0;
+    s.gaveUpSeq = -1;
+    if (s.index !== null && s.index === this.active) this.openGate();
   }
 
   videoSize(k: number, width: number, height: number): void {
@@ -611,6 +783,9 @@ export class ReelPoolController {
   private issue(k: number): void {
     const s = this.slots[k];
     if (s.inFlight || !this.alive || s.url === null || s.issuedSeq === s.seq) return;
+    // Visible first: a neighbour waits until the visible reel plays (or the landing delay).
+    // (The loading page after the last reel has no reel to wait for.)
+    if (!this.gateOpen && s.index !== this.active && this.active < this.count) return;
     const player = this.players[k];
     const seq = s.seq;
     const url = s.url;
@@ -622,6 +797,8 @@ export class ReelPoolController {
     this.hooks.sourceAttached?.(k, s.resigned);
     this.watchStall(k, "report", SWAP_STALL_REPORT_MS);
     const settle = (ok: boolean) => {
+      // A swap on a player the slot has since replaced (a recovery) is not the slot's any more.
+      if (this.players[k] !== player) return;
       s.inFlight = false;
       this.clearStall(k);
       if (!this.alive) {
@@ -638,6 +815,11 @@ export class ReelPoolController {
       // Playback is re-applied even if the page's handler throws.
       try {
         if (!ok) {
+          reelPoolWarn("swap_rejected", {
+            slot: k,
+            index: s.index,
+            file: redactReelUrl(url),
+          });
           const handler = s.index === null ? undefined : this.errorHandlers.get(s.index);
           handler?.();
           return;
@@ -697,7 +879,9 @@ export class ReelPoolController {
       if (!current) return;
       // Re-armed first, so a page handler that throws never ends the watch.
       this.watchStall(k, "skip", SWAP_STALL_SKIP_MS);
-      this.errorHandlers.get(s.index as number)?.();
+      // A swap the native player never settles: a fresh player first (once
+      // per page), then the page's error path, as before (jits-19w7.5).
+      this.recover(k, "stall");
     });
     this.stallTimers[k] = setTimeout(tick, delay);
   }
@@ -744,12 +928,230 @@ export class ReelPoolController {
       const play = may && s.index === this.active && s.url !== null && (s.doneSeq === s.seq || s.resigned) && !s.ended;
       if (!play) {
         this.pauseSlot(k);
+        this.clearStart(k);
         return;
       }
+      this.armStart(k);
       if (s.wantPlay) return;
       s.wantPlay = true;
       safe(() => this.players[k].play());
       this.hooks.playIntent?.(k, true);
+    });
+  }
+
+  // ---- recovery (jits-19w7.5) ----
+
+  /**
+   * Starts the visible slot's start watch when its settled item is meant to
+   * play and has not shown a playing frame. Once per load: a running watch
+   * is left alone, and a load the ladder gave up on is not watched again.
+   */
+  private armStart(k: number): void {
+    const s = this.slots[k];
+    if (this.startTimers[k] || s.inFlight || s.doneSeq !== s.seq || s.url === null) return;
+    if (s.gaveUpSeq === s.seq) return;
+    if (s.firstFrame && s.played) return;
+    if (s.startedAt === null) {
+      s.startedAt = this.now();
+      s.lastBuffered = this.buffered(k);
+    }
+    this.startTimers[k] = setTimeout(
+      guardReels("player.start_watch", () => this.startTick(k)),
+      PLAY_START_TIMEOUT_MS,
+    );
+  }
+
+  private startTick(k: number): void {
+    this.startTimers[k] = null;
+    const s = this.slots[k];
+    if (!this.alive || s.index === null || s.index !== this.active || !s.wantPlay) return;
+    if (s.firstFrame && s.played) return;
+    const waited = this.now() - (s.startedAt ?? this.now());
+    const buffered = this.buffered(k);
+    if (buffered > s.lastBuffered + 0.05 && waited < PLAY_START_MAX_WAIT_MS) {
+      // Slow but still arriving: give it more time, up to the cap.
+      s.lastBuffered = buffered;
+      const wait = Math.max(500, Math.min(PLAY_START_TIMEOUT_MS, PLAY_START_MAX_WAIT_MS - waited));
+      this.startTimers[k] = setTimeout(
+        guardReels("player.start_watch", () => this.startTick(k)),
+        wait,
+      );
+      return;
+    }
+    reelPoolWarn("start_stuck", {
+      slot: k,
+      index: s.index,
+      waitedMs: waited,
+      buffered,
+      status: this.statusOf(k),
+      level: s.recoveryLevel,
+      file: redactReelUrl(s.url),
+    });
+    this.recover(k, "stuck");
+  }
+
+  private clearStart(k: number): void {
+    const t = this.startTimers[k];
+    if (t) clearTimeout(t);
+    this.startTimers[k] = null;
+    const s = this.slots[k];
+    if (s) s.startedAt = null;
+  }
+
+  private buffered(k: number): number {
+    let b = 0;
+    safe(() => {
+      const v = (this.players[k] as { bufferedPosition?: number }).bufferedPosition;
+      if (typeof v === "number" && Number.isFinite(v)) b = v;
+    });
+    return b;
+  }
+
+  private statusOf(k: number): string | null {
+    let status: string | null = null;
+    safe(() => {
+      status = String(this.players[k].status);
+    });
+    return status;
+  }
+
+  /**
+   * One step up the slot's recovery ladder. A stuck start reloads first; an
+   * error or a swap that never settles skips the reload (the player itself
+   * is suspect). Then a fresh native player; then the page's error path
+   * (re-sign once, then cannot play), every time from there on. Bounded: each
+   * step is taken once per page until a playing frame, a new page or Try again.
+   */
+  private recover(k: number, reason: RecoveryReason): void {
+    const s = this.slots[k];
+    if (s.index === null || !this.alive) return;
+    this.clearStart(k);
+    let step: RecoveryStep;
+    if (reason === "stuck" && s.recoveryLevel < 1) step = "reload";
+    else if (s.recoveryLevel < 2 && this.canFresh()) step = "fresh_player";
+    else step = "page";
+    reelPoolWarn("recover", {
+      slot: k,
+      index: s.index,
+      step,
+      reason,
+      level: s.recoveryLevel,
+      message: s.lastError,
+      file: redactReelUrl(s.url),
+    });
+    this.hooks.recovered?.(k, step, reason, s.lastError);
+    if (step === "reload") {
+      s.recoveryLevel = 1;
+      this.reissue(k);
+      return;
+    }
+    if (step === "fresh_player" && this.freshPlayer(k)) {
+      s.recoveryLevel = 2;
+      this.reissue(k);
+      return;
+    }
+    s.recoveryLevel = 3;
+    s.gaveUpSeq = s.seq;
+    this.errorHandlers.get(s.index)?.();
+  }
+
+  private canFresh(): boolean {
+    return !!this.hooks.freshPlayer && this.freshCount < MAX_FRESH_PLAYERS;
+  }
+
+  /** Swaps the slot's player for a fresh one from the hook; false when none came. */
+  private freshPlayer(k: number): boolean {
+    const broken = this.players[k];
+    let fresh: VideoPlayer | null = null;
+    try {
+      fresh = this.hooks.freshPlayer?.(k, broken) ?? null;
+    } catch {
+      fresh = null;
+    }
+    if (!fresh) return false;
+    this.freshCount += 1;
+    const s = this.slots[k];
+    safe(() => broken.pause());
+    // The broken player drops its item (and any download still running for
+    // it), unless a swap is still in flight there (one swap per player, C1).
+    if (!s.inFlight) {
+      safe(() => {
+        const cleared = broken.replaceAsync(null) as Promise<void> | undefined;
+        cleared?.catch?.(() => undefined);
+      });
+    }
+    this.players[k] = fresh;
+    // A swap still running on the broken player is abandoned (its settle is ignored).
+    s.inFlight = false;
+    this.clearStall(k);
+    s.bufferMode = null;
+    const muted = this.muted;
+    if (muted !== null) safe(() => (fresh!.muted = muted));
+    this.applyBuffers();
+    return true;
+  }
+
+  /** Loads the slot's current source again as a new item (the poster covers until its own frame). */
+  private reissue(k: number): void {
+    const s = this.slots[k];
+    if (s.url === null) return;
+    this.pauseSlot(k);
+    s.seq += 1;
+    s.loadedUrl = null;
+    s.resigned = false;
+    s.ready = s.played = s.ended = false;
+    s.firstFrame = false;
+    s.frameReported = false;
+    s.frameSeenSeq = -1;
+    s.progress = 0;
+    s.playedS = 0;
+    s.frameFrom = 0;
+    s.lastTime = null;
+    s.resumeAt = 0;
+    this.issue(k);
+    this.applyPlayback();
+    this.emit();
+    this.emitProgress();
+  }
+
+  // ---- visible first (jits-19w7.5) ----
+
+  private closeGate(): void {
+    if (this.gateTimer) clearTimeout(this.gateTimer);
+    this.gateTimer = null;
+    if (!this.options.visibleFirst) {
+      this.gateOpen = true;
+      return;
+    }
+    this.gateOpen = false;
+    this.gateTimer = setTimeout(
+      guardReels("player.neighbour_gate", () => this.openGate()),
+      NEIGHBOUR_LOAD_DELAY_MS,
+    );
+  }
+
+  private openGate(): void {
+    if (this.gateTimer) clearTimeout(this.gateTimer);
+    this.gateTimer = null;
+    if (this.gateOpen) return;
+    this.gateOpen = true;
+    this.slots.forEach((_s, k) => this.issue(k));
+  }
+
+  /** The visible slot buffers as the platform likes; the others only a little ahead. */
+  private applyBuffers(): void {
+    const buffer = this.options.buffer;
+    if (!buffer) return;
+    this.slots.forEach((s, k) => {
+      const mode = s.index !== null && s.index === this.active ? "visible" : "neighbour";
+      if (s.bufferMode === mode) return;
+      s.bufferMode = mode;
+      const player = this.players[k];
+      safe(() => {
+        player.bufferOptions = {
+          ...buffer[mode],
+        } as VideoPlayer["bufferOptions"];
+      });
     });
   }
 }
