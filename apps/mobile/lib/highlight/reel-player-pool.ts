@@ -630,6 +630,10 @@ export class ReelPoolController {
       if (landed !== null && ls && ls.broken && ls.url !== null && !ls.inFlight) {
         if (ls.issuedSeq === ls.seq) this.reissue(landed);
         else this.issue(landed);
+      } else if (landed !== null && ls && ls.url !== null && !ls.inFlight && ls.issuedSeq !== ls.seq) {
+        // A neighbour load the closed gate held (visible first) goes out now
+        // it is the visible page, not when the gate timer opens (round 9).
+        this.issue(landed);
       }
     }
     this.applyPlayback();

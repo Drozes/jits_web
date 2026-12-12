@@ -1587,6 +1587,42 @@ describe("stuck reels: start watch, recovery ladder, visible first (jits-19w7.5)
       expect(players[0].replaceAsync).toHaveBeenCalledWith("https://signed/r3.mp4");
     });
 
+    it("a held neighbour landed on before the reel plays loads at once, not when the gate timer opens (round 9)", async () => {
+      const { pool, players } = lane(0);
+      await flush();
+      expect(players.map((p) => p.url)).toEqual(["https://signed/r0.mp4", null, null]);
+      // Swiped on before reel 0 played and before NEIGHBOUR_LOAD_DELAY_MS.
+      pool.setActive(1, 5);
+      expect(players[1].replaceAsync).toHaveBeenCalledWith("https://signed/r1.mp4");
+      await flush();
+      expect(players[1].url).toBe("https://signed/r1.mp4");
+      // The other held neighbour still waits for the gate.
+      expect(players[2].replaceAsync).not.toHaveBeenCalled();
+      plays(pool, players[1].url, 1);
+      await flush();
+      expect(players[1].playing).toBe(true);
+      expect(players[2].url).toBe("https://signed/r2.mp4");
+    });
+
+    it("a double flick lands on a held reel and loads it at once (round 9)", async () => {
+      const { pool, players } = lane(0);
+      await flush();
+      pool.setActive(1, 5);
+      await flush();
+      // On to reel 2 before reel 1 plays: its load was held at both landings.
+      pool.setActive(2, 5);
+      expect(players[2].replaceAsync).toHaveBeenCalledWith("https://signed/r2.mp4");
+      await flush();
+      expect(players[2].url).toBe("https://signed/r2.mp4");
+      // The new far neighbour (reel 3, re-pointed onto slot 0) is still held.
+      expect(players[0].replaceAsync).toHaveBeenCalledTimes(1);
+      expect(players[0].url).toBe("https://signed/r0.mp4");
+      plays(pool, players[2].url, 2);
+      await flush();
+      expect(players[2].playing).toBe(true);
+      expect(players[0].url).toBe("https://signed/r3.mp4");
+    });
+
     it("the visible slot gets the visible buffer, the others the neighbour one, following a swipe", async () => {
       const { pool, players, buffer } = lane();
       expect(players.map((p) => p.bufferOptions)).toEqual([buffer.neighbour, buffer.visible, buffer.neighbour]);
