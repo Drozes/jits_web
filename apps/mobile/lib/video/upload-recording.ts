@@ -11,7 +11,9 @@ import {
   abandonMatchVideoUpload,
   canUploadMatchVideo,
   finalizeMatchVideoUpload,
+  dismissMatchUploadReminder,
   getMatchVideoLifecycle,
+  markMatchRecordingSaved,
   reserveMatchVideoUpload,
   touchMatchVideoUpload,
   type AbandonMatchVideoResult,
@@ -451,6 +453,44 @@ export async function touchMatchVideoRow(params: {
   } catch (err) {
     console.warn(`[video] upload heartbeat for ${params.videoId} failed:`, err);
   }
+}
+
+/**
+ * The "this phone has the film" marker for the upload reminder push
+ * (jr_be-1m4s, jits-8pyo). Fire and forget: it never throws and never fails
+ * the upload. Resolves true only when the server took it, so the caller can
+ * stop re-sending; an older backend without the RPC (404 / PGRST202) or any
+ * other failure resolves false.
+ */
+export async function markRecordingSaved(params: {
+  matchId: string;
+  durationMs: number | null;
+  sizeBytes: number;
+}): Promise<boolean> {
+  try {
+    const res = await markMatchRecordingSaved(supabase, params);
+    if (res.ok) return true;
+    console.warn(`[video] recording-saved marker for ${params.matchId} failed: ${res.error.message}`);
+  } catch (err) {
+    console.warn(`[video] recording-saved marker for ${params.matchId} failed:`, err);
+  }
+  return false;
+}
+
+/**
+ * Stop the upload reminder for this athlete's angle of the match ("I didn't
+ * film this", or a Discard before any byte went up). Never throws; an older
+ * backend without the RPC just keeps reminding.
+ */
+export async function dismissUploadReminder(matchId: string): Promise<boolean> {
+  try {
+    const res = await dismissMatchUploadReminder(supabase, matchId);
+    if (res.ok) return true;
+    console.warn(`[video] upload reminder dismiss for ${matchId} failed: ${res.error.message}`);
+  } catch (err) {
+    console.warn(`[video] upload reminder dismiss for ${matchId} failed:`, err);
+  }
+  return false;
 }
 
 /** PATCH 'uploading' -> 'ready'. Throws `MatchVideoDbError` on a failed write. */

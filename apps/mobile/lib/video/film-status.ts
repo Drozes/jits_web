@@ -38,7 +38,8 @@ import {
  * NULL and the single-angle copy is used.
  */
 
-export type FilmRowAction = "retry" | "discard" | null;
+/** "dismiss" is "I didn't film this" (jits-8pyo): stop the upload reminders for the viewer's angle. */
+export type FilmRowAction = "retry" | "discard" | "dismiss" | null;
 export type FilmRowGlyph = "upload" | "clock" | "pause" | "check" | "alert" | "minus";
 export type FilmViewerRole = "competitor" | "timekeeper";
 
@@ -113,6 +114,13 @@ export interface FilmStatusInput {
   playable?: ReadonlyMap<string, number | null> | null;
   /** The viewer Discarded this match's recording on this phone (deck 2a, no clip). */
   discardedHere?: boolean;
+  /**
+   * This phone is known to hold no upload job of the viewer's for the match
+   * (jobs read, none found; jits-8pyo). False while unknown.
+   */
+  noLocalJob?: boolean;
+  /** The viewer said "I didn't film this" for the match on this phone. */
+  reminderDismissed?: boolean;
 }
 
 const PENDING: ReadonlySet<MatchVideoAngleState> = new Set(["waiting_for_phone", "uploading", "upload_paused", "processing"]);
@@ -178,6 +186,10 @@ interface Ctx {
   playable: ReadonlyMap<string, number | null> | null;
   /** This phone recorded the viewer's angle and it will never upload (terminal failure, or Discarded). */
   mineDead: boolean;
+  /** No job of the viewer's on this phone for the match (see `FilmStatusInput.noLocalJob`). */
+  noLocalJob: boolean;
+  /** The viewer said "I didn't film this" here: the angle is not coming. */
+  reminderDismissed: boolean;
   /** Under admin review: no highlight is promised (wave 2 hid the note). */
   disputed: boolean;
 }
@@ -254,7 +266,12 @@ function mineServerRow(a: MatchVideoAngle, c: Ctx): RowBody {
     case "waiting_for_phone":
       // Deck 2a on the phone that recorded, once its clip is gone (Discard):
       // never the other-device "open the phone that recorded" copy.
-      if (c.mineDead) return body(ROW_TAG.notUploaded, "info", ROW_HELPER.clipGone);
+      if (c.mineDead) {
+        return body(ROW_TAG.notUploaded, "info", c.reminderDismissed ? ROW_HELPER.notOnThisPhone : ROW_HELPER.clipGone);
+      }
+      // Upload reminder (jits-8pyo): this phone has no clip for it, so offer
+      // "I didn't film this" to stop the reminders.
+      if (c.noLocalJob) return body(ROW_TAG.waitingYourPhone, "waiting", ROW_HELPER.notOnThisPhone, { action: "dismiss" });
       return body(ROW_TAG.waitingYourPhone, "waiting", ROW_HELPER.openToStart);
     case "uploading":
       return body(ROW_TAG.uploading, "progress", null, { percent: a.progress_pct });
@@ -587,7 +604,11 @@ export function deriveFilmStatus(input: FilmStatusInput): FilmStatusView {
     // `not_recording` rows are never drawn (deck 1).
     visible: s.angles.filter((a) => a.state !== "not_recording"),
     playable: input.playable ?? null,
-    mineDead: input.local?.terminal === true || (input.local == null && input.discardedHere === true),
+    mineDead:
+      input.local?.terminal === true ||
+      (input.local == null && (input.discardedHere === true || (input.noLocalJob === true && input.reminderDismissed === true))),
+    noLocalJob: input.local == null && input.noLocalJob === true,
+    reminderDismissed: input.local == null && input.noLocalJob === true && input.reminderDismissed === true,
     disputed: s.match_status === "disputed",
   };
   const ph = withoutPromises(derivePhase(c), c.disputed);

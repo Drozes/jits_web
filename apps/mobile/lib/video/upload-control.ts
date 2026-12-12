@@ -19,6 +19,8 @@ export interface UploadControl {
   discard: (matchId: string) => Promise<boolean>;
   hasPending: () => Promise<boolean>;
   stopForSignOut: () => void;
+  /** Stop the upload reminder for the athlete's angle (jits-8pyo). Optional so test doubles can omit it. */
+  dismissReminder?: (matchId: string) => Promise<boolean>;
 }
 
 let impl: UploadControl | null = null;
@@ -35,6 +37,11 @@ export function retryMatchUpload(matchId: string): Promise<RetryMatchUploadResul
 /** Drop a recording that can never upload (see `discardMatchVideoUpload`). */
 export function discardMatchUpload(matchId: string): Promise<boolean> {
   return impl ? impl.discard(matchId) : Promise.resolve(false);
+}
+
+/** "I didn't film this": false when nothing is registered or the server refused. */
+export function dismissMatchUploadReminder(matchId: string): Promise<boolean> {
+  return impl?.dismissReminder ? impl.dismissReminder(matchId) : Promise.resolve(false);
 }
 
 /** The signed-in athlete still owes the server a video. */

@@ -6,6 +6,8 @@ import { discardMatchUpload, retryMatchUpload, type RetryMatchUploadResult } fro
 import { giveAiConsent } from "@/lib/moderation/ai-consent";
 import { AI_CONSENT_COPY } from "@/lib/moderation/moderation-copy";
 import { legalHref } from "@/lib/legal/legal-copy";
+import { dismissReminderHere } from "./reminder-dismissals";
+import { REMINDER_DISMISS_COPY } from "./video-status-copy";
 
 /** The deck's label for every retry control (convention 4). */
 export const TRY_AGAIN_LABEL = "Try again";
@@ -38,7 +40,7 @@ export function retryRefusedCopy(result: RetryMatchUploadResult): string | null 
  * Try again and Discard for one match's upload (jits-n2im.3 / .5), shared
  * by the verdict card, match detail and the Film Room card.
  */
-export function useUploadActions(matchId: string): { retry: () => void; discard: () => void } {
+export function useUploadActions(matchId: string): { retry: () => void; discard: () => void; dismissReminder: () => void } {
   const discard = React.useCallback(() => {
     Alert.alert(DISCARD_TITLE, DISCARD_BODY, [
       { text: "Keep", style: "cancel" },
@@ -59,7 +61,15 @@ export function useUploadActions(matchId: string): { retry: () => void; discard:
     run();
   }, [matchId, discard]);
 
-  return { retry, discard };
+  // "I didn't film this" (jits-8pyo): stop the upload reminders for this match.
+  const dismissReminder = React.useCallback(() => {
+    void dismissReminderHere(matchId).then((ok) => {
+      if (ok) toast.info(REMINDER_DISMISS_COPY.done);
+      else toast.error(REMINDER_DISMISS_COPY.failed);
+    });
+  }, [matchId]);
+
+  return { retry, discard, dismissReminder };
 }
 
 /**

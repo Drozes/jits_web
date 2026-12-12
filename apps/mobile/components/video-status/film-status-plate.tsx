@@ -32,7 +32,7 @@ interface FilmStatusPlateProps {
  */
 export function FilmStatusPlate({ matchId, view, variant = "detail", onWatch, watchLabel, rowAction, testID = "film-status" }: FilmStatusPlateProps) {
   const p = usePalette();
-  const { retry, discard } = useUploadActions(matchId);
+  const { retry, discard, dismissReminder } = useUploadActions(matchId);
   useFilmStatusAnnouncements(view);
   const title = PLATE_TITLE[variant];
 
@@ -53,6 +53,7 @@ export function FilmStatusPlate({ matchId, view, variant = "detail", onWatch, wa
               watchLabel={watchLabel}
               onRetry={retry}
               onDiscard={discard}
+              onDismissReminder={dismissReminder}
               rowAction={rowAction}
             />
           ))}

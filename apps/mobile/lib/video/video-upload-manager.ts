@@ -6,8 +6,10 @@ import { captureException } from "@/lib/error-tracking/sentry";
 import {
   abandonMatchVideoRow,
   buildVideoPath,
+  dismissUploadReminder,
   finalizeMatchVideoRow,
   getRecordingSize,
+  markRecordingSaved,
   preflightMatchVideoUpload,
   readMatchVideoKey,
   removeUploadedObject,
@@ -1601,7 +1603,35 @@ async function prepareAndRun(
   if (!isCurrent()) {
     return { ok: false, error: "Superseded by a newer recording", willRetryLater: false };
   }
+  // The clip is safe on this phone: tell the server, before preflight and
+  // consent, so an upload that never starts can still be reminded about.
+  sendRecordingSavedMarker(job);
   return runJob(job, handle, "start");
+}
+
+/**
+ * Matches whose "recording saved" marker the server took in this process
+ * (jits-8pyo). A resume sweep re-sends the marker only for a job that is
+ * not in here, so a foreground does not write a server row every time.
+ */
+const markedSaved = new Set<string>();
+
+/**
+ * Fire and forget the upload reminder marker (jr_be-1m4s) for a saved job
+ * of the signed-in athlete that has no server row yet. Never throws and
+ * never delays the upload; an older backend without the RPC is a no-op.
+ * Not sent for a clip that is gone from this phone.
+ */
+function sendRecordingSavedMarker(job: PendingUploadJob): void {
+  if (job.videoId || job.errorClass === "file_missing") return;
+  if (markedSaved.has(job.matchId)) return;
+  void markRecordingSaved({
+    matchId: job.matchId,
+    durationMs: job.recordDurationMs ?? null,
+    sizeBytes: job.fileSizeBytes,
+  }).then((ok) => {
+    if (ok) markedSaved.add(job.matchId);
+  });
 }
 
 /**
@@ -1640,6 +1670,9 @@ export async function resumeMatchVideoUploads(): Promise<void> {
   void retryPendingAbandons();
   const jobs = await loadUploadJobs();
   for (const job of jobs) {
+    // Re-send the reminder marker while the job has no server row (an
+    // earlier send can have failed offline, or hit an older backend).
+    if (job.uploaderAthleteId === owner) sendRecordingSavedMarker(job);
     const pending = sweepJob(job);
     if (pending) await pending;
   }
@@ -1691,6 +1724,9 @@ export async function discardMatchVideoUpload(matchId: string): Promise<boolean>
   // This phone recorded and dropped the clip: remembered across restarts so
   // the Film status keeps this phone's own copy (jits-n2im.25).
   void markDiscardedHere(job.uploaderAthleteId, matchId);
+  // Nothing reached the server: stop the upload reminder for this angle
+  // (jits-8pyo). With a row, the server already knows the upload ended.
+  if (!job.videoId && job.uploaderAthleteId === owner) void dismissUploadReminder(matchId);
   await abandonJob(job, "discarded by the athlete");
   return true;
 }
@@ -1803,6 +1839,7 @@ export function __resetVideoUploadManager(): void {
     requestWake(handle);
   }
   runners.clear();
+  markedSaved.clear();
   generationCounter = 0;
   lastKnownConnected = true;
   owner = null;
@@ -1823,4 +1860,5 @@ registerUploadControl({
   discard: discardMatchVideoUpload,
   hasPending: hasPendingVideoUploads,
   stopForSignOut: stopMatchVideoUploadsForSignOut,
+  dismissReminder: dismissUploadReminder,
 });

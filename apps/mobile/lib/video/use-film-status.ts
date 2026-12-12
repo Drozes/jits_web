@@ -7,6 +7,8 @@ import type { DomainError } from "@jits/shared/api/errors";
 import { localAngleJob } from "./angle-status";
 import { useMatchUpload, type MatchUploadEntry } from "./match-upload-store";
 import { useDiscardedHere } from "./discard-markers";
+import { useLocalJobAbsent } from "./use-local-job-absent";
+import { useReminderDismissedHere } from "./reminder-dismissals";
 import { isBackgroundUploadSupported } from "./upload-capabilities";
 import { useIsScreenFocused } from "./use-upload-announcements";
 import { deriveFilmStatus, type FilmStatusView } from "./film-status";
@@ -67,6 +69,8 @@ export function useFilmStatus(
   );
   const entry = useMatchUpload(matchId ?? "");
   const discardedHere = useDiscardedHere(viewerId, matchId);
+  const noLocalJob = useLocalJobAbsent(matchId, viewerId, entry);
+  const reminderDismissed = useReminderDismissedHere(matchId);
   const local = React.useMemo(() => localAngleJob(entry), [entry]);
   const ticking = status?.phase === "waiting_for_angle" && !!status.wait_deadline_at;
   const tick = useTicker(ticking);
@@ -94,9 +98,11 @@ export function useFilmStatus(
             backgroundUpload: isBackgroundUploadSupported(),
             playable,
             discardedHere,
+            noLocalJob,
+            reminderDismissed,
           })
         : null,
-    [status, viewerId, local, now, clockOffsetMs, playable, discardedHere],
+    [status, viewerId, local, now, clockOffsetMs, playable, discardedHere, noLocalJob, reminderDismissed],
   );
 
   return { view, status, error, loading, localUpload: entry, refetch };

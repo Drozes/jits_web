@@ -8,10 +8,11 @@
  */
 const mockRetry = jest.fn();
 const mockDiscard = jest.fn();
+const mockDismissReminder = jest.fn();
 jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 jest.mock("@/lib/video/use-upload-actions", () => {
   const actual = jest.requireActual("@/lib/video/use-upload-actions");
-  return { ...actual, useUploadActions: () => ({ retry: mockRetry, discard: mockDiscard }) };
+  return { ...actual, useUploadActions: () => ({ retry: mockRetry, discard: mockDiscard, dismissReminder: mockDismissReminder }) };
 });
 
 import * as React from "react";
@@ -28,6 +29,7 @@ function v(over: Record<string, unknown>, opts: Partial<FilmStatusInput> = {}) {
 beforeEach(() => {
   mockRetry.mockReset();
   mockDiscard.mockReset();
+  mockDismissReminder.mockReset();
   jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
 });
 afterEach(() => jest.restoreAllMocks());
@@ -148,5 +150,24 @@ describe("FilmStatusPlate", () => {
     expect(mine.props.accessibilityLabel).toBe("Watch your angle");
     expect(mine.props.accessibilityHint).toBe("Analyzing");
     expect(s.getByTestId(`match-video-watch-${V_OPP}`).props.accessibilityLabel).toBe("Watch D. Okafor's angle");
+  });
+
+  it("\"I didn't film this\" shows when the server waits on my phone and this phone has no job, and dismisses (jits-8pyo)", () => {
+    const view = v({ angles: [angle("me", "waiting_for_phone"), angle("opp", "processing")] }, { noLocalJob: true });
+    const s = render(<FilmStatusPlate matchId={MATCH_ID} view={view} />);
+    expect(s.getByText("This phone doesn't have the film for this match.")).toBeTruthy();
+    // A waiting angle has no video row yet, so its key is not V_ME.
+    const btn = s.getByTestId(/^film-row-dismiss-/);
+    expect(s.getByText("I didn't film this")).toBeTruthy();
+    expect(btn.props.accessibilityLabel).toBe("I didn't film this match. Stops the upload reminders.");
+    expect(StyleSheet.flatten(btn.props.style)).toMatchObject({ minHeight: 44 });
+    fireEvent.press(btn);
+    expect(mockDismissReminder).toHaveBeenCalledTimes(1);
+  });
+
+  it("no dismiss control until this phone is known to have no job", () => {
+    const view = v({ angles: [angle("me", "waiting_for_phone"), angle("opp", "processing")] });
+    const s = render(<FilmStatusPlate matchId={MATCH_ID} view={view} />);
+    expect(s.queryByTestId(/^film-row-dismiss-/)).toBeNull();
   });
 });

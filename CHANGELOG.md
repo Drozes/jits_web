@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Mobile: upload reminder push, client side (jits-8pyo, backend jr_be-1m4s)
+
+The backend now reminds an athlete whose recorded match video never reached the server. This is the JS-only client half (OTA-eligible: no native dependency, no `app.json` change, no `expo-localization`). It works against an older backend: every new call is best effort and never fails an upload or a registration.
+
+**Added**
+- `packages/shared/src/api/match-video-upload.ts`: `markMatchRecordingSaved` (RPC `mark_match_recording_saved(p_match_id, p_duration_ms, p_size_bytes)`; the duration is rounded, or NULL when unknown; the size is floored at 0) and `dismissMatchUploadReminder` (RPC `dismiss_match_upload_reminder(p_match_id)`). Both return a `Result` and never throw.
+- `packages/shared/src/api/mutations.ts`: `setPushDeviceTimezone`, a separate UPDATE of `push_subscriptions.timezone` for this athlete's token (kept out of the register upsert so a server without the column refuses only this write).
+- `packages/shared/src/types/database.ts`: `push_subscriptions.timezone`, the three `match_recording_intents.recording_saved_*` columns and both RPCs.
+- `apps/mobile/lib/notifications/register-push.ts`: after a successful registration the device IANA zone (`Intl`, `deviceTimeZone()`) is written to the push row; skipped when the device reports none, and a failure only logs.
+- `apps/mobile/lib/video/video-upload-manager.ts`: the "recording saved" marker is sent once the job is persisted and before the first upload attempt (so a preflight refusal or a crash still leaves the marker), and re-sent on resume until the server takes it. It is never sent for a job that already has a video row, a clip that is gone (`file_missing`) or another athlete's job, and a taken marker is cached for the app session so no extra `match_media_events` rows are written. Discarding a job that never got a video row also dismisses the reminder.
+- `apps/mobile/lib/notifications/upload-reminder.ts` (new): the `upload_reminder` push type and the `from=upload_reminder` route param.
+- `apps/mobile/lib/notifications/handlers.ts`: `upload_reminder` pushes open `/match-detail/<id>?from=upload_reminder` (falling back to the id when `route` is missing or not a match page) or `/matches` for a reminder about several matches. They are held during a live match and opened on the way out (never dropped), get no banner over a live match, and get no banner when every match they name is already uploading on this phone. `match_ids` is read defensively (a JSON array, a JSON string, a comma list or missing).
+- `apps/mobile/lib/video/use-upload-reminder-retry.ts` (new): opened from a reminder, match detail restarts this phone's parked upload once, only for a class a retry can fix (never a terminal class or a clip waiting on AI consent). Wired in `apps/mobile/app/(app)/match-detail/[matchId].tsx`.
+- "I didn't film this": when the server waits on the viewer's phone and this phone has no job for the match, the Film status row reads "This phone doesn't have the film for this match." with an "I didn't film this" action that calls the dismiss RPC. New `apps/mobile/lib/video/use-local-job-absent.ts` and `apps/mobile/lib/video/reminder-dismissals.ts`; `film-status.ts` gains the `dismiss` row action; `film-status-row.tsx`, `film-status-plate.tsx` and `use-upload-actions.ts` render and run it; `upload-control.ts` gains `dismissMatchUploadReminder` so UI code never imports the upload manager. Copy in `video-status-copy.ts` (`ROW_HELPER.notOnThisPhone`, `REMINDER_DISMISS_COPY`).
+- Tests: `apps/mobile/__tests__/lib/notifications/handlers.test.ts`, new `register-push-timezone.test.ts`, `__tests__/lib/video/video-upload-manager.test.ts`, `film-status.test.ts`, new `use-upload-reminder-retry.test.tsx`, `use-local-job-absent.test.tsx`, `reminder-dismissals.test.tsx`, `__tests__/components/video-status/film-status-plate.test.tsx`; shared `match-video-upload.test.ts` and `push-device.test.ts`.
+
 ### Mobile: viewer sheets no longer open behind the reels (jits-fpiv)
 
 **Fixed**
