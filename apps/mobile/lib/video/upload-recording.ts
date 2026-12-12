@@ -456,41 +456,48 @@ export async function touchMatchVideoRow(params: {
 }
 
 /**
+ * What an upload reminder RPC answered (jr_be-1m4s, jits-8pyo): "ok" the
+ * server took it, "missing" an older backend without the function (404 /
+ * PGRST202 / 42883: stop sending it), "failed" anything else (offline, a
+ * refusal; worth another try later).
+ */
+export type ReminderRpcOutcome = "ok" | "missing" | "failed";
+
+function reminderOutcome(res: { ok: true } | { ok: false; error: { code: string; message: string } }, what: string): ReminderRpcOutcome {
+  if (res.ok) return "ok";
+  console.warn(`[video] ${what} failed: ${res.error.message}`);
+  return res.error.code === "RPC_MISSING" ? "missing" : "failed";
+}
+
+/**
  * The "this phone has the film" marker for the upload reminder push
  * (jr_be-1m4s, jits-8pyo). Fire and forget: it never throws and never fails
- * the upload. Resolves true only when the server took it, so the caller can
- * stop re-sending; an older backend without the RPC (404 / PGRST202) or any
- * other failure resolves false.
+ * the upload.
  */
 export async function markRecordingSaved(params: {
   matchId: string;
   durationMs: number | null;
   sizeBytes: number;
-}): Promise<boolean> {
+}): Promise<ReminderRpcOutcome> {
   try {
-    const res = await markMatchRecordingSaved(supabase, params);
-    if (res.ok) return true;
-    console.warn(`[video] recording-saved marker for ${params.matchId} failed: ${res.error.message}`);
+    return reminderOutcome(await markMatchRecordingSaved(supabase, params), `recording-saved marker for ${params.matchId}`);
   } catch (err) {
     console.warn(`[video] recording-saved marker for ${params.matchId} failed:`, err);
+    return "failed";
   }
-  return false;
 }
 
 /**
  * Stop the upload reminder for this athlete's angle of the match ("I didn't
- * film this", or a Discard before any byte went up). Never throws; an older
- * backend without the RPC just keeps reminding.
+ * film this", or a Discard before any byte went up). Never throws.
  */
-export async function dismissUploadReminder(matchId: string): Promise<boolean> {
+export async function dismissUploadReminder(matchId: string): Promise<ReminderRpcOutcome> {
   try {
-    const res = await dismissMatchUploadReminder(supabase, matchId);
-    if (res.ok) return true;
-    console.warn(`[video] upload reminder dismiss for ${matchId} failed: ${res.error.message}`);
+    return reminderOutcome(await dismissMatchUploadReminder(supabase, matchId), `upload reminder dismiss for ${matchId}`);
   } catch (err) {
     console.warn(`[video] upload reminder dismiss for ${matchId} failed:`, err);
+    return "failed";
   }
-  return false;
 }
 
 /** PATCH 'uploading' -> 'ready'. Throws `MatchVideoDbError` on a failed write. */

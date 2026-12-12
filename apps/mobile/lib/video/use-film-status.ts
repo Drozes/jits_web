@@ -70,7 +70,7 @@ export function useFilmStatus(
   const entry = useMatchUpload(matchId ?? "");
   const discardedHere = useDiscardedHere(viewerId, matchId);
   const noLocalJob = useLocalJobAbsent(matchId, viewerId, entry);
-  const reminderDismissed = useReminderDismissedHere(matchId);
+  const reminderDismissed = useReminderDismissedHere(viewerId, matchId);
   const local = React.useMemo(() => localAngleJob(entry), [entry]);
   const ticking = status?.phase === "waiting_for_angle" && !!status.wait_deadline_at;
   const tick = useTicker(ticking);

@@ -291,6 +291,11 @@ export const REMINDER_DISMISS_COPY = {
   a11y: "I didn't film this match. Stops the upload reminders.",
   done: "Got it. No more reminders for this match.",
   failed: "Couldn't save that. Try again.",
+  // The confirm before it stops (another phone on the account may have the film).
+  confirmTitle: "Stop upload reminders?",
+  confirmBody: "Only do this if nobody filmed this match on your account. Your other phones will stop getting reminders too.",
+  confirmStop: "Stop reminders",
+  confirmCancel: "Cancel",
 } as const;
 
 function strings(obj: Record<string, unknown>): string[] {

@@ -1136,6 +1136,13 @@ describe("upload reminder pushes (jits-8pyo, jr_be-1m4s)", () => {
     expect(notificationTarget({ type: "upload_reminder", id: "not-a-match" })).toBeNull();
   });
 
+  it("accepts an upper-case match id (case-insensitive), lowercased as the upload store keys it", () => {
+    const UP = A.toUpperCase();
+    expect(notificationTarget(one({ route: undefined, id: UP }))).toBe(`/match-detail/${A}?from=upload_reminder`);
+    expect(h.uploadReminderMatchIds(one({ match_ids: [UP, A] }))).toEqual([A]);
+    expect(h.uploadReminderMatchIds({ type: "upload_reminder", id: UP })).toEqual([A]);
+  });
+
   it("a reminder about several matches opens the Film tab", () => {
     expect(notificationTarget(many())).toBe("/matches");
   });

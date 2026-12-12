@@ -18,6 +18,13 @@ The backend now reminds an athlete whose recorded match video never reached the 
 - "I didn't film this": when the server waits on the viewer's phone and this phone has no job for the match, the Film status row reads "This phone doesn't have the film for this match." with an "I didn't film this" action that calls the dismiss RPC. New `apps/mobile/lib/video/use-local-job-absent.ts` and `apps/mobile/lib/video/reminder-dismissals.ts`; `film-status.ts` gains the `dismiss` row action; `film-status-row.tsx`, `film-status-plate.tsx` and `use-upload-actions.ts` render and run it; `upload-control.ts` gains `dismissMatchUploadReminder` so UI code never imports the upload manager. Copy in `video-status-copy.ts` (`ROW_HELPER.notOnThisPhone`, `REMINDER_DISMISS_COPY`).
 - Tests: `apps/mobile/__tests__/lib/notifications/handlers.test.ts`, new `register-push-timezone.test.ts`, `__tests__/lib/video/video-upload-manager.test.ts`, `film-status.test.ts`, new `use-upload-reminder-retry.test.tsx`, `use-local-job-absent.test.tsx`, `reminder-dismissals.test.tsx`, `__tests__/components/video-status/film-status-plate.test.tsx`; shared `match-video-upload.test.ts` and `push-device.test.ts`.
 
+**Changed (review fixes)**
+- A dismiss is never lost: every "I didn't film this" tap and every Discard dismiss is first saved as a pending record (AsyncStorage `elo-video-reminder-dismiss::<athlete>::<match>`, `apps/mobile/lib/video/upload-persistence.ts`, kept 3 days) and resent on the resume sweep (launch, foreground, reconnect) until the server takes it; only this athlete's records are sent. A server-confirmed dismiss is remembered per athlete for 3 days (`elo-video-reminder-dismissed::<athlete>::<match>`, `reminder-dismissals.ts`) and loaded on start; until it loads the action stays hidden.
+- After a Discard the row keeps "I didn't film this" while the server still waits on the phone and no dismiss is confirmed. With no local job the row keeps "Open ELO RATED on the phone that recorded to start the upload." and the action asks first ("Stop upload reminders?", `REMINDER_DISMISS_COPY.confirm*`, an `Alert` like Discard).
+- The recording-saved marker cache is keyed per athlete and match and cleared on sign-out; a backend without the marker RPC (PGRST202, 42883 or 404, now `RPC_MISSING`) stops resends for the app session; the shared RPC wrappers map those to `RPC_MISSING`.
+- `use-local-job-absent.ts` reads storage through the new `probeUploadJob`: a read failure or an unreadable record is unknown, never "no job here".
+- `register-push.ts`: the time zone write no longer delays registration. `handlers.ts`: reminder match ids are matched case-insensitively and lowercased.
+
 ### Mobile: viewer sheets no longer open behind the reels (jits-fpiv)
 
 **Fixed**

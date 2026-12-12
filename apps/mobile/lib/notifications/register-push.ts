@@ -193,6 +193,7 @@ export async function registerForPushNotifications(
   // Signed out while this was in flight: the token is not this session's.
   if (generation !== signOutGeneration) return { ok: true, token };
   registeredToken = token;
-  await recordTimeZone(supabase, athleteId, token);
+  // Fire and forget: registration never waits on the zone write.
+  void recordTimeZone(supabase, athleteId, token);
   return { ok: true, token };
 }

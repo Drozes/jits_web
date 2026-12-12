@@ -61,12 +61,23 @@ export function useUploadActions(matchId: string): { retry: () => void; discard:
     run();
   }, [matchId, discard]);
 
-  // "I didn't film this" (jits-8pyo): stop the upload reminders for this match.
+  // "I didn't film this" (jits-8pyo): confirm first (another phone on the
+  // account may have the film), then stop the upload reminders for this
+  // match. The same native confirm as Discard.
   const dismissReminder = React.useCallback(() => {
-    void dismissReminderHere(matchId).then((ok) => {
-      if (ok) toast.info(REMINDER_DISMISS_COPY.done);
-      else toast.error(REMINDER_DISMISS_COPY.failed);
-    });
+    const C = REMINDER_DISMISS_COPY;
+    Alert.alert(C.confirmTitle, C.confirmBody, [
+      { text: C.confirmCancel, style: "cancel" },
+      {
+        text: C.confirmStop,
+        style: "destructive",
+        onPress: () =>
+          void dismissReminderHere(matchId).then((ok) => {
+            if (ok) toast.info(C.done);
+            else toast.error(C.failed);
+          }),
+      },
+    ]);
   }, [matchId]);
 
   return { retry, discard, dismissReminder };

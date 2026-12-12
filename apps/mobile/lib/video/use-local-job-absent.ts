@@ -1,13 +1,15 @@
 import * as React from "react";
 import type { MatchUploadEntry } from "./match-upload-store";
-import { loadUploadJob } from "./upload-persistence";
+import { probeUploadJob } from "./upload-persistence";
 
 /**
  * True once this phone is KNOWN to hold no upload job of `viewerId` for the
- * match: no entry in the upload store and none persisted (jits-8pyo). False
- * while that read is in flight or fails, so the "This phone doesn't have the
- * film" state never flashes on the phone that did record before its jobs
- * load. Re-read whenever this phone's entry for the match comes or goes.
+ * match: no entry in the upload store, and storage answered with no record
+ * (or another athlete's) (jits-8pyo). False while that read is in flight,
+ * and also when storage cannot be read or the record is unreadable: that is
+ * unknown, not absent, so "I didn't film this" stays hidden on the phone
+ * that did record. Re-read whenever this phone's entry for the match comes
+ * or goes.
  */
 export function useLocalJobAbsent(
   matchId: string | null | undefined,
@@ -22,12 +24,14 @@ export function useLocalJobAbsent(
     setAbsentFor(null);
     if (!key || !matchId || !viewerId || hasEntry) return;
     let cancelled = false;
-    loadUploadJob(matchId)
-      .then((job) => {
-        if (!cancelled && (!job || job.uploaderAthleteId !== viewerId)) setAbsentFor(key);
+    probeUploadJob(matchId)
+      .then((probe) => {
+        if (cancelled) return;
+        const absent = probe.state === "missing" || (probe.state === "found" && probe.job.uploaderAthleteId !== viewerId);
+        if (absent) setAbsentFor(key);
       })
       .catch(() => {
-        // Unreadable storage: unknown, so never claim the clip is absent.
+        // Unknown: never claim the clip is absent.
       });
     return () => {
       cancelled = true;

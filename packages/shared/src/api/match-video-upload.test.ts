@@ -522,6 +522,25 @@ describe("upload reminder RPCs (jits-8pyo, jr_be-1m4s)", () => {
     const { sb } = client([], { data: null, error: { code: "PGRST202", message: "Could not find the function", details: "", hint: "" } });
     const res = await markMatchRecordingSaved(sb, { matchId: "M", durationMs: 1000, sizeBytes: 1 });
     expect(res.ok).toBe(false);
+    expect(!res.ok && res.error.code).toBe("RPC_MISSING");
+  });
+
+  it.each([
+    ["42883 (no such function)", { data: null, error: { code: "42883", message: "function does not exist", details: "", hint: "" } }],
+    ["a bare 404", { data: null, status: 404, error: { code: "", message: "Not Found", details: "", hint: "" } }],
+  ])("both reminder RPCs read %s as RPC_MISSING", async (_label, answer) => {
+    const a = client([], answer as never);
+    const marked = await markMatchRecordingSaved(a.sb, { matchId: "M", durationMs: 1000, sizeBytes: 1 });
+    expect(!marked.ok && marked.error.code).toBe("RPC_MISSING");
+    const b = client([], answer as never);
+    const dismissed = await dismissMatchUploadReminder(b.sb, "M");
+    expect(!dismissed.ok && dismissed.error.code).toBe("RPC_MISSING");
+  });
+
+  it("any other refusal is not RPC_MISSING", async () => {
+    const { sb } = client([], { data: null, status: 400, error: { code: "42501", message: "denied", details: "", hint: "" } } as never);
+    const res = await markMatchRecordingSaved(sb, { matchId: "M", durationMs: 1000, sizeBytes: 1 });
+    expect(!res.ok && res.error.code).toBe("RLS_VIOLATION");
   });
 
   it("markMatchRecordingSaved never throws when the client does", async () => {

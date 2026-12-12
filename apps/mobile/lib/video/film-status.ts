@@ -119,8 +119,13 @@ export interface FilmStatusInput {
    * (jobs read, none found; jits-8pyo). False while unknown.
    */
   noLocalJob?: boolean;
-  /** The viewer said "I didn't film this" for the match on this phone. */
-  reminderDismissed?: boolean;
+  /**
+   * The server confirmed the viewer's upload reminder for the match stopped
+   * ("I didn't film this", or a Discard before any byte went up): true or
+   * false once this phone's dismissals are read, null (or absent) while
+   * unknown. "I didn't film this" is offered only on a known false.
+   */
+  reminderDismissed?: boolean | null;
 }
 
 const PENDING: ReadonlySet<MatchVideoAngleState> = new Set(["waiting_for_phone", "uploading", "upload_paused", "processing"]);
@@ -186,10 +191,15 @@ interface Ctx {
   playable: ReadonlyMap<string, number | null> | null;
   /** This phone recorded the viewer's angle and it will never upload (terminal failure, or Discarded). */
   mineDead: boolean;
-  /** No job of the viewer's on this phone for the match (see `FilmStatusInput.noLocalJob`). */
-  noLocalJob: boolean;
   /** The viewer said "I didn't film this" here: the angle is not coming. */
   reminderDismissed: boolean;
+  /** The viewer Discarded the clip on this phone (no local job). */
+  discardedHere: boolean;
+  /**
+   * Offer "I didn't film this": no local job, this phone has no clip for the
+   * match (known absent, or Discarded) and no dismiss is confirmed yet.
+   */
+  canDismiss: boolean;
   /** Under admin review: no highlight is promised (wave 2 hid the note). */
   disputed: boolean;
 }
@@ -265,14 +275,18 @@ function mineServerRow(a: MatchVideoAngle, c: Ctx): RowBody {
   switch (a.state) {
     case "waiting_for_phone":
       // Deck 2a on the phone that recorded, once its clip is gone (Discard):
-      // never the other-device "open the phone that recorded" copy.
+      // never the other-device "open the phone that recorded" copy. "I
+      // didn't film this" is still offered while the server has not
+      // confirmed the reminder stopped (the Discard's own dismiss can have
+      // failed offline).
       if (c.mineDead) {
-        return body(ROW_TAG.notUploaded, "info", c.reminderDismissed ? ROW_HELPER.notOnThisPhone : ROW_HELPER.clipGone);
+        const helper = c.reminderDismissed && !c.discardedHere ? ROW_HELPER.notOnThisPhone : ROW_HELPER.clipGone;
+        return body(ROW_TAG.notUploaded, "info", helper, c.canDismiss ? { action: "dismiss" } : {});
       }
-      // Upload reminder (jits-8pyo): this phone has no clip for it, so offer
-      // "I didn't film this" to stop the reminders.
-      if (c.noLocalJob) return body(ROW_TAG.waitingYourPhone, "waiting", ROW_HELPER.notOnThisPhone, { action: "dismiss" });
-      return body(ROW_TAG.waitingYourPhone, "waiting", ROW_HELPER.openToStart);
+      // Upload reminder (jits-8pyo): this phone has no clip for it. Another
+      // phone on the account may have it, so the helper still points there
+      // and "I didn't film this" asks before it stops the reminders.
+      return body(ROW_TAG.waitingYourPhone, "waiting", ROW_HELPER.openToStart, c.canDismiss ? { action: "dismiss" } : {});
     case "uploading":
       return body(ROW_TAG.uploading, "progress", null, { percent: a.progress_pct });
     case "upload_paused":
@@ -607,8 +621,10 @@ export function deriveFilmStatus(input: FilmStatusInput): FilmStatusView {
     mineDead:
       input.local?.terminal === true ||
       (input.local == null && (input.discardedHere === true || (input.noLocalJob === true && input.reminderDismissed === true))),
-    noLocalJob: input.local == null && input.noLocalJob === true,
     reminderDismissed: input.local == null && input.noLocalJob === true && input.reminderDismissed === true,
+    discardedHere: input.local == null && input.discardedHere === true,
+    canDismiss:
+      input.local == null && input.reminderDismissed === false && (input.noLocalJob === true || input.discardedHere === true),
     disputed: s.match_status === "disputed",
   };
   const ph = withoutPromises(derivePhase(c), c.disputed);

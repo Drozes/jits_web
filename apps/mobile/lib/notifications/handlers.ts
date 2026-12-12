@@ -349,14 +349,14 @@ export { UPLOAD_REMINDER_FROM, UPLOAD_REMINDER_PUSH_TYPE };
 /** The Film tab (route `matches`), a reminder about several matches. */
 const UPLOAD_REMINDER_MULTI_ROUTE = "/matches";
 
-const MATCH_ID_RE = /^[0-9a-f-]{36}$/;
+/** Case-insensitive; ids are lowercased before use, as the upload store keys them. */
+const MATCH_ID_RE = /^[0-9a-f-]{36}$/i;
 
 /** An upload reminder push. */
 export function isUploadReminderNotification(data: unknown): boolean {
   return ((data ?? {}) as NotificationData).type === UPLOAD_REMINDER_PUSH_TYPE;
 }
 
-/** Every match an upload reminder is about (`match_ids`, else `id`), validated. */
 /**
  * `match_ids` as sent: normally a JSON array, but tolerate a JSON string of
  * one, a comma-separated string, or nothing (push providers can stringify
@@ -377,12 +377,15 @@ function rawMatchIds(v: unknown): unknown[] {
   return t.split(",").map((x) => x.trim());
 }
 
+/** Every match an upload reminder is about (`match_ids`, else `id`), validated. */
 export function uploadReminderMatchIds(data: unknown): string[] {
   if (!isUploadReminderNotification(data)) return [];
   const d = (data ?? {}) as NotificationData;
-  const ids = rawMatchIds(d.match_ids).filter((v): v is string => typeof v === "string" && MATCH_ID_RE.test(v));
+  const ids = rawMatchIds(d.match_ids)
+    .filter((v): v is string => typeof v === "string" && MATCH_ID_RE.test(v))
+    .map((v) => v.toLowerCase());
   if (ids.length > 0) return [...new Set(ids)];
-  return typeof d.id === "string" && MATCH_ID_RE.test(d.id) ? [d.id] : [];
+  return typeof d.id === "string" && MATCH_ID_RE.test(d.id) ? [d.id.toLowerCase()] : [];
 }
 
 /**
@@ -394,7 +397,7 @@ function uploadReminderTarget(d: NotificationData): string | null {
   const route = typeof d.route === "string" ? d.route.trim() : "";
   if (route === UPLOAD_REMINDER_MULTI_ROUTE) return route;
   const fromRoute = MATCH_DETAIL_ROUTE_RE.test(route) ? route.replace("/(app)", "") : null;
-  const target = fromRoute ?? (typeof d.id === "string" && MATCH_ID_RE.test(d.id) ? `/match-detail/${d.id}` : null);
+  const target = fromRoute ?? (typeof d.id === "string" && MATCH_ID_RE.test(d.id) ? `/match-detail/${d.id.toLowerCase()}` : null);
   return target ? `${target}?from=${UPLOAD_REMINDER_FROM}` : null;
 }
 

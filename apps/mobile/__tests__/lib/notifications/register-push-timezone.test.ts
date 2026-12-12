@@ -93,6 +93,13 @@ describe("push registration records the device time zone", () => {
     expect(await registerForPushNotifications(SB, "a1")).toEqual({ ok: true, token: "tok-1" });
   });
 
+  it("registration never waits on the time zone write (fire and forget)", async () => {
+    fakeZone("America/Toronto");
+    mockSetTz.mockReturnValue(new Promise(() => undefined));
+    await expect(registerForPushNotifications(SB, "a1")).resolves.toEqual({ ok: true, token: "tok-1" });
+    expect(mockSetTz).toHaveBeenCalledTimes(1);
+  });
+
   it("a failed upsert writes no time zone", async () => {
     fakeZone("America/Toronto");
     mockRegister.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "x" } });

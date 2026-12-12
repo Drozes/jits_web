@@ -153,9 +153,10 @@ describe("FilmStatusPlate", () => {
   });
 
   it("\"I didn't film this\" shows when the server waits on my phone and this phone has no job, and dismisses (jits-8pyo)", () => {
-    const view = v({ angles: [angle("me", "waiting_for_phone"), angle("opp", "processing")] }, { noLocalJob: true });
+    const view = v({ angles: [angle("me", "waiting_for_phone"), angle("opp", "processing")] }, { noLocalJob: true, reminderDismissed: false });
     const s = render(<FilmStatusPlate matchId={MATCH_ID} view={view} />);
-    expect(s.getByText("This phone doesn't have the film for this match.")).toBeTruthy();
+    // Another phone on the account may have the film, so the row still points there.
+    expect(s.getByText("Open ELO RATED on the phone that recorded to start the upload.")).toBeTruthy();
     // A waiting angle has no video row yet, so its key is not V_ME.
     const btn = s.getByTestId(/^film-row-dismiss-/);
     expect(s.getByText("I didn't film this")).toBeTruthy();
@@ -166,7 +167,13 @@ describe("FilmStatusPlate", () => {
   });
 
   it("no dismiss control until this phone is known to have no job", () => {
-    const view = v({ angles: [angle("me", "waiting_for_phone"), angle("opp", "processing")] });
+    const view = v({ angles: [angle("me", "waiting_for_phone"), angle("opp", "processing")] }, { reminderDismissed: false });
+    const s = render(<FilmStatusPlate matchId={MATCH_ID} view={view} />);
+    expect(s.queryByTestId(/^film-row-dismiss-/)).toBeNull();
+  });
+
+  it("no dismiss control while this phone's confirmed dismissals are still loading", () => {
+    const view = v({ angles: [angle("me", "waiting_for_phone"), angle("opp", "processing")] }, { noLocalJob: true, reminderDismissed: null });
     const s = render(<FilmStatusPlate matchId={MATCH_ID} view={view} />);
     expect(s.queryByTestId(/^film-row-dismiss-/)).toBeNull();
   });
