@@ -507,9 +507,21 @@ describe("upload reminder: \"I didn't film this\" (jits-8pyo)", () => {
     expect(r.action).toBe("retry");
   });
 
-  it("still offered after a Discard here while no dismiss is confirmed (the Discard's own can have failed)", () => {
+  it("after a Discard here, with no dismiss confirmed, offers \"Stop reminders\" instead (the Discard's own can have failed)", () => {
     const r = row(view(waitingMine, { noLocalJob: true, discardedHere: true, reminderDismissed: false }), "Your angle");
-    expect(r).toMatchObject({ tag: "Not uploaded", helper: "The clip isn't on this phone anymore.", action: "dismiss" });
+    expect(r).toMatchObject({ tag: "Not uploaded", helper: "The clip isn't on this phone anymore.", action: "stopReminders" });
+    // Also before this phone's jobs are read: the Discard marker alone says it filmed.
+    const early = row(view(waitingMine, { discardedHere: true, reminderDismissed: false }), "Your angle");
+    expect(early.action).toBe("stopReminders");
+  });
+
+  it("an old backend's quiet dismiss (marked here) settles the row: no action, the settled helper", () => {
+    const r = row(view(waitingMine, { noLocalJob: true, reminderDismissed: true }), "Your angle");
+    expect(r).toMatchObject({ tag: "Not uploaded", helper: "This phone doesn't have the film for this match.", action: null });
+  });
+
+  it("carries the viewer's id on the view (the plate queues a dismiss for them)", () => {
+    expect(view(waitingMine, { noLocalJob: true, reminderDismissed: false }).viewerId).toBe(ME);
   });
 
   it("not after a Discard here once the dismiss is confirmed, or while that is unknown (the discard copy stands)", () => {

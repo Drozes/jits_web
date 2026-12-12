@@ -567,11 +567,14 @@ export const REMINDER_DISMISS_RETENTION_MS = 3 * 24 * 60 * 60 * 1000;
 const pendingDismissKey = (athleteId: string, matchId: string) =>
   `${PENDING_REMINDER_DISMISS_PREFIX}${athleteId}::${matchId}`;
 
-export async function savePendingReminderDismiss(rec: PendingReminderDismiss): Promise<void> {
+/** Save an unsent dismiss. Resolves false when it could not be persisted; never throws. */
+export async function savePendingReminderDismiss(rec: PendingReminderDismiss): Promise<boolean> {
   try {
     await AsyncStorage.setItem(pendingDismissKey(rec.athleteId, rec.matchId), JSON.stringify(rec));
+    return true;
   } catch (err) {
     console.warn(`[video] could not persist the pending reminder dismiss of ${rec.matchId}:`, err);
+    return false;
   }
 }
 

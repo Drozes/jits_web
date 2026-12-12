@@ -9,10 +9,18 @@
 const mockRetry = jest.fn();
 const mockDiscard = jest.fn();
 const mockDismissReminder = jest.fn();
+const mockStopReminders = jest.fn();
+const mockUseUploadActions = jest.fn();
 jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 jest.mock("@/lib/video/use-upload-actions", () => {
   const actual = jest.requireActual("@/lib/video/use-upload-actions");
-  return { ...actual, useUploadActions: () => ({ retry: mockRetry, discard: mockDiscard, dismissReminder: mockDismissReminder }) };
+  return {
+    ...actual,
+    useUploadActions: (matchId: string, viewerId?: string | null) => {
+      mockUseUploadActions(matchId, viewerId);
+      return { retry: mockRetry, discard: mockDiscard, dismissReminder: mockDismissReminder, stopReminders: mockStopReminders };
+    },
+  };
 });
 
 import * as React from "react";
@@ -30,6 +38,8 @@ beforeEach(() => {
   mockRetry.mockReset();
   mockDiscard.mockReset();
   mockDismissReminder.mockReset();
+  mockStopReminders.mockReset();
+  mockUseUploadActions.mockReset();
   jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
 });
 afterEach(() => jest.restoreAllMocks());
@@ -170,6 +180,26 @@ describe("FilmStatusPlate", () => {
     const view = v({ angles: [angle("me", "waiting_for_phone"), angle("opp", "processing")] }, { reminderDismissed: false });
     const s = render(<FilmStatusPlate matchId={MATCH_ID} view={view} />);
     expect(s.queryByTestId(/^film-row-dismiss-/)).toBeNull();
+  });
+
+  it("after a Discard here the control reads \"Stop reminders\" and stops the reminders, never \"I didn't film this\" (jits-8pyo)", () => {
+    const view = v({ angles: [angle("me", "waiting_for_phone"), angle("opp", "processing")] }, { noLocalJob: true, discardedHere: true, reminderDismissed: false });
+    const s = render(<FilmStatusPlate matchId={MATCH_ID} view={view} />);
+    expect(s.queryByTestId(/^film-row-dismiss-/)).toBeNull();
+    expect(s.queryByText("I didn't film this")).toBeNull();
+    const btn = s.getByTestId(/^film-row-stop-reminders-/);
+    expect(s.getByText("Stop reminders")).toBeTruthy();
+    expect(btn.props.accessibilityLabel).toBe("Stop the upload reminders for this match.");
+    expect(StyleSheet.flatten(btn.props.style)).toMatchObject({ minHeight: 44 });
+    fireEvent.press(btn);
+    expect(mockStopReminders).toHaveBeenCalledTimes(1);
+    expect(mockDismissReminder).not.toHaveBeenCalled();
+  });
+
+  it("hands the view's viewer to the upload actions, so a tap before the upload owner is set is still queued for them", () => {
+    const view = v({ angles: [angle("me", "waiting_for_phone"), angle("opp", "processing")] }, { noLocalJob: true, reminderDismissed: false });
+    render(<FilmStatusPlate matchId={MATCH_ID} view={view} />);
+    expect(mockUseUploadActions).toHaveBeenCalledWith(MATCH_ID, ME);
   });
 
   it("no dismiss control while this phone's confirmed dismissals are still loading", () => {

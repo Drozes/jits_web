@@ -38,9 +38,15 @@ export function retryRefusedCopy(result: RetryMatchUploadResult): string | null 
 
 /**
  * Try again and Discard for one match's upload (jits-n2im.3 / .5), shared
- * by the verdict card, match detail and the Film Room card.
+ * by the verdict card, match detail and the Film Room card, plus the upload
+ * reminder stops (jits-8pyo). `viewerId` is the signed-in athlete the
+ * screen shows, so a reminder stop tapped before the upload manager knows
+ * its owner is still queued for them.
  */
-export function useUploadActions(matchId: string): { retry: () => void; discard: () => void; dismissReminder: () => void } {
+export function useUploadActions(
+  matchId: string,
+  viewerId?: string | null,
+): { retry: () => void; discard: () => void; dismissReminder: () => void; stopReminders: () => void } {
   const discard = React.useCallback(() => {
     Alert.alert(DISCARD_TITLE, DISCARD_BODY, [
       { text: "Keep", style: "cancel" },
@@ -61,26 +67,33 @@ export function useUploadActions(matchId: string): { retry: () => void; discard:
     run();
   }, [matchId, discard]);
 
-  // "I didn't film this" (jits-8pyo): confirm first (another phone on the
-  // account may have the film), then stop the upload reminders for this
-  // match. The same native confirm as Discard.
-  const dismissReminder = React.useCallback(() => {
-    const C = REMINDER_DISMISS_COPY;
-    Alert.alert(C.confirmTitle, C.confirmBody, [
-      { text: C.confirmCancel, style: "cancel" },
-      {
-        text: C.confirmStop,
-        style: "destructive",
-        onPress: () =>
-          void dismissReminderHere(matchId).then((ok) => {
-            if (ok) toast.info(C.done);
-            else toast.error(C.failed);
-          }),
-      },
-    ]);
-  }, [matchId]);
+  // Confirm first, then stop the upload reminders for this match. The same
+  // native confirm as Discard. "I didn't film this" warns that another
+  // phone on the account may have the film; "Stop reminders" (after a
+  // Discard here) only says what it does.
+  const confirmStop = React.useCallback(
+    (body: string) => {
+      const C = REMINDER_DISMISS_COPY;
+      Alert.alert(C.confirmTitle, body, [
+        { text: C.confirmCancel, style: "cancel" },
+        {
+          text: C.confirmStop,
+          style: "destructive",
+          onPress: () =>
+            void dismissReminderHere(matchId, viewerId).then((result) => {
+              if (result === "done") toast.info(C.done);
+              else if (result === "queued") toast.info(C.queued);
+              else toast.error(C.failed);
+            }),
+        },
+      ]);
+    },
+    [matchId, viewerId],
+  );
+  const dismissReminder = React.useCallback(() => confirmStop(REMINDER_DISMISS_COPY.confirmBody), [confirmStop]);
+  const stopReminders = React.useCallback(() => confirmStop(REMINDER_DISMISS_COPY.stopConfirmBody), [confirmStop]);
 
-  return { retry, discard, dismissReminder };
+  return { retry, discard, dismissReminder, stopReminders };
 }
 
 /**

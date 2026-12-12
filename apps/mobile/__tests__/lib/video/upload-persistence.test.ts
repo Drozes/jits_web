@@ -550,10 +550,14 @@ describe("pending reminder dismisses (jits-8pyo)", () => {
     ]);
   });
 
-  it("is an empty list when storage is unavailable, and a failed save never throws", async () => {
+  it("a save resolves true once it is on disk", async () => {
+    await expect(savePendingReminderDismiss({ athleteId: "A1", matchId: "M1", createdAt: NOW })).resolves.toBe(true);
+  });
+
+  it("is an empty list when storage is unavailable, and a failed save never throws (it resolves false)", async () => {
     mockThrowOn.getAllKeys = true;
     expect(await loadPendingReminderDismisses("A1", NOW)).toEqual([]);
     mockThrowOn.setItem = true;
-    await expect(savePendingReminderDismiss({ athleteId: "A1", matchId: "M1", createdAt: NOW })).resolves.toBeUndefined();
+    await expect(savePendingReminderDismiss({ athleteId: "A1", matchId: "M1", createdAt: NOW })).resolves.toBe(false);
   });
 });

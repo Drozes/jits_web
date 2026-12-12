@@ -14,13 +14,25 @@
 /** Mirrors `RetryResult` in the manager (kept here so this file imports nothing). */
 export type RetryMatchUploadResult = "started" | "running" | "no_job" | "signed_out" | "other_athlete" | "needs_consent";
 
+/**
+ * What a reminder dismiss came to (jits-8pyo): "done" the server took it (or
+ * is an older backend that sends no reminders), "queued" it could not be
+ * sent now but is saved on this phone and resent on the next foreground,
+ * reconnect or launch, "failed" it could not even be saved.
+ */
+export type ReminderDismissResult = "done" | "queued" | "failed";
+
 export interface UploadControl {
   retry: (matchId: string) => Promise<RetryMatchUploadResult>;
   discard: (matchId: string) => Promise<boolean>;
   hasPending: () => Promise<boolean>;
   stopForSignOut: () => void;
-  /** Stop the upload reminder for the athlete's angle (jits-8pyo). Optional so test doubles can omit it. */
-  dismissReminder?: (matchId: string) => Promise<boolean>;
+  /**
+   * Stop the upload reminder for the athlete's angle (jits-8pyo). `viewerId`
+   * is the signed-in athlete as the UI knows it, used while the manager has
+   * no owner yet. Optional so test doubles can omit it.
+   */
+  dismissReminder?: (matchId: string, viewerId?: string | null) => Promise<ReminderDismissResult>;
 }
 
 let impl: UploadControl | null = null;
@@ -39,9 +51,9 @@ export function discardMatchUpload(matchId: string): Promise<boolean> {
   return impl ? impl.discard(matchId) : Promise.resolve(false);
 }
 
-/** "I didn't film this": false when nothing is registered or the server refused. */
-export function dismissMatchUploadReminder(matchId: string): Promise<boolean> {
-  return impl?.dismissReminder ? impl.dismissReminder(matchId) : Promise.resolve(false);
+/** "I didn't film this" / "Stop reminders": "failed" when nothing is registered. */
+export function dismissMatchUploadReminder(matchId: string, viewerId?: string | null): Promise<ReminderDismissResult> {
+  return impl?.dismissReminder ? impl.dismissReminder(matchId, viewerId) : Promise.resolve("failed");
 }
 
 /** The signed-in athlete still owes the server a video. */

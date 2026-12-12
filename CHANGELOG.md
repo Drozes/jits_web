@@ -25,6 +25,13 @@ The backend now reminds an athlete whose recorded match video never reached the 
 - `use-local-job-absent.ts` reads storage through the new `probeUploadJob`: a read failure or an unreadable record is unknown, never "no job here".
 - `register-push.ts`: the time zone write no longer delays registration. `handlers.ts`: reminder match ids are matched case-insensitively and lowercased.
 
+**Changed (review round 2)**
+- Older backend: a dismiss answered "RPC missing" is a quiet success (that backend sends no reminders). The pending record goes, the match is marked dismissed on this phone, the tap shows "Got it. No more reminders for this match." and the row stops offering the action (`video-upload-manager.ts` `sendReminderDismiss`).
+- Offline: a tap whose send fails but whose dismiss is saved for the next sweep now says "We'll stop the reminders once you're back online." (neutral toast). "Couldn't save that. Try again." is kept only for a dismiss that could not even be saved. The registry's `dismissReminder` resolves `ReminderDismissResult` (`"done" | "queued" | "failed"`, `upload-control.ts`), and `savePendingReminderDismiss` resolves whether it saved.
+- After a Discard here the row action is "Stop reminders" (new `stopReminders` row action), confirmed with "Stop upload reminders?" / "You won't get more reminders to upload this match."; "I didn't film this" and its second-phone warning stay for the no-local-job case (`REMINDER_DISMISS_COPY.stopLabel`, `stopA11y`, `stopConfirmBody`, `queued`).
+- A tap before the upload manager has its owner is saved and sent under the viewer's athlete id from the UI (`FilmStatusView.viewerId`, `useUploadActions(matchId, viewerId)`), never dropped; while the owner is another athlete it is only saved, for that athlete's own sweep.
+- The "marker RPC missing" answer now expires after 10 minutes (`MARKER_RPC_MISSING_TTL_MS`) instead of lasting the app session.
+
 ### Mobile: viewer sheets no longer open behind the reels (jits-fpiv)
 
 **Fixed**

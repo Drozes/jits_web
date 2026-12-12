@@ -22,6 +22,8 @@ interface FilmStatusRowProps {
   onDiscard: () => void;
   /** "I didn't film this" (jits-8pyo); the row is not offered it without one. */
   onDismissReminder?: () => void;
+  /** "Stop reminders" after a Discard here (jits-8pyo); the row is not offered it without one. */
+  onStopReminders?: () => void;
   /**
    * A trailing control for a playable row, beside its Watch control (match detail's Save to Photos, for an athlete
    * of the match). Absent: the shipped row, unchanged (the verdict, the timekeeper's film).
@@ -35,7 +37,7 @@ interface FilmStatusRowProps {
  * chevron; any other row is one accessible element (deck 10.2) with its
  * 44 px Try again or Discard beside it.
  */
-export function FilmStatusRow({ row, last, onWatch, watchLabel, onRetry, onDiscard, onDismissReminder, rowAction }: FilmStatusRowProps) {
+export function FilmStatusRow({ row, last, onWatch, watchLabel, onRetry, onDiscard, onDismissReminder, onStopReminders, rowAction }: FilmStatusRowProps) {
   const p = usePalette();
   const border = last ? undefined : { borderBottomWidth: 1, borderBottomColor: p.hairline };
   const uploading = rowUploading(row);
@@ -102,6 +104,16 @@ export function FilmStatusRow({ row, last, onWatch, watchLabel, onRetry, onDisca
           label={REMINDER_DISMISS_COPY.label}
           accessibilityLabel={REMINDER_DISMISS_COPY.a11y}
           onPress={onDismissReminder}
+        />
+      ) : null}
+      {row.action === "stopReminders" && onStopReminders ? (
+        <Button
+          testID={`film-row-stop-reminders-${row.key}`}
+          variant="ghost"
+          height={CONTROL_HEIGHT}
+          label={REMINDER_DISMISS_COPY.stopLabel}
+          accessibilityLabel={REMINDER_DISMISS_COPY.stopA11y}
+          onPress={onStopReminders}
         />
       ) : null}
     </View>

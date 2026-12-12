@@ -1,6 +1,6 @@
 import * as React from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { dismissMatchUploadReminder } from "./upload-control";
+import { dismissMatchUploadReminder, type ReminderDismissResult } from "./upload-control";
 import { REMINDER_DISMISS_RETENTION_MS } from "./upload-persistence";
 
 /**
@@ -81,13 +81,14 @@ export function wasReminderDismissedHere(athleteId: string | null | undefined, m
 }
 
 /**
- * "I didn't film this": stop the upload reminder for the signed-in athlete's
- * angle of `matchId`. Resolves true when the server took it (the manager
- * then records it here); false keeps it pending for the next sweep. Never
- * throws.
+ * "I didn't film this" / "Stop reminders": stop the upload reminder for the
+ * signed-in athlete's angle of `matchId` (`viewerId` is that athlete as the
+ * UI knows it, so a tap before the manager has its owner is never dropped).
+ * "done" the server took it (the manager then records it here), "queued"
+ * saved and resent on the next sweep, "failed" not even saved. Never throws.
  */
-export function dismissReminderHere(matchId: string): Promise<boolean> {
-  return dismissMatchUploadReminder(matchId);
+export function dismissReminderHere(matchId: string, viewerId?: string | null): Promise<ReminderDismissResult> {
+  return dismissMatchUploadReminder(matchId, viewerId);
 }
 
 /**

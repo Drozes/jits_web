@@ -30,7 +30,7 @@ jest.mock("@/lib/moderation/ai-consent", () => ({ giveAiConsent: jest.fn() }));
 
 import { Alert, type AlertButton } from "react-native";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
-import { __setUploadControl, dismissMatchUploadReminder, type UploadControl } from "@/lib/video/upload-control";
+import { __setUploadControl, dismissMatchUploadReminder, type ReminderDismissResult, type UploadControl } from "@/lib/video/upload-control";
 import {
   REMINDER_DISMISSED_PREFIX,
   __resetReminderDismissalsForTests,
@@ -47,13 +47,13 @@ const M = "aaaaaaaa-1111-4111-8111-111111111111";
 const ME = "a1a1a1a1-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const OTHER = "b2b2b2b2-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const DAY = 24 * 60 * 60 * 1000;
-const mockDismiss = jest.fn<Promise<boolean>, [string]>();
+const mockDismiss = jest.fn<Promise<ReminderDismissResult>, [string, (string | null | undefined)?]>();
 const control: UploadControl = {
   retry: jest.fn(),
   discard: jest.fn(),
   hasPending: jest.fn(),
   stopForSignOut: jest.fn(),
-  dismissReminder: (m) => mockDismiss(m),
+  dismissReminder: (m, viewer) => mockDismiss(m, viewer),
 };
 
 let alertSpy: jest.SpyInstance;
@@ -75,20 +75,20 @@ function lastAlertButtons(): Record<string, AlertButton> {
 }
 
 describe("dismissMatchUploadReminder (registry)", () => {
-  it("is a safe false before the manager registers", async () => {
+  it("is a safe failed before the manager registers", async () => {
     __setUploadControl(null);
-    await expect(dismissMatchUploadReminder(M)).resolves.toBe(false);
+    await expect(dismissMatchUploadReminder(M)).resolves.toBe("failed");
   });
 
-  it("is false for a registered control without the method (older test doubles)", async () => {
+  it("is failed for a registered control without the method (older test doubles)", async () => {
     __setUploadControl({ ...control, dismissReminder: undefined });
-    await expect(dismissMatchUploadReminder(M)).resolves.toBe(false);
+    await expect(dismissMatchUploadReminder(M)).resolves.toBe("failed");
   });
 
-  it("dismissReminderHere goes through the registry", async () => {
-    mockDismiss.mockResolvedValue(true);
-    await expect(dismissReminderHere(M)).resolves.toBe(true);
-    expect(mockDismiss).toHaveBeenCalledWith(M);
+  it("dismissReminderHere goes through the registry with the viewer's id", async () => {
+    mockDismiss.mockResolvedValue("done");
+    await expect(dismissReminderHere(M, ME)).resolves.toBe("done");
+    expect(mockDismiss).toHaveBeenCalledWith(M, ME);
   });
 });
 
@@ -160,21 +160,51 @@ describe("useUploadActions().dismissReminder", () => {
     expect(mockDismiss).not.toHaveBeenCalled();
   });
 
-  it("Stop reminders sends it and confirms with a neutral toast (never green) when taken", async () => {
-    mockDismiss.mockResolvedValue(true);
-    const { result } = renderHook(() => useUploadActions(M));
+  it("Stop reminders sends it for the viewer and confirms with a neutral toast (never green) when taken", async () => {
+    mockDismiss.mockResolvedValue("done");
+    const { result } = renderHook(() => useUploadActions(M, ME));
     act(() => result.current.dismissReminder());
     await act(async () => lastAlertButtons()["Stop reminders"].onPress?.());
-    expect(mockDismiss).toHaveBeenCalledWith(M);
+    expect(mockDismiss).toHaveBeenCalledWith(M, ME);
     expect(mockToast.info).toHaveBeenCalledWith(REMINDER_DISMISS_COPY.done);
     expect(mockToast.success).not.toHaveBeenCalled();
+    expect(mockToast.error).not.toHaveBeenCalled();
   });
 
-  it("says it could not save when refused", async () => {
-    mockDismiss.mockResolvedValue(false);
-    const { result } = renderHook(() => useUploadActions(M));
+  it("offline but saved on this phone: says it stops once back online, not an error", async () => {
+    mockDismiss.mockResolvedValue("queued");
+    const { result } = renderHook(() => useUploadActions(M, ME));
+    act(() => result.current.dismissReminder());
+    await act(async () => lastAlertButtons()["Stop reminders"].onPress?.());
+    expect(mockToast.info).toHaveBeenCalledWith("We'll stop the reminders once you're back online.");
+    expect(mockToast.error).not.toHaveBeenCalled();
+  });
+
+  it("says it could not save only when the dismiss could not even be queued", async () => {
+    mockDismiss.mockResolvedValue("failed");
+    const { result } = renderHook(() => useUploadActions(M, ME));
     act(() => result.current.dismissReminder());
     await act(async () => lastAlertButtons()["Stop reminders"].onPress?.());
     expect(mockToast.error).toHaveBeenCalledWith(REMINDER_DISMISS_COPY.failed);
+    expect(mockToast.info).not.toHaveBeenCalled();
+  });
+});
+
+describe("useUploadActions().stopReminders (after a Discard here)", () => {
+  it("asks with its own body (no second-phone warning) and the same title and buttons", () => {
+    const { result } = renderHook(() => useUploadActions(M, ME));
+    act(() => result.current.stopReminders());
+    expect(alertSpy).toHaveBeenCalledWith("Stop upload reminders?", "You won't get more reminders to upload this match.", expect.any(Array));
+    expect(Object.keys(lastAlertButtons())).toEqual(["Cancel", "Stop reminders"]);
+    expect(mockDismiss).not.toHaveBeenCalled();
+  });
+
+  it("sends the same dismiss for the viewer and shows the same outcomes", async () => {
+    mockDismiss.mockResolvedValue("queued");
+    const { result } = renderHook(() => useUploadActions(M, ME));
+    act(() => result.current.stopReminders());
+    await act(async () => lastAlertButtons()["Stop reminders"].onPress?.());
+    expect(mockDismiss).toHaveBeenCalledWith(M, ME);
+    expect(mockToast.info).toHaveBeenCalledWith(REMINDER_DISMISS_COPY.queued);
   });
 });

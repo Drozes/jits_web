@@ -289,11 +289,19 @@ export function switchAnnouncement(label: string, approximate: boolean): string 
 export const REMINDER_DISMISS_COPY = {
   label: "I didn't film this",
   a11y: "I didn't film this match. Stops the upload reminders.",
+  // After a Discard on this phone (the viewer did film it): same stop, own label.
+  stopLabel: "Stop reminders",
+  stopA11y: "Stop the upload reminders for this match.",
   done: "Got it. No more reminders for this match.",
+  // Saved on this phone, sent once the network is back.
+  queued: "We'll stop the reminders once you're back online.",
+  // Not even saved on this phone.
   failed: "Couldn't save that. Try again.",
   // The confirm before it stops (another phone on the account may have the film).
   confirmTitle: "Stop upload reminders?",
   confirmBody: "Only do this if nobody filmed this match on your account. Your other phones will stop getting reminders too.",
+  // The confirm after a Discard.
+  stopConfirmBody: "You won't get more reminders to upload this match.",
   confirmStop: "Stop reminders",
   confirmCancel: "Cancel",
 } as const;
