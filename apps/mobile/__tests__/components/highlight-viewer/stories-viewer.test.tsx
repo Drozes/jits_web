@@ -1386,4 +1386,105 @@ describe("play / pause (jits-19w7.5 round 6)", () => {
       expect(utils.h.onActiveChange).toHaveBeenLastCalledWith("h3", 2);
     });
   });
+
+  describe("round 8 (screen reader on an ended reel)", () => {
+    const layer = (utils: ReturnType<typeof render>) => utils.getByTestId("stories-gesture-layer");
+    const actionNames = (utils: ReturnType<typeof render>) => layer(utils).props.accessibilityActions.map((a: { name: string }) => a.name);
+    const label = (utils: ReturnType<typeof render>, index: number) => face(utils, index).getByTestId("viewer-play-pause").props.accessibilityLabel;
+
+    async function action(utils: ReturnType<typeof render>, actionName: string) {
+      await act(async () => layer(utils).props.onAccessibilityAction({ nativeEvent: { actionName } }));
+      await flush();
+    }
+
+    async function magicTap(utils: ReturnType<typeof render>) {
+      await act(async () => layer(utils).props.onMagicTap());
+      await flush();
+    }
+
+    beforeEach(() => {
+      jest.spyOn(AccessibilityInfo, "isScreenReaderEnabled").mockResolvedValue(true);
+    });
+
+    it("single-reel mode: the ended reel's action reads Play, and the Play action starts it again from 0", async () => {
+      const h = handlers();
+      const utils = render(<StoriesViewer mode={{ kind: "single", highlightId: "h1", source: "push" }} suspended={false} chromeHidden={false} {...h} />);
+      await flush(6);
+      await playing(utils, 0);
+      expect(actionNames(utils)).toContain("Pause");
+      await endReel(0);
+      expect(actionNames(utils)).toContain("Play");
+      expect(actionNames(utils)).not.toContain("Pause");
+      playerOf(0).seeks.length = 0;
+      playerOf(0).play.mockClear();
+      await action(utils, "Play");
+      expect(playerOf(0).seeks).toEqual([0]);
+      expect(playerOf(0).play).toHaveBeenCalled();
+      expect(actionNames(utils)).toContain("Pause");
+      expect(label(utils, 0)).toBe("Pause");
+      expect(h.onRequestClose).not.toHaveBeenCalled();
+    });
+
+    it("single-reel mode: the magic tap on the ended reel starts it again from 0", async () => {
+      const h = handlers();
+      const utils = render(<StoriesViewer mode={{ kind: "single", highlightId: "h1", source: "push" }} suspended={false} chromeHidden={false} {...h} />);
+      await flush(6);
+      await playing(utils, 0);
+      await endReel(0);
+      playerOf(0).seeks.length = 0;
+      await magicTap(utils);
+      expect(playerOf(0).seeks).toEqual([0]);
+      expect(actionNames(utils)).toContain("Pause");
+    });
+
+    it("lane mode: the ended reel holds, its action reads Play, and the Play action and the magic tap start it again", async () => {
+      const utils = await openLane([reel(1), reel(2), reel(3)], 0);
+      await playing(utils, 0);
+      await endReel(0);
+      expect(utils.h.onActiveChange).toHaveBeenCalledTimes(1);
+      expect(actionNames(utils)).toContain("Play");
+      playerOf(0).seeks.length = 0;
+      await action(utils, "Play");
+      expect(playerOf(0).seeks).toEqual([0]);
+      expect(actionNames(utils)).toContain("Pause");
+      await endReel(0);
+      expect(actionNames(utils)).toContain("Play");
+      playerOf(0).seeks.length = 0;
+      await magicTap(utils);
+      expect(playerOf(0).seeks).toEqual([0]);
+      expect(actionNames(utils)).toContain("Pause");
+      expect(utils.h.onActiveChange).toHaveBeenCalledTimes(1);
+    });
+
+    it("a playing reel's Pause action and the magic tap still pause it", async () => {
+      const utils = await openLane([reel(1), reel(2), reel(3)], 0);
+      await playing(utils, 0);
+      expect(actionNames(utils)).toContain("Pause");
+      await action(utils, "Pause");
+      expect(face(utils, 0).getByTestId("stories-paused-glyph")).toBeTruthy();
+      expect(actionNames(utils)).toContain("Play");
+      await magicTap(utils);
+      expect(face(utils, 0).queryByTestId("stories-paused-glyph")).toBeNull();
+      await magicTap(utils);
+      expect(face(utils, 0).getByTestId("stories-paused-glyph")).toBeTruthy();
+      expect(utils.h.onActiveChange).toHaveBeenCalledTimes(1);
+    });
+
+    it("an OS-paused reel holding a waiting landing lands when the Play action plays it", async () => {
+      let resolve: (items: ReelItem[]) => void = () => {};
+      const loadMore = jest.fn(() => new Promise<ReelItem[]>((r) => (resolve = r)));
+      const utils = await openLane([reel(1), reel(2)], 1, loadMore);
+      await playing(utils, 1);
+      // Next on the last loaded reel waits for the page in flight.
+      await action(utils, "Next reel");
+      expect(utils.h.onActiveChange).toHaveBeenCalledTimes(1);
+      await osPause(1);
+      expect(actionNames(utils)).toContain("Play");
+      await act(async () => resolve([reel(3), reel(4)]));
+      await flush();
+      expect(utils.h.onActiveChange).toHaveBeenLastCalledWith("h2", 1);
+      await action(utils, "Play");
+      expect(utils.h.onActiveChange).toHaveBeenLastCalledWith("h3", 2);
+    });
+  });
 });

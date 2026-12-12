@@ -55,7 +55,7 @@ export interface StoriesViewerModel {
    * failed player, C-V10) moves as a tap always did (round 7).
    */
   tap: (zone: "previous" | "next") => void;
-  /** The accessibility Play / Pause action and the magic tap. */
+  /** The accessibility Play / Pause action and the magic tap: the same as `togglePlayback` (round 8). */
   togglePause: () => void;
   /**
    * The top row's play / pause button: the same toggle; playing again also
@@ -353,9 +353,19 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
     pool.restart(from);
   };
 
+  /** Play a paused or ended reel (`play`), else pause the playing one. */
+  const togglePlayback = () => {
+    if (s.closing) return;
+    if (pool.isUserPaused() || pool.hasEnded(s.active)) play();
+    else {
+      pool.toggle(s.active);
+      setUserPaused(pool.isUserPaused());
+    }
+  };
+
   // Every callback handed out is stable; they read the latest state from `s`.
-  const api = React.useRef({ land, next, prev, load, emitWatched, close, blockedNow, pausedOnReel, resume, checkWatched, play });
-  api.current = { land, next, prev, load, emitWatched, close, blockedNow, pausedOnReel, resume, checkWatched, play };
+  const api = React.useRef({ land, next, prev, load, emitWatched, close, blockedNow, pausedOnReel, resume, checkWatched, play, togglePlayback });
+  api.current = { land, next, prev, load, emitWatched, close, blockedNow, pausedOnReel, resume, checkWatched, play, togglePlayback };
 
   const [stable] = React.useState(() => ({
     next: (method: LandingMethod) => api.current.next(method),
@@ -372,18 +382,9 @@ export function useStoriesViewer(props: StoriesViewerProps): StoriesViewerModel 
       if (zone === "previous") api.current.prev("tap");
       else api.current.next("tap");
     },
-    togglePause: () => {
-      pool.toggle(s.active);
-      setUserPaused(pool.isUserPaused());
-    },
-    togglePlayback: () => {
-      if (s.closing) return;
-      if (pool.isUserPaused() || pool.hasEnded(s.active)) api.current.play();
-      else {
-        pool.toggle(s.active);
-        setUserPaused(pool.isUserPaused());
-      }
-    },
+    // The screen reader's Play / Pause and the magic tap act as the button does: an ended reel plays again (round 8).
+    togglePause: () => api.current.togglePlayback(),
+    togglePlayback: () => api.current.togglePlayback(),
     // The pool hears a hold or a drag at once (not after a render), so a quick hold still pauses.
     setHeld: (next: boolean) => {
       s.held = next;
