@@ -9,7 +9,7 @@ Built from `StripShell` (`rail`: `red` or `neutral`, `edge`, `testID`) and `Stri
 | Strip | Rail | Line | Action |
 |---|---|---|---|
 | `IncomingStrip` | red | "ALEX WANTS TO ROLL · 8:41", plus " · +2" for more fresh challenges | OPEN ("Open challenge") |
-| `WaitingStrip` | neutral | "WAITING · ALEX · 8:12" (read "Waiting for Alex", `waitingForText`) | CANCEL ("Cancel challenge", `CANCEL_CHALLENGE`), disabled while cancelling |
+| `WaitingStrip` | neutral | "WAITING · ALEX · 8:12" (read "Waiting for Alex"; inline strings in `mat-board.tsx`, the same copy as `waitingForText`) | CANCEL ("Cancel challenge", inline; same as `CANCEL_CHALLENGE` used by WaitingPlate and the sent screen), disabled while cancelling |
 | `OfferStrip`, `AwayStrip`, `ConfirmStrip`, invite `BookedStrip` | per state | | |
 
 Shell: at least 48px tall, 10.5px gap, padding 5.25px top and bottom, 10.5px left, 7px right, 1px `hairline` border, 2px corners. Line: JetBrains Mono 700 11px caps `ink`, tabular, one line; the head truncates first. Text scales up to `MAX_SCALE` 1.3. The countdown ticks once a second while the tab is focused (`M:SS`).

@@ -7,7 +7,7 @@ DeltaChip is the ELO change shown after a rating lands: a JetBrains Mono Bold ta
 | Prop | Values | Notes |
 |---|---|---|
 | `delta` | number | Formatted by `formatDeltaChip`: "▲ +14", "▼ −9" (U+2212 minus), "0". Sign and arrow, never color alone. |
-| `color` | color | `gain-green` up, `negative` down; after a draw a drop is `attention` (never loss red) and a gain stays `gain-green`. |
+| `color` | color | `gain-green` up, `negative` down; after a draw a drop is `attention` (never loss red) and a gain stays `gain-green`; 0 is `ink`. |
 | `shown` | boolean | Pop in when this flips true (the roll landed). |
 | `animate` | boolean | This mount plays the pop; false shows it in place. |
 | `style` | text style | The verdict passes `fontSize` 26. |
