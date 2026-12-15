@@ -6,7 +6,7 @@ Every value below is exact from `apps/mobile/lib/tokens.ts` (the source of truth
 
 ## Themes
 
-- **`dark` (Void) is the default and the first theme.** The app paints dark before first paint (`colorScheme.set("dark")`, `app/_layout.tsx:62`), restores a stored preference, and offers Light, Dark and System in Settings.
+- **`dark` (Void) is the default and the first theme.** The app paints dark before first paint (`colorScheme.set("dark")`, `app/_layout.tsx:64`), restores a stored preference, and offers Light, Dark and System on the Profile tab (the Account section, `components/profile/account-section.tsx`).
 - **`light` (Paddock)** is fully supported with the same token names.
 - In dark, surfaces step **lighter** as they lift; in light they step **darker**. The extreme surface (`plate-bright`) sets the contrast floor for every ink in both themes.
 
@@ -127,7 +127,7 @@ Chrome over a camera preview, a video or a photo does not follow the app theme. 
 
 ## Known non-tokens in code (not to copy)
 
-- Push notification accent `#ef4444` (Tailwind red-500) in `app.json:119` is not a brand color. The Android channel light in `lib/notifications/register-push.ts` now uses `signal-red` (WP7); the `app.json` value is native config and changes only with the next store build.
+- Push notification accent `#ef4444` (Tailwind red-500) in `app.json:131` is not a brand color. The Android channel light in `lib/notifications/register-push.ts` now uses `signal-red` (WP7); the `app.json` value is native config and changes only with the next store build.
 - The splash files read the dark tokens (`darkTokens`, `onMediaTokens.white`) instead of hard-coding them (WP7). Their gold cap is the dark `attention` value, a sanctioned one-off for the launch moment, not a pattern.
 - `palette.ts` also carries `winRule`, `secondaryBg`, `secondaryBgPressed` and `track` for the match flow; they are JS mirrors, not kit tokens. Its old `selectedBg` (`rgba(230,57,70,0.16)`, a red selection tint) was retired in WP2.
 - Legacy shadcn colors (`primary`, `muted`, `card`, `success` and friends) were removed by WP4 and no longer resolve; see Legacy.
