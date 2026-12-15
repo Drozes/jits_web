@@ -1,0 +1,125 @@
+<!-- @dsCard group="Data" height=1400 subtitle="Match, rank, participant, activity and notification rows" -->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ListRow preview</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--void);color:var(--ink);font-family:var(--font-body);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.k{padding:16px;display:flex;flex-direction:column;gap:18px;max-width:100%}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.cell{display:flex;flex-direction:column;gap:6px;min-width:0}
+.cap{font-family:var(--font-mono);font-weight:400;font-size:10px;line-height:14px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-3);margin:0}
+.note{font-family:var(--font-body);font-size:12px;line-height:17px;color:var(--ink-2);margin:0;max-width:358px}
+.tab{font-variant-numeric:tabular-nums}
+.ico{display:block;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.meta{flex:none;display:inline-flex;align-items:center;padding:3.5px 7px;border:1px solid var(--hairline);border-radius:var(--radius-tag);font-family:var(--font-mono);font-size:10px;line-height:13px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-2)}
+.bleed{margin:0 -16px;width:390px}
+.flat{display:inline-block;width:6px;height:1.5px;background:var(--ink-3);vertical-align:middle}
+.rr{display:flex;align-items:center;gap:10.5px;border-left:3px solid transparent;background:var(--plate);padding:10.5px 14px;width:358px;max-width:100%}
+.rr.lead{border-left-color:var(--signal-red)}
+.rr.you{background:var(--panel);padding:14px 17.5px;border-top:1px solid var(--hairline-strong)}
+.rk{width:36px;flex:none;text-align:right;font-family:var(--font-mono);font-weight:700;font-size:16px;line-height:21px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.rr.lead .rk{color:var(--ink)}
+.rn{flex:1;min-width:0}
+.rn1{font-family:var(--font-heading);font-weight:700;font-size:16px;line-height:21px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rn2{margin-top:2px;font-family:var(--font-body);font-size:11px;line-height:14px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rv{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex:none}
+.rv1{font-family:var(--font-mono);font-weight:700;font-size:28px;line-height:34px;color:var(--ink);font-variant-numeric:tabular-nums}
+.rv2{height:14px;display:flex;align-items:center}
+.stack{display:flex;flex-direction:column;gap:7px;width:358px;max-width:100%}
+.stack1{display:flex;flex-direction:column;gap:1px;width:358px;max-width:100%}
+.mc{display:flex;align-items:center;gap:10.5px;background:var(--plate);border:1px solid var(--hairline-faint);border-radius:var(--radius-tag);padding:10.5px 14px}
+.mcl{display:flex;align-items:center;gap:10.5px;flex:1;min-width:0}
+.av{width:31.5px;height:31.5px;flex:none;display:flex;align-items:center;justify-content:center;border-radius:var(--radius-tag);background:var(--plate-bright);border:1px solid var(--hairline-strong);font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:1.68px;color:var(--ink)}
+.nm{flex:1;min-width:0}
+.n1{font-family:var(--font-heading);font-weight:700;font-size:14px;line-height:18px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.n2{margin-top:2px;font-family:var(--font-mono);font-size:11px;line-height:14px;color:var(--ink-3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.mcr{display:flex;align-items:center;gap:7px;margin-left:7px;flex:none}
+.dl{font-family:var(--font-mono);font-weight:700;font-size:16px;line-height:21px;font-variant-numeric:tabular-nums}
+.pos{color:var(--gain-green)} .neg{color:var(--negative)} .mut{color:var(--ink-3)}
+.ot{min-width:36px;display:flex;align-items:center;justify-content:center;padding:3.5px 7px;border:1px solid;border-radius:var(--radius-tag);font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:1.68px}
+.ot.w{border-color:var(--gain-green);color:var(--gain-green)}
+.ot.l{border-color:var(--negative);color:var(--negative)}
+.ot.d{border-color:var(--hairline-strong);color:var(--ink-3)}
+.cp{padding:3.5px 7px;border:1px solid var(--hairline-strong);border-radius:var(--radius-tag);font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-2)}
+.cp.acc{background:var(--plate-bright);color:var(--ink)}
+.chev{color:var(--ink-2)}
+.pr{display:flex;align-items:center;gap:10.5px;background:var(--plate);border:1px solid var(--hairline-faint);border-radius:var(--radius-tag);padding:10.5px 14px}
+.p1{font-family:var(--font-heading);font-weight:700;font-size:12px;line-height:16px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.p2{margin-top:2px;font-family:var(--font-mono);font-size:12px;line-height:16px;color:var(--ink-3)}
+.sb{padding:2px 7px;border:1px solid var(--hairline-strong);border-radius:var(--radius-tag);font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-2)}
+.sb.av2{border-color:var(--gain-green);color:var(--gain-green)}
+.sb.self{color:var(--ink-3)}
+.badges{display:flex;gap:7px;flex-wrap:wrap}
+.grp{background:var(--plate);border:1px solid var(--hairline);border-radius:var(--radius-plate);width:358px;max-width:100%}
+.af{padding:10.5px 14px;display:flex;flex-direction:column;gap:3.5px}
+.as{font-family:var(--font-body);font-size:13px;line-height:17px;color:var(--ink);margin:0}
+.as b{font-family:var(--font-heading);font-weight:500}
+.as code{font-family:var(--font-mono);font-weight:500;font-size:13px}
+.ad{font-family:var(--font-mono);font-size:10px;line-height:13px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-3)}
+.dv{height:1px;background:var(--hairline-faint)}
+.panel{background:var(--panel);padding:7px 0;width:390px}
+.nr{display:flex;align-items:flex-start;gap:10.5px;padding:10.5px;margin:0 7px;border-radius:var(--radius-tag)}
+.ib{width:28px;height:28px;flex:none;display:flex;align-items:center;justify-content:center;border:1px solid var(--hairline);border-radius:var(--radius-tag);background:var(--plate)}
+.nc{flex:1;min-width:0;display:flex;flex-direction:column;gap:3.5px}
+.nt{font-family:var(--font-heading);font-weight:700;font-size:13px;line-height:17px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nb{font-family:var(--font-body);font-size:12px;line-height:16px;color:var(--ink-2)}
+.nrt{display:flex;flex-direction:column;align-items:flex-end;gap:5.25px;padding-top:1.75px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ink)}
+</style>
+</head>
+<body>
+<div class="k">
+  <div class="cell">
+    <p class="cap">MatchCard, history (win, loss, draw)</p>
+    <div class="stack">
+      <div class="mc"><div class="mcl"><span class="av">AR</span><div class="nm"><div class="n1">Alex Rivera</div><div class="n2">Today</div></div></div><div class="mcr"><span class="dl pos">+14</span><span class="ot w">W</span><svg class="ico chev" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></div></div>
+      <div class="mc"><div class="mcl"><span class="av">JM</span><div class="nm"><div class="n1">Jordan Moss</div><div class="n2">3d ago</div></div></div><div class="mcr"><span class="dl neg">-9</span><span class="ot l">L</span><svg class="ico chev" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></div></div>
+      <div class="mc"><div class="mcl"><span class="av">SC</span><div class="nm"><div class="n1">Sam Chen</div><div class="n2">2w ago</div></div></div><div class="mcr"><span class="dl neg">-3</span><span class="ot d">D</span><svg class="ico chev" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></div></div>
+    </div>
+  </div>
+  <div class="cell">
+    <p class="cap">MatchCard, challenge (no callers today)</p>
+    <div class="stack">
+      <div class="mc"><div class="mcl"><span class="av">AR</span><div class="nm"><div class="n1">Alex Rivera</div><div class="n2">Today</div></div></div><div class="mcr"><span class="cp acc">Incoming</span></div></div>
+      <div class="mc"><div class="mcl"><span class="av">JM</span><div class="nm"><div class="n1">Jordan Moss</div><div class="n2">Yesterday</div></div></div><div class="mcr"><span class="cp">Sent</span></div></div>
+    </div>
+  </div>
+  <div class="cell">
+    <p class="cap">RankRow, fighters (leader, row, You)</p>
+    <div class="stack1">
+      <div class="rr lead"><span class="rk">01</span><div class="rn"><div class="rn1">Alex Rivera</div><div class="rn2">Northside Grappling</div></div><div class="rv"><span class="rv1">1688</span><span class="rv2"><span class="flat"></span></span></div></div>
+      <div class="rr"><span class="rk">02</span><div class="rn"><div class="rn1">Jordan Moss</div><div class="rn2">Free agent</div></div><div class="rv"><span class="rv1">1641</span><span class="rv2"><span class="flat"></span></span></div></div>
+      <div class="rr you"><span class="rk">37</span><div class="rn"><div class="rn1">Sam Chen &middot; You</div><div class="rn2">Northside Grappling</div></div><div class="rv"><span class="rv1">1512</span><span class="rv2"><span class="flat"></span></span></div></div>
+    </div>
+  </div>
+  <div class="cell">
+    <p class="cap">ParticipantRow, history and badges</p>
+    <div class="stack1">
+      <div class="pr"><div class="nm"><div class="p1">vs Alex Rivera</div><div class="p2">3d ago</div></div><span class="dl pos">+14</span><svg class="ico chev" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></div>
+      <div class="pr"><div class="nm"><div class="p1">vs Alex Rivera</div><div class="p2">1mo ago</div></div><span class="dl neg">-11</span><svg class="ico chev" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></div>
+    </div>
+    <div class="badges" style="margin-top:6px"><span class="sb av2">Available</span><span class="sb">In Match</span><span class="sb self">You</span></div>
+  </div>
+  <div class="cell">
+    <p class="cap">ActivityFeedItem (Recent Activity, All)</p>
+    <div class="grp">
+      <div class="af"><p class="as"><b>Alex Rivera</b> defeated <b>Jordan Moss</b> by <code>submission</code></p><span class="ad">Today</span></div>
+      <div class="dv"></div>
+      <div class="af"><p class="as"><b>Sam Chen</b> drew with <b>Priya Nair</b></p><span class="ad">Yesterday</span></div>
+    </div>
+  </div>
+  <div class="cell">
+    <p class="cap">NotificationRow (bell panel, unread and read)</p>
+    <div class="bleed panel">
+      <div class="nr"><span class="ib" style="color:var(--ink-2)"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg></span><div class="nc"><span class="nt">Challenge Received</span><span class="nb">Alex Rivera sent you a challenge</span></div><div class="nrt"><span class="ad">Today</span><span class="dot"></span></div></div>
+      <div class="nr"><span class="ib" style="color:var(--ink-3)"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="m12.296 3.464 3.02 3.956"/><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="m6.18 5.276 3.1 3.899"/></svg></span><div class="nc"><span class="nt">Your highlight is ready</span><span class="nb">Your reel vs Jordan Moss is ready to watch.</span></div><div class="nrt"><span class="ad">Yesterday</span></div></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

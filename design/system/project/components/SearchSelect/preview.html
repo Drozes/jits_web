@@ -1,0 +1,101 @@
+<!-- @dsCard group="Forms" height=900 subtitle="Search-to-pick field and full-screen pane (gym picker)" -->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SearchSelect preview</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--void);color:var(--ink);font-family:var(--font-body);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.k{padding:16px;display:flex;flex-direction:column;gap:18px;max-width:100%}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.cell{display:flex;flex-direction:column;gap:6px;min-width:0}
+.cap{font-family:var(--font-mono);font-weight:400;font-size:10px;line-height:14px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-3);margin:0}
+.note{font-family:var(--font-body);font-size:12px;line-height:17px;color:var(--ink-2);margin:0;max-width:358px}
+.tab{font-variant-numeric:tabular-nums}
+.ico{display:block;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.meta{flex:none;display:inline-flex;align-items:center;padding:3.5px 7px;border:1px solid var(--hairline);border-radius:var(--radius-tag);font-family:var(--font-mono);font-size:10px;line-height:13px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-2)}
+.bleed{margin:0 -16px;width:390px}
+.flat{display:inline-block;width:6px;height:1.5px;background:var(--ink-3);vertical-align:middle}
+.rr{display:flex;align-items:center;gap:10.5px;border-left:3px solid transparent;background:var(--plate);padding:10.5px 14px;width:358px;max-width:100%}
+.rr.lead{border-left-color:var(--signal-red)}
+.rr.you{background:var(--panel);padding:14px 17.5px;border-top:1px solid var(--hairline-strong)}
+.rk{width:36px;flex:none;text-align:right;font-family:var(--font-mono);font-weight:700;font-size:16px;line-height:21px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.rr.lead .rk{color:var(--ink)}
+.rn{flex:1;min-width:0}
+.rn1{font-family:var(--font-heading);font-weight:700;font-size:16px;line-height:21px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rn2{margin-top:2px;font-family:var(--font-body);font-size:11px;line-height:14px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rv{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex:none}
+.rv1{font-family:var(--font-mono);font-weight:700;font-size:28px;line-height:34px;color:var(--ink);font-variant-numeric:tabular-nums}
+.rv2{height:14px;display:flex;align-items:center}
+.field{display:flex;flex-direction:column;gap:7px;width:358px;max-width:100%}
+.lbl{font-family:var(--font-heading);font-weight:700;font-size:10px;line-height:13px;letter-spacing:2.52px;text-transform:uppercase;color:var(--ink-3)}
+.trig{height:42px;display:flex;align-items:center;background:var(--plate);border:1px solid var(--hairline-strong);border-radius:var(--radius-tag);padding:0 14px;font-family:var(--font-body);font-size:14px;line-height:18px;color:var(--ink)}
+.trig .v{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.trig .v.ph{color:var(--ink-3)}
+.trig .s{margin-left:7px;color:var(--ink-3)}
+.help{font-family:var(--font-body);font-size:12px;line-height:16px;color:var(--ink-3);margin:0}
+.pane{background:var(--void);border-top:1px solid var(--hairline-faint);border-bottom:1px solid var(--hairline-faint)}
+.ph1{padding:7px 14px 10.5px;display:flex;flex-direction:column;gap:10.5px;border-bottom:1px solid var(--hairline)}
+.ptop{display:flex;align-items:center;justify-content:space-between}
+.pt{font-family:var(--font-heading);font-weight:700;font-size:12px;line-height:16px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink)}
+.done{font-family:var(--font-heading);font-weight:700;font-size:14px;line-height:18px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-2)}
+.srch{position:relative;display:flex;align-items:center;background:var(--plate);border:1px solid var(--hairline-strong);border-radius:var(--radius-tag);padding:10.5px 38.5px 10.5px 14px;font-family:var(--font-body);font-size:14px;line-height:18px;color:var(--ink)}
+.caret{display:inline-block;width:1px;height:17px;background:var(--ink);margin-left:1px;vertical-align:-3px}
+.clr{position:absolute;right:10.5px;top:50%;margin-top:-12.25px;width:24.5px;height:24.5px;display:flex;align-items:center;justify-content:center;color:var(--ink-3)}
+.sh{padding:14px 14px 5.25px;font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:2.52px;text-transform:uppercase;color:var(--ink-3)}
+.opt{display:flex;align-items:center;padding:0 14px;min-height:44px;border-bottom:1px solid var(--hairline)}
+.opt.sub{min-height:49px}
+.opt.sel{background:var(--plate-bright)}
+.lead{margin-right:8.75px;color:var(--ink-2)}
+.oc{flex:1;min-width:0;padding:10.5px 0;display:flex;flex-direction:column;gap:1.75px}
+.ol{display:flex;align-items:center;gap:7px}
+.olt{font-family:var(--font-body);font-size:14px;line-height:18px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-shrink:1;min-width:0}
+.os{font-family:var(--font-body);font-size:12px;line-height:16px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chk{margin-left:7px;color:var(--ink)}
+.pin{margin-top:7px;border-top:1px solid var(--hairline-strong)}
+</style>
+</head>
+<body>
+<div class="k">
+  <div class="cell">
+    <p class="cap">Trigger, empty and picked</p>
+    <div class="field">
+      <span class="lbl">Home Gym</span>
+      <div class="trig"><span class="v ph">Select your gym</span><span class="s">&#8981;</span></div>
+    </div>
+    <div class="field" style="margin-top:10px">
+      <span class="lbl">Home Gym</span>
+      <div class="trig"><span class="v">Northside Grappling</span><span class="s">&#8981;</span></div>
+      <p class="help">Required to activate your profile and appear to other athletes.</p>
+    </div>
+  </div>
+  <div class="cell">
+    <p class="cap">Open pane, typing (full screen over void)</p>
+    <div class="bleed pane">
+      <div class="ph1">
+        <div class="ptop"><span class="pt">Home Gym</span><span class="done">Done</span></div>
+        <div class="srch"><span>north<span class="caret"></span></span><span class="clr"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></span></div>
+      </div>
+      <div class="sh">In your city &middot; Toronto, ON</div>
+      <div class="opt sub sel"><div class="oc"><div class="ol"><span class="olt">Northside Grappling</span></div><span class="os">Toronto, ON</span></div><span class="chk"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" style="stroke-width:2.5" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span></div>
+      <div class="opt sub"><div class="oc"><div class="ol"><span class="olt">North York BJJ</span><span class="meta">Not listed yet</span></div><span class="os">Toronto, ON</span></div></div>
+      <div class="sh">Nearby</div>
+      <div class="opt sub"><div class="oc"><div class="ol"><span class="olt">Northern Lights Jiu-Jitsu</span></div><span class="os">Mississauga, ON</span></div></div>
+      <div class="pin">
+        <div class="opt sub"><span class="lead"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></span><div class="oc"><div class="ol"><span class="olt">Use "north" as a new gym</span></div><span class="os">Teammates can join it when they search.</span></div></div>
+        <div class="opt"><div class="oc"><div class="ol"><span class="olt">Free agent (no gym)</span></div></div></div>
+      </div>
+    </div>
+    <p class="note">Done is drawn in ink-2 here. Code draws it in red text (text-cta) and names it "Close" for screen readers: both are known drift.</p>
+  </div>
+  <div class="cell">
+    <p class="cap">Rankings gym row (RankRow, leader)</p>
+    <div class="rr lead"><span class="rk">01</span><div class="rn"><div class="rn1">Northside Grappling</div><div class="rn2">24 Athletes &middot; Avg 1486</div></div><div class="rv"><span class="rv1">35664</span><span class="rv2"><span class="flat"></span></span></div></div>
+    <div class="rr" style="margin-top:1px"><span class="rk">02</span><div class="rn"><div class="rn1">Gracie Barra Midtown</div><div class="rn2">19 Athletes &middot; Avg 1502</div></div><div class="rv"><span class="rv1">28538</span><span class="rv2"><span class="flat"></span></span></div></div>
+  </div>
+</div>
+</body>
+</html>

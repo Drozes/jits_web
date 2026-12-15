@@ -1,0 +1,70 @@
+<!-- @dsCard group="Navigation" height=600 subtitle="Section titles: MetaTag, mono labels, month header" -->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SectionHeader preview</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--void);color:var(--ink);font-family:var(--font-body);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.k{padding:16px;display:flex;flex-direction:column;gap:18px;max-width:100%}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.cell{display:flex;flex-direction:column;gap:6px;min-width:0}
+.cap{font-family:var(--font-mono);font-weight:400;font-size:10px;line-height:14px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-3);margin:0}
+.note{font-family:var(--font-body);font-size:12px;line-height:17px;color:var(--ink-2);margin:0;max-width:358px}
+.tab{font-variant-numeric:tabular-nums}
+.ico{display:block;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.meta{flex:none;display:inline-flex;align-items:center;padding:3.5px 7px;border:1px solid var(--hairline);border-radius:var(--radius-tag);font-family:var(--font-mono);font-size:10px;line-height:13px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-2)}
+.bleed{margin:0 -16px;width:390px}
+.flat{display:inline-block;width:6px;height:1.5px;background:var(--ink-3);vertical-align:middle}
+.w{width:358px;max-width:100%}
+.hd{display:flex;align-items:flex-end;justify-content:space-between}
+.va{font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.sl{display:flex;align-items:baseline;justify-content:space-between}
+.sl1{font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:2.52px;text-transform:uppercase;color:var(--ink-2)}
+.sl2{font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:2.52px;text-transform:uppercase;color:var(--ink);font-variant-numeric:tabular-nums}
+.ml{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:3.5px}
+.ml1{font-family:var(--font-heading);font-weight:700;font-size:10px;line-height:13px;letter-spacing:2.52px;text-transform:uppercase;color:var(--ink-3)}
+.ml2{font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.mh{display:flex;align-items:center;gap:10px}
+.mh1{font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:2.52px;text-transform:uppercase;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.mh2{flex:1;height:1px;background:var(--hairline)}
+.mh3{font-family:var(--font-mono);font-weight:500;font-size:10px;line-height:13px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.panel{background:var(--panel);padding:0 0 7px}
+.bl{padding:14px 14px 3.5px;font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-3)}
+.ghost{height:28px;margin:3.5px 14px 0;border-radius:var(--radius-tag);background:var(--plate);opacity:.5}
+</style>
+</head>
+<body>
+<div class="k">
+  <div class="cell">
+    <p class="cap">MetaTag title with View all (Home)</p>
+    <div class="w hd"><span class="meta">Recent Activity</span><span class="va">View all</span></div>
+  </div>
+  <div class="cell">
+    <p class="cap">MatSectionLabel (Arena mat board)</p>
+    <div class="w"><div class="ml"><span class="ml1">On the mat &middot; friends first</span><span class="ml2">4</span></div></div>
+    <div class="w" style="margin-top:8px"><div class="ml"><span class="ml1">Closest match</span><span class="ml2">You 1512</span></div></div>
+  </div>
+  <div class="cell">
+    <p class="cap">Arena SectionLabel (practice roster)</p>
+    <div class="w sl"><span class="sl1">Online now</span><span class="sl2">1</span></div>
+  </div>
+  <div class="cell">
+    <p class="cap">MonthHeader (Film tab library)</p>
+    <div class="w mh"><span class="mh1">December 2026</span><span class="mh2"></span><span class="mh3">6 matches</span></div>
+    <div class="w mh" style="margin-top:12px"><span class="mh1">November 2026</span><span class="mh2"></span></div>
+    <p class="note" style="margin-top:4px">No count while the oldest loaded month may continue on the next page.</p>
+  </div>
+  <div class="cell">
+    <p class="cap">Bell panel group label</p>
+    <div class="bleed panel">
+      <div class="bl">Today</div><div class="ghost"></div>
+      <div class="bl">Missed</div><div class="ghost"></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

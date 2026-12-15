@@ -1,0 +1,91 @@
+<!-- @dsCard group="Feedback" height=1200 subtitle="Empty, filtered and error states: panel, dashed box, degraded plate, list footer" -->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EmptyState preview</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--void);color:var(--ink);font-family:var(--font-body);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.k{padding:16px;display:flex;flex-direction:column;gap:18px;max-width:100%}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.cell{display:flex;flex-direction:column;gap:6px;min-width:0}
+.cap{font-family:var(--font-mono);font-weight:400;font-size:10px;line-height:14px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-3);margin:0}
+.note{font-family:var(--font-body);font-size:12px;line-height:17px;color:var(--ink-2);margin:0;max-width:358px}
+.tab{font-variant-numeric:tabular-nums}
+.ico{display:block;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.meta{flex:none;display:inline-flex;align-items:center;padding:3.5px 7px;border:1px solid var(--hairline);border-radius:var(--radius-tag);font-family:var(--font-mono);font-size:10px;line-height:13px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-2)}
+.bleed{margin:0 -16px;width:390px}
+.flat{display:inline-block;width:6px;height:1.5px;background:var(--ink-3);vertical-align:middle}
+.w{width:358px;max-width:100%}
+.pn{display:flex;flex-direction:column;align-items:center;gap:8px;padding:20px 24px 24px}
+.pt{font-family:var(--font-mono);font-weight:700;font-size:11px;line-height:14px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink);text-align:center;margin:0;font-variant-numeric:tabular-nums}
+.pb{font-family:var(--font-body);font-size:13px;line-height:19px;color:var(--ink-2);text-align:center;margin:0}
+.pa{margin-top:8px;font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink)}
+.frame{border:1px dashed var(--hairline-faint);border-radius:var(--radius-plate)}
+.box{border:1px dashed var(--hairline-strong);border-radius:var(--radius-plate);padding:21px;display:flex;flex-direction:column;align-items:center}
+.bb{font-family:var(--font-body);font-size:13px;line-height:17px;color:var(--ink-2);text-align:center;margin:0}
+.bl{margin-top:7px;font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-2)}
+.plate{background:var(--plate);border:1px solid var(--hairline);border-left:3px solid var(--ink-3);border-radius:var(--radius-plate);padding:14px}
+.pk{font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:2.52px;text-transform:uppercase;color:var(--ink-2);margin:0}
+.pp{font-family:var(--font-body);font-size:13px;line-height:17px;color:var(--ink);margin:3.5px 0 0}
+.ob{margin-top:14px;min-height:44px;display:flex;align-items:center;justify-content:center;border:1px solid var(--hairline-strong);border-radius:var(--radius-button);padding:0 17.5px;font-family:var(--font-heading);font-weight:700;font-size:12px;line-height:16px;letter-spacing:1.12px;text-transform:uppercase;color:var(--ink-2)}
+.ft{padding:24px 0;display:flex;justify-content:center}
+.fr{font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-2)}
+.spin{width:20px;height:20px;border-radius:50%;border:2px solid var(--hairline);border-top-color:var(--ink-2)}
+</style>
+</head>
+<body>
+<div class="k">
+  <div class="cell">
+    <p class="cap">Panel: empty (Film tab, nothing yet)</p>
+    <div class="w frame pn">
+      <p class="pt">NO FILM YET</p>
+      <p class="pb">Your matches land here after the final whistle. Turn on filming at the face-off before your next match to get the film and a breakdown.</p>
+    </div>
+  </div>
+  <div class="cell">
+    <p class="cap">Panel: filtered to nothing</p>
+    <div class="w frame pn">
+      <p class="pt">NO MATCHES FOR THIS FILTER</p>
+      <p class="pb">Try another result or opponent.</p>
+      <span class="pa">Show all</span>
+    </div>
+  </div>
+  <div class="cell">
+    <p class="cap">Panel: error (never looks like empty)</p>
+    <div class="w frame pn">
+      <p class="pt">COULDN'T LOAD YOUR MATCHES</p>
+      <p class="pb">Check your connection and try again.</p>
+      <span class="pa">Try again</span>
+    </div>
+    <p class="note">Panel actions are drawn in ink here. Code draws them in signal-red-text: known drift. The dashed frame only marks the panel's extent in this card.</p>
+  </div>
+  <div class="cell">
+    <p class="cap">Dashed empty box (Home, Recent Activity)</p>
+    <div class="w box">
+      <p class="bb">No matches yet, your first match is waiting.</p>
+      <span class="bl">Find a match in the Arena &rarr;</span>
+    </div>
+    <div class="w box">
+      <p class="bb">No recent activity yet. Go live in the Arena to get started.</p>
+    </div>
+  </div>
+  <div class="cell">
+    <p class="cap">Degraded plate with Retry (Arena roster)</p>
+    <div class="w plate">
+      <p class="pk">Couldn't load</p>
+      <p class="pp">We couldn't reach the lobby, so this list is not showing who is actually here.</p>
+      <div class="ob">Retry</div>
+    </div>
+  </div>
+  <div class="cell">
+    <p class="cap">List footer: loading more, retry</p>
+    <div class="w ft"><span class="spin"></span></div>
+    <div class="w ft" style="border-top:1px solid var(--hairline-faint)"><span class="fr">COULDN'T LOAD MORE. TAP TO RETRY</span></div>
+  </div>
+</div>
+</body>
+</html>

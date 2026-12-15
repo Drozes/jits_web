@@ -1,0 +1,113 @@
+<!-- @dsCard group="Status" height=800 subtitle="Header live status chip: every tone, CONFIRM segment, fit rules" -->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StatusChip preview</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--void);color:var(--ink);font-family:var(--font-body);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.k{padding:16px;display:flex;flex-direction:column;gap:18px;max-width:100%}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.cell{display:flex;flex-direction:column;gap:6px;min-width:0}
+.cap{font-family:var(--font-mono);font-weight:400;font-size:10px;line-height:14px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-3);margin:0}
+.note{font-family:var(--font-body);font-size:12px;line-height:17px;color:var(--ink-2);margin:0;max-width:358px}
+.tab{font-variant-numeric:tabular-nums}
+.ico{display:block;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.meta{flex:none;display:inline-flex;align-items:center;padding:3.5px 7px;border:1px solid var(--hairline);border-radius:var(--radius-tag);font-family:var(--font-mono);font-size:10px;line-height:13px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-2)}
+.bleed{margin:0 -16px;width:390px}
+.flat{display:inline-block;width:6px;height:1.5px;background:var(--ink-3);vertical-align:middle}
+.chips{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.hchip{position:relative;height:44px;display:inline-flex;align-items:center;max-width:160px;flex-shrink:1;overflow:hidden}
+.fr{position:absolute;left:0;right:0;top:8px;bottom:8px;border:1px solid;border-radius:var(--radius-tag);overflow:hidden}
+.fill{position:absolute;inset:0;background:var(--gain-green);opacity:0.1}
+.seg{position:relative;height:44px;display:flex;align-items:center;gap:5px;padding:0 8px;white-space:nowrap;min-width:0}
+.seg.join{padding-right:4px}
+.cf{position:relative;height:44px;min-width:44px;display:flex;align-items:center;justify-content:center;padding-right:8px;white-space:nowrap;flex:none}
+.cf.compact{padding-right:0}
+.tx{font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;text-transform:uppercase;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ln{display:flex;align-items:center;min-width:0;flex-shrink:1;white-space:pre}
+.ln .tx{white-space:pre}
+.nm{overflow:hidden;text-overflow:ellipsis;min-width:0;flex-shrink:1}
+.live .fr{border-color:var(--gain-green)} .live .tx{color:var(--gain-green)}
+.neutral .fr{border-color:var(--ink-3)} .neutral .tx{color:var(--ink-3)}
+.incoming .fr{border-color:var(--signal-red)} .incoming .tx{color:var(--ink)}
+.tk .fr{border-color:var(--attention)} .tk .tx{color:var(--attention)} .tk .ico{color:var(--attention)}
+.d6{width:6px;height:6px;border-radius:50%;background:var(--gain-green);flex:none}
+.r6{width:6px;height:6px;border-radius:50%;border:1px solid var(--ink-3);flex:none}
+.tgt{position:relative;display:inline-flex}
+.tgt:after{content:"";position:absolute;inset:0;border:1px dashed var(--hairline);pointer-events:none}
+.dim{display:flex;gap:16px;align-items:center}
+.dl{font-family:var(--font-mono);font-size:10px;line-height:14px;color:var(--ink-3)}
+</style>
+</head>
+<body>
+<div class="k">
+  <div class="cell">
+    <p class="cap">Neutral (offline and in-between)</p>
+    <div class="chips">
+      <span class="hchip neutral"><span class="fr"></span><span class="seg"><span class="r6"></span><span class="tx">GO LIVE</span></span></span>
+      <span class="hchip neutral"><span class="fr"></span><span class="seg"><span class="r6"></span><span class="tx">GO LIVE &middot; 4</span></span></span>
+      <span class="hchip neutral"><span class="fr"></span><span class="seg"><span class="r6"></span><span class="tx">GOING LIVE</span></span></span>
+      <span class="hchip neutral"><span class="fr"></span><span class="seg"><span class="r6"></span><span class="tx">FINDING YOU</span></span></span>
+      <span class="hchip neutral"><span class="fr"></span><span class="seg"><span class="tx">&#9676;</span><span class="tx">RECONNECTING</span></span></span>
+      <span class="hchip neutral"><span class="fr"></span><span class="seg"><span class="r6"></span><span class="tx">OFFLINE &middot; RETRY</span></span></span>
+    </div>
+    <p class="note">GOING LIVE and FINDING YOU draw the ring on the LIVE pulse (PendingDot); the others hold still.</p>
+  </div>
+  <div class="cell">
+    <p class="cap">Live (gain-green edge, 10% fill)</p>
+    <div class="chips">
+      <span class="hchip live"><span class="fr"><span class="fill"></span></span><span class="seg"><span class="d6"></span><span class="tx">LIVE</span></span></span>
+      <span class="hchip live"><span class="fr"><span class="fill"></span></span><span class="seg"><span class="d6"></span><span class="tx">LIVE &middot; JUST YOU</span></span></span>
+      <span class="hchip live"><span class="fr"><span class="fill"></span></span><span class="seg"><span class="d6"></span><span class="tx">LIVE &middot; 3</span></span></span>
+      <span class="hchip live"><span class="fr"><span class="fill"></span></span><span class="seg"><span class="d6"></span><span class="tx">LIVE &middot; 2 NEARBY</span></span></span>
+    </div>
+  </div>
+  <div class="cell">
+    <p class="cap">Waiting on your challenge (green only while live)</p>
+    <div class="chips">
+      <span class="hchip live"><span class="fr"><span class="fill"></span></span><span class="seg"><span class="d6"></span><span class="ln"><span class="tx">WAITING · </span><span class="tx nm">ALEX</span><span class="tx"> · 0:42</span></span></span></span>
+      <span class="hchip neutral"><span class="fr"></span><span class="seg"><span class="r6"></span><span class="ln"><span class="tx">WAITING · </span><span class="tx nm">ALEX</span><span class="tx"> · 0:42</span></span></span></span>
+    </div>
+  </div>
+  <div class="cell">
+    <p class="cap">Incoming (signal-red edge, ink text)</p>
+    <div class="chips">
+      <span class="hchip incoming"><span class="fr"></span><span class="seg"><span class="tx">!</span><span class="tx">2 WANT TO ROLL</span></span></span>
+      <span class="hchip incoming"><span class="fr"></span><span class="seg"><span class="tx">!</span><span class="ln"><span class="tx nm">JORDAN</span><span class="tx"> · 8:41</span></span></span></span>
+    </div>
+  </div>
+  <div class="cell">
+    <p class="cap">Timekeeping (attention, wins over every live state)</p>
+    <div class="chips">
+      <span class="hchip tk"><span class="fr"></span><span class="seg"><svg class="ico" width="10" height="10" viewBox="0 0 24 24" aria-hidden="true"><line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/></svg><span class="tx">TIMEKEEPING</span></span></span>
+    </div>
+  </div>
+  <div class="cell">
+    <p class="cap">CONFIRM segment, full and compact</p>
+    <div class="chips">
+      <span class="hchip live"><span class="fr"><span class="fill"></span></span><span class="seg join"><span class="d6"></span><span class="tx">LIVE &middot; 3</span></span><span class="cf"><span class="tx">&#9642; CONFIRM</span></span></span>
+      <span class="hchip neutral"><span class="fr"></span><span class="seg join"><span class="r6"></span><span class="tx">GO LIVE &middot; 12</span></span><span class="cf"><span class="tx">&#9642; CONFIRM</span></span></span>
+      <span class="hchip incoming"><span class="fr"></span><span class="seg join"><span class="tx">!</span><span class="ln"><span class="tx nm">JORDAN</span><span class="tx"> · 8:41</span></span></span><span class="cf compact"><span class="tx">&#9642;</span></span></span>
+    </div>
+  </div>
+  <div class="cell">
+    <p class="cap">Fit: 160 cap, only the name truncates</p>
+    <div class="chips">
+      <span class="hchip live"><span class="fr"><span class="fill"></span></span><span class="seg"><span class="d6"></span><span class="ln"><span class="tx">WAITING · </span><span class="tx nm">ALEXANDRA</span><span class="tx"> · 0:42</span></span></span></span>
+    </div>
+    <p class="note">Only the name shrinks, with a tail ellipsis. When ▪ CONFIRM will not fit with 3 letters of name, it steps down to the lone square, then the text scale steps down by 0.05 from the user's size (cap 1.3) to 1 (0.8 in a narrow header).</p>
+  </div>
+  <div class="cell">
+    <p class="cap">Geometry: 28 frame in a 44 target</p>
+    <div class="dim">
+      <span class="tgt"><span class="hchip live"><span class="fr"><span class="fill"></span></span><span class="seg"><span class="d6"></span><span class="tx">LIVE &middot; 3</span></span></span></span>
+      <span class="dl">target 44 tall, frame 28, pad 8, glyph 6, gap 5, Mono 700 10</span>
+    </div>
+  </div>
+</div>
+</body>
+</html>
