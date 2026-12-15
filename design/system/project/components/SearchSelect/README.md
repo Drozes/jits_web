@@ -63,12 +63,12 @@ Literal strings: title "Home Gym"; trigger placeholder "Select your gym"; search
 - Search input label `Search {title}`. Clear button: `button`, "Clear search", 24.5px plus 12 hit slop (48.5pt).
 - Option rows are `button`s with `accessibilityState.selected`; every row is at least 44pt tall.
 - Section headers carry the `header` role.
-- Done carries the accessibility label "Close" while its visible text is "Done": a label-in-name mismatch (WCAG 2.5.3). Voice Control users saying "Tap Done" may miss it. The fix/design-conformance-drift change kept "Close" on purpose (its test asserts it), so this is still open: set the label to "Done".
+- Done carries the accessibility label "Done", the same as its visible text (WCAG 2.5.3 label in name), so Voice Control users can say "Tap Done". Fixed on development (fix/design-conformance-drift); shipped builds still say "Close" until the next OTA.
 
 ## Known drift
 
 - **Done was red text in code** (`text-cta`). Fixed on development, ships with the next OTA (fix/design-conformance-drift): the label is now `text-ink-2` (testID suffix `-done-label`), with its font and caps unchanged; a dismiss action is not the surface's primary action, and red text is reserved for losses, errors and destructive copy. Until the OTA lands, the installed app still shows red text.
-- **The accessibility label is still "Close"** (see Accessibility). Fix in code: set it to "Done".
+- **The accessibility label was "Close"** before fix/design-conformance-drift; it is "Done" on development and ships with the next OTA (see Accessibility).
 - The search input has no focused edge, unlike FormField (`ink-2` on focus). Low priority.
 
 ## Do / Don't

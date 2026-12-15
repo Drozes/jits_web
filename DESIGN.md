@@ -1222,7 +1222,7 @@ The shipped code still has a few spots that break this system. They are recorded
 
 These were drift in the shipped app. The fixes are on development and reach users with the next OTA; until then the installed app still shows the old look.
 
-- **The SearchSelect sheet's close control** (`components/ui/search-select.tsx`): the visible "Done" label is `ink-2` text instead of red text (`text-cta`). The accessibility label is still "Close" (a label-in-name mismatch, see SearchSelect).
+- **The SearchSelect sheet's close control** (`components/ui/search-select.tsx`): the visible "Done" label is `ink-2` text instead of red text (`text-cta`). Its accessibility label changed from "Close" to "Done" so it matches the visible label (WCAG 2.5.3).
 - **The Film tab's empty and error panel action** (`components/film-room/film-room-states.tsx`, Try again, Show all, Search older matches): `ink` text instead of a red mono text link.
 - **The Film tab's filter chips** (`components/film-room/filter-chips.tsx`): the selected chip takes the kit Chip's selected treatment (`plate-bright` fill, `hairline-strong` edge, `ink` label; unselected `plate`, `hairline-strong`, `ink-2`) instead of the inverted `ink` fill with `void` text ([Decisions](#decisions), item 14). The row keeps its own 36pt mono chip.
 - **Draw deltas in rows and on match detail** (`match-card.tsx`, `matches/match-feed-meta.tsx`, `ui/elo-system/delta-number.tsx` through `profile/history-row-action.tsx` and `admin/no-match-video-row.tsx`, `match-detail/match-verdict.tsx`): a draw's negative delta is amber (`attention`) instead of loss red ([Decisions](#decisions), item 18, extended 2026-12-15).
