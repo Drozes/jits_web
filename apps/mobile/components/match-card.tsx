@@ -81,10 +81,12 @@ function CardInner({ type = "match", opponentName, opponentPhotoUrl, result, sta
       <View className="flex-row items-center gap-2 ml-2">
         {type === "match" && eloDelta != null ? (
           <Text
+            testID="match-card-delta"
             className={cn(
               "font-mono-bold text-subhead tabular-nums",
               eloDelta > 0 && "text-positive",
-              eloDelta < 0 && "text-negative",
+              // A draw is not a loss: the favourite's small give-back is amber (`attention`).
+              eloDelta < 0 && (result === MATCH_OUTCOME.DRAW ? "text-attention" : "text-negative"),
               eloDelta === 0 && "text-ink-3",
             )}
           >

@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Mobile: design system conformance fixes (draw deltas, Done, Film tab controls)
+
+Four small fixes that bring the app in line with the ELO RATED Design System (DESIGN.md Color and Open decisions 14 and 18). JS only (OTA-eligible): no native dependency or `app.json` change.
+
+**Fixed**
+- Draw deltas in rows: a draw is not a loss, so wherever a row knows the match was a draw, a negative rating delta is now amber (`attention`) instead of loss red; a positive delta stays Gain Green and a zero stays neutral. Non-draw results are unchanged. `apps/mobile/components/match-card.tsx` (Home and Profile stats rows; the delta gained `testID="match-card-delta"`), `apps/mobile/components/matches/match-feed-meta.tsx` (the Matches feed card; the D letter stays neutral), `apps/mobile/components/ui/elo-system/delta-number.tsx` (new optional `draw` prop) through `apps/mobile/components/profile/history-row-action.tsx` (new optional `outcome` prop, passed from `app/(app)/athlete/[id].tsx`) and the admin `components/admin/no-match-video-row.tsx`, and the match detail headline delta in `apps/mobile/components/match-detail/match-verdict.tsx`.
+- `apps/mobile/components/ui/search-select.tsx`: the picker's visible "Done" label is `text-ink-2` instead of red text (a header action is ink; red text is for negatives). The font, caps style and the "Close" accessibility label are unchanged; the label gained the `-done-label` testID suffix.
+- `apps/mobile/components/film-room/film-room-states.tsx`: the panel's text action (Try again, Show all, Search older matches) is ink (`p.text`) instead of red, keeping its size, weight, caps and hit slop.
+- `apps/mobile/components/film-room/filter-chips.tsx`: the result and opponent filter chips take the kit Chip's selected state (plate-bright fill, hairline-strong edge, ink label; unselected plate fill, hairline-strong edge, ink-2 label) instead of the inverted ink fill. The local 36 pt mono chip is kept (the kit Chip is a 10px DM Sans chip with no fixed height); new exported `filterChipColors(palette, on)`. Accessibility state and hit slop are unchanged.
+- `apps/mobile/__tests__/components/ui/color-semantics-guard.test.ts`: the red allowlist entries for `search-select.tsx` and `film-room-states.tsx` are gone (neither draws red now).
+- Tests: new `apps/mobile/__tests__/components/design-conformance/draw-delta-rows.test.tsx` and `apps/mobile/__tests__/components/film-room/film-room-controls.test.tsx`; a draw delta case in `__tests__/components/matches/match-feed-card.test.tsx` and a Done label case in `__tests__/components/ui/search-select.test.tsx`.
+
 ### Mobile: upload reminder push, client side (jits-8pyo, backend jr_be-1m4s)
 
 The backend now reminds an athlete whose recorded match video never reached the server. This is the JS-only client half (OTA-eligible: no native dependency, no `app.json` change, no `expo-localization`). It works against an older backend: every new call is best effort and never fails an upload or a registration.

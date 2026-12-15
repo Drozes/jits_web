@@ -705,3 +705,19 @@ describe("autoFocusSearch (jits-6mk1.4 review N3)", () => {
     expect(render(<Picker autoFocusSearch={false} />).getByTestId(`${T}-search`).props.autoFocus).toBe(false);
   });
 });
+
+describe("Done (design conformance: a header action is ink, never red text)", () => {
+  it("draws the Done label in ink-2 with its caps style and keeps the Close label", () => {
+    const s = render(<Local />);
+    open(s);
+    const close = s.getByTestId(`${T}-close`);
+    expect(close.props.accessibilityLabel).toBe("Close");
+    const label = s.getByTestId(`${T}-done-label`);
+    expect(label).toHaveTextContent("Done");
+    expect(label.props.className).toMatch(/\btext-ink-2\b/);
+    expect(label.props.className).toMatch(/\bfont-heading\b/);
+    expect(label.props.className).toMatch(/\buppercase\b/);
+    expect(label.props.className).toMatch(/\btracking-caps-l\b/);
+    expect(label.props.className).not.toMatch(/\btext-(cta|negative)\b/);
+  });
+});
