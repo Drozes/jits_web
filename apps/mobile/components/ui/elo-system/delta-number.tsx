@@ -15,6 +15,11 @@ interface DeltaNumberProps {
   value: number;
   size?: DeltaSize;
   showSign?: boolean;
+  /**
+   * The match was a draw: a negative delta is amber (`attention`), never loss
+   * red (a draw is not a loss; DESIGN.md Open decision 18). Gains stay green.
+   */
+  draw?: boolean;
   className?: string;
 }
 
@@ -22,6 +27,7 @@ export function DeltaNumber({
   value,
   size = "m",
   showSign = false,
+  draw = false,
   className,
 }: DeltaNumberProps) {
   const direction: "up" | "down" | "flat" =
@@ -30,7 +36,7 @@ export function DeltaNumber({
     direction === "up"
       ? "text-positive"
       : direction === "down"
-        ? "text-negative"
+        ? draw ? "text-attention" : "text-negative"
         : "text-ink-3";
   const glyph = direction === "up" ? "▲" : direction === "down" ? "▼" : "—";
   const numericText = showSign
