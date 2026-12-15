@@ -49,9 +49,9 @@ Cards (Actions family): **Button** (primary, secondary, ghost, destructive outli
 
 ### Status and badges
 
-`MetaTag` (21 sites) is the canonical tag: `hairline` border, `radius-tag`, `meta-label` text in `ink-2`. `OutcomeTag` and `LivePill` are semantic wrappers. `CountPill` (`components/ui/count-pill.tsx`) is the filled count: `signal-red` fill, `on-signal` 9px mono bold digits, `radius-tag`, shared by the header bell and the tab bar. `HeaderStatusChip` (`components/layout/header-status-chip.tsx`) sits on every tab root and says live (`gain-green` edge), neutral (`ink-3` edge) or incoming (`signal-red` edge). Overlapping tags (`FilmBadge`, `HudTag`, participant `StatusBadge`) fold into one tag with tones. `Badge` (`components/ui/badge.tsx`, admin members) already is that tag since WP4: the `MetaTag` look with tones `default` (`hairline-strong` border, `ink`), `secondary` (`plate` fill, `ink-2`), `destructive` (`negative`), `success` (`gain-green`, wins only) and `outline` (exactly `MetaTag`).
+`MetaTag` (23 uses) is the canonical tag: `hairline` border, `radius-tag`, `meta-label` text in `ink-2`. `OutcomeTag` and `LivePill` are semantic wrappers. `CountPill` (`components/ui/count-pill.tsx`) is the filled count: `signal-red` fill, `on-signal` 9px mono bold digits, `radius-tag`, shared by the header bell and the tab bar. `HeaderStatusChip` (`components/layout/header-status-chip.tsx`) sits on every tab root and says live (`gain-green` edge), neutral (`ink-3` edge) or incoming (`signal-red` edge). Overlapping tags (`FilmBadge`, `HudTag`, participant `StatusBadge`) fold into one tag with tones. `Badge` (`components/ui/badge.tsx`, admin members) already is that tag since WP4: the `MetaTag` look with tones `default` (`hairline-strong` border, `ink`), `secondary` (`plate` fill, `ink-2`), `destructive` (`negative`), `success` (`gain-green`, wins only) and `outline` (exactly `MetaTag`).
 
-Cards (Status family): **MetaTag**, **LivePill** (with LiveDot), **CountPill** (with tab badges). The header status chip is drawn in the AppHeader card.
+Cards (Status family): **MetaTag**, **LivePill** (with LiveDot), **CountPill** (with tab badges), **StatusChip** (the header status chip, `components/layout/header-status-chip.tsx`: a 28px frame in a 44px row, every live, offline, challenge, timekeeping and CONFIRM state) and **FilmStatus** (the app-wide upload strip and the Film status plate, `components/video-status/`).
 
 ### Data and ELO
 
@@ -65,39 +65,45 @@ Cards (Status family): **MetaTag**, **LivePill** (with LiveDot), **CountPill** (
 | `ParticipantRow`, `DataRow` | `components/ui/elo-system/` | `DataRow` is unused on mobile |
 | `Mono`, `StakesStrip`, `RatingBlock`, `StatusPlate` | `fight-ui.tsx` | Match-flow building blocks on `usePalette()` |
 
-Cards (Data family): **EloTile**, **RollingNumber** (settled frame), **DeltaChip**.
+Cards (Data family): **EloTile**, **RollingNumber** (settled frame), **DeltaChip**, **ListRow** (the match, rank, participant, activity and notification rows: one row anatomy, gain and loss color only on numbers).
 
 ### Navigation
 
-`EloTabBar` (`components/layout/elo-tab-bar.tsx`): five tabs (Home, Arena, Matches, Rankings, Profile) on `panel`, 18px lucide icons, `tab-label` text (`ink` active, `ink-3` inactive), a 2px `signal-red` top edge on the active tab, tab select bounce. `ArenaTabIcon` (`components/layout/arena-tab-icon.tsx`) draws lucide `Swords` as two blade halves so it can carry heat: live embers, countable embers (1 to 3 pending), blade clash. Headers are one system of two slot layouts on the same 56px `panel` bar: `AppHeader` (pushed screens) and `BrandHeader` (every tab root: the wordmark, a rule and the athlete's rating, which opens Your numbers).
+`EloTabBar` (`components/layout/elo-tab-bar.tsx`): five tabs (Home, Arena, Film, Rankings, Profile; the third tab's label is FILM, while the feature, its route `matches` and the specs call it Matches) on `panel`, 18px lucide icons, `tab-label` text (`ink` active, `ink-3` inactive), a 2px `signal-red` top edge on the active tab, tab select bounce. The web bottom bar (`NAV_TABS` in `apps/web/components/layout/nav-config.ts`) keeps four tabs: Home, Arena, Rankings, Profile. `ArenaTabIcon` (`components/layout/arena-tab-icon.tsx`) draws lucide `Swords` as two blade halves so it can carry heat: live embers, countable embers (1 to 3 pending), blade clash. Headers are one system of two slot layouts on the same 56px `panel` bar: `AppHeader` (pushed screens) and `BrandHeader` (every tab root: the wordmark, a rule and the athlete's rating, which opens Your numbers).
 
-Cards (Navigation family): **TabBar** (with the Arena icon's live ember and countable embers), **AppHeader** (with the header status chip) and **Chip** (shipped in WP2: selected = `plate-bright`, `hairline-strong`, `ink`).
+Cards (Navigation family): **TabBar** (with the Arena icon's live ember and countable embers), **AppHeader** (the pushed-screen header and the tab-root `BrandHeader`; the status chip has its own card), **Chip** (shipped in WP2: selected = `plate-bright`, `hairline-strong`, `ink`) and **SectionHeader** (the section title row: MetaTag title with an optional View all, the Arena and Mat Board labels, and the Film tab's month header).
 
 ### Surfaces
 
 `Plate` (71 sites, `components/ui/elo-system/plate.tsx`) is the surface: `plate` fill, 1px `hairline` border, `radius-plate`, `space-4` padding, and a left rail (1px default; 3px `signal-red` accent, `gain-green` live and win, `negative` loss). `StripShell` is its compact Arena strip on `panel` with `radius-tag` and a 3px rail (`signal-red` when someone wants you). `AfterglowEdge` cools a new incoming challenge strip's 2px bottom edge from heat to hairline over 2000ms. `OnAirStrip` (`components/arena/on-air-strip.tsx`) is the green ON AIR tally and heartbeat trace in the Arena body.
 
-Cards: **Plate** (Surfaces family); **OnAirStrip** and **ChallengeStrip** (incoming, afterglow edge cooled) form the Arena family.
+Cards: **Plate** and **YourNumbersSheet** (the sheet behind the header rating, `components/layout/your-numbers-sheet.tsx`) in the Surfaces family; **OnAirStrip** and **ChallengeStrip** (incoming, afterglow edge cooled) form the Arena family.
 
 ### Feedback and loading
 
 `toast` + `BrandToast` (`components/ui/toast.tsx`, 89 calls) is canonical: `plate` fill, `hairline-strong` border, `radius-plate`, a 3px left rule (success `ink`, deliberately not green; error `signal-red`; info `ink-3`), `toast-title` plus `body-12`, no shadow. The skeleton set (`components/ui/skeleton/skeleton.tsx`) runs one shared 1400ms shimmer clock. Skeleton bars (`SkeletonBlock`) are `plate-bright` (`bg-surface-4`), one tier above their host plate (`Plate`, `SkeletonPlate`, the rank and participant rows), with an `ink` band at 8% opacity, so they read at rest and under Reduce Motion (WP6, bead jits-3eeg.7). Banners (offline, update, upload progress, queue status) have no shared shell yet. Since WP4 the offline banner is a `panel` bar with a `hairline-strong` bottom edge and mono caps `ink` copy (R3 SC-1), the update banner is a `panel` card with a `hairline-strong` border, `ink` text and a `secondary` RESTART `Button`, and the critical update modal sits on `void` with `ink` / `ink-2` text (R3 SC-2).
 
-Cards (Feedback family): **Toast**, **Skeleton**.
+Cards (Feedback family): **Toast**, **Skeleton**, **EmptyState** (with the error state: ghost the real surface, one action, an error never looks like empty) and **Banner** (the offline banner, the milestone banner, the timekeeper banners and the Home action cards).
 
 ### Inputs and overlays
 
-`SearchSelect` is the canonical picker. Every gorhom sheet (Share Profile through the shadcn `Sheet`, the notifications panel, the highlight pre-share and feedback sheets) shares one chrome from `components/ui/sheet.tsx` (WP1): `useSheetChrome()` gives the `panel` fill, `radius-sheet` top corners with a square bottom, a `hairline` top edge, the 30x4 `ink-3` handle, a background with no VoiceOver stop and the Reduce-Motion-aware present; `SheetBackdrop` is the `on-media-scrim` backdrop. `SheetTitle` and `DialogTitle` are DM Sans 700 14px caps, tracking 1.68px, `ink`, role header; descriptions are Inter 13px `ink-2`; `DialogContent` is a `panel` card with a `hairline` border and `radius-sheet`. Every modal backdrop is the one scrim: `bg-on-media-scrim` in classes, `ON_MEDIA.scrim` in style props. A dismissable backdrop is a labeled button and a sibling of the card, never its parent (so VoiceOver reaches the card's controls). `AuthFormField` and `EloField` fold into one form field (WP3/WP5 follow-ups); both edge a focused input in `ink-2` (since WP2), and an error in `negative`. `Switch` has the one neutral look since WP2 (R3 ST-1): `switchColors()` gives an `ink` track when on, `ink-3` when off and a `void` thumb, and the face-off record toggle shares it.
+`SearchSelect` is the canonical picker; `NativeSelect` (`components/ui/native-select.tsx`) is a thin wrapper of it for the profile-setup gym field (no free text). `FormSheet` (`components/ui/form-sheet.tsx`) is the gorhom sheet around a short form (the highlight feedback form, the report and block sheets): dynamic height, keyboard aware, no swipe or backdrop close while a submit is busy, the shared chrome. Every gorhom sheet (Share Profile through the shadcn `Sheet`, the notifications panel, the highlight pre-share and feedback sheets) shares one chrome from `components/ui/sheet.tsx` (WP1): `useSheetChrome()` gives the `panel` fill, `radius-sheet` top corners with a square bottom, a `hairline` top edge, the 30x4 `ink-3` handle, a background with no VoiceOver stop and the Reduce-Motion-aware present; `SheetBackdrop` is the `on-media-scrim` backdrop. `SheetTitle` and `DialogTitle` are DM Sans 700 14px caps, tracking 1.68px, `ink`, role header; descriptions are Inter 13px `ink-2`; `DialogContent` is a `panel` card with a `hairline` border and `radius-sheet`. Every modal backdrop is the one scrim: `bg-on-media-scrim` in classes, `ON_MEDIA.scrim` in style props. A dismissable backdrop is a labeled button and a sibling of the card, never its parent (so VoiceOver reaches the card's controls). `AuthFormField` and `EloField` fold into one form field (WP3/WP5 follow-ups); both edge a focused input in `ink-2` (since WP2), and an error in `negative`. `Switch` has the one neutral look since WP2 (R3 ST-1): `switchColors()` gives an `ink` track when on, `ink-3` when off and a `void` thumb, and the face-off record toggle shares it.
 
 **Sheets are the default modal.** A centered dialog is the documented exception for two cases (R3 SH-5, decided in WP1): a blocking prompt that must be answered and is not dismissed by a backdrop tap (the incoming challenge prompt by decision jits-02vo.3 with `radius-sheet`; `StartBlockedSheet`; `GoLiveLocationSheet`, which gates the system location prompt), and a short read-only overlay with no actions (`CompareStatsModal`, through `Dialog`). Anything else with actions or a list is a sheet.
 
-Card (Surfaces family): **Sheet** (shipped in WP1, 8px top corners).
+Cards: **Sheet** (Surfaces family, shipped in WP1, 8px top corners); **FormField** (with Switch: `EloField` / `EloTextInput` and `AuthFormField`) and **SearchSelect** (with the gym row) form the Forms family.
 
 ### Avatars and identity
 
 `Avatar32` (`components/ui/elo-system/avatar-32.tsx`): a 28px square on device, `radius-tag`, `hairline-strong` border, photo or "F·L" initials in mono bold 10px on `plate-bright`. `Wordmark`: "ELO RATED" in Bebas Neue, sm 18 / md 22 / lg 48 / hero 72. `ErMark`: the animated E·R lettermark (same vector as `splash.svg`).
 
 Card (Identity family): **Avatar**.
+
+### Media and highlights
+
+Reels and match film. `ReelTile` and `ReelCarousel` (`components/reels/`) are the highlight lane on Home and the Film tab: a portrait poster tile with a 2px ring that is `unseen-ring` (`ink`) while a reel is unwatched and drops once it is watched (never Signal Red), a building state with a shimmer, and the reel ring pulse when a tile lands as ready. The Stories viewer (`components/highlight-viewer/stories/` and the viewer chrome around it) is the full-screen highlights viewer: always dark on the on-media tokens, segmented progress bars, a cube turn between reels, hold to pause, swipe down to close into the tile. `MatchFeedCard` (`components/matches/match-feed-card.tsx`) is the Film tab's full-width match card: the media frame with a square play glyph and a status badge, then the outcome tag, opponent, delta and date.
+
+Cards (Media family): **ReelTile** (with the reel carousel), **StoriesViewer** (the viewer's chrome) and **MatchFeedCard**.
 
 ### Match flow
 
@@ -107,7 +113,7 @@ Cards (Match flow family): **Countdown**, **RatingMoment** (verdict rating card 
 
 ## Canonical kit set
 
-The 20 cards in `components/`, by family (the `group` on each card):
+The 32 cards in `components/`, by family (the `group` on each card). The cover (`components/Cover/`) is a preview only and is not counted.
 
 | Family | Card | RN source |
 |---|---|---|
@@ -116,16 +122,28 @@ The 20 cards in `components/`, by family (the `group` on each card):
 | Status | MetaTag | `components/ui/elo-system/meta-tag.tsx` |
 | Status | LivePill (with LiveDot) | `components/ui/elo-system/live-pill.tsx` |
 | Status | CountPill (with tab badges) | `components/ui/count-pill.tsx`, `elo-tab-bar.tsx` |
+| Status | StatusChip (the header status chip) | `components/layout/header-status-chip.tsx`, `lib/arena/header-chip-model.ts` |
+| Status | FilmStatus (upload strip and Film status plate) | `components/video-status/upload-strip.tsx`, `film-status-plate.tsx` |
 | Data | EloTile | `components/ui/elo-system/elo-tile.tsx` |
 | Data | RollingNumber (settled frame) | `components/ui/elo-system/rolling-number.tsx` |
 | Data | DeltaChip | `components/ui/elo-system/delta-chip.tsx` |
+| Data | ListRow (match, rank, participant, activity and notification rows) | `components/match-card.tsx`, `components/ui/elo-system/rank-row.tsx`, `participant-row.tsx`, `components/dashboard/activity-feed-item.tsx`, `components/notifications/notification-item.tsx` |
 | Navigation | TabBar (Arena icon live ember and countable embers) | `components/layout/elo-tab-bar.tsx`, `arena-tab-icon.tsx` |
-| Navigation | AppHeader (with the header status chip) | `components/layout/app-header.tsx`, `header-status-chip.tsx` |
+| Navigation | AppHeader (pushed screens and the tab-root BrandHeader) | `components/layout/app-header.tsx`, `brand-header.tsx` |
 | Navigation | Chip (shipped, WP2; selected: `plate-bright`, `hairline-strong`, `ink`) | `components/ui/elo-system/chip.tsx` |
+| Navigation | SectionHeader | MetaTag section titles, the Arena and Mat Board section labels, the Film tab month header |
 | Surfaces | Plate | `components/ui/elo-system/plate.tsx` |
 | Surfaces | Sheet (shipped, WP1: 8px top corners) | `components/ui/sheet.tsx` (`useSheetChrome()`) and the direct sheets |
+| Surfaces | YourNumbersSheet | `components/layout/your-numbers-sheet.tsx`, `lib/rating/your-numbers.ts` |
 | Feedback | Toast | `components/ui/toast.tsx` |
 | Feedback | Skeleton | `components/ui/skeleton/skeleton.tsx` |
+| Feedback | EmptyState (with the error state) | `components/film-room/film-room-states.tsx`, `components/arena/arena-plates.tsx`, `components/error-boundary.tsx` |
+| Feedback | Banner (offline, milestone, timekeeper, Home action cards) | `components/offline-banner.tsx`, `components/milestones/milestone-banner.tsx`, `components/dashboard/timekeeper-banners.tsx`, `practice-offer-card.tsx` |
+| Forms | FormField (with Switch) | `components/profile-setup/elo-form-field.tsx`, `components/auth/auth-form-field.tsx`, `components/ui/switch.tsx` |
+| Forms | SearchSelect (with the gym row) | `components/ui/search-select.tsx`, `components/profile-setup/gym-picker.tsx` |
+| Media | ReelTile (with the reel carousel) | `components/reels/reel-tile.tsx`, `reel-carousel.tsx` |
+| Media | StoriesViewer (the viewer's chrome) | `components/highlight-viewer/stories/` |
+| Media | MatchFeedCard | `components/matches/match-feed-card.tsx`, `match-feed-media.tsx`, `match-feed-meta.tsx` |
 | Identity | Avatar | `components/ui/elo-system/avatar-32.tsx` |
 | Arena | OnAirStrip | `components/arena/on-air-strip.tsx` |
 | Arena | ChallengeStrip (incoming, afterglow edge cooled) | `components/arena/mat-board.tsx`, `afterglow-edge.tsx` |

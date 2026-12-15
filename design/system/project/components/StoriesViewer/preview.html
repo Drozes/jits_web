@@ -1,0 +1,110 @@
+<!-- @dsCard group="Media" height=1656 width=390 subtitle="Full-screen highlights viewer" -->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StoriesViewer preview</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--void);color:var(--ink);font-family:var(--font-body);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.k{padding:16px;display:flex;flex-direction:column;gap:18px;max-width:100%}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.cell{display:flex;flex-direction:column;gap:6px;min-width:0}
+.cap{font-family:var(--font-mono);font-weight:400;font-size:10px;line-height:14px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-3);margin:0}
+.note{font-family:var(--font-body);font-size:12px;line-height:17px;color:var(--ink-2);margin:0;max-width:358px}
+.tab{font-variant-numeric:tabular-nums}
+.ico{display:block;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.bleed{margin:0 -16px}
+/* phone */
+.phone{position:relative;width:390px;height:844px;overflow:hidden;background:var(--on-media-black)}
+.poster{position:absolute;inset:0;background:linear-gradient(170deg,var(--plate-bright) 0%,var(--plate) 45%,var(--panel) 100%)}
+.sc-top,.sc-bot,.sc-rail{position:absolute;pointer-events:none}
+.sc-top{top:0;left:0;right:0;height:120px;background:linear-gradient(180deg,var(--void),transparent);opacity:0.5}
+.sc-bot{bottom:0;left:0;right:0;height:400px;background:linear-gradient(0deg,var(--void),transparent);opacity:0.7}
+.sc-rail{top:0;bottom:0;right:0;width:96px;background:linear-gradient(270deg,var(--void),transparent);opacity:0.45}
+.head{position:absolute;top:0;left:0;right:0;padding-top:55px}
+.bars{display:flex;gap:2px;padding:0 8px;height:2px}
+.seg{position:relative;flex:1;height:2px;overflow:hidden}
+.seg::before{content:"";position:absolute;inset:0;background:var(--on-media-text);opacity:0.35}
+.seg i{position:absolute;left:0;top:0;bottom:0;background:var(--on-media-text)}
+.top{margin-top:8px;min-height:44px;display:flex;align-items:center;justify-content:flex-end;gap:7px;padding:0 7px}
+.ib{width:44px;height:44px;border-radius:var(--radius-plate);background:var(--on-media-scrim);display:flex;align-items:center;justify-content:center;color:var(--on-media-text)}
+.over{position:absolute;left:0;right:0;bottom:0;padding-bottom:42px}
+.orow{display:flex;align-items:flex-end;gap:10.5px;padding:0 12px 10.5px 16px}
+.meta{flex:1;display:flex;flex-direction:column;gap:3.5px;min-width:0}
+.date{font-family:var(--font-mono);font-weight:400;font-size:12px;line-height:16px;text-transform:uppercase;color:var(--on-media-text2);font-variant-numeric:tabular-nums}
+.handle{align-self:flex-start;padding:3.5px 0;font-family:var(--font-body);font-size:12px;line-height:16px;color:var(--on-media-text)}
+.subj{display:flex;align-items:center;gap:7px}
+.sname{font-family:var(--font-heading);font-weight:700;font-size:14px;line-height:18px;color:var(--on-media-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stag{height:18px;padding:0 5.25px;border-radius:var(--radius-tag);background:var(--on-media-badge);display:flex;align-items:center;font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:1.12px;color:var(--on-media-tag-text)}
+.rail{display:flex;flex-direction:column;align-items:center;gap:17.5px}
+.rb{width:64px;display:flex;flex-direction:column;align-items:center;gap:3.5px}
+.rt{width:44px;height:44px;border-radius:var(--radius-button);display:flex;align-items:center;justify-content:center;background:var(--on-media-scrim);color:var(--on-media-text)}
+.rt.pri{background:var(--signal-red);color:var(--on-signal)}
+.rl{font-family:var(--font-heading);font-weight:700;font-size:11px;line-height:14px;color:var(--on-media-text);text-align:center;white-space:nowrap}
+.call{position:absolute;font-family:var(--font-mono);font-size:10px;line-height:13px;letter-spacing:1.12px;text-transform:uppercase;color:var(--ink-3)}
+/* crop */
+.crop{position:relative;width:390px;height:190px;overflow:hidden;background:var(--on-media-black)}
+.crop .over{padding-bottom:42px}
+/* small frames */
+.mini{position:relative;width:358px;height:150px;overflow:hidden;background:var(--on-media-black);border-radius:var(--radius-plate)}
+.mini .poster{opacity:1}
+.mini.black .poster{display:none}
+.glyph{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:var(--radius-plate);background:var(--on-media-badge);display:flex;align-items:center;justify-content:center;color:var(--on-media-text)}
+.glyph svg{margin-left:3px;fill:currentColor}
+.cant{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
+.cant span{border-radius:var(--radius-button);padding:7px 10.5px;background:var(--on-media-badge);font-family:var(--font-mono);font-weight:400;font-size:12px;line-height:16px;letter-spacing:1.12px;text-transform:uppercase;color:var(--on-media-text);text-align:center}
+</style>
+</head>
+<body>
+<div class="k">
+
+  <div class="cell"><p class="cap">Own reel, playing: reel 3 of 5 (390 x 844)</p>
+    <div class="bleed"><div class="phone">
+      <div class="poster"></div>
+      <div class="sc-top"></div><div class="sc-bot"></div><div class="sc-rail"></div>
+      <div class="head">
+        <div class="bars"><span class="seg"><i style="width:100%"></i></span><span class="seg"><i style="width:100%"></i></span><span class="seg"><i style="width:40%"></i></span><span class="seg"></span><span class="seg"></span></div>
+        <div class="top">
+          <span class="ib"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></svg></span>
+          <span class="ib"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg></span>
+          <span class="ib"><svg class="ico" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></span>
+        </div>
+      </div>
+      <div class="over"><div class="orow">
+        <div class="meta"><span class="date">Oct 04 &middot; 0:28</span><span class="handle">@d.okafor</span></div>
+        <div class="rail">
+          <span class="rb"><span class="rt pri"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg></span><span class="rl">Share</span></span>
+          <span class="rb"><span class="rt"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></svg></span><span class="rl">Save</span></span>
+          <span class="rb"><span class="rt"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></svg></span><span class="rl">Improve</span></span>
+        </div>
+      </div></div>
+    </div></div>
+    <p class="note">Top: segmented bars 8 pt under the safe area, then Pause, Mute and Close (44 pt each, 7 pt apart). Bottom right: the rail, Share the one Signal Red control. Bottom left: the date line and the Instagram handle. Scrims: top 50% to 0 over 120 pt, bottom 0 to 70% over 400 pt, rail band 0 to 45% over the right 96 pt.</p>
+  </div>
+
+  <div class="cell"><p class="cap">Someone else's reel: subject line, Report only</p>
+    <div class="bleed"><div class="crop">
+      <div class="poster"></div><div class="sc-bot" style="height:190px"></div><div class="sc-rail"></div>
+      <div class="over"><div class="orow">
+        <div class="meta"><span class="subj"><span class="sname">Dana Okafor</span><span class="stag">FRIEND</span></span><span class="date">Oct 04 &middot; 0:24</span><span class="handle">@d.okafor</span></div>
+        <div class="rail">
+          <span class="rb"><span class="rt"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/></svg></span><span class="rl">Report</span></span>
+        </div>
+      </div></div>
+    </div></div>
+  </div>
+
+  <div class="cell"><p class="cap">Paused glyph, and a reel that could not play</p>
+    <div class="col" style="display:flex;flex-direction:column;gap:12px">
+      <div class="mini"><div class="poster"></div><div class="glyph"><svg class="ico" width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg></div></div>
+      <div class="mini"><div class="poster"></div><div class="cant"><span>Couldn't play this one</span></div></div>
+    </div>
+    <p class="note">Crops of the middle of the viewer, chrome left out. The paused glyph is a 64 pt square at 4 pt corners, static and silent. Couldn't play this one sits on the poster (or black), is announced, and skips to the next reel after 1.5 s.</p>
+  </div>
+
+</div>
+</body>
+</html>
