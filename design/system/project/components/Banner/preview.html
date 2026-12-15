@@ -1,4 +1,4 @@
-<!-- @dsCard group="Feedback" height=1455 width=390 subtitle="Offline bar, milestone banner, timekeeper banners and Home action cards" -->
+<!-- @dsCard group="Feedback" height=1723 width=390 subtitle="Offline bar, milestone banner, timekeeper banners and Home action cards" -->
 <!doctype html>
 <html>
 <head>
@@ -52,6 +52,12 @@ body{background:var(--void);color:var(--ink);font-family:var(--font-body);-webki
 .meta{flex:none;display:inline-flex;align-items:center;padding:3.5px 7px;border:1px solid var(--hairline);border-radius:var(--radius-tag);font-family:var(--font-mono);font-size:10px;line-height:13px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-2)}
 .body{font-family:var(--font-body);font-size:13px;line-height:17px;color:var(--ink-2);margin:0 0 10.5px}
 .mt7{margin-top:7px}
+/* TimekeepingResumeCard */
+.tkh{display:flex;align-items:center;gap:7px;margin-bottom:7px}
+.tkh .ico{color:var(--attention)}
+.role{display:inline-flex;align-items:center;padding:3.5px 7px;border:1px solid var(--attention);border-radius:var(--radius-tag);font-family:var(--font-mono);font-weight:400;font-size:10px;line-height:13px;letter-spacing:1.68px;text-transform:uppercase;color:var(--attention);font-variant-numeric:tabular-nums}
+.tkt{display:block;font-family:var(--font-heading);font-weight:700;font-size:18px;line-height:22px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tkl{font-family:var(--font-body);font-size:13px;line-height:17px;color:var(--ink-2);margin:3.5px 0 10.5px}
 .inv{display:flex;flex-direction:column;gap:10.5px;padding:14px;background:var(--plate);border:1px solid var(--hairline-faint);border-radius:var(--radius-button)}
 .inv .t{font-family:var(--font-body);font-size:14px;line-height:21px;color:var(--ink);margin:0}
 </style>
@@ -153,13 +159,26 @@ body{background:var(--void);color:var(--ink);font-family:var(--font-body);-webki
     </div>
   </div>
   <div class="cell">
-    <p class="cap">Home, neither: invite (secondary)</p>
+    <p class="cap">Home, timekeeping on duty, no Resume (primary)</p>
+    <div class="w plate">
+      <div class="tkh">
+        <svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/></svg>
+        <span class="role">Timekeeper</span>
+      </div>
+      <span class="tkt">D. Okafor vs M. Reyes</span>
+      <p class="tkl">You run the clock and record the result.</p>
+      <span class="btn pri h44">Back to the match</span>
+    </div>
+    <p class="note">Beside an athlete Resume card, or once the result is recorded ("Result recorded. You can fix it until 4:35 PM." / Review result), the same card's button is secondary.</p>
+  </div>
+  <div class="cell">
+    <p class="cap">Home, none of these: invite (secondary)</p>
     <div class="w inv">
       <p class="t">Got a training partner who isn't on ELO RATED yet? Invite them.</p>
       <span class="btn sec h56">Invite a training partner</span>
     </div>
   </div>
-  <p class="note">Each Home cell is a different Home state: practice offer, resume and invite never show together, so Home carries one Signal Red CTA at a time.</p>
+  <p class="note">Each Home cell is a different Home state: the practice offer, Resume and the invite never show together, and the timekeeping card is red only when no Resume card shows, so Home carries one Signal Red CTA at a time.</p>
 </div>
 </body>
 </html>

@@ -87,7 +87,7 @@ Names and numbers in the preview are illustrative.
 ## Do / Don't
 
 - Do keep every number in JetBrains Mono with tabular figures.
-- Do color a delta only by direction (`gain-green` up, `negative` down); a draw costs rating, so a draw delta is `negative` while its D tag stays neutral.
+- Do colour a delta only by its sign (`gain-green` up, `negative` down, `ink-3` zero). A draw can move rating either way, and its D tag stays neutral.
 - Do keep the leader rule as the only red on Rankings.
 - Don't color a challenge state red: Incoming is `plate-bright` plus `ink`.
 - Don't add a second line of metadata to MatchCard; there is no "Ranked" suffix (every match is ranked).

@@ -1,10 +1,10 @@
 # Banner
 
-Banner is the notice family: one-line or short messages that sit above a screen's content and say something about the athlete's state, never about a single tap. It covers the app-wide offline bar, the milestone banner, Home's timekeeper banners, and Home's action cards (the practice offer, Resume match and the invite card).
+Banner is the notice family: one-line or short messages that sit above a screen's content and say something about the athlete's state, never about a single tap. It covers the app-wide offline bar, the milestone banner, Home's timekeeper banners, and Home's action cards (the practice offer, Resume match, the timekeeping card and the invite card).
 
 ## What it is
 
-Six shipped pieces. None of them shares a component today: each lives beside the screen it serves, so this card fixes the shared rules.
+Seven shipped pieces. None of them shares a component today: each lives beside the screen it serves, so this card fixes the shared rules.
 
 | Piece | Where | Shape |
 |---|---|---|
@@ -13,7 +13,8 @@ Six shipped pieces. None of them shares a component today: each lives beside the
 | Timekeeper banners | Home, top of the feed (timekeeper mode only) | `BannerShell`: plate with an optional 2pt amber top rule; standby, reopen request and released notices |
 | PracticeOfferCard | Home, a brand-new athlete | `Plate` default with a title, MetaTag, body, primary and ghost buttons |
 | ResumeMatchCard | Home, top of the feed, while a match the app lost is open | `Plate` accent with a title, MetaTag, body and a primary button |
-| InviteHomeCard | Home, only when there is no practice offer and no resume card, and invites are on | plain card: one sentence and a secondary button |
+| TimekeepingResumeCard | Home, under Resume match, while this athlete is timekeeping a match (seated, live, waiting on their result, or recorded and still editable) | `Plate` default with an amber Timer and `TIMEKEEPER` role tag, the matchup as title, one line and a Button: `primary` while on duty with no athlete Resume card, `secondary` otherwise |
+| InviteHomeCard | Home, only when there is no practice offer, no resume card and no timekeeping card, and invites are on | plain card: one sentence and a secondary button |
 
 ## When to use it
 
@@ -25,9 +26,9 @@ Six shipped pieces. None of them shares a component today: each lives beside the
 
 ### Rules
 
-1. **Home has one Signal Red CTA at a time.** Resume match or the practice offer holds it, never both (the practice offer is not offered while a match is open). Timekeeper banner actions and the invite card are always `secondary`. A highlight row, a milestone banner or an empty state never adds a red CTA to Home.
+1. **Home has one Signal Red CTA at a time.** Resume, the on-duty timekeeping card (only when there is no athlete Resume card) or the practice offer holds it, never two (the practice offer is not offered while a match is open or while this athlete is timekeeping one, and the timekeeping card drops to `secondary` beside Resume or once the match is recorded). Timekeeper banner actions and the invite card are always `secondary`. A highlight row, a milestone banner or an empty state never adds a red CTA to Home.
 2. **Offline is a state, not a loss.** The bar is `panel` with `ink` text, never Signal Red, never `negative`.
-3. **Amber marks waiting, nothing else.** A timekeeper banner uses `attention` for its top rule and the Timer icon only, never as a fill or for body text.
+3. **Amber marks waiting, nothing else.** A timekeeper banner uses `attention` for its top rule and the Timer icon only, and the timekeeping card for its Timer icon and role tag only, never as a fill or for body text.
 4. **Green means a win.** The milestone rule is `gain-green` only for the first win; every other milestone uses an `ink` rule.
 
 ## Anatomy
@@ -51,6 +52,9 @@ Six shipped pieces. None of them shares a component today: each lives beside the
 | Home card header | title DM Sans 700 `title` 18/22, one line, then a MetaTag; 7pt under | `ink`; MetaTag `hairline`, `ink-2` |
 | Home card body | Inter `body` 13/17, 10.5pt under (Resume: two lines max) | `ink-2` |
 | Home card actions | primary Button 44 tall; Not now is a `ghost` Button 44 tall, 7pt under | `signal-red`, `on-signal`; ghost `ink` |
+| Timekeeping card header | row, 7pt gap, 7pt under: Timer 16, then the role tag (1px border, `radius-tag` 2px, 7pt sides, 3.5pt top and bottom; Label JetBrains Mono 400 `micro` 10/13, uppercase, `tracking-caps-l`) | icon and tag `attention` |
+| Timekeeping card text | title DM Sans 700 `title` 18/22, one line; line Inter `body` 13/17, two lines max, 3.5pt under the title and 10.5pt above the Button | `ink`; line `ink-2` |
+| Timekeeping card action | full-width Button 44 tall: `primary` on duty with no Resume card, `secondary` otherwise | `signal-red`, `on-signal`; or `plate`, `hairline-strong`, `ink` |
 | Invite card | column, 10.5pt gap, padding 14; 1px edge, `radius-button` 3px; sentence Inter `callout` 14 with line height 21; `secondary` Button at the default 56 | `plate`, `hairline-faint`, `ink` |
 
 ## States
@@ -64,6 +68,7 @@ Six shipped pieces. None of them shares a component today: each lives beside the
 | Timekeeper notice | seat ended (amber rule; reason sentence and the tail) or swapped or standby released (plain shell); with `Go live` when the athlete is not live, without it when they are; Go live busy |
 | PracticeOfferCard | shown once to a new athlete with no open match; Not now hides it at once and marks it skipped (replayable from Settings) |
 | ResumeMatchCard | `Match in progress` / `In progress` (status `in_progress`); `Match waiting to start` / `Waiting` (otherwise); body with or without the opponent |
+| TimekeepingResumeCard | seated or live (`pending`, `in_progress`): "You run the clock and record the result."; ended and waiting on the result; recorded and editable (`completed`, before the edit window closes on the server clock); hidden once the edit window closes. CTA `primary` while on duty (`pending` or `in_progress`) and no athlete Resume card shows, `secondary` otherwise |
 | InviteHomeCard | shown only with invites on and no practice offer, resume card or timekeeping card; hidden otherwise |
 
 ## Copy
@@ -78,6 +83,7 @@ Literal strings from code:
 - Standby released: "Not needed this time." / "{timekeeper} is timing this one. Thanks for being up for it." (or "Someone else is timing this one. Thanks for being up for it.") plus "You're still live, so you can be asked for the next match." when live
 - Practice: "Try a practice match", MetaTag "Practice", "Walk through a real Arena match against a practice bot. No rating, nobody else sees it, about a minute.", "Start practice", "Not now"
 - Resume: "Match in progress" / "Match waiting to start", MetaTag "In progress" / "Waiting", "vs {opponent}. Pick up where you left off.", "Resume match →"
+- Timekeeping: role tag "TIMEKEEPER", title "{athleteA} vs {athleteB}", line "You run the clock and record the result." (on duty) / "The result is waiting on you." (ended) with "Back to the match"; or "Result recorded. You can fix it until {4:35 PM}." with "Review result"
 - Invite: "Got a training partner who isn't on ELO RATED yet? Invite them.", "Invite a training partner"
 
 Names are short names (`D. Okafor`). Button labels draw uppercase. Voice: plain, no blame, no exclamation marks.
@@ -99,7 +105,7 @@ Names are short names (`D. Okafor`). Button labels draw uppercase. Voice: plain,
 
 ## Do and don't
 
-- Do keep Home to one Signal Red CTA: Resume or the practice offer, and every other banner action secondary or ghost.
+- Do keep Home to one Signal Red CTA: Resume, the on-duty timekeeping card (only when there is no athlete Resume card) or the practice offer holds it, and every other banner action is secondary or ghost.
 - Do keep the milestone banner to one line; the copy is short by design.
 - Do put the reason first in a timekeeper notice and the reassurance last ("Nothing counts against you.").
 - Don't draw the offline bar red, or add a dismiss to it.
@@ -114,5 +120,6 @@ Names are short names (`D. Okafor`). Button labels draw uppercase. Voice: plain,
 - `apps/mobile/components/dashboard/timekeeper-banners.tsx` (`TimekeeperBanners`, `BannerShell`, `StandbyBanner`, `ReopenRequestBanner`, `NoticeCard`); copy `apps/mobile/lib/match-flow/timekeeper-copy-tks.ts`, `timekeeper-copy.ts`, `timekeeper-notices.ts` (`noticeCopy`)
 - `apps/mobile/components/dashboard/practice-offer-card.tsx`; copy `apps/mobile/lib/practice/constants.ts` (`PRACTICE_OFFER_TITLE`, `PRACTICE_OFFER_BODY`)
 - `apps/mobile/components/dashboard/resume-match-card.tsx`, `home-resume-cards.tsx`
+- `apps/mobile/components/dashboard/timekeeping-resume-card.tsx` (`TimekeepingResumeCard`, `timekeepingCardCopy`); copy `apps/mobile/lib/match-flow/timekeeper-copy.ts` (`TK-H1` to `TK-H9`); on-duty test `isTimekeepingActive` in `apps/mobile/lib/match-flow/timekeeping-match-store.ts`
 - `apps/mobile/components/invite/invite-home-card.tsx`
 - Home order and the one-red rule: `apps/mobile/app/(app)/(tabs)/(home)/index.tsx`
