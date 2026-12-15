@@ -87,8 +87,8 @@
   },
   "lastChange": {
     "by": "Matthew",
-    "at": "2026-10-02T14:13:58Z",
+    "at": "2026-12-15T15:45:00Z",
     "via": "Claude Code",
-    "note": "Initial consolidated kit from jits_web development@69e2e7f: brand book, tokens (dark/light), 20 component cards, cover, logos, icons, fonts."
+    "note": "Full refresh to jits_web main d06ae34a, independently reviewed against the code: new Designing section (process, product principles, screen patterns, handoff checklist); 12 new cards (ReelTile, StoriesViewer, MatchFeedCard, FilmStatus, StatusChip, FormField, SearchSelect, ListRow, SectionHeader, YourNumbersSheet, EmptyState, Banner); existing cards brought in line (five tabs with FILM, TIMEKEEPING chip, winner-only tap marks, sign-based draw delta and more); Decisions with status; Conformance rewritten as status (WP1 to WP7 closed, known code drift listed); Inter italic font; Motion rows reelRevealed, reel progress glide, milestone burst tokens; line references refreshed."
   }
 }
