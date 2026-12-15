@@ -70,7 +70,7 @@ Every text token passes 4.5:1 on every surface in both themes. `plate-bright` is
 
 1. **`signal-red` on light `plate-bright`: 2.89:1.** A red rule or fill on a pressed or selected light surface drops below 3:1. Light `void`, `panel` and `plate` pass (3.21 to 3.98:1).
 2. **`signal-red-lift` on light `panel`, `plate`, `plate-bright`: 2.34 to 2.83:1.** The pressed CTA fill against light surfaces, a documented exception in web `tokens.css:284-290`; the label on it still reads 5.67:1.
-3. **`heat-orange` and `heat-red` on every light surface: 1.93 to 2.92:1.** Both are fixed across themes. The countable embers carry a count (meaning), so in light mode they rely on VoiceOver's count and the opacity floor; WP7's heat sub-palette is the place to give light mode its own heat values.
+3. **`heat-orange` and `heat-red` on every light surface: 1.93 to 2.92:1.** Both are fixed across themes. The countable embers carry a count (meaning), so in light mode they rely on VoiceOver's count and the 0.35 opacity floor. Heat stays fixed in both themes by decision (WP7 shipped `heat-orange` and `heat-red` with one value each).
 4. **`attention-rule` on every light surface: 2.50 to 2.87:1.** The pending StatusPlate's dashed amber edge; the status also carries a word ("pending" state copy), so it is not color-only.
 5. **`hairline` and `hairline-strong`: below 3:1 everywhere (1.60 to 2.24:1).** Fine for decorative separation. Not fine as the only signal of a state: a selected option must also step to `plate-bright` and show an `ink` check glyph, and an input's edge is not its only affordance.
 6. **Gain and loss are told apart by hue alone at the color level.** `gain-green` against `negative` is 1.34:1 (dark) and 1.01:1 (light). The system already compensates: deltas carry an arrow and a sign ("▲ +14", U+2212 minus), outcome tags carry W / L / D letters, and LIVE carries the word. Keep it that way: never show a gain or loss by color alone.
@@ -95,7 +95,7 @@ On-media chrome sits over camera, video or photos, so its ground is unknown. Wor
 | `on-media-ink3` on `on-media-chip` | 5.64 | 5.14 |
 | `on-media-ink-red` on `on-media-chip` | 5.62 | 5.12 |
 
-Rule (the on-media contrast rule, WP7): on-media text sits only on `on-media-badge` or, for the dark inks, the light `on-media-chip`. The scrim, tag and glass fills are grounds for marks and controls; text on them is safe only over dark footage. `on-media-text3` belongs on the badge only (R3 CO-5, A1-4). `__tests__/lib/on-media-tokens.test.ts` recomputes the badge and chip columns above from the tokens and fails if one drops below 4.5:1. Text on a tag fill still ships on the HUD tag, the film tags and the opening-still tag (`hud-tag.tsx`, `match-hero.tsx`, `verdict-hero.tsx`, `poster-card.tsx`, `moment-stepper.tsx`, `angle-switcher.tsx`, `countdown.tsx`); those move to the badge fill in a follow-up (they change pixels on the live and Film Room boards). The camera card's REC tag already sits on the badge.
+Rule (the on-media contrast rule, WP7): on-media text sits only on `on-media-badge` or, for the dark inks, the light `on-media-chip`. The scrim, tag and glass fills are grounds for marks and controls; text on them is safe only over dark footage. `on-media-text3` belongs on the badge only (R3 CO-5, A1-4). `__tests__/lib/on-media-tokens.test.ts` recomputes the badge and chip columns above from the tokens and fails if one drops below 4.5:1. Text on a tag fill still ships on the HUD tag, the film tags and the opening-still tag (`hud-tag.tsx`, `match-hero.tsx`, `verdict-hero.tsx`, `moment-stepper.tsx`, `angle-switcher.tsx`, `countdown.tsx`; the old `poster-card.tsx` has since been deleted); those move to the badge fill in jits-3eeg.9, still open (they change pixels on the live and Film Room boards). The camera card's REC tag already sits on the badge.
 
 ## Reduce Motion
 
@@ -107,7 +107,7 @@ Rule (the on-media contrast rule, WP7): on-media text sits only on `on-media-bad
 
 ## Labels and roles
 
-- Every pressable that acts has `accessibilityRole="button"` and a label. Missing today: the error boundary's "Try again" and "Sign out" (`components/error-boundary.tsx:88,98`, R3 A1-1).
+- Every pressable that acts has `accessibilityRole="button"` and a label. The error boundary's "Try again" and "Sign out" were the last gap (R3 A1-1); both are `Button`s now (`components/error-boundary.tsx:89,92`), which carry the role and label.
 - A `Pressable` with a single `Text` child takes its name from the text; icon-only controls need an explicit label ("Go back" on the AppHeader back button).
 - Text inputs and switches need `accessibilityLabel` set to the visible label; React Native does not link a sibling `Text`. The ui `Switch` requires a `label` prop (it becomes the accessible name), and `EloTextInput` takes its enclosing `EloField` label by default (WP7, R3 A1-2).
 - Tabs expose `accessibilityState.selected` and an `accessibilityValue` for badges ("2 challenges", "3 NEW"; `elo-tab-bar.tsx:66-75`); the countable embers keep the count readable.
@@ -116,7 +116,7 @@ Rule (the on-media contrast rule, WP7): on-media text sits only on `on-media-bad
 
 ## Text size and Dynamic Type
 
-- 10px is the floor (`palette.ts:28`: `text3` is for "labels only, mono 10px and up"). Thirteen sites still render 8 or 9px (R3 A1-3, WP5); only the CountPill digit is sanctioned at 9px.
+- 10px is the floor (`palette.ts:28`: `text3` is for "labels only, mono 10px and up"). WP5 lifted the thirteen 8 and 9px sites the October audit found (R3 A1-3): only the CountPill digit (9px) and the pinned launch-splash sizes fall outside the scale.
 - Fixed-height chrome caps Dynamic Type: `maxFontSizeMultiplier={1.3}` on CountPill, OutlineAction (`MAX_SCALE`), the header status chip and the header rating (`HEADER_ELO_MAX_FONT_SCALE`); the BrandHeader wordmark is capped at 1. Everything else scales.
 - The smallest tappable text is "Not now" (10px `ink-3` underlined mono, `practice-offer-card.tsx:50-57`); check it at large Dynamic Type sizes (R3 A1-5).
 

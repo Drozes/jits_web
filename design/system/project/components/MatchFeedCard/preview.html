@@ -1,0 +1,177 @@
+<!-- @dsCard group="Media" height=1793 width=390 subtitle="Film tab match card and zero state" -->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MatchFeedCard preview</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--void);color:var(--ink);font-family:var(--font-body);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.k{padding:16px;display:flex;flex-direction:column;gap:18px;max-width:100%}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.cell{display:flex;flex-direction:column;gap:6px;min-width:0}
+.cap{font-family:var(--font-mono);font-weight:400;font-size:10px;line-height:14px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-3);margin:0}
+.note{font-family:var(--font-body);font-size:12px;line-height:17px;color:var(--ink-2);margin:0;max-width:358px}
+.tab{font-variant-numeric:tabular-nums}
+.ico{display:block;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+/* media */
+.media{position:relative;width:358px;aspect-ratio:16/9;border-radius:var(--radius-button);border:1px solid var(--hairline);background:var(--plate);overflow:hidden}
+.poster{position:absolute;inset:0;background:linear-gradient(115deg,var(--plate-bright) 0%,var(--plate) 50%,var(--panel) 100%)}
+.poster.dim{opacity:0.38}
+.play{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:var(--radius-plate);border:1px solid var(--on-media-strong);background:var(--on-media-badge);display:flex;align-items:center;justify-content:center;color:var(--on-media-white)}
+.play svg{margin-left:2px;fill:currentColor}
+.badge{position:absolute;top:8px;left:8px}
+.fb{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:var(--radius-tag);border:1px solid;font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:1.68px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.fb.light{background:var(--on-media-chip);color:var(--on-media-ink);border-color:var(--on-media-chip-border)}
+.fb.amber{background:var(--on-media-badge);color:var(--on-media-amber);border-color:var(--on-media-amber-rule)}
+.fb.outline{background:var(--on-media-badge);color:var(--on-media-text);border-color:var(--on-media-strong)}
+.fb.red{background:var(--on-media-badge);color:var(--on-media-red);border-color:var(--on-media-red-rule)}
+.fb.muted{background:var(--on-media-badge);color:var(--on-media-text2);border-color:var(--on-media-strong)}
+.dur{position:absolute;right:8px;bottom:8px;height:20px;padding:0 6px;border-radius:var(--radius-tag);background:var(--on-media-badge);display:flex;align-items:center;font-family:var(--font-mono);font-weight:700;font-size:11px;line-height:14px;letter-spacing:0.56px;color:var(--on-media-white);font-variant-numeric:tabular-nums}
+.prog{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--on-media-track)}
+.prog i{display:block;height:3px;background:var(--on-media-amber)}
+/* opening still */
+.still{position:absolute;inset:0;background:var(--plate);display:flex;flex-direction:column;align-items:center;justify-content:center}
+.pair{display:flex;align-items:center;gap:8px}
+.at{display:flex;align-items:center;justify-content:center;border:1px solid var(--hairline-strong);border-radius:var(--radius-tag);background:var(--plate-bright);font-family:var(--font-heading);font-weight:700;letter-spacing:1.12px;color:var(--ink);flex:none}
+.at40{width:40px;height:40px;font-size:13px;line-height:17px}
+.at24{width:24px;height:24px;font-size:10px;line-height:13px}
+.vs{font-family:var(--font-display);font-size:12px;line-height:16px}
+.scap{margin-top:12px;padding:0 12px;font-family:var(--font-mono);font-weight:500;font-size:10px;line-height:13px;letter-spacing:1.68px;color:var(--ink-2);text-align:center}
+.shelp{margin-top:8px;padding:0 24px;font-family:var(--font-body);font-size:12px;line-height:16px;color:var(--ink-2);text-align:center}
+/* meta */
+.meta{display:flex;gap:10px;padding:12px 0 4px;min-height:56px;align-items:flex-start;width:358px}
+.mcol{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.vsn{font-family:var(--font-heading);font-weight:700;font-size:16px;line-height:21px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mrow{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.tg{display:inline-flex;align-items:center;height:18px;padding:0 5px;border-radius:var(--radius-tag);border:1px solid;font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:1.68px;font-variant-numeric:tabular-nums}
+.tg.w{color:var(--gain-green);border-color:transparent;position:relative}
+.tg.w::after{content:"";position:absolute;inset:-1px;border:1px solid var(--gain-green);border-radius:inherit;opacity:0.5}
+.tg.l{color:var(--negative);border-color:var(--negative)}
+.tg.d{color:var(--ink-2);border-color:var(--hairline-strong)}
+.tg.first{color:var(--ink);border-color:var(--hairline-strong)}
+.tg.disp{color:var(--attention);border-color:var(--attention-rule)}
+.dl{font-family:var(--font-mono);font-weight:700;font-size:12px;line-height:16px;letter-spacing:0.56px;font-variant-numeric:tabular-nums}
+.pend{font-family:var(--font-mono);font-weight:700;font-size:11px;line-height:14px;letter-spacing:1.12px;text-transform:uppercase;color:var(--attention)}
+.dt{font-family:var(--font-mono);font-weight:500;font-size:11px;line-height:14px;letter-spacing:1.12px;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.chev{width:24px;height:44px;display:flex;align-items:center;justify-content:flex-end;color:var(--ink-3);flex:none}
+/* badge strip */
+.strip{position:relative;width:358px;padding:10px;border-radius:var(--radius-button);overflow:hidden;display:flex;flex-wrap:wrap;gap:8px}
+/* ghost + zero */
+.ghost{width:358px;aspect-ratio:16/9;border:1px dashed var(--hairline-strong);border-radius:var(--radius-button);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:0 24px}
+.gin{display:flex;flex-direction:column;align-items:center;gap:12px}
+.qt{width:40px;height:40px;border:1px dashed var(--hairline-strong);border-radius:var(--radius-tag);display:flex;align-items:center;justify-content:center;font-family:var(--font-heading);font-weight:700;font-size:13px;line-height:17px;color:var(--ink-3)}
+.gcap{font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-2);text-align:center}
+.gmeta{display:flex;gap:10px;padding-top:12px;width:358px}
+.fbox{border:1px dashed var(--hairline);border-radius:var(--radius-tag)}
+.zero{display:flex;flex-direction:column;gap:16px;width:358px}
+.zp{display:flex;flex-direction:column;gap:6px}
+.zbar{height:3px;background:var(--hairline-strong)}
+.btn{height:56px;display:flex;align-items:center;justify-content:center;padding:0 16px;border-radius:var(--radius-button);background:var(--signal-red);color:var(--on-signal);font-family:var(--font-heading);font-weight:700;font-size:14px;line-height:18px;letter-spacing:1.12px;text-transform:uppercase}
+.ta{min-height:44px;display:flex;align-items:center;justify-content:center}
+.ta span{display:inline-flex;align-items:center;gap:6px;padding:0 8px;min-height:44px;font-family:var(--font-heading);font-weight:700;font-size:12px;line-height:16px;letter-spacing:1.12px;text-transform:uppercase;color:var(--ink)}
+.zh{display:flex;gap:6px;align-items:flex-start;color:var(--ink-3)}
+.zh svg{margin-top:2px}
+.zh p{margin:0;flex:1;font-family:var(--font-body);font-size:12px;line-height:16px;color:var(--ink-2)}
+</style>
+</head>
+<body>
+<div class="k">
+
+  <div class="cell"><p class="cap">Ready: NEW badge, play glyph, duration; W, FIRST WIN</p>
+    <div>
+      <div class="media"><div class="poster"></div>
+        <div class="play"><svg class="ico" width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg></div>
+        <span class="badge"><span class="fb light">NEW</span></span>
+        <span class="dur">4:12</span>
+      </div>
+      <div class="meta"><span class="at at24">DO</span>
+        <div class="mcol"><span class="vsn">vs D. Okafor</span>
+          <div class="mrow"><span class="tg w">W</span><span class="dl" style="color:var(--gain-green)">&#9650; +14</span><span class="dt">&middot; SEP 27</span><span class="tg first">FIRST WIN</span></div>
+        </div>
+        <span class="chev"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="cell"><p class="cap">Processing: uploading 43% (poster dimmed); L</p>
+    <div>
+      <div class="media"><div class="poster dim"></div>
+        <span class="badge"><span class="fb amber">UPLOADING 43%</span></span>
+        <div class="prog"><i style="width:43%"></i></div>
+      </div>
+      <div class="meta"><span class="at at24">MP</span>
+        <div class="mcol"><span class="vsn">vs M. Park</span>
+          <div class="mrow"><span class="tg l">L</span><span class="dl" style="color:var(--negative)">&#9660; &minus;9</span><span class="dt">&middot; SEP 24</span></div>
+        </div>
+        <span class="chev"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="cell"><p class="cap">No film: opening still and helper; D</p>
+    <div>
+      <div class="media"><div class="still">
+        <div class="pair"><span class="at at40">AL</span><span class="vs" style="color:var(--signal-red-text)">VS</span><span class="at at40">JS</span></div>
+        <span class="scap">NO FILM FOR THIS ONE</span>
+        <span class="shelp">Turn on filming at the face-off.</span>
+      </div></div>
+      <div class="meta"><span class="at at24">JS</span>
+        <div class="mcol"><span class="vsn">vs J. Silva</span>
+          <div class="mrow"><span class="tg d">D</span><span class="dl" style="color:var(--ink-2)">&plusmn; 0</span><span class="dt">&middot; SEP 20</span></div>
+        </div>
+        <span class="chev"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
+      </div>
+    </div>
+    <p class="note">The red VS is brand chrome on the fallback art (README decision 12), not a CTA. The helper shows under the first no-film card on the screen only.</p>
+  </div>
+
+  <div class="cell"><p class="cap">Meta row: disputed (rating Pending), FIRST MATCH</p>
+    <div class="meta"><span class="at at24">AR</span>
+      <div class="mcol"><span class="vsn">vs A. Reyes</span>
+        <div class="mrow"><span class="tg w">W</span><span class="pend">Pending</span><span class="dt">&middot; SEP 18</span><span class="tg disp">DISPUTED</span></div>
+      </div>
+      <span class="chev"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
+    </div>
+    <div class="meta"><span class="at at24">KT</span>
+      <div class="mcol"><span class="vsn">vs K. Tanaka</span>
+        <div class="mrow"><span class="tg l">L</span><span class="dl" style="color:var(--negative)">&#9660; &minus;6</span><span class="dt">&middot; SEP 02</span><span class="tg first">FIRST MATCH</span></div>
+      </div>
+      <span class="chev"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
+    </div>
+  </div>
+
+  <div class="cell"><p class="cap">Film badge tones (over a poster)</p>
+    <div class="strip"><div class="poster"></div>
+      <span class="fb light" style="position:relative">NEW</span>
+      <span class="fb outline" style="position:relative">BREAKDOWN READY</span>
+      <span class="fb amber" style="position:relative">ANALYZING 3/7</span>
+      <span class="fb amber" style="position:relative">WAITING 8:12</span>
+      <span class="fb amber" style="position:relative">UPLOAD PAUSED</span>
+      <span class="fb red" style="position:relative">FAILED</span>
+      <span class="fb red" style="position:relative">DIDN'T UPLOAD</span>
+      <span class="fb muted" style="position:relative">NO FILM</span>
+    </div>
+  </div>
+
+  <div class="cell"><p class="cap">Zero state: ghost card, progress, one red CTA</p>
+    <div class="zero">
+      <div>
+        <div class="ghost"><div class="gin">
+          <div class="pair"><span class="at at40" style="opacity:0.5">AL</span><span class="vs" style="color:var(--ink-3)">VS</span><span class="qt">?</span></div>
+          <span class="gcap">Your first match will show up here</span>
+        </div></div>
+        <div class="gmeta"><span class="fbox" style="width:24px;height:24px;flex:none"></span><span style="flex:1;display:flex;flex-direction:column;gap:8px;padding-top:3px"><span class="fbox" style="width:45%;height:9px"></span><span class="fbox" style="width:30%;height:8px"></span></span></div>
+      </div>
+      <div class="zp"><span class="gcap" style="text-align:left">0 of 1 matches to your first highlight</span><span class="zbar"></span></div>
+      <div class="btn">Find a match in the Arena</div>
+      <div class="ta"><span><svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" x2="19" y1="8" y2="14"/><line x1="22" x2="16" y1="11" y2="11"/></svg>Challenge a friend</span></div>
+      <div class="zh"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></svg><p>Turn on filming at the face-off and we cut your best moments into a highlight.</p></div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

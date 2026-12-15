@@ -37,26 +37,26 @@ The mobile scale is Tailwind's default (no `spacing` extension in `tailwind.conf
 In CSS the dotted names are escaped: `var(--space-0\.5)`, `var(--space-1\.5)`, `var(--space-2\.5)`.
 
 - Pad a `Plate` with `space-4` (14px).
-- Keep screen content `gutter` (16px) from the screen edges: `PageContainer` (`page-container.tsx:33`) and the header bars (`app-header.tsx:71`) use a literal 16, widened by the safe-area inset in landscape.
+- Keep screen content `gutter` (16px) from the screen edges: `PageContainer` (`page-container.tsx:32`) and the header bars (`app-header.tsx:72-73`) use a literal 16, widened by the safe-area inset in landscape.
 - Leave room for the tab bar: `PageContainer` pads the bottom 96px plus the inset (16px plus inset on screens with no tab bar).
-- Prefer steps over literals. The match flow still has 106 off-grid inline paddings (R3 MF-6).
+- Prefer steps over literals. The October audit counted 106 off-grid inline paddings in the match flow (R3 MF-6); new code uses the steps.
 
 ## Radius
 
 | Token | Value | Tailwind (mobile) | Use |
 |---|---|---|---|
-| `radius-tag` | 2px | `rounded-xs` (60 uses) | Tags, chips, MetaTag, Avatar32, OutlineAction, StripShell, CountPill |
-| `radius-button` | 3px | `rounded-sm` (38) | Buttons (CtaButton, FightButton, glass buttons) |
-| `radius-plate` | 4px | `rounded-md` (47) | THE default: plates, cards, rating tiles, toasts, popovers |
-| `radius-sheet` | 8px | `rounded-lg` (5) | Sheets and modals only, the ceiling |
-| `radius-round` | 9999px | `rounded-full` (14) | Live dots, status dots and seek markers only (D-6: play buttons and check badges are not dots) |
+| `radius-tag` | 2px | `rounded-xs` (72 uses) | Tags, chips, MetaTag, Avatar32, OutlineAction, StripShell, CountPill |
+| `radius-button` | 3px | `rounded-sm` (25) | Buttons (`Button` and its wrappers, glass buttons; `BUTTON_RADIUS` in `button.tsx`) |
+| `radius-plate` | 4px | `rounded-md` (56) | THE default: plates, cards, rating tiles, toasts, popovers |
+| `radius-sheet` | 8px | `rounded-lg` (7) | Sheets and modals only, the ceiling |
+| `radius-round` | 9999px | `rounded-full` (15) | Live dots, status dots, seek markers and the notification unread dot only (D-6: play buttons and check badges are not dots; the ones still round are listed in Decisions, item 15) |
 
-Sources: `tailwind.config.js` `theme.extend.borderRadius`, `FIGHT_RADIUS` (`fight-tokens.ts:9`), `BROADCAST_RADIUS` (`broadcast-tokens.ts`), `PROMPT_RADIUS = 8` (`challenge-prompt-sheet.tsx:89`).
+Sources: `tailwind.config.js` `theme.extend.borderRadius`, `FIGHT_RADIUS` (`fight-tokens.ts:9`), `BROADCAST_RADIUS` (`broadcast-tokens.ts`), `PROMPT_RADIUS = 8` (`challenge-prompt-sheet.tsx:97`).
 
 - Corners are sharp. Nothing exceeds `radius-sheet`.
 - A bottom sheet takes `radius-sheet` on its top corners only, with a square bottom. Every gorhom sheet takes `useSheetChrome()` (`components/ui/sheet.tsx`, `SHEET_RADIUS` 8), which also zeroes gorhom's default 15px radius (WP1).
 - Web Tailwind `rounded-sm` is 2px, not 3px; the token is 3px.
-- `Avatar32` is a 2px-radius square in code, while the old DESIGN.md says avatars are circular. See Open decisions in the README.
+- `Avatar32` is a 2px-radius square in code, while the old DESIGN.md says avatars are circular. See Decisions in the README (item 6).
 
 ## Borders
 
@@ -70,18 +70,18 @@ Sources: `tailwind.config.js` `theme.extend.borderRadius`, `FIGHT_RADIUS` (`figh
 
 ## Shadows
 
-None. There is no shadow token family and there will not be one. Hierarchy comes from surface steps (`void`, `panel`, `plate`, `plate-bright`) and hairlines. The toast zeroes its shadow explicitly (`components/ui/toast.tsx:133`). The single shadow in the app is the launch splash's text halo (`splash-statement.tsx:241-243`), sanctioned for that moment only. No gradients either, except camera scrims.
+None. There is no shadow token family and there will not be one. Hierarchy comes from surface steps (`void`, `panel`, `plate`, `plate-bright`) and hairlines. The toast zeroes its shadow explicitly (`components/ui/toast.tsx:188`). The single shadow in the app is the launch splash's text halo (`splash-statement.tsx:284-286`), sanctioned for that moment only. No gradients either, except camera scrims and the steel sheen (`components/ui/steel-sheen.tsx`, the Ambient highlight that crosses the one waiting-on-you button; see Motion).
 
 ## Sizes
 
 | Token | Value | Use |
 |---|---|---|
-| `size-header` | 56px | Header bar height, plus the top inset (`app-header.tsx:69`) |
-| `size-button` | 56px | FightButton default height (`fight-ui.tsx:113`) |
+| `size-header` | 56px | Header bar height, plus the top inset (`app-header.tsx:70`) |
+| `size-button` | 56px | `Button` default height (`BUTTON_HEIGHT`, `components/ui/elo-system/button.tsx:45`; FightButton is now a thin wrapper of `Button`) |
 | `size-hit` | 44px | Minimum touch target; OutlineAction reaches it with an 8px vertical `hitSlop` |
 | `size-action` | 28px | OutlineAction (`h-8`), Avatar32 (`w-8 h-8`; 28px on device despite the name) |
-| `size-tab-icon` | 18px | Tab bar icons (`elo-tab-bar.tsx:260`) |
-| `size-live-dot` | 7px | LiveDot default (`live-pill.tsx:63`) |
+| `size-tab-icon` | 18px | Tab bar icons (`elo-tab-bar.tsx:261`) |
+| `size-live-dot` | 7px | LiveDot default (`live-pill.tsx:65`) |
 | `safe-top` | 47px | Top safe area for 390px frames (`design/native-screens/BUILD-SPEC.md:123`) |
 | `safe-bottom` | 34px | Bottom safe area (`BUILD-SPEC.md:124`) |
 
@@ -94,7 +94,7 @@ Other fixed sizes live with their components: the live broadcast HUD uses `BROAD
 | `opacity-disabled` | 0.5 | The one disabled style: `DISABLED_OPACITY` in `components/ui/elo-system/button.tsx`, used by `Button`, `OutlineAction` and the Arena controls (WP3). `__tests__/components/ui/one-button-guard.test.ts` fails on any 0.6 dim (`opacity: 0.6` or an `opacity-60` class) except three reviewed ones: the challenge prompt busy dims (Adding Flare), the Mat Board locked live toggle (locked, not disabled) and the face-off Cancel match pressed / cancelling dip |
 | `opacity-pressed` | 0.7 | Press dip on rows, chips and ghost links that do not scale (`active:opacity-70`, `StatePressable dim`, `Button` ghost; `PRESSED_OPACITY`) |
 | `opacity-reduced-press` | 0.85 | PressableScale's dip under Reduce Motion (`pressable-scale.tsx:45`) |
-| `opacity-ember-min` | 0.35 | Countable embers never fade below this (`arena-tab-icon.tsx:143`) |
+| `opacity-ember-min` | 0.35 | Countable embers never fade below this (`arena-tab-icon.tsx:148`) |
 
 ## Screen frame
 

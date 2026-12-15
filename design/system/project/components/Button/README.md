@@ -1,8 +1,8 @@
 # Button
 
-Button is the one brand button of the kit (work package WP3): Signal Red primary, plate-and-hairline secondary, text-only ghost and an outlined destructive, all on `PressableScale` so every press scales to 0.97.
+Button is the one brand button of the kit: Signal Red primary, plate-and-hairline secondary, text-only ghost and an outlined destructive, all on `PressableScale` so every press scales to 0.97.
 
-**Status: Shipped (WP3, bead jits-3eeg.4).** `apps/mobile/components/ui/elo-system/button.tsx` is the one button, built from `FightButton`'s API; `FightButton` is now a thin match-flow alias of it. It replaced the auth `CtaButton`/`SecondaryButton`/`TertiaryButton`/`DestructiveButton`, `ViewerButton`, `PracticeButton`, about ten hand-rolled red CTAs and four hand-rolled secondary buttons, and the legacy shadcn `Button` everywhere except the update banner (WP4 restyles that and deletes the shadcn file). The preview's bottom row still shows the retired auth buttons for comparison.
+**Status: Shipped.** `apps/mobile/components/ui/elo-system/button.tsx` is the one button, built from `FightButton`'s API; `FightButton` is a thin match-flow alias of it. It replaced the auth `CtaButton`/`SecondaryButton`/`TertiaryButton`/`DestructiveButton`, `ViewerButton`, `PracticeButton`, the hand-rolled red CTAs and secondary buttons, and the legacy shadcn `Button` (the shadcn file is deleted; the update banner uses this Button too).
 
 ## Props, variants, states
 
@@ -53,11 +53,11 @@ Registry row **Press scale** (Reactive): press-in to `PRESS_SCALE` 0.97 over `du
 - Alias: `apps/mobile/components/match-flow/fight/fight-ui.tsx` (`FightButton`).
 - Rows, chips and toggles that do not scale use `StatePressable dim` (`PRESSED_OPACITY` 0.7, `apps/mobile/components/ui/state-pressable.tsx`).
 - Guard: `apps/mobile/__tests__/components/ui/one-button-guard.test.ts`.
-- Work package: WP3 in Conformance (findings BT-1 to BT-7, SC-3, A1-1 error boundary, MO-9).
+- History: Conformance findings BT-1 to BT-7, SC-3, A1-1 (error boundary) and MO-9, all closed by this Button.
 
 ## Web twin and parity
 
-Web uses the shadcn `apps/web/components/ui/button.tsx` with a CSS `:active` press (`scale 0.98`, `opacity 0.9`). There is no web twin of the target Button yet; the web press scale is 0.98, mobile 0.97.
+Web uses the shadcn `apps/web/components/ui/button.tsx` with a CSS `:active` press (`scale 0.98`, `opacity 0.9`). There is no web twin of this Button yet; the web press scale is 0.98, mobile 0.97.
 
 ## Do and don't
 
