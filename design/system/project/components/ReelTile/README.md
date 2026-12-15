@@ -35,7 +35,7 @@ ReelTile is one highlight in a horizontal reel row: a 9:16 poster inside a 2px r
 | `ready` | no poster | Clapperboard 18 `ink-3` on `plate-bright`. |
 | `building` | step 1 / step 2 | `Finding your best moments` / `Cutting your highlight`, step bar, `Step 1 of 2` / `Step 2 of 2`. Caption `vs {name}`, meta `Usually 1 to 3 minutes`. Never a ring. |
 | `building` | waiting | Countdown only: `Waiting 8:12` drawn uppercase (`WAITING 8:12`), from the server clock; `Any second now` at zero. |
-| `ghost` | `first_highlight` / `next_highlight` | `Your first highlight lands here` / `Record your next match to get a highlight`; the next_highlight ghost on Film carries the caption meta `Turn on filming at the face-off.` A faint ghost (0.4 opacity, outline and icon only, no copy) fills the rest of a short row; it is hidden from accessibility and not pressable. |
+| `ghost` | `first_highlight` / `next_highlight` | `Your first highlight lands here` / `Record your next match to get a highlight`; the next_highlight ghost carries the caption meta `Turn on filming at the face-off.` A faint ghost (0.4 opacity, outline and icon only, no copy) fills the rest of a short row; it is hidden from accessibility and not pressable. |
 | `cta` | `first_highlight` / `find_match` | `Get your first highlight` / `Find a match`. Opens the Arena tab. |
 | `see_all` | | Opens the Film tab. |
 | `skeleton` | | While the row loads. Scrolling is off while loading. |

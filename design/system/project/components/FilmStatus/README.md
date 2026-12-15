@@ -39,7 +39,8 @@ FilmStatus covers the two shipped surfaces that tell an athlete where their matc
 | Row helper | Inter 12/16, `ink-2`. |
 | Uploading row | The 2 tall track 3 under the helper (`ink-2` fill) and `43%` (mono 700 13/17, `ink-2`) centered on the right. |
 | Watch row | A playable angle is one button (min 44 tall): duration (mono 500 12/16, `ink-2`) and ChevronRight 16 `ink-2`, 8 apart, on the right. |
-| Row action | At most one, beside the row: secondary `Try again` (44), or a ghost Button (no fill, DM Sans 700 13/17 uppercase, `ink`, 8 side padding): `Discard recording`, `I didn't film this`, `Stop reminders`. |
+| Watch row on match detail | Each playable row also carries Save: Watch (flex 1) then the Save control, 4 apart, centered, the row's rule under both. Save is 64 wide and 44 tall, a Download 20 icon in `ink-2` (a secondary control, never red), labelled `Save video to Photos`. While saving it shows a small spinner and `43%` (mono 11/14 `caption`, `ink-2`, tabular) at the same width and takes no second press. Only for an athlete of the match; the verdict and the timekeeper's film page pass no row action, so their playable rows are Watch alone. |
+| Row action | Non-playable rows only, at most one, beside the row: secondary `Try again` (44), or a ghost Button (no fill, DM Sans 700 13/17 uppercase, `ink`, 8 side padding): `Discard recording`, `I didn't film this`, `Stop reminders`. |
 
 Tone colors: progress `ink-2`, waiting and paused `attention`, done `ink-2`, negative `signal-red-text`, info `ink-3`.
 
@@ -66,7 +67,7 @@ Tone colors: progress `ink-2`, waiting and paused `attention`, done `ink-2`, neg
 
 ## Copy
 
-Literal from code. Strip: `Uploading match video`, `Upload paused`, `Needs your OK`, `Didn't upload`, `Match video uploaded`, `Details`, `Try again`. Plate title: `Film status` (`Film` on the verdict). Row labels: `Your angle`, `{Name}'s angle`; chips `Best angle`, `Timekeeper`. Row tags: `Not uploaded`, `Uploading`, `Paused`, `Needs your OK`, `Didn't upload`, `Processing`, `Analyzing`, `Ready to watch`, `Analysis failed · may still play`, `Not used`, `Waiting for your phone`, `Waiting for their phone`, `Not in your highlight`. Row helpers include `Your film keeps uploading if you leave the app.` (or `Keep ELO RATED open until your film uploads.`), `It uploads when ELO RATED is open on {name}'s phone.`, `The upload didn't finish.`, `The clip isn't on this phone anymore.`, `Allow AI processing to upload this clip.`. Copy is uppercased by the component, not in the strings.
+Literal from code. Strip: `Uploading match video`, `Upload paused`, `Needs your OK`, `Didn't upload`, `Match video uploaded`, `Details`, `Try again`. Plate title: `Film status` (`Film` on the verdict). Row labels: `Your angle`, `{Name}'s angle`; chips `Best angle`, `Timekeeper`. Row tags: `Not uploaded`, `Uploading`, `Paused`, `Needs your OK`, `Didn't upload`, `Processing`, `Analyzing`, `Ready to watch`, `Analysis failed · may still play`, `Not used`, `Waiting for your phone`, `Waiting for their phone`, `Not in your highlight`. Row helpers include `Your film keeps uploading if you leave the app.` (or `Keep ELO RATED open until your film uploads.`), `It uploads when ELO RATED is open on {name}'s phone.`, `The upload didn't finish.`, `The clip isn't on this phone anymore.`, `Allow AI processing to upload this clip.`. Save on match detail: `Save video to Photos`, `Saving video 43%` while saving, toast `Saved to Photos`. Copy is uppercased by the component, not in the strings.
 
 ## Tokens used
 
@@ -80,12 +81,12 @@ No Motion registry row. Both surfaces change on real state only: the percent and
 
 - Strip: one button per state with its own label: `Uploading match video, 43 percent. Opens the match.`, `Upload paused. Opens the match.`, `Your match video needs your OK to upload. Opens the match.`, `Your match video didn't upload. Opens the match.`, `Your match video didn't upload. The clip isn't on this phone anymore. Details.`, `Match video uploaded.` Try again reads `Try again: upload match video`.
 - Plate: the title is a header; the countdown tag is spoken in words (`8 minutes 12 seconds left`); the phase line and helper are one element.
-- A non-playable row is one element; an uploading row has the progressbar role (0 to 100). A playable row is a button labelled `Watch your angle` or `Watch D. Okafor's angle` (plus `, Best angle`), with the tag and helper as its hint.
+- A non-playable row is one element; an uploading row has the progressbar role (0 to 100). A playable row is a button labelled `Watch your angle` or `Watch D. Okafor's angle` (plus `, Best angle`), with the tag and helper as its hint. On match detail the Save control beside it is its own button, never inside Watch: `Save video to Photos`, busy while saving and read as `Saving video 43%`.
 - Every action is 44 tall; Discard is never red.
 
 ## Source
 
-`apps/mobile/components/video-status/upload-strip.tsx`, `upload-strip-slots.tsx`, `film-status-plate.tsx`, `film-status-header.tsx`, `film-status-row.tsx`, `film-row-info.tsx`, `film-status-bits.tsx`; models and copy `apps/mobile/lib/video/upload-strip.ts`, `film-status.ts`, `video-status-copy.ts`, `upload-copy.ts`, `use-upload-actions.ts`; Button `apps/mobile/components/ui/elo-system/button.tsx`.
+`apps/mobile/components/video-status/upload-strip.tsx`, `upload-strip-slots.tsx`, `film-status-plate.tsx`, `film-status-header.tsx`, `film-status-row.tsx`, `film-row-info.tsx`, `film-status-bits.tsx`; Save `apps/mobile/components/match-detail/film-save-button.tsx` (passed as `rowAction` by `apps/mobile/app/(app)/match-detail/[matchId].tsx`); models and copy `apps/mobile/lib/video/upload-strip.ts`, `film-status.ts`, `video-status-copy.ts`, `upload-copy.ts`, `use-upload-actions.ts`, Save copy `apps/mobile/lib/highlight-share/film-save.ts` (`FILM_SAVE_COPY`); Button `apps/mobile/components/ui/elo-system/button.tsx`.
 
 ## Web twin and parity
 
@@ -94,7 +95,8 @@ None. Uploads happen from the phone.
 ## Do and don't
 
 - Do keep amber for waiting, paused and consent, and `signal-red-text` only for a failure that needs a retry.
-- Do keep Try again secondary and Discard ghost: neither surface has a Signal Red fill.
+- Do keep Try again secondary, Discard ghost and Save an `ink-2` icon: neither surface has a Signal Red fill.
+- Do keep one action per non-playable row; a playable row on match detail pairs Watch with Save, as two separate buttons.
 - Do let the phase tag carry the countdown; never add a second timer.
 - Don't use Gain Green for ready or uploaded; those are `ink-2` checks.
 - Don't place the strip on a screen yourself; it is mounted once by the layouts.
