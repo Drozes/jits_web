@@ -4,7 +4,7 @@
 
 ELO RATED is a ranked-match app for Brazilian jiu-jitsu. Athletes go live in the **Arena**, challenge someone close to their rating and weight, roll, confirm the result, and watch their **ELO** move. Every match is ranked. The product should feel like premium sports tech (think timing screens and broadcast graphics): dark, precise, data-forward, and quiet until something real happens.
 
-This system describes the mobile app (`apps/mobile` in jits_web), which is the source of truth. Web appears only as parity notes. Read this page first. If you are designing something new (a screen, a flow or a redesign), read [Designing new screens](#designing-new-screens) next: it holds the process, the product principles and the screen patterns every new design follows. The sections, in reading order: [Designing new screens](#designing-new-screens), [Color](#color), [Typography](#typography-1), [Layout](#layout), [Motion](#motion-1), [Accessibility](#accessibility), [Components](#components), [Conformance](#conformance), [Legacy](#legacy-retired-wp4).
+This system describes the mobile app (`apps/mobile` in jits_web), which is the source of truth. Web appears only as parity notes. Read this page first. If you are designing something new (a screen, a flow or a redesign), read [Designing new screens](#designing-new-screens) next: it holds the process, the product principles and the screen patterns every new design follows. Designing opens with [Using this with Claude](#using-this-with-claude): ready-to-copy prompts for designing with Claude. The sections, in reading order: [Designing new screens](#designing-new-screens), [Color](#color), [Typography](#typography-1), [Layout](#layout), [Motion](#motion-1), [Accessibility](#accessibility), [Components](#components), [Conformance](#conformance), [Legacy](#legacy-retired-wp4).
 
 ## Voice and copy
 
@@ -115,6 +115,39 @@ Two links hold all the design work:
 
 - **The canvas, "ELO RATED Native Screens":** https://claude.ai/artifact/PJWm2WeqsG56HS13jHsd5D. Every screen design lives here, the real app and every proposal.
 - **This design system, "ELO RATED Design System":** https://claude.ai/artifact/NkvxzxKo3R7acP5j6aRTTe. The colors, type, spacing, motion and component cards every design is built from.
+
+### Using this with Claude
+
+You do not need to know the tokens or the code to design with Claude. Give Claude the two links above and say what you want. Claude reads this design system first (the brand rules, then this page) and builds from it.
+
+**Before you start:** both links must be shared with you, or Claude cannot open them. Ask Mattie if a link says you do not have access.
+
+**Copy one of these prompts and fill in the brackets.**
+
+To design something new:
+
+> Design [what you want, for example: a gym leaderboard section on Home that shows my gym-mates' ratings]. Use the ELO RATED Design System, https://claude.ai/artifact/NkvxzxKo3R7acP5j6aRTTe: read its README and the Designing section first and follow them. Draw it at 390 px wide in dark mode, on a new "Proposed ([today's date] [topic])" page of the ELO RATED Native Screens canvas, https://claude.ai/artifact/PJWm2WeqsG56HS13jHsd5D. Never change the "Current app" page. Draw every state (loading, empty, error, the normal state) and list every piece of text in a copy deck.
+
+To change something that already exists:
+
+> Propose a change to [the screen, for example: the Rankings tab] so that [the goal]. Start from its board on the "Current app" page of the ELO RATED Native Screens canvas, https://claude.ai/artifact/PJWm2WeqsG56HS13jHsd5D, and follow the ELO RATED Design System, https://claude.ai/artifact/NkvxzxKo3R7acP5j6aRTTe (README and Designing first). Put the proposal on a new "Proposed" page and leave "Current app" untouched.
+
+To revise after feedback:
+
+> Here is the feedback on [the proposal]: [the feedback]. Make the revision as a new row of boards under the old ones. Do not edit the existing options.
+
+To check a design before handing it over:
+
+> Check [the proposal page or board] against the ELO RATED Design System, https://claude.ai/artifact/NkvxzxKo3R7acP5j6aRTTe. List every place it breaks a rule (colors, one red action per screen, type sizes, corners, copy voice, every state drawn, accessibility), with the fix for each.
+
+**Where to use it**
+
+- **Claude Design or a claude.ai chat:** paste the prompt as is. Claude opens both links itself.
+- **Claude Code in the jits_web repo:** the same rules are in the repo, so you can say "follow DESIGN.md and design/system/project" instead of the system link. The project CLAUDE.md already tells Claude how to publish to the canvas.
+
+**What good output looks like:** new boards on a "Proposed" page, built only from this system's colors, type and component cards. The proposal also has a copy deck with every string, and every state drawn. Anything Claude could not decide is listed as an open question for Mattie. If you see a color, font or rounded corner that is not in this system, ask Claude to fix it against the system.
+
+**What Claude will not do for you:** share the canvas or this system with someone, or ship a design to the app. Sharing is the Share button on each link. Shipping goes through the steps in "How a new design gets made" below.
 
 ### How a new design gets made
 
