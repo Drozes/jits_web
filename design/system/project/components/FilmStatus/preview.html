@@ -1,0 +1,162 @@
+<!-- @dsCard group="Status" height=1430 width=390 subtitle="Upload strip and Film status plate" -->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FilmStatus preview</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--void);color:var(--ink);font-family:var(--font-body);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.k{padding:16px;display:flex;flex-direction:column;gap:18px;max-width:100%}
+.cell{display:flex;flex-direction:column;gap:6px;min-width:0}
+.cap{font-family:var(--font-mono);font-weight:400;font-size:10px;line-height:14px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-3);margin:0}
+.note{font-family:var(--font-body);font-size:12px;line-height:17px;color:var(--ink-2);margin:0;max-width:358px}
+.bleed{margin:0 -16px}
+.ico{display:block;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+/* upload strip */
+.strip{background:var(--panel);border-top:1px solid var(--hairline-strong);width:390px}
+.srow{display:flex;align-items:center;gap:10px;padding:0 14px}
+.sp{flex:1;min-width:0;display:flex;align-items:center;gap:8px;min-height:44px;padding:6px 0}
+.stx{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.slab{font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:1.68px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shelp{font-family:var(--font-body);font-size:11px;line-height:14px;color:var(--ink-2)}
+.spct{font-family:var(--font-mono);font-weight:700;font-size:12px;line-height:16px;color:var(--ink);font-variant-numeric:tabular-nums}
+.sdet{font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:1.68px;color:var(--ink)}
+.track{height:2px;background:var(--hairline-strong)}
+.track i{display:block;height:2px;background:var(--ink-2)}
+.btn2{height:44px;display:inline-flex;align-items:center;justify-content:center;padding:0 16px;border-radius:var(--radius-button);background:var(--plate);border:1px solid var(--hairline-strong);font-family:var(--font-heading);font-weight:700;font-size:14px;line-height:18px;letter-spacing:1.12px;text-transform:uppercase;color:var(--ink);white-space:nowrap;flex:none}
+.ghost{min-height:44px;display:inline-flex;align-items:center;padding:0 8px;font-family:var(--font-heading);font-weight:700;font-size:13px;line-height:17px;letter-spacing:1.12px;text-transform:uppercase;color:var(--ink)}
+/* plate */
+.plate{width:358px;background:var(--plate);border:1px solid var(--hairline);border-radius:var(--radius-plate);padding:14px 14px 2px;display:flex;flex-direction:column;gap:8px}
+.ph{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.pt{font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:2.52px;color:var(--ink)}
+.tag{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:var(--radius-tag);border:1px solid;font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:1.68px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pl{display:flex;flex-direction:column;gap:4px}
+.line{font-family:var(--font-body);font-weight:500;font-size:14px;line-height:18px;color:var(--ink)}
+.help{font-family:var(--font-body);font-size:12px;line-height:16px;color:var(--ink-2)}
+.rows{border-top:1px solid var(--hairline);margin-top:4px}
+.r{display:flex;align-items:flex-start;gap:10px;padding:12px 0;min-height:44px}
+.r+.r{border-top:1px solid var(--hairline)}
+.rg{width:16px;padding-top:1px;flex:none}
+.ri{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.rl{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.rn{font-family:var(--font-heading);font-weight:700;font-size:13px;line-height:17px;letter-spacing:0.56px;color:var(--ink);white-space:nowrap}
+.chip{display:inline-flex;align-items:center;height:18px;padding:0 5px;border-radius:var(--radius-tag);border:1px solid var(--hairline-strong);font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:1.68px;color:var(--ink-2)}
+.rt{font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:1.68px;font-variant-numeric:tabular-nums}
+.rtail{display:flex;align-items:center;gap:8px;align-self:center;color:var(--ink-2)}
+.dur{font-family:var(--font-mono);font-weight:500;font-size:12px;line-height:16px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.rpct{font-family:var(--font-mono);font-weight:700;font-size:13px;line-height:17px;color:var(--ink-2);align-self:center;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<div class="k">
+
+  <div class="cell"><p class="cap">Upload strip: uploading 43%</p>
+    <div class="bleed"><div class="strip">
+      <div class="srow"><div class="sp">
+        <span style="color:var(--ink-2)"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg></span>
+        <span class="stx"><span class="slab" style="color:var(--ink)">UPLOADING MATCH VIDEO</span></span>
+        <span class="spct">43%</span>
+        <span style="color:var(--ink-2)"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
+      </div></div>
+      <div class="track"><i style="width:43%"></i></div>
+    </div></div>
+  </div>
+
+  <div class="cell"><p class="cap">Upload strip: paused, Try again</p>
+    <div class="bleed"><div class="strip">
+      <div class="srow"><div class="sp">
+        <span style="color:var(--attention)"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></svg></span>
+        <span class="stx"><span class="slab" style="color:var(--attention)">UPLOAD PAUSED</span></span>
+      </div><span class="btn2">Try again</span></div>
+    </div></div>
+  </div>
+
+  <div class="cell"><p class="cap">Upload strip: needs your OK</p>
+    <div class="bleed"><div class="strip">
+      <div class="srow"><div class="sp">
+        <span style="color:var(--attention)"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></svg></span>
+        <span class="stx"><span class="slab" style="color:var(--attention)">NEEDS YOUR OK</span><span class="shelp">Allow AI processing to upload this clip.</span></span>
+      </div><span class="btn2">Try again</span></div>
+    </div></div>
+  </div>
+
+  <div class="cell"><p class="cap">Upload strip: didn't upload</p>
+    <div class="bleed"><div class="strip">
+      <div class="srow"><div class="sp">
+        <span style="color:var(--signal-red-text)"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span>
+        <span class="stx"><span class="slab" style="color:var(--signal-red-text)">DIDN'T UPLOAD</span><span class="shelp">The upload didn't finish.</span></span>
+      </div><span class="btn2">Try again</span></div>
+    </div></div>
+  </div>
+
+  <div class="cell"><p class="cap">Upload strip: uploaded</p>
+    <div class="bleed"><div class="strip">
+      <div class="srow"><div class="sp">
+        <span style="color:var(--ink-2)"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span>
+        <span class="stx"><span class="slab" style="color:var(--ink)">MATCH VIDEO UPLOADED</span></span>
+      </div></div>
+    </div></div>
+    <p class="note">App-wide: above the tab bar on the tabs, at the bottom of a pushed screen. It shows while a clip from this phone uploads or needs attention, and flashes Match video uploaded when done.</p>
+  </div>
+
+  <div class="cell"><p class="cap">Film status plate: waiting for an angle</p>
+    <div class="plate">
+      <div class="ph"><span class="pt">FILM STATUS</span><span class="tag" style="color:var(--attention);border-color:var(--attention-rule)">8:12 LEFT</span></div>
+      <div class="pl"><span class="line">Waiting up to 10 min for D. Okafor's angle.</span><span class="help">Your highlight uses it if it arrives. If not, we build it from what's in.</span></div>
+      <div class="rows">
+        <div class="r">
+          <span class="rg" style="color:var(--ink-2)"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span>
+          <span class="ri"><span class="rl"><span class="rn">YOUR ANGLE</span><span class="chip">BEST ANGLE</span></span><span class="rt" style="color:var(--ink-2)">READY TO WATCH</span></span>
+          <span class="rtail"><span class="dur">4:12</span><svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
+        </div>
+        <div class="r">
+          <span class="rg" style="color:var(--attention)"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></span>
+          <span class="ri"><span class="rl"><span class="rn">D. OKAFOR'S ANGLE</span></span><span class="rt" style="color:var(--attention)">WAITING FOR THEIR PHONE</span><span class="help">It uploads when ELO RATED is open on D. Okafor's phone.</span></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="cell"><p class="cap">Film status plate: uploading, timekeeper angle</p>
+    <div class="plate">
+      <div class="ph"><span class="pt">FILM STATUS</span><span class="tag" style="color:var(--ink-2);border-color:var(--hairline-strong)">UPLOADING</span></div>
+      <div class="pl"><span class="line">Your film is on its way.</span><span class="help">Your highlight starts as soon as it's in.</span></div>
+      <div class="rows">
+        <div class="r">
+          <span class="rg" style="color:var(--ink-2)"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg></span>
+          <span class="ri"><span class="rl"><span class="rn">YOUR ANGLE</span></span><span class="rt" style="color:var(--ink-2)">UPLOADING</span><span class="help">Your film keeps uploading if you leave the app.</span><span style="padding-top:3px"><span class="track" style="display:block"><i style="width:43%"></i></span></span></span>
+          <span class="rpct">43%</span>
+        </div>
+        <div class="r">
+          <span class="rg" style="color:var(--attention)"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></span>
+          <span class="ri"><span class="rl"><span class="rn">R. LIMA'S ANGLE</span><span class="chip">TIMEKEEPER</span></span><span class="rt" style="color:var(--attention)">WAITING FOR THEIR PHONE</span><span class="help">It uploads when ELO RATED is open on R. Lima's phone.</span></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="cell"><p class="cap">Row actions: Try again, Discard recording</p>
+    <div class="plate">
+      <div class="ph"><span class="pt">FILM STATUS</span><span class="tag" style="color:var(--ink-2);border-color:var(--hairline-strong)">UPLOADING</span></div>
+      <div class="rows">
+        <div class="r">
+          <span class="ri" style="flex-direction:row;gap:10px"><span class="rg" style="color:var(--signal-red-text)"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg></span>
+          <span class="ri"><span class="rl"><span class="rn">YOUR ANGLE</span></span><span class="rt" style="color:var(--signal-red-text)">DIDN'T UPLOAD</span><span class="help">The upload didn't finish.</span></span></span>
+          <span class="btn2">Try again</span>
+        </div>
+        <div class="r">
+          <span class="ri" style="flex-direction:row;gap:10px"><span class="rg" style="color:var(--ink-3)"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></span>
+          <span class="ri"><span class="rl"><span class="rn">YOUR ANGLE</span></span><span class="rt" style="color:var(--ink-3)">DIDN'T UPLOAD</span><span class="help">The clip isn't on this phone anymore.</span></span></span>
+          <span class="ghost">Discard recording</span>
+        </div>
+      </div>
+    </div>
+    <p class="note">One action per row, beside it: a secondary Try again, or a ghost Discard recording (never red).</p>
+  </div>
+
+</div>
+</body>
+</html>

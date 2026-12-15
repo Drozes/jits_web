@@ -1,0 +1,130 @@
+<!-- @dsCard group="Media" height=1853 width=390 subtitle="Highlight tile, ring and carousel" -->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReelTile preview</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--void);color:var(--ink);font-family:var(--font-body);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.k{padding:16px;display:flex;flex-direction:column;gap:18px;max-width:100%}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.col{display:flex;flex-direction:column;gap:8px}
+.cell{display:flex;flex-direction:column;gap:6px;min-width:0}
+.cap{font-family:var(--font-mono);font-weight:400;font-size:10px;line-height:14px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-3);margin:0}
+.note{font-family:var(--font-body);font-size:12px;line-height:17px;color:var(--ink-2);margin:0;max-width:358px}
+.tab{font-variant-numeric:tabular-nums}
+.ico{display:block;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.bleed{margin:0 -16px}
+.mt{display:inline-flex;padding:3.5px 7px;border:1px solid var(--hairline);border-radius:var(--radius-tag);font-family:var(--font-mono);font-size:10px;line-height:13px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-2)}
+/* carousel */
+.car{display:flex;flex-direction:column;gap:6px}
+.car .ttl{padding:0 16px}
+.lane{display:flex;padding:4px 12px;overflow:hidden;width:390px}
+.trio{display:flex;justify-content:space-between;gap:0;width:358px}
+/* tile */
+.tile{display:flex;flex-direction:column;gap:6px;width:112px;flex:none}
+.frame{width:112px;height:193px;padding:2px;border:2px solid transparent;border-radius:6px}
+.frame.ring{border-color:var(--unseen-ring)}
+.poster{position:relative;width:104px;height:185px;border-radius:var(--radius-plate);overflow:hidden;background:var(--plate-bright)}
+.ph{position:absolute;inset:0;background:linear-gradient(160deg,var(--plate-bright) 0%,var(--plate) 55%,var(--panel) 100%)}
+.ph2{position:absolute;inset:0;background:linear-gradient(200deg,var(--plate) 0%,var(--plate-bright) 60%,var(--plate) 100%)}
+.clap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--ink-3)}
+.src{position:absolute;top:6px;left:6px;height:18px;padding:0 5px;border-radius:var(--radius-tag);display:flex;align-items:center;font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:1.12px;color:var(--ink-2);isolation:isolate}
+.src::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--plate);opacity:0.85;z-index:-1}
+.dur{position:absolute;left:5px;bottom:5px;height:18px;padding:0 5px;border-radius:var(--radius-tag);display:flex;align-items:center;background:var(--on-media-badge);font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;color:var(--on-media-white);font-variant-numeric:tabular-nums}
+.capn{padding:0 4px;min-height:30px;display:flex;flex-direction:column;gap:2px}
+.t1{font-family:var(--font-heading);font-weight:700;font-size:12px;line-height:16px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t2{font-family:var(--font-mono);font-weight:500;font-size:10px;line-height:13px;letter-spacing:1.12px;color:var(--ink-3);font-variant-numeric:tabular-nums}
+/* building */
+.scrim{position:absolute;inset:0;background:var(--on-media-scrim)}
+.band{position:absolute;top:0;bottom:0;left:30%;width:40%;background:var(--on-media-glass);transform:skewX(-12deg)}
+.bplate{position:absolute;left:6px;right:6px;bottom:6px;padding:7px;border-radius:var(--radius-tag);background:var(--on-media-badge);display:flex;flex-direction:column;gap:6px;color:var(--on-media-amber)}
+.bline{font-family:var(--font-heading);font-weight:700;font-size:12px;line-height:16px;color:var(--on-media-text)}
+.bwait{font-family:var(--font-mono);font-weight:700;font-size:11px;line-height:14px;letter-spacing:1.12px;text-transform:uppercase;color:var(--on-media-amber);font-variant-numeric:tabular-nums}
+.bar{display:flex;gap:3px;height:3px}
+.bar span{flex:1;background:var(--on-media-track)}
+.bar .cur{background:var(--on-media-amber)}
+.bar .done{background:var(--on-media-text)}
+.bstep{font-family:var(--font-mono);font-weight:500;font-size:10px;line-height:13px;letter-spacing:1.12px;color:var(--on-media-text2);font-variant-numeric:tabular-nums}
+/* placeholders */
+.ghost{width:104px;height:185px;border:1px dashed var(--hairline-strong);border-radius:var(--radius-plate);padding:10px 8px;display:flex;flex-direction:column;gap:8px}
+.ghost .gi{flex:1;display:flex;align-items:center;justify-content:center;color:var(--ink-3)}
+.ghost .gi .ico{stroke-width:1.5}
+.gcopy{font-family:var(--font-body);font-size:11px;line-height:14px;color:var(--ink-2)}
+.faint{opacity:0.4}
+.cta{width:104px;height:185px;background:var(--plate);border:1px solid var(--hairline-strong);border-radius:var(--radius-button);padding:12px 8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--ink)}
+.lbl{font-family:var(--font-heading);font-weight:700;font-size:12px;line-height:16px;letter-spacing:1.12px;text-transform:uppercase;color:var(--ink);text-align:center}
+.seeall{width:104px;height:185px;background:var(--plate);border:1px solid var(--hairline);border-radius:var(--radius-plate);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;color:var(--ink-2)}
+.skel{width:104px;height:185px;border-radius:var(--radius-tag);background:var(--plate-bright)}
+</style>
+</head>
+<body>
+<div class="k">
+
+  <div class="cell"><p class="cap">Home lane: carousel row (snaps per 112 px column)</p>
+    <div class="bleed"><div class="car">
+      <div class="ttl"><span class="mt">Highlights</span></div>
+      <div class="lane">
+        <div class="tile"><div class="frame ring"><div class="poster"><div class="ph"></div><span class="src">FRIEND</span><span class="dur">28s</span></div></div><div class="capn"><span class="t1">D. Okafor</span></div></div>
+        <div class="tile"><div class="frame ring"><div class="poster"><div class="ph2"></div><span class="src">YOU</span><span class="dur">31s</span></div></div><div class="capn"><span class="t1">vs M. Park</span></div></div>
+        <div class="tile"><div class="frame"><div class="poster"><div class="ph"></div><div class="scrim"></div><div class="band"></div>
+          <div class="bplate"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/></svg><span class="bline">Finding your best moments</span><span class="bar"><span class="cur"></span><span></span></span><span class="bstep">Step 1 of 2</span></div>
+        </div></div><div class="capn"><span class="t1">vs J. Silva</span><span class="t2">Usually 1 to 3 minutes</span></div></div>
+        <div class="tile"><div class="frame"><div class="poster"><div class="ph2"></div><span class="src">YOU TIMED</span><span class="dur">24s</span></div></div><div class="capn"><span class="t1">A. Reyes</span></div></div>
+      </div>
+    </div></div>
+    <p class="note">Columns sit edge to edge: the 4 px ring inset is the gap between posters. 12 px row gutter, 4 px above and below so the 1.04 ring pulse never clips. Matches uses the same row titled "Your highlights" with 96 x 171 posters.</p>
+  </div>
+
+  <div class="cell"><p class="cap">Ready: unseen ring and source chips</p>
+    <div class="trio">
+      <div class="tile"><div class="frame ring"><div class="poster"><div class="ph"></div><span class="src">FRIEND</span><span class="dur">28s</span></div></div><div class="capn"><span class="t1">D. Okafor</span></div></div>
+      <div class="tile"><div class="frame ring"><div class="poster"><div class="ph2"></div><span class="src">YOU TIMED</span><span class="dur">24s</span></div></div><div class="capn"><span class="t1">A. Reyes</span></div></div>
+      <div class="tile"><div class="frame ring"><div class="poster"><div class="ph"></div><span class="src">YOU</span><span class="dur">31s</span></div></div><div class="capn"><span class="t1">vs M. Park</span></div></div>
+    </div>
+  </div>
+
+  <div class="cell"><p class="cap">Ready: seen (no ring), no poster, skeleton</p>
+    <div class="trio">
+      <div class="tile"><div class="frame"><div class="poster"><div class="ph2"></div><span class="dur">28s</span></div></div><div class="capn"><span class="t1">vs D. Okafor</span></div></div>
+      <div class="tile"><div class="frame"><div class="poster"><div class="clap"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="m12.296 3.464 3.02 3.956"/><path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="m6.18 5.276 3.1 3.899"/></svg></div><span class="dur">19s</span></div></div><div class="capn"><span class="t1">vs J. Silva</span></div></div>
+      <div class="tile"><div class="frame"><div class="skel"></div></div><div class="capn"></div></div>
+    </div>
+  </div>
+
+  <div class="cell"><p class="cap">Building: step 1, step 2, waiting for an angle</p>
+    <div class="trio">
+      <div class="tile"><div class="frame"><div class="poster"><div class="ph"></div><div class="scrim"></div><div class="band"></div>
+        <div class="bplate"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/></svg><span class="bline">Finding your best moments</span><span class="bar"><span class="cur"></span><span></span></span><span class="bstep">Step 1 of 2</span></div>
+      </div></div><div class="capn"><span class="t1">vs J. Silva</span><span class="t2">Usually 1 to 3 minutes</span></div></div>
+      <div class="tile"><div class="frame"><div class="poster"><div class="ph2"></div><div class="scrim"></div>
+        <div class="bplate"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/></svg><span class="bline">Cutting your highlight</span><span class="bar"><span class="done"></span><span class="cur"></span></span><span class="bstep">Step 2 of 2</span></div>
+      </div></div><div class="capn"><span class="t1">vs M. Park</span><span class="t2">Usually 1 to 3 minutes</span></div></div>
+      <div class="tile"><div class="frame"><div class="poster"><div class="ph"></div><div class="scrim"></div>
+        <div class="bplate"><svg class="ico" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/><path d="M20 2v4"/><path d="M22 4h-4"/><circle cx="4" cy="20" r="2"/></svg><span class="bwait">Waiting 8:12</span></div>
+      </div></div><div class="capn"><span class="t1">vs A. Reyes</span><span class="t2">Usually 1 to 3 minutes</span></div></div>
+    </div>
+    <p class="note">The first tile shows the shimmer band mid-sweep. Under Reduce Motion, or while the screen is blurred, there is no band. A building tile never has the ring and opens the match, not the viewer.</p>
+  </div>
+
+  <div class="cell"><p class="cap">Placeholders: ghost, CTA, See all</p>
+    <div class="trio">
+      <div class="tile"><div class="frame"><div class="ghost"><div class="gi"><svg class="ico" width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div><span class="gcopy">Your first highlight lands here</span></div></div><div class="capn"></div></div>
+      <div class="tile"><div class="frame"><div class="cta"><svg class="ico" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"/><line x1="13" x2="19" y1="19" y2="13"/><line x1="16" x2="20" y1="16" y2="20"/><line x1="19" x2="21" y1="21" y2="19"/><polyline points="14.5 6.5 18 3 21 3 21 6 17.5 9.5"/><line x1="5" x2="9" y1="14" y2="18"/><line x1="7" x2="4" y1="17" y2="20"/><line x1="3" x2="5" y1="19" y2="21"/></svg><span class="lbl">Get your first highlight</span></div></div><div class="capn"></div></div>
+      <div class="tile"><div class="frame"><div class="seeall"><span class="lbl">See all</span><svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></div></div><div class="capn"></div></div>
+    </div>
+  </div>
+
+  <div class="cell"><p class="cap">Ghost: next highlight (Matches), faint ghost</p>
+    <div class="row" style="gap:11px">
+      <div class="tile"><div class="frame"><div class="ghost"><div class="gi"><svg class="ico" width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div><span class="gcopy">Record your next match to get a highlight</span></div></div><div class="capn"><span class="t2">Turn on filming at the face-off.</span></div></div>
+      <div class="tile faint"><div class="frame"><div class="ghost"><div class="gi"><svg class="ico" width="28" height="28" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div></div></div><div class="capn"></div></div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
