@@ -707,11 +707,11 @@ describe("autoFocusSearch (jits-6mk1.4 review N3)", () => {
 });
 
 describe("Done (design conformance: a header action is ink, never red text)", () => {
-  it("draws the Done label in ink-2 with its caps style and keeps the Close label", () => {
+  it("draws the Done label in ink-2 with its caps style; its accessible name matches the visible label (WCAG 2.5.3)", () => {
     const s = render(<Local />);
     open(s);
     const close = s.getByTestId(`${T}-close`);
-    expect(close.props.accessibilityLabel).toBe("Close");
+    expect(close.props.accessibilityLabel).toBe("Done");
     const label = s.getByTestId(`${T}-done-label`);
     expect(label).toHaveTextContent("Done");
     expect(label.props.className).toMatch(/\btext-ink-2\b/);

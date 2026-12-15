@@ -500,7 +500,7 @@ export function SearchSelect({
               <PressableScale
                 testID={tid("close")}
                 onPress={close}
-                accessibilityLabel="Close"
+                accessibilityLabel="Done"
                 hitSlop={{ top: 16, bottom: 16, left: 16, right: 16 }}
                 accessibilityRole="button"
               >

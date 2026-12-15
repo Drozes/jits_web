@@ -7,7 +7,8 @@
  * Sources: apps/mobile/components/match-card.tsx,
  * components/ui/elo-system/delta-number.tsx,
  * components/profile/history-row-action.tsx,
- * components/match-detail/match-verdict.tsx
+ * components/match-detail/match-verdict.tsx,
+ * components/admin/no-match-video-row.tsx
  */
 import * as React from "react";
 import { Text } from "react-native";
@@ -29,8 +30,9 @@ import { MatchCard } from "@/components/match-card";
 import { DeltaNumber } from "@/components/ui/elo-system/delta-number";
 import { HistoryRowAction } from "@/components/profile/history-row-action";
 import { MatchVerdict } from "@/components/match-detail/match-verdict";
+import { NoMatchVideoRowCard } from "@/components/admin/no-match-video-row";
 import { usePalette, type Palette } from "@/lib/theme/palette";
-import type { MatchDetailView } from "@jits/shared/api/queries";
+import type { MatchDetailView, NoMatchVideoParticipant, NoMatchVideoRow } from "@jits/shared/api/queries";
 import type { MatchOutcome } from "@jits/shared/constants";
 
 const DATE = new Date().toISOString();
@@ -110,5 +112,51 @@ describe("MatchVerdict delta", () => {
     expect(color(render(<MatchVerdict view={view("draw", -3)} />))).toBe(p.amber);
     expect(color(render(<MatchVerdict view={view("loss", -10)} />))).toBe(p.red);
     expect(color(render(<MatchVerdict view={view("draw", 6)} />))).toBe(p.win);
+  });
+});
+
+describe("Admin no-match row participant delta", () => {
+  function participant(id: string, outcome: string | null, delta: number | null): NoMatchVideoParticipant {
+    return { athlete_id: id, display_name: `Athlete ${id}`, outcome, elo_before: 1500, elo_after: delta == null ? null : 1500 + delta, elo_delta: delta };
+  }
+
+  function row(participants: NoMatchVideoParticipant[]): NoMatchVideoRow {
+    return {
+      key: "v1",
+      video_id: "v1",
+      match_id: "m1",
+      uploaded_by: "a1",
+      uploader_name: "Uploader",
+      video_status: "ready",
+      video_created_at: DATE,
+      analyzed_at: DATE,
+      no_match_reason: null,
+      match_type: "ranked",
+      match_status: "completed",
+      match_result: null,
+      match_completed_at: DATE,
+      participants,
+      verdict_id: null,
+      verdict_storage_path: null,
+      superseded: null,
+      current_match_detected: null,
+      verdict_count: null,
+      no_match_count: null,
+    } as unknown as NoMatchVideoRow;
+  }
+
+  it("a draw participant's negative delta is attention amber, never negative red", () => {
+    const u = render(<NoMatchVideoRowCard row={row([participant("a", "draw", -3), participant("b", "draw", 3)])} />);
+    const down = String(u.getByText("-3").props.className);
+    expect(down).toMatch(/\btext-attention\b/);
+    expect(down).not.toMatch(/\btext-negative\b/);
+    expect(String(u.getByText("+3").props.className)).toMatch(/\btext-positive\b/);
+  });
+
+  it("a loss participant's negative delta stays negative red", () => {
+    const u = render(<NoMatchVideoRowCard row={row([participant("a", "win", 9), participant("b", "loss", -9)])} />);
+    const loss = String(u.getByText("-9").props.className);
+    expect(loss).toMatch(/\btext-negative\b/);
+    expect(loss).not.toMatch(/\btext-attention\b/);
   });
 });
