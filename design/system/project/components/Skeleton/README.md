@@ -13,9 +13,9 @@ Skeleton is the loading placeholder set: neutral `plate-bright` bars and blocks 
 | `SkeletonPlate` | `variant`: default, accent, live | Mirrors Plate 1:1. |
 | `SkeletonRankRow`, `SkeletonParticipantRow` | | Row-shaped compositions (sizes in the preview are the code's). |
 
-Screen skeletons (`ArenaSkeleton`, `FilmRoomSkeleton`, `MatchDetailSkeleton`, `ViewerSkeleton`, Profile's) compose these. Skeletons are hidden from assistive tech.
+Screen skeletons compose these: `ArenaSkeleton`, `MatchDetailSkeleton`, `ViewerSkeleton`, Profile's `ProfileSkeleton`, Rankings' `RankingsSkeleton`, Home's `DashboardSkeleton` (a `SkeletonPlate` with three `SkeletonParticipantRow`s), the Film tab's `MatchFeedSkeleton` (`components/matches/match-feed-skeleton.tsx`, three feed cards), the reel carousels' `SkeletonTile` (`components/reels/reel-tile-placeholders.tsx`, one `xs` block at the poster size, 104x185 on Home and 96x171 on the Film tab, inside the tile frame) and the Your numbers sheet's cell skeleton. Skeletons are hidden from assistive tech.
 
-**Bar tier (WP6, jits-3eeg.7).** `SkeletonBlock` is `bg-surface-4` (`plate-bright`), one tier above the `plate` of `Plate`, `SkeletonPlate` and the rank and participant rows, so the bars read at rest, between sweeps and under Reduce Motion (before WP6 they shared the `plate` tier and a row read as an empty plate without the band). Because no surface sits above `plate-bright`, the band is `ink` at 8% opacity: one step further in the theme's lift direction (lighter in dark, darker in light). The preview shows one sweep frame and the Reduce Motion frame side by side.
+**Bar tier.** `SkeletonBlock` is `bg-surface-4` (`plate-bright`), one tier above the `plate` of `Plate`, `SkeletonPlate` and the rank and participant rows, so the bars read at rest, between sweeps and under Reduce Motion. Because no surface sits above `plate-bright`, the band is `ink` at 8% opacity: one step further in the theme's lift direction (lighter in dark, darker in light). The preview shows one sweep frame and the Reduce Motion frame side by side.
 
 ## Tokens used
 
@@ -27,7 +27,7 @@ Registry row **Skeleton shimmer** (Ambient): one module-level clock (`duration.s
 
 ## Source
 
-`apps/mobile/components/ui/skeleton/skeleton.tsx` (`BAND_FRACTION` 0.4, `BAND_OPACITY` 0.08). Provider 7 screen sites, every one shimmering (Film Room and the highlight viewer poster frame since WP6).
+`apps/mobile/components/ui/skeleton/skeleton.tsx` (`BAND_FRACTION` 0.4, `BAND_OPACITY` 0.08). `SkeletonProvider` is placed 11 times in 9 files (Home, Arena, the Film tab feed, the reel carousel, Rankings, Profile, match detail, the highlight viewer, and three in the Your numbers sheet), every one shimmering.
 
 ## Web twin and parity
 

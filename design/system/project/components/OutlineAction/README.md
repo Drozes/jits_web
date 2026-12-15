@@ -15,7 +15,7 @@ OutlineAction is the compact outline button of the Arena strips (ROLL, OPEN, CAN
 
 States: default, pressed (scale 0.97 plus `plate-bright` fill from `active:bg-surface-4`), disabled, dim. `hitSlop` adds 8pt above and below so the 28pt control has a 44pt target. Text scales with Dynamic Type up to `MAX_SCALE` 1.3.
 
-In the target kit (WP3) this is the visual of `Button` at its compact outline size; the component itself stays.
+It reads as a compact outline size of `Button`, but it ships as its own component in `strip-primitives.tsx`, shared by the Mat Board strips and the invite Booked strip; there is no plan on record to merge it into `Button`.
 
 ## Tokens used
 

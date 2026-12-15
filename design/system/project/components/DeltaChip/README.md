@@ -7,10 +7,12 @@ DeltaChip is the ELO change shown after a rating lands: a JetBrains Mono Bold ta
 | Prop | Values | Notes |
 |---|---|---|
 | `delta` | number | Formatted by `formatDeltaChip`: "▲ +14", "▼ −9" (U+2212 minus), "0". Sign and arrow, never color alone. |
-| `color` | color | `gain-green` up, `negative` down, `attention` on a draw. |
+| `color` | color | `gain-green` up, `negative` down; after a draw a drop is `attention` (never loss red) and a gain stays `gain-green`. |
 | `shown` | boolean | Pop in when this flips true (the roll landed). |
 | `animate` | boolean | This mount plays the pop; false shows it in place. |
 | `style` | text style | The verdict passes `fontSize` 26. |
+| `maxFontSizeMultiplier` | number | Dynamic Type cap for the chip's text (Your numbers stops at 1.3x). |
+| `allowFontScaling` | boolean | False when the caller sizes the text for Dynamic Type itself (the header delta). |
 
 States: hidden (before the roll lands, when animating), popped, static. `spokenDelta` gives VoiceOver "up 14", "down 9", "no change".
 
@@ -26,7 +28,7 @@ Registry row **ELO delta chip** (Moment): after the roll lands it pops in from s
 
 ## Source
 
-`apps/mobile/components/ui/elo-system/delta-chip.tsx` (`DeltaChip`, `formatDeltaChip`, `spokenDelta`). Used by the verdict `RatingMoment`. Related: `delta-number.tsx`, `components/match-flow/fight/fight-ui.tsx` (`formatSignedDelta`, `deltaColor`, `StakesStrip` at 16px).
+`apps/mobile/components/ui/elo-system/delta-chip.tsx` (`DeltaChip`, `formatDeltaChip`, `spokenDelta`). Used by the verdict `RatingMoment`, the header rating's post-match delta (`components/layout/header-elo.tsx`) and the Your numbers sheet (`components/layout/your-numbers-sheet.tsx`, twice: the hero's last match and this month). Related: `delta-number.tsx`, `components/match-flow/fight/fight-ui.tsx` (`formatSignedDelta`, `deltaColor`, `drawDeltaColor`).
 
 ## Web twin and parity
 
