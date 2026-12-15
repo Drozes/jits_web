@@ -1,0 +1,165 @@
+<!-- @dsCard group="Feedback" height=1455 width=390 subtitle="Offline bar, milestone banner, timekeeper banners and Home action cards" -->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Banner preview</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--void);color:var(--ink);font-family:var(--font-body);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.k{padding:16px;display:flex;flex-direction:column;gap:18px;max-width:100%}
+.cell{display:flex;flex-direction:column;gap:6px;min-width:0}
+.stack{display:flex;flex-direction:column;gap:10px}
+.cap{font-family:var(--font-mono);font-weight:400;font-size:10px;line-height:14px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-3);margin:0}
+.note{font-family:var(--font-body);font-size:12px;line-height:17px;color:var(--ink-2);margin:0;max-width:358px}
+.tab{font-variant-numeric:tabular-nums}
+.ico{display:block;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.bleed{margin:0 -16px;width:390px}
+.w{width:358px;max-width:100%}
+/* OfflineBanner */
+.off{background:var(--panel);border-bottom:1px solid var(--hairline-strong);display:flex;align-items:center;justify-content:center;gap:7px;padding:7px 14px}
+.off .t{font-family:var(--font-mono);font-weight:400;font-size:11px;line-height:14px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink);text-align:center;font-variant-numeric:tabular-nums}
+/* MilestoneBanner */
+.ms{display:flex;align-items:center;gap:10px;min-height:44px;padding:12px 14px;background:var(--plate);border:1px solid var(--hairline-strong);border-left:3px solid var(--ink);border-radius:var(--radius-plate);color:var(--ink)}
+.ms.win{border-left-color:var(--gain-green)}
+.ms .t{flex:1;min-width:0;font-family:var(--font-heading);font-weight:700;font-size:13px;line-height:17px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Timekeeper BannerShell */
+.tk{display:flex;flex-direction:column;gap:10.5px;padding:10.5px 14px;background:var(--plate);border:1px solid var(--hairline-strong);border-radius:var(--radius-plate)}
+.tk.amber{border-top:2px solid var(--attention)}
+.tkr{display:flex;align-items:center;gap:10.5px}
+.tkr .ico{color:var(--attention)}
+.tkc{flex:1;min-width:0;display:flex;flex-direction:column;gap:1.75px}
+.kick{font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:1.12px;text-transform:uppercase;color:var(--ink-3);font-variant-numeric:tabular-nums}
+.tkb{font-family:var(--font-body);font-size:13px;line-height:17px;color:var(--ink)}
+.nt{display:flex;flex-direction:column;gap:3.5px}
+.ntt{font-family:var(--font-heading);font-weight:700;font-size:13px;line-height:17px;color:var(--ink)}
+.ntb{font-family:var(--font-body);font-size:12px;line-height:16px;color:var(--ink-2)}
+/* Buttons (kit Button) */
+.btn{display:flex;align-items:center;justify-content:center;border-radius:var(--radius-button);padding:0 16px;font-family:var(--font-heading);font-weight:700;font-size:14px;line-height:18px;letter-spacing:1.12px;text-transform:uppercase;white-space:nowrap}
+.btn.pri{background:var(--signal-red);color:var(--on-signal)}
+.btn.sec{background:var(--plate);border:1px solid var(--hairline-strong);color:var(--ink)}
+.btn.gho{padding:0 8px;font-size:13px;line-height:17px;color:var(--ink)}
+.h36{height:36px;flex:none}
+.h44{min-height:44px}
+.h56{min-height:56px}
+/* Home cards */
+.plate{background:var(--plate);border:1px solid var(--hairline);border-radius:var(--radius-plate);padding:14px}
+.plate.accent{border-left:3px solid var(--signal-red)}
+.hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px}
+.ttl{flex:1;min-width:0;font-family:var(--font-heading);font-weight:700;font-size:18px;line-height:22px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta{flex:none;display:inline-flex;align-items:center;padding:3.5px 7px;border:1px solid var(--hairline);border-radius:var(--radius-tag);font-family:var(--font-mono);font-size:10px;line-height:13px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-2)}
+.body{font-family:var(--font-body);font-size:13px;line-height:17px;color:var(--ink-2);margin:0 0 10.5px}
+.mt7{margin-top:7px}
+.inv{display:flex;flex-direction:column;gap:10.5px;padding:14px;background:var(--plate);border:1px solid var(--hairline-faint);border-radius:var(--radius-button)}
+.inv .t{font-family:var(--font-body);font-size:14px;line-height:21px;color:var(--ink);margin:0}
+</style>
+</head>
+<body>
+<div class="k">
+  <div class="cell">
+    <p class="cap">OfflineBanner (panel bar, every screen)</p>
+    <div class="bleed">
+      <div class="off">
+        <svg class="ico" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h.01"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><path d="m2 2 20 20"/></svg>
+        <span class="t">You're offline. Some features may not work.</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="cell">
+    <p class="cap">Milestone: first win (Gain Green rule)</p>
+    <div class="w ms win">
+      <svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+      <span class="t">First win. That one counts.</span>
+    </div>
+  </div>
+  <div class="cell">
+    <p class="cap">Milestone: first match, highlight (ink)</p>
+    <div class="stack">
+      <div class="w ms">
+        <svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/></svg>
+        <span class="t">First match in the books</span>
+      </div>
+      <div class="w ms">
+        <svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/></svg>
+        <span class="t">Your first highlight is ready</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="cell">
+    <p class="cap">Timekeeper standby (amber top rule)</p>
+    <div class="w tk amber">
+      <div class="tkr">
+        <svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/></svg>
+        <div class="tkc">
+          <span class="kick">STANDBY</span>
+          <span class="tkb">D. Okafor is timing. You're next if D. Okafor can't.</span>
+        </div>
+        <span class="btn sec h36">Not now</span>
+      </div>
+    </div>
+  </div>
+  <div class="cell">
+    <p class="cap">Timekeeper request (live countdown)</p>
+    <div class="w tk amber">
+      <div class="tkr">
+        <svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/></svg>
+        <div class="tkc">
+          <span class="kick tab">TIMEKEEPER REQUEST · 1:42</span>
+          <span class="tkb">J. Silva asked you to timekeep</span>
+        </div>
+        <span class="btn sec h36">Open</span>
+      </div>
+    </div>
+  </div>
+  <div class="cell">
+    <p class="cap">Notice: seat ended (amber), not live</p>
+    <div class="w tk amber">
+      <div class="nt">
+        <span class="ntt">You're no longer timekeeping this match.</span>
+        <span class="ntb">Your camera wasn't ready in time, so we asked the next person. Nothing counts against you.</span>
+      </div>
+      <span class="btn sec h44">Go live</span>
+    </div>
+  </div>
+  <div class="cell">
+    <p class="cap">Notice: not needed, still live</p>
+    <div class="w tk">
+      <div class="nt">
+        <span class="ntt">Not needed this time.</span>
+        <span class="ntb">D. Okafor is timing this one. Thanks for being up for it. You're still live, so you can be asked for the next match.</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="cell">
+    <p class="cap">Home, new athlete: practice offer</p>
+    <div class="w plate">
+      <div class="hd"><span class="ttl">Try a practice match</span><span class="meta">Practice</span></div>
+      <p class="body">Walk through a real Arena match against a practice bot. No rating, nobody else sees it, about a minute.</p>
+      <span class="btn pri h44">Start practice</span>
+      <span class="btn gho h44 mt7">Not now</span>
+    </div>
+  </div>
+  <div class="cell">
+    <p class="cap">Home, match lost: Resume match</p>
+    <div class="w plate accent">
+      <div class="hd"><span class="ttl">Match in progress</span><span class="meta">In progress</span></div>
+      <p class="body">vs D. Okafor. Pick up where you left off.</p>
+      <span class="btn pri h44">Resume match &rarr;</span>
+    </div>
+  </div>
+  <div class="cell">
+    <p class="cap">Home, neither: invite (secondary)</p>
+    <div class="w inv">
+      <p class="t">Got a training partner who isn't on ELO RATED yet? Invite them.</p>
+      <span class="btn sec h56">Invite a training partner</span>
+    </div>
+  </div>
+  <p class="note">Each Home cell is a different Home state: practice offer, resume and invite never show together, so Home carries one Signal Red CTA at a time.</p>
+</div>
+</body>
+</html>
