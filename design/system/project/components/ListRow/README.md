@@ -28,7 +28,7 @@ Five components that share one grammar: a plate-tier row, a heading-font name, a
 **MatchCard**: row, gap 10.5px, padding 10.5px 14px, fill `plate`, 1px `hairline-faint`, `radius-tag` 2px.
 - Avatar tile 31.5px square (`h-9 w-9`), `plate-bright`, 1px `hairline-strong`, `radius-tag`; photo or initials (JetBrains Mono 700 `micro`, `tracking-caps-l`, `ink`).
 - Name DM Sans 700 `callout` 14/18 `ink`, one line. Date JetBrains Mono 400 `caption` 11/14 `ink-3`, 2px below ("Today", "Yesterday", "3d ago", "2w ago", "1mo ago").
-- Trailing group, gap 7px: delta JetBrains Mono 700 `subhead` 16/21 (`gain-green` up with "+", `negative` down, `ink-3` zero), OutcomeTag, chevron 16 `ink-2` when pressable.
+- Trailing group, gap 7px: delta JetBrains Mono 700 `subhead` 16/21 (`gain-green` up with "+", `negative` down, `attention` down after a draw, `ink-3` zero), OutcomeTag, chevron 16 `ink-2` when pressable.
 - OutcomeTag: min width 36px, padding 3.5px 7px, 1px edge, `radius-tag`; Mono 700 `micro` `tracking-caps-l`. W `gain-green` edge and letter, L `negative`, D `hairline-strong` edge and `ink-3` letter.
 - Challenge pill: padding 3.5px 7px, 1px `hairline-strong`, Mono 700 `micro` caps. "Incoming" and "Accepted" step up to `plate-bright` with `ink` text; "Sent" and "Pending" `ink-2`.
 
@@ -39,7 +39,7 @@ Five components that share one grammar: a plate-tier row, a heading-font name, a
 - Value Mono 700 `headline-xl` 28/34 `ink`, over a DeltaNumber `s` 2px below. Every caller passes 0, which draws only the flat glyph (code uses U+2014 in Mono 700 `micro` `ink-3`; the preview draws it as a 6px rule).
 - Rows sit 1px apart in a list padded 12px.
 
-**ParticipantRow**: row, gap 10.5px, padding 10.5px 14px, `plate`, 1px `hairline-faint`, `radius-tag`. Name DM Sans 700 `small` 12/16 `ink`; subtitle Mono `small` 12/16 `ink-3`. Trailing: a status badge or an action. On the athlete profile the action is a signed DeltaNumber `m` (Mono 700 16px, "+14" / "-11") plus a chevron 16 `ink-2`. Status badges (padding 2px 7px, 1px edge, Mono 700 `micro` caps): "Available" `gain-green`, "In Match" `hairline-strong` / `ink-2`, "You" `hairline-strong` / `ink-3`. The badges have no callers today.
+**ParticipantRow**: row, gap 10.5px, padding 10.5px 14px, `plate`, 1px `hairline-faint`, `radius-tag`. Name DM Sans 700 `small` 12/16 `ink`; subtitle Mono `small` 12/16 `ink-3`. Trailing: a status badge or an action. On the athlete profile the action is a signed DeltaNumber `m` (Mono 700 16px, "+14" / "-11"; `attention` for a draw's drop through its `draw` prop) plus a chevron 16 `ink-2`. Status badges (padding 2px 7px, 1px edge, Mono 700 `micro` caps): "Available" `gain-green`, "In Match" `hairline-strong` / `ink-2`, "You" `hairline-strong` / `ink-3`. The badges have no callers today.
 
 **ActivityFeedItem**: padding 10.5px 14px, gap 3.5px. Sentence Inter `body` 13/17 `ink` with names in DM Sans 500 and the result ("submission") in Mono 500; date Mono `micro` caps `tracking-caps-l` `ink-3`. Grouped in a `plate` box, 1px `hairline`, `radius-plate` 4px, with 1px `hairline-faint` dividers.
 
@@ -87,7 +87,7 @@ Names and numbers in the preview are illustrative.
 ## Do / Don't
 
 - Do keep every number in JetBrains Mono with tabular figures.
-- Do colour a delta only by its sign (`gain-green` up, `negative` down, `ink-3` zero). A draw can move rating either way, and its D tag stays neutral.
+- Do colour a delta by its sign (`gain-green` up, `negative` down, `ink-3` zero), except after a draw: a draw's negative delta is amber (`attention`), never loss red, because a draw is not a loss (owner decision 2026-12-15). A draw's gain stays `gain-green`, and its D tag stays neutral. In code: on development, ships with the next OTA (fix/design-conformance-drift).
 - Do keep the leader rule as the only red on Rankings.
 - Don't color a challenge state red: Incoming is `plate-bright` plus `ink`.
 - Don't add a second line of metadata to MatchCard; there is no "Ranked" suffix (every match is ranked).

@@ -24,7 +24,7 @@ Other callers: city autocomplete, opponent and submission pickers in result entr
 | Pane | full screen, background `void` | |
 | Pane header | padding 7px 14px 10.5px, gap 10.5px, 1px bottom rule | rule `hairline` |
 | Title | DM Sans 700 `small` 12/16, uppercase, `tracking-caps-l` 1.68px | `ink` |
-| Done | DM Sans 700 `callout` 14/18, uppercase, `tracking-caps-l`; hit slop 16 | drawn `ink-2` (see Known drift) |
+| Done | DM Sans 700 `callout` 14/18, uppercase, `tracking-caps-l`; hit slop 16 | `ink-2` (fixed on development, ships with the next OTA; see Known drift) |
 | Search input | padding 10.5px 38.5px 10.5px 14px, 1px edge, `radius-tag`; Inter `callout` | fill `plate`, edge `hairline-strong` (no focus edge) |
 | Clear button | 24.5px square at right 10.5px, lucide X 16, hit slop 12 | `ink-3` |
 | Section header | padding 14px 14px 5.25px; JetBrains Mono 700 `micro` 10/13, uppercase, `tracking-caps-xl` 2.52px | `ink-3` |
@@ -63,11 +63,12 @@ Literal strings: title "Home Gym"; trigger placeholder "Select your gym"; search
 - Search input label `Search {title}`. Clear button: `button`, "Clear search", 24.5px plus 12 hit slop (48.5pt).
 - Option rows are `button`s with `accessibilityState.selected`; every row is at least 44pt tall.
 - Section headers carry the `header` role.
-- Done carries the accessibility label "Close" while its visible text is "Done": a label-in-name mismatch (WCAG 2.5.3). Voice Control users saying "Tap Done" may miss it.
+- Done carries the accessibility label "Close" while its visible text is "Done": a label-in-name mismatch (WCAG 2.5.3). Voice Control users saying "Tap Done" may miss it. The fix/design-conformance-drift change kept "Close" on purpose (its test asserts it), so this is still open: set the label to "Done".
 
 ## Known drift
 
-- **Done is red text in code** (`text-cta`). The kit draws it `ink-2`: a dismiss action is not the surface's primary action, and red text is reserved for losses, errors and destructive copy. Fix in code: `text-ink-2`, and set the accessibility label to "Done".
+- **Done was red text in code** (`text-cta`). Fixed on development, ships with the next OTA (fix/design-conformance-drift): the label is now `text-ink-2` (testID suffix `-done-label`), with its font and caps unchanged; a dismiss action is not the surface's primary action, and red text is reserved for losses, errors and destructive copy. Until the OTA lands, the installed app still shows red text.
+- **The accessibility label is still "Close"** (see Accessibility). Fix in code: set it to "Done".
 - The search input has no focused edge, unlike FormField (`ink-2` on focus). Low priority.
 
 ## Do / Don't

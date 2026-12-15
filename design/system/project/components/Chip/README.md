@@ -33,7 +33,7 @@ None: a raw `Pressable` with an opacity dip, no press scale.
 
 `apps/mobile/components/ui/elo-system/chip.tsx`, with `selection.tsx`. 9 JSX uses in 8 files: Rankings (`app/(app)/(tabs)/leaderboard/index.tsx`, the Fighters/Gyms switch), `components/leaderboard/gender-filter-row.tsx`, Home Recent activity (All / Me, `components/dashboard/recent-activity-section.tsx`), Profile stats, the submission breakdown, the legal document switcher (`app/legal/[doc].tsx`), app feedback and highlight feedback.
 
-**Known drift, do not copy.** The Film (Matches) tab draws its own filter chip, a local `Chip` in `components/film-room/filter-chips.tsx` (the row `All / Wins / Losses / Draws` plus the opponent picker chip, 8px apart), not the kit Chip. It is 36pt tall with 14px side padding and a 4pt hit slop, JetBrains Mono 700 11px caps (tracking 1.68px), and its selected state is inverted: border and fill `ink`, label `void`; unselected is a `hairline-strong` border on a translucent fill (palette `secondaryBg`, white at 8% in dark), label `ink`. This is a conformance gap in the code, not a second rule. New filter rows use the kit Chip; the Film tab's chips should move onto it.
+**The Film tab's filter chips (fixed on development, ships with the next OTA).** The Film (Matches) tab draws its own filter chip, a local `Chip` in `components/film-room/filter-chips.tsx` (the row `All / Wins / Losses / Draws` plus the opponent picker chip, 8px apart), not the kit Chip. It keeps its own size: 36pt tall with 14px side padding and a 4pt hit slop, JetBrains Mono 700 11px caps (tracking 1.68px), because the kit Chip is a 10px DM Sans chip with no fixed height. Its colors now follow the kit Chip's selected treatment (`filterChipColors(palette, on)`): selected `plate-bright` fill, `hairline-strong` edge, `ink` label; unselected `plate` fill, `hairline-strong` edge, `ink-2` label. Before fix/design-conformance-drift its selected state was inverted (border and fill `ink`, label `void`; unselected a `hairline-strong` border on the translucent `secondaryBg`, label `ink`), and the installed app shows that until the OTA lands. New filter rows use the kit Chip.
 
 ## Web twin and parity
 
@@ -45,4 +45,4 @@ None: a raw `Pressable` with an opacity dip, no press scale.
 - Do show selection with the surface tier and the `ink` label.
 - Don't use red for selection (border, fill or dot).
 - Don't use a chip for a primary action.
-- Don't copy the Film tab's inverted (ink-filled) filter chip; it is known drift.
+- Don't copy the Film tab's old inverted (ink-filled) filter chip (fixed on development, ships with the next OTA).

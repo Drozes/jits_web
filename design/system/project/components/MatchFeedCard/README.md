@@ -27,7 +27,7 @@ Sizes in pt for a 358 wide card (390 screen, 16 side padding).
 | Title | `vs D. Okafor`: DM Sans 700 16/21 (`subhead`), `ink`, one line. |
 | Detail line | Wraps, 7 gap: outcome tag, rating change, date, tags. |
 | Outcome tag | 18 tall, 5 side padding, `radius-tag`, 1px border, mono 700 10/13, tracking 1.68. `W`: `gain-green` text, `gain-green` border at 50%. `L`: `negative` text and border. `D`: `ink-2` text, `hairline-strong` border. |
-| Rating change | Mono 700 12/16 (`small`), tracking 0.56, tabular: `▲ +14` in `gain-green`, `▼ −9` (true minus) in `negative`, `± 0` in `ink-2`. With a dispute and no change yet: `Pending`, mono 700 11/14, uppercase, tracking 1.12, `attention`. |
+| Rating change | Mono 700 12/16 (`small`), tracking 0.56, tabular: `▲ +14` in `gain-green`, `▼ −9` (true minus) in `negative` (in `attention` when the match was a draw: a draw is not a loss), `± 0` in `ink-2`. With a dispute and no change yet: `Pending`, mono 700 11/14, uppercase, tracking 1.12, `attention`. |
 | Date | `· SEP 27`: mono 500 11/14, tracking 1.12, `ink-3`. |
 | Tags | Same shape as the outcome tag. `FIRST MATCH`, `FIRST WIN`: `ink` text, `hairline-strong` border. `DISPUTED`: `attention` text, `attention-rule` border. |
 
@@ -90,7 +90,7 @@ None. The Film tab is mobile only.
 ## Do and don't
 
 - Do keep the play glyph a square (4 pt corners), like every control over media.
-- Do keep a draw's `D` and a zero change neutral (`ink-2`) in the list; amber is for pending, processing and disputes.
+- Do keep a draw's `D` and a zero change neutral (`ink-2`) in the list. Amber is for a draw's negative rating change (owner decision 2026-12-15; a draw's gain stays `gain-green`; in code on development, ships with the next OTA, fix/design-conformance-drift), pending, processing and disputes.
 - Do keep red data off the card: a loss is `negative`, never Signal Red.
 - Do keep `Find a match in the Arena` the only Signal Red fill on the Film tab.
 - Don't put a badge or text straight on the poster without its badge fill.

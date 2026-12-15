@@ -64,10 +64,16 @@ Order, as it ran: WP3 landed before WP4, because WP4 deleted what WP3 replaced. 
 
 The shipped code still has a few spots that break this system. They are recorded here so nobody draws from them; draw the kit's version instead.
 
-- **The SearchSelect sheet's close control** (`components/ui/search-select.tsx`, the "Done" label with the accessibility label "Close") is red text (`text-cta`). The kit draws it as a neutral `ink` label: red text means a loss, an error or a destructive action, and closing a picker is none of those.
-- **The Film tab's empty and error panel action** (`components/film-room/film-room-states.tsx`) is a red mono text link. The kit's EmptyState draws its action as a neutral control (or the one primary CTA of the screen), not red text.
-- **The Film tab's filter chips** (`components/film-room/filter-chips.tsx`) show the selected chip inverted (an `ink` fill with `void` text). The kit Chip's selected state is `plate-bright` with a `hairline-strong` border and an `ink` label (Decisions, item 14).
 - **Round play buttons and check badges** still ship in a few places (listed in Decisions, item 15). The kit draws them square at `radius-plate` or `radius-tag`.
+
+### Fixed on development, ships with the next OTA (fix/design-conformance-drift)
+
+These were drift in the shipped app. The fixes are on development and reach users with the next OTA; until then the installed app still shows the old look.
+
+- **The SearchSelect sheet's close control** (`components/ui/search-select.tsx`): the visible "Done" label is `ink-2` text instead of red text (`text-cta`). The accessibility label is still "Close" (a label-in-name mismatch, see SearchSelect).
+- **The Film tab's empty and error panel action** (`components/film-room/film-room-states.tsx`, Try again, Show all, Search older matches): `ink` text instead of a red mono text link.
+- **The Film tab's filter chips** (`components/film-room/filter-chips.tsx`): the selected chip takes the kit Chip's selected treatment (`plate-bright` fill, `hairline-strong` edge, `ink` label; unselected `plate`, `hairline-strong`, `ink-2`) instead of the inverted `ink` fill with `void` text (Decisions, item 14). The row keeps its own 36pt mono chip.
+- **Draw deltas in rows and on match detail** (`match-card.tsx`, `matches/match-feed-meta.tsx`, `ui/elo-system/delta-number.tsx` through `profile/history-row-action.tsx` and `admin/no-match-video-row.tsx`, `match-detail/match-verdict.tsx`): a draw's negative delta is amber (`attention`) instead of loss red (Decisions, item 18, extended 2026-12-15).
 
 ## Finding IDs
 

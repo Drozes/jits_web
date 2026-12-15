@@ -33,7 +33,7 @@ Four local patterns with one job: tell the athlete why the space is empty and gi
 | Panel | column, centred, 48pt top margin, 24pt sides, 8pt gap | |
 | Panel title | JetBrains Mono 700 `caption` 11/14 caps `tracking-caps-l`, centred | `ink` |
 | Panel body | Inter `body` 13 with line height 19, centred | `ink-2` |
-| Panel action | Mono 700 `micro` 10/13 caps `tracking-caps-l`, 8pt above; hit slop 14 top and bottom, 8 sides; pressed opacity 0.7 | drawn `ink` (code: `signal-red-text`, known drift) |
+| Panel action | Mono 700 `micro` 10/13 caps `tracking-caps-l`, 8pt above; hit slop 14 top and bottom, 8 sides; pressed opacity 0.7 | `ink` (fixed on development, ships with the next OTA: it was `signal-red-text`) |
 | Dashed box | 1px dashed, `radius-plate` 4px, padding 21, centred | `hairline-strong` |
 | Dashed box text | Inter `body` 13/17, centred | `ink-2` |
 | Dashed box link | Mono 700 `micro` caps `tracking-caps-l`, 7pt above, hit slop 14 / 8 | `ink-2` |

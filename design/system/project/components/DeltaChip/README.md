@@ -37,6 +37,6 @@ None: mobile only. Web shows deltas with `DeltaNumber`.
 ## Do and don't
 
 - Do always show the arrow and the sign with the color.
-- Do use amber (`attention`) for a draw's change, green or the negative red otherwise.
+- Do use amber (`attention`) for a draw's drop (a draw's gain stays `gain-green`), green or the negative red otherwise.
 - Don't show a chip for a zero change.
 - Don't use the CTA red (`signal-red`) for a loss; `negative` is the text-tuned red.

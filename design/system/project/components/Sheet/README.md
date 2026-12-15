@@ -25,7 +25,7 @@ States: closed, open at a snap point, dragging, closing. The challenge prompt is
 - **Report and block sheets** (`components/moderation/content-report-sheet.tsx`, `athlete-moderation-sheet.tsx`): FormSheets.
 - **Centred dialogs, not sheets** (documented exceptions): the challenge prompt, the AI consent dialog (`components/moderation/ai-consent-sheet.tsx`, an RN `Modal` that fades in, `rounded-lg` `panel` card) and the go-live location prompt.
 
-**Known drift, do not copy.** The SearchSelect overlay (`components/ui/search-select.tsx`, the gym picker and other searchable pickers) is a full-pane RN `Modal`, not a sheet. Its dismiss action (visible label `DONE`, VoiceOver label "Close") is drawn in DM Sans caps in `signal-red` text (`text-cta`). Red is reserved for the one primary CTA, so this is a conformance gap in the code, not a pattern: a dismiss action in an overlay header is `ink-2` text.
+**Fixed in code, ships with the next OTA.** The SearchSelect overlay (`components/ui/search-select.tsx`, the gym picker and other searchable pickers) is a full-pane RN `Modal`, not a sheet. Its dismiss action (visible label `DONE`, VoiceOver label "Close") was drawn in DM Sans caps in `signal-red` text (`text-cta`); on development (fix/design-conformance-drift) it is `ink-2` text, the rule for a dismiss action in an overlay header. Red is reserved for the one primary CTA. Until the OTA lands, the installed app still shows red text; do not copy it.
 
 The preview's content is the real Share Profile sheet (`components/share-profile-sheet.tsx`): accent Plate with the athlete's name, ELO, record in mono and weight in lbs, the red "Share my number" CTA with lucide Share2, and the privacy note with lucide Info.
 
@@ -51,5 +51,5 @@ The preview's content is the real Share Profile sheet (`components/share-profile
 - Do keep corners at 8px or less and no shadow.
 - Don't stack two sheets.
 - Don't let a sheet close by swipe or backdrop while its form is submitting.
-- Don't copy the SearchSelect overlay's red dismiss text; it is known drift.
+- Don't copy the SearchSelect overlay's old red dismiss text (fixed on development, ships with the next OTA); a dismiss action is `ink-2`.
 - Don't set a sheet's own `backgroundStyle`, `handleIndicatorStyle` or black backdrop literal; the guard test `__tests__/components/ui/modal-chrome-guard.test.ts` fails on it.
