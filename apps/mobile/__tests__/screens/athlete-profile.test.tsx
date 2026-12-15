@@ -65,6 +65,7 @@ jest.mock("@/lib/athlete/use-athlete-profile", () => ({
 }));
 
 import AthleteProfileScreen from "@/app/(app)/athlete/[id]";
+import { getMatchHistory } from "@jits/shared/api/queries";
 import { fireEvent } from "@testing-library/react-native";
 import { __resetBlocksForTests } from "@/lib/moderation/block-store";
 
@@ -127,5 +128,21 @@ describe("AthleteProfileScreen", () => {
     await act(async () => {});
     expect(s.queryByLabelText("Share")).toBeNull();
     expect(s.getByTestId("athlete-more")).toBeTruthy();
+  });
+
+  it("recent rows pass the outcome to HistoryRowAction: a draw's negative delta is amber, a loss's stays red", async () => {
+    const base = { opponent_id: "rival-1", opponent_display_name: "Rival", completed_at: new Date().toISOString() };
+    (getMatchHistory as jest.Mock).mockResolvedValueOnce([
+      { ...base, match_id: "m-draw", athlete_outcome: "draw", elo_delta: -3, elo_after: 1197 },
+      { ...base, match_id: "m-loss", athlete_outcome: "loss", elo_delta: -9, elo_after: 1188 },
+    ]);
+    const s = render(<AthleteProfileScreen />);
+    await act(async () => {});
+    const draw = String(s.getByText("-3").props.className);
+    expect(draw).toMatch(/\btext-attention\b/);
+    expect(draw).not.toMatch(/\btext-negative\b/);
+    const loss = String(s.getByText("-9").props.className);
+    expect(loss).toMatch(/\btext-negative\b/);
+    expect(loss).not.toMatch(/\btext-attention\b/);
   });
 });

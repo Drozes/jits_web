@@ -27,9 +27,10 @@ export function verdictLine(view: MatchDetailView): string {
   return parts.join(" · ");
 }
 
-function deltaColor(delta: number, p: Palette): string {
+/** By sign; on a draw a negative delta is amber (`attention`), never loss red: a draw is not a loss. */
+function deltaColor(delta: number, p: Palette, draw: boolean): string {
   if (delta > 0) return p.win;
-  if (delta < 0) return p.red;
+  if (delta < 0) return draw ? p.amber : p.red;
   return p.text2;
 }
 
@@ -57,7 +58,7 @@ export function MatchVerdict({ view }: { view: MatchDetailView }) {
           </Text>
         ) : hasDelta ? (
           <View className="items-end" style={{ gap: 5, paddingBottom: 3 }}>
-            <Text testID="match-elo-delta" className="font-mono-bold" style={[typeStep("title"), { color: deltaColor(me.elo_delta, p) }, TABULAR]}>
+            <Text testID="match-elo-delta" className="font-mono-bold" style={[typeStep("title"), { color: deltaColor(me.elo_delta, p, me.outcome === "draw") }, TABULAR]}>
               {deltaLabel(me.elo_delta)}
             </Text>
             {me.elo_before != null && me.elo_after != null ? (

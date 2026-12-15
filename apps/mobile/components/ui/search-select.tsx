@@ -88,7 +88,7 @@ type SearchSelectProps = SearchSelectSource & {
   disabled?: boolean;
   /**
    * Base testID. The trigger gets it verbatim; overlay parts derive from it:
-   * `-search`, `-clear`, `-close`, `-empty`, `-option-<value>`.
+   * `-search`, `-clear`, `-close` (its label `-done-label`), `-empty`, `-option-<value>`.
    */
   testID?: string;
   /**
@@ -500,11 +500,11 @@ export function SearchSelect({
               <PressableScale
                 testID={tid("close")}
                 onPress={close}
-                accessibilityLabel="Close"
+                accessibilityLabel="Done"
                 hitSlop={{ top: 16, bottom: 16, left: 16, right: 16 }}
                 accessibilityRole="button"
               >
-                <Text className="font-heading text-callout text-cta uppercase tracking-caps-l">
+                <Text testID={tid("done-label")} className="font-heading text-callout text-ink-2 uppercase tracking-caps-l">
                   Done
                 </Text>
               </PressableScale>

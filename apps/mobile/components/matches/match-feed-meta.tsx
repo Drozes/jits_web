@@ -11,13 +11,25 @@ import { AthleteTile } from "@/components/film-room/athlete-tile";
 export const DISPUTED_TAG = "DISPUTED";
 export const DELTA_PENDING = "Pending";
 
-type Tone = "gain" | "loss" | "neutral";
+type Tone = "gain" | "loss" | "draw" | "neutral";
 
-/** Gain and loss inks; a draw and a zero delta stay neutral (`ink-2`), never amber in a list. */
+/**
+ * Gain and loss inks. The D letter and a zero delta stay neutral (`ink-2`),
+ * never amber in a list; a draw's negative delta is amber (`attention`), never
+ * loss red: a draw is not a loss (DESIGN.md Open decision 18).
+ */
 function ink(p: Palette, tone: Tone): { fg: string; rule: string } {
   if (tone === "gain") return { fg: p.win, rule: p.winRule };
   if (tone === "loss") return { fg: p.loss, rule: p.loss };
+  if (tone === "draw") return { fg: p.amber, rule: p.amberRule };
   return { fg: p.text2, rule: p.strong };
+}
+
+/** The delta's tone by its sign; on a draw a negative delta is amber, not a loss. */
+function deltaTone(delta: number | null, draw: boolean): Tone {
+  if (delta == null || delta === 0) return "neutral";
+  if (delta > 0) return "gain";
+  return draw ? "draw" : "loss";
 }
 
 function deltaWords(delta: number | null, disputed: boolean): string | null {
@@ -59,7 +71,7 @@ export function MatchFeedMeta({ item, opp, tags, badge, onPress }: MatchFeedMeta
   const letter = outcomeLetter(item.outcome);
   const letterTone: Tone = letter === "W" ? "gain" : letter === "L" ? "loss" : "neutral";
   const delta = deltaLabel(item.elo_delta);
-  const deltaTone: Tone = item.elo_delta == null || item.elo_delta === 0 ? "neutral" : item.elo_delta > 0 ? "gain" : "loss";
+  const deltaInk = ink(p, deltaTone(item.elo_delta, item.outcome === "draw"));
   const disputed = item.status === "disputed";
   const date = shortDate(item.completed_at);
   const label = [
@@ -89,7 +101,7 @@ export function MatchFeedMeta({ item, opp, tags, badge, onPress }: MatchFeedMeta
         <View className="flex-row flex-wrap items-center" style={{ gap: 7 }}>
           {letter ? <Tag label={letter} color={ink(p, letterTone).fg} border={ink(p, letterTone).rule} /> : null}
           {delta ? (
-            <Text testID="film-card-delta" className="font-mono-bold" style={[typeStep("small"), { letterSpacing: TRACKING.loose, color: ink(p, deltaTone).fg }, TABULAR]}>
+            <Text testID="film-card-delta" className="font-mono-bold" style={[typeStep("small"), { letterSpacing: TRACKING.loose, color: deltaInk.fg }, TABULAR]}>
               {delta}
             </Text>
           ) : disputed ? (
