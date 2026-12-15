@@ -1,7 +1,7 @@
 # design/system: repo mirror of the ELO RATED Design System
 
 This folder is the repo copy of the live Design System artifact **"ELO RATED Design System"**:
-https://claude.ai/artifact/NkvxzxKo3R7acP5j6aRTTe (mirrored at version `1797354046-3563`, published 2026-12-15 from main d06ae34a: foundation sections, `Designing.md`, the italic font and 12 new component cards).
+https://claude.ai/artifact/NkvxzxKo3R7acP5j6aRTTe (mirrored at version `1797354650-2f60`, published 2026-12-15 from main d06ae34a: foundation sections, `Designing.md`, the italic font and 12 new component cards).
 
 `project/` is a byte-for-byte mirror of the artifact's `project/` tree: the brand book (`project/README.md`), the further sections (`Designing.md`, the rules for designing new screens, then `Color.md`, `Typography.md`, `Layout.md`, `Motion.md`, `Accessibility.md`, `Components.md`, `Conformance.md`, `Legacy.md`), `tokens.json`, the ten font files, the 32 component cards plus the cover (`components/<Name>/README.md` and `preview.html`), the asset files (`assets/Logos`, `assets/Icons`; the artifact stores the images as uploads, recorded by id in `design-system.json`) and the index `design-system.json`. The root `DESIGN.md` carries the same brand book and sections as one document.
 

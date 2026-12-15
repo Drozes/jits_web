@@ -1,6 +1,6 @@
 ELO RATED is a ranked-match app for Brazilian jiu-jitsu. Athletes go live in the **Arena**, challenge someone close to their rating and weight, roll, confirm the result, and watch their **ELO** move. Every match is ranked. The product should feel like premium sports tech (think timing screens and broadcast graphics): dark, precise, data-forward, and quiet until something real happens.
 
-This system describes the mobile app (`apps/mobile` in jits_web), which is the source of truth. Web appears only as parity notes. Read this page first. If you are designing something new (a screen, a flow or a redesign), read Designing next: it holds the process, the product principles and the screen patterns every new design follows. The sections, in reading order: Designing, Color, Typography, Layout, Motion, Accessibility, Components, Conformance, Legacy.
+This system describes the mobile app (`apps/mobile` in jits_web), which is the source of truth. Web appears only as parity notes. Read this page first. If you are designing something new (a screen, a flow or a redesign), read Designing next: it holds the process, the product principles and the screen patterns every new design follows. Designing opens with "Using this with Claude": ready-to-copy prompts for designing with Claude. The sections, in reading order: Designing, Color, Typography, Layout, Motion, Accessibility, Components, Conformance, Legacy.
 
 ## Voice and copy
 
