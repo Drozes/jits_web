@@ -190,9 +190,11 @@ Two ways to ship `apps/mobile`. **Default to OTA when the change is JS/asset-onl
 ### Production state and release history
 
 - Dated release history (mobile releases, OTA group ids, rollback targets, flag snapshots, jr_be prod applies, prod auth settings) lives in `docs/prod-facts.md`. It is history, read on demand, and stale by design.
+- Add new release facts to `docs/prod-facts.md`, never to this file.
 - Production state comes from live tools, never from docs: `eas update:list --branch production` (then `eas update:view <group> --json` for a group's git commit), `supabase migration list --linked` from jr_be, the `/sync-check` skill, and live `feature_flags` reads. Supabase prod project: `rzowigdcdojlovlwwpkx`.
 - Production OTAs are published with `--environment production` and `EXPO_PUBLIC_APP_ENV=staging` to match the binary; verify the manifest `extra` against the previous group before releasing.
-- OTA bases are per-runtime release branches (not `release/1.0.x`); read the newest group's git commit from `eas update:view <group> --json` before cutting the next one.
+- EAS `production` environment supplies `EXPO_PUBLIC_SUPABASE_URL` / `_ANON_KEY`; when publishing from a worktree, move local `.env` / `.env.local` aside first.
+- Before cutting an OTA, read the newest production group's git commit for that runtime (`eas update:view <group> --json`) and base the OTA on a commit that contains it (`/sync-check` FAILs when an OTA from `main` would drop live code). Older runtimes publish from release branches; for 1.0 those are not `release/1.0.x`.
 - **Prod DB migrations are applied by hand** from the jr_be linked CLI (`supabase migration list --linked`, `db push --linked --dry-run`, then push): jr_be's Push Migrations workflow never worked (jr_be-35j) and was disabled on 2026-10-23. The owner reset the prod DB password on 2026-10-23, so that workflow's `SUPABASE_DB_PASSWORD` secret is stale; update it before ever re-enabling the workflow. Apply a migration before shipping any frontend that selects its columns.
 - A plain `supabase db push --linked` would also push any unreleased migrations: the dry run must list only the intended file, otherwise apply the migration on its own.
 - Sign in with Apple: builds up to 25 (0.5.0) lack the entitlement, so no OTA can enable Apple on them. The flag is an emergency kill switch only (`EXPO_PUBLIC_APPLE_SIGN_IN=false` in a bundle hides the button); turning it off while Google is visible on iOS violates guideline 4.8.
@@ -202,6 +204,8 @@ Two ways to ship `apps/mobile`. **Default to OTA when the change is JS/asset-onl
 
 ### Pre-launch blockers (status-tracked, verify before acting)
 Run `eas init` to replace `app.json` placeholders (`extra.eas.projectId`, `updates.url`, Sentry org/project). Universal-link files live at `apps/web/public/.well-known/` (the AASA has the real Team ID and claims `/c/*` only; `assetlinks.json` still has a placeholder SHA256) and serve on `https://elorated.com/.well-known/` (the domain points at Vercel since 2026-10-14). Apple Developer + Google Play enrollment required. `STORE_LISTING.md` is the source of truth for the launch checklist.
+
+Open ops items, not confirmed done (details in `docs/prod-facts.md`): a Vercel firewall rate-limit rule on `/c/*` and `/api/invite-events` (hard blocker); the web login's Apple button, which still needs the Services ID flow (jits-2cb2); Google client IDs and SMTP, still unverified (jits-wn5g); registering the Supabase auth sender domain with Apple's Private Email Relay (with SPF and DKIM) so Hide My Email users receive password-reset mail.
 
 
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:7510c1e2 -->
