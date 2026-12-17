@@ -191,7 +191,7 @@ Two ways to ship `apps/mobile`. **Default to OTA when the change is JS/asset-onl
 
 - Dated release history (mobile releases, OTA group ids, rollback targets, flag snapshots, jr_be prod applies, prod auth settings) lives in `docs/prod-facts.md`. It is history, read on demand, and stale by design.
 - Add new release facts to `docs/prod-facts.md`, never to this file.
-- Production state comes from live tools, never from docs: `eas update:list --branch production` (then `eas update:view <group> --json` for a group's git commit), `supabase migration list --linked` from jr_be, the `/sync-check` skill, and live `feature_flags` reads. Supabase prod project: `rzowigdcdojlovlwwpkx`.
+- Production state comes from live tools, never from docs: `eas update:list --branch production` (then `eas update:view <group> --json` for a group's git commit), `supabase migration list --linked` from jr_be, the `/sync-check` skill (local, where available), and live `feature_flags` reads. Supabase prod project: `rzowigdcdojlovlwwpkx`.
 - Production OTAs are published with `--environment production` and `EXPO_PUBLIC_APP_ENV=staging` to match the binary; verify the manifest `extra` against the previous group before releasing.
 - EAS `production` environment supplies `EXPO_PUBLIC_SUPABASE_URL` / `_ANON_KEY`; when publishing from a worktree, move local `.env` / `.env.local` aside first.
 - Before cutting an OTA, read the newest production group's git commit for that runtime (`eas update:view <group> --json`) and base the OTA on a commit that contains it (`/sync-check` FAILs when an OTA from `main` would drop live code). Older runtimes publish from release branches; for 1.0 those are not `release/1.0.x`.
@@ -205,7 +205,7 @@ Two ways to ship `apps/mobile`. **Default to OTA when the change is JS/asset-onl
 ### Pre-launch blockers (status-tracked, verify before acting)
 Run `eas init` to replace `app.json` placeholders (`extra.eas.projectId`, `updates.url`, Sentry org/project). Universal-link files live at `apps/web/public/.well-known/` (the AASA has the real Team ID and claims `/c/*` only; `assetlinks.json` still has a placeholder SHA256) and serve on `https://elorated.com/.well-known/` (the domain points at Vercel since 2026-10-14). Apple Developer + Google Play enrollment required. `STORE_LISTING.md` is the source of truth for the launch checklist.
 
-Open ops items, not confirmed done (details in `docs/prod-facts.md`): a Vercel firewall rate-limit rule on `/c/*` and `/api/invite-events` (hard blocker); the web login's Apple button, which still needs the Services ID flow (jits-2cb2); Google client IDs and SMTP, still unverified (jits-wn5g); registering the Supabase auth sender domain with Apple's Private Email Relay (with SPF and DKIM) so Hide My Email users receive password-reset mail.
+Open ops items, not confirmed done (details in `docs/prod-facts.md`): a Vercel firewall rate-limit rule on `/c/*` and `/api/invite-events` (hard blocker); the web login's Apple button, which still needs the Services ID flow (jits-2cb2); Google client IDs and SMTP, still unverified (jits-wn5g); registering the Supabase auth sender domain with Apple's Private Email Relay (with SPF and DKIM) so Hide My Email users receive password-reset mail; privacy policy and App Store privacy label for the stored go-live location (jr_be-ynw); Vercel env `SUPABASE_SERVICE_ROLE_KEY` and the store URLs, re-verify (jits-b3js.11).
 
 
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:7510c1e2 -->
