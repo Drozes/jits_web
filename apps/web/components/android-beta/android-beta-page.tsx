@@ -59,8 +59,9 @@ export function AndroidBetaPage({ appStoreUrl = APP_STORE_URL }: { appStoreUrl?:
         <section aria-labelledby="already-installed" style={PLATE}>
           <h2 id="already-installed" style={SECTION_HEADING}>Already installed?</h2>
           <p style={BODY}>
-            Updates arrive automatically inside the app. When we launch on Google Play, you&apos;ll be able to update from the
-            Play Store without reinstalling.
+            Most updates arrive automatically inside the app. For bigger updates we&apos;ll ask you to download again from
+            this page. When we launch on Google Play, we&apos;ll let you know how to switch over (we expect it to be a simple
+            update, no reinstall).
           </p>
         </section>
         <VerifyDownload />

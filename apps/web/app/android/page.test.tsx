@@ -33,9 +33,14 @@ describe("/android", () => {
     expect(steps).toHaveLength(4);
     expect(steps[0]).toHaveTextContent("Download anyway");
     expect(steps[1]).toHaveTextContent("Allow from this source");
-    expect(steps[3]).toHaveTextContent("Install anyway");
+    expect(steps[3]).toHaveTextContent("Scan app (it is safe to scan)");
+    expect(steps[3]).toHaveTextContent("More details, then Install anyway (on some phones: Install without scanning)");
+    expect(screen.getByRole("list")).toHaveAttribute("role", "list");
     expect(screen.getByTestId("samsung-callout")).toHaveTextContent("Settings > Security and privacy > Auto Blocker > off. Install the app");
-    expect(screen.getByRole("heading", { name: "Already installed?" })).toBeInTheDocument();
+    const installed = screen.getByRole("heading", { name: "Already installed?" }).parentElement!;
+    expect(installed).toHaveTextContent("For bigger updates we'll ask you to download again from this page.");
+    expect(installed).toHaveTextContent("we'll let you know how to switch over");
+    expect(installed).not.toHaveTextContent("without reinstalling");
     expect(screen.queryByTestId("ios-note")).toBeNull();
   });
 
@@ -46,6 +51,18 @@ describe("/android", () => {
       "href",
       "https://github.com/Drozes/jits_web/releases/tag/android-beta",
     );
+  });
+
+  it("makes the Verify the download summary visibly tappable with a hidden chevron", () => {
+    render(<AndroidBetaPage appStoreUrl={null} />);
+    const details = screen.getByTestId("verify-download");
+    const summary = details.querySelector("summary")!;
+    expect(summary).toHaveTextContent("Verify the download");
+    const chevron = screen.getByTestId("verify-download-chevron");
+    expect(summary).toContainElement(chevron);
+    expect(chevron).toHaveAttribute("aria-hidden", "true");
+    expect(chevron.getAttribute("class")).toContain("group-open:rotate-180");
+    expect(details).toHaveClass("group");
   });
 
   it("points iPhone visitors at the App Store", () => {

@@ -36,7 +36,7 @@ The final `appID` value should look like: `A1B2C3D4E5.com.elorated.mobile`
 
 ### Android SHA256 Fingerprint
 
-`apps/web/public/.well-known/assetlinks.json` lists the signing certificate fingerprint `B6:E4:B0:9A:E1:4A:0F:6A:8A:8A:5E:75:72:9E:16:A7:32:07:89:57:EA:52:9B:F7:1F:5A:38:62:52:CF:0C:D0` (set 2026-12-17 for the sideloaded Android beta; the same value is shown on `https://elorated.com/android` and kept in `apps/web/lib/android-beta.ts`, and a unit test checks the two agree). If Play App Signing ends up with a different app signing key, add its SHA-256 to the `sha256_cert_fingerprints` array. The steps below show where to find a fingerprint.
+`apps/web/public/.well-known/assetlinks.json` lists the signing certificate fingerprint `B6:E4:B0:9A:E1:4A:0F:6A:8A:8A:5E:75:72:9E:16:A7:32:07:89:57:EA:52:9B:F7:1F:5A:38:62:52:CF:0C:D0` (set 2026-12-17 for the sideloaded Android beta; the same value is shown on `https://elorated.com/android` and kept in `apps/web/lib/android-beta.ts`, and a unit test checks the two agree). Beta testers can move to the Google Play build as a simple in-place update only if Play App Signing uses this same key (the plan, not done yet); Android refuses an update signed by a different key, so testers would then have to uninstall and reinstall. If Play App Signing ends up with a different app signing key, add its SHA-256 to the `sha256_cert_fingerprints` array. The steps below show where to find a fingerprint.
 
 **From a local keystore:**
 

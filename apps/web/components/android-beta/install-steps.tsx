@@ -4,7 +4,7 @@ const STEPS = [
   <>Tap <strong>Download for Android</strong>. Chrome may warn that the file can be harmful: tap <strong>Download anyway</strong>.</>,
   <>Open the downloaded file. Android asks to allow installs from Chrome: tap <strong>Settings</strong>, turn on <strong>Allow from this source</strong>, then go back.</>,
   <>Tap <strong>Install</strong>.</>,
-  <>If Google Play Protect shows <strong>App scan recommended</strong> or says the developer is unknown, tap <strong>Scan app</strong>, or tap <strong>More details</strong> and then <strong>Install anyway</strong>.</>,
+  <>If Google Play Protect asks to scan the app, tap <strong>Scan app</strong> (it is safe to scan). If it warns about an unknown developer, tap <strong>More details</strong>, then <strong>Install anyway</strong> (on some phones: <strong>Install without scanning</strong>).</>,
 ];
 
 /** The four install steps plus the Samsung Auto Blocker callout. */
@@ -12,7 +12,8 @@ export function InstallSteps() {
   return (
     <section aria-labelledby="install-steps" style={{ display: "flex", flexDirection: "column", gap: "var(--space-4)" }}>
       <h2 id="install-steps" style={SECTION_HEADING}>How to install</h2>
-      <ol style={{ listStyle: "none", margin: 0, padding: 0 }}>
+      {/* role="list" keeps list semantics in Safari/VoiceOver, which drops them when list-style is none. */}
+      <ol role="list" style={{ listStyle: "none", margin: 0, padding: 0 }}>
         {STEPS.map((step, i) => (
           <li
             key={i}
