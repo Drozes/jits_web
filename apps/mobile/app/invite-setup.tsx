@@ -3,7 +3,7 @@
  *
  * Attribution is written first, at the first authenticated moment, so it
  * survives stalling here. Then one screen: waiver, first and last name
- * (prefilled from the account), gender, date of birth (16+), weight. City
+ * (prefilled from the account), gender, date of birth (18+), weight. City
  * is deferred. Saving activates the profile and returns to `app/index.tsx`,
  * which runs the claim.
  *
@@ -21,7 +21,7 @@ import * as React from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Text, View } from "react-native";
 import { StatePressable } from "@/components/ui/state-pressable";
 import { Redirect } from "expo-router";
-import { inviteSetupBanner } from "@jits/shared/utils";
+import { inviteSetupBanner, UNDERAGE_COPY } from "@jits/shared/utils";
 import { AppHeader } from "@/components/layout/app-header";
 import { Plate } from "@/components/ui/elo-system";
 import { Button } from "@/components/ui/elo-system/button";
@@ -38,13 +38,11 @@ import { inviteSetupInitialValues } from "@/lib/profile-setup/invite-setup-value
 import { useAuth } from "@/lib/auth/hooks";
 import { useSetupData } from "@/lib/profile-setup/use-setup-data";
 import { useSetupSubmit } from "@/lib/profile-setup/use-setup-submit";
-import { isAtLeast16, isValidDateOfBirth } from "@/lib/profile-setup/validation";
+import { isAtLeastMinAge, isValidDateOfBirth } from "@/lib/profile-setup/validation";
 import { usePendingInvite } from "@/lib/invites/use-pending-invite";
 import { useInviteAttribution } from "@/lib/invites/use-invite-attribution";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 import { cn } from "@/lib/cn";
-
-const UNDERAGE_COPY = "You must be 16 or older to compete on ELO RATED.";
 
 export default function InviteSetupScreen() {
   const { user, athlete, signOut } = useAuth();
@@ -95,7 +93,7 @@ export default function InviteSetupScreen() {
     );
   }
 
-  const underage = isValidDateOfBirth(values.dateOfBirth) && !isAtLeast16(values.dateOfBirth);
+  const underage = isValidDateOfBirth(values.dateOfBirth) && !isAtLeastMinAge(values.dateOfBirth);
 
   const save = () => {
     if (!waiverAccepted || underage || loading) return;

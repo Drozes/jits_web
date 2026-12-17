@@ -72,9 +72,9 @@ function dobStep(error: string): InviteOutcome {
 
 /**
  * `dob_required` (contract 7): save the signed-in athlete's own date of
- * birth, then retry the same claim. A date that is not real, a date under 16
+ * birth, then retry the same claim. A date that is not real, a date under 18
  * (often a mistyped year) or a failed save stays on the step with an inline
- * message, and nothing is saved for the first two: a saved under-16 date
+ * message, and nothing is saved for the first two: a saved under-18 date
  * would be permanent and the claim would dead-end on `underage`.
  */
 export async function confirmDobAndClaimAction(token: string, dateOfBirth: string): Promise<InviteOutcome> {

@@ -21,6 +21,12 @@ interface IdentityStepProps {
   continueLabel?: string;
   /** Spinner on the button, e.g. while invite setup waits for the gym lookup. */
   continueBusy?: boolean;
+  /**
+   * Edit Profile only: the athlete's saved date of birth. Unchanged, it passes
+   * the 18 gate (grandfathered); a new or changed date is checked. New users
+   * (setup, pending accounts, invite setup) leave it out.
+   */
+  storedDob?: string | null;
 }
 
 export function IdentityStep({
@@ -30,8 +36,9 @@ export function IdentityStep({
   beforeContinue,
   continueLabel = "Continue",
   continueBusy = false,
+  storedDob = null,
 }: IdentityStepProps) {
-  const canContinue = isIdentityComplete(values);
+  const canContinue = isIdentityComplete(values, storedDob);
   const weightValid = values.weight.length === 0 || isValidWeight(values.weight);
 
   return (
@@ -76,6 +83,7 @@ export function IdentityStep({
       <DateOfBirthPicker
         value={values.dateOfBirth}
         onChange={(dateOfBirth) => onChange({ dateOfBirth })}
+        storedDob={storedDob}
       />
 
       <EloField

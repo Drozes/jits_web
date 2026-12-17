@@ -104,6 +104,70 @@ In production a reel in the full-screen Stories viewer sometimes showed its post
 - `apps/mobile/lib/highlight/reel-player-pool.ts`: with visible first, a reel landed on whose load the closed gate had held (a double flick, or a swipe before the previous reel played) now loads the moment it becomes the visible page. `setActive` never re-points a slot whose index is unchanged, so the held load waited for the `NEIGHBOUR_LOAD_DELAY_MS` gate timer and the poster sat for 3.1 to 3.7 s (4 of 214 forward gestures in the stress run).
 - Tests: two round 9 cases in the visible first suite of `apps/mobile/__tests__/lib/highlight/reel-player-pool.test.ts` (landing on a held neighbour before the reel plays, and the double flick N to N+1 to N+2), both failing without the fix.
 
+### Mobile: Android config for Google Play (jits-mafl.1, PR #99)
+
+Native change: ships in the first Android build and the next iOS TestFlight build (dependency, plugin and `app.json` edits), never as an OTA alone. The `platform: "android"` invite value needs jr_be migration `20261015100000` (jr_be-ehe) on prod before an Android build talks to prod.
+
+**Added**
+- `apps/mobile/lib/invites/platform.ts`: `invitePlatform()` attributes invite calls to `android` on Android (`ios` otherwise); sent by `use-claim-runner.ts` (claim and join accept) and `use-invite-attribution.ts` (`record_invite_attribution`, which sent none before).
+- `apps/mobile/plugins/with-write-storage-max-sdk.js`: caps `WRITE_EXTERNAL_STORAGE` at API 32 (`tools:replace`), the only API levels where saving a reel needs it.
+- `apps/mobile/assets/notification-icon.png`: white-on-transparent Android status bar icon, wired through the `expo-notifications` plugin.
+- `app.config.js`: `android.googleServicesFile` from the EAS file env var `GOOGLE_SERVICES_JSON`, else a local gitignored `apps/mobile/google-services.json`; a production Android EAS build with neither fails on purpose.
+- CI bundles the mobile app for Android too (`.github/workflows/ci.yml`).
+
+**Changed**
+- `packages/shared/src/api/invites.ts`: `InvitePlatform` gains `"android"`; `platform` is required on invitee calls.
+- `apps/mobile/app.json`: App Links claim exactly `/c/` and `/athlete` (`/session` dropped, Android half of jits-d3hb); `blockedPermissions` removes the photo, video, audio, external storage read, media location and overlay permissions Play would flag; `expo-media-library` asks for no granular permissions; `expo-secure-store` no longer writes Android backup rules (`configureAndroidBackup: false`).
+- `apps/mobile/plugins/with-android-backup-rules.js`: excludes the `SecureStore` shared preferences from cloud backup, device transfer and full backup, so a restored device never reads values its Keystore key cannot decrypt.
+- `apps/mobile/lib/notifications/register-push.ts`: `ensureAndroidChannel` is exported and called once at startup from `app/_layout.tsx`; Android emulators may register; a failed token fetch reports `token_failed`.
+
+**Fixed**
+- `apps/mobile/lib/supabase/secure-storage.ts`: a SecureStore value that cannot be decrypted on Android (restored backup, lost Keystore key) is purged and reads as signed out instead of wedging the auth gate.
+- `apps/mobile/modules/instagram-reels/android/src/main/java/expo/modules/instagramreels/InstagramReelsModule.kt`: a nested block comment that broke the Android Kotlin build.
+
+**Removed**
+- `expo-video-thumbnails` (no imports). `expo-image-picker` stays (profile photos, system photo picker on Android, no storage permission) and `expo-av` stays while the dev-only audio cue spike imports it (jits-n2im.31).
+
+### Mobile: Android UX fixes (jits-mafl.2, jits-mafl.2.1, jits-3dc2)
+
+JavaScript only (OTA-eligible); it only matters once an Android build exists. Rebased onto development (PR #100). Cancelling Google sign-in (M10) was already silent on development (`lib/auth/auth-context.tsx`, `google-sign-in-result.test.tsx`), so this section carries no Google change. The status bar over media fix (jits-mafl.2.2) edits `app/_layout.tsx` and lands separately.
+
+**Added**
+- `components/ui/use-sheet-back-handler.ts` (`useSheetBackHandler`): while a gorhom sheet this component presented is open, the Android hardware back closes it once (further presses during the close are swallowed, an 800 ms watchdog recovers a close that never reports) and never reaches the screen behind; swallowed while the sheet is busy. Used by `Sheet` / `SheetContent`, `FormSheet`, the notification panel, the pre-share sheet, the drift prompt (back = swipe down: dismissed, still live) and Your numbers; guard tests keep every `BottomSheet` / `BottomSheetModal` on it with `onChange` and `onDismiss` wired.
+- `lib/permissions/permission-request.ts` (`trackPermissionRequest`, `permissionRequestInFlight`, `permissionDialogBackgroundGuard`): the system permission prompt counter. Location, the recorder's camera and microphone (`lib/video/use-video-recorder.ts`), the face-off camera card (`lib/video/capture-permissions.ts`), the timekeeper's post-accept asks (`components/match-flow/crew/use-post-accept-permissions.ts`) and the write-only Photos ask (`lib/highlight-share/save-photos.ts`) are all tracked.
+- `lib/invites/claim-back-guard.ts`: the claim screen (`app/(app)/invite/claim.tsx`) consumes the Android back while the claim is checking, locating, claiming or saving the date of birth.
+- `lib/layout/android-keyboard-height.ts` (`useAndroidKeyboardHeight`).
+- `PRECISE_LOCATION_TITLE_ANDROID` / `PRECISE_LOCATION_COPY_ANDROID` (`packages/shared/src/utils/invite-copy.ts`): the Android path to "Use precise location", shown by the Go Live precise sheet on Android; iOS copy unchanged.
+- Tests: `__tests__/lib/permissions/prompt-sites-tracked.test.ts`, `__tests__/components/highlight-viewer/viewer-improve-sheet-back.test.tsx` and the jits-3dc2 cases in `__tests__/lib/match-flow/use-timekeeper-presence.test.ts`.
+
+**Fixed**
+- Android approximate location can be upgraded: `readLocationOnce` (`lib/invites/location.ts`) asks once for precise location when only approximate is granted and the OS can still ask, only for the Go Live flow (`upgrade: true`). At most one system prompt per call; a hung dialog reads with the approximate grant.
+- Android permission dialogs no longer take a live athlete offline (jits-3dc2): the AppState "background" a runtime permission dialog emits is ignored while a request is in flight by `use-arena-live`, `use-online-presence`, `arena-store`, `use-live-drift-check`, `upload-background-notice` and now the seated timekeeper's beat (`lib/match-flow/use-timekeeper-presence.ts`: no background beat, so the athletes do not see AWAY while the timekeeper answers the camera prompt). Android only; a request stops counting after 30 s; Home pressed with the dialog up replays each owner's background branch 1 s after the dialog settles.
+- A sheet closed by Android back while it is still presenting closes cleanly instead of sticking (jits-mafl.2.1).
+- Keyboard under Android edge-to-edge: Profile setup, Feedback and Delete account use `KeyboardAvoidingView` behavior `height` on Android; `SearchSelect` pads its results list by the Android keyboard height. A guard test keeps every `KeyboardAvoidingView` on an Android behavior.
+
+**Removed**
+- `components/highlight-viewer/use-sheet-back.ts` and its use in the reel viewer's report and improve sheets: it registered a second back handler around `FormSheet` that closed by state, bypassing the sheet's own handler. `FormSheet` owns the back now; `useHighlightRating` drops `closeSheet` and `ContentReportSheet` drops `onBusyChange`, which only that wrapper used.
+
+### Shared, Web, Mobile: minimum age raised to 18
+
+The owner decided on 2026-12-11 that the minimum age is 18, matching TERMS.md 3.1 and PRIVACY_POLICY.md section 19 (both unchanged). Every client age gate and every piece of age copy now reads one shared constant, `MIN_AGE = 18`. JS only (OTA-eligible); no native or backend change. The server's invite claim (`claim_challenge_invite`) still refuses only under 16, so until a jr_be follow-up raises it the client is the stricter check. No forced sign-out or data migration for existing 16 and 17 year old accounts (owner decision pending). Mobile Edit Profile grandfathers them: an existing (non-pending) athlete's stored date of birth, left unchanged, passes the identity step with no under-age error, so they can still edit their name, gender, weight, Instagram and gym; only a new or changed date of birth is checked against 18. New users (setup, pending accounts, invite setup, the claim date of birth step) keep the strict 18 gate.
+
+**Added**
+- `packages/shared/src/utils/age.ts`: `MIN_AGE`, `checkDateOfBirth` and `utcTodayYmd` (moved from `invite-copy.ts`, exported from `@jits/shared/utils` as before), and `minAgeCutoffYmd`, the latest accepted date of birth on the UTC date (29 February becomes the 28th when the cutoff year has no 29th). A 29 February birthday turns 18 on 1 March in a non-leap year, a day stricter than Postgres `date + interval`, so the client never accepts a date the server refuses.
+- `packages/shared/src/utils/age.test.ts`: 17 years 364 days refused, exactly 18 accepted, 16 and 17 refused, leap-day birthdays and the cutoff helper.
+
+**Changed**
+- `packages/shared/src/utils/invite-copy.ts`: `UNDERAGE_COPY` and `DOB_REQUIRED_COPY` say 18, built from `MIN_AGE`.
+- `apps/web/lib/profile-setup/signup-form-validation.ts`: `isAtLeast16` renamed `isAtLeastMinAge` (18); new `MIN_AGE_COPY` ("You must be at least 18 years old."). Used by `/signup` and `apps/web/components/auth/eua-form.tsx`.
+- `apps/web/lib/invites/outcome-copy.ts`: the underage outcome title reads "18 and over".
+- `apps/mobile/lib/profile-setup/validation.ts`: `isAtLeast16` renamed `isAtLeastMinAge` (18). New `isDateOfBirthAccepted(dateOfBirth, storedDob)`: an unchanged `storedDob` passes, anything else must be 18 or older. `isIdentityComplete` takes an optional `storedDob` and uses it, so in Edit Profile a birthdate changed to another under-18 date is refused while the unchanged stored one is grandfathered.
+- `apps/mobile/components/profile-setup/setup-wizard.tsx` and `identity-step.tsx`: the wizard passes the athlete's saved date of birth as `storedDob` only when editing (an existing, non-pending athlete); the identity step forwards it to the gate and the picker.
+- `apps/mobile/components/profile-setup/date-of-birth-picker.tsx`: the picker's latest selectable date is the 18th birthday on the UTC date (`minAgeCutoffYmd`, no longer rolling 29 February over to 1 March); helper and error read "You must be at least 18 to compete." (`MIN_AGE_PICKER_COPY`). New optional `storedDob`: the unchanged stored date shows no under-age error. The maximum date stays the 18 cutoff even in Edit Profile, so no different under-18 date can be picked; a stored date later than the cutoff opens the picker clamped to the cutoff (never handing the native picker a value past its maximum), and that clamped opening date is not committed unless the athlete moves off it (iOS Done without moving, or Android OK on the cutoff, keeps the stored date).
+- `apps/mobile/app/invite-setup.tsx`: uses `isAtLeastMinAge` and the shared `UNDERAGE_COPY` instead of a local 16 copy.
+- `STORE_LISTING.md`: Google Play target audience 18 and over; iOS notes the 18 minimum and flags the App Store Connect age rating for owner review.
+- Tests updated to the 18 boundary on shared, web and mobile, with 17 year old and leap-day cases, plus Edit Profile grandfathering: an unchanged stored under-18 date passes with no error, a change to another under-18 date is refused, a change to 18+ is accepted, new-user setup under 18 is still refused, and the picker's clamped opening date is not committed.
+
 ### Web /gyms: list only gyms with members or sessions (jits-jtqh)
 
 `loadGymsWithSessions` (behind `getGymsWithSessions` and `getGymsWithSessionsResult`, used by web `/gyms`) read every active gym, which PostgREST caps at 1,000 rows and production will exceed (about 8,700 seeded gyms), silently cutting the list off alphabetically. Data layer only; the return shape is unchanged and no page code changed. Mobile does not call these functions.

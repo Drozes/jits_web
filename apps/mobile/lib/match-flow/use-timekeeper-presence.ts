@@ -3,6 +3,7 @@ import { AppState, type AppStateStatus } from "react-native";
 import { supabase } from "@/lib/supabase/client";
 import { touchMatchTimekeeper } from "@jits/shared/api/timekeeper";
 import type { DomainErrorCode } from "@jits/shared/api/errors";
+import { permissionDialogBackgroundGuard } from "@/lib/permissions/permission-request";
 import { logTimekeeperBackgrounded } from "./timekeeper-telemetry";
 
 /** The seated timekeeper's heartbeat cadence (R23; the server reads offline after 60 s without one). */
@@ -121,7 +122,13 @@ export function useTimekeeperPresence(matchId: string, seated: boolean): void {
   React.useEffect(() => {
     if (!seated) return;
     setForeground(AppState.currentState !== "background");
-    const sub = AppState.addEventListener("change", (next: AppStateStatus) => {
+    // An Android permission dialog (the camera and microphone asks of this
+    // seat) reports "background": the beat keeps flowing through it (5.4) and
+    // no AWAY is stamped. Home pressed with it up sends the background beat
+    // once the prompt settles (jits-3dc2).
+    const dialog = permissionDialogBackgroundGuard(() => onChange("background"));
+    const onChange = (next: AppStateStatus) => {
+      if (dialog.ignore(next)) return;
       const fg = next !== "background";
       if (!fg && backgroundedAtRef.current == null) {
         // The one background beat (B-15, the 30 s away rule's client side):
@@ -146,9 +153,11 @@ export function useTimekeeperPresence(matchId: string, seated: boolean): void {
         backgroundedAtRef.current = null;
       }
       setForeground(fg);
-    });
+    };
+    const sub = AppState.addEventListener("change", onChange);
     return () => {
       sub.remove();
+      dialog.dispose();
       // The seat is over on this screen: its notes go with it.
       clearTimekeeperSeat(matchId);
     };

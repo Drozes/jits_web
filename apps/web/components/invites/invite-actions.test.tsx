@@ -17,7 +17,7 @@ const TOKEN = "e2eChallengeTokenAAAAA";
 const DOB = {
   kind: "dob",
   title: "Confirm your date of birth",
-  body: "We need your date of birth before your first match. You must be 16 or older.",
+  body: "We need your date of birth before your first match. You must be 18 or older.",
   error: null,
 };
 const BOOKED = {
@@ -57,7 +57,7 @@ describe("InviteActions: dob_required", () => {
     await reachDobStep();
     expect(screen.getByText("Confirm your date of birth")).toBeTruthy();
     expect(screen.getByText(DOB.body)).toBeTruthy();
-    expect(screen.queryByText(/must be 16 or older to compete/i)).toBeNull();
+    expect(screen.queryByText(/must be 18 or older to compete/i)).toBeNull();
     // One red CTA on the surface: the save button.
     expect(screen.getAllByRole("button")).toHaveLength(1);
   });
@@ -71,11 +71,11 @@ describe("InviteActions: dob_required", () => {
     expect(screen.queryByTestId("invite-dob")).toBeNull();
   });
 
-  it("an under-16 date shows the underage copy inline, sends nothing and stays editable", async () => {
+  it("an under-18 date shows the underage copy inline, sends nothing and stays editable", async () => {
     await reachDobStep();
     enterDob("2015-01-01");
     await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).toBe("You must be 16 or older to compete on ELO RATED."),
+      expect(screen.getByRole("alert").textContent).toBe("You must be 18 or older to compete on ELO RATED."),
     );
     expect(confirmDobAndClaimAction).not.toHaveBeenCalled();
     // The mistyped year can be corrected and saved.
@@ -85,12 +85,21 @@ describe("InviteActions: dob_required", () => {
     expect(confirmDobAndClaimAction).toHaveBeenCalledWith(TOKEN, "1990-05-01");
   });
 
+  it("a 17 year old date shows the underage copy inline and sends nothing", async () => {
+    await reachDobStep();
+    enterDob(`${new Date().getUTCFullYear() - 17}-01-01`);
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe("You must be 18 or older to compete on ELO RATED."),
+    );
+    expect(confirmDobAndClaimAction).not.toHaveBeenCalled();
+  });
+
   it("a server underage answer on the step keeps the input and lets the athlete fix it", async () => {
     await reachDobStep();
-    confirmDobAndClaimAction.mockResolvedValueOnce({ ...DOB, error: "You must be 16 or older to compete on ELO RATED." });
+    confirmDobAndClaimAction.mockResolvedValueOnce({ ...DOB, error: "You must be 18 or older to compete on ELO RATED." });
     // Passes the client check (UTC drift is the server's call), then corrected.
     enterDob("1990-05-02");
-    await screen.findByText("You must be 16 or older to compete on ELO RATED.");
+    await screen.findByText("You must be 18 or older to compete on ELO RATED.");
     const input = screen.getByLabelText("Date of birth") as HTMLInputElement;
     expect(input.value).toBe("1990-05-02");
     confirmDobAndClaimAction.mockResolvedValueOnce(BOOKED);
@@ -224,7 +233,7 @@ describe("InviteActions: outcomes and the red CTA", () => {
 
   it("the underage outcome renders no red CTA, no Open in app and no store badges", async () => {
     await acceptWith({ ...UNDERAGE_OUTCOME });
-    await screen.findByText("16 and over");
+    await screen.findByText("18 and over");
     expect(redCtas()).toHaveLength(0);
     expect(screen.queryByRole("link", { name: "Open in app" })).toBeNull();
     expect(screen.queryByTestId("store-badges")).toBeNull();

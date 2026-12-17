@@ -32,7 +32,7 @@ export function ClaimDobStep({ message, error, busy = false, onSubmit, onNotNow 
     if (busy) return;
     const check = checkDateOfBirth(value);
     if (check !== "ok") {
-      // The picker cannot select under 16; this guards the UTC day edge.
+      // The picker cannot select under 18; this guards the UTC day edge.
       setLocalError(check === "underage" ? UNDERAGE_COPY : DOB_INVALID_COPY);
       return;
     }
