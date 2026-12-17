@@ -3,7 +3,9 @@ import { BottomSheetModal, BottomSheetView, type BottomSheetBackdropProps } from
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSheetSchemeScope } from "@/lib/theme/use-sheet-scheme-scope";
 import { SheetBackdrop, useSheetChrome } from "@/components/ui/sheet";
-import { useSheetBack } from "./use-sheet-back";
+import { useSheetBackHandler } from "@/components/ui/use-sheet-back-handler";
+
+const renderBackdrop = (props: BottomSheetBackdropProps) => <SheetBackdrop {...props} pressBehavior="close" />;
 
 interface PreShareSheetProps {
   open: boolean;
@@ -35,25 +37,26 @@ export function PreShareSheet({ open, onClosed, children, keyboard = false }: Pr
     } else if (presentedRef.current) ref.current?.dismiss();
   }, [open]);
 
-  // Android back dismisses this sheet (only one it presented), never the viewer behind it.
-  useSheetBack(open, () => {
-    if (presentedRef.current) ref.current?.dismiss();
-  });
-
+  // Android back closes like a swipe, never the viewer behind (jits-mafl.2 M7).
+  const onBack = React.useCallback(() => {
+    const presented = presentedRef.current;
+    if (presented) ref.current?.dismiss();
+    return presented;
+  }, []);
+  const back = useSheetBackHandler({ open, onBack });
+  // Closed: onChange(-1), or only onDismiss for a close during the present
+  // animation (jits-mafl.2.1). Whichever comes first reports it, once.
+  const handleClosed = React.useCallback(() => {
+    if (!presentedRef.current) return;
+    presentedRef.current = false;
+    onClosed();
+  }, [onClosed]);
   const handleChange = React.useCallback(
     (index: number) => {
-      if (index !== -1 || !presentedRef.current) return;
-      presentedRef.current = false;
-      onClosed();
+      back.onChange(index);
+      if (index === -1) handleClosed();
     },
-    [onClosed],
-  );
-
-  const renderBackdrop = React.useCallback(
-    (props: BottomSheetBackdropProps) => (
-      <SheetBackdrop {...props} pressBehavior="close" />
-    ),
-    [],
+    [back, handleClosed],
   );
 
   return (
@@ -63,6 +66,7 @@ export function PreShareSheet({ open, onClosed, children, keyboard = false }: Pr
       enablePanDownToClose
       onChange={handleChange}
       {...(keyboard ? { keyboardBehavior: "interactive" as const, keyboardBlurBehavior: "restore" as const, android_keyboardInputMode: "adjustResize" as const } : {})}
+      onDismiss={handleClosed}
       accessible={false} // else the whole sheet is one "Bottom Sheet" leaf to VoiceOver
       backdropComponent={renderBackdrop}
       {...chrome}
