@@ -75,6 +75,8 @@ describe("app.json native config", () => {
     expect(loc.locationAlwaysPermission).toBe(false);
     expect(loc.isIosBackgroundLocationEnabled).toBe(false);
     expect(loc.isAndroidBackgroundLocationEnabled).toBe(false);
+    // No FOREGROUND_SERVICE / FOREGROUND_SERVICE_LOCATION permissions.
+    expect(loc.isAndroidForegroundServiceEnabled).toBe(false);
   });
 
   it("does not declare Face ID (the app never uses biometrics)", () => {
@@ -164,5 +166,22 @@ describe("app.json Android config (jits-mafl.1)", () => {
     const { darkTokens } = require("../lib/tokens") as { darkTokens: { accentCta: string } };
     expect(String(opts.color).toLowerCase()).toBe(darkTokens.accentCta.toLowerCase());
     expect(opts.defaultChannel).toBe("default");
+  });
+
+  it("runs the Google Play native plugins (16 KB pages, no location service, large screens)", () => {
+    for (const name of [
+      "./plugins/with-android-avif-16kb",
+      "./plugins/with-android-no-location-service",
+      "./plugins/with-android-large-screen-opt-out",
+    ]) {
+      expect(plugin(name)).toBeTruthy();
+      expect(fs.existsSync(path.join(__dirname, "..", `${name}.js`))).toBe(true);
+    }
+  });
+
+  it("ships expo-system-ui so userInterfaceStyle applies on Android (auto-applied by prebuild)", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const pkg = require("../package.json") as { dependencies: Record<string, string> };
+    expect(pkg.dependencies).toHaveProperty("expo-system-ui");
   });
 });
