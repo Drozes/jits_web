@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest";
 import { isLockedAllowedPath, isPublicPath, LOCKED_ALLOWED_PATHS } from "./public-paths";
 
 describe("isPublicPath", () => {
-  it.each(["/terms", "/privacy", "/terms/fr", "/privacy/fr", "/login", "/", "/auth/callback", "/auth/callback/x", "/c/abc", "/c/abc/opengraph-image", "/api/invite-events", "/.well-known/apple-app-site-association", "/support", "/robots.txt"])(
+  it.each(["/terms", "/privacy", "/terms/fr", "/privacy/fr", "/login", "/", "/auth/callback", "/auth/callback/x", "/c/abc", "/c/abc/opengraph-image", "/api/invite-events", "/.well-known/apple-app-site-association", "/support", "/robots.txt", "/android", "/android/download"])(
     "%s is public",
     (p) => {
       expect(isPublicPath(p)).toBe(true);
     },
   );
 
-  it.each(["/profile", "/design", "/design/board", "/matches/1", "/termsx", "/privacy-old", "/arena", "/cx", "/api/version-x"])(
+  it.each(["/profile", "/design", "/design/board", "/matches/1", "/termsx", "/privacy-old", "/arena", "/cx", "/api/version-x", "/androidx", "/android-beta", "/androids/download", "/api/android"])(
     "%s needs a session",
     (p) => {
       expect(isPublicPath(p)).toBe(false);
@@ -34,6 +34,8 @@ describe("isLockedAllowedPath", () => {
     "/confirm",
     "/auth/callback",
     "/error",
+    "/android",
+    "/android/download",
     "/robots.txt",
     "/sw.js",
     "/manifest.webmanifest",
@@ -62,6 +64,10 @@ describe("isLockedAllowedPath", () => {
     "/auth",
     "/auth/other",
     "/robots.txt/x",
+    "/androidx",
+    "/android-beta",
+    "/androids/download",
+    "/api/android",
   ])("%s is blocked while locked", (p) => {
     expect(isLockedAllowedPath(p)).toBe(false);
   });

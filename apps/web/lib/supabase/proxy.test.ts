@@ -160,6 +160,8 @@ describe("web app locked (flag unset)", () => {
     "/api/version",
     "/welcome",
     "/unknown",
+    "/androidx",
+    "/android-beta",
   ])("redirects %s to / and drops the query", async (path) => {
     const res = await updateSession(req(`${path}?next=/arena`));
     expect(res.status).toBe(307);
@@ -174,7 +176,7 @@ describe("web app locked (flag unset)", () => {
     expect(applyLandingSideEffects).toHaveBeenCalledOnce();
   });
 
-  it.each(["/terms", "/support", "/forgot-password"])("serves %s signed out", async (path) => {
+  it.each(["/terms", "/support", "/forgot-password", "/android", "/android/download"])("serves %s signed out", async (path) => {
     getClaims.mockResolvedValue({ data: null });
     const res = await updateSession(req(path, { invite: false }));
     expect(res.headers.get("location")).toBeNull();
@@ -227,8 +229,14 @@ describe('web app unlocked (flag "true")', () => {
     expect(new URL(res.headers.get("location")!).pathname).toBe("/");
   });
 
-  it("serves /support signed out", async () => {
-    const res = await updateSession(req("/support", { invite: false }));
+  it.each(["/support", "/android", "/android/download"])("serves %s signed out", async (path) => {
+    const res = await updateSession(req(path, { invite: false }));
     expect(res.headers.get("location")).toBeNull();
+  });
+
+  it.each(["/androidx", "/android-beta"])("sends a signed-out %s to /login", async (path) => {
+    const res = await updateSession(req(path, { invite: false }));
+    expect(res.status).toBe(307);
+    expect(new URL(res.headers.get("location")!).pathname).toBe("/login");
   });
 });

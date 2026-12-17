@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Web: public Android beta download page (hotfix to main)
+
+Beta testers install the Android app by sideloading an APK while the Google Play listing waits for approval.
+
+**Added**
+- `apps/web/app/android/page.tsx` and `apps/web/components/android-beta/` (new): the unlisted (`noindex, nofollow`) page "ELO RATED for Android (beta)" with a Download for Android button, the four install steps (Chrome warning, allow installs from Chrome, Install, Play Protect), a Samsung Auto Blocker callout, an "Already installed?" note, a collapsible "Verify the download" section with the signing certificate SHA-256 fingerprint and a link to the GitHub release checksum, and, for iPhone visitors only, a note linking to the App Store (`APP_STORE_URL` from `apps/web/lib/app-links.ts`).
+- `apps/web/app/android/download/route.ts` (new): a `302` with `Cache-Control: no-store` to the APK on the `android-beta` GitHub release (`apps/web/lib/android-beta.ts`; override with `NEXT_PUBLIC_ANDROID_APK_URL`, an https URL, at build time).
+
+**Changed**
+- `apps/web/lib/supabase/public-paths.ts`: `/android` (and everything below it) is in `PUBLIC_PATHS` and `LOCKED_ALLOWED_PATHS`, so the page and the download serve signed out whether the web app is locked or not. `/androidx` and similar stay blocked.
+- `apps/web/public/.well-known/assetlinks.json`: the `PLACEHOLDER_SHA256_FINGERPRINT` is replaced by the real signing certificate fingerprint (`docs/universal-links-setup.md` updated).
+
 ### Mobile: upload reminder push, client side (jits-8pyo, backend jr_be-1m4s)
 
 The backend now reminds an athlete whose recorded match video never reached the server. This is the JS-only client half (OTA-eligible: no native dependency, no `app.json` change, no `expo-localization`). It works against an older backend: every new call is best effort and never fails an upload or a registration.

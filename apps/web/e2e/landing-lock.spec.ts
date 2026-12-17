@@ -258,6 +258,7 @@ test.describe("Locked routes", () => {
     "/api/version",
     "/welcome",
     "/unknown-page",
+    "/androidx",
   ]) {
     test(`${path} redirects to /`, async ({ request, baseURL }) => {
       const res = await request.get(path, { maxRedirects: 0 });
@@ -266,13 +267,22 @@ test.describe("Locked routes", () => {
     });
   }
 
-  for (const path of ["/terms", "/terms/fr", "/privacy", "/privacy/fr", "/support", "/forgot-password", "/update-password", "/error"]) {
+  for (const path of ["/terms", "/terms/fr", "/privacy", "/privacy/fr", "/support", "/forgot-password", "/update-password", "/error", "/android"]) {
     test(`${path} renders without a redirect`, async ({ page }) => {
       const res = await page.goto(path);
       expect(res?.status()).toBe(200);
       expect(new URL(page.url()).pathname).toBe(path);
     });
   }
+
+  test("/android/download redirects signed out to the beta APK with no-store", async ({ request }) => {
+    const res = await request.get("/android/download", { maxRedirects: 0 });
+    expect(res.status()).toBe(302);
+    expect(res.headers()["location"]).toBe(
+      "https://github.com/Drozes/jits_web/releases/download/android-beta/elorated-android-beta.apk",
+    );
+    expect(res.headers()["cache-control"]).toBe("no-store");
+  });
 
   test("assetlinks.json is served as JSON with no redirect", async ({ request }) => {
     const res = await request.get("/.well-known/assetlinks.json", { maxRedirects: 0 });
