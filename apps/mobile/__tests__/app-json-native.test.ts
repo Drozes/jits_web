@@ -143,6 +143,10 @@ describe("app.json Android config (jits-mafl.1)", () => {
         "android.permission.READ_MEDIA_VIDEO",
         "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
         "android.permission.SYSTEM_ALERT_WINDOW",
+        // expo-secure-store's androidx.biometric dependency declares these; the
+        // app never passes requireAuthentication, so they are never used.
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT",
       ].sort(),
     );
     // Saving a reel on API 32 and below still needs WRITE_EXTERNAL_STORAGE.
