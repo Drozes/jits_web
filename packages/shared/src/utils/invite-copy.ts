@@ -3,6 +3,7 @@
  * Pure: the screens map a result code to one of these and render it, so the
  * exact copy is tested once here instead of in each screen.
  */
+import { MIN_AGE } from "./age";
 
 /** Failure codes returned by `claim_challenge_invite` as `{ok:false, code}`. */
 export type ClaimFailureCode =
@@ -58,54 +59,19 @@ export interface ClaimOutcomeView {
   retryable?: boolean;
 }
 
-export const UNDERAGE_COPY = "You must be 16 or older to compete on ELO RATED.";
+export const UNDERAGE_COPY = `You must be ${MIN_AGE} or older to compete on ELO RATED.`;
 
 /** A claim refused because a block stands between the pair (HINT `blocked`, jr_be-m2s). */
 export const CLAIM_BLOCKED_COPY = "You can't accept this challenge.";
 
 /** `dob_required` (contract section 7): an older account has no date of birth. */
 export const DOB_REQUIRED_TITLE = "Confirm your date of birth";
-export const DOB_REQUIRED_COPY =
-  "We need your date of birth before your first match. You must be 16 or older.";
+export const DOB_REQUIRED_COPY = `We need your date of birth before your first match. You must be ${MIN_AGE} or older.`;
 export const DOB_SAVE_FAILED_COPY = "Couldn't save your date of birth. Check your connection and try again.";
 export const DOB_INVALID_COPY = "Enter a real date of birth.";
 
 /** A claim code this client does not know: generic, retryable, never underage. */
 export const CLAIM_UNKNOWN_COPY = "Something went wrong opening this invite. Try again.";
-
-export type DateOfBirthCheck = "ok" | "invalid" | "underage";
-
-/**
- * Client check of a `YYYY-MM-DD` date of birth before it is saved: a real
- * calendar date, not in the future, not before 1900, and 16 or older on
- * `today`. "Today" is the UTC calendar date, because the claim RPC re-checks
- * age against Postgres `current_date` (UTC), and the two must agree on the
- * 16th birthday or the client could pass a date the server calls underage.
- */
-export function checkDateOfBirth(value: string, today: Date = new Date()): DateOfBirthCheck {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
-  if (!m) return "invalid";
-  const y = Number(m[1]);
-  const mo = Number(m[2]);
-  const d = Number(m[3]);
-  const date = new Date(Date.UTC(y, mo - 1, d));
-  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== mo - 1 || date.getUTCDate() !== d) return "invalid";
-  if (y < 1900) return "invalid";
-  const ty = today.getUTCFullYear();
-  const tm = today.getUTCMonth() + 1;
-  const td = today.getUTCDate();
-  if (y > ty || (y === ty && (mo > tm || (mo === tm && d > td)))) return "invalid";
-  const age = ty - y - (tm < mo || (tm === mo && td < d) ? 1 : 0);
-  return age >= 16 ? "ok" : "underage";
-}
-
-/** Today's UTC calendar date as `YYYY-MM-DD` (the server's `current_date`). */
-export function utcTodayYmd(today: Date = new Date()): string {
-  const y = today.getUTCFullYear();
-  const m = String(today.getUTCMonth() + 1).padStart(2, "0");
-  const d = String(today.getUTCDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
 
 /** First name for copy: `ALEX` style comes from the server card; falls back. */
 export function inviterNameForCopy(

@@ -184,7 +184,7 @@ it("dob_required asks for the date of birth, saves it and claims again to the bo
   render(<InviteClaimScreen />);
   expect(await screen.findByTestId("claim-dob")).toBeTruthy();
   expect(screen.getByText("Confirm your date of birth")).toBeTruthy();
-  expect(screen.queryByText(/16 or older to compete/)).toBeNull();
+  expect(screen.queryByText(/18 or older to compete/)).toBeNull();
   fireEvent.press(screen.getByTestId("dob-picker"));
   fireEvent.press(screen.getByTestId("claim-dob-save"));
   expect(await screen.findByTestId("claim-booked")).toBeTruthy();
