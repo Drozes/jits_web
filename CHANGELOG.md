@@ -104,6 +104,30 @@ In production a reel in the full-screen Stories viewer sometimes showed its post
 - `apps/mobile/lib/highlight/reel-player-pool.ts`: with visible first, a reel landed on whose load the closed gate had held (a double flick, or a swipe before the previous reel played) now loads the moment it becomes the visible page. `setActive` never re-points a slot whose index is unchanged, so the held load waited for the `NEIGHBOUR_LOAD_DELAY_MS` gate timer and the poster sat for 3.1 to 3.7 s (4 of 214 forward gestures in the stress run).
 - Tests: two round 9 cases in the visible first suite of `apps/mobile/__tests__/lib/highlight/reel-player-pool.test.ts` (landing on a held neighbour before the reel plays, and the double flick N to N+1 to N+2), both failing without the fix.
 
+### Mobile: Android config for Google Play (jits-mafl.1, PR #99)
+
+Native change: ships in the first Android build and the next iOS TestFlight build (dependency, plugin and `app.json` edits), never as an OTA alone. The `platform: "android"` invite value needs jr_be migration `20261015100000` (jr_be-ehe) on prod before an Android build talks to prod.
+
+**Added**
+- `apps/mobile/lib/invites/platform.ts`: `invitePlatform()` attributes invite calls to `android` on Android (`ios` otherwise); sent by `use-claim-runner.ts` (claim and join accept) and `use-invite-attribution.ts` (`record_invite_attribution`, which sent none before).
+- `apps/mobile/plugins/with-write-storage-max-sdk.js`: caps `WRITE_EXTERNAL_STORAGE` at API 32 (`tools:replace`), the only API levels where saving a reel needs it.
+- `apps/mobile/assets/notification-icon.png`: white-on-transparent Android status bar icon, wired through the `expo-notifications` plugin.
+- `app.config.js`: `android.googleServicesFile` from the EAS file env var `GOOGLE_SERVICES_JSON`, else a local gitignored `apps/mobile/google-services.json`; a production Android EAS build with neither fails on purpose.
+- CI bundles the mobile app for Android too (`.github/workflows/ci.yml`).
+
+**Changed**
+- `packages/shared/src/api/invites.ts`: `InvitePlatform` gains `"android"`; `platform` is required on invitee calls.
+- `apps/mobile/app.json`: App Links claim exactly `/c/` and `/athlete` (`/session` dropped, Android half of jits-d3hb); `blockedPermissions` removes the photo, video, audio, external storage read, media location and overlay permissions Play would flag; `expo-media-library` asks for no granular permissions; `expo-secure-store` no longer writes Android backup rules (`configureAndroidBackup: false`).
+- `apps/mobile/plugins/with-android-backup-rules.js`: excludes the `SecureStore` shared preferences from cloud backup, device transfer and full backup, so a restored device never reads values its Keystore key cannot decrypt.
+- `apps/mobile/lib/notifications/register-push.ts`: `ensureAndroidChannel` is exported and called once at startup from `app/_layout.tsx`; Android emulators may register; a failed token fetch reports `token_failed`.
+
+**Fixed**
+- `apps/mobile/lib/supabase/secure-storage.ts`: a SecureStore value that cannot be decrypted on Android (restored backup, lost Keystore key) is purged and reads as signed out instead of wedging the auth gate.
+- `apps/mobile/modules/instagram-reels/android/src/main/java/expo/modules/instagramreels/InstagramReelsModule.kt`: a nested block comment that broke the Android Kotlin build.
+
+**Removed**
+- `expo-video-thumbnails` (no imports). `expo-image-picker` stays (profile photos, system photo picker on Android, no storage permission) and `expo-av` stays while the dev-only audio cue spike imports it (jits-n2im.31).
+
 ### Web /gyms: list only gyms with members or sessions (jits-jtqh)
 
 `loadGymsWithSessions` (behind `getGymsWithSessions` and `getGymsWithSessionsResult`, used by web `/gyms`) read every active gym, which PostgREST caps at 1,000 rows and production will exceed (about 8,700 seeded gyms), silently cutting the list off alphabetically. Data layer only; the return shape is unchanged and no page code changed. Mobile does not call these functions.
