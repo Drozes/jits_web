@@ -166,7 +166,7 @@ describe("confirmDobAndClaimAction (dob_required)", () => {
     expect(outcome).toEqual({
       kind: "dob",
       title: "Confirm your date of birth",
-      body: "We need your date of birth before your first match. You must be 16 or older.",
+      body: "We need your date of birth before your first match. You must be 18 or older.",
       error: null,
     });
   });
@@ -183,14 +183,22 @@ describe("confirmDobAndClaimAction (dob_required)", () => {
     expect(outcome).toMatchObject({ kind: "booked" });
   });
 
-  it("a date under 16 stays on the step with the underage copy, never saved or claimed", async () => {
+  it("a date under 18 stays on the step with the underage copy, never saved or claimed", async () => {
     const outcome = await confirmDobAndClaimAction(TOKEN, "2015-01-01");
     expect(outcome).toEqual({
       kind: "dob",
       title: "Confirm your date of birth",
-      body: "We need your date of birth before your first match. You must be 16 or older.",
-      error: "You must be 16 or older to compete on ELO RATED.",
+      body: "We need your date of birth before your first match. You must be 18 or older.",
+      error: "You must be 18 or older to compete on ELO RATED.",
     });
+    expect(setMyDateOfBirth).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("a 17 year old (allowed under the old 16 minimum) is refused the same way", async () => {
+    const seventeen = `${new Date().getUTCFullYear() - 17}-01-01`;
+    const outcome = await confirmDobAndClaimAction(TOKEN, seventeen);
+    expect(outcome).toMatchObject({ kind: "dob", error: "You must be 18 or older to compete on ELO RATED." });
     expect(setMyDateOfBirth).not.toHaveBeenCalled();
     expect(rpc).not.toHaveBeenCalled();
   });

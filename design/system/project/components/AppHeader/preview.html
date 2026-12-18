@@ -1,4 +1,4 @@
-<!-- @dsCard group="Navigation" height=670 width=390 subtitle="56pt header and status chip" -->
+<!-- @dsCard group="Navigation" height=786 width=390 subtitle="56pt header and status chip" -->
 <!doctype html>
 <html>
 <head>
@@ -45,6 +45,7 @@ body{background:var(--void);color:var(--ink);font-family:var(--font-body);-webki
 .live .fr{border-color:var(--gain-green)} .live .tx{color:var(--gain-green)}
 .neutral .fr{border-color:var(--ink-3)} .neutral .tx{color:var(--ink-3)}
 .incoming .fr{border-color:var(--signal-red)} .incoming .tx{color:var(--ink)}
+.tk .fr{border-color:var(--attention)} .tk .tx{color:var(--attention)} .tk .ico{color:var(--attention)}
 .d6{width:6px;height:6px;border-radius:50%;background:var(--gain-green);flex:none}
 .r6{width:6px;height:6px;border-radius:50%;border:1px solid var(--ink-3);flex:none}
 .chips{display:flex;flex-direction:column;gap:0;align-items:flex-start}
@@ -61,7 +62,7 @@ body{background:var(--void);color:var(--ink);font-family:var(--font-body);-webki
   <div class="cell"><p class="cap">BrandHeader on Arena (no drawn title): incoming challenge</p>
     <div class="bleed"><div class="hb"><span class="left"><span class="wm">ELO RATED</span><span class="jr"></span><span class="elo">1512</span></span><div class="cluster"><span class="hchip incoming"><span class="fr"></span><span class="seg"><span class="tx">!</span><span class="tx">ALEX &middot; 8:41</span></span></span><span class="bell"><svg class="ico" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg><span class="cp">2</span></span></div></div></div>
   </div>
-  <div class="cell"><p class="cap">HeaderStatusChip states (describeHeaderChip)</p>
+  <div class="cell"><p class="cap">HeaderStatusChip states (describeHeaderChip, then TimekeepingChip)</p>
     <div class="chips">
       <span class="hchip neutral"><span class="fr"></span><span class="seg"><span class="r6"></span><span class="tx">GO LIVE &middot; 4</span></span></span>
       <span class="hchip neutral"><span class="fr"></span><span class="seg"><span class="tx">&#9676;</span><span class="tx">GOING LIVE</span></span></span>
@@ -70,6 +71,8 @@ body{background:var(--void);color:var(--ink);font-family:var(--font-body);-webki
       <span class="hchip incoming"><span class="fr"></span><span class="seg"><span class="tx">!</span><span class="tx">2 WANT TO ROLL</span></span></span>
       <span class="hchip live"><span class="fr"><span class="fill"></span></span><span class="seg join"><span class="d6"></span><span class="tx">LIVE &middot; 4</span></span><span class="cf"><span class="tx">&#9642; CONFIRM</span></span></span>
       <span class="hchip neutral"><span class="fr"></span><span class="seg"><span class="r6"></span><span class="tx">OFFLINE &middot; RETRY</span></span></span>
+      <span class="hchip live"><span class="fr"><span class="fill"></span></span><span class="seg"><span class="d6"></span><span class="tx">LIVE &middot; 3 NEARBY</span></span></span>
+      <span class="hchip tk"><span class="fr"></span><span class="seg"><svg class="ico" width="10" height="10" viewBox="0 0 24 24" aria-hidden="true"><line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/></svg><span class="tx">TIMEKEEPING</span></span></span>
     </div>
   </div>
 </div>

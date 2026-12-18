@@ -11,7 +11,9 @@ import {
   abandonMatchVideoUpload,
   canUploadMatchVideo,
   finalizeMatchVideoUpload,
+  dismissMatchUploadReminder,
   getMatchVideoLifecycle,
+  markMatchRecordingSaved,
   reserveMatchVideoUpload,
   touchMatchVideoUpload,
   type AbandonMatchVideoResult,
@@ -450,6 +452,51 @@ export async function touchMatchVideoRow(params: {
     if (!res.ok) console.warn(`[video] upload heartbeat for ${params.videoId} failed: ${res.error.message}`);
   } catch (err) {
     console.warn(`[video] upload heartbeat for ${params.videoId} failed:`, err);
+  }
+}
+
+/**
+ * What an upload reminder RPC answered (jr_be-1m4s, jits-8pyo): "ok" the
+ * server took it, "missing" an older backend without the function (404 /
+ * PGRST202 / 42883: stop sending it), "failed" anything else (offline, a
+ * refusal; worth another try later).
+ */
+export type ReminderRpcOutcome = "ok" | "missing" | "failed";
+
+function reminderOutcome(res: { ok: true } | { ok: false; error: { code: string; message: string } }, what: string): ReminderRpcOutcome {
+  if (res.ok) return "ok";
+  console.warn(`[video] ${what} failed: ${res.error.message}`);
+  return res.error.code === "RPC_MISSING" ? "missing" : "failed";
+}
+
+/**
+ * The "this phone has the film" marker for the upload reminder push
+ * (jr_be-1m4s, jits-8pyo). Fire and forget: it never throws and never fails
+ * the upload.
+ */
+export async function markRecordingSaved(params: {
+  matchId: string;
+  durationMs: number | null;
+  sizeBytes: number;
+}): Promise<ReminderRpcOutcome> {
+  try {
+    return reminderOutcome(await markMatchRecordingSaved(supabase, params), `recording-saved marker for ${params.matchId}`);
+  } catch (err) {
+    console.warn(`[video] recording-saved marker for ${params.matchId} failed:`, err);
+    return "failed";
+  }
+}
+
+/**
+ * Stop the upload reminder for this athlete's angle of the match ("I didn't
+ * film this", or a Discard before any byte went up). Never throws.
+ */
+export async function dismissUploadReminder(matchId: string): Promise<ReminderRpcOutcome> {
+  try {
+    return reminderOutcome(await dismissMatchUploadReminder(supabase, matchId), `upload reminder dismiss for ${matchId}`);
+  } catch (err) {
+    console.warn(`[video] upload reminder dismiss for ${matchId} failed:`, err);
+    return "failed";
   }
 }
 

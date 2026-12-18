@@ -104,6 +104,10 @@ export function SetupWizard({
     newGym: null,
   });
   const currentIdx = steps.indexOf(currentStep);
+  // Edit Profile only (an existing, non-pending athlete): the saved date of
+  // birth, which passes the 18 gate while unchanged. Athletes who joined
+  // under the old 16 minimum are grandfathered, not locked out of editing.
+  const storedDob = isEditing ? (athlete?.date_of_birth ?? null) : null;
 
   // One view per step shown (a step revisited with Back counts again). Not
   // for Edit Profile, which is not part of the activation funnel. The city
@@ -211,7 +215,12 @@ export function SetupWizard({
         <TosStep onAccept={acceptTos} onExit={handleExit} />
       )}
       {currentStep === "identity" && (
-        <IdentityStep values={values} onChange={onChange} onNext={goNext} />
+        <IdentityStep
+          values={values}
+          onChange={onChange}
+          onNext={goNext}
+          storedDob={storedDob}
+        />
       )}
       {currentStep === "training" && (
         <TrainingStep

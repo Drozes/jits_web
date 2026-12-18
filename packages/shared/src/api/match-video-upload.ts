@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "../types/database";
 import { mapPostgrestError, type DomainError, type Result } from "./errors";
 
@@ -505,6 +505,71 @@ export async function setMatchRecordingIntent(
       p_intends: intends,
     });
     if (error) return { ok: false, error: mapPostgrestError(error, "match_recording_intent") };
+    return { ok: true, data: undefined };
+  } catch (err) {
+    return { ok: false, error: unexpected(err) };
+  }
+}
+
+/**
+ * The upload reminder RPCs' errors (jr_be-1m4s). An older backend without
+ * the function answers PostgREST `PGRST202` (HTTP 404) or Postgres `42883`:
+ * that is `RPC_MISSING`, so the caller can stop re-sending for the session.
+ */
+function reminderRpcError(error: PostgrestError, status: number | undefined, context: string): DomainError {
+  if (error.code === "PGRST202" || error.code === "42883" || status === 404) {
+    return { code: "RPC_MISSING", message: error.message, raw: error };
+  }
+  return mapPostgrestError(error, context);
+}
+
+export interface MarkMatchRecordingSavedParams {
+  matchId: string;
+  /** The clip's length; null when the recorder could not tell (sent as SQL NULL). */
+  durationMs: number | null;
+  /** The retained clip's exact byte size. */
+  sizeBytes: number;
+}
+
+/**
+ * Tell the server this phone has a saved recording of the match (jr_be-1m4s,
+ * upload reminders PLAN 2.2): `match_recording_intents.recording_saved_at`.
+ * Lets the reminder sweep tell "recorded but not uploaded" from "maybe never
+ * recorded". Allowed after the match ends; idempotent. Callers treat it as
+ * fire and forget: an older backend without the RPC answers 404 / PGRST202.
+ */
+export async function markMatchRecordingSaved(
+  supabase: Client,
+  params: MarkMatchRecordingSavedParams,
+): Promise<Result<void>> {
+  try {
+    const duration =
+      params.durationMs != null && Number.isFinite(params.durationMs) && params.durationMs > 0
+        ? Math.round(params.durationMs)
+        : null;
+    const args: Database["public"]["Functions"]["mark_match_recording_saved"]["Args"] = {
+      p_match_id: params.matchId,
+      // The contract's int accepts NULL for an unknown length.
+      p_duration_ms: duration as number,
+      p_size_bytes: Math.max(0, Math.floor(params.sizeBytes)),
+    };
+    const { error, status } = await supabase.rpc("mark_match_recording_saved", args);
+    if (error) return { ok: false, error: reminderRpcError(error, status, "match_recording_saved") };
+    return { ok: true, data: undefined };
+  } catch (err) {
+    return { ok: false, error: unexpected(err) };
+  }
+}
+
+/**
+ * "I didn't film this" (jr_be-1m4s, PLAN 2.4): stop upload reminders for the
+ * caller's angle of this match. Idempotent; the caller must be a recorder of
+ * the match. Does not change the reel gate (owner decision 2026-12-12).
+ */
+export async function dismissMatchUploadReminder(supabase: Client, matchId: string): Promise<Result<void>> {
+  try {
+    const { error, status } = await supabase.rpc("dismiss_match_upload_reminder", { p_match_id: matchId });
+    if (error) return { ok: false, error: reminderRpcError(error, status, "match_upload_reminder_dismiss") };
     return { ok: true, data: undefined };
   } catch (err) {
     return { ok: false, error: unexpected(err) };

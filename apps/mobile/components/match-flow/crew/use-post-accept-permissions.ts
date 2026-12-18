@@ -2,6 +2,7 @@ import * as React from "react";
 import { Camera } from "expo-camera";
 import { releaseSeatForReason, type ReleaseSeatOutcome } from "@/lib/match-flow/timekeeper-actions";
 import { logTimekeeperPermission } from "@/lib/match-flow/timekeeper-telemetry";
+import { trackPermissionRequest } from "@/lib/permissions/permission-request";
 
 /**
  * The timekeeper's camera and microphone, right after Accept (P-TKS-02
@@ -36,11 +37,16 @@ export interface PermissionSource {
   requestMicrophone: () => Promise<PermissionAnswer>;
 }
 
+/**
+ * Each request is held as a system permission prompt, so on Android the
+ * dialog's "background" does not stop the seat's beat (5.4 above) or take the
+ * athlete offline (jits-3dc2).
+ */
 export const EXPO_PERMISSION_SOURCE: PermissionSource = {
   getCamera: () => Camera.getCameraPermissionsAsync(),
-  requestCamera: () => Camera.requestCameraPermissionsAsync(),
+  requestCamera: () => trackPermissionRequest(() => Camera.requestCameraPermissionsAsync()),
   getMicrophone: () => Camera.getMicrophonePermissionsAsync(),
-  requestMicrophone: () => Camera.requestMicrophonePermissionsAsync(),
+  requestMicrophone: () => trackPermissionRequest(() => Camera.requestMicrophonePermissionsAsync()),
 };
 
 /** How long frame 3b ("Camera on. Microphone off.") stays before the face-off opens. */

@@ -262,6 +262,20 @@ describe("meta row (AC 2.4, 6.5)", () => {
     expect(Object.assign({}, ...[].concat(d.props.style)).color).toBe(p.text2);
   });
 
+  it("a draw's negative delta is amber, never loss red; its gain stays green and the D stays neutral", () => {
+    const p = palette();
+    const down = renderCard({ item: libItem({ match_id: "d1", outcome: "draw", elo_delta: -3 }) });
+    expect(down.getByTestId("film-card-delta")).toHaveTextContent("▼ −3");
+    const downColor = Object.assign({}, ...[].concat(down.getByTestId("film-card-delta").props.style)).color;
+    expect(downColor).toBe(p.amber);
+    expect(downColor).not.toBe(p.loss);
+    const d = within(down.getByTestId("film-card-d1")).getByText("D");
+    expect(Object.assign({}, ...[].concat(d.props.style)).color).toBe(p.text2);
+    down.unmount();
+    const up = renderCard({ item: libItem({ match_id: "d2", outcome: "draw", elo_delta: 4 }) });
+    expect(Object.assign({}, ...[].concat(up.getByTestId("film-card-delta").props.style)).color).toBe(p.win);
+  });
+
   it("a win is gain green, a loss is the loss ink", () => {
     const p = palette();
     const win = renderCard({ item: libItem({ match_id: "w", elo_delta: 18 }) });

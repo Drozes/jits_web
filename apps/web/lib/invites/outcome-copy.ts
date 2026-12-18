@@ -2,6 +2,7 @@ import {
   CLAIM_UNKNOWN_COPY,
   DOB_REQUIRED_COPY,
   DOB_REQUIRED_TITLE,
+  MIN_AGE,
   UNDERAGE_COPY,
 } from "@jits/shared/utils";
 import { inviterFirstName } from "./format";
@@ -35,7 +36,7 @@ export const DOB_OUTCOME: InviteOutcome = {
   error: null,
 };
 
-export const UNDERAGE_OUTCOME: InviteOutcome = { kind: "error", title: "16 and over", body: UNDERAGE_COPY };
+export const UNDERAGE_OUTCOME: InviteOutcome = { kind: "error", title: `${MIN_AGE} and over`, body: UNDERAGE_COPY };
 
 export const TRY_AGAIN_OUTCOME: InviteOutcome = {
   kind: "retry",

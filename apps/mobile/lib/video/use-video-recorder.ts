@@ -25,6 +25,7 @@ import { trackCaptureBitrate } from "./upload-telemetry";
 import { track } from "@/lib/analytics";
 import { devSimCameraHandle, useDevSimCamera } from "@/lib/dev/dev-sim-hooks";
 import type { MatchVideoCaptureLens, MatchVideoCaptureQuality } from "@jits/shared/api/match-video-upload";
+import { trackPermissionRequest } from "@/lib/permissions/permission-request";
 
 /**
  * State machine for the recorder. Mirrors the web hook's `uploadStatus`
@@ -374,11 +375,15 @@ export function useVideoRecorder(
     if (uploadEnabled) setMatchUpload(matchId, { truncation: reason });
   }, [logTag, matchId, uploadEnabled]);
 
+  // Held as one system permission request, so the Android dialog's
+  // "background" is not read as leaving the app (jits-3dc2).
   const requestPermission = React.useCallback(async () => {
     // A simulated permission never re-asks the OS (the denied-with-no-re-ask case).
     if (sim) return;
-    await requestCameraPermission();
-    await requestMicPermission();
+    await trackPermissionRequest(async () => {
+      await requestCameraPermission();
+      await requestMicPermission();
+    });
   }, [requestCameraPermission, requestMicPermission, sim]);
 
   const handleUpload = React.useCallback(async (fileUri: string, timing?: RecordTiming) => {

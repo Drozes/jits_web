@@ -30,6 +30,12 @@
  * the next swap, and `emitStatus(i, status, message)` / `emitPlaying(i, on)`
  * drive its status and playing events. `rateStartsPlayback` (opt-in) makes a
  * rate write start a player that holds an item, as AVPlayer.rate does.
+ *
+ * Release safety (jits-19w7.5 round 3): `createVideoPlayer` makes a player
+ * too (the reel pool's fresh players), every player has `release()`, and
+ * each mounted `VideoView` records the player it renders (from its commit
+ * until it moves off or unmounts), so `fakeViews.heldAtRelease` lists every
+ * player released while a mounted VideoView still held it (must stay empty).
  */
 import * as React from "react";
 import { Text } from "react-native";
@@ -76,6 +82,9 @@ export interface FakePlayer {
   replaceAsync: jest.Mock;
   generateThumbnailsAsync: jest.Mock;
   addListener: jest.Mock;
+  /** expo-video's release(): the native player is freed. */
+  release: jest.Mock;
+  released: boolean;
   emit: (event: string, payload?: unknown) => void;
 }
 
@@ -86,7 +95,14 @@ export const fakePlayers: FakePlayer[] = [];
  * stories pool accepts a first frame only for the loaded item). Reset off.
  */
 export const fakeVideoOptions = { sourceLoadOnReplace: false };
-export const fakeViews: { mounts: number; props: Record<string, any>[] } = { mounts: 0, props: [] };
+export const fakeViews: {
+  mounts: number;
+  props: Record<string, any>[];
+  /** Mounted VideoViews per player they render (after their commit). */
+  holding: Map<FakePlayer, number>;
+  /** Players released while a mounted VideoView still rendered them. */
+  heldAtRelease: FakePlayer[];
+} = { mounts: 0, props: [], holding: new Map(), heldAtRelease: [] };
 
 export function resetFakeVideo(): void {
   replaceQueue.clear();
@@ -94,6 +110,8 @@ export function resetFakeVideo(): void {
   fakePlayers.length = 0;
   fakeViews.mounts = 0;
   fakeViews.props = [];
+  fakeViews.holding = new Map();
+  fakeViews.heldAtRelease = [];
   fakeVideoOptions.sourceLoadOnReplace = false;
 }
 
@@ -236,6 +254,11 @@ function createPlayer(): FakePlayer {
       listeners.push(e);
       return { remove: () => listeners.splice(listeners.indexOf(e), 1) };
     }),
+    released: false,
+    release: jest.fn(() => {
+      if ((fakeViews.holding.get(p) ?? 0) > 0) fakeViews.heldAtRelease.push(p);
+      p.released = true;
+    }),
     __setTime: (t: number) => {
       time = t;
     },
@@ -263,10 +286,27 @@ export function useVideoPlayer(_source: unknown, setup?: (p: FakePlayer) => void
   return ref.current;
 }
 
+/** A player made directly (no hook; the caller releases it), as the reel pool's fresh players are. */
+export function createVideoPlayer(_source: unknown): FakePlayer {
+  const p = createPlayer();
+  fakePlayers.push(p);
+  return p;
+}
+
 export function VideoView(props: Record<string, any>) {
   React.useEffect(() => {
     fakeViews.mounts += 1;
   }, []);
+  const held = props.player as FakePlayer | undefined;
+  React.useLayoutEffect(() => {
+    if (!held) return undefined;
+    fakeViews.holding.set(held, (fakeViews.holding.get(held) ?? 0) + 1);
+    return () => {
+      const n = (fakeViews.holding.get(held) ?? 1) - 1;
+      if (n > 0) fakeViews.holding.set(held, n);
+      else fakeViews.holding.delete(held);
+    };
+  }, [held]);
   fakeViews.props.push(props);
   return React.createElement(Text, { testID: props.testID, style: props.style }, props.player.source?.uri ?? "");
 }

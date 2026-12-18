@@ -32,6 +32,18 @@ jest.mock("@/lib/arena/arena-bootstrap", () => ({ ArenaBootstrap: () => null }))
 jest.mock("@/components/notifications/bell-bootstrap", () => ({ BellBootstrap: () => null }));
 jest.mock("@/lib/moderation/moderation-bootstrap", () => ({ ModerationBootstrap: () => null }));
 jest.mock("@/lib/video/capture-bitrate-bootstrap", () => ({ CaptureBitrateBootstrap: () => null }));
+// The route's own sheet provider: a marker context, so a test can tell the
+// viewer rendered inside it (a native modal sits above the root provider).
+jest.mock("@gorhom/bottom-sheet", () => {
+  const R = require("react");
+  const { View } = require("react-native");
+  const Ctx = R.createContext(false);
+  return {
+    __SheetHostContext: Ctx,
+    BottomSheetModalProvider: (p: { children: React.ReactNode }) =>
+      R.createElement(Ctx.Provider, { value: true }, R.createElement(View, { testID: "route-sheet-provider" }, p.children)),
+  };
+});
 const mockViewer = jest.fn((_p: unknown) => null);
 jest.mock("@/components/highlight-viewer/transition/viewer-shell", () => ({
   ViewerShell: (p: unknown) => mockViewer(p),
@@ -111,6 +123,20 @@ describe("highlight viewer route", () => {
       render(<HighlightViewerRoute />);
       expect(mockViewer).toHaveBeenCalledWith({ mode: { kind: "single", highlightId: "h1", source: "push" } });
     }
+  });
+
+  it("hosts its own BottomSheetModalProvider around the viewer, so viewer sheets open inside the transparent modal, not behind it", () => {
+    const { __SheetHostContext } = jest.requireMock("@gorhom/bottom-sheet") as { __SheetHostContext: React.Context<boolean> };
+    let insideProvider: boolean | null = null;
+    mockViewer.mockImplementationOnce(() => {
+      // Called while the mocked ViewerShell renders, so the hook is legal.
+      insideProvider = React.useContext(__SheetHostContext);
+      return null;
+    });
+    mockParams = { id: "h1", source: "home" };
+    const { getByTestId } = render(<HighlightViewerRoute />);
+    expect(getByTestId("route-sheet-provider")).toBeTruthy();
+    expect(insideProvider).toBe(true);
   });
 
   it("parseHighlightSource takes the first of a repeated param", () => {

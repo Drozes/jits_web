@@ -1028,6 +1028,29 @@ export async function registerPushDevice(
   return { ok: true, data: undefined };
 }
 
+/**
+ * Record the device's IANA time zone on its push registration (jr_be-1m4s:
+ * upload reminder quiet hours). Deliberately a separate UPDATE, never part of
+ * the `registerPushDevice` upsert: PostgREST refuses a body naming a column
+ * the server does not have yet (PGRST204), and the app can ship before the
+ * `push_subscriptions.timezone` migration. Callers treat a failure as
+ * harmless; the server falls back to its default zone.
+ */
+export async function setPushDeviceTimezone(
+  supabase: Client,
+  params: { athleteId: string; token: string; timezone: string },
+): Promise<Result<void>> {
+  const { error } = await supabase
+    .from("push_subscriptions")
+    .update({ timezone: params.timezone })
+    .eq("athlete_id", params.athleteId)
+    .eq("token", params.token);
+  if (error) {
+    return { ok: false, error: mapPostgrestError(error) };
+  }
+  return { ok: true, data: undefined };
+}
+
 /** Remove a push notification device by ID. */
 export async function removePushDevice(
   supabase: Client,

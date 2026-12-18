@@ -18,6 +18,7 @@ const mockRegister = jest.fn();
 jest.mock("@jits/shared/api/mutations", () => ({
   registerPushDevice: (...a: unknown[]) => mockRegister(...a),
   removePushDeviceByToken: (...a: unknown[]) => mockRemove(...a),
+  setPushDeviceTimezone: jest.fn(async () => ({ ok: true, data: undefined })),
 }));
 
 import {

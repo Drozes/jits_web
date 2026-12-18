@@ -29,7 +29,14 @@ export function PageFrame({ binding, source, playbackFailed, onRetry, blank = fa
   // One stable "Try again" per page (it calls the latest), so a new callback identity is not a new report.
   const retryRef = React.useRef(onRetry);
   retryRef.current = onRetry;
-  const [retry] = React.useState(() => () => retryRef.current());
+  const bindingRef = React.useRef(binding);
+  bindingRef.current = binding;
+  // Try again also starts the slot's recovery ladder over (jits-19w7.5): reload, fresh player, then the page.
+  const [retry] = React.useState(() => () => {
+    const b = bindingRef.current;
+    b.pool.resetRecovery(b.index);
+    retryRef.current();
+  });
   React.useLayoutEffect(() => {
     send({ source, playbackFailed, onRetry: retry, blank });
   }, [send, source, playbackFailed, retry, blank]);

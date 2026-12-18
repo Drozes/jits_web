@@ -2,7 +2,9 @@ import { describe, it, expect, vi } from "vitest";
 import {
   abandonMatchVideoUpload,
   canUploadMatchVideo,
+  dismissMatchUploadReminder,
   finalizeMatchVideoUpload,
+  markMatchRecordingSaved,
   reserveMatchVideoUpload,
   setMatchRecordingIntent,
   touchMatchVideoUpload,
@@ -499,5 +501,65 @@ describe("touch / abandon / preflight / intent RPCs", () => {
     const frozen = client([], { data: null, error: { code: "P0001", message: "frozen", details: "", hint: "intent_frozen" } });
     const res = await setMatchRecordingIntent(frozen.sb, "M", true);
     expect(!res.ok && res.error.raw?.hint).toBe("intent_frozen");
+  });
+});
+
+describe("upload reminder RPCs (jits-8pyo, jr_be-1m4s)", () => {
+  it("markMatchRecordingSaved calls the frozen RPC with a whole duration and size", async () => {
+    const { sb, rpc } = client([]);
+    const res = await markMatchRecordingSaved(sb, { matchId: "M", durationMs: 361_000.6, sizeBytes: 1234.9 });
+    expect(res).toEqual({ ok: true, data: undefined });
+    expect(rpc).toHaveBeenCalledWith("mark_match_recording_saved", { p_match_id: "M", p_duration_ms: 361_001, p_size_bytes: 1234 });
+  });
+
+  it.each([null, undefined, 0, -5, Number.NaN])("sends a NULL duration for an unknown length (%p)", async (durationMs) => {
+    const { sb, rpc } = client([]);
+    await markMatchRecordingSaved(sb, { matchId: "M", durationMs: durationMs as number | null, sizeBytes: -1 });
+    expect(rpc).toHaveBeenCalledWith("mark_match_recording_saved", { p_match_id: "M", p_duration_ms: null, p_size_bytes: 0 });
+  });
+
+  it("markMatchRecordingSaved maps a server error (older backend without the RPC) to a Result", async () => {
+    const { sb } = client([], { data: null, error: { code: "PGRST202", message: "Could not find the function", details: "", hint: "" } });
+    const res = await markMatchRecordingSaved(sb, { matchId: "M", durationMs: 1000, sizeBytes: 1 });
+    expect(res.ok).toBe(false);
+    expect(!res.ok && res.error.code).toBe("RPC_MISSING");
+  });
+
+  it.each([
+    ["42883 (no such function)", { data: null, error: { code: "42883", message: "function does not exist", details: "", hint: "" } }],
+    ["a bare 404", { data: null, status: 404, error: { code: "", message: "Not Found", details: "", hint: "" } }],
+  ])("both reminder RPCs read %s as RPC_MISSING", async (_label, answer) => {
+    const a = client([], answer as never);
+    const marked = await markMatchRecordingSaved(a.sb, { matchId: "M", durationMs: 1000, sizeBytes: 1 });
+    expect(!marked.ok && marked.error.code).toBe("RPC_MISSING");
+    const b = client([], answer as never);
+    const dismissed = await dismissMatchUploadReminder(b.sb, "M");
+    expect(!dismissed.ok && dismissed.error.code).toBe("RPC_MISSING");
+  });
+
+  it("any other refusal is not RPC_MISSING", async () => {
+    const { sb } = client([], { data: null, status: 400, error: { code: "42501", message: "denied", details: "", hint: "" } } as never);
+    const res = await markMatchRecordingSaved(sb, { matchId: "M", durationMs: 1000, sizeBytes: 1 });
+    expect(!res.ok && res.error.code).toBe("RLS_VIOLATION");
+  });
+
+  it("markMatchRecordingSaved never throws when the client does", async () => {
+    const sb = { rpc: vi.fn().mockRejectedValue(new Error("offline")) } as never;
+    const res = await markMatchRecordingSaved(sb, { matchId: "M", durationMs: 1000, sizeBytes: 1 });
+    expect(res.ok).toBe(false);
+  });
+
+  it("dismissMatchUploadReminder calls the frozen RPC", async () => {
+    const { sb, rpc } = client([]);
+    const res = await dismissMatchUploadReminder(sb, "M");
+    expect(res).toEqual({ ok: true, data: undefined });
+    expect(rpc).toHaveBeenCalledWith("dismiss_match_upload_reminder", { p_match_id: "M" });
+  });
+
+  it("dismissMatchUploadReminder maps an error and never throws", async () => {
+    const { sb } = client([], { data: null, error: { code: "42501", message: "denied", details: "", hint: "" } });
+    expect((await dismissMatchUploadReminder(sb, "M")).ok).toBe(false);
+    const thrower = { rpc: vi.fn().mockRejectedValue(new Error("offline")) } as never;
+    expect((await dismissMatchUploadReminder(thrower, "M")).ok).toBe(false);
   });
 });

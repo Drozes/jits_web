@@ -17,7 +17,12 @@ export interface UsePublicReelPlaybackResult {
   playbackFailed: boolean;
   /** The reel stopped being public for me (flag off, a block, a dispute, a deletion): the page shows not found. */
   notFound: boolean;
-  onPlayerError: () => void;
+  /**
+   * The player failed: re-sign once, then cannot play. `{ final: true }` (the
+   * stories pool: the player is known broken and no fresh one is left) shows
+   * cannot play at once, without a re-sign (jits-19w7.5).
+   */
+  onPlayerError: (info?: { final?: boolean }) => void;
   /** "Try again", and a return from the background with an old URL: re-sign. */
   reload: () => void;
 }
@@ -96,8 +101,12 @@ export function usePublicReelPlayback(
 
   const resign = React.useCallback(() => setSignTick((n) => n + 1), []);
 
-  const onPlayerError = React.useCallback(() => {
+  const onPlayerError = React.useCallback((info?: { final?: boolean }) => {
     if (!key) return;
+    if (info?.final === true) {
+      setPlaybackFailed(true);
+      return;
+    }
     const fresh = Date.now() - signedAtRef.current < PUBLIC_SIGN_REUSE_MS;
     if (resignedForErrorRef.current && fresh) {
       setPlaybackFailed(true);

@@ -9,12 +9,15 @@
  */
 
 const mockStore = new Map<string, string>();
-const mockThrowOn = { setItem: false, getAllKeys: false };
+const mockThrowOn = { setItem: false, getAllKeys: false, getItem: false };
 
 jest.mock("@react-native-async-storage/async-storage", () => ({
   __esModule: true,
   default: {
-    getItem: async (key: string) => mockStore.get(key) ?? null,
+    getItem: async (key: string) => {
+      if (mockThrowOn.getItem) throw new Error("storage unavailable");
+      return mockStore.get(key) ?? null;
+    },
     setItem: async (key: string, value: string) => {
       if (mockThrowOn.setItem) throw new Error("disk full");
       mockStore.set(key, value);
@@ -34,8 +37,14 @@ import {
   UPLOAD_JOB_PREFIX,
   __writeChainCount,
   type PendingUploadJob,
+  PENDING_REMINDER_DISMISS_PREFIX,
+  REMINDER_DISMISS_RETENTION_MS,
   isJobExpired,
+  loadPendingReminderDismisses,
   loadUploadJob,
+  probeUploadJob,
+  removePendingReminderDismiss,
+  savePendingReminderDismiss,
   loadUploadJobs,
   patchUploadJob,
   stripCaptureGeoCells,
@@ -72,6 +81,7 @@ beforeEach(() => {
   mockStore.clear();
   mockThrowOn.setItem = false;
   mockThrowOn.getAllKeys = false;
+  mockThrowOn.getItem = false;
   warnSpy = jest.spyOn(console, "warn").mockImplementation(() => undefined);
 });
 
@@ -482,5 +492,72 @@ describe("stripCaptureGeoCells (sign-out and account deletion, E14)", () => {
 
   it("never throws", async () => {
     await expect(stripCaptureGeoCells()).resolves.toBeUndefined();
+  });
+});
+
+describe("probeUploadJob (jits-8pyo): found, missing, or unknown", () => {
+  it("finds the job", async () => {
+    await saveUploadJob(job());
+    const probe = await probeUploadJob("M1");
+    expect(probe.state).toBe("found");
+    expect(probe.state === "found" && probe.job.uploaderAthleteId).toBe("A1");
+  });
+
+  it("is missing when storage answers with no record", async () => {
+    expect(await probeUploadJob("M1")).toEqual({ state: "missing" });
+  });
+
+  it("is unknown, not missing, when storage cannot be read", async () => {
+    await saveUploadJob(job());
+    mockThrowOn.getItem = true;
+    expect(await probeUploadJob("M1")).toEqual({ state: "unknown" });
+    // loadUploadJob folds the same failure into null: the reason the probe exists.
+    expect(await loadUploadJob("M1")).toBeNull();
+  });
+
+  it("is unknown for an unreadable or malformed record, and leaves it for the loader to drop", async () => {
+    mockStore.set(`${UPLOAD_JOB_PREFIX}M1`, "{not json");
+    expect(await probeUploadJob("M1")).toEqual({ state: "unknown" });
+    expect(mockStore.has(`${UPLOAD_JOB_PREFIX}M1`)).toBe(true);
+    mockStore.set(`${UPLOAD_JOB_PREFIX}M2`, JSON.stringify({ matchId: "M2" }));
+    expect(await probeUploadJob("M2")).toEqual({ state: "unknown" });
+  });
+});
+
+describe("pending reminder dismisses (jits-8pyo)", () => {
+  const NOW = 1_800_000_000_000;
+
+  it("round-trips per athlete and match, and is removed by key", async () => {
+    await savePendingReminderDismiss({ athleteId: "A1", matchId: "M1", createdAt: NOW });
+    await savePendingReminderDismiss({ athleteId: "A1", matchId: "M2", createdAt: NOW });
+    await savePendingReminderDismiss({ athleteId: "B9", matchId: "M1", createdAt: NOW });
+    expect(mockStore.has(`${PENDING_REMINDER_DISMISS_PREFIX}A1::M1`)).toBe(true);
+    const mine = await loadPendingReminderDismisses("A1", NOW);
+    expect(mine.map((r) => r.matchId).sort()).toEqual(["M1", "M2"]);
+    await removePendingReminderDismiss("A1", "M1");
+    expect((await loadPendingReminderDismisses("A1", NOW)).map((r) => r.matchId)).toEqual(["M2"]);
+    expect(await loadPendingReminderDismisses("B9", NOW)).toEqual([{ athleteId: "B9", matchId: "M1", createdAt: NOW }]);
+  });
+
+  it("drops one older than the retention, a malformed one, and an unparseable one", async () => {
+    await savePendingReminderDismiss({ athleteId: "A1", matchId: "OLD", createdAt: NOW - REMINDER_DISMISS_RETENTION_MS - 1 });
+    await savePendingReminderDismiss({ athleteId: "A1", matchId: "OK", createdAt: NOW - REMINDER_DISMISS_RETENTION_MS + 1 });
+    mockStore.set(`${PENDING_REMINDER_DISMISS_PREFIX}A1::BAD`, JSON.stringify({ athleteId: "A1", matchId: "BAD" }));
+    mockStore.set(`${PENDING_REMINDER_DISMISS_PREFIX}A1::JUNK`, "{not json");
+    expect((await loadPendingReminderDismisses("A1", NOW)).map((r) => r.matchId)).toEqual(["OK"]);
+    expect([...mockStore.keys()].filter((k) => k.startsWith(PENDING_REMINDER_DISMISS_PREFIX))).toEqual([
+      `${PENDING_REMINDER_DISMISS_PREFIX}A1::OK`,
+    ]);
+  });
+
+  it("a save resolves true once it is on disk", async () => {
+    await expect(savePendingReminderDismiss({ athleteId: "A1", matchId: "M1", createdAt: NOW })).resolves.toBe(true);
+  });
+
+  it("is an empty list when storage is unavailable, and a failed save never throws (it resolves false)", async () => {
+    mockThrowOn.getAllKeys = true;
+    expect(await loadPendingReminderDismisses("A1", NOW)).toEqual([]);
+    mockThrowOn.setItem = true;
+    await expect(savePendingReminderDismiss({ athleteId: "A1", matchId: "M1", createdAt: NOW })).resolves.toBe(false);
   });
 });

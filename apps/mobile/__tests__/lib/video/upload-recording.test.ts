@@ -117,6 +117,8 @@ const mockFinalize = jest.fn();
 const mockAbandon = jest.fn();
 const mockCanUpload = jest.fn();
 const mockLifecycle = jest.fn();
+const mockMarkSaved = jest.fn();
+const mockDismissReminder = jest.fn();
 
 jest.mock("@jits/shared/api/match-video-upload", () => ({
   reserveMatchVideoUpload: (...args: unknown[]) => mockReserve(...args),
@@ -125,10 +127,14 @@ jest.mock("@jits/shared/api/match-video-upload", () => ({
   abandonMatchVideoUpload: (...args: unknown[]) => mockAbandon(...args),
   canUploadMatchVideo: (...args: unknown[]) => mockCanUpload(...args),
   getMatchVideoLifecycle: (...args: unknown[]) => mockLifecycle(...args),
+  markMatchRecordingSaved: (...args: unknown[]) => mockMarkSaved(...args),
+  dismissMatchUploadReminder: (...args: unknown[]) => mockDismissReminder(...args),
 }));
 
 import {
   abandonMatchVideoRow,
+  dismissUploadReminder,
+  markRecordingSaved,
   finalizeMatchVideoRow,
   preflightMatchVideoUpload,
   readMatchVideoKey,
@@ -617,5 +623,27 @@ describe("readMatchVideoKey (review R2-m1)", () => {
     expect(await readMatchVideoKey("V")).toBeUndefined();
     mockLifecycle.mockRejectedValueOnce(new Error("boom"));
     expect(await readMatchVideoKey("V")).toBeUndefined();
+  });
+});
+
+describe("upload reminder RPC outcomes (jits-8pyo)", () => {
+  const PARAMS = { matchId: "M", durationMs: 1000, sizeBytes: 10 };
+
+  it.each([
+    ["ok", { ok: true, data: undefined }],
+    ["missing", { ok: false, error: { code: "RPC_MISSING", message: "no such function" } }],
+    ["failed", { ok: false, error: { code: "UNKNOWN", message: "offline" } }],
+  ])("reads %s", async (want, res) => {
+    mockMarkSaved.mockResolvedValue(res);
+    mockDismissReminder.mockResolvedValue(res);
+    await expect(markRecordingSaved(PARAMS)).resolves.toBe(want);
+    await expect(dismissUploadReminder("M")).resolves.toBe(want);
+  });
+
+  it("a throw is a plain failure, never a throw", async () => {
+    mockMarkSaved.mockRejectedValue(new Error("boom"));
+    mockDismissReminder.mockRejectedValue(new Error("boom"));
+    await expect(markRecordingSaved(PARAMS)).resolves.toBe("failed");
+    await expect(dismissUploadReminder("M")).resolves.toBe("failed");
   });
 });

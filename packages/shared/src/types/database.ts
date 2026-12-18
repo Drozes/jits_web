@@ -2405,6 +2405,9 @@ export type Database = {
           declared_at: string;
           intends_to_record: boolean;
           match_id: string;
+          recording_saved_at: string | null;
+          recording_saved_bytes: number | null;
+          recording_saved_duration_ms: number | null;
           role: string;
           updated_at: string;
         };
@@ -2413,6 +2416,9 @@ export type Database = {
           declared_at?: string;
           intends_to_record: boolean;
           match_id: string;
+          recording_saved_at?: string | null;
+          recording_saved_bytes?: number | null;
+          recording_saved_duration_ms?: number | null;
           role: string;
           updated_at?: string;
         };
@@ -2421,6 +2427,9 @@ export type Database = {
           declared_at?: string;
           intends_to_record?: boolean;
           match_id?: string;
+          recording_saved_at?: string | null;
+          recording_saved_bytes?: number | null;
+          recording_saved_duration_ms?: number | null;
           role?: string;
           updated_at?: string;
         };
@@ -3992,6 +4001,7 @@ export type Database = {
           id: string;
           last_used_at: string;
           platform: string;
+          timezone: string | null;
           token: string;
         };
         Insert: {
@@ -4001,6 +4011,7 @@ export type Database = {
           id?: string;
           last_used_at?: string;
           platform: string;
+          timezone?: string | null;
           token: string;
         };
         Update: {
@@ -4010,6 +4021,7 @@ export type Database = {
           id?: string;
           last_used_at?: string;
           platform?: string;
+          timezone?: string | null;
           token?: string;
         };
         Relationships: [
@@ -7138,6 +7150,10 @@ export type Database = {
         Args: { p_auth_user_id: string };
         Returns: Json;
       };
+      dismiss_match_upload_reminder: {
+        Args: { p_match_id: string };
+        Returns: Json;
+      };
       dispute_match_result: {
         Args: { p_match_id: string; p_reason?: string };
         Returns: Json;
@@ -7606,6 +7622,10 @@ export type Database = {
       };
       mark_conversation_read: {
         Args: { p_conversation_id: string };
+        Returns: Json;
+      };
+      mark_match_recording_saved: {
+        Args: { p_duration_ms: number; p_match_id: string; p_size_bytes: number };
         Returns: Json;
       };
       mark_highlight_seen: {

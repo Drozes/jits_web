@@ -147,6 +147,9 @@ export const ROW_HELPER = {
   openToStart: "Open ELO RATED on the phone that recorded to start the upload.",
   openToFinish: "Open ELO RATED on the phone that recorded to finish the upload.",
   didntFinishThere: "The upload didn't finish on the phone that recorded.",
+  // Upload reminder (jits-8pyo): the server waits on the viewer's angle and
+  // this phone has no clip for it.
+  notOnThisPhone: "This phone doesn't have the film for this match.",
   // 2c / 2d, someone else's angle.
   theirPhone: (name: string) => `It uploads when ELO RATED is open on ${name}'s phone.`,
   quiet: (name: string) => `We haven't heard from ${name}'s phone for a few minutes. It picks up where it left off.`,
@@ -279,6 +282,30 @@ export function switchAnnouncement(label: string, approximate: boolean): string 
   return approximate ? `${label}. Approximate sync.` : `${label}.`;
 }
 
+/**
+ * "I didn't film this" (jits-8pyo, upload reminder push): the row action
+ * that stops the reminders for the viewer's angle, and what it says after.
+ */
+export const REMINDER_DISMISS_COPY = {
+  label: "I didn't film this",
+  a11y: "I didn't film this match. Stops the upload reminders.",
+  // After a Discard on this phone (the viewer did film it): same stop, own label.
+  stopLabel: "Stop reminders",
+  stopA11y: "Stop the upload reminders for this match.",
+  done: "Got it. No more reminders for this match.",
+  // Saved on this phone, sent once the network is back.
+  queued: "We'll stop the reminders once you're back online.",
+  // Not even saved on this phone.
+  failed: "Couldn't save that. Try again.",
+  // The confirm before it stops (another phone on the account may have the film).
+  confirmTitle: "Stop upload reminders?",
+  confirmBody: "Only do this if nobody filmed this match on your account. Your other phones will stop getting reminders too.",
+  // The confirm after a Discard.
+  stopConfirmBody: "You won't get more reminders to upload this match.",
+  confirmStop: "Stop reminders",
+  confirmCancel: "Cancel",
+} as const;
+
 function strings(obj: Record<string, unknown>): string[] {
   return Object.values(obj).filter((v): v is string => typeof v === "string");
 }
@@ -289,5 +316,5 @@ export const ALL_STATIC_COPY: readonly string[] = [
   TIMEKEEPER_TITLE_FALLBACK,
   SYNCING_ANGLE,
   SWITCHING_ANGLE,
-  ...[PLATE_TITLE, PHASE_TAG, PHASE_COPY, TIMEKEEPER_PHASE_COPY, ANGLE_LABEL, ROW_TAG, ROW_HELPER, STRIP_COPY, COMPACT_COPY, HERO_CAPTION, CARD_CAPTION, CARD_BADGE].flatMap(strings),
+  ...[PLATE_TITLE, PHASE_TAG, PHASE_COPY, TIMEKEEPER_PHASE_COPY, ANGLE_LABEL, ROW_TAG, ROW_HELPER, STRIP_COPY, COMPACT_COPY, HERO_CAPTION, CARD_CAPTION, CARD_BADGE, REMINDER_DISMISS_COPY].flatMap(strings),
 ];

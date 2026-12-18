@@ -13,6 +13,8 @@ RollingNumber is the odometer: a number that rolls once from `from` to `to`, mov
 | `onLanded` | function | Fired from the animation's completion (100ms timer fallback). The caller fires `ratingGain` here on a gain. |
 | `style` | text style, `fontSize` and `lineHeight` required | The caller's type (mono 700, tabular-nums). |
 | `fit`, `staticTextProps`, `accessibilityLabel` | | Fit to a compact tile; props for the landed Text; VoiceOver reads only the final value. |
+| `maxFontScale` | number, default `ROLL_MAX_FONT_SCALE` 2 | Dynamic Type cap of the rolling digits; pass the landed Text's `maxFontSizeMultiplier` too (the header rating rolls at most 1.3x). |
+| `durationMs`, `maxSpan`, `curve` | | Overrides for the launch splash's own odometer only; every other caller keeps the defaults. |
 
 Exports `ROLL_MS` 600, `ROLL_MAX_SPAN` 30 (a large change starts at most 30 from the end), `ROLL_MAX_FONT_SCALE` 2, `usePlayOnce`.
 
@@ -30,7 +32,7 @@ Registry row **Odometer ELO roll** (Moment): 600ms on `easing.brandOut` (between
 
 ## Source
 
-`apps/mobile/components/ui/elo-system/rolling-number.tsx` (`odometerPosition`, `columnOpacity`, `rollStart`), `play-once.ts`. Used by `EloTile` (after tile) and the verdict `RatingMoment`.
+`apps/mobile/components/ui/elo-system/rolling-number.tsx` (`odometerPosition`, `columnOpacity`, `rollStart`), `play-once.ts`. Used by the header rating (`components/layout/header-elo.tsx`), the verdict `RatingMoment`, `EloTile` (after tile) and the launch splash (`components/ui/elo-system/splash-reveal.tsx`).
 
 ## Web twin and parity
 

@@ -15,6 +15,7 @@ This document captures the metadata required to submit ELO RATED to the Apple Ap
 - **Primary Category:** Sports
 - **Secondary Category:** Health & Fitness
 - **Content Rating:** 12+ (Frequent/Intense Sports themes)
+- **Minimum user age:** 18 (owner decision 2026-12-11; matches TERMS.md 3.1 and PRIVACY_POLICY.md section 19; the app refuses a date of birth under 18 at signup, profile edit and invite claim). **Owner to review in App Store Connect:** whether the age rating above should change to reflect an 18+ audience.
 - **Pricing:** Free
 
 ### Description (long form, up to 4000 chars)
@@ -106,7 +107,7 @@ ELO RATED is the matchmaking app for Brazilian Jiu-Jitsu practitioners. Find spa
 - **Package Name:** `com.elorated.mobile` (**PLACEHOLDER**)
 - **Default Language:** English (US)
 - **Category:** Sports
-- **Target Audience and Content:** Ages 13+
+- **Target Audience and Content:** 18 and over (owner decision 2026-12-11; matches TERMS.md 3.1, PRIVACY_POLICY.md section 19 and the in-app 18 age gate)
 - **Content Rating:** Everyone 10+ (intense sports themes, no violence depicted)
 - **Pricing:** Free, no in-app purchases
 
@@ -187,6 +188,8 @@ Items the maintainer must complete before submitting to either store. Order matc
 - [ ] Replace the Android adaptive icon (`apps/mobile/assets/adaptive-icon.png`); verify the foreground asset has the correct safe zone (the inner 66% must hold the logo)
 - [ ] Host AASA file at `https://elorated.com/.well-known/apple-app-site-association` (required for `applinks:elorated.com` Universal Links)
 - [ ] Host `assetlinks.json` at `https://elorated.com/.well-known/assetlinks.json` (required for Android App Links `autoVerify`)
+- [ ] Replace `PLACEHOLDER_SHA256_FINGERPRINT` in `apps/web/public/.well-known/assetlinks.json` with the upload key and Play App Signing key SHA-256 fingerprints (owner; App Links for `/c/` and `/athlete` do not verify until then)
+- [ ] Create the Firebase project for `com.elorated.mobile` and add its `google-services.json` as the EAS file env var `GOOGLE_SERVICES_JSON` (`eas env:create --type file`); a production Android build without it fails on purpose (no push otherwise). Never commit the file: `apps/mobile/google-services.json` is gitignored and only serves local builds
 - [ ] Set `EXPO_PUBLIC_SENTRY_DSN` in EAS secrets (`eas secret:create --scope project --name EXPO_PUBLIC_SENTRY_DSN --value <DSN>`)
 - [ ] Set `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` in EAS secrets
 - [ ] Host `PRIVACY_POLICY.md` content at a public URL and update both store listings with the link

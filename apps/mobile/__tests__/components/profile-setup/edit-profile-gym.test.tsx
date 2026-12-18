@@ -40,12 +40,15 @@ const mockSubmit = jest.fn();
 jest.mock("@/lib/profile-setup/use-setup-submit", () => ({
   useSetupSubmit: () => ({ loading: false, error: null, acceptTos: jest.fn(), submit: mockSubmit, clearGymError: jest.fn() }),
 }));
+const mockIdentityProps: Array<{ storedDob?: string | null }> = [];
 jest.mock("@/components/profile-setup/identity-step", () => {
   const RN = require("react-native");
   const R = require("react");
   return {
-    IdentityStep: ({ onNext }: { onNext: () => void }) =>
-      R.createElement(RN.Pressable, { testID: "identity-next", onPress: onNext }, R.createElement(RN.Text, null, "Next")),
+    IdentityStep: (props: { onNext: () => void; storedDob?: string | null }) => {
+      mockIdentityProps.push(props);
+      return R.createElement(RN.Pressable, { testID: "identity-next", onPress: props.onNext }, R.createElement(RN.Text, null, "Next"));
+    },
   };
 });
 jest.mock("@/lib/error-tracking/sentry", () => ({ addBreadcrumb: jest.fn() }));
@@ -152,5 +155,36 @@ describe("Edit Profile current gym (jits-6mk1.5)", () => {
     expect(values).toMatchObject({ gymId: "t1", gym: { id: "t1" } });
     const { homeGymInput } = jest.requireActual("@/lib/profile-setup/use-setup-submit") as typeof import("@/lib/profile-setup/use-setup-submit");
     expect(homeGymInput(values)).toEqual({ mode: "existing", gymId: "t1" });
+  });
+});
+
+describe("Edit Profile grandfathers the stored date of birth (minimum age 18)", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockIdentityProps.length = 0;
+  });
+
+  const renderWizard = (isEditing: boolean, athlete: typeof ATHLETE | null) =>
+    render(
+      <SetupWizard
+        authUserId="u1"
+        athlete={athlete as never}
+        cities={[]}
+        waiverId="w1"
+        hasAcceptedTos
+        isEditing={isEditing}
+        currentGym={null}
+        gymAccess={{ isAdmin: false, managedGymIds: [] }}
+      />,
+    );
+
+  it("Edit Profile hands the identity step the saved date of birth", () => {
+    renderWizard(true, { ...ATHLETE, date_of_birth: "2010-05-05" });
+    expect(mockIdentityProps[mockIdentityProps.length - 1].storedDob).toBe("2010-05-05");
+  });
+
+  it("setup (and a pending account, which is not editing) hands it none: the strict gate", () => {
+    renderWizard(false, { ...ATHLETE, status: "pending", date_of_birth: "2010-05-05" });
+    expect(mockIdentityProps[mockIdentityProps.length - 1].storedDob).toBeNull();
   });
 });
