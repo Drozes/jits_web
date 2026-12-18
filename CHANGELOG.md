@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Mobile: signup G·K review follow-ups (epic jits-643p)
+
+**Added**
+- `apps/mobile/lib/a11y/is-control-element.ts`: `isControlElement(child)`, true for a TextInput (bare or NativeWind-wrapped) or an element with `onPress`, `onChangeText` or an interactive role.
+- `GroupErrorLine` `liveRegion` prop (default true): false drops the Android assertive live region.
+
+**Fixed**
+- `InsetFormRow`: without an explicit `a11y`, a row is `control` only when a child is clearly a control, otherwise `value`. It no longer compares `type === Text`, which failed on a device (NativeWind's JSX interop wraps Text), so plain value rows read only the label. Callers should pass `a11y`. New suite `__tests__/components/ui/elo-system/inset-form-row-interop.test.tsx` runs with the interop wrapper active.
+- `signup-flow-flag.ts`: the cached-off launch's background refresh shares the one in-flight resolution (no duplicate `get_public_flags` calls on repeated launches or effect runs), and a late reply from an older run can no longer overwrite a newer run's cache write.
+- `ThemeDip`: the swap applies the scheme before predicting the veil colour, so choosing Auto from Light or Dark no longer reads a stale phone appearance for the veil.
+- `ConsentBlock`: the error line passes `liveRegion={false}`, so TalkBack does not read "Tick both boxes to continue" on top of the focused box's hint.
+- Docs: the no-dip case is Auto to Light or Dark when the phone already shows that appearance; choosing Auto from an override always dips (DESIGN.md and Motion.md rows kept identical, ThemeSwitch card). InsetFormGroup, GroupErrorLine and ConsentBlock cards updated.
+
 ### Mobile: signup G·K wave 1 integration (epic jits-643p: S2, S3, S4)
 
 **Changed**

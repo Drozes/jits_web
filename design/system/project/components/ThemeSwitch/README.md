@@ -44,8 +44,8 @@ The theme change runs through the root `ThemeDip` (`apps/mobile/lib/theme/theme-
 | Swap | stays opaque; the scheme is applied (the latest choice, so a second tap during the fade in wins) and the veil takes the NEW theme's `void` | until the new theme has rendered; at most 300ms (`THEME_DIP_SWAP_TIMEOUT_MS`, a safety wait for when nothing re-renders, not a motion duration) |
 | Fade out | the NEW theme's `void` (the theme that actually rendered), opacity 1 to 0 | `duration.instant` (100ms), linear |
 
-- No dip when the choice resolves to the scheme already on screen (Auto on a phone already in that appearance): a plain swap.
-- Light or Dark to Auto always dips: with an override on, the phone's own appearance cannot be read, so the change may be visible. On a phone already in the old appearance nothing re-renders, so the screen shows `void` for about 500ms (100ms in, the 300ms wait, 100ms out).
+- No dip when the choice resolves to the scheme already on screen, that is, switching from Auto to Light or Dark when the phone already shows that appearance: a plain swap.
+- Choosing Auto from Light or Dark always dips: with an override on, the phone's own appearance cannot be read, so the change may be visible. On a phone already in the old appearance nothing re-renders, so the screen shows `void` for about 500ms (100ms in, the 300ms wait, 100ms out).
 - A tap during the swap or the fade out applies at once, with no new dip.
 - Reduce Motion: an instant cut, no veil; the haptic stays.
 - Never on mount, and never when the phone itself changes appearance under Auto (iOS cuts; we follow).

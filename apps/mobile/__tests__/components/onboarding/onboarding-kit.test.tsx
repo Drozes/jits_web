@@ -153,6 +153,23 @@ describe("ConsentBlock", () => {
     jest.restoreAllMocks();
   });
 
+  it("Android: the error line is no live region (focus lands on the missed box, whose hint reads the error)", () => {
+    syncFrames();
+    const original = RN.Platform.OS;
+    Object.defineProperty(RN.Platform, "OS", { value: "android", configurable: true });
+    jest.spyOn(RN.AccessibilityInfo, "setAccessibilityFocus").mockImplementation(() => {});
+    try {
+      const { u } = consent({ termsChecked: true, errorAttempt: 1 });
+      expect(u.getByText(CONSENT_COPY.error)).toBeTruthy();
+      expect(u.getByTestId("consent-error").props.accessibilityLiveRegion).toBe("none");
+      expect(u.getByTestId("consent-waiver").props.accessibilityHint).toBe(CONSENT_COPY.requiredHint);
+      u.unmount();
+    } finally {
+      Object.defineProperty(RN.Platform, "OS", { value: original, configurable: true });
+      jest.restoreAllMocks();
+    }
+  });
+
   it("the error line empties once both are ticked, and stays mounted", () => {
     const { u } = consent({ termsChecked: true, waiverChecked: true, errorAttempt: 1 });
     expect(u.queryByText(CONSENT_COPY.error)).toBeNull();

@@ -29,7 +29,8 @@ export interface ConsentBlockProps {
  * above 0, each unticked box and its row edge go `negative`, "Tick both
  * boxes to continue" shows as an alert, and on every failed tap focus moves
  * to the first unticked box, whose hint reads "Required. Tick both boxes to
- * continue" (so iOS gets no separate announcement for the focus to cut off).
+ * continue" (so neither the iOS announcement nor the Android live region
+ * reads the error a second time).
  */
 export function ConsentBlock({ termsChecked, waiverChecked, onToggleTerms, onToggleWaiver, errorAttempt, lang }: ConsentBlockProps) {
   const router = useRouter();
@@ -85,7 +86,7 @@ export function ConsentBlock({ termsChecked, waiverChecked, onToggleTerms, onTog
           <Text className="font-body text-callout text-ink">{CONSENT_COPY.release}</Text>
         </ConsentRow>
       </View>
-      <GroupErrorLine testID="consent-error" announce={false} message={termsMissed || waiverMissed ? CONSENT_COPY.error : null} />
+      <GroupErrorLine testID="consent-error" announce={false} liveRegion={false} message={termsMissed || waiverMissed ? CONSENT_COPY.error : null} />
     </View>
   );
 }

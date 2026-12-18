@@ -275,6 +275,41 @@ describe("resolveLaunchSignupFlag (launch latency)", () => {
       expect(settled).toEqual({ enabled: true, source: "cache" });
     });
 
+    it("repeated cached-off launches share one background fetch (no duplicate get_public_flags)", async () => {
+      let reply: (v: boolean) => void = () => undefined;
+      const d = deps({
+        readCache: jest.fn(async () => false),
+        fetchRemote: jest.fn(() => new Promise<boolean>((resolve) => (reply = resolve))),
+      });
+      await expect(resolveLaunchSignupFlag(d)).resolves.toEqual({ enabled: false, source: "cache" });
+      await expect(resolveLaunchSignupFlag(d)).resolves.toEqual({ enabled: false, source: "cache" });
+      // A foreground refresh during the background one joins it too.
+      const fg = refreshSignupFlag(d);
+      expect(d.fetchRemote).toHaveBeenCalledTimes(1);
+      reply(true);
+      await expect(fg).resolves.toEqual({ enabled: true, source: "remote" });
+      expect(d.writes).toEqual([true]);
+    });
+
+    it("a late reply from an older background run never overwrites a newer run's cache write", async () => {
+      const replies: ((v: boolean) => void)[] = [];
+      const d = deps({
+        readCache: jest.fn(async () => false),
+        fetchRemote: jest.fn(() => new Promise<boolean>((resolve) => replies.push(resolve))),
+      });
+      await resolveLaunchSignupFlag(d);
+      // The first run times out at the cap; its late reply is still pending.
+      await jest.advanceTimersByTimeAsync(SIGNUP_GK_FETCH_TIMEOUT_MS);
+      await resolveLaunchSignupFlag(d);
+      expect(d.fetchRemote).toHaveBeenCalledTimes(2);
+      replies[1](true);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(d.writes).toEqual([true]);
+      replies[0](false);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(d.writes).toEqual([true]);
+    });
+
     it("cached off and a hanging fetch: no wait at all", async () => {
       const d = deps({
         readCache: jest.fn(async () => false),

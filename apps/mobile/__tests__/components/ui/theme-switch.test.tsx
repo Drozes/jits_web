@@ -6,16 +6,27 @@
  * Motion).
  */
 import * as React from "react";
-import { StyleSheet } from "react-native";
+import { Appearance, StyleSheet } from "react-native";
 import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { colorScheme } from "nativewind";
 
+// Every backgroundColor the dip veil rendered with, in order (so a frame
+// that is replaced in the same act is still seen).
+const mockVeilColors: unknown[] = [];
 jest.mock("react-native-reanimated", () => {
   const mock = require("react-native-reanimated/mock");
   const R = require("react");
+  const { StyleSheet: SS } = require("react-native");
+  const Base = mock.default.View;
+  const View = R.forwardRef((props: { testID?: string; style?: unknown }, ref: unknown) => {
+    if (props.testID === "theme-dip-veil") mockVeilColors.push(SS.flatten(props.style)?.backgroundColor);
+    return R.createElement(Base, { ...props, ref });
+  });
   return {
     ...mock,
+    __esModule: true,
+    default: { ...mock.default, View },
     useSharedValue: (init: unknown) => R.useRef(mock.useSharedValue(init)).current,
     cancelAnimation: jest.fn(),
     withTiming: jest.fn(mock.withTiming),
@@ -33,10 +44,11 @@ import { ThemeProvider } from "@/lib/theme";
 import {
   THEME_STORAGE_KEY,
   __resetThemePreferenceForTests,
+  notePhoneScheme,
   restoreThemePreference,
 } from "@/lib/theme/theme-preference";
 import { __setReduceMotionForTests, duration, haptics } from "@/lib/motion";
-import { darkTokens } from "@/lib/tokens";
+import { darkTokens, lightTokens } from "@/lib/tokens";
 import { SEGMENT, ThemeSwitch } from "@/components/ui/elo-system/theme-switch";
 import { THEME_DIP_SWAP_TIMEOUT_MS } from "@/lib/theme/theme-dip";
 import { AccountSection } from "@/components/profile/account-section";
@@ -256,6 +268,41 @@ describe("the dip", () => {
       expect(mockWithTiming.mock.calls.map(([to]) => to)).toEqual([1, 0]);
     } finally {
       jest.useRealTimers();
+    }
+  });
+
+  it("Dark to Auto: the veil takes the phone's colour read after the override is lifted", async () => {
+    // The phone went light while Dark was on; the last noted phone scheme is
+    // the stale dark. The swap must read the phone only once Auto is applied.
+    const appearance = jest.spyOn(Appearance, "getColorScheme").mockReturnValue("dark");
+    jest.useFakeTimers();
+    try {
+      await mount(<ThemeSwitch />, "dark");
+      notePhoneScheme("dark");
+      appearance.mockReturnValue("light");
+      let fadeInDone: ((finished: boolean) => void) | undefined;
+      mockWithTiming.mockClear();
+      mockWithTiming.mockImplementationOnce((to: number, _cfg: unknown, cb: (finished: boolean) => void) => {
+        fadeInDone = cb;
+        return to;
+      });
+      await act(async () => {
+        fireEvent.press(screen.getByTestId("theme-switch-system"));
+      });
+      const veilColor = () =>
+        StyleSheet.flatten(screen.getByTestId("theme-dip-veil", { includeHiddenElements: true }).props.style).backgroundColor;
+      // Covering in the old theme's void.
+      expect(veilColor()).toBe(darkTokens.bgPrimary);
+      mockVeilColors.length = 0;
+      act(() => fadeInDone!(true));
+      expect(setScheme).toHaveBeenLastCalledWith("system");
+      expect(veilColor()).toBe(lightTokens.bgPrimary);
+      // No frame after the swap showed the stale dark void.
+      expect(mockVeilColors.length).toBeGreaterThan(0);
+      expect(mockVeilColors).not.toContain(darkTokens.bgPrimary);
+    } finally {
+      jest.useRealTimers();
+      appearance.mockRestore();
     }
   });
 

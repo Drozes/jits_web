@@ -7,9 +7,9 @@
  * is covered, then fades the veil, now in the NEW theme's `void`, out over
  * `duration.instant`. On the UI thread (Reanimated). Under Reduce Motion the
  * swap is an instant cut (the caller's haptic still plays). A change that
- * resolves to the scheme already on screen (Auto on a phone already in that
- * appearance) is a plain swap with no dip. A change from Light or Dark to
- * Auto always dips: with an override on, the phone's own appearance cannot be
+ * resolves to the scheme already on screen (Auto to Light or Dark when the
+ * phone already shows that appearance) is a plain swap with no dip. Choosing
+ * Auto from Light or Dark always dips: with an override on, the phone's own appearance cannot be
  * read, so the change may be visible. It never runs on mount or when the
  * phone itself changes appearance under Auto (iOS cuts; we follow).
  *
@@ -82,8 +82,10 @@ export function ThemeDip({ children }: { children: React.ReactNode }) {
   const swap = React.useCallback(() => {
     const pref = getThemePreference();
     phase.current = "swapping";
-    setVeil(predictScheme(pref));
+    // Apply first: predicting Auto reads the phone only once a Light or Dark
+    // override is lifted; before that it would return a stale phone scheme.
     applyColorScheme(pref);
+    setVeil(predictScheme(pref));
     // The scheme effect below starts the fade out once the new theme has
     // rendered. If the scheme did not change after all (the phone changed
     // under an override), nothing re-renders: lift the veil anyway.

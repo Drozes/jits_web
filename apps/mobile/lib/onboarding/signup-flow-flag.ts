@@ -136,6 +136,28 @@ export const defaultSignupFlagDeps: SignupFlagDeps = {
 
 let last: SignupFlagResolution | null = null;
 let inflight: Promise<SignupFlagResolution> | null = null;
+let runSeq = 0;
+
+/**
+ * One resolution at a time, shared by every caller (foreground refreshes and
+ * the launch gate's background refresh), so repeated launches or effect runs
+ * never send duplicate `get_public_flags` calls. Each run may write the cache
+ * only while it is the newest run: a reply that lands after the cap from an
+ * older run can never overwrite a value a newer run wrote.
+ */
+function sharedResolve(deps: SignupFlagDeps): Promise<SignupFlagResolution> {
+  if (inflight) return inflight;
+  const seq = ++runSeq;
+  const guarded: SignupFlagDeps = {
+    ...deps,
+    writeCache: (enabled) => (seq === runSeq ? deps.writeCache(enabled) : Promise.resolve()),
+  };
+  const run = resolveSignupFlag(guarded).finally(() => {
+    if (inflight === run) inflight = null;
+  });
+  inflight = run;
+  return run;
+}
 
 /**
  * Fetches and resolves the flag (launch, Welcome mount, resolver mount).
@@ -143,16 +165,10 @@ let inflight: Promise<SignupFlagResolution> | null = null;
  * `getLastSignupFlag()`.
  */
 export function refreshSignupFlag(deps: SignupFlagDeps = defaultSignupFlagDeps): Promise<SignupFlagResolution> {
-  if (inflight) return inflight;
-  inflight = resolveSignupFlag(deps)
-    .then((resolution) => {
-      last = resolution;
-      return resolution;
-    })
-    .finally(() => {
-      inflight = null;
-    });
-  return inflight;
+  return sharedResolve(deps).then((resolution) => {
+    last = resolution;
+    return resolution;
+  });
 }
 
 /**
@@ -177,8 +193,9 @@ export async function resolveLaunchSignupFlag(
   if (cached !== false) return refreshSignupFlag(deps);
   const resolution: SignupFlagResolution = { enabled: false, source: "cache" };
   last = resolution;
-  // resolveSignupFlag never throws and writes the cache on a known remote value.
-  void resolveSignupFlag(deps);
+  // Shared with any other refresh (no duplicate call); never throws, writes the
+  // cache on a known remote value and leaves this run's resolution alone.
+  void sharedResolve(deps);
   return resolution;
 }
 
@@ -195,4 +212,5 @@ export function currentSignupFlag(deps: SignupFlagDeps = defaultSignupFlagDeps):
 export function __resetSignupFlagForTests(): void {
   last = null;
   inflight = null;
+  runSeq = 0;
 }

@@ -317,6 +317,13 @@ describe("GroupErrorLine", () => {
     expect(announce).not.toHaveBeenCalled();
   });
 
+  it("liveRegion={false} drops the Android live region and keeps the alert role", () => {
+    const u = render(<GroupErrorLine testID="err" message="Tick both boxes to continue" liveRegion={false} />);
+    const line = u.getByTestId("err");
+    expect(line.props.accessibilityLiveRegion).toBe("none");
+    expect(line.props.accessibilityRole).toBe("alert");
+  });
+
   it.each(THEMES)("%s: an alert in negative, icon in the negative token", (scheme, tokens) => {
     mockScheme = scheme;
     const u = render(<GroupErrorLine testID="err" message="Tick both boxes to continue" />);

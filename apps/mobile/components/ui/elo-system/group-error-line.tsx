@@ -14,6 +14,13 @@ export interface GroupErrorLineProps {
    * announcement would be cut off by the focus move.
    */
   announce?: boolean;
+  /**
+   * Android: keep the assertive live region (default true). Pass false when
+   * the screen moves TalkBack focus to a control whose hint already says the
+   * error (`ConsentBlock`), so the message is not read twice. iOS has no live
+   * regions, so this changes nothing there.
+   */
+  liveRegion?: boolean;
   className?: string;
   testID?: string;
 }
@@ -23,9 +30,10 @@ export interface GroupErrorLineProps {
  * Inter callout 500 message, both `negative`, under the group it is about.
  * Role alert. The view stays mounted and only its content changes, so
  * Android's assertive live region announces each new message; iOS has no
- * live regions and announces it instead (unless `announce` is false).
+ * live regions and announces it instead (unless `announce` is false; the
+ * live region is dropped with `liveRegion` false).
  */
-export function GroupErrorLine({ message, announce = true, className, testID }: GroupErrorLineProps) {
+export function GroupErrorLine({ message, announce = true, liveRegion = true, className, testID }: GroupErrorLineProps) {
   const tokens = useThemedTokens();
   React.useEffect(() => {
     if (message && announce && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(message);
@@ -34,7 +42,7 @@ export function GroupErrorLine({ message, announce = true, className, testID }: 
     <View
       testID={testID}
       accessibilityRole="alert"
-      accessibilityLiveRegion="assertive"
+      accessibilityLiveRegion={liveRegion ? "assertive" : "none"}
       className={cn(message ? "mt-3 flex-row items-start gap-1.5" : null, message ? className : null)}
     >
       {message ? (

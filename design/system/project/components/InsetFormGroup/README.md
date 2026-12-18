@@ -20,7 +20,7 @@ InsetFormGroup is a short form drawn as one plate card of rows, each with a labe
 |---|---|---|
 | `label` | string | the visible label, in a 112pt column |
 | `children` | ReactNode | the value |
-| `a11y` | `"control"` or `"value"` | how the label reaches assistive tech. `control`: the one child element (an input, a chip button) gets `accessibilityLabel = label` unless it sets its own, and the label Text is hidden to avoid a double read. `value`: the row is one element read as "label, value". Default: `value` when the children are only text, otherwise `control`. With no single child element to carry it, the label stays readable |
+| `a11y` | `"control"` or `"value"` | how the label reaches assistive tech; callers should always pass it. `control`: the one child element (an input, a chip button) gets `accessibilityLabel = label` unless it sets its own, and the label Text is hidden to avoid a double read. `value`: the row is one element read as "label, value". When unset, the row is `control` only if a child is clearly a control (a TextInput, or an element with `onPress`, `onChangeText` or an interactive role) and `value` otherwise; it never compares element types with `Text`, because NativeWind wraps Text (and every core component) on a device. With no single child element to carry it, the label stays readable |
 
 ## Anatomy
 
@@ -40,6 +40,7 @@ None.
 
 - A control row gives its control the row's visible label as `accessibilityLabel` (a label the control sets itself wins); the label Text is then hidden to avoid a double read.
 - A plain value row (text only) is one accessible element, read as "label, value".
+- Pass `a11y` explicitly on every row. A child that wraps its control (for example a View around a TextInput) is not detected and would be read as a value row; give that row `a11y="control"` and put the label on the inner control yourself.
 - Inputs placed in a row should set `keyboardAppearance` from the resolved theme (spec 8.1); the group does not set it for them.
 - Errors go under the group with GroupErrorLine.
 
