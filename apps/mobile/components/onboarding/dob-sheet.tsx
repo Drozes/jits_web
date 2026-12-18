@@ -35,12 +35,17 @@ export function DobSheet({ visible, initial, bounds, onDone, onClose }: DobSheet
   const tokens = useThemedTokens();
   const insets = useWindowInsets();
   const animationType = useModalAnimation("slide");
-  const { value, settling, onChange, touchHandlers, done } = useDobSettle({ visible, initial, onDone });
+  const { value, settling, onChange, touchHandlers, done, cancel } = useDobSettle({ visible, initial, onDone });
+  // A close drops a pending Done synchronously, before the parent hides us.
+  const close = React.useCallback(() => {
+    cancel();
+    onClose();
+  }, [cancel, onClose]);
 
   return (
-    <Modal visible={visible} transparent animationType={animationType} onRequestClose={onClose} statusBarTranslucent>
-      <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: ON_MEDIA.scrim }} onAccessibilityEscape={onClose}>
-        <Pressable testID="dob-sheet-backdrop" accessibilityRole="button" accessibilityLabel="Close date picker" onPress={onClose} style={{ flex: 1 }} />
+    <Modal visible={visible} transparent animationType={animationType} onRequestClose={close} statusBarTranslucent>
+      <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: ON_MEDIA.scrim }} onAccessibilityEscape={close}>
+        <Pressable testID="dob-sheet-backdrop" accessibilityRole="button" accessibilityLabel="Close date picker" onPress={close} style={{ flex: 1 }} />
         <View
           testID="dob-sheet"
           style={{

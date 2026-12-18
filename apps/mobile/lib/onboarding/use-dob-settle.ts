@@ -184,5 +184,17 @@ export function useDobSettle({
     if (hintSettled) quiet.current = setTimeout(commit, DOB_SETTLE_MIN_SPIN_MS - sinceLift + DOB_SETTLE_QUIET_MS);
   }, [commit]);
 
-  return { value, settling, onChange, touchHandlers, done };
+  /**
+   * The sheet closed without Done (backdrop, Android back, accessibility
+   * escape): drop a pending commit at once, so a quiet window or the cap that
+   * fires before the `visible` effect runs can never commit after a close
+   * (jits-643p.9 review N2).
+   */
+  const cancel = React.useCallback(() => {
+    clearTimers();
+    waiting.current = false;
+    setSettling(false);
+  }, [clearTimers]);
+
+  return { value, settling, onChange, touchHandlers, done, cancel };
 }

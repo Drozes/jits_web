@@ -52,6 +52,18 @@ export function useInviteAttribution({ userId, pending, loaded, onAttributed, on
   const redirectingRef = React.useRef(false);
   const onSettledRef = React.useRef(onSettled);
   onSettledRef.current = onSettled;
+  // The wrong-code redirect lands after an await: it must not navigate once
+  // the hook's user changed or it unmounted (jits-643p.9 review N1). Refs, not
+  // the effect's cleanup, because clearing the invite re-runs that effect.
+  const userIdRef = React.useRef(userId);
+  userIdRef.current = userId;
+  const mountedRef = React.useRef(true);
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   React.useEffect(() => {
     if (userId && loaded && !pending && !redirectingRef.current) onAttributed(userId);
@@ -95,6 +107,7 @@ export function useInviteAttribution({ userId, pending, loaded, onAttributed, on
       const retryAfterS = !r.ok ? r.retry_after_s : null;
       const msg = throttled ? claimFailureView("throttled", { retryAfterS }).message : WRONG_CODE_COPY;
       await clearPendingInvite();
+      if (!mountedRef.current || userIdRef.current !== userId) return;
       router.replace({
         pathname: "/invite-code",
         params: { msg, ...(retryAfterS ? { until: String(Date.now() + retryAfterS * 1000) } : {}) },

@@ -350,3 +350,53 @@ describe("Done while a wheel is still settling (jits-643p.12)", () => {
     expect(onDone).not.toHaveBeenCalled();
   });
 });
+
+// Review N2 (jits-643p.9): closing the sheet while Done waits drops the
+// pending commit at once, before the parent hides the sheet, so a quiet window
+// or the cap can never commit a date after the athlete closed without Done.
+describe("closing while Done waits", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  const wheels = () => screen.getByTestId("dob-sheet-wheels");
+
+  function waitingSheet() {
+    const onDone = jest.fn();
+    const onClose = jest.fn();
+    render(<DobSheet visible initial={opening} bounds={bounds} onDone={onDone} onClose={onClose} />);
+    fireEvent(wheels(), "touchStart");
+    fireEvent(wheels(), "touchEnd");
+    fireEvent.press(screen.getByTestId("dob-sheet-done"));
+    expect(screen.getByTestId("dob-sheet-done").props.accessibilityState).toEqual({ busy: true });
+    return { onDone, onClose };
+  }
+
+  it("the backdrop cancels the cap and the quiet window synchronously (the sheet still shown)", () => {
+    const { onDone, onClose } = waitingSheet();
+    fireEvent.press(screen.getByTestId("dob-sheet-backdrop"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("dob-sheet-done").props.accessibilityState).toEqual({ busy: false });
+    // A settle arriving after the close opens no window either.
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_MIN_SPIN_MS));
+    act(() => mockPickerOnChange?.({ type: "set" }, moved));
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_MAX_MS + DOB_SETTLE_QUIET_MS));
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("Android back (onRequestClose) cancels it too", () => {
+    const { onDone, onClose } = waitingSheet();
+    const modal = screen.UNSAFE_root.findAll((n: { props: { onRequestClose?: unknown } }) => typeof n.props.onRequestClose === "function")[0];
+    act(() => modal.props.onRequestClose());
+    expect(onClose).toHaveBeenCalledTimes(1);
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_MAX_MS));
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("Done still works after a cancelled wait", () => {
+    const { onDone } = waitingSheet();
+    fireEvent.press(screen.getByTestId("dob-sheet-backdrop"));
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_MAX_MS));
+    fireEvent.press(screen.getByTestId("dob-sheet-done"));
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+});
