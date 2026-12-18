@@ -51,6 +51,13 @@ jest.mock("@/components/athlete/head-to-head-card", () => ({
 jest.mock("@/components/compare-stats-modal", () => ({
   CompareStatsModal: mockStub("compare-modal"),
 }));
+// PFA M-1: with the public reel wall off the athlete page is today's head-to-head.
+jest.mock("@/lib/athlete/use-athlete-reels", () => ({
+  useAthleteReels: () => ({ phase: "off", total: 0, reels: [], items: [], hasMore: false, loadMore: () => undefined, viewerLoadMore: () => undefined, noteViewerOpened: () => undefined }),
+}));
+jest.mock("@/lib/athlete/use-relationship", () => ({
+  useRelationship: () => ({ relationship: null, busy: false, act: () => undefined }),
+}));
 jest.mock("@/lib/athlete/use-athlete-profile", () => ({
   useAthleteProfile: () => ({
     data: {

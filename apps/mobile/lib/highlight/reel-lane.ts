@@ -431,6 +431,7 @@ function ghost(variant: GhostVariant, i: number, faint: boolean): ReelTileModel 
  *   than 10 own items), since it opens the own-only Film tab. With no own reel and nothing
  *   building: the CTA tile, then the first 10 items, no ghost. When any
  *   visible ready tile is another athlete's, own tiles chip `YOU` (D2).
+ * - Profile (an athlete's wall, PFA M-1): the ready reels only.
  */
 export function buildLaneTiles(input: LaneTileInputs): ReelTileModel[] {
   const { laneKey, items, building, clipsEnabled, loading, failed, hasMore } = input;
@@ -440,6 +441,9 @@ export function buildLaneTiles(input: LaneTileInputs): ReelTileModel[] {
   }
   if (!clipsEnabled) return [];
   if (failed && items.length === 0 && building.length === 0) return [];
+  // An athlete profile's wall (PFA M-1) holds another athlete's reels only:
+  // ready tiles, never the viewer's building reels, CTA, ghosts, See all or YOU chip.
+  if (laneKey === "profile") return items.map((item) => ({ kind: "ready" as const, key: `ready:${item.highlightId}`, item }));
 
   const tiles: ReelTileModel[] = visibleBuilding(building, items).map((reel) => ({
     kind: "building" as const,

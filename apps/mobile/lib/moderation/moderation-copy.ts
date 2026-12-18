@@ -19,6 +19,8 @@ export const SUPPORT_EMAIL = "info@elorated.com";
 export const MODERATION_COPY = {
   more: "More actions",
   reportAthlete: "Report athlete",
+  /** The More menu row for an athlete's profile photo (PFA M-1). */
+  reportPhoto: "Report photo",
   blockAthlete: "Block athlete",
   unblockAthlete: "Unblock",
   report: "Report",
@@ -37,6 +39,8 @@ export const MODERATION_COPY = {
   submit: "Submit",
   cancel: "Cancel",
   reportThanks: "Thanks. We review every report within 24 hours.",
+  /** The confirmation after a profile photo report (PFA contract 6, M-1). */
+  photoReportThanks: "Thanks. We'll take a look.",
   blockTitle: (name: string) => `Block ${name}?`,
   blockBody:
     "They won't be able to challenge you, and you won't see each other in the Arena or your lists. You can unblock in Settings.",

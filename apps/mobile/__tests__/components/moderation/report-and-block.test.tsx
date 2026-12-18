@@ -185,6 +185,67 @@ describe("AthleteModerationSheet", () => {
     const s = render(<Host initial={null} />);
     expect(s.queryByTestId("athlete-actions-menu")).toBeNull();
   });
+
+  // PFA M-1: Report photo is opt-in; without the prop the menu is unchanged.
+  it("without photoReportable: no Report photo row, the same two rows as before", () => {
+    const s = render(<Host />);
+    expect(s.queryByTestId("athlete-action-report-photo")).toBeNull();
+    expect(s.queryByText("Report photo")).toBeNull();
+    expect(s.getByTestId("athlete-action-report")).toBeTruthy();
+    expect(s.getByTestId("athlete-action-block")).toBeTruthy();
+  });
+
+  it("Report athlete still sends an athlete report with the 24 hour thanks", async () => {
+    const s = render(<Host />);
+    fireEvent.press(s.getByTestId("athlete-action-report"));
+    fireEvent.press(s.getByTestId("report-reason-spam"));
+    await act(async () => {
+      fireEvent.press(s.getByTestId("report-submit"));
+    });
+    expect(mockApi.reportContent).toHaveBeenCalledWith({ tag: "client" }, expect.objectContaining({ targetType: "athlete", targetId: "ath-2" }));
+    expect(mockToast.success).toHaveBeenCalledWith("Thanks. We review every report within 24 hours.");
+  });
+
+  function PhotoHost() {
+    const [mode, setMode] = React.useState<AthleteSheetMode | null>("menu");
+    return <AthleteModerationSheet mode={mode} onModeChange={setMode} athlete={{ id: "ath-2", name: "Alex Park" }} blockedByMe={false} photoReportable />;
+  }
+
+  it("with photoReportable: Report photo sits between Report athlete and Block athlete", () => {
+    const s = render(<PhotoHost />);
+    const menu = s.getByTestId("athlete-actions-menu");
+    const ids = (menu.props.children as React.ReactElement[]).flat().filter(Boolean).map((c) => (c as React.ReactElement<{ testID: string }>).props.testID);
+    expect(ids).toEqual(["athlete-action-report", "athlete-action-report-photo", "athlete-action-block"]);
+    expect(s.getByText("Report photo")).toBeTruthy();
+  });
+
+  it("Report photo reports the profile_photo of the athlete and toasts the photo thanks", async () => {
+    const s = render(<PhotoHost />);
+    fireEvent.press(s.getByTestId("athlete-action-report-photo"));
+    expect(s.getByTestId("report-form")).toBeTruthy();
+    expect(s.getAllByText("Report photo").length).toBeGreaterThan(0);
+    fireEvent.press(s.getByTestId("report-reason-inappropriate"));
+    await act(async () => {
+      fireEvent.press(s.getByTestId("report-submit"));
+    });
+    expect(mockApi.reportContent).toHaveBeenCalledWith(
+      { tag: "client" },
+      { targetType: "profile_photo", targetId: "ath-2", reason: "inappropriate", details: "" },
+    );
+    expect(mockToast.success).toHaveBeenCalledWith("Thanks. We'll take a look.");
+    expect(s.queryByTestId("report-form")).toBeNull();
+  });
+});
+
+describe("ReportForm thanksCopy", () => {
+  it("overrides the sent toast when given", async () => {
+    const s = render(<ReportForm targetType="profile_photo" targetId="a-1" thanksCopy="Custom thanks." onDone={jest.fn()} onCancel={jest.fn()} />);
+    fireEvent.press(s.getByTestId("report-reason-spam"));
+    await act(async () => {
+      fireEvent.press(s.getByTestId("report-submit"));
+    });
+    expect(mockToast.success).toHaveBeenCalledWith("Custom thanks.");
+  });
 });
 
 describe("BlockedAthleteState", () => {

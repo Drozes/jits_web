@@ -583,3 +583,29 @@ describe("buildLaneTiles on Home with the public feed (contract D2, D6)", () => 
     expect(tiles.some((t) => t.kind === "cta")).toBe(false);
   });
 });
+
+describe("buildLaneTiles on an athlete profile's wall (PFA M-1)", () => {
+  const wall = (over: Partial<LaneTileInputs>) =>
+    buildLaneTiles({ laneKey: "profile", items: [], building: [], clipsEnabled: true, loading: false, hasMore: false, matchCount: 0, ...over });
+
+  it("ready reels only: no building tiles, CTA, ghosts, See all or YOU chip", () => {
+    const tiles = wall({ items: [pub("p1"), pub("p2")], building: [building("m-x")], hasMore: true });
+    expect(tiles.map((t) => t.kind)).toEqual(["ready", "ready"]);
+    expect(tiles.some((t) => t.kind === "ready" && t.ownChip)).toBe(false);
+  });
+
+  it("more than 10 reels are all kept (no Home cap, no See all)", () => {
+    const items = Array.from({ length: 14 }, (_, i) => pub(`p${i}`));
+    expect(wall({ items, hasMore: true })).toHaveLength(14);
+  });
+
+  it("no reels: no tiles (the wall draws its own empty state)", () => {
+    expect(wall({})).toEqual([]);
+    expect(wall({ matchCount: 3 })).toEqual([]);
+  });
+
+  it("keeps the shared loading and off rules", () => {
+    expect(wall({ loading: true }).every((t) => t.kind === "skeleton")).toBe(true);
+    expect(wall({ clipsEnabled: false, items: [pub("p1")] })).toEqual([]);
+  });
+});

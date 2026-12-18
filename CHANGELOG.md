@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Mobile: athlete profile reel wall and friend button (PFA M-1)
+
+Another athlete's profile gains two tabs, Highlights (the default) and Head to head (today's content, unchanged). The tabs show only when public highlights are on (`getHighlightFlags().publicEnabled`) and the wall RPC answers `enabled:true`; otherwise, on a failed first read and on your own profile, the screen is today's. JS only, OTA-eligible.
+
+**Added**
+- `apps/mobile/lib/athlete/use-athlete-reels.ts`: the wall's data. Pages of 12 from `getAthletePublicHighlights`, signed posters, a single in-flight `loadMore`, a viewer `loadMore` (reels past the ones the viewer holds first, then pages, `[]` when exhausted, a rejection on a failed read so the pager can retry), a re-read of the loaded window on focus and foreground plus a second one 1.5 s after the viewer was opened so the unseen ring of a watched reel clears on return, the block filter, and a reset on sign-out.
+- `apps/mobile/lib/athlete/use-relationship.ts`: the friend button's state from `getAthleteRelationship`, with optimistic Add friend, Cancel request, Accept, Decline and Unfriend (`removeFriend`), one write at a time, a rollback plus a toast of the server's message on failure, and `notifyFriendsChanged` when a friendship starts or ends.
+- `apps/mobile/components/athlete/`: `profile-tabs.tsx`, `reel-wall.tsx` and `reel-wall-tile.tsx` (three columns of 9:16 posters, poster images only and no player instances, the unseen ring, `{total} REELS`, the empty state "NO PUBLIC REELS YET" / "Next win, next reel.", a tap that opens the stories viewer on lane `profile` with the zoom from the tile), `relationship-button.tsx` and `relationship-sheet.tsx` (Add friend, disabled with "You can't send a request right now." during a cooldown; Requested with a Cancel request sheet; Accept and Decline; Friends with an Unfriend sheet; hidden for a block), `head-to-head-tab.tsx` and `share-athlete-button.tsx` (moved out of the screen unchanged).
+- More menu "Report photo" (only when the athlete has a photo): reports `profile_photo` with the athlete id and thanks with "Thanks. We'll take a look." (`athlete-moderation-sheet.tsx` `photoReportable`, `report-form.tsx` `thanksCopy`, both optional, existing callers unchanged).
+
+**Changed**
+- `apps/mobile/components/athlete/competitor-header.tsx`: the photo or initials box is the shared `<Avatar size={80}>`.
+- `apps/mobile/lib/highlight/reel-lane.ts`: `buildLaneTiles("profile", ...)` returns one ready tile per reel, with no own or processing tiles.
+- `apps/mobile/app/(app)/athlete/[id].tsx`: the tabs, the friend button, the scroll-end page load and the photo report wiring.
+
 ### Web: /android
 
 **Changed**
