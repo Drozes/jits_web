@@ -184,7 +184,8 @@ it("RPC_MISSING never shows the developer copy", async () => {
 });
 
 describe("missing athlete row: the server makes it (spec 7.2 rule 2)", () => {
-  const NO_ATHLETE = { ok: false, error: { code: "ATHLETE_NOT_FOUND", message: "We couldn't find your profile. Try again." } };
+  const NO_ATHLETE_COPY = "We couldn’t set up your profile. Sign out and sign in again.";
+  const NO_ATHLETE = { ok: false, error: { code: "ATHLETE_NOT_FOUND", message: NO_ATHLETE_COPY } };
 
   it("no row: records directly (the client never inserts), refreshes the athlete, then routes on", async () => {
     mockHasAthlete = false;
@@ -226,7 +227,7 @@ describe("missing athlete row: the server makes it (spec 7.2 rule 2)", () => {
     expect(mockReplace).toHaveBeenCalledWith("/onboarding");
   });
 
-  it("no_athlete (server creation failed) shows its own copy, not the network copy, and retries nothing", async () => {
+  it("no_athlete (server creation failed) shows its terminal copy, not the network copy, and retries nothing", async () => {
     mockHasAthlete = false;
     mockRecord.mockResolvedValueOnce(NO_ATHLETE);
     render(<OnboardingAgreementScreen />);
@@ -234,11 +235,28 @@ describe("missing athlete row: the server makes it (spec 7.2 rule 2)", () => {
     fireEvent.press(screen.getByTestId("agreement-continue"));
     await flush();
     expect(mockRecord).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("We couldn't find your profile. Try again.")).toBeTruthy();
+    expect(screen.getByText(NO_ATHLETE_COPY)).toBeTruthy();
     expect(screen.queryByText(AGREEMENT_NETWORK_ERROR)).toBeNull();
     expect(mockRefreshAthlete).not.toHaveBeenCalled();
     expect(mockReplace).not.toHaveBeenCalled();
     expect(screen.getByTestId("agreement-continue").props.accessibilityState?.busy).toBe(false);
+  });
+
+  it("no_athlete keeps the quiet Sign out visible and working (the copy's way out)", async () => {
+    mockHasAthlete = false;
+    mockRecord.mockResolvedValueOnce(NO_ATHLETE);
+    render(<OnboardingAgreementScreen />);
+    tickBoth();
+    fireEvent.press(screen.getByTestId("agreement-continue"));
+    await flush();
+    expect(screen.getByText(NO_ATHLETE_COPY)).toBeTruthy();
+    const signOut = screen.getByLabelText("Sign out");
+    expect(signOut.props.accessibilityState?.disabled).not.toBe(true);
+    fireEvent.press(signOut);
+    await flush();
+    expect(mockSignOut).toHaveBeenCalledTimes(1);
+    expect(mockSignOut).toHaveBeenCalledWith();
+    expect(mockReplace).toHaveBeenCalledWith("/");
   });
 
   it("RPC_MISSING keeps the network copy", async () => {

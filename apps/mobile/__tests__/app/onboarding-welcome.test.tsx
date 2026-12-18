@@ -211,6 +211,20 @@ it("a failed latch write toasts the generic copy, pushes nothing, and the button
   expect(mockPush).toHaveBeenCalledWith("/onboarding/email");
 });
 
+it("a throwing push toasts the generic copy and frees the button", async () => {
+  mockPush.mockImplementationOnce(() => {
+    throw new Error("navigation not ready");
+  });
+  render(<OnboardingWelcomeScreen />);
+  fireEvent.press(screen.getByTestId("welcome-email"));
+  await flush();
+  expect(mockToastError).toHaveBeenCalledWith("Something went wrong. Try again.");
+  fireEvent.press(screen.getByTestId("welcome-email"));
+  await flush();
+  expect(mockPush).toHaveBeenCalledTimes(2);
+  expect(mockPush).toHaveBeenLastCalledWith("/onboarding/email");
+});
+
 it("an SSO call that throws toasts the generic copy, never raw text, and clears busy", async () => {
   mockSignInWithGoogle.mockRejectedValueOnce(new Error("TypeError: boom"));
   render(<OnboardingWelcomeScreen />);

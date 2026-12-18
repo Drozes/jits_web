@@ -41,7 +41,8 @@ function platform(): "ios" | "android" | "web" {
  *    when the guard found no athlete row: `record_legal_acceptance` creates a
  *    missing row server-side (the client never inserts one; athletes has no
  *    client INSERT policy). A `no_athlete` refusal means that creation failed
- *    and shows its own copy.
+ *    (a deleted or dead session) and is terminal: its copy tells the athlete
+ *    to sign out and sign in again, through the StepBar's Sign out link.
  * 2. When the guard had no row, refreshes the auth context's athlete so the
  *    resolver sees the row the server just made (a failed refresh is not
  *    fatal: the resolver's guard reads the row again).

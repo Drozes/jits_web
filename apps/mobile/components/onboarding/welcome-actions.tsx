@@ -49,12 +49,12 @@ export function WelcomeActions() {
     emailInFlight.current = true;
     try {
       await startSignupAttempt("gk");
+      router.push(ONBOARDING_EMAIL_HREF);
     } catch {
+      // A failed latch write or a throwing push: free the button and say so.
       emailInFlight.current = false;
       toast.error(WELCOME_GENERIC_ERROR);
-      return;
     }
-    router.push(ONBOARDING_EMAIL_HREF);
   };
 
   return (

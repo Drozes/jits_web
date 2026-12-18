@@ -118,6 +118,13 @@ describe("recordLegalAcceptance", () => {
     }
   });
 
+  it("no_athlete is terminal: its copy tells the athlete to sign out and back in", async () => {
+    const { client } = rpcClient({ data: null, error: pgError("P0001", "no_athlete") });
+    const res = await recordLegalAcceptance(client, params);
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error.message).toBe("We couldn’t set up your profile. Sign out and sign in again.");
+  });
+
   it("a malformed reply is UNKNOWN", async () => {
     const { client } = rpcClient({ data: { accepted_at: null }, error: null });
     const res = await recordLegalAcceptance(client, params);

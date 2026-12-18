@@ -18,12 +18,19 @@
 ### Mobile: signup G·K S5 review fixes (jits-643p.4; behind `signup_gk`)
 
 **Changed**
-- `apps/mobile/lib/onboarding/use-agreement-accept.ts`: always calls `recordLegalAcceptance` directly, whatever the guard found; the client never inserts an athlete row (athletes has no client INSERT policy). `record_legal_acceptance` creates a missing row server-side (jr_be S1 amendment), so a `no_athlete` refusal now means that creation failed and shows its own copy ("We couldn't find your profile. Try again."). When the guard had no row (`useOnboardingGuard` ready state carries `hasAthlete`), a successful record refreshes the auth context's athlete before routing to the resolver (a failed refresh is not fatal). `RPC_MISSING` shows the connection message instead of developer copy (the code is kept for logging). Busy is cleared in a `finally`. Spec 7.2 rule 2 and the `resolve-step.ts` header say the same.
+- `apps/mobile/lib/onboarding/use-agreement-accept.ts`: always calls `recordLegalAcceptance` directly, whatever the guard found; the client never inserts an athlete row (athletes has no client INSERT policy). `record_legal_acceptance` creates a missing row server-side (jr_be S1 amendment), so a `no_athlete` refusal now means that creation failed and shows its own copy (now terminal, see the section above). When the guard had no row (`useOnboardingGuard` ready state carries `hasAthlete`), a successful record refreshes the auth context's athlete before routing to the resolver (a failed refresh is not fatal). `RPC_MISSING` shows the connection message instead of developer copy (the code is kept for logging). Busy is cleared in a `finally`. Spec 7.2 rule 2 and the `resolve-step.ts` header say the same.
 - `apps/mobile/lib/onboarding/use-email-signup.ts`: submit body in try/finally (a throw shows "Something went wrong. Try again." and Continue works again); editing the password clears the error too.
 - `apps/mobile/components/onboarding/welcome-actions.tsx`: "Continue with email" pushes Email once: its guard stays set until Welcome blurs (`useFocusEffect` cleanup), so a second tap during the push transition cannot stack Email twice; a failed latch write toasts "Something went wrong. Try again." and frees the button. It is disabled while an SSO runs; Apple's button dims under a spinner while its sign-in runs.
 - `apps/mobile/lib/onboarding/use-welcome-sso.ts`: the sign-in body is wrapped in try/catch, so anything that throws (the latch write, an SSO call) toasts the generic "Something went wrong. Try again." (`WELCOME_GENERIC_ERROR`) instead of an unhandled rejection.
 - `apps/mobile/app/(auth)/login.tsx`: the `email` prefill is trimmed and capped at 254 characters (`loginEmailPrefill`).
 - `design/native-screens/proposals/2026-12-13-signup/COPY-DECK.md`: S5 addendum with the already-registered and agreement-save strings.
+
+### Mobile: signup G·K S5 terminal no_athlete (jits-643p.4; behind `signup_gk`)
+
+**Changed**
+- `packages/shared/src/api/onboarding.ts`: the `no_athlete` refusal of `record_legal_acceptance` is now terminal copy, "We couldn’t set up your profile. Sign out and sign in again." (the server creates a missing athletes row itself, so this only means creation failed, for example a deleted or dead session). Agreement shows it inline in the pinned bar with the StepBar's quiet Sign out still visible and working.
+- `apps/mobile/components/onboarding/welcome-actions.tsx`: "Continue with email" also catches a throwing `router.push`: the button is freed and the generic toast shows.
+- `specs/signup-gk/spec.md` 7.2 rule 2 and 7.3 (the RPC creates a missing athletes row as `handle_new_user` does; return shape `{accepted_at, terms_version, privacy_version, already_recorded, legacy_ack_written}`), section 11 S1 (the athletes self-heal insert is named as the one exception to "no existing object changes"), and the COPY-DECK S5 addendum match.
 
 ### Mobile: signup G·K wave 1 integration (epic jits-643p: S2, S3, S4)
 
