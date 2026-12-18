@@ -89,7 +89,7 @@ describe("publicReelItem (specs/matches-tab 22.4)", () => {
   });
 
   it("an unknown opponent, handle or name reads as null", () => {
-    const item = publicReelItem({ ...pub, opponent: null, subject: { athleteId: "winner", displayName: "", instagramHandle: null } }, null);
+    const item = publicReelItem({ ...pub, opponent: null, subject: { athleteId: "winner", displayName: "", instagramHandle: null, profilePhotoUrl: null } }, null);
     expect(item.opponentAthleteId).toBeNull();
     expect(item.opponentName).toBeNull();
     expect(item.subjectInstagramHandle).toBeNull();

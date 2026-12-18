@@ -455,10 +455,21 @@ describe("friend request hints (PFA contract section 5)", () => {
     ["friend_request_cooldown", "FRIEND_REQUEST_COOLDOWN"],
     ["friend_request_rate_limited", "FRIEND_REQUEST_RATE_LIMITED"],
     ["friend_request_not_found", "FRIEND_REQUEST_NOT_FOUND"],
+    ["cannot_block_self", "INVALID_ATHLETE"],
   ])("%s maps to %s", (hint, code) => {
     const err = mapPostgrestError(pg(hint));
     expect(err.code).toBe(code);
     expect(domainErrorFromHint(hint).code).toBe(code);
+  });
+  it("cannot_block_self carries the friend copy", () => {
+    expect(mapPostgrestError(pg("cannot_block_self")).message).toBe("You can't add yourself.");
+    expect(domainErrorFromHint("cannot_block_self").message).toBe("You can't add yourself.");
+  });
+  it("not_authenticated is UNKNOWN with sign-in-again copy (repo precedent, no session-expired code)", () => {
+    const err = mapPostgrestError(pg("not_authenticated"));
+    expect(err).toMatchObject({ code: "UNKNOWN", message: "Please sign in again." });
+    expect(err.raw).toBeDefined();
+    expect(domainErrorFromHint("not_authenticated")).toEqual({ code: "UNKNOWN", message: "Please sign in again." });
   });
   it("the challenge `blocked` hint keeps its challenge copy", () => {
     expect(mapPostgrestError(pg("blocked")).message).toBe("You can't challenge this athlete.");
