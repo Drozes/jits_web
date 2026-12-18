@@ -14,6 +14,23 @@
 - `ConsentBlock`: the error line passes `liveRegion={false}`, so TalkBack does not read "Tick both boxes to continue" on top of the focused box's hint.
 - Docs: the no-dip case is Auto to Light or Dark when the phone already shows that appearance; choosing Auto from an override always dips (DESIGN.md and Motion.md rows kept identical, ThemeSwitch card). InsetFormGroup, GroupErrorLine and ConsentBlock cards updated.
 
+### Mobile: signup G·K About you and Your game (epic jits-643p, S6 jits-643p.5; behind the `signup_gk` flag)
+
+**Added**
+- `apps/mobile/app/onboarding/about.tsx`: About you, 2 of 4 (boards GK-04, GK-05). First name, Last name and Date of birth in one inset group (names prefill from Google metadata as the old wizard does), "You must be at least 18 to compete." (shared `isAtLeastMinAge`, an under-18 stored date shows it as the error line), the square avatar: a Google signup sees its account photo with "From your Google account", Change photo and Remove; Apple, email, or a Google signup whose photo never arrived get initials that follow the typed name, Add photo and "Optional. Athletes see it in the Arena and on rankings." Continue never waits on the photo. Saves first_name, last_name, display_name (derived as the old wizard does) and date_of_birth. Back goes to Agreement (`router.dismissTo`).
+- `apps/mobile/app/onboarding/game.tsx`: Your game, 3 of 4 (board GK-06). Gender (Male / Female segmented, "Used for competition brackets."), Weight with a lbs / kg toggle (owner decision 2026-12-18: storage stays pounds; switching shows the same weight converted, kg entries save their pounds at 0.1; validated 50 to 400 lbs or 22.7 to 181.4 kg, the error shows once the field is left), "Used for weight class matching.", "Instagram (optional)" via the existing field. No autofocus; the display unit is not remembered (lbs each time). Saves gender, current_weight (lbs) and instagram_handle. Back goes to About you.
+- `packages/shared/src/api/athlete-profile.ts` (new, export `@jits/shared/api/athlete-profile`): `updateMyAthleteProfile(supabase, athleteId, fields)`, a typed update of the signup profile columns only (never `status`, `primary_gym_id` or `free_agent`) returning the fresh guard row.
+- `apps/mobile/lib/onboarding/use-step-save.ts` (new): `useStepSave()`, the generic step save (one write, then `refreshAthlete(row)` so the next step's guard sees it, inline error copy, no double write on a double tap).
+- `apps/mobile/lib/onboarding/weight-units.ts`, `about-profile.ts`, `dob.ts` (new): the pure lbs / kg conversion, About you's rules (SSO name prefill, display_name, the photo's source) and the date chip's rules (mirroring the old picker's cutoff and no-default-commit behaviour).
+- `apps/mobile/components/onboarding/step-screen.tsx`, `about-fields.tsx`, `dob-chip.tsx`, `dob-sheet.tsx`, `inset-text-input.tsx`, `weight-field.tsx` (new): the counted-step frame (StepBar, scroll, pinned Continue with the save error line), the About you form, the 36 pt date chip in a 44 pt target with its iOS sheet (Android: the system dialog), and the weight field.
+- Tests: `__tests__/app/onboarding-about.test.tsx`, `__tests__/app/onboarding-game.test.tsx`, `__tests__/lib/onboarding/use-step-save.test.tsx`, `weight-units.test.ts`, `about-profile.test.ts`, `packages/shared/src/api/athlete-profile.test.ts`; `__tests__/app/onboarding-guard.test.tsx` now mocks the window insets the pinned bar reads.
+
+**Fixed** (independent review of S6)
+- `packages/shared/src/api/athlete-profile.ts`: the column allowlist is enforced at runtime (`ATHLETE_PROFILE_COLUMNS`, `pickAthleteProfileFields`): the payload is built from those seven columns only, undefined dropped, so a widened object can never send `primary_gym_id`, `free_agent` or `status`.
+- `apps/mobile/lib/onboarding/use-step-save.ts`: if a save activates a pending athlete (the server trigger), it calls `markJustActivated()` before `refreshAthlete`, so the guard shows Done instead of skipping to Home.
+- `apps/mobile/lib/onboarding/weight-units.ts`: the 50 to 400 lbs range is checked on the unrounded pounds (49.96 lbs is invalid, as in the old wizard), then rounded to 0.1 for storage; the kg bounds are unchanged (22.7 and 181.4 kg).
+- `apps/mobile/components/onboarding/dob-sheet.tsx`: the draft resets during render on each open, so the sheet never shows the previous open's date for a frame (test `__tests__/components/onboarding/dob-sheet.test.tsx`).
+
 ### Mobile: signup G·K wave 1 integration (epic jits-643p: S2, S3, S4)
 
 **Changed**

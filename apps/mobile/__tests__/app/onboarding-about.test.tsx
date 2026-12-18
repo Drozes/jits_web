@@ -1,0 +1,153 @@
+/**
+ * About you, 2 of 4 (specs/signup-gk section 5 row 2; boards GK-04, GK-05):
+ * names prefill from Google, the 18+ rule gates Continue, the Google photo
+ * is preset with Change photo / Remove while Apple and email get Add photo,
+ * the save writes names, display_name and date of birth (never status), and
+ * Back returns to Agreement.
+ *
+ * Source: apps/mobile/app/onboarding/about.tsx, components/onboarding/about-fields.tsx,
+ * components/onboarding/dob-chip.tsx
+ */
+import * as React from "react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
+import DateTimePicker from "@react-native-community/datetimepicker";
+
+let mockAuth: Record<string, unknown> = {};
+jest.mock("@/lib/auth/hooks", () => ({ useAuth: () => mockAuth }));
+jest.mock("@/lib/onboarding/use-onboarding-guard", () => ({ useOnboardingGuard: () => ({ status: "ready" }) }));
+jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
+jest.mock("@/lib/layout/window-insets", () => ({ useWindowInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
+const mockPush = jest.fn();
+const mockDismissTo = jest.fn();
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush, dismissTo: mockDismissTo, replace: jest.fn() }) }));
+const mockUpdate = jest.fn();
+jest.mock("@jits/shared/api/athlete-profile", () => ({ updateMyAthleteProfile: (...a: unknown[]) => mockUpdate(...a) }));
+const mockPick = jest.fn();
+const mockRemove = jest.fn();
+let mockPhotoBusy = false;
+jest.mock("@/lib/profile/use-profile-photo-upload", () => ({
+  useProfilePhotoUpload: () => ({ pickAndUpload: mockPick, remove: mockRemove, busy: mockPhotoBusy }),
+}));
+
+import OnboardingAboutScreen from "@/app/onboarding/about";
+
+const GOOGLE_PHOTO = "https://lh3.googleusercontent.com/a/abc=s96-c";
+const refreshAthlete = jest.fn();
+
+function signIn(athlete: Record<string, unknown>, meta: Record<string, unknown> = {}) {
+  mockAuth = { user: { id: "u1", user_metadata: meta }, athlete: { id: "a1", status: "pending", ...athlete }, refreshAthlete };
+}
+
+const continueButton = () => screen.getByTestId("onboarding-about-continue");
+const isDisabled = () => continueButton().props.accessibilityState?.disabled === true;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockPhotoBusy = false;
+  refreshAthlete.mockResolvedValue(true);
+  mockUpdate.mockImplementation(async (_c, id, fields) => ({ ok: true, data: { id, ...fields } }));
+});
+
+it("Google: prefills the names, shows the account photo with Change photo and Remove", () => {
+  signIn({ profile_photo_url: GOOGLE_PHOTO }, { given_name: "Ana", family_name: "Silva" });
+  render(<OnboardingAboutScreen />);
+  expect(screen.getByTestId("onboarding-about")).toBeTruthy();
+  expect(screen.getByTestId("about-first-name").props.value).toBe("Ana");
+  expect(screen.getByTestId("about-last-name").props.value).toBe("Silva");
+  expect(screen.getByTestId("about-photo-source")).toBeTruthy();
+  expect(within(screen.getByTestId("about-photo-pick")).getByText("Change photo")).toBeTruthy();
+  fireEvent.press(screen.getByTestId("about-photo-remove"));
+  expect(mockRemove).toHaveBeenCalledTimes(1);
+  expect(screen.queryByTestId("about-photo-optional")).toBeNull();
+});
+
+it("Apple or email (or a Google signup whose photo never arrived): initials, Add photo and the Optional line", () => {
+  signIn({ profile_photo_url: null });
+  render(<OnboardingAboutScreen />);
+  expect(within(screen.getByTestId("about-photo-pick")).getByText("Add photo")).toBeTruthy();
+  expect(screen.queryByTestId("about-photo-remove")).toBeNull();
+  expect(screen.getByText("Optional. Athletes see it in the Arena and on rankings.")).toBeTruthy();
+  fireEvent.press(screen.getByTestId("about-photo-pick"));
+  expect(mockPick).toHaveBeenCalledTimes(1);
+});
+
+it("the initials follow the typed name", () => {
+  signIn({});
+  render(<OnboardingAboutScreen />);
+  fireEvent.changeText(screen.getByTestId("about-first-name"), "Ana");
+  fireEvent.changeText(screen.getByTestId("about-last-name"), "Moreira");
+  expect(within(screen.getByTestId("about-photo-square")).getByText("AM")).toBeTruthy();
+});
+
+it("Continue waits for both names and a date of birth, never for the photo", () => {
+  signIn({});
+  render(<OnboardingAboutScreen />);
+  expect(isDisabled()).toBe(true);
+  fireEvent.changeText(screen.getByTestId("about-first-name"), "Ana");
+  fireEvent.changeText(screen.getByTestId("about-last-name"), "Silva");
+  expect(isDisabled()).toBe(true);
+  expect(screen.getByTestId("about-age-help")).toBeTruthy();
+});
+
+it("picking a date on the iOS sheet fills the chip; Done without moving the wheels sets nothing", async () => {
+  signIn({ first_name: "Ana", last_name: "Silva" });
+  render(<OnboardingAboutScreen />);
+  const chip = screen.getByTestId("about-dob");
+  expect(chip.props.accessibilityLabel).toBe("Date of birth, not set");
+  fireEvent.press(chip);
+  fireEvent.press(screen.getByTestId("dob-sheet-done"));
+  expect(screen.getByTestId("about-dob").props.accessibilityLabel).toBe("Date of birth, not set");
+
+  fireEvent.press(screen.getByTestId("about-dob"));
+  fireEvent(screen.UNSAFE_getByType(DateTimePicker), "onChange", { type: "set" }, new Date(1996, 2, 14, 12));
+  fireEvent.press(screen.getByTestId("dob-sheet-done"));
+  await waitFor(() => expect(screen.getByTestId("about-dob").props.accessibilityLabel).toBe("Date of birth, Mar 14, 1996"));
+  expect(isDisabled()).toBe(false);
+});
+
+it("a stored date under 18 shows the age error and blocks Continue", () => {
+  signIn({ first_name: "Ana", last_name: "Silva", date_of_birth: "2010-01-01" });
+  render(<OnboardingAboutScreen />);
+  expect(screen.getByTestId("about-age-error")).toBeTruthy();
+  expect(isDisabled()).toBe(true);
+});
+
+it("Continue saves names, display_name and date of birth (no status), refreshes auth, then goes to Your game", async () => {
+  signIn({ first_name: " Ana ", last_name: "Silva", date_of_birth: "1996-03-14" });
+  render(<OnboardingAboutScreen />);
+  fireEvent.press(continueButton());
+  await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/onboarding/game"));
+  expect(mockUpdate).toHaveBeenCalledWith({}, "a1", {
+    first_name: "Ana",
+    last_name: "Silva",
+    display_name: "Ana Silva",
+    date_of_birth: "1996-03-14",
+  });
+  expect(mockUpdate.mock.calls[0][2]).not.toHaveProperty("status");
+  expect(refreshAthlete).toHaveBeenCalledWith(expect.objectContaining({ id: "a1", display_name: "Ana Silva" }));
+  expect(refreshAthlete.mock.invocationCallOrder[0]).toBeLessThan(mockPush.mock.invocationCallOrder[0]);
+});
+
+it("a failed save shows the inline error and stays on the step", async () => {
+  mockUpdate.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "x" } });
+  signIn({ first_name: "Ana", last_name: "Silva", date_of_birth: "1996-03-14" });
+  render(<OnboardingAboutScreen />);
+  fireEvent.press(continueButton());
+  expect(await screen.findByText("Couldn't save. Check your connection and try again.")).toBeTruthy();
+  expect(mockPush).not.toHaveBeenCalled();
+});
+
+it("Back returns to Agreement", () => {
+  signIn({});
+  render(<OnboardingAboutScreen />);
+  expect(screen.getByText("2 of 4")).toBeTruthy();
+  fireEvent.press(screen.getByTestId("onboarding-about-step-bar-back"));
+  expect(mockDismissTo).toHaveBeenCalledWith("/onboarding/agreement");
+});
+
+it("no field autofocuses", () => {
+  signIn({});
+  render(<OnboardingAboutScreen />);
+  expect(screen.getByTestId("about-first-name").props.autoFocus).toBeFalsy();
+  expect(screen.getByTestId("about-last-name").props.autoFocus).toBeFalsy();
+});

@@ -19,6 +19,8 @@ jest.mock("expo-router", () => {
   return { useRouter: () => ({ replace: mockReplace, push: jest.fn() }), Stack: View };
 });
 jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
+// The real step screens pin their CTA bar, which reads the window insets (S6).
+jest.mock("@/lib/layout/window-insets", () => ({ useWindowInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
 const mockTrack = jest.fn();
 jest.mock("@/lib/analytics", () => ({ track: (...a: unknown[]) => mockTrack(...a), trackOnce: jest.fn() }));
 const mockGetPublicFlags = jest.fn();
