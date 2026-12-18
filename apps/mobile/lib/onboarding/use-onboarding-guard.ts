@@ -1,0 +1,145 @@
+/**
+ * The resolver guard every `app/onboarding/*` screen runs on mount
+ * (specs/signup-gk 6.2 and 7.2). It loads the state once (auth, pending
+ * invite, flag plus latch, the current legal acceptance), resolves the step
+ * and either lets the screen render or `router.replace`s:
+ *
+ *  - flow legacy (flag off wins, or an old-flow latch): the old route for this
+ *    user (`/login`, `/signup`, `/profile-setup`, `/invite-setup`, ...);
+ *  - the `/onboarding` resolver screen: always to the resolved step;
+ *  - a step screen: stays when allowed (`isScreenAllowed`), else to the
+ *    resolved step, so a deep link or stale back stack cannot skip Agreement.
+ *
+ * The resolver and Welcome refetch the flag (6.1); other steps reuse this
+ * run's resolution. `onboarding_step_viewed` is tracked here once per mount of
+ * an allowed step screen, so step screens must not track it again.
+ */
+import * as React from "react";
+import { useRouter } from "expo-router";
+import { getMyLegalAcceptance } from "@jits/shared/api/onboarding";
+import { getCurrentAthleteResult } from "@jits/shared/api/queries";
+import { track } from "@/lib/analytics";
+import { useAuth } from "@/lib/auth/hooks";
+import { usePendingInvite } from "@/lib/invites/use-pending-invite";
+import { supabase } from "@/lib/supabase/client";
+import {
+  ONBOARDING_STEP_INDEX,
+  isScreenAllowed,
+  resolveOnboardingStep,
+  type OnboardingAthlete,
+  type OnboardingScreen,
+  type ResolvedOnboardingStep,
+} from "./resolve-step";
+import { ONBOARDING_STEP_HREF, legacySignupRoute } from "./routes";
+import { wasJustActivated } from "./session";
+import { decideSignupFlow, signupAudience } from "./signup-flow";
+import { currentSignupFlag, refreshSignupFlag } from "./signup-flow-flag";
+
+export type OnboardingGuardTarget = OnboardingScreen | "resolver";
+
+export type OnboardingGuardState =
+  | { status: "loading" }
+  | { status: "redirect"; href: string }
+  | { status: "ready"; resolved: ResolvedOnboardingStep; hasInvite: boolean };
+
+async function hasCurrentAcceptance(): Promise<boolean> {
+  const res = await getMyLegalAcceptance(supabase);
+  // Any failure reads as "not accepted": Agreement again is safe (idempotent).
+  return res.ok && res.data.isCurrent;
+}
+
+/** Spec 7.2 rule 2: the athlete row can lag the session; read it once more. */
+async function retryAthleteRead(authUserId: string): Promise<OnboardingAthlete | null> {
+  try {
+    const res = await getCurrentAthleteResult(supabase, authUserId);
+    return res.ok ? res.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export function useOnboardingGuard(target: OnboardingGuardTarget): OnboardingGuardState {
+  const router = useRouter();
+  const { user, athlete, isLoading, refreshAthlete } = useAuth();
+  const invite = usePendingInvite();
+  const [state, setState] = React.useState<OnboardingGuardState>({ status: "loading" });
+  const started = React.useRef(false);
+  const tracked = React.useRef(false);
+  const mounted = React.useRef(true);
+
+  React.useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (isLoading || !invite.loaded || started.current) return;
+    started.current = true;
+    const run = async (): Promise<OnboardingGuardState> => {
+      const signedIn = Boolean(user);
+      let row: OnboardingAthlete | null = athlete;
+      if (user && !row) {
+        row = await retryAthleteRead(user.id);
+        if (row) void refreshAthlete();
+      }
+      const athleteStatus = row?.status ?? null;
+      const refresh = target === "resolver" || target === "welcome";
+      const flag = await (refresh ? refreshSignupFlag() : currentSignupFlag());
+      const decision = await decideSignupFlow({
+        flag,
+        audience: signupAudience({ signedIn, athleteStatus }),
+        authUserId: user?.id ?? null,
+      });
+      const pending = invite.pending;
+      if (decision.flow === "legacy") {
+        return { status: "redirect", href: legacySignupRoute({ pending, signedIn, athleteStatus }) };
+      }
+      const needsAcceptance = signedIn && row !== null && athleteStatus !== "active";
+      const resolved = resolveOnboardingStep({
+        signedIn,
+        athlete: row,
+        hasCurrentAcceptance: needsAcceptance ? await hasCurrentAcceptance() : false,
+        hasLegacyAck: false,
+        justActivated: wasJustActivated(),
+        hasPendingInvite: pending !== null,
+      });
+      if (target !== "resolver" && isScreenAllowed(target, resolved)) {
+        return { status: "ready", resolved, hasInvite: pending !== null };
+      }
+      return { status: "redirect", href: ONBOARDING_STEP_HREF[resolved] };
+    };
+    void run()
+      // Nothing above throws by design; if it ever does, fail safe to the old flow.
+      .catch(
+        (): OnboardingGuardState => ({
+          status: "redirect",
+          href: legacySignupRoute({
+            pending: invite.pending,
+            signedIn: Boolean(user),
+            athleteStatus: athlete?.status ?? null,
+          }),
+        }),
+      )
+      .then((next) => {
+        if (mounted.current) setState(next);
+      });
+    // Resolved once per mount, after auth and the invite have loaded (spec 6.2).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoading, invite.loaded]);
+
+  React.useEffect(() => {
+    if (state.status === "redirect") router.replace(state.href as never);
+    if (state.status === "ready" && target !== "resolver" && !tracked.current) {
+      tracked.current = true;
+      track("onboarding_step_viewed", {
+        step: target,
+        step_index: ONBOARDING_STEP_INDEX[target],
+        has_invite: state.hasInvite,
+      });
+    }
+  }, [state, router, target]);
+
+  return state;
+}

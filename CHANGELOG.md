@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+### Mobile: new signup (G·K) switch and route shell (specs/signup-gk, S2)
+
+The new signup is built behind the `signup_gk` flag so it can ship dark and be reverted without a release. With the flag off (the default) every route is exactly what it was.
+
+**Added**
+- `apps/mobile/lib/onboarding/signup-flow-flag.ts`: the flag resolver. Order: `EXPO_PUBLIC_SIGNUP_GK` override, then the remote `get_public_flags` value (2.5 s cap, cached in AsyncStorage `elorated.signup-gk.flag.v1`), then the cache, then `SIGNUP_GK_DEFAULT` (false). An old backend without the RPC fails closed to the old flow.
+- `apps/mobile/lib/onboarding/latch.ts`, `signup-flow.ts`: the per-signup latch (`elorated.signup-flow.latch.v1`). Flag off always wins; with the flag on, an athlete who started the old signup finishes it there. Cleared on activation and on a signed-out launch.
+- `apps/mobile/lib/onboarding/resolve-step.ts`: the step resolver (spec 7.2), from server state only, so a killed app or a second device resumes at the right step.
+- `apps/mobile/lib/onboarding/routes.ts`: the routing table (spec 6.2) for both flows; `use-signup-flow.ts` (launch gate and Login's Register link), `use-onboarding-guard.ts` (the guard every onboarding screen runs), `session.ts`.
+- `apps/mobile/app/onboarding/`: `_layout.tsx`, the `/onboarding` resolver (`index.tsx`) and placeholder screens `welcome`, `email`, `agreement`, `about`, `game`, `train`, `done` (filled by later slices), plus `components/onboarding/onboarding-placeholder.tsx`.
+- `packages/shared/src/api/onboarding.ts` (export `@jits/shared/api/onboarding`): `getPublicFlags`, `recordLegalAcceptance`, `getMyLegalAcceptance` wrappers for the jr_be signup-gk RPCs.
+- Analytics events `signup_flow_resolved`, `onboarding_step_viewed`, `signup_consent_accepted`, `push_priming_choice`, `theme_changed`; `signed_in.surface` gains `welcome` and `athlete_activated.source` gains `onboarding`.
+- `EXPO_PUBLIC_SIGNUP_GK` documented in `apps/mobile/.env.example`.
+
+**Changed**
+- `apps/mobile/app/index.tsx`: waits for the flag only for signed-out or pending users (an active athlete's launch never waits) and routes through `launchRoute`.
+- `apps/mobile/lib/invites/launch-route.ts`: optional `flow` input; with the new flow a signed-out invitee goes to Welcome and a pending one to `/onboarding` (omitted means today's routes).
+- `apps/mobile/app/(auth)/login.tsx`: Register goes to `/signup` or the new Welcome by flag.
+
 ### Web: /android
 
 **Changed**
