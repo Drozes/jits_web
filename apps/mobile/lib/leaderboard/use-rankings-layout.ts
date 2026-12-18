@@ -15,6 +15,14 @@ export const RANKINGS_LAYOUT_OVERRIDE_KEY = "rankings-layout-override:v1";
 /** The last server layout this phone saw, applied at the next mount (PFA M-2). */
 export const RANKINGS_LAYOUT_SERVER_KEY = "rankings-layout-server:v1";
 
+/**
+ * How long the list waits for the LOCAL layout reads (the persisted server
+ * layout, and the admin override for admins) before painting with classic.
+ * The same cap as the rank read (`RANK_READ_TIMEOUT_MS`); it never waits on
+ * the network.
+ */
+export const RANKINGS_LAYOUT_READ_CAP_MS = 300;
+
 /** The admin switcher's choices: a layout, or `server` (no override). */
 export type RankingsLayoutChoice = RankingsLayout | "server";
 
@@ -73,6 +81,13 @@ export interface RankingsLayoutState {
   choice: RankingsLayoutChoice;
   /** Admins only: store or clear (`server`) the local override. */
   setChoice: (choice: RankingsLayoutChoice) => void;
+  /**
+   * The local reads behind `layout` have landed (the persisted server layout,
+   * and for admins the override), or `RANKINGS_LAYOUT_READ_CAP_MS` passed.
+   * The list holds its skeleton until then, so a stored non-classic layout
+   * paints directly with no classic flash. Never waits on the server fetch.
+   */
+  resolved: boolean;
 }
 
 /**
@@ -83,46 +98,55 @@ export interface RankingsLayoutState {
  * only updates the memory and the persisted value, so a new layout applies
  * on the next mount and never swaps in mid-view.
  */
-function useServerLayout(): { layout: RankingsLayout | null; adoptLatest: () => void } {
+function useServerLayout(capped: React.RefObject<boolean>): { layout: RankingsLayout | null; resolved: boolean; adoptLatest: () => void } {
   const [layout, setLayout] = React.useState<RankingsLayout | null>(() => (knownLoaded ? known : null));
+  const [resolved, setResolved] = React.useState(knownLoaded);
   React.useEffect(() => {
     refreshServerLayout();
     if (knownLoaded) return;
     let cancelled = false;
     // The first mount draws what was persisted, even when the fetch beat
     // the storage read: a fresh server value always waits for the next mount.
+    // A read that lands after the cap (the list already painted classic) is
+    // only remembered for the next mount, never swapped in mid-view.
     void loadPersisted().then((persisted) => {
-      if (!cancelled) setLayout(persisted);
+      if (cancelled || capped.current) return;
+      setLayout(persisted);
+      setResolved(true);
     });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [capped]);
   // An admin picking `Server` sees the latest server layout at once.
   const adoptLatest = React.useCallback(() => setLayout(known), []);
-  return { layout, adoptLatest };
+  return { layout, resolved, adoptLatest };
 }
 
-function useAdminOverride(isAdmin: boolean, onServer: () => void) {
+function useAdminOverride(isAdmin: boolean, onServer: () => void, capped: React.RefObject<boolean>) {
   const [value, setValue] = React.useState<RankingsLayout | null>(null);
+  const [resolved, setResolved] = React.useState(false);
   // Once the admin picks, a storage read that lands later is stale.
   const chosen = React.useRef(false);
   React.useEffect(() => {
     if (!isAdmin) return;
     let cancelled = false;
     AsyncStorage.getItem(RANKINGS_LAYOUT_OVERRIDE_KEY)
+      .catch(() => null)
       .then((v) => {
-        if (!cancelled && !chosen.current) setValue(isRankingsLayout(v) ? v : null);
-      })
-      .catch(() => undefined);
+        if (cancelled || chosen.current || capped.current) return;
+        setValue(isRankingsLayout(v) ? v : null);
+        setResolved(true);
+      });
     return () => {
       cancelled = true;
     };
-  }, [isAdmin]);
+  }, [isAdmin, capped]);
   const set = React.useCallback(
     (choice: RankingsLayoutChoice) => {
       if (!isAdmin) return;
       chosen.current = true;
+      setResolved(true);
       if (choice === "server") {
         setValue(null);
         onServer();
@@ -134,7 +158,7 @@ function useAdminOverride(isAdmin: boolean, onServer: () => void) {
     },
     [isAdmin, onServer],
   );
-  return { override: isAdmin ? value : null, set };
+  return { override: isAdmin ? value : null, resolved, set };
 }
 
 /**
@@ -142,14 +166,26 @@ function useAdminOverride(isAdmin: boolean, onServer: () => void) {
  * (AsyncStorage `rankings-layout-override:v1`, read only when `useIsAdmin()`
  * is true), otherwise the server setting (`getRankingsSettings`, persisted
  * in `rankings-layout-server:v1` and applied from the next mount), otherwise
- * `classic`. Nothing here holds the list: it paints at once with what is
- * known. The server sets the layout for everyone through admin tooling; the
- * in-app switcher only changes the admin's own phone, and applies at once.
+ * `classic`. The list waits only for the local reads (`resolved`, capped at
+ * `RANKINGS_LAYOUT_READ_CAP_MS`), never for the server. The server sets the
+ * layout for everyone through admin tooling; the in-app switcher only changes
+ * the admin's own phone, and applies at once.
  */
 export function useRankingsLayout(): RankingsLayoutState {
   const isAdmin = useIsAdmin();
-  const server = useServerLayout();
-  const admin = useAdminOverride(isAdmin, server.adoptLatest);
+  const capped = React.useRef(false);
+  const [cappedNow, setCappedNow] = React.useState(false);
+  const server = useServerLayout(capped);
+  const admin = useAdminOverride(isAdmin, server.adoptLatest, capped);
+  const localDone = server.resolved && (!isAdmin || admin.resolved);
+  React.useEffect(() => {
+    if (localDone || capped.current) return;
+    const timer = setTimeout(() => {
+      capped.current = true;
+      setCappedNow(true);
+    }, RANKINGS_LAYOUT_READ_CAP_MS);
+    return () => clearTimeout(timer);
+  }, [localDone]);
   const layout = admin.override ?? server.layout ?? DEFAULT_RANKINGS_LAYOUT;
-  return { layout, isAdmin, choice: admin.override ?? "server", setChoice: admin.set };
+  return { layout, isAdmin, choice: admin.override ?? "server", setChoice: admin.set, resolved: localDone || cappedNow };
 }

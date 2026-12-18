@@ -66,6 +66,7 @@ jest.mock("@/lib/leaderboard/use-leaderboard-data", () => ({
 import LeaderboardScreen from "@/app/(app)/(tabs)/leaderboard/index";
 import {
   RANKINGS_LAYOUT_OVERRIDE_KEY,
+  RANKINGS_LAYOUT_READ_CAP_MS,
   RANKINGS_LAYOUT_SERVER_KEY,
   resetRankingsLayoutCache,
 } from "@/lib/leaderboard/use-rankings-layout";
@@ -349,6 +350,85 @@ describe("useRankingsLayout precedence", () => {
     await AsyncStorage.setItem(RANKINGS_LAYOUT_SERVER_KEY, "a");
     const v = await renderScreen();
     await waitFor(() => expect(shownLayout(v)).toBe("a"));
+  });
+
+  /** Holds the persisted server layout read until `release` (or forever). */
+  function holdServerRead(value: string | null) {
+    const getItem = AsyncStorage.getItem as jest.Mock;
+    const real = getItem.getMockImplementation();
+    let release: () => void = () => undefined;
+    getItem.mockImplementation((key: string) => {
+      if (key !== RANKINGS_LAYOUT_SERVER_KEY) return real ? real(key) : Promise.resolve(null);
+      return new Promise((resolve) => {
+        release = () => resolve(value);
+      });
+    });
+    return { release: () => release(), restore: () => real && getItem.mockImplementation(real) };
+  }
+
+  it("a persisted non-classic layout paints directly: the list holds its skeleton for the local read, never flashing classic", async () => {
+    const hold = holdServerRead("b");
+    try {
+      const v = await renderScreen();
+      // The rank read has landed; only the layout's local read is pending.
+      expect(v.getByText("Loading · Live")).toBeTruthy();
+      expect(v.queryByText("Ana Smith")).toBeNull();
+      await act(async () => hold.release());
+      await act(async () => undefined);
+      expect(v.queryByText("Loading · Live")).toBeNull();
+      expect(shownLayout(v)).toBe("b");
+    } finally {
+      hold.restore();
+    }
+  });
+
+  it("a hung storage read resolves to classic at the cap, and a late read never swaps in mid-view", async () => {
+    // No fresh server value, so the late stored "b" is what the next visit draws.
+    mockServer = { ok: false, error: { code: "UNKNOWN", message: "x" } };
+    const hold = holdServerRead("b");
+    try {
+      const v = await renderScreen();
+      expect(v.getByText("Loading · Live")).toBeTruthy();
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, RANKINGS_LAYOUT_READ_CAP_MS + 50));
+      });
+      expect(v.queryByText("Loading · Live")).toBeNull();
+      expect(v.getByText("Ana Smith")).toBeTruthy();
+      expect(shownLayout(v)).toBe("classic");
+      await act(async () => hold.release());
+      await act(async () => undefined);
+      expect(shownLayout(v)).toBe("classic");
+      v.unmount();
+      // The late value is remembered for the next visit.
+      const next = await renderScreen();
+      expect(shownLayout(next)).toBe("b");
+    } finally {
+      hold.restore();
+    }
+  });
+
+  it("an admin's list also waits for the override read (no server-layout flash before it)", async () => {
+    mockIsAdmin = true;
+    await AsyncStorage.setItem(RANKINGS_LAYOUT_SERVER_KEY, "b");
+    const getItem = AsyncStorage.getItem as jest.Mock;
+    const real = getItem.getMockImplementation();
+    let release: () => void = () => undefined;
+    getItem.mockImplementation((key: string) => {
+      if (key !== RANKINGS_LAYOUT_OVERRIDE_KEY) return real ? real(key) : Promise.resolve(null);
+      return new Promise((resolve) => {
+        release = () => resolve("c");
+      });
+    });
+    try {
+      const v = await renderScreen();
+      expect(v.getByText("Loading · Live")).toBeTruthy();
+      await act(async () => release());
+      await act(async () => undefined);
+      expect(v.queryByText("Loading · Live")).toBeNull();
+      expect(shownLayout(v)).toBe("c");
+    } finally {
+      if (real) getItem.mockImplementation(real);
+    }
   });
 
   it("the Gyms tab never waits on the layout either", async () => {
