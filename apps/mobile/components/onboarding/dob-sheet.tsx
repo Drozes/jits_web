@@ -8,6 +8,7 @@ import { useModalAnimation } from "@/lib/motion";
 import { ON_MEDIA } from "@/lib/theme/palette";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 import type { DobBounds } from "@/lib/onboarding/dob";
+import { useDobSettle } from "@/lib/onboarding/use-dob-settle";
 
 export interface DobSheetProps {
   visible: boolean;
@@ -23,25 +24,15 @@ export interface DobSheetProps {
  * iOS date-of-birth sheet for the About you chip: the same bottom sheet as
  * the old wizard's picker (scrim, Done, spinner wheels), drawn here because
  * that picker is a full-width field and stays untouched. Android uses the
- * system dialog instead (see `DobChip`).
+ * system dialog instead (see `DobChip`). Done commits the date the wheels
+ * show or are settling on (`useDobSettle`): while a wheel still spins it
+ * waits, busy, for the settle.
  */
 export function DobSheet({ visible, initial, bounds, onDone, onClose }: DobSheetProps) {
   const tokens = useThemedTokens();
   const insets = useWindowInsets();
   const animationType = useModalAnimation("slide");
-  const [draft, setDraft] = React.useState(initial);
-  const [touched, setTouched] = React.useState(false);
-  // Reset on each open only (`initial` is a fresh Date per render), during
-  // render rather than in an effect, so the first frame of an open never
-  // shows the previous open's wheels.
-  const [wasVisible, setWasVisible] = React.useState(visible);
-  if (visible !== wasVisible) {
-    setWasVisible(visible);
-    if (visible) {
-      setDraft(initial);
-      setTouched(false);
-    }
-  }
+  const { draft, settling, onChange, touchHandlers, done } = useDobSettle({ visible, initial, onDone });
 
   return (
     <Modal visible={visible} transparent animationType={animationType} onRequestClose={onClose} statusBarTranslucent>
@@ -60,22 +51,27 @@ export function DobSheet({ visible, initial, bounds, onDone, onClose }: DobSheet
           }}
         >
           <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingHorizontal: 16, paddingVertical: 8 }}>
-            <PressableScale testID="dob-sheet-done" onPress={() => onDone(draft, touched)} hitSlop={8} accessibilityRole="button">
-              <Text className="font-heading text-callout uppercase tracking-caps-l text-ink">Done</Text>
+            <PressableScale
+              testID="dob-sheet-done"
+              onPress={done}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityState={{ busy: settling }}
+            >
+              <Text className={`font-heading text-callout uppercase tracking-caps-l ${settling ? "text-ink-3" : "text-ink"}`}>Done</Text>
             </PressableScale>
           </View>
-          <DateTimePicker
-            value={draft}
-            mode="date"
-            display="spinner"
-            maximumDate={bounds.maximumDate}
-            minimumDate={bounds.minimumDate}
-            textColor={tokens.textPrimary}
-            onChange={(_e, date) => {
-              setTouched(true);
-              if (date) setDraft(date);
-            }}
-          />
+          <View testID="dob-sheet-wheels" {...touchHandlers}>
+            <DateTimePicker
+              value={draft}
+              mode="date"
+              display="spinner"
+              maximumDate={bounds.maximumDate}
+              minimumDate={bounds.minimumDate}
+              textColor={tokens.textPrimary}
+              onChange={(_e, date) => onChange(date)}
+            />
+          </View>
         </View>
       </View>
     </Modal>

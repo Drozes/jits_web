@@ -1,9 +1,11 @@
 /**
  * DobSheet resets its draft on each open during render, so the first frame
  * of an open shows the opening date and never the wheels from the previous
- * open (review fix, jits-643p.5).
+ * open (review fix, jits-643p.5). Done tapped while a wheel still spins
+ * waits for the settle and commits the settled date (jits-643p.12).
  *
- * Source: apps/mobile/components/onboarding/dob-sheet.tsx
+ * Source: apps/mobile/components/onboarding/dob-sheet.tsx,
+ * apps/mobile/lib/onboarding/use-dob-settle.ts
  */
 import * as React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
@@ -25,6 +27,7 @@ jest.mock("@/lib/layout/window-insets", () => ({ useWindowInsets: () => ({ top: 
 
 import { DobSheet } from "@/components/onboarding/dob-sheet";
 import { dobBounds } from "@/lib/onboarding/dob";
+import { DOB_SETTLE_MAX_MS, DOB_SETTLE_QUIET_MS } from "@/lib/onboarding/use-dob-settle";
 
 const bounds = dobBounds(new Date(2026, 11, 18, 12));
 const opening = new Date(2008, 11, 18, 12);
@@ -60,4 +63,76 @@ it("Done after moving the wheels reports the moved date as touched", () => {
   act(() => mockPickerOnChange?.({ type: "set" }, moved));
   fireEvent.press(screen.getByTestId("dob-sheet-done"));
   expect(onDone).toHaveBeenCalledWith(moved, true);
+});
+
+describe("Done while a wheel is still settling (jits-643p.12)", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  const later = new Date(1990, 5, 2, 12);
+  const open = (onDone: jest.Mock) =>
+    render(<DobSheet visible initial={opening} bounds={bounds} onDone={onDone} onClose={jest.fn()} />);
+  const wheels = () => screen.getByTestId("dob-sheet-wheels");
+
+  it("waits for the spin to settle and commits the settled date", () => {
+    const onDone = jest.fn();
+    open(onDone);
+    fireEvent(wheels(), "touchStart");
+    fireEvent(wheels(), "touchEnd");
+    fireEvent.press(screen.getByTestId("dob-sheet-done"));
+    expect(onDone).not.toHaveBeenCalled();
+    expect(screen.getByTestId("dob-sheet-done").props.accessibilityState).toEqual({ busy: true });
+
+    act(() => mockPickerOnChange?.({ type: "set" }, moved));
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_QUIET_MS - 1));
+    expect(onDone).not.toHaveBeenCalled();
+    // A second wheel settling a moment later still lands.
+    act(() => mockPickerOnChange?.({ type: "set" }, later));
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_QUIET_MS));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith(later, true);
+  });
+
+  it("first open: a touch with no settle reported still commits a date at the cap, never nothing", () => {
+    const onDone = jest.fn();
+    open(onDone);
+    fireEvent(wheels(), "touchStart");
+    fireEvent(wheels(), "touchCancel");
+    fireEvent.press(screen.getByTestId("dob-sheet-done"));
+    fireEvent.press(screen.getByTestId("dob-sheet-done"));
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_MAX_MS));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith(opening, true);
+  });
+
+  it("commits at once when the last touch has already settled", () => {
+    const onDone = jest.fn();
+    open(onDone);
+    fireEvent(wheels(), "touchStart");
+    fireEvent(wheels(), "touchEnd");
+    act(() => mockPickerOnChange?.({ type: "set" }, moved));
+    fireEvent.press(screen.getByTestId("dob-sheet-done"));
+    expect(onDone).toHaveBeenCalledWith(moved, true);
+  });
+
+  it("commits at once when the last lift is older than the cap", () => {
+    const onDone = jest.fn();
+    open(onDone);
+    fireEvent(wheels(), "touchStart");
+    fireEvent(wheels(), "touchEnd");
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_MAX_MS));
+    fireEvent.press(screen.getByTestId("dob-sheet-done"));
+    expect(onDone).toHaveBeenCalledWith(opening, true);
+  });
+
+  it("closing while settling drops the pending commit", () => {
+    const onDone = jest.fn();
+    const props = { initial: opening, bounds, onDone, onClose: jest.fn() };
+    const { rerender } = render(<DobSheet visible {...props} />);
+    fireEvent(wheels(), "touchStart");
+    fireEvent.press(screen.getByTestId("dob-sheet-done"));
+    rerender(<DobSheet visible={false} {...props} />);
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_MAX_MS * 2));
+    expect(onDone).not.toHaveBeenCalled();
+  });
 });
