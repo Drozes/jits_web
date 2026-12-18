@@ -16,6 +16,11 @@ Another athlete's profile gains two tabs, Highlights (the default) and Head to h
 - `apps/mobile/components/athlete/competitor-header.tsx`: the photo or initials box is the shared `<Avatar size={80}>`.
 - `apps/mobile/lib/highlight/reel-lane.ts`: `buildLaneTiles("profile", ...)` returns one ready tile per reel, with no own or processing tiles.
 - `apps/mobile/app/(app)/athlete/[id].tsx`: the tabs, the friend button, the scroll-end page load and the photo report wiring.
+- The profile is one virtualized scroll: `reel-wall.tsx` renders a `FlatList` (3 columns) with the header, friend button and tabs as its list header and Head to head under it, and pages on end reached with a one-screen threshold, so a wall shorter than the screen pages too. After a failed page the wall waits 3 s before paging again and retries by itself at most twice.
+- `use-athlete-reels.ts`: a focus or foreground re-read reads the head (up to 50) and merges it into the wall by id (`mergeHead`): fresh unseen flags and order for the head, the tail and its cursor kept when more is loaded, and a page that lands during the re-read is never dropped.
+- Seen rings on the wall clear the moment the viewer marks a reel watched: `use-public-reel-lane.ts` exports `isPublicSeenLocally` and `subscribePublicSeen`, which the wall reads; the re-read stays as a backup.
+- `use-relationship.ts`: a read that started before a newer write is dropped (a write counter bumped at each write's start and end), and the relationship is re-read on focus and foreground.
+- Incoming friend request: Decline opens a sheet with "Decline" and "Decline and block" (board SHIP-FR-17). Decline and block asks first with the Block athlete confirm, calls `declineFriendRequest(..., { block: true })`, hides the button, re-reads the block store and toasts "You blocked {name}.".
 
 ### Web: /android
 

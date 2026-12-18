@@ -1,12 +1,5 @@
 import * as React from "react";
-import {
-  ActivityIndicator,
-  ScrollView,
-  Text,
-  View,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
-} from "react-native";
+import { ActivityIndicator, ScrollView, Text, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { CompareStatsModal } from "@/components/compare-stats-modal";
 import { CompetitorHeader } from "@/components/athlete/competitor-header";
@@ -28,9 +21,6 @@ import { useBlockState } from "@/lib/moderation/block-store";
 import { AthleteModerationSheet, type AthleteSheetMode } from "@/components/moderation/athlete-moderation-sheet";
 import { BlockedAthleteState, MoreActionsButton } from "@/components/moderation/blocked-athlete-state";
 
-/** How close to the end of the wall the next page loads. */
-const END_REACHED_PX = 600;
-
 export default function AthleteProfileScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const tokens = useThemedTokens();
@@ -48,17 +38,11 @@ export default function AthleteProfileScreen() {
   // or a blocked one (either direction).
   const other = !!athlete && !!id && !isSelf && !blocked && blocks.settled;
   const wall = useAthleteReels(id, athlete?.id, other);
-  const friend = useRelationship(other ? id : null);
+  const friend = useRelationship(other ? id : null, data?.competitor.display_name || undefined);
   // Null: the default tab (Highlights whenever the wall shows).
   const [pickedTab, setPickedTab] = React.useState<AthleteProfileTab | null>(null);
   const showTabs = wall.phase === "ready";
   const tab: AthleteProfileTab = showTabs ? (pickedTab ?? "highlights") : "h2h";
-  const onScroll = React.useCallback(
-    ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => {
-      if (tab === "highlights" && wall.hasMore && e.contentOffset.y + e.layoutMeasurement.height > e.contentSize.height - END_REACHED_PX) wall.loadMore();
-    },
-    [tab, wall],
-  );
 
   const [recent, setRecent] = React.useState<MatchHistoryRow[]>([]);
   React.useEffect(() => {
@@ -121,40 +105,37 @@ export default function AthleteProfileScreen() {
           </View>
         }
       />
-      <ScrollView
-        contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 24 }}
-        onScroll={onScroll}
-        scrollEventThrottle={100}
-      >
-        {/* A block either way hides the profile itself, not just the actions. */}
-        {blocked ? (
+      {/* A block either way hides the profile itself, not just the actions. */}
+      {blocked ? (
+        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 24 }}>
           <BlockedAthleteState athlete={{ id: data.competitor.id, name: competitorName }} blockedByMe={blockedByMe} />
-        ) : (
-          <>
-            <CompetitorHeader
-              athlete={data.competitor}
-              gymName={data.competitorGymName}
-              stats={data.compStats}
-            />
-
-            <RelationshipButton relationship={friend.relationship} busy={friend.busy} onAction={friend.act} />
-
-            {wall.phase === "loading" ? (
-              <ActivityIndicator testID="athlete-tabs-loading" color={tokens.textTertiary} />
-            ) : null}
-            {showTabs ? <ProfileTabs tab={tab} onChange={setPickedTab} count={wall.total} /> : null}
-            {tab === "highlights" && showTabs ? <ReelWall wall={wall} /> : null}
-            {tab === "h2h" && wall.phase !== "loading" ? (
+        </ScrollView>
+      ) : (
+        // One virtualized scroll: the header and tabs, then the wall's grid
+        // (Highlights) or Head to head under it.
+        <ReelWall
+          wall={wall}
+          showGrid={tab === "highlights" && showTabs}
+          header={
+            <>
+              <CompetitorHeader athlete={data.competitor} gymName={data.competitorGymName} stats={data.compStats} />
+              <RelationshipButton relationship={friend.relationship} athleteName={competitorName} busy={friend.busy} onAction={friend.act} />
+              {wall.phase === "loading" ? <ActivityIndicator testID="athlete-tabs-loading" color={tokens.textTertiary} /> : null}
+              {showTabs ? <ProfileTabs tab={tab} onChange={setPickedTab} count={wall.total} /> : null}
+            </>
+          }
+          footer={
+            tab === "h2h" && wall.phase !== "loading" ? (
               <HeadToHeadTab
                 competitorName={data.competitor.display_name}
                 headToHead={data.headToHead}
                 recent={recent}
                 onCompare={() => setCompareOpen(true)}
               />
-            ) : null}
-          </>
-        )}
-      </ScrollView>
+            ) : null
+          }
+        />
+      )}
 
       {isSelf ? null : (
         <AthleteModerationSheet

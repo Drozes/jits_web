@@ -33,7 +33,11 @@ jest.mock("@jits/shared/api/highlight-share", () => ({
 
 import {
   appendReels,
+  LOAD_MORE_AUTO_RETRIES,
+  LOAD_MORE_COOLDOWN_MS,
+  mergeHead,
   PROFILE_PAGE_SIZE,
+  toProfileReels,
   reloadLimit,
   resetAthleteReels,
   SEEN_SETTLE_MS,
@@ -42,6 +46,7 @@ import {
 import { __resetBlocksForTests } from "@/lib/moderation/block-store";
 import { resetHighlightStore } from "@/lib/highlight/highlight-store";
 import type { ReelItem } from "@/lib/highlight/reel-types";
+import { markPublicSeenLocally } from "@/lib/highlight/use-public-reel-lane";
 
 const FLAGS = (publicEnabled = true) => ({ ok: true, data: { clipsEnabled: true, shareEnabled: true, publicEnabled } });
 
@@ -306,6 +311,208 @@ describe("useAthleteReels: seen rings", () => {
     await settle();
     expect(result.current.phase).toBe("ready");
     expect(result.current.reels).toHaveLength(1);
+  });
+});
+
+/** Loads `pages` more pages of 12 after the first (ids r0..). */
+async function grow(result: { current: ReturnType<typeof useAthleteReels> }, pages: number) {
+  for (let p = 1; p <= pages; p++) {
+    mockGetWall.mockResolvedValueOnce(page(ids(12, p * 12), `t${p + 1}`));
+    act(() => result.current.loadMore());
+    await settle();
+  }
+}
+
+const focus = () =>
+  act(() => {
+    mockFocus[mockFocus.length - 1]();
+  });
+
+describe("useAthleteReels: re-reads merge, never shrink", () => {
+  it("more than 50 loaded: the re-read reads the head (50) and keeps the tail and its cursor", async () => {
+    mockGetWall.mockResolvedValueOnce(page(ids(12), "t1"));
+    const { result } = renderHook(() => useAthleteReels("rival", "me", true));
+    await settle();
+    await grow(result, 4);
+    expect(result.current.reels).toHaveLength(60);
+    // The head comes back with a ring cleared on r3.
+    const head = { ...page(ids(50), "t-head").data, items: ids(50).map((id) => pub(id, { unseen: id === "r3" ? false : true })) };
+    mockGetWall.mockResolvedValueOnce({ ok: true, data: head });
+    focus();
+    await settle();
+    expect(mockGetWall).toHaveBeenLastCalledWith({}, "rival", { limit: 50, before: null, beforeId: null });
+    expect(result.current.reels).toHaveLength(60);
+    expect(result.current.items.map((i) => i.highlightId)).toEqual(ids(60));
+    expect(result.current.items[3].unseen).toBe(false);
+    expect(result.current.items[4].unseen).toBe(true);
+    // The wall's own cursor carries on (not the head's).
+    mockGetWall.mockResolvedValueOnce(page(ids(2, 60), null));
+    act(() => result.current.loadMore());
+    await settle();
+    expect(mockGetWall).toHaveBeenLastCalledWith({}, "rival", { limit: 12, before: "t5", beforeId: "id-t5" });
+    expect(result.current.reels).toHaveLength(62);
+  });
+
+  it("a page that lands DURING a re-read is kept (the re-read merges into the grown wall)", async () => {
+    mockGetWall.mockResolvedValueOnce(page(ids(12), "t1"));
+    const { result } = renderHook(() => useAthleteReels("rival", "me", true));
+    await settle();
+    let reread!: (v: unknown) => void;
+    mockGetWall.mockReturnValueOnce(new Promise((r) => (reread = r)));
+    focus();
+    mockGetWall.mockResolvedValueOnce(page(ids(12, 12), "t2"));
+    act(() => result.current.loadMore());
+    await settle();
+    expect(result.current.reels).toHaveLength(24);
+    reread(page(ids(12), "t1"));
+    await settle();
+    expect(result.current.items.map((i) => i.highlightId)).toEqual(ids(24));
+    expect(result.current.hasMore).toBe(true);
+    mockGetWall.mockResolvedValueOnce(page(ids(1, 24), null));
+    act(() => result.current.loadMore());
+    await settle();
+    expect(mockGetWall).toHaveBeenLastCalledWith({}, "rival", { limit: 12, before: "t2", beforeId: "id-t2" });
+  });
+
+  it("a page that lands AFTER a re-read still appends (an equal cursor is the same position)", async () => {
+    mockGetWall.mockResolvedValueOnce(page(ids(12), "t1"));
+    const { result } = renderHook(() => useAthleteReels("rival", "me", true));
+    await settle();
+    let more!: (v: unknown) => void;
+    mockGetWall.mockReturnValueOnce(new Promise((r) => (more = r)));
+    act(() => result.current.loadMore());
+    mockGetWall.mockResolvedValueOnce(page(ids(12), "t1"));
+    focus();
+    await settle();
+    more(page(ids(12, 12), "t2"));
+    await settle();
+    expect(result.current.items.map((i) => i.highlightId)).toEqual(ids(24));
+  });
+
+  it("new reels on top push older ones past the head: nothing drops off the wall", async () => {
+    mockGetWall.mockResolvedValueOnce(page(ids(12), "t1"));
+    const { result } = renderHook(() => useAthleteReels("rival", "me", true));
+    await settle();
+    mockGetWall.mockResolvedValueOnce(page(["n1", "n2", ...ids(10)], "t-new"));
+    focus();
+    await settle();
+    expect(result.current.items.map((i) => i.highlightId)).toEqual(["n1", "n2", ...ids(12)]);
+    // The wall's cursor (past r11) carries on, so r12 is next.
+    mockGetWall.mockResolvedValueOnce(page(ids(1, 12), null));
+    act(() => result.current.loadMore());
+    await settle();
+    expect(mockGetWall).toHaveBeenLastCalledWith({}, "rival", { limit: 12, before: "t1", beforeId: "id-t1" });
+  });
+});
+
+describe("useAthleteReels: paging cool-down", () => {
+  it("after a failed page, end-reached waits out the cool-down, then retries once", async () => {
+    jest.useFakeTimers();
+    try {
+      mockGetWall.mockResolvedValueOnce(page(ids(3), "t1"));
+      const { result } = renderHook(() => useAthleteReels("rival", "me", true));
+      await settle();
+      mockGetWall.mockResolvedValueOnce({ ok: false, error: { code: "UNKNOWN", message: "x" } });
+      act(() => result.current.loadMore());
+      await settle();
+      expect(mockGetWall).toHaveBeenCalledTimes(2);
+      // Hammering end-reached during the cool-down sends nothing.
+      act(() => {
+        result.current.loadMore();
+        result.current.loadMore();
+      });
+      await settle();
+      expect(mockGetWall).toHaveBeenCalledTimes(2);
+      mockGetWall.mockResolvedValueOnce(page(ids(2, 3), null));
+      await act(async () => {
+        jest.advanceTimersByTime(LOAD_MORE_COOLDOWN_MS);
+      });
+      await settle();
+      expect(mockGetWall).toHaveBeenCalledTimes(3);
+      expect(result.current.reels).toHaveLength(5);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("a wall shorter than the screen (no second end-reached) retries by itself, a bounded number of times", async () => {
+    jest.useFakeTimers();
+    try {
+      mockGetWall.mockResolvedValueOnce(page(ids(3), "t1"));
+      const { result } = renderHook(() => useAthleteReels("rival", "me", true));
+      await settle();
+      mockGetWall.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "x" } });
+      act(() => result.current.loadMore());
+      await settle();
+      for (let i = 0; i < LOAD_MORE_AUTO_RETRIES + 2; i++) {
+        await act(async () => {
+          jest.advanceTimersByTime(LOAD_MORE_COOLDOWN_MS);
+        });
+        await settle();
+      }
+      // The first try plus the bounded automatic retries, then it stops.
+      expect(mockGetWall).toHaveBeenCalledTimes(2 + LOAD_MORE_AUTO_RETRIES);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+describe("useAthleteReels: local seen", () => {
+  it("a reel watched in the viewer clears its ring at once, before any re-read", async () => {
+    mockGetWall.mockResolvedValueOnce({ ok: true, data: { ...page(["a", "b"], null).data, items: [pub("a", { unseen: true }), pub("b", { unseen: true })] } });
+    const { result } = renderHook(() => useAthleteReels("rival", "me", true));
+    await settle();
+    const calls = mockGetWall.mock.calls.length;
+    const tileB = result.current.reels[1];
+    act(() => markPublicSeenLocally("a", 1));
+    expect(result.current.items.map((i) => i.unseen)).toEqual([false, true]);
+    expect(mockGetWall.mock.calls.length).toBe(calls);
+    // The untouched tile keeps its identity (memoised tiles stay put).
+    expect(result.current.reels[1]).toBe(tileB);
+  });
+
+  it("a re-read racing the server's mark cannot bring the ring back; a new render (version) can", async () => {
+    mockGetWall.mockResolvedValueOnce({ ok: true, data: { ...page(["a"], null).data, items: [pub("a", { unseen: true })] } });
+    const { result } = renderHook(() => useAthleteReels("rival", "me", true));
+    await settle();
+    act(() => markPublicSeenLocally("a", 1));
+    mockGetWall.mockResolvedValueOnce({ ok: true, data: { ...page(["a"], null).data, items: [pub("a", { unseen: true })] } });
+    focus();
+    await settle();
+    expect(result.current.items[0].unseen).toBe(false);
+    mockGetWall.mockResolvedValueOnce({ ok: true, data: { ...page(["a"], null).data, items: [pub("a", { unseen: true, version: 2 })] } });
+    focus();
+    await settle();
+    expect(result.current.items[0].unseen).toBe(true);
+  });
+});
+
+describe("mergeHead", () => {
+  const wallOf = (list: string[]) => toProfileReels(list.map((id) => pub(id)) as never, new Map());
+  const c = (t: string) => ({ before: t, beforeId: `id-${t}` });
+
+  it("the head is the whole list (no cursor): the head is the wall", () => {
+    const out = mergeHead(wallOf(["a", "b", "c"]), c("c"), wallOf(["a", "c"]), null);
+    expect(out.reels.map((r) => r.item.highlightId)).toEqual(["a", "c"]);
+    expect(out.cursor).toBeNull();
+  });
+
+  it("a reel gone from inside the head range drops; the tail and the wall's cursor stay", () => {
+    const out = mergeHead(wallOf(["a", "b", "c", "d", "e"]), c("e"), wallOf(["a", "c"]), c("c"));
+    expect(out.reels.map((r) => r.item.highlightId)).toEqual(["a", "c", "d", "e"]);
+    expect(out.cursor).toEqual(c("e"));
+  });
+
+  it("no tail: the head's cursor carries on", () => {
+    const out = mergeHead(wallOf(["a", "b"]), c("b"), wallOf(["a", "b"]), c("b2"));
+    expect(out.cursor).toEqual(c("b2"));
+  });
+
+  it("keeps the old objects for unchanged reels", () => {
+    const prev = wallOf(["a", "b"]);
+    const out = mergeHead(prev, c("b"), wallOf(["a", "b"]), c("b"));
+    expect(out.reels[0]).toBe(prev[0]);
   });
 });
 

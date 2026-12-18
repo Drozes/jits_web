@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useFocusEffect } from "expo-router";
 import { supabase } from "@/lib/supabase/client";
 import {
   acceptFriendRequest,
@@ -11,16 +12,22 @@ import {
 } from "@jits/shared/api/friend-requests";
 import { removeFriend } from "@jits/shared/api/friends";
 import { notifyFriendsChanged } from "@/lib/invites/use-friend-ids";
+import { refreshBlocks } from "@/lib/moderation/block-store";
+import { MODERATION_COPY } from "@/lib/moderation/moderation-copy";
+import { useForegroundEffect } from "@/lib/highlight/highlight-store";
 import { toast } from "@/components/ui";
 
 /**
  * The viewer's friend relationship with one athlete (PFA M-1, contract 5 and
- * 6): read once per athlete, changed optimistically by the profile's
- * relationship button, rolled back with the server's message when a write
- * fails. One write at a time.
+ * 6): read per athlete and again on every focus and foreground, changed
+ * optimistically by the profile's relationship button, rolled back with the
+ * server's message when a write fails. One write at a time, and a read never
+ * lands over a newer write (each act bumps a write counter at its start and
+ * its end; a read that started under an older count is dropped).
  */
 
-export type RelationshipAction = "send" | "cancel" | "accept" | "decline" | "unfriend";
+/** `decline_block`: Decline and block from the incoming request sheet (board SHIP-FR-17). */
+export type RelationshipAction = "send" | "cancel" | "accept" | "decline" | "decline_block" | "unfriend";
 
 /** The state the screen shows the instant an action is tapped. */
 export function optimisticRelationship(rel: Relationship, action: RelationshipAction): Relationship {
@@ -33,6 +40,8 @@ export function optimisticRelationship(rel: Relationship, action: RelationshipAc
     case "decline":
     case "unfriend":
       return { ...rel, status: "none", requestId: null };
+    case "decline_block":
+      return { ...rel, status: "blocked", requestId: null, canRequest: false };
   }
 }
 
@@ -53,8 +62,11 @@ async function run(athleteId: string, action: RelationshipAction): Promise<Outco
         ? await cancelFriendRequest(supabase, athleteId)
         : action === "accept"
           ? await acceptFriendRequest(supabase, athleteId)
-          : await declineFriendRequest(supabase, athleteId);
+          : await declineFriendRequest(supabase, athleteId, action === "decline_block" ? { block: true } : undefined);
   if (!res.ok) return { ok: false, message: res.error.message };
+  if (action === "decline_block" && "blocked" in res.data) {
+    return { ok: true, next: res.data.blocked ? { status: "blocked", requestId: null, canRequest: false } : { status: "none", requestId: null } };
+  }
   // Mutual auto-accept: the athlete had already asked us.
   if (action === "send" && "status" in res.data && res.data.status === "friends") {
     return { ok: true, next: { status: "friends", requestId: null } };
@@ -73,13 +85,18 @@ export interface UseRelationshipResult {
 /**
  * `athleteId` is null on your own profile and while a block hides the
  * profile: then nothing is read. A failed read reads as off (no button).
+ * `athleteName` names them in the toast after Decline and block.
  */
-export function useRelationship(athleteId: string | null): UseRelationshipResult {
+export function useRelationship(athleteId: string | null, athleteName = "this athlete"): UseRelationshipResult {
   const [relationship, setRelationship] = React.useState<Relationship | null>(null);
   const [busy, setBusy] = React.useState(false);
   const relRef = React.useRef<Relationship | null>(null);
   const busyRef = React.useRef(false);
   const seq = React.useRef(0);
+  /** Bumped when a write starts and when it settles: a read begun under an older count is stale. */
+  const writes = React.useRef(0);
+  const nameRef = React.useRef(athleteName);
+  nameRef.current = athleteName;
 
   const commit = React.useCallback((next: Relationship | null) => {
     relRef.current = next;
@@ -88,14 +105,16 @@ export function useRelationship(athleteId: string | null): UseRelationshipResult
 
   const read = React.useCallback(
     (id: string, mine: number) => {
+      const w = writes.current;
+      const fresh = () => mine === seq.current && w === writes.current && !busyRef.current;
       void getAthleteRelationship(supabase, id)
         .then((res) => {
-          // A write started since: its own settle read wins.
-          if (mine !== seq.current || busyRef.current) return;
+          // A write started or settled since: a later read (its own settle read) wins.
+          if (!fresh()) return;
           commit(res.ok ? res.data : relRef.current ?? RELATIONSHIP_OFF);
         })
         .catch(() => {
-          if (mine === seq.current && !relRef.current) commit(RELATIONSHIP_OFF);
+          if (fresh() && !relRef.current) commit(RELATIONSHIP_OFF);
         });
     },
     [commit],
@@ -118,6 +137,7 @@ export function useRelationship(athleteId: string | null): UseRelationshipResult
       if (!athleteId || !prev || busyRef.current) return;
       if (action === "send" && !prev.canRequest) return;
       const mine = seq.current;
+      writes.current += 1;
       busyRef.current = true;
       setBusy(true);
       commit(optimisticRelationship(prev, action));
@@ -125,6 +145,8 @@ export function useRelationship(athleteId: string | null): UseRelationshipResult
         .catch((): Outcome => ({ ok: false, message: action === "unfriend" ? UNFRIEND_FAILED : "Something went wrong." }))
         .then((out) => {
           if (mine !== seq.current) return;
+          // Any read begun while this write was in flight may predate it.
+          writes.current += 1;
           busyRef.current = false;
           setBusy(false);
           if (!out.ok) {
@@ -134,12 +156,25 @@ export function useRelationship(athleteId: string | null): UseRelationshipResult
           }
           if (out.next && relRef.current) commit({ ...relRef.current, ...out.next });
           if (action === "accept" || action === "unfriend" || out.next?.status === "friends") notifyFriendsChanged();
+          // Decline and block: the block store learns of the block, so the profile hides like any block.
+          if (out.next?.status === "blocked") {
+            toast.success(MODERATION_COPY.blocked(nameRef.current));
+            notifyFriendsChanged();
+            void refreshBlocks();
+          }
           // Settle what the optimistic state cannot know (a new cooldown, the request id).
           read(athleteId, mine);
         });
     },
     [athleteId, commit, read],
   );
+
+  // Back on the profile, or back in the app: the athlete may have answered meanwhile.
+  const reread = React.useCallback(() => {
+    if (athleteId && relRef.current && !busyRef.current) read(athleteId, seq.current);
+  }, [athleteId, read]);
+  useFocusEffect(reread);
+  useForegroundEffect(reread);
 
   return { relationship, busy, act };
 }

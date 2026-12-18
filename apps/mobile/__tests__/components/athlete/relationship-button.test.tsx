@@ -24,7 +24,7 @@ const rel = (over: Partial<Relationship> = {}): Relationship => ({ enabled: true
 
 function renderButton(r: Relationship | null, busy = false) {
   const onAction = jest.fn();
-  return { onAction, ...render(<RelationshipButton relationship={r} busy={busy} onAction={onAction} />) };
+  return { onAction, ...render(<RelationshipButton relationship={r} athleteName="Tristan" busy={busy} onAction={onAction} />) };
 }
 
 describe("RelationshipButton", () => {
@@ -65,13 +65,50 @@ describe("RelationshipButton", () => {
     expect(s.queryByTestId("athlete-relationship-sheet")).toBeNull();
   });
 
-  it("incoming: Accept and Decline", () => {
+  it("incoming: Accept accepts; Decline opens the sheet (nothing sent yet)", () => {
     const s = renderButton(rel({ status: "incoming", requestId: "q" }));
-    fireEvent.press(s.getByTestId("athlete-relationship-accept"));
-    fireEvent.press(s.getByTestId("athlete-relationship-decline"));
-    expect(s.onAction.mock.calls).toEqual([["accept"], ["decline"]]);
     expect(s.getByText("Accept")).toBeTruthy();
     expect(s.getByText("Decline")).toBeTruthy();
+    fireEvent.press(s.getByTestId("athlete-relationship-accept"));
+    fireEvent.press(s.getByTestId("athlete-relationship-decline"));
+    expect(s.onAction.mock.calls).toEqual([["accept"]]);
+    expect(s.getByTestId("athlete-relationship-decline-confirm")).toBeTruthy();
+    expect(s.getByText("Decline and block")).toBeTruthy();
+  });
+
+  it("the Decline sheet: Decline declines", () => {
+    const s = renderButton(rel({ status: "incoming", requestId: "q" }));
+    fireEvent.press(s.getByTestId("athlete-relationship-decline"));
+    act(() => fireEvent.press(s.getByTestId("athlete-relationship-decline-confirm")));
+    expect(s.onAction.mock.calls).toEqual([["decline"]]);
+    expect(s.queryByTestId("athlete-relationship-sheet")).toBeNull();
+  });
+
+  it("the Decline sheet: Decline and block asks first, like Block athlete, then declines with a block", () => {
+    const s = renderButton(rel({ status: "incoming", requestId: "q" }));
+    fireEvent.press(s.getByTestId("athlete-relationship-decline"));
+    fireEvent.press(s.getByTestId("athlete-relationship-decline-block"));
+    expect(s.onAction).not.toHaveBeenCalled();
+    expect(s.getByText("Block Tristan?")).toBeTruthy();
+    act(() => fireEvent.press(s.getByTestId("athlete-relationship-block-confirm")));
+    expect(s.onAction.mock.calls).toEqual([["decline_block"]]);
+  });
+
+  it("the Decline and block confirm: Cancel closes without a write", () => {
+    const s = renderButton(rel({ status: "incoming", requestId: "q" }));
+    fireEvent.press(s.getByTestId("athlete-relationship-decline"));
+    fireEvent.press(s.getByTestId("athlete-relationship-decline-block"));
+    act(() => fireEvent.press(s.getByTestId("athlete-relationship-block-cancel")));
+    expect(s.onAction).not.toHaveBeenCalled();
+    expect(s.queryByTestId("athlete-relationship-sheet")).toBeNull();
+  });
+
+  it("the sheet's destructive actions are outlines, never a second red fill", () => {
+    const s = renderButton(rel({ status: "incoming", requestId: "q" }));
+    fireEvent.press(s.getByTestId("athlete-relationship-decline"));
+    fireEvent.press(s.getByTestId("athlete-relationship-decline-block"));
+    const node = s.getByTestId("athlete-relationship-block-confirm");
+    expect(/bg-cta/.test(JSON.stringify(node.props.className ?? node.props.style ?? ""))).toBe(false);
   });
 
   it("friends: Friends opens the sheet; Unfriend unfriends", () => {

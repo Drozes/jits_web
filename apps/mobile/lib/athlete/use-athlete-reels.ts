@@ -4,6 +4,7 @@ import { supabase } from "@/lib/supabase/client";
 import { signPosterKeys } from "@jits/shared/api/poster-signing";
 import { getAthletePublicHighlights, getHighlightFlags, type PublicHighlightItem } from "@jits/shared/api/highlight-share";
 import { onHighlightStoreReset } from "@/lib/highlight/reset-registry";
+import { isPublicSeenLocally, subscribePublicSeen } from "@/lib/highlight/use-public-reel-lane";
 import { useForegroundEffect } from "@/lib/highlight/highlight-store";
 import { PUBLIC_SIGN_REUSE_MS, PUBLIC_SIGN_TTL_S } from "@/lib/highlight/reel-pager-math";
 import { publicReelItem, type ReelItem } from "@/lib/highlight/reel-types";
@@ -16,8 +17,10 @@ import { isBlocked, useBlockState } from "@/lib/moderation/block-store";
  * athlete's winner reels only (never the viewer's own matches), newest first,
  * in pages of 12. Posters are signed like Home's public lane (900 s, re-signed
  * past 12 minutes). Seen marking stays on the viewer's public path
- * (`mark_public_highlight_seen`); the wall re-reads its loaded window on every
- * focus, so a ring the viewer cleared is gone on return.
+ * (`mark_public_highlight_seen`): a reel the viewer watched clears its ring
+ * at once from the public lanes' local seen set, and the wall also re-reads
+ * its head on every focus and foreground as a backup. A re-read only merges
+ * into the wall (it never shrinks it or drops a page loaded past the head).
  */
 
 /** One page of the wall (contract 6: pages of 12). */
@@ -118,13 +121,48 @@ function reuse(prev: readonly ProfileReel[], next: ProfileReel[]): ProfileReel[]
   });
 }
 
+/** Two cursors name the same position (a re-read may hand back an equal cursor as a new object). */
+export function sameCursor(a: ReelCursor | null, b: ReelCursor | null): boolean {
+  return a === b || (!!a && !!b && a.before === b.before && a.beforeId === b.beforeId);
+}
+
+/**
+ * Merges a re-read of the wall's head (the newest `head.length` reels, the
+ * server's order and unseen flags) into what the wall holds NOW, which may
+ * have grown since the read was asked for (a page landed meanwhile):
+ *
+ * - the head replaces the start of the wall, in the server's order;
+ * - a reel the wall holds before the last reel the head shares with it, but
+ *   missing from the head, is gone on the server and is dropped;
+ * - every reel after that point (a page loaded past the head, or reels new
+ *   uploads pushed past it) is kept, with the wall's cursor;
+ * - with no such tail the head's cursor carries on; a head with no cursor is
+ *   the server's whole list, so it is the wall.
+ */
+export function mergeHead(
+  reels: readonly ProfileReel[],
+  cursor: ReelCursor | null,
+  head: ProfileReel[],
+  headCursor: ReelCursor | null,
+): { reels: ProfileReel[]; cursor: ReelCursor | null } {
+  const fresh = reuse(reels, head);
+  if (!headCursor) return { reels: fresh, cursor: null };
+  const headIds = new Set(fresh.map((r) => r.item.highlightId));
+  let lastShared = -1;
+  reels.forEach((r, i) => {
+    if (headIds.has(r.item.highlightId)) lastShared = i;
+  });
+  const tail = reels.slice(lastShared + 1).filter((r) => !headIds.has(r.item.highlightId));
+  return tail.length > 0 ? { reels: [...fresh, ...tail], cursor } : { reels: fresh, cursor: headCursor };
+}
+
 /** Appends a page, dropping reels the wall already holds. */
 export function appendReels(prev: readonly ProfileReel[], page: readonly ProfileReel[]): ProfileReel[] {
   const had = new Set(prev.map((r) => r.item.highlightId));
   return [...prev, ...page.filter((r) => !had.has(r.item.highlightId))];
 }
 
-/** The limit of a focus re-read: the loaded window, at least one page, at most the RPC's cap. */
+/** The limit of a focus re-read (the head): the loaded window, at least one page, at most the RPC's cap. */
 export function reloadLimit(loaded: number): number {
   return Math.min(PROFILE_MAX_LIMIT, Math.max(PROFILE_PAGE_SIZE, loaded));
 }
@@ -152,17 +190,46 @@ export interface UseAthleteReelsResult {
 }
 
 const LOAD_FAILED = "Couldn't load more highlights.";
+/** After a failed page the wall's `loadMore` waits this long (a call meanwhile runs once it is over). */
+export const LOAD_MORE_COOLDOWN_MS = 3000;
+/**
+ * A failed wall page retries by itself after the cool-down, at most this many
+ * times in a row: a wall shorter than the screen gets no second end-reached.
+ */
+export const LOAD_MORE_AUTO_RETRIES = 2;
 /** The second re-read after the viewer closes, once the last seen mark has had time to land. */
 export const SEEN_SETTLE_MS = 1500;
 /** Pages a single viewer `loadMore` call may read before it settles for `[]`. */
 const MAX_EMPTY_PAGES = 5;
 
+/** A seen copy per tile, so a tile the local seen set cleared keeps one identity (memoised tiles stay put). */
+const seenCopies = new WeakMap<ProfileReel, ProfileReel>();
+function seenCopy(r: ProfileReel): ProfileReel {
+  let copy = seenCopies.get(r);
+  if (!copy) {
+    copy = { ...r, item: { ...r.item, unseen: false } };
+    seenCopies.set(r, copy);
+  }
+  return copy;
+}
+
+/** The ring off on reels watched on this device this session (the server may not have answered yet). */
+export function withLocalSeen(reels: ProfileReel[]): ProfileReel[] {
+  let changed = false;
+  const out = reels.map((r) => {
+    if (!r.item.unseen || !isPublicSeenLocally(r.item.highlightId, r.item.version)) return r;
+    changed = true;
+    return seenCopy(r);
+  });
+  return changed ? out : reels;
+}
+
 /**
  * The wall for `athleteId`. `active` is false on your own profile and while
  * a block either way hides the profile: then it reads nothing and is `off`.
  * Reads `get_highlight_flags` once (fail closed: a failed read is `off`),
- * then the first page; re-reads the loaded window on every focus and on a
- * real foreground. State is cached per viewer and athlete at module level, so
+ * then the first page; re-reads the head (up to 50) on every focus and on a
+ * real foreground and merges it in (`mergeHead`). State is cached per viewer and athlete at module level, so
  * a revisit paints warm; sign-out forgets it.
  */
 export function useAthleteReels(athleteId: string | undefined, viewerId: string | undefined, active: boolean): UseAthleteReelsResult {
@@ -173,6 +240,11 @@ export function useAthleteReels(athleteId: string | undefined, viewerId: string 
   const seq = React.useRef(0);
   const flagRef = React.useRef<boolean | null>(null);
   const moreRef = React.useRef<Promise<ProfileReel[] | null> | null>(null);
+  // The wall's paging cool-down after a failed page (see LOAD_MORE_COOLDOWN_MS).
+  const failedAt = React.useRef(0);
+  const failures = React.useRef(0);
+  const retryTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const alive = React.useRef(true);
 
   const commit = React.useCallback(
     (next: WallState) => {
@@ -188,11 +260,17 @@ export function useAthleteReels(athleteId: string | undefined, viewerId: string 
     seq.current += 1;
     flagRef.current = null;
     moreRef.current = null;
+    failedAt.current = 0;
+    failures.current = 0;
+    alive.current = true;
     const warm = key ? (walls.get(key) ?? LOADING) : OFF;
     stateRef.current = warm;
     setState(warm);
     return () => {
       seq.current += 1;
+      alive.current = false;
+      if (retryTimer.current) clearTimeout(retryTimer.current);
+      retryTimer.current = null;
     };
   }, [key]);
 
@@ -227,7 +305,10 @@ export function useAthleteReels(athleteId: string | undefined, viewerId: string 
         commit(OFF);
         return;
       }
-      commit({ phase: "ready", total: page.total, reels: reuse(stateRef.current.reels, page.reels), cursor: page.cursor });
+      // Merge into the wall as it is NOW (a page may have landed meanwhile).
+      const now = stateRef.current;
+      const merged = mergeHead(now.reels, now.cursor, page.reels, page.cursor);
+      commit({ phase: "ready", total: Math.max(page.total, merged.reels.length), reels: merged.reels, cursor: merged.cursor });
     })().catch(() => {
       if (current() && stateRef.current.phase === "loading") commit({ ...OFF, phase: "error" });
     });
@@ -259,16 +340,25 @@ export function useAthleteReels(athleteId: string | undefined, viewerId: string 
     const gen = generation;
     const run = fetchAthleteReelPage(athleteId, startCursor)
       .then((page) => {
-        if (!page || gen !== generation) return null;
+        if (!page || gen !== generation) {
+          failedAt.current = Date.now();
+          failures.current += 1;
+          return null;
+        }
+        failures.current = 0;
         const now = stateRef.current;
-        // Only append onto the window this page continues (a re-read may have replaced it).
-        if (now.cursor === startCursor && now.phase === "ready") {
+        // Only append onto the window this page continues (a re-read merges, so the cursor normally holds).
+        if (sameCursor(now.cursor, startCursor) && now.phase === "ready") {
           const reels = appendReels(now.reels, page.reels);
           commit({ ...now, reels, cursor: page.enabled ? page.cursor : null, total: page.enabled ? Math.max(page.total, reels.length) : now.total });
         }
         return page.reels;
       })
-      .catch(() => null)
+      .catch(() => {
+        failedAt.current = Date.now();
+        failures.current += 1;
+        return null;
+      })
       .finally(() => {
         if (moreRef.current === run) moreRef.current = null;
       });
@@ -276,9 +366,25 @@ export function useAthleteReels(athleteId: string | undefined, viewerId: string 
     return run;
   }, [on, athleteId, commit]);
 
+  const loadMoreRef = React.useRef<() => void>(() => undefined);
+  const retryAfter = React.useCallback((wait: number) => {
+    if (retryTimer.current || !alive.current) return;
+    retryTimer.current = setTimeout(() => {
+      retryTimer.current = null;
+      loadMoreRef.current();
+    }, Math.max(0, wait));
+  }, []);
   const loadMore = React.useCallback(() => {
-    void fetchMore();
-  }, [fetchMore]);
+    const wait = failedAt.current + LOAD_MORE_COOLDOWN_MS - Date.now();
+    if (failedAt.current > 0 && wait > 0) {
+      retryAfter(wait);
+      return;
+    }
+    void fetchMore().then((page) => {
+      if (page === null && failures.current > 0 && failures.current <= LOAD_MORE_AUTO_RETRIES) retryAfter(LOAD_MORE_COOLDOWN_MS);
+    });
+  }, [fetchMore, retryAfter]);
+  loadMoreRef.current = loadMore;
 
   const viewerLoadMore = React.useCallback(
     (shown: readonly ReelItem[]) => {
@@ -302,7 +408,7 @@ export function useAthleteReels(athleteId: string | undefined, viewerId: string 
             return fresh;
           }
           // No progress at all (the cursor did not move): stop rather than spin.
-          if (stateRef.current.cursor === before) return [];
+          if (sameCursor(stateRef.current.cursor, before)) return [];
         }
         return [];
       };
@@ -310,12 +416,17 @@ export function useAthleteReels(athleteId: string | undefined, viewerId: string 
     [fetchMore],
   );
 
+  // A reel the viewer watched clears its ring the moment it is marked, not
+  // only once a re-read brings the server's flag back.
+  const [seenTick, setSeenTick] = React.useState(0);
+  React.useEffect(() => subscribePublicSeen(() => setSeenTick((t) => t + 1)), []);
+
   const blockIds = useBlockState().ids;
   const reels = React.useMemo(() => {
-    if (blockIds.size === 0) return state.reels;
-    const out = state.reels.filter((r) => !reelHiddenByBlock(r.item, (id) => blockIds.has(id)));
-    return out.length === state.reels.length ? state.reels : out;
-  }, [state.reels, blockIds]);
+    void seenTick;
+    const shown = blockIds.size === 0 ? state.reels : state.reels.filter((r) => !reelHiddenByBlock(r.item, (id) => blockIds.has(id)));
+    return withLocalSeen(shown.length === state.reels.length ? state.reels : shown);
+  }, [state.reels, blockIds, seenTick]);
   const items = React.useMemo(() => reels.map((r) => r.item), [reels]);
 
   return {

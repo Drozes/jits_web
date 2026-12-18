@@ -18,6 +18,8 @@ export const RELATIONSHIP_COPY = {
 
 interface RelationshipButtonProps {
   relationship: Relationship | null;
+  /** The athlete's name (the Decline and block confirm title). */
+  athleteName: string;
   busy: boolean;
   onAction: (action: RelationshipAction) => void;
 }
@@ -29,10 +31,11 @@ function Note({ children }: { children: string }) {
 /**
  * The friend button on another athlete's profile (PFA M-1, boards SHIP-FR-04,
  * 05, 06 and 17). Red only for `none` (with a request allowed) and
- * `incoming`; Requested and Friends are secondary and open a sheet. Hidden
+ * `incoming`'s Accept; Requested, Friends and Decline are secondary and open
+ * a sheet (Decline offers Decline, or Decline and block). Hidden
  * while the flag is off, on your own profile and for a block you made.
  */
-export function RelationshipButton({ relationship: rel, busy, onAction }: RelationshipButtonProps) {
+export function RelationshipButton({ relationship: rel, athleteName, busy, onAction }: RelationshipButtonProps) {
   const [sheet, setSheet] = React.useState<RelationshipSheetMode | null>(null);
   if (!rel || !rel.enabled || rel.status === "self" || rel.status === "blocked") return null;
 
@@ -41,7 +44,7 @@ export function RelationshipButton({ relationship: rel, busy, onAction }: Relati
     body = (
       <View className="flex-row gap-2">
         <Button testID="athlete-relationship-accept" className="flex-1" label={RELATIONSHIP_COPY.accept} busy={busy} onPress={() => onAction("accept")} />
-        <Button testID="athlete-relationship-decline" className="flex-1" variant="secondary" label={RELATIONSHIP_COPY.decline} disabled={busy} onPress={() => onAction("decline")} />
+        <Button testID="athlete-relationship-decline" className="flex-1" variant="secondary" label={RELATIONSHIP_COPY.decline} disabled={busy} onPress={() => setSheet("decline")} />
       </View>
     );
   } else if (rel.status === "outgoing") {
@@ -70,10 +73,11 @@ export function RelationshipButton({ relationship: rel, busy, onAction }: Relati
       {body}
       <RelationshipSheet
         mode={sheet}
+        athleteName={athleteName}
         onClose={() => setSheet(null)}
-        onConfirm={(mode) => {
+        onConfirm={(action) => {
           setSheet(null);
-          onAction(mode);
+          onAction(action);
         }}
       />
     </View>

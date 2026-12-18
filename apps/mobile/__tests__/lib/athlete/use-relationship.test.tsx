@@ -2,9 +2,29 @@
  * useRelationship (PFA M-1, contract 5 and 6): the profile's friend button
  * state. Read once per athlete; each action shows its result at once and
  * rolls back with the server's message when the write fails; one write at a
- * time; Add friend is inert while a cooldown applies.
+ * time; Add friend is inert while a cooldown applies; a stale read never
+ * lands over a newer write; focus and foreground re-read; Decline and block.
  */
 import { act, renderHook } from "@testing-library/react-native";
+
+const mockFocus: (() => void)[] = [];
+jest.mock("expo-router", () => ({
+  useFocusEffect: (cb: () => void) => {
+    const R = require("react");
+    R.useEffect(() => {
+      mockFocus.push(cb);
+      cb();
+    }, [cb]);
+  },
+}));
+let mockForeground: (() => void) | null = null;
+jest.mock("@/lib/highlight/highlight-store", () => ({
+  useForegroundEffect: (cb: () => void) => {
+    mockForeground = cb;
+  },
+}));
+const mockRefreshBlocks = jest.fn(() => Promise.resolve(true));
+jest.mock("@/lib/moderation/block-store", () => ({ refreshBlocks: () => mockRefreshBlocks() }));
 
 jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 const mockToast = { error: jest.fn(), success: jest.fn(), info: jest.fn() };
@@ -56,6 +76,8 @@ async function mounted(start: Relationship) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockFocus.length = 0;
+  mockForeground = null;
   mockApi.get.mockResolvedValue(ok(rel()));
 });
 
@@ -66,6 +88,7 @@ describe("optimisticRelationship", () => {
     ["accept", "incoming", "friends"],
     ["decline", "incoming", "none"],
     ["unfriend", "friends", "none"],
+    ["decline_block", "incoming", "blocked"],
   ] as const)("%s: %s -> %s", (action, from, to) => {
     expect(optimisticRelationship(rel({ status: from, requestId: "q" }), action).status).toBe(to);
   });
@@ -156,8 +179,35 @@ describe("useRelationship", () => {
     mockApi.decline.mockResolvedValueOnce(ok({ declined: true, blocked: false }));
     act(() => result.current.act("decline"));
     await settle();
-    expect(mockApi.decline).toHaveBeenCalledWith({}, "rival");
+    expect(mockApi.decline).toHaveBeenCalledWith({}, "rival", undefined);
     expect(result.current.relationship?.status).toBe("none");
+    expect(mockRefreshBlocks).not.toHaveBeenCalled();
+  });
+
+  it("Decline and block: declines with a block, hides the button (blocked), tells the block store, toasts", async () => {
+    mockApi.get.mockResolvedValueOnce(ok(rel({ status: "incoming", requestId: "q2" })));
+    const { result } = renderHook(() => useRelationship("rival", "Tristan"));
+    await settle();
+    mockApi.decline.mockResolvedValueOnce(ok({ declined: true, blocked: true }));
+    mockApi.get.mockResolvedValueOnce(ok(rel({ status: "blocked", canRequest: false })));
+    act(() => result.current.act("decline_block"));
+    expect(result.current.relationship?.status).toBe("blocked");
+    await settle();
+    expect(mockApi.decline).toHaveBeenCalledWith({}, "rival", { block: true });
+    expect(result.current.relationship?.status).toBe("blocked");
+    expect(mockRefreshBlocks).toHaveBeenCalledTimes(1);
+    expect(mockNotify).toHaveBeenCalled();
+    expect(mockToast.success).toHaveBeenCalledWith("You blocked Tristan.");
+  });
+
+  it("Decline and block that fails rolls back to the request with the server's message", async () => {
+    const { result } = await mounted(rel({ status: "incoming", requestId: "q2" }));
+    mockApi.decline.mockResolvedValueOnce(fail("This request is no longer open."));
+    act(() => result.current.act("decline_block"));
+    await settle();
+    expect(result.current.relationship).toMatchObject({ status: "incoming", requestId: "q2" });
+    expect(mockToast.error).toHaveBeenCalledWith("This request is no longer open.");
+    expect(mockRefreshBlocks).not.toHaveBeenCalled();
   });
 
   it("Unfriend calls removeFriend; a failure rolls back with the unfriend copy", async () => {
@@ -187,6 +237,94 @@ describe("useRelationship", () => {
     act(() => result.current.act("accept"));
     act(() => result.current.act("decline"));
     expect(mockApi.decline).not.toHaveBeenCalled();
+  });
+
+  it("a stale settle read never lands over a newer write (two writes, reads settling out of order)", async () => {
+    const { result } = await mounted(rel());
+    // Write 1: send. Its settle read (r1) hangs.
+    let r1!: (v: unknown) => void;
+    mockApi.send.mockResolvedValueOnce(ok({ status: "requested", requestId: "q1" }));
+    mockApi.get.mockReturnValueOnce(new Promise((r) => (r1 = r)));
+    act(() => result.current.act("send"));
+    await settle();
+    expect(result.current.relationship?.status).toBe("outgoing");
+    // Write 2: cancel. Its settle read (r2) hangs too.
+    let r2!: (v: unknown) => void;
+    mockApi.cancel.mockResolvedValueOnce(ok({ cancelled: true }));
+    mockApi.get.mockReturnValueOnce(new Promise((r) => (r2 = r)));
+    act(() => result.current.act("cancel"));
+    await settle();
+    expect(result.current.relationship?.status).toBe("none");
+    // r2 (the newest) lands first, then r1 (from before the cancel) lands late.
+    r2(ok(rel({ status: "none" })));
+    await settle();
+    r1(ok(rel({ status: "outgoing", requestId: "q1" })));
+    await settle();
+    expect(result.current.relationship?.status).toBe("none");
+  });
+
+  it("a stale settle read is dropped even when it lands before the newer write's read", async () => {
+    const { result } = await mounted(rel());
+    let r1!: (v: unknown) => void;
+    mockApi.send.mockResolvedValueOnce(ok({ status: "requested", requestId: "q1" }));
+    mockApi.get.mockReturnValueOnce(new Promise((r) => (r1 = r)));
+    act(() => result.current.act("send"));
+    await settle();
+    let w2!: (v: unknown) => void;
+    mockApi.cancel.mockReturnValueOnce(new Promise((r) => (w2 = r)));
+    act(() => result.current.act("cancel"));
+    // r1 lands while the cancel is in flight, then after it: both times stale.
+    r1(ok(rel({ status: "outgoing", requestId: "q1" })));
+    await settle();
+    expect(result.current.relationship?.status).toBe("none");
+    mockApi.get.mockResolvedValueOnce(ok(rel({ status: "none" })));
+    w2(ok({ cancelled: true }));
+    await settle();
+    expect(result.current.relationship?.status).toBe("none");
+  });
+
+  it("a focus read begun before a write is dropped when it lands after the write", async () => {
+    const { result } = await mounted(rel({ status: "incoming", requestId: "q2" }));
+    let stale!: (v: unknown) => void;
+    mockApi.get.mockReturnValueOnce(new Promise((r) => (stale = r)));
+    act(() => mockFocus[mockFocus.length - 1]());
+    mockApi.accept.mockResolvedValueOnce(ok({ status: "friends" }));
+    mockApi.get.mockResolvedValueOnce(ok(rel({ status: "friends" })));
+    act(() => result.current.act("accept"));
+    await settle();
+    expect(result.current.relationship?.status).toBe("friends");
+    stale(ok(rel({ status: "incoming", requestId: "q2" })));
+    await settle();
+    expect(result.current.relationship?.status).toBe("friends");
+  });
+
+  it("re-reads on focus and on foreground (the athlete may have answered meanwhile)", async () => {
+    const { result } = await mounted(rel({ status: "outgoing", requestId: "q1" }));
+    expect(mockApi.get).toHaveBeenCalledTimes(1);
+    mockApi.get.mockResolvedValueOnce(ok(rel({ status: "friends" })));
+    act(() => mockFocus[mockFocus.length - 1]());
+    await settle();
+    expect(mockApi.get).toHaveBeenCalledTimes(2);
+    expect(result.current.relationship?.status).toBe("friends");
+    mockApi.get.mockResolvedValueOnce(ok(rel({ status: "none" })));
+    act(() => mockForeground?.());
+    await settle();
+    expect(mockApi.get).toHaveBeenCalledTimes(3);
+    expect(result.current.relationship?.status).toBe("none");
+  });
+
+  it("no focus re-read while a write is in flight, nor before the first read", async () => {
+    let first!: (v: unknown) => void;
+    mockApi.get.mockReturnValueOnce(new Promise((r) => (first = r)));
+    const { result } = renderHook(() => useRelationship("rival"));
+    act(() => mockFocus[mockFocus.length - 1]());
+    expect(mockApi.get).toHaveBeenCalledTimes(1);
+    first(ok(rel()));
+    await settle();
+    mockApi.send.mockReturnValueOnce(new Promise(() => undefined));
+    act(() => result.current.act("send"));
+    act(() => mockFocus[mockFocus.length - 1]());
+    expect(mockApi.get).toHaveBeenCalledTimes(1);
   });
 
   it("a thrown write rolls back too", async () => {

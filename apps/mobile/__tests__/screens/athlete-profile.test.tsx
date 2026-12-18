@@ -58,10 +58,18 @@ jest.mock("@/lib/athlete/use-relationship", () => ({
     return { relationship: null, busy: false, act: jest.fn() };
   },
 }));
+const mockReelWall = jest.fn();
 jest.mock("@/components/athlete/reel-wall", () => ({
-  ReelWall: () => {
+  ReelWall: (props: { showGrid: boolean; header: React.ReactNode; footer?: React.ReactNode }) => {
+    mockReelWall(props);
     const RN = require("react-native");
-    return <RN.View testID="reel-wall-stub" />;
+    return (
+      <RN.View testID="profile-list-stub">
+        {props.header}
+        {props.showGrid ? <RN.View testID="reel-wall-stub" /> : null}
+        {props.footer}
+      </RN.View>
+    );
   },
 }));
 jest.mock("@/components/athlete/competitor-header", () => ({ CompetitorHeader: () => null }));
@@ -233,21 +241,21 @@ describe("AthleteProfileScreen", () => {
       expect(mockUseRelationship).toHaveBeenLastCalledWith("rival-1");
     });
 
-    it("scrolling near the end of the Highlights tab loads the next page; the Head to head tab never does", async () => {
+    it("one virtualized scroll: the wall's grid only on the Highlights tab, Head to head under the header otherwise", async () => {
       mockWallPhase = "ready";
       const s = render(<AthleteProfileScreen />);
       await act(async () => {});
-      const scroll = (y: number) =>
-        fireEvent.scroll(s.UNSAFE_getByType(require("react-native").ScrollView), {
-          nativeEvent: { contentOffset: { y }, layoutMeasurement: { height: 800 }, contentSize: { height: 3000 } },
-        });
-      scroll(100);
-      expect(mockLoadMore).not.toHaveBeenCalled();
-      scroll(1700);
-      expect(mockLoadMore).toHaveBeenCalledTimes(1);
+      expect(s.getByTestId("profile-list-stub")).toBeTruthy();
+      expect(mockReelWall).toHaveBeenLastCalledWith(expect.objectContaining({ showGrid: true }));
       fireEvent.press(s.getByTestId("athlete-tab-h2h"));
-      scroll(2200);
-      expect(mockLoadMore).toHaveBeenCalledTimes(1);
+      expect(mockReelWall).toHaveBeenLastCalledWith(expect.objectContaining({ showGrid: false }));
+    });
+
+    it("a blocked profile is a plain scroll with the blocked state, no wall", async () => {
+      __resetBlocksForTests({ athleteId: "me-1", loaded: true, settled: true, ids: new Set(["rival-1"]) });
+      const s = render(<AthleteProfileScreen />);
+      await act(async () => {});
+      expect(s.queryByTestId("profile-list-stub")).toBeNull();
     });
 
     it("Report photo is offered only when the athlete has a photo", async () => {

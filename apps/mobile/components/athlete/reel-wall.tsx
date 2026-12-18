@@ -1,7 +1,7 @@
 import * as React from "react";
-import { Text, useWindowDimensions, View } from "react-native";
+import { FlatList, Text, useWindowDimensions, View, type ListRenderItem } from "react-native";
 import { useRouter } from "expo-router";
-import type { UseAthleteReelsResult } from "@/lib/athlete/use-athlete-reels";
+import type { ProfileReel, UseAthleteReelsResult } from "@/lib/athlete/use-athlete-reels";
 import { registerReelRow } from "@/lib/highlight/reel-row-registry";
 import { posterRectInCell, type Rect } from "@/lib/highlight/viewer-transition-math";
 import { openReelFromLane } from "@/components/reels/open-reel";
@@ -14,6 +14,11 @@ const SCREEN_PAD = 16;
 const INSET = RING_WIDTH + RING_GAP;
 /** A second tap within this window is ignored (the viewer is already on its way). */
 const OPEN_GUARD_MS = 600;
+/** The next page loads once the end is this many screen heights away (also fires on a wall shorter than the screen). */
+export const END_REACHED_THRESHOLD = 1;
+/** Space between the profile's sections (the header blocks, the wall, Head to head). */
+const SECTION_GAP = 24;
+const ROW_GAP = 12;
 
 export const REEL_WALL_COPY = { emptyTitle: "NO PUBLIC REELS YET", emptyBody: "Next win, next reel." } as const;
 
@@ -27,14 +32,26 @@ export function wallPosterWidth(screenWidth: number): number {
   return Math.floor((screenWidth - SCREEN_PAD * 2 + INSET * 2) / 3) - INSET * 2;
 }
 
+interface ReelWallProps {
+  wall: UseAthleteReelsResult;
+  /** The Highlights tab is showing: the grid, its count label, the empty state and paging. */
+  showGrid: boolean;
+  /** Everything above the wall (the profile header, the friend button, the tabs). */
+  header: React.ReactNode;
+  /** Content under the wall (Head to head while that tab is active). */
+  footer?: React.ReactNode;
+}
+
 /**
- * An athlete's reel wall (PFA M-1, board SHIP-PH-1): three columns of 9:16
- * posters, the count label, and the empty state. A tap opens the stories
- * viewer on lane `profile` through the one seam Home uses
- * (`openReelFromLane`), with the wall's paging as its `loadMore`; the wall
- * registers the `profile` row so the viewer zooms from and back to the tile.
+ * The athlete profile's one scroll and its reel wall (PFA M-1, board
+ * SHIP-PH-1): a virtualized three-column grid of 9:16 posters under the
+ * profile header, with the count label, the empty state and paging on end
+ * reached. A tap opens the stories viewer on lane `profile` through the one
+ * seam Home uses (`openReelFromLane`), with the wall's paging as its
+ * `loadMore`; the wall registers the `profile` row so the viewer zooms from
+ * and back to the tile (a tile scrolled out of the rendered window fades).
  */
-export function ReelWall({ wall }: { wall: UseAthleteReelsResult }) {
+export function ReelWall({ wall, showGrid, header, footer }: ReelWallProps) {
   const router = useRouter();
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const posterWidth = wallPosterWidth(screenWidth);
@@ -77,42 +94,74 @@ export function ReelWall({ wall }: { wall: UseAthleteReelsResult }) {
     [posterRect],
   );
 
+  // The latest wall for a tap, so `open` (and the rendered rows) stay put across renders.
+  const wallRef = React.useRef(wall);
+  wallRef.current = wall;
   const open = React.useCallback(
     async (index: number) => {
-      const item = wall.items[index];
+      const w = wallRef.current;
+      const item = w.items[index];
       if (!item || opening.current) return;
       opening.current = true;
       setTimeout(() => {
         opening.current = false;
       }, OPEN_GUARD_MS);
       const originRect = await posterRect(item.highlightId);
-      wall.noteViewerOpened();
-      openReelFromLane(router, { items: wall.items, startIndex: index, lane: "profile", loadMore: wall.viewerLoadMore(wall.items), originRect });
+      w.noteViewerOpened();
+      openReelFromLane(router, { items: w.items, startIndex: index, lane: "profile", loadMore: w.viewerLoadMore(w.items), originRect });
     },
-    [wall, router, posterRect],
+    [router, posterRect],
   );
 
-  if (wall.reels.length === 0) {
-    return (
-      <View className="items-center gap-1 py-8" testID="athlete-reels-empty">
-        <Text className="font-heading text-small text-ink uppercase tracking-caps">{REEL_WALL_COPY.emptyTitle}</Text>
-        <Text className="font-body text-small text-ink-2">{REEL_WALL_COPY.emptyBody}</Text>
+  const renderItem = React.useCallback<ListRenderItem<ProfileReel>>(
+    ({ item: reel, index }) => (
+      <View style={{ width: poster.width + INSET * 2, marginBottom: ROW_GAP }}>
+        <ReelWallTile reel={reel} posterWidth={poster.width} hidden={hiddenId === reel.item.highlightId} onPress={() => void open(index)} cellRef={cellRef(reel.item.highlightId)} />
       </View>
-    );
-  }
+    ),
+    [poster.width, hiddenId, open, cellRef],
+  );
 
-  return (
-    <View className="gap-3" testID="athlete-reel-wall">
-      <Text className="font-mono-medium text-micro text-ink-3 tracking-caps tabular-nums" testID="athlete-reel-count">
-        {reelCountLabel(wall.total)}
-      </Text>
-      <View className="flex-row flex-wrap" style={{ marginHorizontal: -INSET, rowGap: 12 }}>
-        {wall.reels.map((reel, i) => (
-          <View key={reel.item.highlightId} style={{ width: poster.width + INSET * 2 }}>
-            <ReelWallTile reel={reel} posterWidth={poster.width} hidden={hiddenId === reel.item.highlightId} onPress={() => void open(i)} cellRef={cellRef(reel.item.highlightId)} />
-          </View>
-        ))}
-      </View>
+  const grid = showGrid && wall.reels.length > 0;
+  const listHeader = (
+    <View style={{ gap: SECTION_GAP, paddingBottom: grid ? ROW_GAP : 0 }}>
+      {header}
+      {grid ? (
+        <View testID="athlete-reel-wall">
+          <Text className="font-mono-medium text-micro text-ink-3 tracking-caps tabular-nums" testID="athlete-reel-count">
+            {reelCountLabel(wall.total)}
+          </Text>
+        </View>
+      ) : null}
     </View>
   );
+  const empty = showGrid ? (
+    <View className="items-center gap-1 py-8" style={{ marginTop: ROW_GAP }} testID="athlete-reels-empty">
+      <Text className="font-heading text-small text-ink uppercase tracking-caps">{REEL_WALL_COPY.emptyTitle}</Text>
+      <Text className="font-body text-small text-ink-2">{REEL_WALL_COPY.emptyBody}</Text>
+    </View>
+  ) : null;
+
+  return (
+    <FlatList
+      testID="athlete-profile-list"
+      data={showGrid ? wall.reels : EMPTY}
+      keyExtractor={keyOf}
+      renderItem={renderItem}
+      numColumns={3}
+      columnWrapperStyle={{ marginHorizontal: -INSET }}
+      extraData={renderItem}
+      ListHeaderComponent={listHeader}
+      ListEmptyComponent={empty}
+      ListFooterComponent={footer ? <View style={{ gap: SECTION_GAP, paddingTop: SECTION_GAP }}>{footer}</View> : null}
+      onEndReached={showGrid && wall.hasMore ? wall.loadMore : undefined}
+      onEndReachedThreshold={END_REACHED_THRESHOLD}
+      initialNumToRender={6}
+      windowSize={7}
+      contentContainerStyle={{ padding: SCREEN_PAD, paddingBottom: 32 }}
+    />
+  );
 }
+
+const EMPTY: ProfileReel[] = [];
+const keyOf = (r: ProfileReel) => r.item.highlightId;
