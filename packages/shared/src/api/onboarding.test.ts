@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import {
   getMyLegalAcceptance,
+  isAcceptanceSatisfied,
   getPublicFlags,
   mapOnboardingRpcError,
   parseMyLegalAcceptance,
@@ -68,12 +69,24 @@ describe("recordLegalAcceptance", () => {
 
   it("sends the contract's argument names and parses the record", async () => {
     const { client, rpc } = rpcClient({
-      data: { accepted_at: "2026-12-18T10:00:00Z", terms_version: "9d3bb596e3e5" },
+      data: {
+        accepted_at: "2026-12-18T10:00:00Z",
+        terms_version: "9d3bb596e3e5",
+        privacy_version: "abc123",
+        already_recorded: false,
+        legacy_ack_written: true,
+      },
       error: null,
     });
     await expect(recordLegalAcceptance(client, params)).resolves.toEqual({
       ok: true,
-      data: { acceptedAt: "2026-12-18T10:00:00Z", termsVersion: "9d3bb596e3e5" },
+      data: {
+        acceptedAt: "2026-12-18T10:00:00Z",
+        termsVersion: "9d3bb596e3e5",
+        privacyVersion: "abc123",
+        alreadyRecorded: false,
+        legacyAckWritten: true,
+      },
     });
     expect(rpc).toHaveBeenCalledWith("record_legal_acceptance", {
       p_terms_version: "9d3bb596e3e5",
@@ -88,10 +101,14 @@ describe("recordLegalAcceptance", () => {
 
   it("maps each refusal hint to its own code", async () => {
     const cases: Array<[string, string]> = [
-      ["athlete_not_found", "ATHLETE_NOT_FOUND"],
-      ["consent_required", "CONSENT_REQUIRED"],
-      ["legal_version_unknown", "INVALID_ARGUMENTS"],
       ["not_authenticated", "NOT_AUTHORIZED"],
+      ["no_athlete", "ATHLETE_NOT_FOUND"],
+      ["consent_required", "CONSENT_REQUIRED"],
+      ["unknown_legal_version", "INVALID_ARGUMENTS"],
+      ["invalid_platform", "INVALID_ARGUMENTS"],
+      ["invalid_flow", "INVALID_ARGUMENTS"],
+      ["invalid_app_version", "INVALID_ARGUMENTS"],
+      ["legacy_waiver_missing", "UNKNOWN"],
     ];
     for (const [hint, code] of cases) {
       const { client } = rpcClient({ data: null, error: pgError("P0001", hint) });
@@ -114,36 +131,55 @@ describe("recordLegalAcceptance", () => {
   });
 });
 
+const SERVER_ROW = {
+  has_acceptance: true,
+  is_current: true,
+  accepted_at: "2026-12-18T10:00:00Z",
+  terms_version: "t1",
+  privacy_version: "p1",
+  flow: "signup_gk",
+  current_terms_version: "t1",
+  current_privacy_version: "p1",
+};
+
 describe("getMyLegalAcceptance", () => {
-  it("parses the flat shape", async () => {
-    const { client, rpc } = rpcClient({
-      data: { terms_version: "t1", privacy_version: "p1", accepted_at: "2026-12-18T10:00:00Z", is_current: true },
-      error: null,
-    });
+  it("parses the contract shape", async () => {
+    const { client, rpc } = rpcClient({ data: SERVER_ROW, error: null });
     await expect(getMyLegalAcceptance(client)).resolves.toEqual({
       ok: true,
       data: {
+        hasAcceptance: true,
         isCurrent: true,
-        latest: { termsVersion: "t1", privacyVersion: "p1", acceptedAt: "2026-12-18T10:00:00Z" },
+        acceptedAt: "2026-12-18T10:00:00Z",
+        termsVersion: "t1",
+        privacyVersion: "p1",
+        flow: "signup_gk",
+        currentTermsVersion: "t1",
+        currentPrivacyVersion: "p1",
       },
     });
     expect(rpc).toHaveBeenCalledWith("get_my_legal_acceptance");
   });
 
-  it("parses a { latest, is_current } wrapper and an outdated acceptance", () => {
-    expect(
-      parseMyLegalAcceptance({ latest: { terms_version: "old", privacy_version: "p0", accepted_at: null }, is_current: false }),
-    ).toEqual({ isCurrent: false, latest: { termsVersion: "old", privacyVersion: "p0", acceptedAt: null } });
+  it("no acceptance keeps the server's current versions", () => {
+    const parsed = parseMyLegalAcceptance({
+      has_acceptance: false,
+      is_current: false,
+      accepted_at: null,
+      terms_version: null,
+      privacy_version: null,
+      flow: null,
+      current_terms_version: "t2",
+      current_privacy_version: "p2",
+    });
+    expect(parsed).toMatchObject({ hasAcceptance: false, isCurrent: false, termsVersion: null, currentTermsVersion: "t2" });
   });
 
-  it("null, {} or { latest: null } means no acceptance", () => {
-    for (const data of [null, {}, { latest: null, is_current: false }]) {
-      expect(parseMyLegalAcceptance(data)).toEqual({ isCurrent: false, latest: null });
+  it("null or {} means no acceptance; is_current without a version never reads as current", () => {
+    for (const data of [null, {}, { is_current: true }, { has_acceptance: true, is_current: true }]) {
+      expect(parseMyLegalAcceptance(data)).toMatchObject({ hasAcceptance: false, isCurrent: false });
     }
-  });
-
-  it("is_current without a version never reads as current", () => {
-    expect(parseMyLegalAcceptance({ is_current: true })).toEqual({ isCurrent: false, latest: null });
+    expect(parseMyLegalAcceptance("nope")).toBeNull();
   });
 
   it("an RPC error is mapped, never thrown", async () => {
@@ -151,6 +187,32 @@ describe("getMyLegalAcceptance", () => {
     const res = await getMyLegalAcceptance(client);
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.code).toBe("RPC_MISSING");
+  });
+});
+
+describe("isAcceptanceSatisfied (S1 contract rule 2)", () => {
+  const bundle = { termsVersion: "t1", privacyVersion: "p1" };
+  const parse = (over: Record<string, unknown>) => parseMyLegalAcceptance({ ...SERVER_ROW, ...over })!;
+
+  it("a current acceptance is satisfied", () => {
+    expect(isAcceptanceSatisfied(parse({}), bundle)).toBe(true);
+    expect(isAcceptanceSatisfied(parse({}), { termsVersion: "t0", privacyVersion: "p0" })).toBe(true);
+  });
+
+  it("an old bundle after a server legal bump: its own recorded pair counts (no Agreement loop)", () => {
+    const afterBump = parse({ is_current: false, current_terms_version: "t2", current_privacy_version: "p2" });
+    expect(isAcceptanceSatisfied(afterBump, bundle)).toBe(true);
+  });
+
+  it("an outdated pair this bundle does not show is not satisfied", () => {
+    const outdated = parse({ is_current: false, terms_version: "t0" });
+    expect(isAcceptanceSatisfied(outdated, bundle)).toBe(false);
+    const halfMatch = parse({ is_current: false, privacy_version: "p0" });
+    expect(isAcceptanceSatisfied(halfMatch, bundle)).toBe(false);
+  });
+
+  it("no acceptance is never satisfied", () => {
+    expect(isAcceptanceSatisfied(parseMyLegalAcceptance(null)!, bundle)).toBe(false);
   });
 });
 

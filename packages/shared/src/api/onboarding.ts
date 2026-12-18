@@ -6,8 +6,12 @@
  *   `feature_flags` keys (initially only `signup_gk`). It runs before sign-in.
  * - `record_legal_acceptance(...)`: the versioned two-box consent record (and
  *   the legacy `app-liability-v1` acknowledgement, written by the RPC).
- * - `get_my_legal_acceptance()`: the caller's latest acceptance and whether it
- *   matches the current versions (the step resolver reads it).
+ * - `get_my_legal_acceptance()`: the caller's latest acceptance, whether it
+ *   matches the server's current versions, and those versions.
+ *
+ * Contract: jr_be `feat/signup-gk-s1` (3ef5577). The client always sends the
+ * EN canonical versions (`TERMS_EN.version`, `PRIVACY_EN.version`) whatever
+ * language it displays; FR versions are not seeded server-side.
  *
  * The RPCs are newer than the generated types until jr_be-zbl4 is applied and
  * `npm run db:types` runs, so calls go through an untyped view of the client
@@ -15,10 +19,10 @@
  * without the RPC (an old database) is `RPC_MISSING`, so the caller fails
  * closed to the old signup.
  *
- * Refusal HINTs this client maps (the S1 contract; keep in step with the
- * migration): `athlete_not_found`, `consent_required` (a box was false),
- * `legal_version_unknown` (a version pair the server does not list),
- * `not_authenticated` (anon caller).
+ * Refusal HINTs of `record_legal_acceptance` (the S1 contract, see
+ * `ONBOARDING_HINTS`): `not_authenticated`, `invalid_platform`,
+ * `invalid_flow`, `invalid_app_version`, `no_athlete`, `consent_required`,
+ * `unknown_legal_version`, `legacy_waiver_missing`.
  */
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "../types/database";
@@ -46,26 +50,50 @@ export interface RecordLegalAcceptanceParams {
   flow: LegalAcceptanceFlow;
 }
 
+/** `record_legal_acceptance()` reply. */
 export interface LegalAcceptanceRecord {
   acceptedAt: string;
   termsVersion: string;
+  privacyVersion: string | null;
+  /** True when this exact version pair was already on file (idempotent repeat). */
+  alreadyRecorded: boolean;
+  /** True when the legacy `app-liability-v1` acknowledgement was written too. */
+  legacyAckWritten: boolean;
 }
 
-/** The caller's latest acceptance; `latest` null when there is none. */
+/** `get_my_legal_acceptance()` reply. Version fields are null when there is no acceptance. */
 export interface MyLegalAcceptance {
+  hasAcceptance: boolean;
+  /** The recorded pair equals the server's current pair. */
   isCurrent: boolean;
-  latest: { termsVersion: string; privacyVersion: string | null; acceptedAt: string | null } | null;
+  acceptedAt: string | null;
+  termsVersion: string | null;
+  privacyVersion: string | null;
+  flow: string | null;
+  currentTermsVersion: string | null;
+  currentPrivacyVersion: string | null;
+}
+
+/** The legal versions a bundle displays and sends (always the EN canonical ones). */
+export interface BundleLegalVersions {
+  termsVersion: string;
+  privacyVersion: string;
 }
 
 /** Spec 7.3: one code per refusal of the onboarding RPCs. */
 export const ONBOARDING_HINTS: Readonly<Record<string, { code: DomainErrorCode; message: string }>> = {
-  athlete_not_found: { code: "ATHLETE_NOT_FOUND", message: "We couldn't find your profile. Try again." },
+  not_authenticated: { code: "NOT_AUTHORIZED", message: "Sign in again to continue." },
+  no_athlete: { code: "ATHLETE_NOT_FOUND", message: "We couldn't find your profile. Try again." },
   consent_required: { code: "CONSENT_REQUIRED", message: "Tick both boxes to continue" },
-  legal_version_unknown: {
+  unknown_legal_version: {
     code: "INVALID_ARGUMENTS",
     message: "These terms have been updated. Update the app and try again.",
   },
-  not_authenticated: { code: "NOT_AUTHORIZED", message: "Sign in again to continue." },
+  invalid_platform: { code: "INVALID_ARGUMENTS", message: "Something went wrong. Try again." },
+  invalid_flow: { code: "INVALID_ARGUMENTS", message: "Something went wrong. Try again." },
+  invalid_app_version: { code: "INVALID_ARGUMENTS", message: "Something went wrong. Try again." },
+  // Server setup problem (the legacy waiver row is missing): nothing the athlete can fix.
+  legacy_waiver_missing: { code: "UNKNOWN", message: "Something went wrong on our side. Try again soon." },
 };
 
 /** Maps a PostgREST error from an onboarding RPC (spec 7.3 hints first, then the shared table). */
@@ -151,26 +179,66 @@ export async function recordLegalAcceptance(
     const acceptedAt = str(data.accepted_at);
     const termsVersion = str(data.terms_version);
     if (!acceptedAt || !termsVersion) return { ok: false, error: UNEXPECTED };
-    return { ok: true, data: { acceptedAt, termsVersion } };
+    return {
+      ok: true,
+      data: {
+        acceptedAt,
+        termsVersion,
+        privacyVersion: str(data.privacy_version),
+        alreadyRecorded: data.already_recorded === true,
+        legacyAckWritten: data.legacy_ack_written === true,
+      },
+    };
   } catch (err) {
     return thrown(err);
   }
 }
 
+const NO_ACCEPTANCE: MyLegalAcceptance = {
+  hasAcceptance: false,
+  isCurrent: false,
+  acceptedAt: null,
+  termsVersion: null,
+  privacyVersion: null,
+  flow: null,
+  currentTermsVersion: null,
+  currentPrivacyVersion: null,
+};
+
 /**
- * Parses `get_my_legal_acceptance()`. Accepts the flat shape
- * `{ terms_version, privacy_version, accepted_at, is_current }` or a
- * `{ latest: {...}, is_current }` wrapper; null or `{}` means no acceptance.
+ * Parses `get_my_legal_acceptance()`: `{ has_acceptance, is_current,
+ * accepted_at, terms_version, privacy_version, flow, current_terms_version,
+ * current_privacy_version }`. Null means no acceptance; an acceptance without a
+ * terms version never reads as one.
  */
 export function parseMyLegalAcceptance(data: unknown): MyLegalAcceptance | null {
-  if (data === null || data === undefined) return { isCurrent: false, latest: null };
+  if (data === null || data === undefined) return NO_ACCEPTANCE;
   if (!isRecord(data)) return null;
-  const row = isRecord(data.latest) ? data.latest : data.latest === null ? null : data;
-  const termsVersion = row ? str(row.terms_version) : null;
-  const latest = termsVersion
-    ? { termsVersion, privacyVersion: str(row?.privacy_version), acceptedAt: str(row?.accepted_at) }
-    : null;
-  return { isCurrent: latest !== null && data.is_current === true, latest };
+  const termsVersion = str(data.terms_version);
+  const hasAcceptance = data.has_acceptance === true && termsVersion !== null;
+  return {
+    hasAcceptance,
+    isCurrent: hasAcceptance && data.is_current === true,
+    acceptedAt: hasAcceptance ? str(data.accepted_at) : null,
+    termsVersion: hasAcceptance ? termsVersion : null,
+    privacyVersion: hasAcceptance ? str(data.privacy_version) : null,
+    flow: hasAcceptance ? str(data.flow) : null,
+    currentTermsVersion: str(data.current_terms_version),
+    currentPrivacyVersion: str(data.current_privacy_version),
+  };
+}
+
+/**
+ * Whether the Agreement step is done for THIS bundle (S1 contract rule 2): an
+ * acceptance that is current on the server, or one whose recorded pair equals
+ * the versions this bundle shows and sends. The second half stops a loop on an
+ * old bundle after a server-side legal bump: it could only ever re-record its
+ * own (now outdated) versions, so Agreement would never read as done.
+ */
+export function isAcceptanceSatisfied(acceptance: MyLegalAcceptance, bundle: BundleLegalVersions): boolean {
+  if (!acceptance.hasAcceptance) return false;
+  if (acceptance.isCurrent) return true;
+  return acceptance.termsVersion === bundle.termsVersion && acceptance.privacyVersion === bundle.privacyVersion;
 }
 
 /** The caller's latest acceptance and whether it is current (spec 7.3). Never throws. */

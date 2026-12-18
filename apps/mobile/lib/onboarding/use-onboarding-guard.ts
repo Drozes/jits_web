@@ -16,12 +16,13 @@
  */
 import * as React from "react";
 import { useRouter } from "expo-router";
-import { getMyLegalAcceptance } from "@jits/shared/api/onboarding";
+import { getMyLegalAcceptance, isAcceptanceSatisfied } from "@jits/shared/api/onboarding";
 import { getCurrentAthleteResult } from "@jits/shared/api/queries";
 import { track } from "@/lib/analytics";
 import { useAuth } from "@/lib/auth/hooks";
 import { usePendingInvite } from "@/lib/invites/use-pending-invite";
 import { supabase } from "@/lib/supabase/client";
+import { BUNDLE_LEGAL_VERSIONS } from "./legal-versions";
 import {
   ONBOARDING_STEP_INDEX,
   isScreenAllowed,
@@ -42,10 +43,15 @@ export type OnboardingGuardState =
   | { status: "redirect"; href: string }
   | { status: "ready"; resolved: ResolvedOnboardingStep; hasInvite: boolean };
 
+/**
+ * Agreement is done when the server says the acceptance is current, or when
+ * its recorded pair equals this bundle's own versions (S1 contract rule 2, so
+ * an old bundle never loops on Agreement after a server-side legal bump).
+ */
 async function hasCurrentAcceptance(): Promise<boolean> {
   const res = await getMyLegalAcceptance(supabase);
   // Any failure reads as "not accepted": Agreement again is safe (idempotent).
-  return res.ok && res.data.isCurrent;
+  return res.ok && isAcceptanceSatisfied(res.data, BUNDLE_LEGAL_VERSIONS);
 }
 
 /** Spec 7.2 rule 2: the athlete row can lag the session; read it once more. */

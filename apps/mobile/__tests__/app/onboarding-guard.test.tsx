@@ -24,6 +24,7 @@ jest.mock("@/lib/analytics", () => ({ track: (...a: unknown[]) => mockTrack(...a
 const mockGetPublicFlags = jest.fn();
 const mockGetMyLegalAcceptance = jest.fn();
 jest.mock("@jits/shared/api/onboarding", () => ({
+  ...jest.requireActual("@jits/shared/api/onboarding"),
   getPublicFlags: (...a: unknown[]) => mockGetPublicFlags(...a),
   getMyLegalAcceptance: (...a: unknown[]) => mockGetMyLegalAcceptance(...a),
 }));
@@ -38,6 +39,26 @@ import OnboardingAgreementScreen from "@/app/onboarding/agreement";
 import OnboardingGameScreen from "@/app/onboarding/game";
 import OnboardingWelcomeScreen from "@/app/onboarding/welcome";
 import { __resetSignupFlagForTests } from "@/lib/onboarding/signup-flow-flag";
+import { BUNDLE_LEGAL_VERSIONS } from "@/lib/onboarding/legal-versions";
+import { PRIVACY_EN, TERMS_EN } from "@jits/shared/legal";
+
+/** A parsed `get_my_legal_acceptance()` reply. */
+function acceptance(over: Record<string, unknown> = {}) {
+  return {
+    ok: true,
+    data: {
+      hasAcceptance: true,
+      isCurrent: true,
+      acceptedAt: "2026-12-18T10:00:00Z",
+      termsVersion: TERMS_EN.version,
+      privacyVersion: PRIVACY_EN.version,
+      flow: "signup_gk",
+      currentTermsVersion: TERMS_EN.version,
+      currentPrivacyVersion: PRIVACY_EN.version,
+      ...over,
+    },
+  };
+}
 
 const pendingWithName = { status: "pending", first_name: "Ana", last_name: "Silva", date_of_birth: "1995-04-02" };
 
@@ -46,7 +67,7 @@ beforeEach(async () => {
   __resetSignupFlagForTests();
   await AsyncStorage.clear();
   mockGetPublicFlags.mockResolvedValue({ ok: true, data: { signup_gk: true } });
-  mockGetMyLegalAcceptance.mockResolvedValue({ ok: true, data: { isCurrent: true } });
+  mockGetMyLegalAcceptance.mockResolvedValue(acceptance());
   mockGetCurrentAthleteResult.mockResolvedValue({ ok: true, data: null });
   mockAuth = { user: { id: "u1" }, athlete: pendingWithName, isLoading: false, refreshAthlete: jest.fn() };
 });
@@ -106,4 +127,32 @@ it("an active athlete on a step screen goes Home", async () => {
   mockAuth = { ...mockAuth, athlete: { ...pendingWithName, status: "active" } };
   render(<OnboardingAgreementScreen />);
   await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/(app)/(home)"));
+});
+
+describe("S1 contract rules 1 and 2 (legal versions)", () => {
+  it("the bundle records and compares the EN canonical versions", () => {
+    expect(BUNDLE_LEGAL_VERSIONS).toEqual({ termsVersion: TERMS_EN.version, privacyVersion: PRIVACY_EN.version });
+  });
+
+  it("after a server legal bump, an acceptance of THIS bundle's versions still passes Agreement (no loop)", async () => {
+    mockGetMyLegalAcceptance.mockResolvedValue(
+      acceptance({ isCurrent: false, currentTermsVersion: "newer-terms", currentPrivacyVersion: "newer-privacy" }),
+    );
+    render(<OnboardingResolverScreen />);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/onboarding/game"));
+  });
+
+  it("an outdated acceptance of versions this bundle does not show goes back to Agreement", async () => {
+    mockGetMyLegalAcceptance.mockResolvedValue(acceptance({ isCurrent: false, termsVersion: "older-terms" }));
+    render(<OnboardingResolverScreen />);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/onboarding/agreement"));
+  });
+
+  it("no acceptance on file goes to Agreement", async () => {
+    mockGetMyLegalAcceptance.mockResolvedValue(
+      acceptance({ hasAcceptance: false, isCurrent: false, termsVersion: null, privacyVersion: null }),
+    );
+    render(<OnboardingResolverScreen />);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/onboarding/agreement"));
+  });
 });

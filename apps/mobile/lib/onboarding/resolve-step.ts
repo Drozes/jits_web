@@ -35,7 +35,10 @@ export interface OnboardingAthlete {
 export interface OnboardingState {
   signedIn: boolean;
   athlete: OnboardingAthlete | null;
-  /** A `legal_acceptances` row for the current versions (`get_my_legal_acceptance`). */
+  /**
+   * Agreement is done: `isAcceptanceSatisfied(get_my_legal_acceptance(), BUNDLE_LEGAL_VERSIONS)`,
+   * i.e. current on the server OR equal to this bundle's own EN versions (S1 contract rule 2).
+   */
   hasCurrentAcceptance: boolean;
   /** The legacy `app-liability-v1` acknowledgement. Informational: never skips Agreement. */
   hasLegacyAck: boolean;
