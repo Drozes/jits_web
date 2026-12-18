@@ -16,7 +16,9 @@
  * - While a mutation on an athlete is in flight, every read drops that
  *   athlete's rows: a refresh that reached the server before the mutation
  *   (so it still lists the row) cannot bring the row back. The filter lifts
- *   when the mutation settles.
+ *   when the mutation settles; if a read started while it was in flight, that
+ *   read (which may answer after the settle, from before the mutation) is
+ *   dropped and exactly one fresh read is issued.
  * - A mutation that succeeds raises `notifyFriendRequestsChanged`, so a
  *   mounted profile of that athlete (`lib/athlete/use-relationship.ts`)
  *   re-reads its friend button. The store skips its own raise (its rows are
@@ -56,15 +58,29 @@ let mounted = 0;
 let raising = false;
 /** Mutations in flight, by the other athlete's id (a count, so overlapping calls nest). */
 const pending = new Map<string, number>();
+/** Athletes held when a read started: that read may predate their mutation. */
+const readDuringHold = new Set<string>();
 
 function holdPending(otherId: string): void {
   pending.set(otherId, (pending.get(otherId) ?? 0) + 1);
 }
 
-function releasePending(otherId: string): void {
+/**
+ * Settle one mutation on `otherId`. Returns true when the last hold on it
+ * lifts and a read started while it was held: every read in flight is then
+ * dropped (it may answer from before the mutation, and the filter no longer
+ * hides the row) and the caller issues one fresh read.
+ */
+function releasePending(otherId: string): boolean {
   const n = (pending.get(otherId) ?? 0) - 1;
-  if (n > 0) pending.set(otherId, n);
-  else pending.delete(otherId);
+  if (n > 0) {
+    pending.set(otherId, n);
+    return false;
+  }
+  pending.delete(otherId);
+  if (!readDuringHold.delete(otherId)) return false;
+  readSeq += 1;
+  return true;
 }
 
 /** A read's rows minus every athlete with a mutation in flight. */
@@ -95,6 +111,7 @@ export async function refreshFriendRequests(athleteId: string | null = state.ath
   if (!athleteId) return;
   if (state.athleteId !== athleteId) set({ ...EMPTY, athleteId });
   const id = ++readSeq;
+  for (const otherId of pending.keys()) readDuringHold.add(otherId);
   const res = await getFriendRequests(supabase);
   if (id !== readSeq || state.athleteId !== athleteId) return;
   if (res.ok) set({ athleteId, data: withoutPending(res.data), error: false });
@@ -128,10 +145,11 @@ async function optimistic<T>(
   if (athleteId) patch(athleteId, (d) => ({ ...d, [side]: without(d[side], otherId) }));
   holdPending(otherId);
   let res: Result<T>;
+  let reread = false;
   try {
     res = await run();
   } finally {
-    releasePending(otherId);
+    reread = releasePending(otherId);
   }
   // Others showing this pair (a mounted profile's friend button) re-read.
   if (res.ok) {
@@ -144,12 +162,11 @@ async function optimistic<T>(
   }
   if (!athleteId) return res;
   if (!res.ok) {
-    if (res.error.code === "FRIEND_REQUEST_NOT_FOUND") {
-      void refreshFriendRequests(athleteId);
-    } else if (row) {
-      patch(athleteId, (d) => ({ ...d, [side]: restore(d[side], row) }));
-    }
+    if (res.error.code === "FRIEND_REQUEST_NOT_FOUND") reread = true;
+    else if (row) patch(athleteId, (d) => ({ ...d, [side]: restore(d[side], row) }));
   }
+  // One read at most, after any restore (a restore drops reads in flight).
+  if (reread) void refreshFriendRequests(athleteId);
   return res;
 }
 
@@ -230,6 +247,7 @@ export function __resetFriendRequestsForTests(): void {
   mounted = 0;
   raising = false;
   pending.clear();
+  readDuringHold.clear();
   if (signalUnsubscribe) signalUnsubscribe();
   signalUnsubscribe = null;
 }

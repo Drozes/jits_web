@@ -255,6 +255,8 @@ describe("a refresh issued after the optimistic change (the flicker race)", () =
       await result.current.refresh();
     });
     expect(result.current.incoming.map((r) => r.athleteId)).toEqual(["b"]);
+    // The server has applied the accept: the re-read on release sees that.
+    mockApi.getFriendRequests.mockResolvedValue(ON([req("b")], [req("c")]));
     await act(async () => {
       resolveAccept({ ok: true, data: { status: "friends" } });
       await done;
@@ -301,11 +303,82 @@ describe("a refresh issued after the optimistic change (the flicker race)", () =
       notifyFriendRequestsChanged();
     });
     expect(result.current.incoming.map((r) => r.athleteId)).toEqual(["z", "a"]);
+    mockApi.getFriendRequests.mockResolvedValue(ON([req("z"), req("a")]));
     await act(async () => {
       resolveDecline({ ok: true, data: { declined: true, blocked: false } });
       await done;
     });
     expect(result.current.incoming.map((r) => r.athleteId)).toEqual(["z", "a"]);
+  });
+});
+
+describe("a read that answers after the mutation settled (the release race)", () => {
+  it("is dropped, and exactly one fresh read is issued on release", async () => {
+    const { result } = await mount();
+    let resolveAccept: (v: unknown) => void = () => {};
+    mockApi.acceptFriendRequest.mockReturnValue(new Promise((r) => (resolveAccept = r)));
+    let done: Promise<unknown> = Promise.resolve();
+    act(() => {
+      done = acceptRequest("a");
+    });
+    // A read starts while the accept is in flight and answers from before it.
+    let resolveStale: (v: unknown) => void = () => {};
+    mockApi.getFriendRequests.mockReturnValueOnce(new Promise((r) => (resolveStale = r)));
+    let stale: Promise<void> = Promise.resolve();
+    act(() => {
+      stale = result.current.refresh();
+    });
+    // The accept lands first; the fresh read after it sees the server's truth.
+    mockApi.getFriendRequests.mockResolvedValue(ON([req("b")], [req("c")]));
+    const callsBefore = mockApi.getFriendRequests.mock.calls.length;
+    await act(async () => {
+      resolveAccept({ ok: true, data: { status: "friends" } });
+      await done;
+    });
+    expect(mockApi.getFriendRequests.mock.calls.length).toBe(callsBefore + 1);
+    // Now the stale read answers, listing "a" again: it must not bring it back.
+    await act(async () => {
+      resolveStale(ON([req("a"), req("b")], [req("c")]));
+      await stale;
+    });
+    expect(result.current.incoming.map((r) => r.athleteId)).toEqual(["b"]);
+    await act(async () => {});
+    expect(result.current.incoming.map((r) => r.athleteId)).toEqual(["b"]);
+    expect(mockApi.getFriendRequests.mock.calls.length).toBe(callsBefore + 1);
+  });
+
+  it("a mutation with no read during it issues no extra read", async () => {
+    const { result } = await mount();
+    mockApi.acceptFriendRequest.mockResolvedValue({ ok: true, data: { status: "friends" } });
+    const callsBefore = mockApi.getFriendRequests.mock.calls.length;
+    await act(async () => {
+      await acceptRequest("a");
+    });
+    await act(async () => {});
+    expect(mockApi.getFriendRequests.mock.calls.length).toBe(callsBefore);
+    expect(result.current.incoming.map((r) => r.athleteId)).toEqual(["b"]);
+  });
+
+  it("a gone request that also had a read during it is re-read once, not twice", async () => {
+    const { result } = await mount();
+    let resolveDecline: (v: unknown) => void = () => {};
+    mockApi.declineFriendRequest.mockReturnValue(new Promise((r) => (resolveDecline = r)));
+    let done: Promise<unknown> = Promise.resolve();
+    act(() => {
+      done = declineRequest("a");
+    });
+    await act(async () => {
+      await result.current.refresh();
+    });
+    mockApi.getFriendRequests.mockResolvedValue(ON([req("b")], [req("c")]));
+    const callsBefore = mockApi.getFriendRequests.mock.calls.length;
+    await act(async () => {
+      resolveDecline(FAIL("FRIEND_REQUEST_NOT_FOUND"));
+      await done;
+    });
+    await act(async () => {});
+    expect(mockApi.getFriendRequests.mock.calls.length).toBe(callsBefore + 1);
+    expect(result.current.incoming.map((r) => r.athleteId)).toEqual(["b"]);
   });
 });
 
