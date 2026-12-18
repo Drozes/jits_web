@@ -19,6 +19,11 @@ jest.mock("expo-router", () => {
   return { useRouter: () => ({ replace: mockReplace, push: jest.fn() }), Stack: View };
 });
 jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
+// The real step screens (S5) read the safe-area insets; there is no provider here.
+jest.mock("react-native-safe-area-context", () => ({
+  ...jest.requireActual("react-native-safe-area-context"),
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 const mockTrack = jest.fn();
 jest.mock("@/lib/analytics", () => ({ track: (...a: unknown[]) => mockTrack(...a), trackOnce: jest.fn() }));
 const mockGetPublicFlags = jest.fn();

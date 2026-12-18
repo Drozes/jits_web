@@ -1,13 +1,88 @@
-import { OnboardingLoading, OnboardingPlaceholder } from "@/components/onboarding/onboarding-placeholder";
+import * as React from "react";
+import { ScrollView, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Button, DISABLED_OPACITY } from "@/components/ui/elo-system/button";
+import { GroupErrorLine } from "@/components/ui/elo-system/group-error-line";
+import { PinnedCtaBar } from "@/components/ui/elo-system/pinned-cta-bar";
+import { StepBar } from "@/components/ui/elo-system/step-bar";
+import { AgreementSignOut } from "@/components/onboarding/agreement-sign-out";
+import { ConsentBlock } from "@/components/onboarding/consent-block";
+import { ConsentVersionLine } from "@/components/onboarding/consent-waiver";
+import { OnboardingLoading } from "@/components/onboarding/onboarding-placeholder";
+import { useAgreementAccept } from "@/lib/onboarding/use-agreement-accept";
 import { useOnboardingGuard } from "@/lib/onboarding/use-onboarding-guard";
 
+/** Agreement copy (COPY-DECK G-02, verbatim). */
+export const AGREEMENT_COPY = {
+  title: "One quick agreement",
+  lead: "Two checks. The full Terms are always one tap away.",
+  cta: "Agree and continue",
+} as const;
+
 /**
- * `/onboarding/agreement` (specs/signup-gk section 5: Agreement, 1 of 4).
- * PLACEHOLDER from S2: S5 (jits-643p.4) replaces this file with the real screen. Keep
- * the guard call first: it redirects when this is not the right step.
+ * Agreement, step 1 of 4 (specs/signup-gk 5 row 1; boards GK-02, GK-03):
+ * the waiver plate and two unticked boxes. "Agree and continue" is dimmed
+ * until both are ticked but always answers a tap: with a box unticked the
+ * ConsentBlock shows "Tick both boxes to continue" (alert, focus to the
+ * first unticked box) on every try; with both, it records the acceptance.
  */
 export default function OnboardingAgreementScreen() {
   const guard = useOnboardingGuard("agreement");
   if (guard.status !== "ready") return <OnboardingLoading />;
-  return <OnboardingPlaceholder step="agreement" title="Agreement, 1 of 4" />;
+  return <AgreementStep />;
+}
+
+function AgreementStep() {
+  const insets = useSafeAreaInsets();
+  const [terms, setTerms] = React.useState(false);
+  const [waiver, setWaiver] = React.useState(false);
+  const [errorAttempt, setErrorAttempt] = React.useState(0);
+  const errorShown = React.useRef(false);
+  const { busy, error, accept } = useAgreementAccept();
+  const both = terms && waiver;
+
+  React.useEffect(() => {
+    if (both) setErrorAttempt(0);
+  }, [both]);
+
+  const onAgree = () => {
+    if (!both) {
+      errorShown.current = true;
+      setErrorAttempt((n) => n + 1);
+      return;
+    }
+    void accept(errorShown.current);
+  };
+
+  return (
+    <View testID="onboarding-agreement" className="flex-1 bg-surface" style={{ paddingTop: insets.top }}>
+      <StepBar step={1} leading={<AgreementSignOut />} testID="agreement-step-bar" />
+      <ScrollView className="flex-1" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}>
+        <Text accessibilityRole="header" className="mt-[14px] font-heading text-headline-2xl text-ink">
+          {AGREEMENT_COPY.title}
+        </Text>
+        <Text className="mt-[7px] font-body text-subhead text-ink-2">{AGREEMENT_COPY.lead}</Text>
+        <ConsentBlock
+          termsChecked={terms}
+          waiverChecked={waiver}
+          onToggleTerms={() => setTerms((v) => !v)}
+          onToggleWaiver={() => setWaiver((v) => !v)}
+          errorAttempt={errorAttempt}
+        />
+      </ScrollView>
+      <PinnedCtaBar bottomPadding={34} testID="agreement-cta-bar">
+        <View>
+          <GroupErrorLine message={error} testID="agreement-error" className="mb-3 mt-0" />
+          <ConsentVersionLine />
+        </View>
+        <Button
+          testID="agreement-continue"
+          label={AGREEMENT_COPY.cta}
+          busy={busy}
+          onPress={onAgree}
+          style={both ? undefined : { opacity: DISABLED_OPACITY }}
+        />
+      </PinnedCtaBar>
+    </View>
+  );
 }

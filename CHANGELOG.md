@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Mobile: signup G·K Welcome, Email and Agreement (S5, jits-643p.4; behind `signup_gk`)
+
+**Added**
+- `apps/mobile/app/onboarding/welcome.tsx` (boards GKT-01, GK-L-01; COPY-DECK G-01): the signed-out front door with the flag on. `components/onboarding/welcome-hero.tsx` (wordmark with the `ThemeSwitch` on the same row, title, lead, three feature rows) and `components/onboarding/welcome-actions.tsx` in the `PinnedCtaBar` (24pt floor): Apple's own button (iOS only, behind `APPLE_SIGN_IN_ENABLED`), "Continue with Google" (secondary, Google mark), "Continue with email" (the one red CTA) and the 44pt "Already have an account? Sign in" line to Login. No challenge-code link. `lib/onboarding/use-welcome-sso.ts` reuses `signInWithApple` and the auth context's `signInWithGoogle`; every tap starts a G·K signup attempt (latch), success tracks `signed_in` with surface `welcome` and goes to the resolver, a cancel is silent and an error toasts.
+- `apps/mobile/app/onboarding/email.tsx` (PM14, Row C copy in the GK-L-10 field shape): Email and Password with a Show/Hide text toggle (`components/onboarding/email-field.tsx`, theme-following `keyboardAppearance`), "At least 8 characters.", a dimmed-but-tappable Continue that marks and focuses the first invalid field. `lib/onboarding/use-email-signup.ts` calls the same `signUp` as the old Signup: a returned session goes straight to the resolver (no "Account created"); no session shows the confirm-email fallback (`components/onboarding/email-confirm-fallback.tsx`, the old screen's copy); "User already registered" shows an inline `negative` alert with "Sign in instead" (`components/onboarding/email-signup-error.tsx`), which opens Login with the email prefilled. Tracks `signup_submitted` on success.
+- `apps/mobile/app/onboarding/agreement.tsx` (GK-02, GK-03; COPY-DECK G-02): step 1 of 4 with no back chevron and a quiet "Sign out" link in the StepBar's leading slot (`components/onboarding/agreement-sign-out.tsx`, PM15), the `ConsentBlock`, and `ConsentVersionLine` above "Agree and continue" in the pinned bar. The CTA is dimmed until both boxes are ticked and answers every unticked tap with the G-03 alert and a focus move. `lib/onboarding/use-agreement-accept.ts` records the acceptance (`recordLegalAcceptance`, the bundle's EN versions, platform, app version, flow `signup_gk`), then sets the push hold (`deferPushUntilFirstMatch`, PM10), tracks `signup_consent_accepted { error_shown }` and goes to the resolver. A refusal fails closed inline with the server's friendly copy (or a connection message for anything unexplained) and the button works again.
+- Tests: `__tests__/app/onboarding-welcome.test.tsx`, `onboarding-email.test.tsx`, `onboarding-agreement.test.tsx`, `__tests__/screens/auth/login-prefill.test.tsx`.
+
+**Changed**
+- `apps/mobile/app/(auth)/login.tsx`: reads an optional `email` search param to prefill the Email field (used by the new Email screen's "Sign in instead"); without it Login is unchanged.
+- `__tests__/app/onboarding-guard.test.tsx`: mocks the safe-area insets, now that the step screens are real.
+- `__tests__/components/ui/color-semantics-guard.test.ts`: allowlists `components/onboarding/email-field.tsx` (the invalid field edge and its error line, a negative).
+
 ### Mobile: signup G·K wave 1 integration (epic jits-643p: S2, S3, S4)
 
 **Changed**

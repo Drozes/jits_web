@@ -1,0 +1,76 @@
+import * as React from "react";
+import { Platform } from "react-native";
+import { useRouter } from "expo-router";
+import * as Application from "expo-application";
+import { ONBOARDING_HINTS, recordLegalAcceptance } from "@jits/shared/api/onboarding";
+import type { DomainError } from "@jits/shared/api/errors";
+import { supabase } from "@/lib/supabase/client";
+import { track } from "@/lib/analytics";
+import { deferPushUntilFirstMatch } from "@/lib/invites/pending-invite";
+import { BUNDLE_LEGAL_VERSIONS } from "./legal-versions";
+import { ONBOARDING_RESOLVER_HREF } from "./routes";
+
+/** Shown for a failure the server did not explain (offline, timeout, an odd reply). */
+export const AGREEMENT_NETWORK_ERROR = "We couldn’t save your agreement. Check your connection and try again.";
+
+const FRIENDLY = new Set(Object.values(ONBOARDING_HINTS).map((h) => h.message));
+
+/**
+ * Friendly copy for a failed `record_legal_acceptance` (spec 7.3): the
+ * server's refusals (consent_required, unknown_legal_version, no_athlete,
+ * not_authenticated...) already carry their copy from `ONBOARDING_HINTS`, as
+ * does a backend without the RPC; anything else reads as a network problem.
+ */
+export function agreementErrorMessage(error: DomainError): string {
+  if (error.code === "RPC_MISSING" || FRIENDLY.has(error.message)) return error.message;
+  return AGREEMENT_NETWORK_ERROR;
+}
+
+function platform(): "ios" | "android" | "web" {
+  return Platform.OS === "ios" || Platform.OS === "android" ? Platform.OS : "web";
+}
+
+/**
+ * Agreement's accept (specs/signup-gk 5 row 1, 7.3, PM10): records both
+ * boxes with this bundle's EN versions (whatever language is shown), the
+ * platform, the app version and flow `signup_gk`; then sets the push hold,
+ * tracks `signup_consent_accepted` and goes to the resolver. Fails closed:
+ * an error stays on the screen, inline, and the button works again.
+ */
+export function useAgreementAccept() {
+  const router = useRouter();
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const inFlight = React.useRef(false);
+
+  const accept = React.useCallback(
+    async (errorShown: boolean) => {
+      if (inFlight.current) return;
+      inFlight.current = true;
+      setBusy(true);
+      setError(null);
+      const res = await recordLegalAcceptance(supabase, {
+        ...BUNDLE_LEGAL_VERSIONS,
+        acceptedTerms: true,
+        acceptedInjuryWaiver: true,
+        platform: platform(),
+        appVersion: Application.nativeApplicationVersion ?? null,
+        flow: "signup_gk",
+      });
+      if (!res.ok) {
+        inFlight.current = false;
+        setBusy(false);
+        setError(agreementErrorMessage(res.error));
+        return;
+      }
+      await deferPushUntilFirstMatch();
+      track("signup_consent_accepted", { error_shown: errorShown });
+      inFlight.current = false;
+      setBusy(false);
+      router.replace(ONBOARDING_RESOLVER_HREF);
+    },
+    [router],
+  );
+
+  return { busy, error, accept };
+}

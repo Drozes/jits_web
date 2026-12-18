@@ -8,7 +8,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { Wordmark, Plate } from "@/components/ui/elo-system";
 import { Button } from "@/components/ui/elo-system/button";
 import { toast } from "@/components/ui";
@@ -32,7 +32,9 @@ export default function LoginScreen() {
   // Register: /signup (flag off) or the new Welcome (flag on), specs/signup-gk 6.2.
   const openRegister = useRegisterLink();
   const { user, isLoading: authLoading, signIn } = useAuth();
-  const [email, setEmail] = React.useState("");
+  // The new Email screen's "Sign in instead" passes the address it tried.
+  const { email: prefillEmail } = useLocalSearchParams<{ email?: string }>();
+  const [email, setEmail] = React.useState(typeof prefillEmail === "string" ? prefillEmail : "");
   const [password, setPassword] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [googleSubmitting, setGoogleSubmitting] = React.useState(false);
