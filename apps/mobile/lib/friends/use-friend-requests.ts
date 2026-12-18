@@ -165,8 +165,10 @@ async function optimistic<T>(
     if (res.error.code === "FRIEND_REQUEST_NOT_FOUND") reread = true;
     else if (row) patch(athleteId, (d) => ({ ...d, [side]: restore(d[side], row) }));
   }
-  // One read at most, after any restore (a restore drops reads in flight).
-  if (reread) void refreshFriendRequests(athleteId);
+  // One read at most, after any restore (a restore drops reads in flight),
+  // and only for the athlete still signed in: a read for the one who signed
+  // out would reset the store to them and wipe the new athlete's rows.
+  if (reread && state.athleteId === athleteId) void refreshFriendRequests(athleteId);
   return res;
 }
 

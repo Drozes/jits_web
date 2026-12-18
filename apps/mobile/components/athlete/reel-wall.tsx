@@ -1,6 +1,7 @@
 import * as React from "react";
 import { FlatList, Text, useWindowDimensions, View, type ListRenderItem } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
+import { NavigationContext } from "@react-navigation/native";
 import type { ProfileReel, UseAthleteReelsResult } from "@/lib/athlete/use-athlete-reels";
 import { registerReelRow, type ReelRowHandle } from "@/lib/highlight/reel-row-registry";
 import { posterRectInCell, type Rect } from "@/lib/highlight/viewer-transition-math";
@@ -56,7 +57,10 @@ interface ReelWallProps {
  * profile: the wall claims it only while its grid shows, and claims it again
  * on every focus, so the profile on top owns it and the one underneath takes
  * it back when it is shown again (a popped profile's unregister is then a
- * no-op). It never lets go on blur: the viewer it opens blurs it.
+ * no-op). It never lets go on blur: the viewer it opens blurs it. A wall
+ * that is not focused never claims from a render (its grid turning on while
+ * a pushed profile sits on top must not take that profile's row); its focus
+ * claims it.
  */
 export function ReelWall({ wall, showGrid, header, footer }: ReelWallProps) {
   const router = useRouter();
@@ -105,13 +109,16 @@ export function ReelWall({ wall, showGrid, header, footer }: ReelWallProps) {
     release.current?.();
     release.current = registerReelRow("profile", rowHandle);
   }, [showGrid, rowHandle]);
+  // Null outside a navigator (counts as focused). Read inside the effect, not
+  // from state, so a claim never runs on a stale focus value.
+  const navigation = React.useContext(NavigationContext);
   React.useEffect(() => {
-    claimRow();
+    if (navigation?.isFocused() ?? true) claimRow();
     return () => {
       release.current?.();
       release.current = null;
     };
-  }, [claimRow]);
+  }, [claimRow, navigation]);
   useFocusEffect(claimRow);
 
   // The latest wall for a tap, so `open` (and the rendered rows) stay put across renders.

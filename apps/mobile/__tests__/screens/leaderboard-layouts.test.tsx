@@ -431,6 +431,36 @@ describe("useRankingsLayout precedence", () => {
     }
   });
 
+  it("an admin role that arrives after the list painted never sends it back to the skeleton", async () => {
+    await AsyncStorage.setItem(RANKINGS_LAYOUT_SERVER_KEY, "b");
+    const getItem = AsyncStorage.getItem as jest.Mock;
+    const real = getItem.getMockImplementation();
+    let release: () => void = () => undefined;
+    getItem.mockImplementation((key: string) => {
+      if (key !== RANKINGS_LAYOUT_OVERRIDE_KEY) return real ? real(key) : Promise.resolve(null);
+      return new Promise((resolve) => {
+        release = () => resolve("c");
+      });
+    });
+    try {
+      const v = await renderScreen();
+      expect(v.queryByText("Loading · Live")).toBeNull();
+      expect(shownLayout(v)).toBe("b");
+      // The admin role lands late; its override read is still pending.
+      mockIsAdmin = true;
+      v.rerender(<LeaderboardScreen />);
+      await act(async () => undefined);
+      expect(v.queryByText("Loading · Live")).toBeNull();
+      expect(shownLayout(v)).toBe("b");
+      await act(async () => release());
+      await act(async () => undefined);
+      expect(v.queryByText("Loading · Live")).toBeNull();
+      expect(shownLayout(v)).toBe("c");
+    } finally {
+      if (real) getItem.mockImplementation(real);
+    }
+  });
+
   it("the Gyms tab never waits on the layout either", async () => {
     mockHang = true;
     const v = await renderScreen();

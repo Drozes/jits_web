@@ -7,15 +7,20 @@
 import * as React from "react";
 import { act, fireEvent, render } from "@testing-library/react-native";
 
-/** Every mounted wall's focus callback, newest last: a test calls one to "focus" that wall's screen. */
+/**
+ * Every mounted wall's focus callback, newest last: a test calls one to
+ * "focus" that wall's screen. Like the real hook, a callback that changes
+ * runs at once only while the screen is focused (no navigator: focused).
+ */
 const mockFocus: (() => void)[] = [];
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: jest.fn() }),
   useFocusEffect: (cb: () => void) => {
     const R = require("react");
+    const nav = R.useContext(require("@react-navigation/native").NavigationContext);
     R.useEffect(() => {
       mockFocus.push(cb);
-      cb();
+      if (nav?.isFocused() ?? true) cb();
       return () => {
         const i = mockFocus.indexOf(cb);
         if (i >= 0) mockFocus.splice(i, 1);
@@ -36,6 +41,7 @@ jest.mock("@/lib/highlight/reel-viewer-session", () => ({
 }));
 
 import { FlatList, Text } from "react-native";
+import { NavigationContext } from "@react-navigation/native";
 import { END_REACHED_THRESHOLD, ReelWall, reelCountLabel, REEL_WALL_COPY, wallPosterWidth } from "@/components/athlete/reel-wall";
 import { wallDate } from "@/components/athlete/reel-wall-tile";
 import { getReelRow, __resetReelRowsForTests } from "@/lib/highlight/reel-row-registry";
@@ -178,6 +184,35 @@ describe("ReelWall", () => {
     const row = getReelRow("profile");
     expect(row).not.toBeNull();
     act(() => row!.setHidden("a"));
+    expect(first.getByTestId("athlete-reel-a").props.style).toEqual(expect.arrayContaining([{ opacity: 0 }]));
+  });
+
+  it("a blurred profile whose grid turns on does not take the row from the profile pushed on top", () => {
+    let focusedA = true;
+    const navA = { isFocused: () => focusedA } as unknown as React.ContextType<typeof NavigationContext>;
+    const wallA = (showGrid: boolean) => (
+      <NavigationContext.Provider value={navA}>
+        <ReelWall wall={wall([reel("a")])} showGrid={showGrid} header={<Text>Header</Text>} footer={showGrid ? undefined : <Text>H2H</Text>} />
+      </NavigationContext.Provider>
+    );
+    // Profile A on Head to head: no claim.
+    const first = render(wallA(false));
+    expect(getReelRow("profile")).toBeNull();
+    // Profile B is pushed on top and owns the row.
+    focusedA = false;
+    const second = renderWall(wall([reel("z")]));
+    // A's grid turns on while A is blurred (a late tab switch, a re-render).
+    first.rerender(wallA(true));
+    act(() => getReelRow("profile")!.setHidden("z"));
+    expect(second.getByTestId("athlete-reel-z").props.style).toEqual(expect.arrayContaining([{ opacity: 0 }]));
+    expect(first.getByTestId("athlete-reel-a").props.style).not.toEqual(expect.arrayContaining([{ opacity: 0 }]));
+    act(() => getReelRow("profile")!.setHidden(null));
+    // Back on A: its focus takes the row.
+    focusedA = true;
+    const focusA = mockFocus[mockFocus.length - 1];
+    act(() => focusA());
+    second.unmount();
+    act(() => getReelRow("profile")!.setHidden("a"));
     expect(first.getByTestId("athlete-reel-a").props.style).toEqual(expect.arrayContaining([{ opacity: 0 }]));
   });
 

@@ -86,6 +86,8 @@ export interface RankingsLayoutState {
    * and for admins the override), or `RANKINGS_LAYOUT_READ_CAP_MS` passed.
    * The list holds its skeleton until then, so a stored non-classic layout
    * paints directly with no classic flash. Never waits on the server fetch.
+   * Once true it stays true for the mount (a late admin role never brings the
+   * skeleton back).
    */
   resolved: boolean;
 }
@@ -186,6 +188,11 @@ export function useRankingsLayout(): RankingsLayoutState {
     }, RANKINGS_LAYOUT_READ_CAP_MS);
     return () => clearTimeout(timer);
   }, [localDone]);
+  // Latched: once the list painted, a late admin role (its override read now
+  // pending) must not send it back to the skeleton.
+  const wasResolved = React.useRef(false);
+  const resolved = wasResolved.current || localDone || cappedNow;
+  if (resolved) wasResolved.current = true;
   const layout = admin.override ?? server.layout ?? DEFAULT_RANKINGS_LAYOUT;
-  return { layout, isAdmin, choice: admin.override ?? "server", setChoice: admin.set, resolved: localDone || cappedNow };
+  return { layout, isAdmin, choice: admin.override ?? "server", setChoice: admin.set, resolved };
 }

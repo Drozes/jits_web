@@ -395,6 +395,32 @@ it("another athlete starts from an empty store", async () => {
   expect(hook.result.current.incoming.map((r) => r.athleteId)).toEqual(["q"]);
 });
 
+it("a mutation that settles after another athlete signed in does not re-read for the old one", async () => {
+  const hook = await mount("me");
+  let settle: (v: unknown) => void = () => {};
+  mockApi.declineFriendRequest.mockReturnValue(new Promise((r) => (settle = r)));
+  let pendingDecline: Promise<unknown> = Promise.resolve();
+  act(() => {
+    pendingDecline = declineRequest("a");
+  });
+  // Another athlete signs in while the decline is in flight.
+  mockApi.getFriendRequests.mockResolvedValue(ON([req("q")]));
+  hook.rerender({ id: "other" });
+  await act(async () => {});
+  expect(hook.result.current.incoming.map((r) => r.athleteId)).toEqual(["q"]);
+  const callsBefore = mockApi.getFriendRequests.mock.calls.length;
+  // The old athlete's decline lands as gone (which would otherwise re-read).
+  mockApi.getFriendRequests.mockResolvedValue(ON([req("a")]));
+  await act(async () => {
+    settle(FAIL("FRIEND_REQUEST_NOT_FOUND"));
+    await pendingDecline;
+  });
+  await act(async () => {});
+  expect(mockApi.getFriendRequests.mock.calls.length).toBe(callsBefore);
+  expect(hook.result.current.loaded).toBe(true);
+  expect(hook.result.current.incoming.map((r) => r.athleteId)).toEqual(["q"]);
+});
+
 it("error copy: the server message, else a plain fallback", () => {
   expect(friendRequestErrorMessage({ code: "X", message: "You can't send more today." } as never)).toBe(
     "You can't send more today.",
