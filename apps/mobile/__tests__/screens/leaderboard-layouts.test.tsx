@@ -10,6 +10,7 @@
 import * as React from "react";
 import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { AppState } from "react-native";
 import type { RankedAthlete } from "@/lib/leaderboard/use-leaderboard-data";
 
 type HostNode = ReturnType<typeof render>["UNSAFE_root"];
@@ -23,7 +24,8 @@ jest.mock("lucide-react-native", () => {
 });
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
-jest.mock("@react-navigation/native", () => ({ useIsFocused: () => true }));
+let mockFocused = true;
+jest.mock("@react-navigation/native", () => ({ useIsFocused: () => mockFocused }));
 jest.mock("@/lib/theme/use-theme", () => ({
   useThemedTokens: () => ({ accentCta: "#E63946", textTertiary: "#8D929D" }),
 }));
@@ -31,14 +33,22 @@ jest.mock("@/components/layout/brand-header", () => ({ BrandHeader: () => null }
 jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 jest.mock("@/lib/env", () => ({ env: { supabaseUrl: "https://example.supabase.co" } }));
 let mockIsAdmin = false;
+let mockAthleteId = "me";
 jest.mock("@/lib/auth/hooks", () => ({
-  useRequireAthlete: () => ({ athlete: { id: "me", gender: "M" }, isLoading: false }),
+  useRequireAthlete: () => ({ athlete: { id: mockAthleteId, gender: "M" }, isLoading: false }),
   useIsAdmin: () => mockIsAdmin,
 }));
 let mockServer: { ok: true; data: { layout: string } } | { ok: false; error: unknown } = { ok: true, data: { layout: "classic" } };
 // When set, the layout RPC never answers (a slow or hung network).
 let mockHang = false;
-const mockGetSettings = jest.fn(() => (mockHang ? new Promise<never>(() => undefined) : Promise.resolve(mockServer)));
+// When set, the layout RPC answers only when the test calls it.
+let mockDeferred: ((v: typeof mockServer) => void) | null = null;
+let mockDefer = false;
+const mockGetSettings = jest.fn(() => {
+  if (mockHang) return new Promise<never>(() => undefined);
+  if (mockDefer) return new Promise<typeof mockServer>((resolve) => (mockDeferred = resolve));
+  return Promise.resolve(mockServer);
+});
 jest.mock("@jits/shared/api/rankings-settings", () => ({
   ...jest.requireActual("@jits/shared/api/rankings-settings"),
   getRankingsSettings: () => mockGetSettings(),
@@ -65,11 +75,16 @@ jest.mock("@/lib/leaderboard/use-leaderboard-data", () => ({
 
 import LeaderboardScreen from "@/app/(app)/(tabs)/leaderboard/index";
 import {
+  LEGACY_RANKINGS_LAYOUT_SERVER_KEY,
   RANKINGS_LAYOUT_OVERRIDE_KEY,
   RANKINGS_LAYOUT_READ_CAP_MS,
-  RANKINGS_LAYOUT_SERVER_KEY,
+  RANKINGS_LAYOUT_REFRESH_MS,
+  rankingsLayoutServerKey,
   resetRankingsLayoutCache,
 } from "@/lib/leaderboard/use-rankings-layout";
+
+/** The persisted server layout key of the default test athlete. */
+const RANKINGS_LAYOUT_SERVER_KEY = rankingsLayoutServerKey("me");
 import { PODIUM_LABEL, RankingsPodium } from "@/components/leaderboard/rankings-podium";
 import { LayoutClassic } from "@/components/leaderboard/layout-classic";
 import { LayoutA } from "@/components/leaderboard/layout-a";
@@ -105,14 +120,37 @@ function shownLayout(utils: ReturnType<typeof render>): string {
   return id ? id.replace("rankings-layout-", "") : "classic";
 }
 
+let mockNow = 1_000_000;
+let appStateListeners: ((s: string) => void)[] = [];
+let spies: jest.SpyInstance[] = [];
+
 beforeEach(async () => {
   mockIsAdmin = false;
+  mockAthleteId = "me";
+  mockFocused = true;
   mockHang = false;
+  mockDefer = false;
+  mockDeferred = null;
+  mockNow = 1_000_000;
+  spies = [jest.spyOn(Date, "now").mockImplementation(() => mockNow)];
+  appStateListeners = [];
+  spies.push(jest.spyOn(AppState, "addEventListener").mockImplementation(((_t: string, l: (s: string) => void) => {
+    appStateListeners.push(l);
+    return {
+      remove: () => {
+        appStateListeners = appStateListeners.filter((x) => x !== l);
+      },
+    };
+  }) as never));
   mockServer = { ok: true, data: { layout: "classic" } };
   mockGetSettings.mockClear();
   mockPush.mockClear();
   resetRankingsLayoutCache();
   await AsyncStorage.clear();
+});
+
+afterEach(() => {
+  spies.forEach((s) => s.mockRestore());
 });
 
 describe("the four layouts", () => {
@@ -219,6 +257,20 @@ describe("RankingsPodium leader treatment keys on rank 1", () => {
   });
 });
 
+/** Holds the persisted server layout read until `release` (or forever). */
+function holdServerRead(value: string | null) {
+  const getItem = AsyncStorage.getItem as jest.Mock;
+  const real = getItem.getMockImplementation();
+  let release: () => void = () => undefined;
+  getItem.mockImplementation((key: string) => {
+    if (key !== RANKINGS_LAYOUT_SERVER_KEY) return real ? real(key) : Promise.resolve(null);
+    return new Promise((resolve) => {
+      release = () => resolve(value);
+    });
+  });
+  return { release: () => release(), restore: () => real && getItem.mockImplementation(real) };
+}
+
 describe("useRankingsLayout precedence", () => {
   it("defaults to classic (server classic)", async () => {
     const v = await renderScreen();
@@ -236,32 +288,48 @@ describe("useRankingsLayout precedence", () => {
     expect(mockGetSettings).toHaveBeenCalledTimes(1);
   });
 
-  it("a non-admin draws the persisted server layout, and a new server value applies on the next mount", async () => {
+  it("a non-admin draws the persisted server layout, then the fresh server value when it lands, with no skeleton", async () => {
     await AsyncStorage.setItem(RANKINGS_LAYOUT_SERVER_KEY, "a");
     mockServer = { ok: true, data: { layout: "b" } };
+    mockDefer = true;
     const v = await renderScreen();
     expect(shownLayout(v)).toBe("a");
-    // The fresh value is persisted, never swapped in mid-view.
+    await act(async () => mockDeferred?.(mockServer));
+    expect(shownLayout(v)).toBe("b");
+    expect(v.queryByText("Loading · Live")).toBeNull();
     await waitFor(async () => expect(await AsyncStorage.getItem(RANKINGS_LAYOUT_SERVER_KEY)).toBe("b"));
-    expect(shownLayout(v)).toBe("a");
     v.unmount();
 
+    // A remount inside the throttle window draws the memory and does not ask again.
     const next = await renderScreen();
     expect(shownLayout(next)).toBe("b");
-    // Asked once per app session.
     expect(mockGetSettings).toHaveBeenCalledTimes(1);
   });
 
-  it("a non-admin with nothing persisted sees classic first, then the server layout next mount", async () => {
+  it("a server value that lands before the persisted read paints directly (fresh wins over the disk)", async () => {
+    await AsyncStorage.setItem(RANKINGS_LAYOUT_SERVER_KEY, "a");
+    mockServer = { ok: true, data: { layout: "b" } };
+    const hold = holdServerRead("a");
+    try {
+      const v = await renderScreen();
+      expect(v.queryByText("Loading · Live")).toBeNull();
+      expect(shownLayout(v)).toBe("b");
+      await act(async () => hold.release());
+      await act(async () => undefined);
+      expect(shownLayout(v)).toBe("b");
+    } finally {
+      hold.restore();
+    }
+  });
+
+  it("a non-admin with nothing persisted sees the server layout once it lands", async () => {
     mockServer = { ok: true, data: { layout: "b" } };
     const v = await renderScreen();
-    expect(shownLayout(v)).toBe("classic");
-    v.unmount();
-    const next = await renderScreen();
-    expect(shownLayout(next)).toBe("b");
+    await waitFor(() => expect(shownLayout(v)).toBe("b"));
   });
 
   it("a non-admin never reads the override and never sees the switcher", async () => {
+    mockServer = { ok: true, data: { layout: "a" } };
     await AsyncStorage.setItem(RANKINGS_LAYOUT_OVERRIDE_KEY, "c");
     await AsyncStorage.setItem(RANKINGS_LAYOUT_SERVER_KEY, "a");
     const getItem = AsyncStorage.getItem as jest.Mock;
@@ -272,7 +340,7 @@ describe("useRankingsLayout precedence", () => {
     expect(v.queryByTestId("rankings-layout-switcher")).toBeNull();
   });
 
-  it("a failed server read is no change: the persisted layout stays, and the session does not ask again", async () => {
+  it("a failed server read is no change: the persisted layout stays, and it is not asked again inside the window", async () => {
     await AsyncStorage.setItem(RANKINGS_LAYOUT_SERVER_KEY, "c");
     mockServer = { ok: false, error: { code: "UNKNOWN", message: "x" } };
     const v = await renderScreen();
@@ -304,7 +372,7 @@ describe("useRankingsLayout precedence", () => {
     await AsyncStorage.setItem(RANKINGS_LAYOUT_SERVER_KEY, "c");
     mockServer = { ok: true, data: { layout: "b" } };
     const v = await renderScreen();
-    await waitFor(() => expect(shownLayout(v)).toBe("c"));
+    await waitFor(() => expect(shownLayout(v)).toBe("b"));
     expect(v.getByTestId("rankings-layout-option-server").props.accessibilityState).toEqual({ selected: true });
 
     fireEvent.press(v.getByTestId("rankings-layout-option-a"));
@@ -346,27 +414,15 @@ describe("useRankingsLayout precedence", () => {
 
   it("an unknown stored override is ignored", async () => {
     mockIsAdmin = true;
+    mockServer = { ok: true, data: { layout: "a" } };
     await AsyncStorage.setItem(RANKINGS_LAYOUT_OVERRIDE_KEY, "zeta");
     await AsyncStorage.setItem(RANKINGS_LAYOUT_SERVER_KEY, "a");
     const v = await renderScreen();
     await waitFor(() => expect(shownLayout(v)).toBe("a"));
   });
 
-  /** Holds the persisted server layout read until `release` (or forever). */
-  function holdServerRead(value: string | null) {
-    const getItem = AsyncStorage.getItem as jest.Mock;
-    const real = getItem.getMockImplementation();
-    let release: () => void = () => undefined;
-    getItem.mockImplementation((key: string) => {
-      if (key !== RANKINGS_LAYOUT_SERVER_KEY) return real ? real(key) : Promise.resolve(null);
-      return new Promise((resolve) => {
-        release = () => resolve(value);
-      });
-    });
-    return { release: () => release(), restore: () => real && getItem.mockImplementation(real) };
-  }
-
   it("a persisted non-classic layout paints directly: the list holds its skeleton for the local read, never flashing classic", async () => {
+    mockHang = true;
     const hold = holdServerRead("b");
     try {
       const v = await renderScreen();
@@ -432,6 +488,7 @@ describe("useRankingsLayout precedence", () => {
   });
 
   it("an admin role that arrives after the list painted never sends it back to the skeleton", async () => {
+    mockServer = { ok: true, data: { layout: "b" } };
     await AsyncStorage.setItem(RANKINGS_LAYOUT_SERVER_KEY, "b");
     const getItem = AsyncStorage.getItem as jest.Mock;
     const real = getItem.getMockImplementation();
@@ -467,5 +524,177 @@ describe("useRankingsLayout precedence", () => {
     fireEvent.press(v.getByText("Gyms"));
     expect(v.getByText("0 Gyms · Live")).toBeTruthy();
     expect(v.queryByTestId("skeleton-shimmer")).toBeNull();
+  });
+});
+
+describe("useRankingsLayout refresh (the server layout is a rollback switch)", () => {
+  async function refocus(v: ReturnType<typeof render>) {
+    mockFocused = false;
+    v.rerender(<LeaderboardScreen />);
+    await act(async () => undefined);
+    mockFocused = true;
+    v.rerender(<LeaderboardScreen />);
+    await act(async () => undefined);
+    await act(async () => undefined);
+  }
+
+  it("a Rankings focus after the window asks again and applies the new layout to the visible list, with no skeleton", async () => {
+    const v = await renderScreen();
+    expect(shownLayout(v)).toBe("classic");
+    expect(mockGetSettings).toHaveBeenCalledTimes(1);
+
+    // The owner flips the layout; a minute later the athlete comes back to Rankings.
+    mockServer = { ok: true, data: { layout: "b" } };
+    mockNow += RANKINGS_LAYOUT_REFRESH_MS;
+    mockDefer = true;
+    await refocus(v);
+    expect(mockGetSettings).toHaveBeenCalledTimes(2);
+    // While the ask is in flight the list stays painted with the old layout.
+    expect(v.queryByText("Loading · Live")).toBeNull();
+    expect(shownLayout(v)).toBe("classic");
+    await act(async () => mockDeferred?.(mockServer));
+    expect(v.queryByText("Loading · Live")).toBeNull();
+    expect(v.getByText("Ana Smith")).toBeTruthy();
+    expect(shownLayout(v)).toBe("b");
+    expect(await AsyncStorage.getItem(RANKINGS_LAYOUT_SERVER_KEY)).toBe("b");
+
+    // And back to classic (the rollback) on the next focus after the window.
+    mockServer = { ok: true, data: { layout: "classic" } };
+    mockDefer = false;
+    mockNow += RANKINGS_LAYOUT_REFRESH_MS;
+    await refocus(v);
+    expect(shownLayout(v)).toBe("classic");
+    expect(v.queryByText("Loading · Live")).toBeNull();
+  });
+
+  it("asks at most once per window: a refocus inside it does not ask, one after it does", async () => {
+    const v = await renderScreen();
+    expect(mockGetSettings).toHaveBeenCalledTimes(1);
+    mockNow += RANKINGS_LAYOUT_REFRESH_MS - 1;
+    await refocus(v);
+    expect(mockGetSettings).toHaveBeenCalledTimes(1);
+    mockNow += 1;
+    await refocus(v);
+    expect(mockGetSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it("never asks twice at once (a hung ask blocks a second one)", async () => {
+    mockHang = true;
+    const v = await renderScreen();
+    mockNow += RANKINGS_LAYOUT_REFRESH_MS * 2;
+    await refocus(v);
+    expect(mockGetSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed ask is retried after the window", async () => {
+    mockServer = { ok: false, error: { code: "UNKNOWN", message: "x" } };
+    const v = await renderScreen();
+    expect(shownLayout(v)).toBe("classic");
+    mockServer = { ok: true, data: { layout: "c" } };
+    mockNow += RANKINGS_LAYOUT_REFRESH_MS;
+    await refocus(v);
+    expect(mockGetSettings).toHaveBeenCalledTimes(2);
+    expect(shownLayout(v)).toBe("c");
+  });
+
+  it("the app coming to the foreground with Rankings focused asks (throttled) and applies the layout", async () => {
+    const v = await renderScreen();
+    expect(appStateListeners.length).toBeGreaterThan(0);
+    mockServer = { ok: true, data: { layout: "a" } };
+
+    // Inside the window: no ask.
+    await act(async () => appStateListeners.forEach((l) => l("active")));
+    expect(mockGetSettings).toHaveBeenCalledTimes(1);
+
+    mockNow += RANKINGS_LAYOUT_REFRESH_MS;
+    // Going to the background never asks.
+    await act(async () => appStateListeners.forEach((l) => l("background")));
+    expect(mockGetSettings).toHaveBeenCalledTimes(1);
+    await act(async () => appStateListeners.forEach((l) => l("active")));
+    await act(async () => undefined);
+    expect(mockGetSettings).toHaveBeenCalledTimes(2);
+    expect(shownLayout(v)).toBe("a");
+    expect(v.queryByText("Loading · Live")).toBeNull();
+  });
+
+  it("the foreground does not ask while Rankings is not the focused tab (its next focus does)", async () => {
+    const v = await renderScreen();
+    mockFocused = false;
+    v.rerender(<LeaderboardScreen />);
+    await act(async () => undefined);
+    mockNow += RANKINGS_LAYOUT_REFRESH_MS;
+    await act(async () => appStateListeners.forEach((l) => l("active")));
+    expect(mockGetSettings).toHaveBeenCalledTimes(1);
+    mockFocused = true;
+    v.rerender(<LeaderboardScreen />);
+    await act(async () => undefined);
+    expect(mockGetSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it("an unmounted list stops listening for the foreground", async () => {
+    const v = await renderScreen();
+    expect(appStateListeners.length).toBeGreaterThan(0);
+    v.unmount();
+    mockNow += RANKINGS_LAYOUT_REFRESH_MS;
+    appStateListeners.forEach((l) => l("active"));
+    expect(mockGetSettings).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("useRankingsLayout persists the server layout per athlete", () => {
+  it("the key carries the athlete id", () => {
+    expect(rankingsLayoutServerKey("abc")).toBe("rankings-layout-server:v1:abc");
+  });
+
+  it("a fresh server value is stored under this athlete's key only", async () => {
+    mockServer = { ok: true, data: { layout: "c" } };
+    await renderScreen();
+    await waitFor(async () => expect(await AsyncStorage.getItem(rankingsLayoutServerKey("me"))).toBe("c"));
+    expect(await AsyncStorage.getItem(LEGACY_RANKINGS_LAYOUT_SERVER_KEY)).toBeNull();
+    expect(await AsyncStorage.getItem(rankingsLayoutServerKey("you"))).toBeNull();
+  });
+
+  it("another athlete's stored layout and the old device-wide key are never drawn; the old key is removed", async () => {
+    mockHang = true;
+    await AsyncStorage.setItem(rankingsLayoutServerKey("you"), "b");
+    await AsyncStorage.setItem(LEGACY_RANKINGS_LAYOUT_SERVER_KEY, "c");
+    const v = await renderScreen();
+    expect(shownLayout(v)).toBe("classic");
+    await waitFor(async () => expect(await AsyncStorage.getItem(LEGACY_RANKINGS_LAYOUT_SERVER_KEY)).toBeNull());
+    expect(await AsyncStorage.getItem(rankingsLayoutServerKey("you"))).toBe("b");
+  });
+
+  it("an account switch never shows the previous athlete's layout, and the next athlete asks the server at once", async () => {
+    mockServer = { ok: true, data: { layout: "b" } };
+    const v = await renderScreen();
+    await waitFor(() => expect(shownLayout(v)).toBe("b"));
+    v.unmount();
+
+    // The next account on this phone, inside the first one's throttle window.
+    mockAthleteId = "you";
+    mockHang = true;
+    const next = await renderScreen();
+    expect(shownLayout(next)).toBe("classic");
+    expect(mockGetSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it("an athlete change on a mounted list drops the old layout", async () => {
+    mockServer = { ok: true, data: { layout: "b" } };
+    const v = await renderScreen();
+    await waitFor(() => expect(shownLayout(v)).toBe("b"));
+    mockAthleteId = "you";
+    mockHang = true;
+    v.rerender(<LeaderboardScreen />);
+    await act(async () => undefined);
+    expect(shownLayout(v)).toBe("classic");
+    expect(v.queryByText("Loading · Live")).toBeNull();
+  });
+
+  it("a returning athlete draws their own stored layout", async () => {
+    mockHang = true;
+    await AsyncStorage.setItem(rankingsLayoutServerKey("you"), "a");
+    mockAthleteId = "you";
+    const v = await renderScreen();
+    expect(shownLayout(v)).toBe("a");
   });
 });

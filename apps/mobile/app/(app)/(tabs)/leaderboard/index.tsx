@@ -88,7 +88,7 @@ export default function LeaderboardScreen() {
   // screen, so it is never spent while nobody can see it.
   const isFocused = useIsFocused();
   // Admin override, else the server's layout, else classic (PFA M-2).
-  const rankingsLayout = useRankingsLayout();
+  const rankingsLayout = useRankingsLayout(athlete?.id);
   const rankClimb = useRankClimb(
     athlete?.id,
     currentUserAthlete?.rank ?? null,
@@ -109,8 +109,8 @@ export default function LeaderboardScreen() {
   // RANK_READ_TIMEOUT_MS, 300ms), so a climb starts from the old order
   // instead of jumping new, old, new; and until the LOCAL layout reads land
   // (capped at 300ms too), so a stored layout paints directly with no classic
-  // flash. Nothing waits on the network: a new server layout applies on the
-  // next visit.
+  // flash. Nothing waits on the network: a new server layout is asked for on
+  // focus and foreground (throttled) and applied to the list when it lands.
   const listLoading = isLoading || !rankClimb.ready || !rankingsLayout.resolved;
   const Fighters = FIGHTER_LAYOUTS[rankingsLayout.layout];
 
