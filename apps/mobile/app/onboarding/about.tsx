@@ -33,10 +33,10 @@ const ABOUT_COPY = {
 export default function OnboardingAboutScreen() {
   const guard = useOnboardingGuard("about");
   if (guard.status !== "ready") return <OnboardingLoading />;
-  return <AboutStep />;
+  return <AboutStep hasInvite={guard.hasInvite} />;
 }
 
-function AboutStep() {
+function AboutStep({ hasInvite }: { hasInvite: boolean }) {
   const router = useRouter();
   const { user, athlete } = useAuth();
   const photo = useProfilePhotoUpload();
@@ -73,6 +73,7 @@ function AboutStep() {
       step={2}
       onBack={() => router.dismissTo(ONBOARDING_STEP_HREF.agreement)}
       title={ABOUT_COPY.title}
+      invite={hasInvite}
       cta={{ label: ABOUT_COPY.cta, onPress: () => void onContinue(), disabled: !valid, busy: saving }}
       error={error}
     >

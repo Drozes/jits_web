@@ -39,9 +39,12 @@ jest.mock("lucide-react-native", () => {
 jest.mock("@/lib/profile-setup/load-city-dataset", () => ({
   loadCityDataset: jest.fn(() => Promise.resolve(require("@jits/shared/geo"))),
 }));
+let mockHasInvite = false;
 jest.mock("@/lib/onboarding/use-onboarding-guard", () => ({
-  useOnboardingGuard: () => ({ status: "ready", resolved: "train", hasInvite: false }),
+  useOnboardingGuard: () => ({ status: "ready", resolved: "train", hasInvite: mockHasInvite }),
 }));
+let mockInviteGym: { ready: boolean; inviter: unknown } = { ready: true, inviter: null };
+jest.mock("@/lib/onboarding/use-invite-onboarding", () => ({ useTrainInviterGym: () => mockInviteGym }));
 jest.mock("@/lib/onboarding/use-train-data", () => ({
   useTrainData: () => ({ cities: [], access: { isAdmin: false, managedGymIds: [] } }),
 }));
@@ -141,6 +144,8 @@ beforeEach(() => {
   mockUpdates.length = 0;
   clearJustActivated();
   mockAthlete = PENDING;
+  mockHasInvite = false;
+  mockInviteGym = { ready: true, inviter: null };
   for (const k of Object.keys(mockHandlers)) delete mockHandlers[k];
   mockHandlers.search_gyms = () => ({ data: [gymRow("g1", "Ronin Grappling Academy", "ronin")], error: null });
   mockHandlers.preview_new_gym = () => ({ data: emptyPreview, error: null });
@@ -292,4 +297,92 @@ describe("the error line on a new gym choice", () => {
     await sleep(20);
     expect(screen.getByText(copy)).toBeTruthy();
   });
+});
+
+describe("invite path (jits-643p.8 S9, board GK-L-09 state 2)", () => {
+  const SAM = {
+    inviter_athlete_id: "a-sam",
+    inviter_first_name: "Sam",
+    gym: { id: "g-tor", name: "Toronto BJJ Academy", status: "active", city_label: TORONTO },
+  };
+  const NO_CITY = { ...PENDING, city: null };
+
+  beforeEach(() => {
+    mockHasInvite = true;
+    mockInviteGym = { ready: true, inviter: SAM };
+    mockAthlete = NO_CITY;
+  });
+
+  it("opens on Join {inviter} at {gym} preselected, Free agent and Pick a different gym, with no City row", () => {
+    render(<OnboardingTrainScreen />);
+    expect(screen.getByTestId("invite-banner")).toBeTruthy();
+    expect(screen.getByText("If you pick a gym, your city comes from it.")).toBeTruthy();
+    const join = screen.getByTestId("train-invite-join");
+    expect(within(join).getByText("Join Sam at Toronto BJJ Academy")).toBeTruthy();
+    expect(within(join).getByText("Toronto, ON")).toBeTruthy();
+    expect(join.props.accessibilityState).toMatchObject({ checked: true });
+    expect(screen.getByText("Free agent (no gym)")).toBeTruthy();
+    expect(screen.getByText("Pick a different gym")).toBeTruthy();
+    expect(screen.queryByText("City")).toBeNull();
+    expect(screen.queryByTestId("train-gym-instagram")).toBeNull();
+    expect(finishEnabled()).toBe(true);
+  });
+
+  it("Finish joins the inviter's gym (the one gym write), its city on the athlete, then You're in", async () => {
+    mockHandlers.set_my_home_gym = () => ({
+      data: { outcome: "set", gym: { id: "g-tor", name: "Toronto BJJ Academy", status: "active", city_label: TORONTO } },
+      error: null,
+    });
+    render(<OnboardingTrainScreen />);
+    await pressFinish();
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/onboarding/done"));
+    expect(mockUpdates).toEqual([{ city: TORONTO, display_name: "Ana Silva" }]);
+    expect(calls("set_my_home_gym")).toEqual([{ p_mode: "existing", p_gym_id: "g-tor" }]);
+    // No Gym Instagram on the invite rows: nothing else is written.
+    expect(calls("set_gym_instagram_handle")).toEqual([]);
+  });
+
+  it("Free agent finishes with no city (left unset), as the old invite setup did", async () => {
+    render(<OnboardingTrainScreen />);
+    fireEvent.press(screen.getByTestId("train-free-agent"));
+    expect(screen.getByTestId("train-free-agent").props.accessibilityState).toMatchObject({ checked: true });
+    expect(screen.getByTestId("train-invite-join").props.accessibilityState).toMatchObject({ checked: false });
+    expect(finishEnabled()).toBe(true);
+    await pressFinish();
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/onboarding/done"));
+    expect(mockUpdates).toEqual([{ display_name: "Ana Silva" }]);
+    expect(calls("set_my_home_gym")).toEqual([{ p_mode: "free_agent" }]);
+  });
+
+  it("Pick a different gym opens the gym search on the standard step, city filled from the inviter's gym", async () => {
+    render(<OnboardingTrainScreen />);
+    fireEvent.press(screen.getByTestId("train-invite-pick-different"));
+    await waitFor(() => expect(calls("search_gyms").length).toBeGreaterThan(0));
+    expect(screen.queryByTestId("train-invite-join")).toBeNull();
+    expect(screen.getAllByText(/^(City|Home gym)$/).map((n) => n.props.children)).toEqual(["City", "Home gym"]);
+    await sleep(60);
+    fireEvent.press(screen.getByTestId("train-gym-option-g1"));
+    expect(screen.getByTestId("train-gym-picked").props.accessibilityState).toMatchObject({ checked: true });
+    expect(screen.getByTestId("invite-banner")).toBeTruthy();
+  });
+
+  it("no inviter gym (none, or the lookup failed or timed out): the standard step with the banner", () => {
+    mockInviteGym = { ready: true, inviter: null };
+    mockAthlete = PENDING;
+    render(<OnboardingTrainScreen />);
+    expect(screen.getByTestId("invite-banner")).toBeTruthy();
+    expect(screen.queryByTestId("train-invite-join")).toBeNull();
+    expect(screen.getAllByText(/^(City|Home gym)$/).map((n) => n.props.children)).toEqual(["City", "Home gym"]);
+  });
+
+  it("waits (loading) while the inviter gym is still being read", () => {
+    mockInviteGym = { ready: false, inviter: null };
+    render(<OnboardingTrainScreen />);
+    expect(screen.queryByTestId("onboarding-train")).toBeNull();
+  });
+});
+
+it("no invite: no banner", () => {
+  render(<OnboardingTrainScreen />);
+  expect(screen.queryByTestId("invite-banner")).toBeNull();
 });

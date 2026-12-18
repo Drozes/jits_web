@@ -43,6 +43,8 @@ import { usePendingInvite } from "@/lib/invites/use-pending-invite";
 import { useInviteAttribution } from "@/lib/invites/use-invite-attribution";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 import { cn } from "@/lib/cn";
+import { registerHref } from "@/lib/onboarding/routes";
+import { getLastSignupFlag } from "@/lib/onboarding/signup-flow-flag";
 
 export default function InviteSetupScreen() {
   const { user, athlete, signOut } = useAuth();
@@ -76,7 +78,9 @@ export default function InviteSetupScreen() {
 
   const invite = useInviteSave({ home, gymChoice, submit });
 
-  if (!user) return <Redirect href="/signup" />;
+  // Signed out: the register screen of this run's flow (Welcome while
+  // `signup_gk` is on, its guard re-checks; "/signup" otherwise, as before).
+  if (!user) return <Redirect href={registerHref(getLastSignupFlag()?.enabled ? "gk" : "legacy") as never} />;
   if (athlete?.status === "active") return <Redirect href="/" />;
 
   if (!values || !loaded) {

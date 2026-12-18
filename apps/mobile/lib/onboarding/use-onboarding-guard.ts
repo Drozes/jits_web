@@ -38,6 +38,7 @@ import { ONBOARDING_STEP_HREF, legacySignupRoute } from "./routes";
 import { wasJustActivated } from "./session";
 import { decideSignupFlow, signupAudience } from "./signup-flow";
 import { currentSignupFlag, refreshSignupFlag } from "./signup-flow-flag";
+import { useInviteOnboarding } from "./use-invite-onboarding";
 
 export type OnboardingGuardTarget = OnboardingScreen | "resolver";
 
@@ -81,6 +82,8 @@ export function useOnboardingGuard(target: OnboardingGuardTarget): OnboardingGua
   const router = useRouter();
   const { user, athlete, isLoading, refreshAthlete } = useAuth();
   const invite = usePendingInvite();
+  // Stable (a useCallback in the provider); undefined outside /onboarding.
+  const markFlowReady = useInviteOnboarding()?.markFlowReady;
   const [state, setState] = React.useState<OnboardingGuardState>({ status: "loading" });
   const started = React.useRef(false);
   const tracked = React.useRef(false);
@@ -153,6 +156,10 @@ export function useOnboardingGuard(target: OnboardingGuardTarget): OnboardingGua
 
   React.useEffect(() => {
     if (state.status === "redirect") router.replace(state.href as never);
+    // A signed-in step of the new flow (Agreement on): the invite attribution
+    // may start (S9). Not Welcome or Email: a sign-in there that resolves to
+    // the old flow or straight to the claim attributes there, as before.
+    if (state.status === "ready" && target !== "welcome" && target !== "email") markFlowReady?.();
     if (state.status === "ready" && target !== "resolver" && !tracked.current) {
       tracked.current = true;
       track("onboarding_step_viewed", {
@@ -161,7 +168,7 @@ export function useOnboardingGuard(target: OnboardingGuardTarget): OnboardingGua
         has_invite: state.hasInvite,
       });
     }
-  }, [state, router, target]);
+  }, [state, router, target, markFlowReady]);
 
   return state;
 }

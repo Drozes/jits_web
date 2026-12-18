@@ -32,10 +32,10 @@ const asGender = (v: string | null | undefined): Gender | null => (v === "M" || 
 export default function OnboardingGameScreen() {
   const guard = useOnboardingGuard("game");
   if (guard.status !== "ready") return <OnboardingLoading />;
-  return <GameStep />;
+  return <GameStep hasInvite={guard.hasInvite} />;
 }
 
-function GameStep() {
+function GameStep({ hasInvite }: { hasInvite: boolean }) {
   const router = useRouter();
   const { athlete } = useAuth();
   const { saving, error, save } = useStepSave();
@@ -62,6 +62,7 @@ function GameStep() {
       step={3}
       onBack={() => router.dismissTo(ONBOARDING_STEP_HREF.about)}
       title="Your game"
+      invite={hasInvite}
       titleClassName="mt-3"
       cta={{ label: "Continue", onPress: () => void onContinue(), disabled: !valid, busy: saving }}
       error={error}

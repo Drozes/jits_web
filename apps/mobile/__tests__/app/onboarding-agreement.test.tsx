@@ -19,8 +19,14 @@ jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 let mockHasAthlete = true;
+let mockHasInvite = false;
 jest.mock("@/lib/onboarding/use-onboarding-guard", () => ({
-  useOnboardingGuard: () => ({ status: "ready", resolved: "agreement", hasInvite: false, hasAthlete: mockHasAthlete }),
+  useOnboardingGuard: () => ({
+    status: "ready",
+    resolved: "agreement",
+    hasInvite: mockHasInvite,
+    hasAthlete: mockHasAthlete,
+  }),
 }));
 const mockReplace = jest.fn();
 const mockScreenOptions: unknown[] = [];
@@ -71,6 +77,7 @@ function tickBoth() {
 beforeEach(() => {
   jest.clearAllMocks();
   mockHasAthlete = true;
+  mockHasInvite = false;
   mockRecord.mockResolvedValue(OK);
   jest.spyOn(global, "requestAnimationFrame").mockImplementation((cb: FrameRequestCallback) => {
     cb(0);
@@ -330,4 +337,18 @@ it("Sign out signs out and goes back to the launch route", async () => {
   await flush();
   expect(mockSignOut).toHaveBeenCalledTimes(1);
   expect(mockReplace).toHaveBeenCalledWith("/");
+});
+
+describe("invite banner (jits-643p.8 S9, spec 5.2)", () => {
+  it("with a pending invite, shows the challenge banner", () => {
+    mockHasInvite = true;
+    render(<OnboardingAgreementScreen />);
+    expect(screen.getByTestId("invite-banner").props.accessibilityLabel).toBe("Your training partner challenged you. Create your account to accept.");
+    expect(screen.getByText("Your training partner challenged you.")).toBeTruthy();
+  });
+
+  it("without one, no banner", () => {
+    render(<OnboardingAgreementScreen />);
+    expect(screen.queryByTestId("invite-banner")).toBeNull();
+  });
 });

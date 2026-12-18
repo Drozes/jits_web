@@ -5,6 +5,7 @@ import { GroupErrorLine } from "@/components/ui/elo-system/group-error-line";
 import { PinnedCtaBar } from "@/components/ui/elo-system/pinned-cta-bar";
 import { StepBar } from "@/components/ui/elo-system/step-bar";
 import { useWindowInsets } from "@/lib/layout/window-insets";
+import { InviteBannerPlate } from "./invite-banner-plate";
 
 /** Space under the CTA while the keyboard is down on a form step (board: 34pt). */
 export const STEP_CTA_BOTTOM = 34;
@@ -19,6 +20,8 @@ export interface StepScreenProps {
   /** Title top margin (board: 14pt on About you, 10.5pt on Your game). */
   titleClassName?: string;
   cta: { label: string; onPress: () => void; disabled?: boolean; busy?: boolean };
+  /** A pending invite: the challenge banner above the title (spec 5.2). */
+  invite?: boolean;
   /** A failed save, shown above the CTA and announced. */
   error?: string | null;
   children: React.ReactNode;
@@ -30,7 +33,8 @@ export interface StepScreenProps {
  * last child of the column, so it rides above the keyboard (no
  * KeyboardAvoidingView, see PinnedCtaBar). Used by About you and Your game.
  */
-export function StepScreen({ testID, step, onBack, title, titleClassName = "mt-4", cta, error, children }: StepScreenProps) {
+export function StepScreen(props: StepScreenProps) {
+  const { testID, step, onBack, title, titleClassName = "mt-4", invite, cta, error, children } = props;
   const insets = useWindowInsets();
   return (
     <View testID={testID} className="flex-1 bg-surface" style={{ paddingTop: insets.top }}>
@@ -41,6 +45,7 @@ export function StepScreen({ testID, step, onBack, title, titleClassName = "mt-4
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
       >
+        {invite ? <InviteBannerPlate className="mt-[14px]" /> : null}
         <Text accessibilityRole="header" className={`font-heading text-headline-2xl text-ink ${titleClassName}`}>
           {title}
         </Text>

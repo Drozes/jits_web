@@ -20,7 +20,7 @@ export default function OnboardingWelcomeScreen() {
   return (
     <View testID="onboarding-welcome" className="flex-1 bg-surface" style={{ paddingTop: insets.top }}>
       <ScrollView className="flex-1" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}>
-        <WelcomeHero />
+        <WelcomeHero invite={guard.hasInvite} />
       </ScrollView>
       <PinnedCtaBar bottomPadding={24} testID="welcome-cta-bar">
         <WelcomeActions />

@@ -12,7 +12,17 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 let mockAuth: Record<string, unknown> = {};
 jest.mock("@/lib/auth/hooks", () => ({ useAuth: () => mockAuth }));
-jest.mock("@/lib/invites/use-pending-invite", () => ({ usePendingInvite: () => ({ pending: null, loaded: true }) }));
+let mockPending: Record<string, unknown> | null = null;
+jest.mock("@/lib/invites/use-pending-invite", () => ({ usePendingInvite: () => ({ pending: mockPending, loaded: true }) }));
+const mockAttribution = jest.fn();
+jest.mock("@jits/shared/api/invites", () => ({
+  recordInviteAttribution: (...a: unknown[]) => mockAttribution(...a),
+}));
+const mockInviterGym = jest.fn();
+jest.mock("@jits/shared/api/gyms", () => ({
+  ...jest.requireActual("@jits/shared/api/gyms"),
+  getMyInviterGym: (...a: unknown[]) => mockInviterGym(...a),
+}));
 const mockReplace = jest.fn();
 jest.mock("expo-router", () => {
   const { View } = jest.requireActual("react-native");
@@ -49,6 +59,7 @@ import OnboardingAgreementScreen from "@/app/onboarding/agreement";
 import OnboardingGameScreen from "@/app/onboarding/game";
 import OnboardingWelcomeScreen from "@/app/onboarding/welcome";
 import { __resetSignupFlagForTests } from "@/lib/onboarding/signup-flow-flag";
+import { InviteOnboardingProvider } from "@/lib/onboarding/use-invite-onboarding";
 import { BUNDLE_LEGAL_VERSIONS } from "@/lib/onboarding/legal-versions";
 import { PRIVACY_EN, TERMS_EN } from "@jits/shared/legal";
 
@@ -74,6 +85,9 @@ const pendingWithName = { status: "pending", first_name: "Ana", last_name: "Silv
 
 beforeEach(async () => {
   jest.clearAllMocks();
+  mockPending = null;
+  mockAttribution.mockResolvedValue({ ok: true, data: { ok: true, result: "attributed" } });
+  mockInviterGym.mockResolvedValue({ ok: true, data: null });
   __resetSignupFlagForTests();
   await AsyncStorage.clear();
   mockGetPublicFlags.mockResolvedValue({ ok: true, data: { signup_gk: true } });
@@ -227,5 +241,68 @@ describe("S1 contract rules 1 and 2 (legal versions)", () => {
     );
     render(<OnboardingResolverScreen />);
     await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/onboarding/agreement"));
+  });
+});
+
+describe("with a pending invite (jits-643p.8 S9)", () => {
+  const INVITE = {
+    token: "Ab3_dE-fGhIjKlMnOpQrSt",
+    code: null,
+    gateway: "universal_link",
+    first_touch_at: "2026-12-18T10:00:00Z",
+    expires_at: "2026-12-25T10:00:00Z",
+  };
+  beforeEach(() => {
+    mockPending = INVITE;
+  });
+
+  it("tracks has_invite on onboarding_step_viewed, shows the banner, and the step starts the attribution", async () => {
+    render(
+      <InviteOnboardingProvider>
+        <OnboardingGameScreen />
+      </InviteOnboardingProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("onboarding-game")).toBeTruthy());
+    expect(mockTrack).toHaveBeenCalledWith("onboarding_step_viewed", { step: "game", step_index: 3, has_invite: true });
+    expect(screen.getByTestId("invite-banner")).toBeTruthy();
+    await waitFor(() => expect(mockAttribution).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockInviterGym).toHaveBeenCalledTimes(1));
+  });
+
+  it("Welcome never starts the attribution, even after a sign-in there (the resolver decides first)", async () => {
+    mockAuth = { ...mockAuth, user: null, athlete: null };
+    const view = render(
+      <InviteOnboardingProvider>
+        <OnboardingWelcomeScreen />
+      </InviteOnboardingProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("onboarding-welcome")).toBeTruthy());
+    expect(screen.getByTestId("invite-banner")).toBeTruthy();
+    mockAuth = { ...mockAuth, user: { id: "u1" }, athlete: pendingWithName };
+    view.rerender(
+      <InviteOnboardingProvider>
+        <OnboardingWelcomeScreen />
+      </InviteOnboardingProvider>,
+    );
+    await act(() => new Promise<void>((r) => setTimeout(r, 30)));
+    expect(mockAttribution).not.toHaveBeenCalled();
+  });
+
+  it("flag off: the old flow's invite setup takes the invite, and this flow never attributes it", async () => {
+    mockGetPublicFlags.mockResolvedValue({ ok: true, data: { signup_gk: false } });
+    render(
+      <InviteOnboardingProvider>
+        <OnboardingResolverScreen />
+      </InviteOnboardingProvider>,
+    );
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/invite-setup"));
+    await act(() => new Promise<void>((r) => setTimeout(r, 30)));
+    expect(mockAttribution).not.toHaveBeenCalled();
+  });
+
+  it("an activated athlete with an invite resolves to the invite claim", async () => {
+    mockAuth = { ...mockAuth, athlete: { ...pendingWithName, status: "active" } };
+    render(<OnboardingResolverScreen />);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/invite/claim"));
   });
 });

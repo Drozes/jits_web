@@ -131,6 +131,12 @@ jest.mock("@jits/shared/api/gyms", () => ({
   getMyInviterGym: (...a: unknown[]) => mockInviterGym(...a),
 }));
 
+let mockLastFlag: { enabled: boolean; source: string } | null = null;
+jest.mock("@/lib/onboarding/signup-flow-flag", () => ({
+  ...jest.requireActual("@/lib/onboarding/signup-flow-flag"),
+  getLastSignupFlag: () => mockLastFlag,
+}));
+
 import InviteSetupScreen from "@/app/invite-setup";
 
 const TOKEN = "Ab3_dE-fGhIjKlMnOpQrSt";
@@ -140,6 +146,7 @@ beforeEach(async () => {
   await AsyncStorage.clear();
   mockAuth.user = { id: "u1", user_metadata: {} };
   mockAuth.athlete = null;
+  mockLastFlag = null;
   mockValues.dob = "1990-01-01";
   mockAttribution.mockResolvedValue({ ok: true, data: { ok: true, result: "attributed" } });
   mockInviterGym.mockResolvedValue({ ok: true, data: null });
@@ -428,5 +435,27 @@ describe("J4: Join {inviter} at {gym}", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe("signed out (jits-643p.8 S9)", () => {
+  beforeEach(() => {
+    mockAuth.user = null;
+  });
+
+  it("with signup_gk off or unresolved, goes to the old signup as before", () => {
+    const first = render(<InviteSetupScreen />);
+    expect(screen.getByText("redirect:/signup")).toBeTruthy();
+    first.unmount();
+    mockLastFlag = { enabled: false, source: "remote" };
+    render(<InviteSetupScreen />);
+    expect(screen.getByText("redirect:/signup")).toBeTruthy();
+  });
+
+  it("with signup_gk on, goes to the new flow's Welcome, which carries the invite", () => {
+    mockLastFlag = { enabled: true, source: "remote" };
+    render(<InviteSetupScreen />);
+    expect(screen.getByText("redirect:/onboarding/welcome")).toBeTruthy();
+    expect(mockAttribution).not.toHaveBeenCalled();
   });
 });

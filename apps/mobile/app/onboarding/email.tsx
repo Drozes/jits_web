@@ -6,6 +6,7 @@ import { ChevronLeft } from "lucide-react-native";
 import { Button, DISABLED_OPACITY } from "@/components/ui/elo-system/button";
 import { PinnedCtaBar } from "@/components/ui/elo-system/pinned-cta-bar";
 import { StatePressable } from "@/components/ui/state-pressable";
+import { InviteBannerPlate } from "@/components/onboarding/invite-banner-plate";
 import { OnboardingLoading } from "@/components/onboarding/onboarding-loading";
 import { EmailConfirmFallback } from "@/components/onboarding/email-confirm-fallback";
 import { EmailField } from "@/components/onboarding/email-field";
@@ -70,6 +71,7 @@ function EmailForm({ hasInvite }: { hasInvite: boolean }) {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}
       >
+        {hasInvite ? <InviteBannerPlate className="mt-[14px]" /> : null}
         <Text accessibilityRole="header" className="mt-[14px] font-heading text-headline-2xl text-ink">
           Your email and a password
         </Text>

@@ -9,6 +9,7 @@ import { StepBar } from "@/components/ui/elo-system/step-bar";
 import { AgreementSignOut } from "@/components/onboarding/agreement-sign-out";
 import { ConsentBlock } from "@/components/onboarding/consent-block";
 import { ConsentVersionLine } from "@/components/onboarding/consent-waiver";
+import { InviteBannerPlate } from "@/components/onboarding/invite-banner-plate";
 import { OnboardingLoading } from "@/components/onboarding/onboarding-loading";
 import { useAgreementAccept } from "@/lib/onboarding/use-agreement-accept";
 import { useOnboardingGuard } from "@/lib/onboarding/use-onboarding-guard";
@@ -30,10 +31,10 @@ export const AGREEMENT_COPY = {
 export default function OnboardingAgreementScreen() {
   const guard = useOnboardingGuard("agreement");
   if (guard.status !== "ready") return <OnboardingLoading />;
-  return <AgreementStep hasAthlete={guard.hasAthlete} />;
+  return <AgreementStep hasAthlete={guard.hasAthlete} hasInvite={guard.hasInvite} />;
 }
 
-function AgreementStep({ hasAthlete }: { hasAthlete: boolean }) {
+function AgreementStep({ hasAthlete, hasInvite }: { hasAthlete: boolean; hasInvite: boolean }) {
   const insets = useSafeAreaInsets();
   const [terms, setTerms] = React.useState(false);
   const [waiver, setWaiver] = React.useState(false);
@@ -67,6 +68,7 @@ function AgreementStep({ hasAthlete }: { hasAthlete: boolean }) {
       <Stack.Screen options={{ gestureEnabled: false }} />
       <StepBar step={1} leading={<AgreementSignOut />} testID="agreement-step-bar" />
       <ScrollView className="flex-1" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}>
+        {hasInvite ? <InviteBannerPlate className="mt-[14px]" /> : null}
         <Text accessibilityRole="header" className="mt-[14px] font-heading text-headline-2xl text-ink">
           {AGREEMENT_COPY.title}
         </Text>

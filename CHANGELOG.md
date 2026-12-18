@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Mobile: signup G·K S9 invite path (epic jits-643p, bead jits-643p.8)
+
+**Added**
+- `apps/mobile/lib/onboarding/use-invite-onboarding.ts` (new): `InviteOnboardingProvider`, mounted once on the `/onboarding` stack (`app/onboarding/_layout.tsx`), records the invite attribution with `useInviteAttribution` exactly as `app/invite-setup.tsx` does (once per user and invite for the whole flow, the push hold, the wrong-code return to code entry), starting only once a step passes the guard (`markFlowReady`, called by `useOnboardingGuard`), so a run sent back to the old flow never counts a code twice. With an invite pending it then reads the inviter's gym (`get_my_inviter_gym`). `useTrainInviterGym()` gives Where you train that gym, waiting at most `INVITER_GYM_WAIT_MS` and deciding once.
+- `apps/mobile/components/onboarding/invite-banner-plate.tsx` (new): the challenge banner (board GK-L-09 state 1), "Your training partner challenged you. Create your account to accept.", on Welcome (in place of the feature rows), Email, Agreement, About you, Your game and Where you train while an invite is pending (`StepScreen` `invite` prop for About you and Your game).
+- `apps/mobile/components/onboarding/invite-gym-group.tsx` (new): Where you train's invite rows (GK-L-09 state 2): "Join {inviter} at {gym}" preselected, "Free agent (no gym)", "Pick a different gym" (opens the standard step with the gym search open and the city filled). The subtitle reads "If you pick a gym, your city comes from it."; there is no City row and no Gym Instagram field on these rows.
+
+**Changed**
+- `apps/mobile/lib/onboarding/use-finish-signup.ts`: `cityOptional` option, so the invite rows' free agent finishes with no city (left unset, as the old invite setup did). The gym is still written only by Finish's one `set_my_home_gym` call, so an invitee never has a gym or free agent before Your game.
+- `apps/mobile/app/invite-setup.tsx`: a signed-out user goes to Welcome when the last `signup_gk` resolution is on, else to `/signup` as before.
+- `apps/mobile/components/onboarding/gym-choice-row.tsx`: optional `trailing` glyph.
+
 ### Mobile: signup G·K int review fixes (epic jits-643p)
 
 **Fixed**

@@ -15,6 +15,8 @@ export interface GymChoiceRowProps {
   selected?: boolean;
   /** Leading glyph of an action row. */
   icon?: React.ReactNode;
+  /** Trailing glyph of an action row (a chevron for one that opens a picker). */
+  trailing?: React.ReactNode;
   onPress: () => void;
   testID?: string;
 }
@@ -24,7 +26,7 @@ export interface GymChoiceRowProps {
  * or an action (Add a gym that isn't listed). Selected is the kit selection
  * surface plus the ink check, never red. 52pt or taller.
  */
-export function GymChoiceRow({ label, sub, tag, selected, icon, onPress, testID }: GymChoiceRowProps) {
+export function GymChoiceRow({ label, sub, tag, selected, icon, trailing, onPress, testID }: GymChoiceRowProps) {
   const radio = selected !== undefined;
   const name = [label, sub, tag].filter(Boolean).join(", ");
   return (
@@ -50,6 +52,7 @@ export function GymChoiceRow({ label, sub, tag, selected, icon, onPress, testID 
         {tag ? <MetaTag className="mt-1">{tag}</MetaTag> : null}
       </View>
       {selected ? <SelectCheck /> : null}
+      {trailing}
     </StatePressable>
   );
 }

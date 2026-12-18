@@ -198,3 +198,17 @@ it("recognises Supabase's already-registered wordings", () => {
   expect(isAlreadyRegistered("user_already_exists: User already exists")).toBe(true);
   expect(isAlreadyRegistered("Invalid email")).toBe(false);
 });
+
+describe("invite banner (jits-643p.8 S9, spec 5.2)", () => {
+  it("with a pending invite, shows the challenge banner", () => {
+    mockHasInvite = true;
+    render(<OnboardingEmailScreen />);
+    expect(screen.getByTestId("invite-banner").props.accessibilityLabel).toBe("Your training partner challenged you. Create your account to accept.");
+    expect(screen.getByText("Your training partner challenged you.")).toBeTruthy();
+  });
+
+  it("without one, no banner", () => {
+    render(<OnboardingEmailScreen />);
+    expect(screen.queryByTestId("invite-banner")).toBeNull();
+  });
+});

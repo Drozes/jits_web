@@ -12,7 +12,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 
 let mockAuth: Record<string, unknown> = {};
 jest.mock("@/lib/auth/hooks", () => ({ useAuth: () => mockAuth }));
-jest.mock("@/lib/onboarding/use-onboarding-guard", () => ({ useOnboardingGuard: () => ({ status: "ready" }) }));
+let mockHasInvite = false;
+jest.mock("@/lib/onboarding/use-onboarding-guard", () => ({
+  useOnboardingGuard: () => ({ status: "ready", resolved: "game", hasInvite: mockHasInvite }),
+}));
 jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 jest.mock("@/lib/layout/window-insets", () => ({ useWindowInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
 const mockPush = jest.fn();
@@ -33,6 +36,7 @@ const weight = () => screen.getByTestId("game-weight");
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockHasInvite = false;
   refreshAthlete.mockResolvedValue(true);
   mockUpdate.mockImplementation(async (_c, id, fields) => ({ ok: true, data: { id, ...fields } }));
   signIn();
@@ -129,4 +133,18 @@ it("Back returns to About you", () => {
   render(<OnboardingGameScreen />);
   fireEvent.press(screen.getByTestId("onboarding-game-step-bar-back"));
   expect(mockDismissTo).toHaveBeenCalledWith("/onboarding/about");
+});
+
+describe("invite banner (jits-643p.8 S9, spec 5.2)", () => {
+  it("with a pending invite, shows the challenge banner", () => {
+    mockHasInvite = true;
+    render(<OnboardingGameScreen />);
+    expect(screen.getByTestId("invite-banner").props.accessibilityLabel).toBe("Your training partner challenged you. Create your account to accept.");
+    expect(screen.getByText("Your training partner challenged you.")).toBeTruthy();
+  });
+
+  it("without one, no banner", () => {
+    render(<OnboardingGameScreen />);
+    expect(screen.queryByTestId("invite-banner")).toBeNull();
+  });
 });

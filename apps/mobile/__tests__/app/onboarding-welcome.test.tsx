@@ -15,8 +15,9 @@ jest.mock("react-native-safe-area-context", () => ({
   ...jest.requireActual("react-native-safe-area-context"),
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
+let mockHasInvite = false;
 jest.mock("@/lib/onboarding/use-onboarding-guard", () => ({
-  useOnboardingGuard: () => ({ status: "ready", resolved: "welcome", hasInvite: false }),
+  useOnboardingGuard: () => ({ status: "ready", resolved: "welcome", hasInvite: mockHasInvite }),
 }));
 const mockReplace = jest.fn();
 const mockPush = jest.fn();
@@ -73,6 +74,7 @@ const DASHES = [String.fromCharCode(0x2014), String.fromCharCode(0x2013)];
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockHasInvite = false;
   mockAppleAvailable = true;
   mockEnv.appleFlag = true;
 });
@@ -282,4 +284,23 @@ it("Sign in opens Login", () => {
   fireEvent.press(screen.getByTestId("welcome-sign-in"));
   expect(mockPush).toHaveBeenCalledWith("/login");
   expect(mockStartAttempt).not.toHaveBeenCalled();
+});
+
+describe("invite banner (jits-643p.8 S9, spec 5.2)", () => {
+  it("with a pending invite, shows the challenge banner", () => {
+    mockHasInvite = true;
+    render(<OnboardingWelcomeScreen />);
+    expect(screen.getByTestId("invite-banner").props.accessibilityLabel).toBe("Your training partner challenged you. Create your account to accept.");
+    expect(screen.getByText("Your training partner challenged you.")).toBeTruthy();
+    // GK-L-09 state 1: the banner takes the feature rows' place; the challenge code stays on Login.
+    expect(screen.queryByText("A rating that’s earned")).toBeNull();
+    expect(screen.getByText("What’s your number?")).toBeTruthy();
+    expect(screen.queryByText(/challenge code/i)).toBeNull();
+  });
+
+  it("without one, no banner", () => {
+    render(<OnboardingWelcomeScreen />);
+    expect(screen.queryByTestId("invite-banner")).toBeNull();
+    expect(screen.getByText("A rating that’s earned")).toBeTruthy();
+  });
 });

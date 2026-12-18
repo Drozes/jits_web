@@ -1,0 +1,203 @@
+/**
+ * jits-643p.8 (S9, specs/signup-gk 5.2): the invite path through the new
+ * signup. The provider on the `/onboarding` stack records the invite
+ * attribution once for the whole flow (as app/invite-setup.tsx does, through
+ * useInviteAttribution), only once a step passes the guard, then reads the
+ * inviter's gym. It writes no gym: the only gym write is Finish on Where you
+ * train, so Your game can never activate an invitee early. Where you train
+ * reads the inviter's gym through useTrainInviterGym, decided once.
+ *
+ * Source: apps/mobile/lib/onboarding/use-invite-onboarding.ts
+ */
+import * as React from "react";
+import { Text } from "react-native";
+import { act, render, screen, waitFor } from "@testing-library/react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { PENDING_INVITE_KEY, makePendingInvite } from "@/lib/invites/pending-invite";
+
+const mockReplace = jest.fn();
+jest.mock("expo-router", () => ({ useRouter: () => ({ replace: mockReplace, push: jest.fn() }) }));
+jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
+let mockUser: { id: string } | null = { id: "u1" };
+jest.mock("@/lib/auth/hooks", () => ({ useAuth: () => ({ user: mockUser }) }));
+const mockAttribution = jest.fn();
+jest.mock("@jits/shared/api/invites", () => ({
+  recordInviteAttribution: (...a: unknown[]) => mockAttribution(...a),
+}));
+const mockInviterGym = jest.fn();
+const mockSetMyHomeGym = jest.fn();
+jest.mock("@jits/shared/api/gyms", () => ({
+  ...jest.requireActual("@jits/shared/api/gyms"),
+  getMyInviterGym: (...a: unknown[]) => mockInviterGym(...a),
+  setMyHomeGym: (...a: unknown[]) => mockSetMyHomeGym(...a),
+}));
+
+import {
+  InviteOnboardingProvider,
+  useInviteOnboarding,
+  useTrainInviterGym,
+} from "@/lib/onboarding/use-invite-onboarding";
+import { INVITER_GYM_WAIT_MS } from "@/lib/profile-setup/use-invite-home-gym";
+
+const TOKEN = "Ab3_dE-fGhIjKlMnOpQrSt";
+const INVITER = {
+  inviter_athlete_id: "a-sam",
+  inviter_first_name: "Sam",
+  gym: { id: "g-tor", name: "Toronto BJJ Academy", status: "active", city_label: "Toronto, ON, Canada" },
+};
+
+/** A step screen: it passes the guard (marks the flow ready) on mount. */
+function Step({ name }: { name: string }) {
+  const flow = useInviteOnboarding();
+  const markFlowReady = flow?.markFlowReady;
+  React.useEffect(() => markFlowReady?.(), [markFlowReady]);
+  return <Text>{name}</Text>;
+}
+
+function TrainProbe() {
+  const { ready, inviter } = useTrainInviterGym();
+  return <Text testID="train-probe">{ready ? (inviter?.gym.name ?? "standard") : "waiting"}</Text>;
+}
+
+async function withPending(input: { token?: string; code?: string }, gateway: "universal_link" | "code") {
+  await AsyncStorage.setItem(PENDING_INVITE_KEY, JSON.stringify(makePendingInvite(input, gateway)));
+}
+
+beforeEach(async () => {
+  jest.clearAllMocks();
+  await AsyncStorage.clear();
+  mockUser = { id: "u1" };
+  mockAttribution.mockResolvedValue({ ok: true, data: { ok: true, result: "attributed" } });
+  mockInviterGym.mockResolvedValue({ ok: true, data: INVITER });
+});
+
+it("attributes once for the whole flow after a step passes the guard, reads the inviter gym, writes no gym", async () => {
+  await withPending({ token: TOKEN }, "universal_link");
+  const view = render(
+    <InviteOnboardingProvider>
+      <Text>loading</Text>
+    </InviteOnboardingProvider>,
+  );
+  // Nothing before a step screen passes the guard (a run sent to the old flow never counts).
+  await act(async () => {});
+  expect(mockAttribution).not.toHaveBeenCalled();
+
+  view.rerender(
+    <InviteOnboardingProvider>
+      <Step name="agreement" />
+    </InviteOnboardingProvider>,
+  );
+  await waitFor(() => expect(mockInviterGym).toHaveBeenCalledTimes(1));
+  expect(mockAttribution).toHaveBeenCalledTimes(1);
+  expect(mockAttribution).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ token: TOKEN }));
+
+  // The next steps mount and unmount under the same provider: no second attribution.
+  for (const name of ["about", "game", "train"]) {
+    view.rerender(
+      <InviteOnboardingProvider>
+        <Step key={name} name={name} />
+      </InviteOnboardingProvider>,
+    );
+    await act(async () => {});
+  }
+  expect(mockAttribution).toHaveBeenCalledTimes(1);
+  expect(mockInviterGym).toHaveBeenCalledTimes(1);
+  expect(mockSetMyHomeGym).not.toHaveBeenCalled();
+});
+
+it("waits for a signed-in user (a session restored under a ready step attributes then)", async () => {
+  await withPending({ token: TOKEN }, "universal_link");
+  mockUser = null;
+  const view = render(
+    <InviteOnboardingProvider>
+      <Step name="agreement" />
+    </InviteOnboardingProvider>,
+  );
+  await act(() => new Promise<void>((r) => setTimeout(r, 30)));
+  expect(mockAttribution).not.toHaveBeenCalled();
+  mockUser = { id: "u1" };
+  view.rerender(
+    <InviteOnboardingProvider>
+      <Step name="agreement" />
+    </InviteOnboardingProvider>,
+  );
+  await waitFor(() => expect(mockAttribution).toHaveBeenCalledTimes(1));
+});
+
+it("no pending invite: no attribution and no inviter lookup (the old wizard never asks either)", async () => {
+  render(
+    <InviteOnboardingProvider>
+      <Step name="agreement" />
+      <TrainProbe />
+    </InviteOnboardingProvider>,
+  );
+  await waitFor(() => expect(screen.getByTestId("train-probe").props.children).toBe("standard"));
+  expect(mockAttribution).not.toHaveBeenCalled();
+  expect(mockInviterGym).not.toHaveBeenCalled();
+});
+
+it("a wrong code clears the invite and goes back to code entry", async () => {
+  mockAttribution.mockResolvedValue({ ok: true, data: { ok: true, result: "invalid" } });
+  await withPending({ code: "K7Q4M2" }, "code");
+  render(
+    <InviteOnboardingProvider>
+      <Step name="agreement" />
+    </InviteOnboardingProvider>,
+  );
+  await waitFor(() =>
+    expect(mockReplace).toHaveBeenCalledWith({
+      pathname: "/invite-code",
+      params: { msg: "That code didn't match. Check it and try again." },
+    }),
+  );
+  expect(await AsyncStorage.getItem(PENDING_INVITE_KEY)).toBeNull();
+  expect(mockInviterGym).not.toHaveBeenCalled();
+});
+
+describe("useTrainInviterGym", () => {
+  it("waits for the lookup in flight, then gives the inviter's gym", async () => {
+    let resolve!: (v: unknown) => void;
+    mockInviterGym.mockReturnValue(new Promise((r) => (resolve = r)));
+    await withPending({ token: TOKEN }, "universal_link");
+    render(
+      <InviteOnboardingProvider>
+        <Step name="train" />
+        <TrainProbe />
+      </InviteOnboardingProvider>,
+    );
+    await waitFor(() => expect(mockInviterGym).toHaveBeenCalled());
+    expect(screen.getByTestId("train-probe").props.children).toBe("waiting");
+    await act(async () => resolve({ ok: true, data: INVITER }));
+    expect(screen.getByTestId("train-probe").props.children).toBe("Toronto BJJ Academy");
+  });
+
+  it("a lookup slower than the wait falls back to the standard step and never swaps it later", async () => {
+    jest.useFakeTimers();
+    try {
+      let resolve!: (v: unknown) => void;
+      mockInviterGym.mockReturnValue(new Promise((r) => (resolve = r)));
+      await withPending({ token: TOKEN }, "universal_link");
+      render(
+        <InviteOnboardingProvider>
+          <Step name="train" />
+          <TrainProbe />
+        </InviteOnboardingProvider>,
+      );
+      await waitFor(() => expect(mockInviterGym).toHaveBeenCalled());
+      expect(screen.getByTestId("train-probe").props.children).toBe("waiting");
+      await act(async () => {
+        jest.advanceTimersByTime(INVITER_GYM_WAIT_MS);
+      });
+      expect(screen.getByTestId("train-probe").props.children).toBe("standard");
+      await act(async () => resolve({ ok: true, data: INVITER }));
+      expect(screen.getByTestId("train-probe").props.children).toBe("standard");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("outside the onboarding stack: the standard step at once", () => {
+    render(<TrainProbe />);
+    expect(screen.getByTestId("train-probe").props.children).toBe("standard");
+  });
+});

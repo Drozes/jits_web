@@ -54,11 +54,14 @@ async function writeGymInstagram(values: TrainValues, field: GymInstagramField):
  * hold (`deferPushUntilFirstMatch`, bounded by `settleWithin`, never
  * blocking): the hold set at Agreement may be from another device or past
  * its 4-day cap, and without it the OS prompt would land over You're in and
- * "Not now" would hold nothing. On success it marks this session
- * "just activated" BEFORE refreshing the auth athlete, so You're in's guard
- * resolves to Done, and replaces to `/onboarding/done`.
+ * "Not now" would hold nothing. `cityOptional` (the invite path's rows, S9)
+ * lets a free agent finish with no city, which is then left unset. On
+ * success it marks this session "just activated" BEFORE refreshing the auth
+ * athlete, so You're in's guard resolves to Done, and replaces to
+ * `/onboarding/done`.
  */
-export function useFinishSignup(gymInstagram: GymInstagramField) {
+export function useFinishSignup(gymInstagram: GymInstagramField, opts: { cityOptional?: boolean } = {}) {
+  const { cityOptional = false } = opts;
   const router = useRouter();
   const { user, athlete, refreshAthlete } = useAuth();
   const [finishing, setFinishing] = React.useState(false);
@@ -70,14 +73,18 @@ export function useFinishSignup(gymInstagram: GymInstagramField) {
 
   const run = async (values: TrainValues): Promise<SetupSubmitOutcome> => {
     const gymInput = homeGymInput(values as WizardValues);
-    if (!user || !athlete?.id || !gymInput || !values.city.trim()) {
+    const city = values.city.trim();
+    if (!user || !athlete?.id || !gymInput || (!city && !cityOptional)) {
       setError(gymInput ? FINISH_COPY.saveFailed : FINISH_COPY.pickGym);
       return { ok: false };
     }
     const wasActive = athlete.status === ATHLETE_STATUS.ACTIVE;
     const name = `${athlete.first_name ?? ""} ${athlete.last_name ?? ""}`.trim();
-    const patch = name ? { city: values.city.trim(), display_name: name } : { city: values.city.trim() };
-    const { error: saveError } = await supabase.from("athletes").update(patch).eq("id", athlete.id);
+    // The invite path's free agent has no city (COPY-DECK G-09): leave it unset.
+    const patch = { ...(city ? { city } : {}), ...(name ? { display_name: name } : {}) };
+    const { error: saveError } = Object.keys(patch).length
+      ? await supabase.from("athletes").update(patch).eq("id", athlete.id)
+      : { error: null };
     if (saveError) {
       setError(FINISH_COPY.saveFailed);
       return { ok: false };
