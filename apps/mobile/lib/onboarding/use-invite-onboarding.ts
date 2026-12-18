@@ -66,20 +66,27 @@ export function InviteOnboardingProvider({ children }: { children: React.ReactNo
   const home = useInviteHomeGym();
   const [flowReady, setFlowReady] = React.useState(false);
   const markFlowReady = React.useCallback(() => setFlowReady(true), []);
+  const [lookupStarted, setLookupStarted] = React.useState(false);
+  const [attributionSettled, setAttributionSettled] = React.useState(false);
   // A signed-in user leaving (sign-out, or another account) resets the flow,
   // during render, so attribution never starts for the next user on the last
   // one's guard pass; the next user's own step marks it ready again
-  // (jits-643p.9). A first sign-in (no user, then one) keeps it: a session
-  // restored under a ready step attributes then.
+  // (jits-643p.9). The last user's lookup and attribution progress go with
+  // it (review N2): Where you train must not read the last user's inviter
+  // gym, nor skip its wait because their attribution had settled. A first
+  // sign-in (no user, then one) keeps it all: a session restored under a
+  // ready step attributes then.
   const userId = user?.id ?? null;
   const [flowUser, setFlowUser] = React.useState(userId);
   if (userId !== flowUser) {
     setFlowUser(userId);
-    if (flowUser !== null) setFlowReady(false);
+    if (flowUser !== null) {
+      setFlowReady(false);
+      setLookupStarted(false);
+      setAttributionSettled(false);
+      home.reset();
+    }
   }
-
-  const [lookupStarted, setLookupStarted] = React.useState(false);
-  const [attributionSettled, setAttributionSettled] = React.useState(false);
 
   const hasPending = pending !== null;
   const { lookup } = home;

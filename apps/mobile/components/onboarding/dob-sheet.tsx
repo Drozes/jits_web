@@ -26,13 +26,16 @@ export interface DobSheetProps {
  * that picker is a full-width field and stays untouched. Android uses the
  * system dialog instead (see `DobChip`). Done commits the date the wheels
  * show or are settling on (`useDobSettle`): while a wheel still spins it
- * waits, busy, for the settle.
+ * waits, busy, for the settle, and the wheels take no new touch meanwhile
+ * (`pointerEvents="none"`), so a new drag cannot race the commit. The picker
+ * is fed the date the sheet opened with, never each change it reports (see
+ * `useDobSettle`).
  */
 export function DobSheet({ visible, initial, bounds, onDone, onClose }: DobSheetProps) {
   const tokens = useThemedTokens();
   const insets = useWindowInsets();
   const animationType = useModalAnimation("slide");
-  const { draft, settling, onChange, touchHandlers, done } = useDobSettle({ visible, initial, onDone });
+  const { value, settling, onChange, touchHandlers, done } = useDobSettle({ visible, initial, onDone });
 
   return (
     <Modal visible={visible} transparent animationType={animationType} onRequestClose={onClose} statusBarTranslucent>
@@ -61,9 +64,9 @@ export function DobSheet({ visible, initial, bounds, onDone, onClose }: DobSheet
               <Text className={`font-heading text-callout uppercase tracking-caps-l ${settling ? "text-ink-3" : "text-ink"}`}>Done</Text>
             </PressableScale>
           </View>
-          <View testID="dob-sheet-wheels" {...touchHandlers}>
+          <View testID="dob-sheet-wheels" pointerEvents={settling ? "none" : "auto"} {...touchHandlers}>
             <DateTimePicker
-              value={draft}
+              value={value}
               mode="date"
               display="spinner"
               maximumDate={bounds.maximumDate}

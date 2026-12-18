@@ -7,32 +7,53 @@ import * as React from "react";
  * otherwise commit the date from before the spin (or, on a first open with no
  * change reported yet, nothing).
  *
+ * What the native picker gives us (@react-native-community/datetimepicker
+ * 8.4.x on iOS): the three wheels are ONE UIDatePicker. The wrapper View gets
+ * one touch per gesture (not one per wheel), and `onChange` fires on
+ * UIControlEventValueChanged, which iOS may send once for several wheels, or
+ * more than once for one (a day the month change clamps, Jan 31 to February).
+ * So touches and changes never pair up reliably: the count below is a hint,
+ * never proof that the wheels stopped.
+ *
  * How it decides:
- *  - Any touch on the wheels marks the draft as the athlete's own pick at once
+ *  - Any touch on the wheels marks the value as the athlete's own pick at once
  *    (`touched`), so once the wheels have moved Done never commits an empty
  *    value, even if the settle never arrives.
- *  - Each touch counts as one wheel set turning and each reported change as
- *    one wheel coming to rest (`unsettled`, touches not yet matched by a
- *    change). Two wheels flung together (month, then year) are two touches,
- *    so the month settling alone never counts as settled while the year
- *    still spins (review fix, jits-643p.9).
- *  - Done with every touched wheel settled commits at once.
- *  - Done while a touched wheel has not reported waits: the sheet stays open
- *    with Done busy. Once every touched wheel has reported, a short quiet
- *    window (`DOB_SETTLE_QUIET_MS`, restarted by each further change, so a
- *    wheel that settles a moment later still lands) ends with a commit of the
- *    newest date. A new touch while waiting cancels the quiet window.
- *  - A cap (`DOB_SETTLE_MAX_MS`, counted from the last finger lift, or from
- *    Done while a finger is still down) commits the newest date reported so
- *    far, so a tap that never moved a wheel never hangs the sheet.
+ *  - `unsettled` counts touches not yet matched by a reported change (the
+ *    hint). Two wheels flung one after the other are two touches, so the
+ *    month settling alone does not read as settled while the year still
+ *    spins (review fix, jits-643p.9).
+ *  - Done with every touch matched commits at once.
+ *  - Done otherwise waits: the sheet stays open with Done busy and the wheels
+ *    take no new touch (the sheet sets `pointerEvents="none"` while
+ *    `settling`), so a new drag cannot race the commit. A short quiet window
+ *    (`DOB_SETTLE_QUIET_MS`, restarted by each further change, so a wheel that
+ *    settles a moment later still lands) commits the newest date early, but
+ *    it is armed only when the hint reads settled AND the last finger lift is
+ *    at least `DOB_SETTLE_MIN_SPIN_MS` old. A change that close to the lift is
+ *    more likely one wheel (or a clamped day) landing while another still
+ *    spins than the end of the spin, and trusting the count there is what
+ *    would commit a half-spun year.
+ *  - Otherwise the cap decides: `DOB_SETTLE_MAX_MS`, counted from the last
+ *    finger lift (or from Done while a finger is still down), commits the
+ *    newest date reported so far, so Done never hangs the sheet.
+ *
+ * The picker's `value` is the date the sheet opened with (`value` below), and
+ * never each reported change: the Fabric view sets `picker.date` whenever the
+ * `date` prop changes, so echoing a change back as the prop could snap a
+ * wheel the athlete has flung again back to the reported date. The newest
+ * report lives in `latest` only, which is what Done commits; the chip shows
+ * the committed date, and the next open starts from it.
  *
  * Limits, accepted: a fling still turning past the cap commits the date
- * reported before it; a tap on the wheels that moved nothing, or a second
- * touch on a wheel that was still spinning (two touches, one settle), makes
- * Done wait until the cap.
+ * reported before it; a tap that moved nothing, a second touch on a wheel
+ * still spinning (two touches, one change), or a settle reported within
+ * `DOB_SETTLE_MIN_SPIN_MS` of the lift makes Done wait until the cap.
  */
 export const DOB_SETTLE_QUIET_MS = 250;
 export const DOB_SETTLE_MAX_MS = 2000;
+/** A change reported sooner than this after the last finger lift never opens the quiet window. */
+export const DOB_SETTLE_MIN_SPIN_MS = 700;
 
 export function useDobSettle({
   visible,
@@ -43,7 +64,8 @@ export function useDobSettle({
   initial: Date;
   onDone: (date: Date, touched: boolean) => void;
 }) {
-  const [draft, setDraft] = React.useState(initial);
+  // The date the wheels open on, fixed for the open (see "The picker's value").
+  const [value, setValue] = React.useState(initial);
   const [settling, setSettling] = React.useState(false);
   const latest = React.useRef(initial);
   const touched = React.useRef(false);
@@ -68,7 +90,7 @@ export function useDobSettle({
   const [wasVisible, setWasVisible] = React.useState(visible);
   if (visible !== wasVisible) {
     setWasVisible(visible);
-    if (visible) setDraft(initial);
+    if (visible) setValue(initial);
     setSettling(false);
   }
   React.useEffect(() => {
@@ -96,15 +118,15 @@ export function useDobSettle({
     (date: Date | undefined) => {
       touched.current = true;
       unsettled.current = Math.max(0, unsettled.current - 1);
-      if (date) {
-        latest.current = date;
-        setDraft(date);
-      }
+      // Kept in the ref only: never fed back to the picker as `value`.
+      if (date) latest.current = date;
       if (!waiting.current) return;
       if (quiet.current) clearTimeout(quiet.current);
       quiet.current = null;
-      // Another touched wheel is still spinning: only the cap may commit.
+      // The hint says a touched wheel is still spinning, or the change came
+      // too soon after the lift to trust it: only the cap may commit.
       if (unsettled.current > 0) return;
+      if (fingerDown.current || Date.now() - liftedAt.current < DOB_SETTLE_MIN_SPIN_MS) return;
       quiet.current = setTimeout(commit, DOB_SETTLE_QUIET_MS);
     },
     [commit],
@@ -148,5 +170,5 @@ export function useDobSettle({
     cap.current = setTimeout(commit, wait);
   }, [commit]);
 
-  return { draft, settling, onChange, touchHandlers, done };
+  return { value, settling, onChange, touchHandlers, done };
 }

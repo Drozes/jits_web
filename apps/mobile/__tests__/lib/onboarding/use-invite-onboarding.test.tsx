@@ -176,6 +176,74 @@ it("sign-out resets flowReady", async () => {
   expect(screen.getByTestId("flow-ready").props.children).toBe("not-ready");
 });
 
+describe("a user change resets the lookup and attribution progress (review N2)", () => {
+  function StateProbe() {
+    const flow = useInviteOnboarding();
+    const text = flow
+      ? [
+          flow.flowReady ? "ready" : "not-ready",
+          flow.lookupStarted ? "lookup" : "no-lookup",
+          flow.attributionSettled ? "settled" : "unsettled",
+          flow.home.status,
+          flow.home.inviter?.gym.name ?? "none",
+        ].join("|")
+      : "none";
+    return <Text testID="flow-state">{text}</Text>;
+  }
+  const tree = (step: string) => (
+    <InviteOnboardingProvider>
+      <StateProbe />
+      <Step key={step} name={step} />
+    </InviteOnboardingProvider>
+  );
+  const state = () => screen.getByTestId("flow-state").props.children;
+
+  it("another account starts from scratch: no last user's lookup, settle or inviter gym", async () => {
+    await withPending({ token: TOKEN }, "universal_link");
+    const view = render(tree("about"));
+    await waitFor(() => expect(state()).toBe("ready|lookup|settled|done|Toronto BJJ Academy"));
+
+    mockUser = { id: "u2" };
+    // u2's attribution does not answer yet: nothing of u1's may stand in for it.
+    mockAttribution.mockReturnValue(new Promise(() => {}));
+    view.rerender(tree("about"));
+    expect(state()).toBe("not-ready|no-lookup|unsettled|pending|none");
+
+    view.rerender(tree("game"));
+    await waitFor(() => expect(mockAttribution).toHaveBeenCalledTimes(2));
+    await act(() => new Promise<void>((r) => setTimeout(r, 30)));
+    expect(state()).toBe("ready|no-lookup|unsettled|pending|none");
+    expect(mockInviterGym).toHaveBeenCalledTimes(1);
+  });
+
+  it("the last user's lookup answering after the change is dropped; the next user's own lookup runs", async () => {
+    await withPending({ token: TOKEN }, "universal_link");
+    let answerU1!: (v: unknown) => void;
+    mockInviterGym.mockReturnValueOnce(new Promise((r) => (answerU1 = r)));
+    const view = render(tree("about"));
+    await waitFor(() => expect(state()).toBe("ready|lookup|settled|pending|none"));
+
+    mockUser = { id: "u2" };
+    view.rerender(tree("about"));
+    await act(async () => answerU1({ ok: true, data: INVITER }));
+    expect(state()).toBe("not-ready|no-lookup|unsettled|pending|none");
+
+    mockInviterGym.mockResolvedValueOnce({ ok: true, data: null });
+    view.rerender(tree("game"));
+    await waitFor(() => expect(state()).toBe("ready|lookup|settled|done|none"));
+    expect(mockInviterGym).toHaveBeenCalledTimes(2);
+  });
+
+  it("sign-out resets them too", async () => {
+    await withPending({ token: TOKEN }, "universal_link");
+    const view = render(tree("about"));
+    await waitFor(() => expect(state()).toBe("ready|lookup|settled|done|Toronto BJJ Academy"));
+    mockUser = null;
+    view.rerender(tree("about"));
+    expect(state()).toBe("not-ready|no-lookup|unsettled|pending|none");
+  });
+});
+
 it("no pending invite: no attribution and no inviter lookup (the old wizard never asks either)", async () => {
   render(
     <InviteOnboardingProvider>
