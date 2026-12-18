@@ -183,6 +183,7 @@ const GREEN_ALLOWED: Allow = {
   "components/profile/profile-quick-stats.tsx": { lines: 1, reason: "the wins count" },
   "components/profile/submission-breakdown.tsx": { lines: 1, reason: "submission win counts (the bars are ink-2)" },
   "components/ui/badge.tsx": { lines: 2, reason: "success: gains and wins only" },
+  "components/ui/avatar.tsx": { lines: 2, reason: "the Avatar LIVE dot (themed and on media)" },
   "components/ui/elo-system/delta-number.tsx": { lines: 1, reason: "a positive rating delta" },
   "components/ui/elo-system/elo-tile.tsx": { lines: 1, reason: "the EloTile positive tone (a gain)" },
   "components/ui/elo-system/live-pill.tsx": { lines: 4, reason: "LivePill / LiveDot" },

@@ -15,7 +15,7 @@ export const REEL_LANE_PAGE_SIZE = 10;
 /** Home shows at most this many ready tiles, then `see_all` (spec 7.2). */
 export const HOME_LANE_MAX_READY = 10;
 /** Skeleton tiles while the first read is in flight (spec 6.4, 10.4). */
-export const LANE_SKELETON_COUNT: Record<ReelLaneKey, number> = { home: 3, matches: 4 };
+export const LANE_SKELETON_COUNT: Record<ReelLaneKey, number> = { home: 3, matches: 4, profile: 3 };
 
 /** A building tile: an in-flight reel with its signed poster. */
 export interface BuildingReel extends InFlightReel {
@@ -68,7 +68,7 @@ export const REEL_LANE_COPY = {
   } satisfies Record<CtaVariant, string>,
   seeAll: "See all",
   /** Carousel titles: Matches C-M2, Home C-HM3 (round 2). */
-  title: { matches: "Your highlights", home: "Highlights" } satisfies Record<ReelLaneKey, string>,
+  title: { matches: "Your highlights", home: "Highlights", profile: "Highlights" } satisfies Record<ReelLaneKey, string>,
 } as const;
 
 // ---- cursors ----------------------------------------------------------------

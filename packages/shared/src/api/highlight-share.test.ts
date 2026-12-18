@@ -8,6 +8,8 @@ import {
   getTimekeepingPrefs,
   getPublicHighlightDetail,
   getPublicHighlights,
+  getAthletePublicHighlights,
+  toAthletePublicHighlights,
   logHighlightShareEvent,
   markHighlightSeen,
   markPublicHighlightSeen,
@@ -742,8 +744,8 @@ const MAPPED_PUBLIC = {
   readyAt: "2026-10-23T12:00:00.123456+00:00",
   playedAt: "2026-10-23T11:00:00Z",
   matchType: "ranked",
-  subject: { athleteId: SUBJECT, displayName: "Dana Okafor", instagramHandle: "dana.bjj" },
-  opponent: { athleteId: OPP, displayName: "Sam Lee" },
+  subject: { athleteId: SUBJECT, displayName: "Dana Okafor", instagramHandle: "dana.bjj", profilePhotoUrl: null },
+  opponent: { athleteId: OPP, displayName: "Sam Lee", profilePhotoUrl: null },
   scope: "match",
   sourceVideoIds: [VIDEO, "66666666-6666-4666-8666-666666666666"],
   audioMode: "best",
@@ -877,7 +879,7 @@ describe("getPublicHighlights", () => {
       scope: null,
       sourceVideoIds: null,
       audioMode: null,
-      subject: { athleteId: SUBJECT, displayName: "Dana Okafor", instagramHandle: null },
+      subject: { athleteId: SUBJECT, displayName: "Dana Okafor", instagramHandle: null, profilePhotoUrl: null },
     });
   });
 
@@ -1033,5 +1035,110 @@ describe("the TIMEKEEPING settings and the own Instagram handle (P-TKS-08 frames
     const t = tableClient({ update: () => ({ error: { code: "42501", message: "denied" } }), upsert: () => ({ error: { code: "42501", message: "denied" } }) });
     expect((await setTimekeeperCreditMe(t.client, "ath-1", false)).ok).toBe(false);
     expect((await setTimekeeperFirstLook(t.client, "ath-1", true)).ok).toBe(false);
+  });
+});
+
+describe("profile photos on public reel items (PFA W0)", () => {
+  it("maps subject and opponent profile_photo_url; absent or empty reads as null", async () => {
+    const { client } = rpcClient({
+      data: {
+        enabled: true,
+        items: [
+          {
+            ...PUBLIC_ITEM,
+            subject: { ...PUBLIC_ITEM.subject, profile_photo_url: "athletes/a/p.jpg" },
+            opponent: { ...PUBLIC_ITEM.opponent, profile_photo_url: "https://sso.example/o.png" },
+          },
+          { ...PUBLIC_ITEM, highlight_id: "h2", subject: { ...PUBLIC_ITEM.subject, profile_photo_url: "" } },
+        ],
+        next_before: null,
+      },
+      error: null,
+    });
+    const res = await getPublicHighlights(client);
+    if (!res.ok) throw new Error("expected ok");
+    expect(res.data.items[0].subject.profilePhotoUrl).toBe("athletes/a/p.jpg");
+    expect(res.data.items[0].opponent?.profilePhotoUrl).toBe("https://sso.example/o.png");
+    expect(res.data.items[1].subject.profilePhotoUrl).toBeNull();
+    expect(res.data.items[1].opponent?.profilePhotoUrl).toBeNull();
+  });
+});
+
+describe("getAthletePublicHighlights", () => {
+  const ATH = "44444444-4444-4444-8444-444444444444";
+
+  it("calls get_athlete_public_highlights with the athlete id only by default", async () => {
+    const { client, rpc } = rpcClient({ data: { enabled: true, total: 0, items: [], next_before: null }, error: null });
+    await getAthletePublicHighlights(client, ATH);
+    expect(rpc).toHaveBeenCalledWith("get_athlete_public_highlights", { p_athlete_id: ATH });
+  });
+
+  it("passes limit and the cursor verbatim", async () => {
+    const { client, rpc } = rpcClient({ data: { enabled: true, total: 0, items: [] }, error: null });
+    await getAthletePublicHighlights(client, ATH, { limit: 12, before: "2026-12-01T10:00:00.123456+00:00", beforeId: HL });
+    expect(rpc).toHaveBeenCalledWith("get_athlete_public_highlights", {
+      p_athlete_id: ATH,
+      p_limit: 12,
+      p_before: "2026-12-01T10:00:00.123456+00:00",
+      p_before_id: HL,
+    });
+  });
+
+  it("maps total, items and the cursor", async () => {
+    const { client } = rpcClient({
+      data: {
+        enabled: true,
+        total: 7,
+        items: [PUBLIC_ITEM],
+        next_before: "2026-12-01T10:00:00.123456+00:00",
+        next_before_id: HL,
+      },
+      error: null,
+    });
+    const res = await getAthletePublicHighlights(client, ATH);
+    expect(res).toEqual({
+      ok: true,
+      data: {
+        enabled: true,
+        total: 7,
+        items: [MAPPED_PUBLIC],
+        nextBefore: "2026-12-01T10:00:00.123456+00:00",
+        nextBeforeId: HL,
+      },
+    });
+  });
+
+  it("drops next_before_id on the last page and defaults an absent total to the item count", async () => {
+    const parsed = toAthletePublicHighlights({ enabled: true, items: [PUBLIC_ITEM], next_before_id: HL });
+    expect(parsed).toEqual({ enabled: true, total: 1, items: [MAPPED_PUBLIC], nextBefore: null, nextBeforeId: null });
+  });
+
+  it("reads enabled:false (or absent) as disabled and empty", async () => {
+    const disabled = { enabled: false, total: 0, items: [], nextBefore: null, nextBeforeId: null };
+    const { client } = rpcClient({ data: { enabled: false, total: 3, items: [PUBLIC_ITEM] }, error: null });
+    expect(await getAthletePublicHighlights(client, ATH)).toEqual({ ok: true, data: disabled });
+    expect(toAthletePublicHighlights({ items: [PUBLIC_ITEM] })).toEqual(disabled);
+  });
+
+  it("reads a backend without the RPC as disabled, ok", async () => {
+    const { client } = rpcClient({ data: null, error: { code: "PGRST202", message: "not found", details: "", hint: "" } });
+    const res = await getAthletePublicHighlights(client, ATH);
+    expect(res).toEqual({ ok: true, data: { enabled: false, total: 0, items: [], nextBefore: null, nextBeforeId: null } });
+  });
+
+  it("maps a raised error through the hint table", async () => {
+    const { client } = rpcClient({ data: null, error: pgErr("athlete_not_found") });
+    const res = await getAthletePublicHighlights(client, ATH);
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error.code).toBe("ATHLETE_NOT_FOUND");
+  });
+
+  it("returns UNKNOWN on a non-object body and on a throw", async () => {
+    const { client } = rpcClient({ data: "nope", error: null });
+    const res = await getAthletePublicHighlights(client, ATH);
+    expect(res.ok).toBe(false);
+    const throwing = { rpc: vi.fn().mockRejectedValue(new Error("offline")) } as never;
+    const res2 = await getAthletePublicHighlights(throwing, ATH);
+    expect(res2).toEqual({ ok: false, error: expect.objectContaining({ code: "UNKNOWN" }) });
   });
 });

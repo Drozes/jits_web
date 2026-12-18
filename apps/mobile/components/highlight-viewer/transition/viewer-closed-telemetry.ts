@@ -1,4 +1,5 @@
 import * as tracking from "@/lib/error-tracking/sentry";
+import type { ReelLaneKey } from "@/lib/highlight/reel-types";
 
 /**
  * `reels.viewer_closed` (specs/matches-tab 8.10, S24): one Sentry funnel
@@ -14,7 +15,7 @@ export const VIEWER_CLOSED_EVENT = "reels.viewer_closed";
 
 export type ViewerCloseReason = "swipe_down" | "button" | "end_of_list" | "system_back" | "accessibility";
 export type ViewerCloseTransition = "zoom" | "fade";
-export type ViewerLaneTag = "home" | "matches" | "single";
+export type ViewerLaneTag = ReelLaneKey | "single";
 
 /** What one viewer session saw, kept by the shell as the viewer reports it. */
 export interface ViewerSessionStats {

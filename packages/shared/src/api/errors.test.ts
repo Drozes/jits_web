@@ -444,3 +444,24 @@ describe("timekeeper mode R2: the match INSERT trigger's busy hints (jr_be 024 3
     expect(domainErrorFromHint("athlete_in_timekeeper_match").code).toBe("ATHLETE_IN_TIMEKEEPER_MATCH");
   });
 });
+
+describe("friend request hints (PFA contract section 5)", () => {
+  const pg = (hint: string) => ({ code: "P0001", message: "db", details: "", hint }) as never;
+  it.each([
+    ["friend_requests_disabled", "FRIEND_REQUESTS_DISABLED"],
+    ["cannot_friend_self", "INVALID_ATHLETE"],
+    ["already_friends", "ALREADY_FRIENDS"],
+    ["friend_request_blocked", "BLOCKED"],
+    ["friend_request_cooldown", "FRIEND_REQUEST_COOLDOWN"],
+    ["friend_request_rate_limited", "FRIEND_REQUEST_RATE_LIMITED"],
+    ["friend_request_not_found", "FRIEND_REQUEST_NOT_FOUND"],
+  ])("%s maps to %s", (hint, code) => {
+    const err = mapPostgrestError(pg(hint));
+    expect(err.code).toBe(code);
+    expect(domainErrorFromHint(hint).code).toBe(code);
+  });
+  it("the challenge `blocked` hint keeps its challenge copy", () => {
+    expect(mapPostgrestError(pg("blocked")).message).toBe("You can't challenge this athlete.");
+    expect(mapPostgrestError(pg("friend_request_blocked")).message).toBe("You can't add this athlete.");
+  });
+});

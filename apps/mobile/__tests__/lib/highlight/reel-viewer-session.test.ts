@@ -14,6 +14,7 @@ import {
 } from "@/lib/highlight/reel-viewer-session";
 import { resetHighlightStore } from "@/lib/highlight/highlight-store";
 import { reel } from "../../support/reel-fixtures";
+import { HIGHLIGHT_SHARE_SOURCES } from "@jits/shared/constants/highlights";
 
 beforeEach(() => {
   mockPush.mockClear();
@@ -70,6 +71,12 @@ describe("openReelViewer", () => {
     expect(parseReelLane("push")).toBeNull();
     expect(parseReelLane(undefined)).toBeNull();
     expect(laneSource("matches")).toBe("matches");
+    // PFA Track 1: an athlete profile's reel wall; `profile` is already a funnel source.
+    expect(parseReelLane("profile")).toBe("profile");
+    expect(parseReelLane(["profile", "home"])).toBe("profile");
+    expect(laneSource("profile")).toBe("profile");
+    expect(HIGHLIGHT_SHARE_SOURCES).toContain(laneSource("profile"));
+    expect(reelViewerHref("r1", "profile", "t")).toBe("/highlight/r1?source=profile&lane=profile&session=t");
   });
 
   it("sign-out (resetHighlightStore) forgets every lane session", () => {

@@ -28,6 +28,7 @@ export const MODERATION_COPY = {
     athlete: "Report athlete",
     match_video: "Report video",
     highlight: "Report reel",
+    profile_photo: "Report photo",
   } satisfies Record<ReportTargetType, string>,
   reportLede: "Tell us what's wrong. Our team reviews it.",
   reasonLabel: "Reason",

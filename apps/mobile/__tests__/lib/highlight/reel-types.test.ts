@@ -65,6 +65,8 @@ describe("publicReelItem (specs/matches-tab 22.4)", () => {
       subjectInstagramHandle: "dana.bjj",
       subjectAthleteId: "winner",
       opponentAthleteId: "loser",
+      subjectPhotoUrl: null,
+      opponentPhotoUrl: null,
       playback: {
         storagePath: "pm1/w/highlights/3.mp4",
         posterPath: "pm1/w/highlights/3.jpg",
@@ -91,6 +93,22 @@ describe("publicReelItem (specs/matches-tab 22.4)", () => {
     expect(item.opponentAthleteId).toBeNull();
     expect(item.opponentName).toBeNull();
     expect(item.subjectInstagramHandle).toBeNull();
+  });
+
+  it("carries both raw photo values (PFA W0), absent reads as null", () => {
+    const item = publicReelItem(
+      {
+        ...pub,
+        subject: { ...pub.subject, profilePhotoUrl: "athletes/winner/p.jpg" },
+        opponent: { athleteId: "loser", displayName: "Sam Lee", profilePhotoUrl: "https://sso.example/l.png" },
+      },
+      null,
+    );
+    expect(item.subjectPhotoUrl).toBe("athletes/winner/p.jpg");
+    expect(item.opponentPhotoUrl).toBe("https://sso.example/l.png");
+    const none = publicReelItem({ ...pub, opponent: null }, null);
+    expect(none.subjectPhotoUrl).toBeNull();
+    expect(none.opponentPhotoUrl).toBeNull();
   });
 
   it("takes its source from the relation: friend, timed (timed_by_you), else public (contract D2, O1)", () => {
