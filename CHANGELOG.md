@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Web: /android
+
+**Changed**
+- `apps/web/components/android-beta/android-beta-page.tsx` and `play-testing-line.tsx` (new): under the intro, one line for people already on the Google Play closed-test list, "Already on our Google Play testing list? Get it from Google Play instead.", with a plain text link (not a button; Download for Android stays the only CTA) to the Play testing opt-in page (`ANDROID_PLAY_TESTING_URL` in `apps/web/lib/android-beta.ts`), so approved testers install from Google Play instead of sideloading. Test in `apps/web/app/android/page.test.tsx`.
+
 ### Web: public Android beta download page (hotfix to main)
 
 Beta testers install the Android app by sideloading an APK while the Google Play listing waits for approval.

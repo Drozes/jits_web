@@ -7,6 +7,13 @@
 export const DEFAULT_ANDROID_APK_URL =
   "https://github.com/Drozes/jits_web/releases/download/android-beta/elorated-android-beta.apk";
 
+/**
+ * The opt-in link for the Google Play closed test. It works only for Google
+ * accounts already on the tester list; anyone else sees a "not available"
+ * page, so /android keeps the sideload download as its main action.
+ */
+export const ANDROID_PLAY_TESTING_URL = "https://play.google.com/apps/testing/com.elorated.mobile";
+
 /** The release page that publishes the APK's SHA-256 checksum. */
 export const ANDROID_BETA_RELEASE_URL = "https://github.com/Drozes/jits_web/releases/tag/android-beta";
 
