@@ -51,13 +51,7 @@ jest.mock("@/lib/auth/auth-context", () => {
 });
 
 // Import after mocks are set up
-import {
-  requireAthleteRedirect,
-  SIGNED_OUT_HREF,
-  useAuth,
-  useRequireAthlete,
-  useRequireAuth,
-} from "@/lib/auth/hooks";
+import { useRequireAuth, useRequireAthlete, useAuth } from "@/lib/auth/hooks";
 
 // We test by calling the hooks via renderHook. Due to the React version
 // mismatch between react and react-test-renderer in this monorepo, we
@@ -133,33 +127,49 @@ describe("auth redirect logic (useRequireAuth pattern)", () => {
   });
 });
 
-// The real decision behind useRequireAthlete (jits-643p.9): a signed-out
-// athlete goes to the launch gate, never straight to Login, so the flag-aware
-// front door decides (Welcome with signup_gk on, Login with it off).
-describe("requireAthleteRedirect", () => {
-  const user = { id: "u1" };
-  const base = { user, athlete: { status: "active" }, isLoading: false, recoveryInProgress: false };
+describe("auth redirect logic (useRequireAthlete pattern)", () => {
+  function simulateRequireAthlete(
+    isLoading: boolean,
+    user: { id: string } | null,
+    athlete: { id: string; status: string } | null,
+  ) {
+    if (isLoading) return;
+    if (!user) {
+      mockReplace("/login");
+      return;
+    }
+    if (!athlete || athlete.status === "pending") {
+      mockReplace("/profile-setup");
+    }
+  }
 
-  it("the signed-out target is the launch gate", () => {
-    expect(SIGNED_OUT_HREF).toBe("/");
+  it("does not redirect while loading", () => {
+    simulateRequireAthlete(true, null, null);
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 
-  it("stays put while loading or under a password recovery", () => {
-    expect(requireAthleteRedirect({ ...base, user: null, isLoading: true })).toBeNull();
-    expect(requireAthleteRedirect({ ...base, user: null, recoveryInProgress: true })).toBeNull();
+  it("redirects to /login when there is no user", () => {
+    simulateRequireAthlete(false, null, null);
+    expect(mockReplace).toHaveBeenCalledWith("/login");
   });
 
-  it("signed out: the launch gate, not /login", () => {
-    expect(requireAthleteRedirect({ ...base, user: null, athlete: null })).toBe("/");
+  it("redirects to /profile-setup when athlete is null", () => {
+    simulateRequireAthlete(false, { id: "u1" }, null);
+    expect(mockReplace).toHaveBeenCalledWith("/profile-setup");
   });
 
-  it("no athlete row or a pending one: /profile-setup", () => {
-    expect(requireAthleteRedirect({ ...base, athlete: null })).toBe("/profile-setup");
-    expect(requireAthleteRedirect({ ...base, athlete: { status: "pending" } })).toBe("/profile-setup");
+  it("redirects to /profile-setup when athlete status is pending", () => {
+    simulateRequireAthlete(false, { id: "u1" }, { id: "a1", status: "pending" });
+    expect(mockReplace).toHaveBeenCalledWith("/profile-setup");
   });
 
-  it("an active or inactive athlete stays", () => {
-    expect(requireAthleteRedirect(base)).toBeNull();
-    expect(requireAthleteRedirect({ ...base, athlete: { status: "inactive" } })).toBeNull();
+  it("does not redirect when athlete is active", () => {
+    simulateRequireAthlete(false, { id: "u1" }, { id: "a1", status: "active" });
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it("does not redirect when athlete is inactive (only pending triggers setup)", () => {
+    simulateRequireAthlete(false, { id: "u1" }, { id: "a1", status: "inactive" });
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 });

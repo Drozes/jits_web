@@ -141,8 +141,10 @@ This closes jits-r75.12's in-app half; the Apple Private Relay sender work stays
 | Signed in, active | `/(app)/(home)` | `/(app)/(home)` |
 | Login "Register" | `/signup` | `/onboarding/welcome` |
 | Edit Profile | `/profile-setup` | `/profile-setup` (unchanged) |
-| Signed out from inside the app (Profile or Settings sign-out, account deletion, an expired session) | `/` (the launch gate), which routes as "Signed out" above: `/login` (or `/signup` with a pending invite) | `/` (the launch gate): `/onboarding/welcome` (owner decision, S10 QA: Welcome is the signed-out front door) |
-| Forgot password back with no history | `/` (the launch gate) | `/` (the launch gate) |
+| Signed out from inside the app (Profile or Settings sign-out, account deletion, an expired session) | `/login`, exactly as before this epic (PM4), also with a pending invite in storage, with no wait | `/` (the launch gate): `/onboarding/welcome` (owner decision, S10 QA: Welcome is the signed-out front door) |
+| Forgot password back with no history | `/login` | `/` (the launch gate) |
+
+The in-app signed-out rows are decided by `signedOutHref()` (`lib/onboarding/signup-flow-flag.ts`), which never waits on the network: `/` only when the flag is known on (`EXPO_PUBLIC_SIGNUP_GK` true; else this run's resolution says on; else, with no resolution this run, the cache says on, read within the 500 ms cap), and `/login` in every other case (off, unknown, an empty or slow cache, an override of false). An active athlete's launch never resolves the flag, so for them the cache decides. Forgot password computes its back target on mount and uses `/login` until then.
 
 `/onboarding` (`app/onboarding/index.tsx`) is the resolver screen: it loads state, calls the pure resolver and `router.replace`s to the step. Each step screen also runs the resolver on mount and redirects if it is not the right step (so a deep link or a stale back stack cannot skip Agreement).
 

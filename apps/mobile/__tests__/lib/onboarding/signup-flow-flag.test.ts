@@ -20,10 +20,12 @@ import {
   currentSignupFlag,
   defaultSignupFlagDeps,
   getLastSignupFlag,
+  knownSignedOutHref,
   parseCachedFlag,
   refreshSignupFlag,
   resolveLaunchSignupFlag,
   resolveSignupFlag,
+  signedOutHref,
   type SignupFlagDeps,
 } from "@/lib/onboarding/signup-flow-flag";
 import { SIGNUP_GK_DEFAULT } from "@/lib/env";
@@ -432,5 +434,77 @@ describe("refreshSignupFlag / currentSignupFlag", () => {
   it("current resolves when nothing is remembered yet", async () => {
     const d = deps({ fetchRemote: jest.fn(async () => false) });
     await expect(currentSignupFlag(d)).resolves.toEqual({ enabled: false, source: "remote" });
+  });
+});
+
+// Where an in-app sign-out lands (jits-643p.9, spec 6.2): "/" only when the
+// new flow is known on, "/login" (today's route) in every other case, and
+// never a network call.
+describe("signedOutHref / knownSignedOutHref", () => {
+  it.each([
+    [true, "/"],
+    [false, "/login"],
+  ] as const)("an override of %s decides at once, without a cache read", async (override, href) => {
+    const d = deps({ override, readCache: jest.fn(async () => !override) });
+    expect(knownSignedOutHref(d)).toBe(href);
+    await expect(signedOutHref(d)).resolves.toBe(href);
+    expect(d.readCache).not.toHaveBeenCalled();
+    expect(d.fetchRemote).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [true, "/"],
+    [false, "/login"],
+  ] as const)("this run's resolution (%s) decides at once, whatever the cache says", async (enabled, href) => {
+    await refreshSignupFlag(deps({ fetchRemote: jest.fn(async () => enabled) }));
+    const d = deps({ readCache: jest.fn(async () => !enabled) });
+    expect(knownSignedOutHref(d)).toBe(href);
+    await expect(signedOutHref(d)).resolves.toBe(href);
+    expect(d.readCache).not.toHaveBeenCalled();
+  });
+
+  const cacheCases: [string, () => Promise<boolean | null>, string][] = [
+    ["cached on", async () => true, "/"],
+    ["cached off", async () => false, "/login"],
+    ["empty cache", async () => null, "/login"],
+    ["a failing cache read", () => Promise.reject(new Error("io")), "/login"],
+  ];
+  it.each(cacheCases)("no resolution this run, %s", async (_n, readCache, href) => {
+    const d = deps({ readCache: jest.fn(readCache) });
+    expect(knownSignedOutHref(d)).toBeNull();
+    await expect(signedOutHref(d)).resolves.toBe(href);
+    expect(d.fetchRemote).not.toHaveBeenCalled();
+  });
+
+  it("a cache read that throws synchronously is /login", async () => {
+    const d = deps({
+      readCache: jest.fn(() => {
+        throw new Error("sync");
+      }),
+    });
+    await expect(signedOutHref(d)).resolves.toBe("/login");
+  });
+
+  describe("a cache read that never settles", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it("is /login after the 500 ms read cap", async () => {
+      const d = deps({ readCache: jest.fn(() => new Promise<boolean | null>(() => undefined)) });
+      let out: string | null = null;
+      void signedOutHref(d).then((h) => (out = h));
+      await jest.advanceTimersByTimeAsync(SIGNUP_GK_CACHE_READ_TIMEOUT_MS - 1);
+      expect(out).toBeNull();
+      await jest.advanceTimersByTimeAsync(1);
+      expect(out).toBe("/login");
+    });
+  });
+
+  it("the default deps read the AsyncStorage cache", async () => {
+    await AsyncStorage.setItem(SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: true, at: "2026-12-18T00:00:00Z" }));
+    await expect(signedOutHref({ ...defaultSignupFlagDeps, override: null })).resolves.toBe("/");
+    await AsyncStorage.setItem(SIGNUP_GK_CACHE_KEY, "corrupt");
+    await expect(signedOutHref({ ...defaultSignupFlagDeps, override: null })).resolves.toBe("/login");
+    expect(mockGetPublicFlags).not.toHaveBeenCalled();
   });
 });

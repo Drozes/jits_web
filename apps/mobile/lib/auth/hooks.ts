@@ -1,6 +1,7 @@
 import * as React from "react";
 import { useRouter } from "expo-router";
 import { ATHLETE_STATUS } from "@jits/shared/constants";
+import { knownSignedOutHref, signedOutHref } from "@/lib/onboarding/signup-flow-flag";
 import { AuthContext, type AuthState } from "./auth-context";
 
 /**
@@ -36,40 +37,39 @@ export function useRequireAuth() {
 }
 
 /**
- * Where a signed-out athlete goes from inside the app (Profile sign-out,
- * account deletion, an expired session): the launch gate, which picks the
- * signed-out front door. That is Welcome with signup_gk on (owner decision,
- * jits-643p.9) and Login with it off (or the invite signup when an invite is
- * still pending, as at a cold launch).
- */
-export const SIGNED_OUT_HREF = "/" as const;
-
-/** The redirect `useRequireAthlete` makes for this auth state, or null to stay. */
-export function requireAthleteRedirect(state: {
-  user: unknown;
-  athlete: { status: string } | null;
-  isLoading: boolean;
-  recoveryInProgress?: boolean;
-}): typeof SIGNED_OUT_HREF | "/profile-setup" | null {
-  // See useRequireAuth: never redirect under the reset password screen.
-  if (state.isLoading || state.recoveryInProgress) return null;
-  if (!state.user) return SIGNED_OUT_HREF;
-  if (!state.athlete || state.athlete.status === ATHLETE_STATUS.PENDING) return "/profile-setup";
-  return null;
-}
-
-/**
- * Mirrors `apps/web/lib/guards.ts#requireAthlete`: sends a signed-out user to
- * the launch gate (`SIGNED_OUT_HREF`), or to /profile-setup if the athlete
- * row is missing or still in the `pending` status (activation incomplete).
+ * Mirrors `apps/web/lib/guards.ts#requireAthlete`: redirects a signed-out user
+ * to Login (or to the launch gate, which shows Welcome, only when signup_gk is
+ * known to be on: `signedOutHref`, jits-643p.9), or to /profile-setup if the
+ * athlete row is missing or still in the `pending` status (activation
+ * incomplete).
  */
 export function useRequireAthlete() {
   const { user, athlete, isLoading, recoveryInProgress } = useAuth();
   const router = useRouter();
 
   React.useEffect(() => {
-    const to = requireAthleteRedirect({ user, athlete, isLoading, recoveryInProgress });
-    if (to) router.replace(to);
+    // See useRequireAuth: never redirect under the reset password screen.
+    if (isLoading || recoveryInProgress) return;
+    if (!user) {
+      // Synchronous when the answer needs no I/O (an override, or the flag
+      // this run already resolved); otherwise one bounded cache read, never
+      // the network. A user who comes back (or an unmount) cancels it.
+      const known = knownSignedOutHref();
+      if (known) {
+        router.replace(known);
+        return;
+      }
+      let cancelled = false;
+      void signedOutHref().then((href) => {
+        if (!cancelled) router.replace(href);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (!athlete || athlete.status === ATHLETE_STATUS.PENDING) {
+      router.replace("/profile-setup");
+    }
   }, [user, athlete, isLoading, recoveryInProgress, router]);
 
   return { user, athlete, isLoading };

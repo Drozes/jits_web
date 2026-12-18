@@ -220,6 +220,35 @@ export function currentSignupFlag(deps: SignupFlagDeps = defaultSignupFlagDeps):
   return last ? Promise.resolve(last) : refreshSignupFlag(deps);
 }
 
+/**
+ * Where an in-app sign-out lands (Settings sign-out, account deletion, an
+ * expired session under `useRequireAthlete`, Forgot password's back with no
+ * history): "/" (the launch gate, which shows Welcome) only when the new flow
+ * is known to be on, else "/login" exactly as before signup G·K (PM4).
+ *
+ * Known on means the override says true, or (with no override) this run's
+ * resolution says true, or (with no resolution this run) the cache says true.
+ * Off, unknown, an empty cache, a slow cache read or an override of false all
+ * return "/login", so a pending invite never sends a signed-out athlete to the
+ * invite signup and nothing waits on the network.
+ */
+export type SignedOutHref = "/" | "/login";
+
+/** The answer when it needs no I/O (override or this run's resolution), else null. */
+export function knownSignedOutHref(deps: Pick<SignupFlagDeps, "override"> = defaultSignupFlagDeps): SignedOutHref | null {
+  if (deps.override !== null) return deps.override ? "/" : "/login";
+  if (last) return last.enabled ? "/" : "/login";
+  return null;
+}
+
+/** `knownSignedOutHref`, else the cache read (capped at 500 ms). Never throws, never fetches. */
+export async function signedOutHref(deps: SignupFlagDeps = defaultSignupFlagDeps): Promise<SignedOutHref> {
+  const known = knownSignedOutHref(deps);
+  if (known) return known;
+  const cached = await readCacheBounded(deps);
+  return cached === true ? "/" : "/login";
+}
+
 export function __resetSignupFlagForTests(): void {
   last = null;
   inflight = null;

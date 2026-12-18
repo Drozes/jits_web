@@ -14,6 +14,7 @@ import { AppHeader } from "@/components/layout/app-header";
 import { AuthFormField } from "@/components/auth/auth-form-field";
 import { useAuth } from "@/lib/auth/hooks";
 import { useSignedInRedirect } from "@/lib/auth/use-signed-in-redirect";
+import { knownSignedOutHref, signedOutHref, type SignedOutHref } from "@/lib/onboarding/signup-flow-flag";
 
 /**
  * Forgot-password screen. ELO design system: hero Wordmark + Plate form +
@@ -30,6 +31,20 @@ export default function ForgotPasswordScreen() {
 
   // Signed in already: Home (focused screen only, never under a password reset).
   useSignedInRedirect();
+
+  // Back with no history (a cold link, a reset stack, jits-643p.13): Login,
+  // or the launch gate (Welcome) only when signup_gk is known on. Computed on
+  // mount; "/login" until then, as before signup G·K.
+  const [backFallback, setBackFallback] = React.useState<SignedOutHref>(() => knownSignedOutHref() ?? "/login");
+  React.useEffect(() => {
+    let cancelled = false;
+    void signedOutHref().then((href) => {
+      if (!cancelled) setBackFallback(href);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const emailError =
     !email.trim() || !email.includes("@") ? "Enter a valid email" : null;
@@ -54,10 +69,7 @@ export default function ForgotPasswordScreen() {
       className="bg-surface"
     >
       <View style={{ flex: 1 }} className="bg-surface">
-        {/* Opened with no history (a cold link, a reset stack): the launch gate
-            picks the signed-out front door, Welcome with signup_gk on and Login
-            with it off (jits-643p.13). */}
-        <AppHeader title="Reset Password" back backFallback="/" />
+        <AppHeader title="Reset Password" back backFallback={backFallback} />
         <ScrollView
           contentContainerStyle={{
             flexGrow: 1,

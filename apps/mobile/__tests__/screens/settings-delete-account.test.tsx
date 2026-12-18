@@ -15,8 +15,7 @@ jest.mock("@/components/layout/page-container", () => ({
   PageContainer: ({ children }: { children: React.ReactNode }) => children,
 }));
 const mockSignOut = jest.fn(() => Promise.resolve());
-// SIGNED_OUT_HREF is the launch gate ("/", pinned in use-require-auth.test.ts).
-jest.mock("@/lib/auth/hooks", () => ({ SIGNED_OUT_HREF: "/", useAuth: () => ({ signOut: mockSignOut }) }));
+jest.mock("@/lib/auth/hooks", () => ({ useAuth: () => ({ signOut: mockSignOut }) }));
 jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 const mockToast = { error: jest.fn(), success: jest.fn() };
 jest.mock("@/components/ui/toast", () => ({
@@ -52,7 +51,10 @@ jest.mock("@/lib/account/delete-account", () => {
   return { ...actual, deleteAccount: (...a: unknown[]) => mockDelete(...a) };
 });
 
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import DeleteAccountScreen from "@/app/(app)/settings/delete-account";
+import * as flag from "@/lib/onboarding/signup-flow-flag";
+import * as invites from "@/lib/invites/pending-invite";
 
 beforeEach(() => jest.clearAllMocks());
 
@@ -73,12 +75,12 @@ it("needs Continue, then the exact typed word, before deleting", async () => {
   expect(mockDelete).not.toHaveBeenCalled();
 });
 
-it("signs out and returns to the launch gate (the signed-out front door) on success", async () => {
+it("signs out and returns to login on success", async () => {
   mockDelete.mockResolvedValue({ ok: true });
   const s = toConfirm();
   fireEvent.changeText(s.getByTestId("delete-confirm-input"), "DELETE");
   fireEvent.press(s.getByTestId("delete-submit"));
-  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/"));
+  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/login"));
   expect(mockSignOut).toHaveBeenCalled();
   expect(mockToast.success).toHaveBeenCalledWith("Your account was deleted.");
   // The stored last location goes before sign-out (instant go-live 4.1).
@@ -123,7 +125,7 @@ it("treats not_authenticated as terminal: signs out locally with neutral copy", 
   const s = toConfirm();
   fireEvent.changeText(s.getByTestId("delete-confirm-input"), "DELETE");
   fireEvent.press(s.getByTestId("delete-submit"));
-  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/"));
+  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/login"));
   expect(mockSignOut).toHaveBeenCalled();
   expect(mockToast.error).toHaveBeenCalledWith("You're signed out. If your account still exists, sign in to delete it.");
   expect(mockToast.success).not.toHaveBeenCalled();
@@ -174,4 +176,52 @@ it("Keep my account goes back", () => {
   const s = render(<DeleteAccountScreen />);
   fireEvent.press(s.getByText("Keep my account"));
   expect(mockBack).toHaveBeenCalled();
+});
+
+// Where a deletion lands follows signup_gk (jits-643p.9, spec 6.2): Login,
+// exactly as before signup G·K, unless the new flow is known to be on.
+describe("delete-account landing and the signup_gk flag", () => {
+  beforeEach(async () => {
+    flag.__resetSignupFlagForTests();
+    await AsyncStorage.clear();
+  });
+  afterAll(async () => {
+    flag.__resetSignupFlagForTests();
+    await AsyncStorage.clear();
+  });
+
+  async function deleteWith(result: { ok: true } | { ok: false; code: string }) {
+    mockDelete.mockResolvedValue(result);
+    const s = toConfirm();
+    fireEvent.changeText(s.getByTestId("delete-confirm-input"), "DELETE");
+    fireEvent.press(s.getByTestId("delete-submit"));
+    await waitFor(() => expect(mockReplace).toHaveBeenCalled());
+  }
+
+  it.each([
+    ["a success", { ok: true } as const],
+    ["not_authenticated", { ok: false, code: "not_authenticated" } as const],
+  ])("flag off with a pending invite in storage: %s lands on /login, never the invite signup", async (_n, result) => {
+    await AsyncStorage.setItem(invites.PENDING_INVITE_KEY, JSON.stringify(invites.makePendingInvite({ code: "K7Q4M2" }, "code")));
+    await AsyncStorage.setItem(flag.SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: false, at: "2026-12-18T00:00:00Z" }));
+    await deleteWith(result);
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+    expect(mockReplace).toHaveBeenCalledWith("/login");
+  });
+
+  it.each([
+    ["a success", { ok: true } as const],
+    ["not_authenticated", { ok: false, code: "not_authenticated" } as const],
+  ])("flag known on (cache): %s lands on the launch gate", async (_n, result) => {
+    await AsyncStorage.setItem(flag.SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: true, at: "2026-12-18T00:00:00Z" }));
+    await deleteWith(result);
+    expect(mockReplace).toHaveBeenCalledWith("/");
+    expect(mockReplace).not.toHaveBeenCalledWith("/login");
+  });
+
+  it("flag known on (this run's resolution): lands on the launch gate", async () => {
+    await flag.refreshSignupFlag({ ...flag.defaultSignupFlagDeps, override: null, fetchRemote: async () => true });
+    await deleteWith({ ok: true });
+    expect(mockReplace).toHaveBeenCalledWith("/");
+  });
 });

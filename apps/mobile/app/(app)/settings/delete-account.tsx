@@ -6,7 +6,7 @@ import { PageContainer } from "@/components/layout/page-container";
 import { Plate } from "@/components/ui/elo-system";
 import { Button } from "@/components/ui/elo-system/button";
 import { toast } from "@/components/ui/toast";
-import { SIGNED_OUT_HREF, useAuth } from "@/lib/auth/hooks";
+import { useAuth } from "@/lib/auth/hooks";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 import { typeSize } from "@/lib/typography";
 import { supabase } from "@/lib/supabase/client";
@@ -16,6 +16,7 @@ import { clearThroughputHistory } from "@/lib/video/capture-bitrate-history";
 import { releaseAllCapturePreps } from "@/lib/video/capture-prep";
 import { stripCaptureGeoCells } from "@/lib/video/upload-persistence";
 import { clearAllPersistedLiveIntents } from "@/lib/arena/live-intent-persist";
+import { signedOutHref } from "@/lib/onboarding/signup-flow-flag";
 
 const FAILED = "We couldn't delete your account. Check your connection and try again.";
 const MATCH_LIVE = "Finish your match first. You can delete your account once it ends.";
@@ -38,14 +39,16 @@ export default function DeleteAccountScreen() {
   const onDelete = React.useCallback(async () => {
     if (deleting || !isDeleteConfirmed(typed)) return;
     setDeleting(true);
+    // Where sign-out lands: Login, or Welcome only when signup_gk is known on
+    // (jits-643p.9). Read alongside the delete so it adds no wait.
+    const href = signedOutHref();
     const result = await deleteAccount(supabase);
     if (!result.ok && result.code === "not_authenticated") {
       // Terminal: the session is gone, or an earlier attempt already deleted
       // the account and its response was lost. Either way, sign out locally.
       await signOut();
       toast.error(SIGNED_OUT);
-      // The launch gate picks the signed-out front door (jits-643p.9).
-      router.replace(SIGNED_OUT_HREF);
+      router.replace(await href);
       return;
     }
     if (!result.ok) {
@@ -67,7 +70,7 @@ export default function DeleteAccountScreen() {
     // which records one; nothing is recorded for them again.
     await clearAllPersistedLiveIntents();
     toast.success("Your account was deleted.");
-    router.replace(SIGNED_OUT_HREF);
+    router.replace(await href);
   }, [deleting, typed, signOut, router]);
 
   return (
