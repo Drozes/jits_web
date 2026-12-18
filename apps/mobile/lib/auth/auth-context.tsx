@@ -413,9 +413,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const resetPassword = React.useCallback(async (email: string) => {
     // Forward the reset email back into the app via the
-    // `elorated://reset-password` custom scheme. The dedicated reset-password
-    // screen is deferred: app/+native-intent.tsx rewrites this URL to /login
-    // (lib/deep-links/system-path.ts). Universal-link flavor (`https://elorated.com/...`)
+    // `elorated://reset-password` custom scheme, which opens the reset
+    // password screen (app/reset-password.tsx) with the link's tokens
+    // (lib/deep-links/system-path.ts keeps them). Universal-link flavor (`https://elorated.com/...`)
     // is wired in app.json but requires AASA / assetlinks.json hosting.
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
       redirectTo: "elorated://reset-password",

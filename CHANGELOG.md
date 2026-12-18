@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Mobile: reset password screen (Signup G·K S8, jits-643p.7; not behind the signup flag)
+
+**Added**
+- `apps/mobile/app/reset-password.tsx`: the recovery email's link now opens a real screen (board G-10 / GK-10: "Choose a new password", "For {email}", a New password field with a Show toggle, the "At least 8 characters" rule, a pinned "Save password"). It turns the link into a session (implicit hash tokens via `setSession`, which is what our implicit-flow client receives, plus a PKCE `code` and a `token_hash` defensively), saves with `updateUser({ password })`, toasts "Password updated" and hands off to the launch router (Home, or the signup steps for a pending athlete). An expired, used or error link shows "This link has expired or was already used." with "Send a new link" back to Forgot password.
+- `apps/mobile/lib/auth/recovery-link.ts` (parses the link from route params, the hash arrives as expo-router's `#` param) and `apps/mobile/lib/auth/use-password-reset.ts` (one sign-in attempt per link, shared across remounts, so a single-use code is never spent twice).
+- `apps/mobile/components/auth/password-field.tsx`: the label-above password field with a Show / Hide text toggle, hint and error line.
+
+**Changed**
+- `apps/mobile/lib/deep-links/system-path.ts`: `reset-password` links go to `/reset-password` instead of `/login`, with the query and hash kept byte for byte.
+
 ### Mobile: signup G·K wave 1 integration (epic jits-643p: S2, S3, S4)
 
 **Changed**
