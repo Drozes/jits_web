@@ -30,7 +30,7 @@ export function ViewerMeta({
   /** A page without a progress read (public): the render's duration. */
   durationS?: number | null;
   /** A public page's subject line: the name, its source tag (`FRIEND`, `YOU TIMED`, or none) and the tag's spoken words. */
-  subject?: { name: string | null; tag: string | null; a11y: string } | null;
+  subject?: { name: string | null; tag: string | null; a11y: string; photoUrl?: string | null } | null;
 }) {
   const playback = progress?.playback ?? null;
   const duration = playback ? playback.durationS : (durationS ?? null);

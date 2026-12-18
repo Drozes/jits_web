@@ -255,6 +255,16 @@ export interface RecentActivityItem {
   result: string;
   match_type: string;
   completed_at: string;
+  /**
+   * PFA BE-A (additive, absent on an older backend): the two athletes' ids
+   * and RAW `profile_photo_url` values (storage key or SSO URL; resolve
+   * through the app's photo helper). In a draw they follow the same a1/a2
+   * order as the names.
+   */
+  winner_id?: string | null;
+  loser_id?: string | null;
+  winner_photo_url?: string | null;
+  loser_photo_url?: string | null;
 }
 
 // ---------------------------------------------------------------------------

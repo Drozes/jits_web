@@ -21,20 +21,22 @@ import { ProfileHeader } from "@/components/profile/profile-header";
 describe("ProfileAvatar", () => {
   it("renders an uploaded photo from its versioned storage key", () => {
     render(<ProfileAvatar displayName="Ana Silva" profilePhotoUrl="a1/profile.jpg?v=5" />);
-    expect(screen.getByTestId("avatar-image").props.source).toBe(
-      "https://example.supabase.co/storage/v1/object/public/athlete-photos/a1/profile.jpg?v=5",
-    );
+    expect(screen.getByTestId("avatar-image").props.source).toEqual({
+      uri: "https://example.supabase.co/storage/v1/object/public/athlete-photos/a1/profile.jpg?v=5",
+    });
   });
 
   it("renders a Google SSO photo at a sharper size", () => {
     render(<ProfileAvatar displayName="Ana" profilePhotoUrl="https://lh3.googleusercontent.com/a/ACg8oc=s96-c" />);
-    expect(screen.getByTestId("avatar-image").props.source).toBe("https://lh3.googleusercontent.com/a/ACg8oc=s256-c");
+    expect(screen.getByTestId("avatar-image").props.source).toEqual({
+      uri: "https://lh3.googleusercontent.com/a/ACg8oc=s256-c",
+    });
   });
 
   it("falls back to initials and is not a button without onPress", () => {
     render(<ProfileAvatar displayName="Ana Silva" profilePhotoUrl={null} />);
     expect(screen.queryByTestId("avatar-image")).toBeNull();
-    expect(screen.getByText("AS")).toBeTruthy();
+    expect(screen.getByText("A·S")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });
 
