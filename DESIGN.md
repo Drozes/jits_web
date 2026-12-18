@@ -63,19 +63,19 @@ Motion carries meaning or does not exist. Every animation is **Reactive** (a res
 
 ## Component cards
 
-Thirty-two cards, each a static HTML twin of the RN component with a README (`components/<Name>/`); the cover (`components/Cover/`) is a preview only and is not counted. Cards marked target draw the WP end state; their READMEs show today's code too. The tab bar has five tabs: Home, Arena, Film, Rankings, Profile. The third tab's label is FILM; the feature, its route (`matches`) and the specs still call it Matches.
+Forty-one cards, each a static HTML twin of the RN component with a README (`components/<Name>/`); the cover (`components/Cover/`) is a preview only and is not counted. Cards marked target draw the WP end state; their READMEs show today's code too. The tab bar has five tabs: Home, Arena, Film, Rankings, Profile. The third tab's label is FILM; the feature, its route (`matches`) and the specs still call it Matches. The nine signup G·K cards (StepBar, PinnedCtaBar, InsetFormGroup, SegmentedControl, GroupErrorLine, ConsentBlock, PushPrimingCard, PhotoAvatar and ThemeSwitch, added 2026-12-18 for epic jits-643p) are mobile only, draw Void and Paddock side by side, and are built but not shipped until the new signup goes live behind its flag.
 
 | Family | Cards |
 |---|---|
-| Actions | Button, OutlineAction |
+| Actions | Button, OutlineAction, PinnedCtaBar (signup, mobile only) |
 | Status | MetaTag, LivePill (with LiveDot), CountPill (with tab badges), StatusChip (the header status chip), FilmStatus (the upload strip and the Film status plate) |
 | Data | EloTile, RollingNumber (settled frame), DeltaChip, ListRow (match, rank, participant, activity and notification rows) |
-| Navigation | TabBar (with the Arena icon's embers), AppHeader, Chip (shipped, WP2), SectionHeader |
-| Surfaces | Plate, Sheet (shipped, WP1), YourNumbersSheet |
+| Navigation | TabBar (with the Arena icon's embers), AppHeader, Chip (shipped, WP2), SectionHeader, StepBar (signup, mobile only) |
+| Surfaces | Plate, Sheet (shipped, WP1), YourNumbersSheet, PushPrimingCard (signup, mobile only) |
 | Feedback | Toast, Skeleton, EmptyState (with the error state), Banner (offline, milestone, timekeeper and Home action cards) |
-| Forms | FormField (with Switch), SearchSelect (with the gym row) |
+| Forms | FormField (with Switch), SearchSelect (with the gym row), InsetFormGroup, SegmentedControl, GroupErrorLine, ConsentBlock, ThemeSwitch (signup, mobile only) |
 | Media | ReelTile (with the reel carousel), StoriesViewer (the full-screen highlights viewer's chrome), MatchFeedCard |
-| Identity | Avatar |
+| Identity | Avatar, PhotoAvatar (signup, mobile only) |
 | Arena | OnAirStrip, ChallengeStrip |
 | Match flow | Countdown, RatingMoment |
 
@@ -102,6 +102,8 @@ Each decision carries its status: **Decided** (settled, and the code follows it)
 17. **Contrast on media (Decided, WP7):** on-media text sits on `on-media-badge` or the light `on-media-chip` only (see [Color](#color)). The remaining text-on-tag sites wait for jits-3eeg.9 (see Conformance).
 18. **Draws (Decided 2026-10-02, WP2; extended 2026-12-15):** amber (`attention`) marks the draw headline: the verdict DRAW (the verdict step and the confirm banner), and the draw delta in the rating moment, `DeltaChip`, the `EloTile` draw tone and the stakes strip. Owner decision 2026-12-15, extending the 2026-10-02 decision: a draw's NEGATIVE rating delta is amber everywhere, never loss red (a draw is not a loss), including the list rows (MatchCard history rows on Home and Profile, the Film feed card's meta row, the athlete profile history rows, the admin no-match video rows) and the match detail result delta. A draw's positive delta stays `gain-green` and a zero change stays neutral. The D outcome letter in lists (`OutcomeTag`, the Film feed card's outcome tag) stays neutral (`ink-3` / on-media `text`, with a `hairline-strong` edge): a list is not a headline. In code this is on development and ships with the next OTA (fix/design-conformance-drift; `DeltaNumber` takes a `draw` prop).
 19. **Input focus (Decided 2026-10-02, WP2):** a focused input takes a neutral `ink-2` edge at the same 1px stroke (6.27:1 on dark `plate`, 5.82:1 on light), never `signal-red`, so focus and error (`negative`) no longer look alike (`AuthFormField`, `EloTextInput`).
+20. **Default theme (Decided 2026-12-18):** System: a new install follows the phone (Auto in the Welcome ThemeSwitch); a stored choice is kept, so existing athletes keep what they set. Order of the switch: Auto, Light, Dark (`components/ThemeSwitch`).
+21. **Required consent checkbox edge (Decided 2026-12-18):** `ink-3`, because `hairline-strong` is 2.23:1, below the 3:1 non-text minimum (`ink-3` is 6.40:1 light and 6.14:1 dark on `void`). Scoped to the signup consent boxes (`components/ConsentBlock`); the old wizard's Terms box keeps its look while the old signup stays behind the flag. A missed box takes a `negative` edge.
 
 ## Not synced
 
@@ -891,6 +893,7 @@ Every approved animation in the mobile app. **Adding a new animation means addin
 | Swipe hint | Moment | `SwipeHint` (`apps/mobile/components/highlight-viewer/swipe-hint.tsx`), the reel swipe viewer | C-V1 appears (once per install, lanes of 2+ reels): the up chevron lifts 4 pt and back twice (`duration.fast` each way, brand ease-out); the hint leaves without animation after the first swipe or 4 s | none | Still chevron, appears and leaves in place |
 | Milestone burst | Moment | `MilestoneBurst` (`apps/mobile/components/milestones/milestone-burst.tsx`) inside `MilestoneMoment`, over the celebrated Matches card or the Home / Matches Highlights carousel | A milestone is claimed (`useMilestoneCelebration`: first match, first win, first highlight; once per athlete per device, within 7 days, never during an active Arena match, under the challenge prompt or the live menu, or while the surface is blurred): 14 sharp rectangles in the verdict confetti colours (Signal Red fill, ink, Signal Red text) fall and turn once, each over `moment.milestoneBurstFall` (900ms) on in-quad, starting up to `moment.milestoneBurstStagger` (180ms) apart and fading over `moment.milestoneBurstFade` (300ms) after `moment.milestoneBurstFadeDelay` (600ms), so the burst ends within 1.2 s; a first match that was a loss uses ink steps only (`ink`, `ink-2`, `ink-3`) | `milestone` when the burst starts; none for a loss | No particles (the banner and the haptic still show) |
 | Milestone banner | Moment | `MilestoneBanner` (`apps/mobile/components/milestones/milestone-banner.tsx`), above the celebrated card or carousel | The same claim: a one-line status plate (C-C1 to C-C3, 3 pt left rule: gain green for a first win, ink otherwise) shows at once and fades out over `duration.fast` (240ms) after 4 s or on tap | none (the burst owns the haptic) | Appears and leaves in place |
+| Theme switch | Reactive | `ThemeSwitch` on Welcome (signup G·K, mobile only; `components/ui/elo-system/theme-switch.tsx`) | A tap on a segment that is not the current one: the selection moves at once (0ms), the choice is saved and the scheme is set; the theme swap is a dip, a full-screen overlay in the old theme's `void` fading in over `duration.instant` (100ms), the swap, then fading out over `duration.instant`, on the UI thread. A tap on the current segment does nothing. Never on mount or on an OS appearance change. A 240ms `brandOut` crossfade is deferred to a TestFlight build (needs a native snapshot module) | `select` | An instant cut, no overlay; the haptic stays |
 
 ### Other
 
@@ -1059,6 +1062,14 @@ Three token channels exist in code, and the kit draws all three from the same to
 | A busy action | `Button busy` (the busy-button pattern) | a spinner next to a button |
 | A picker | `SearchSelect` (`NativeSelect` wraps it) | shadcn `Select` (deleted, WP4) |
 | A sheet | `Sheet` or a `BottomSheetModal` spreading `useSheetChrome()` with `SheetBackdrop` (`components/ui/sheet.tsx`); an RN `Modal` picker uses `SHEET_RADIUS`, `panel`, `ON_MEDIA.scrim` and `useModalAnimation("slide")` | gorhom's default 15px radius, a sheet's own background, handle or black backdrop literal |
+| A short form of related fields (signup) | `InsetFormGroup` + `InsetFormRow` (mobile only) | a stack of FormFields inside one Plate |
+| A required choice of two or three (signup) | `SegmentedControl` (mobile only) | a row of Chips, a red selected segment |
+| One error for a group of fields or boxes | `GroupErrorLine` (`negative`, alert role) | a toast, or an error under every field |
+| A step's primary action above the keyboard | `PinnedCtaBar` (mobile only), the last child after a flex-1 ScrollView | an absolutely positioned bar over the form |
+| A signup step's back, progress and counter | `StepBar` (mobile only) | `AppHeader` with a title |
+| Terms and waiver consent at signup | `ConsentBlock` (required boxes edge `ink-3`, decision 21) | `selectionSurface` boxes (their `hairline-strong` edge is 2.23:1) |
+| The 112pt signup photo | `PhotoAvatar` (mobile only) | `ProfileAvatar` (80pt, the Profile tab) |
+| The appearance choice on Welcome | `ThemeSwitch` (Auto, Light, Dark; mobile only) | `ThemeSwitcherRow` (the Profile tab's settings row) |
 
 ### Families
 
@@ -1140,9 +1151,28 @@ Built from `fight-ui.tsx` and `fight-tokens.ts` on `usePalette()` and `ON_MEDIA`
 
 Cards (Match flow family): **Countdown**, **RatingMoment** (verdict rating card with the tap marks).
 
+#### Signup G·K kit (mobile only)
+
+Built for the new signup flow (epic jits-643p, spec `specs/signup-gk/spec.md` section 9) and not shipped until that flow goes live behind its flag; none has a web twin (spec PM12). Every piece reads kit tokens only and draws in both themes.
+
+| Component | Path | Notes |
+|---|---|---|
+| `StepBar` | `components/ui/elo-system/step-bar.tsx` | 48pt: 44pt back chevron (`ink-2`, label "Back"; hidden on step 1, a `leading` slot takes it), `WizardPips` (`signal-red` done and current, decision 12), mono "N of 4" capped at 1.3x |
+| `WizardPips` | `components/profile-setup/wizard-progress.tsx` | The pip track (`progressbar`), shared by the old `WizardProgress` (look unchanged) and `StepBar` |
+| `PinnedCtaBar` | `components/ui/elo-system/pinned-cta-bar.tsx` | `panel` fill, `hairline` top edge, padding 14/16; rides above the keyboard via `useKeyboardHeight` (`lib/layout/use-keyboard-height.ts`: iOS will-events on the keyboard curve, Android did-events under edge-to-edge) |
+| `InsetFormGroup`, `InsetFormRow` | `components/ui/elo-system/inset-form-group.tsx` | `plate` card, `hairline` edge, radius 4; rows 52pt with a 112pt label column; `hairline-faint` dividers inset 14 |
+| `SegmentedControl` | `components/ui/elo-system/segmented-control.tsx` | 44pt segments, the selected state of decision 9, radiogroup of radios with `checked`, `select` haptic |
+| `GroupErrorLine` | `components/ui/elo-system/group-error-line.tsx` | CircleAlert 16 + Inter 500 callout in `negative`; alert role, announced on iOS |
+| `ConsentBlock` | `components/onboarding/consent-block.tsx` (+ `consent-row.tsx`, `consent-waiver.tsx`, `consent-copy.ts`) | Waiver plate with the Section 5 link, two required boxes (`ink-3` edge, decision 21), missed state in `negative`, focus to the first unticked box; `ConsentVersionLine` for the pinned bar |
+| `PushPrimingCard` | `components/onboarding/push-priming-card.tsx` | `plate` card, 44pt bell box, title header; actions live in the PinnedCtaBar |
+| `PhotoAvatar` | `components/onboarding/photo-avatar.tsx` | 112pt square, initials on `plate-bright` with a camera mark, Google source line (the G keeps Google's colors), ghost Change photo / Remove / Add photo |
+| `ThemeSwitch` | `components/ui/elo-system/theme-switch.tsx` | Built in slice S3: Auto / Light / Dark, 136 x 34, radiogroup "Appearance"; default Auto (decision 20) |
+
+Cards: **StepBar** (Navigation), **PinnedCtaBar** (Actions), **InsetFormGroup**, **SegmentedControl**, **GroupErrorLine**, **ConsentBlock**, **ThemeSwitch** (Forms), **PushPrimingCard** (Surfaces), **PhotoAvatar** (Identity).
+
 ### Canonical kit set
 
-The 32 cards in `components/`, by family (the `group` on each card). The cover (`components/Cover/`) is a preview only and is not counted.
+The 41 cards in `components/`, by family (the `group` on each card). The cover (`components/Cover/`) is a preview only and is not counted.
 
 | Family | Card | RN source |
 |---|---|---|
@@ -1178,6 +1208,15 @@ The 32 cards in `components/`, by family (the `group` on each card). The cover (
 | Arena | ChallengeStrip (incoming, afterglow edge cooled) | `components/arena/mat-board.tsx`, `afterglow-edge.tsx` |
 | Match flow | Countdown | `components/match-flow/countdown/countdown.tsx` |
 | Match flow | RatingMoment (verdict rating card and the tap) | `components/match-flow/verdict/rating-moment.tsx` |
+| Actions | PinnedCtaBar (signup, mobile only) | `components/ui/elo-system/pinned-cta-bar.tsx` |
+| Navigation | StepBar (signup, mobile only) | `components/ui/elo-system/step-bar.tsx` |
+| Surfaces | PushPrimingCard (signup, mobile only) | `components/onboarding/push-priming-card.tsx` |
+| Forms | InsetFormGroup (signup, mobile only) | `components/ui/elo-system/inset-form-group.tsx` |
+| Forms | SegmentedControl (signup, mobile only) | `components/ui/elo-system/segmented-control.tsx` |
+| Forms | GroupErrorLine (signup, mobile only) | `components/ui/elo-system/group-error-line.tsx` |
+| Forms | ConsentBlock (signup, mobile only) | `components/onboarding/consent-block.tsx` |
+| Forms | ThemeSwitch (Welcome, mobile only) | `components/ui/elo-system/theme-switch.tsx` |
+| Identity | PhotoAvatar (signup, mobile only) | `components/onboarding/photo-avatar.tsx` |
 
 ### Web parity
 

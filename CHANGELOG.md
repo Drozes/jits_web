@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+### Mobile: signup G·K kit primitives (epic jits-643p, slice S4)
+
+Token-driven building blocks for the new signup flow (spec `specs/signup-gk/spec.md` section 9), drawn in both themes. Nothing renders them yet: the screens come in later slices behind the signup flag.
+
+**Added**
+- `apps/mobile/components/ui/elo-system/step-bar.tsx` (new): `StepBar`, the 48pt bar with a 44pt back chevron (or a `leading` slot on step 1), the pip track and a mono "N of 4" counter capped at 1.3x.
+- `apps/mobile/components/ui/elo-system/pinned-cta-bar.tsx` (new): `PinnedCtaBar`, the bottom action bar that rides above the keyboard on iOS and Android and clears the home indicator; `apps/mobile/lib/layout/use-keyboard-height.ts` (new): `useKeyboardHeight()` (iOS will-events on the keyboard curve unless Reduce Motion, Android did-events under edge-to-edge).
+- `apps/mobile/components/ui/elo-system/inset-form-group.tsx` (new): `InsetFormGroup` and `InsetFormRow`, rows of fields on one plate with an invalid edge.
+- `apps/mobile/components/ui/elo-system/segmented-control.tsx` (new): `SegmentedControl`, a full-width radiogroup of two or three options using the kit's selected state.
+- `apps/mobile/components/ui/elo-system/group-error-line.tsx` (new): `GroupErrorLine`, one `negative` error line for a group, announced as an alert.
+- `apps/mobile/components/onboarding/consent-block.tsx`, `consent-row.tsx`, `consent-waiver.tsx`, `consent-copy.ts` (new): `ConsentBlock`, the injury waiver plate and the two required checkboxes (edge `ink-3`; missed boxes and rows in `negative`, the error line, focus to the first unticked box), plus `ConsentVersionLine` for the pinned bar. The old wizard's `tos-step.tsx` is unchanged.
+- `apps/mobile/components/onboarding/push-priming-card.tsx` (new): `PushPrimingCard` and `PUSH_PRIMING_COPY`.
+- `apps/mobile/components/onboarding/photo-avatar.tsx` and `google-mark.tsx` (new): `PhotoAvatar`, the 112pt square avatar with initials, a camera mark, the "From your Google account" source line and Change / Remove / Add photo actions.
+- Tests: `apps/mobile/__tests__/components/ui/elo-system/signup-kit.test.tsx`, `apps/mobile/__tests__/components/onboarding/onboarding-kit.test.tsx`, `apps/mobile/__tests__/lib/layout/use-keyboard-height.test.tsx` (new). The color guard allowlists the new `negative` lines with their reasons.
+- Design system mirror (repo only, not published): nine mobile-only cards in `design/system/project/components/` (StepBar, PinnedCtaBar, InsetFormGroup, SegmentedControl, GroupErrorLine, ConsentBlock, PushPrimingCard, PhotoAvatar, ThemeSwitch), each drawing Void and Paddock side by side; decisions 20 (default theme System) and 21 (required consent checkbox edge `ink-3`); a Theme switch row in the Motion registry; Components.md and `DESIGN.md` updated to match.
+
+**Changed**
+- `apps/mobile/components/profile-setup/wizard-progress.tsx`: the pip track is now the exported `WizardPips`, shared by `WizardProgress` (look unchanged) and `StepBar`.
+
 ### Web: /android
 
 **Changed**
