@@ -51,9 +51,9 @@ jest.mock("@/lib/profile-setup/use-setup-data", () => ({
 }));
 const mockSubmit = jest.fn();
 const mockClearGymError = jest.fn();
-const mockSubmitArgs: { hasGymField?: boolean }[] = [];
+const mockSubmitArgs: { hasGymField?: boolean; analyticsSource?: string; isEditing?: boolean }[] = [];
 jest.mock("@/lib/profile-setup/use-setup-submit", () => ({
-  useSetupSubmit: (args: { hasGymField?: boolean }) => {
+  useSetupSubmit: (args: { hasGymField?: boolean; analyticsSource?: string; isEditing?: boolean }) => {
     mockSubmitArgs.push(args);
     return { loading: false, error: null, submit: mockSubmit, clearGymError: mockClearGymError };
   },
@@ -243,6 +243,13 @@ it("an active athlete is sent on to the launch router", async () => {
   expect(screen.getByText("redirect:/")).toBeTruthy();
 });
 
+
+it("tells the submit hook it activates from invite setup (PostHog athlete_activated source)", async () => {
+  await withPending({ token: TOKEN }, "universal_link");
+  render(<InviteSetupScreen />);
+  await screen.findByTestId("invite-setup-banner");
+  expect(mockSubmitArgs[mockSubmitArgs.length - 1]).toMatchObject({ analyticsSource: "invite_setup", isEditing: false });
+});
 
 describe("J4: Join {inviter} at {gym}", () => {
   const { FREE_AGENT_OPTION } = require("@/components/profile-setup/types");

@@ -133,6 +133,28 @@ jest.mock("@sentry/react-native", () => {
   };
 });
 
+/**
+ * posthog-react-native (product analytics, specs/posthog-analytics): no suite
+ * ever loads the real SDK (it would start timers, storage and AppState
+ * listeners). `lib/analytics` never constructs a client under Jest anyway
+ * (no key, and __DEV__ is true), so this inert class is only a safety net.
+ * Wrapper suites declare their own `jest.mock` with a spy class, which wins.
+ */
+jest.mock("posthog-react-native", () => {
+  class PostHog {
+    ready() { return Promise.resolve(); }
+    capture() {}
+    screen() { return Promise.resolve(); }
+    identify() {}
+    reset() {}
+    register() { return Promise.resolve(); }
+    flush() { return Promise.resolve(); }
+    getDistinctId() { return ""; }
+    getAnonymousId() { return ""; }
+  }
+  return { __esModule: true, default: PostHog, PostHog };
+});
+
 // The fake VideoView's fullscreen hook (see the expo-video mock above) never
 // leaks from one test into the next.
 beforeEach(() => {

@@ -71,6 +71,7 @@ export default function InviteSetupScreen() {
     gymInstagramFor: () => ({ visible: false, readOnly: false, storedHandle: null, canManage: false }),
     // Neutral save errors only when no gym is on screen (J3 review minor 4).
     hasGymField: !!home.inviter,
+    analyticsSource: "invite_setup",
   });
 
   const invite = useInviteSave({ home, gymChoice, submit });

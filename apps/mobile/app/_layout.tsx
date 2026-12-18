@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { View } from "react-native";
 import * as Sentry from "@sentry/react-native";
 import { initSentry } from "@/lib/error-tracking/sentry";
+import { AnalyticsBootstrap, initAnalytics } from "@/lib/analytics";
 import * as SplashScreen from "expo-splash-screen";
 import { Stack } from "expo-router";
 import { colorScheme } from "nativewind";
@@ -54,6 +55,10 @@ import {
 // Initialize Sentry before any component renders.
 // No-ops when EXPO_PUBLIC_SENTRY_DSN is not set.
 initSentry();
+
+// Product analytics (PostHog, specs/posthog-analytics). No-ops without
+// EXPO_PUBLIC_POSTHOG_KEY, and in dev unless EXPO_PUBLIC_POSTHOG_DEV=1.
+initAnalytics();
 
 // Keep the native splash up until the JS "Climb" overlay is mounted, so the
 // hand-off is seamless. SplashReveal calls hideAsync() once it paints.
@@ -142,6 +147,7 @@ function RootLayout() {
               <AuthProvider>
                 <PushRegistrationBootstrap />
                 <SentryUserBootstrap />
+                <AnalyticsBootstrap />
                 <OnlinePresenceBootstrap />
                 <VideoUploadBootstrap />
                 <Stack screenOptions={{ headerShown: false }}>

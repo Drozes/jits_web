@@ -8,6 +8,7 @@ import { Share } from "react-native";
 import { logInviteEvent } from "@jits/shared/api/invites";
 import { buildInviteShareMessage, type InviteKind } from "@jits/shared/utils";
 import { supabase } from "@/lib/supabase/client";
+import { track } from "@/lib/analytics";
 
 export interface ShareableInvite {
   inviteId: string;
@@ -32,6 +33,11 @@ export async function shareInvite(invite: ShareableInvite): Promise<boolean> {
   void logInviteEvent(supabase, "shared", {
     inviteId: invite.inviteId,
     detail: { channel: "share_sheet", activity_type: activityType, action },
+  });
+  track("invite_shared", {
+    invite_kind: invite.kind,
+    completed: action === "sharedAction",
+    activity_type: activityType,
   });
   return action === "sharedAction";
 }

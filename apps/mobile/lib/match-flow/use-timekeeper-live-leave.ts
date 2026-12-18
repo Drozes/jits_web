@@ -6,6 +6,8 @@ import { settleWithin } from "@jits/shared/hooks/session-match-channel";
 import { SEND_GRACE_MS, useMatchSyncContext } from "./match-sync-context";
 import { leaveSeat, LIVE_LEAVE_ALERT } from "./timekeeper-actions";
 import { TIMEKEEPER_COPY } from "./timekeeper-copy";
+import { useMatchFlowOptional } from "./match-flow-context";
+import { trackMatchAbandoned } from "./match-analytics";
 
 interface TimekeeperLiveLeaveParams {
   matchId: string;
@@ -47,6 +49,10 @@ export function useTimekeeperLiveLeave({
   const { reconcileNow } = useMatchSyncContext();
   const onLeftSeatRef = React.useRef(onLeftSeat);
   onLeftSeatRef.current = onLeftSeat;
+  // Analytics only (match_abandoned): the viewer's mode and role, when in a provider.
+  const matchFlow = useMatchFlowOptional();
+  const rolesRef = React.useRef(matchFlow?.roles ?? null);
+  rolesRef.current = matchFlow?.roles ?? null;
 
   const leaveLive = React.useCallback(async () => {
     if (endedRef.current || busyRef.current) return;
@@ -55,6 +61,7 @@ export function useTimekeeperLiveLeave({
     if (outcome === "no_contest") {
       // The controls stay off (leaving) until the wizard exits.
       endedRef.current = true;
+      trackMatchAbandoned(matchId, rolesRef.current, "live", "timekeeper_left");
       onLeftSeatRef.current?.();
       await settleWithin(broadcastMatchCancelled(), SEND_GRACE_MS);
       reconcileNow();

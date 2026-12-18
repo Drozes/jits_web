@@ -57,7 +57,7 @@ describe("push registration records the device time zone", () => {
   it("writes the IANA zone for this athlete's token after the upsert", async () => {
     fakeZone("America/Toronto");
     const res = await registerForPushNotifications(SB, "a1");
-    expect(res).toEqual({ ok: true, token: "tok-1" });
+    expect(res).toEqual({ ok: true, token: "tok-1", prompted: false });
     expect(mockSetTz).toHaveBeenCalledWith(SB, { athleteId: "a1", token: "tok-1", timezone: "America/Toronto" });
     expect(mockRegister.mock.invocationCallOrder[0]).toBeLessThan(mockSetTz.mock.invocationCallOrder[0]);
     // The upsert itself never names the column.
@@ -84,19 +84,19 @@ describe("push registration records the device time zone", () => {
   it("an older server without the column (PGRST204) does not fail registration", async () => {
     fakeZone("Europe/Paris");
     mockSetTz.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "Could not find the 'timezone' column (PGRST204)" } });
-    expect(await registerForPushNotifications(SB, "a1")).toEqual({ ok: true, token: "tok-1" });
+    expect(await registerForPushNotifications(SB, "a1")).toEqual({ ok: true, token: "tok-1", prompted: false });
   });
 
   it("a throwing time zone write does not fail registration", async () => {
     fakeZone("Europe/Paris");
     mockSetTz.mockRejectedValue(new Error("offline"));
-    expect(await registerForPushNotifications(SB, "a1")).toEqual({ ok: true, token: "tok-1" });
+    expect(await registerForPushNotifications(SB, "a1")).toEqual({ ok: true, token: "tok-1", prompted: false });
   });
 
   it("registration never waits on the time zone write (fire and forget)", async () => {
     fakeZone("America/Toronto");
     mockSetTz.mockReturnValue(new Promise(() => undefined));
-    await expect(registerForPushNotifications(SB, "a1")).resolves.toEqual({ ok: true, token: "tok-1" });
+    await expect(registerForPushNotifications(SB, "a1")).resolves.toEqual({ ok: true, token: "tok-1", prompted: false });
     expect(mockSetTz).toHaveBeenCalledTimes(1);
   });
 

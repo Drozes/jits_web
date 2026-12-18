@@ -71,8 +71,13 @@ export function __getRegisteredPushTokenForTests(): string | null {
   return registeredToken;
 }
 
+/**
+ * `prompted` is true only when this call showed the OS permission prompt
+ * (the permission was still askable), so callers can tell a fresh answer
+ * from a silent re-check.
+ */
 export type RegisterPushResult =
-  | { ok: true; token: string }
+  | { ok: true; token: string; prompted: boolean }
   | {
       ok: false;
       reason:
@@ -82,6 +87,7 @@ export type RegisterPushResult =
         | "token_failed"
         | "register_failed";
       message?: string;
+      prompted: boolean;
     };
 
 /**
@@ -110,11 +116,17 @@ export async function ensureAndroidChannel(): Promise<void> {
   });
 }
 
-async function ensurePermission(): Promise<boolean> {
-  const { status: existingStatus } = await Notifications.getPermissionsAsync();
-  if (existingStatus === "granted") return true;
+async function ensurePermission(): Promise<{ granted: boolean; prompted: boolean }> {
+  const existing = await Notifications.getPermissionsAsync();
+  if (existing.status === "granted") return { granted: true, prompted: false };
+  // iOS shows the prompt only while undetermined. Android has a runtime
+  // prompt only from 13 (API 33), shown while it can ask again; below 13 the
+  // request resolves silently, so it never counts as a prompt.
+  const androidPrompt =
+    Platform.OS === "android" && Number(Platform.Version) >= 33 && existing.canAskAgain === true;
+  const prompted = Platform.OS === "android" ? androidPrompt : existing.status === "undetermined";
   const { status } = await Notifications.requestPermissionsAsync();
-  return status === "granted";
+  return { granted: status === "granted", prompted };
 }
 
 function deviceLabel(): string | undefined {
@@ -169,13 +181,13 @@ export async function registerForPushNotifications(
   // iOS simulators cannot get a push token. Android emulators with Google
   // Play services can (FCM), so they register like a device (jits-mafl.1).
   if (!Device.isDevice && Platform.OS !== "android") {
-    return { ok: false, reason: "not_a_device" };
+    return { ok: false, reason: "not_a_device", prompted: false };
   }
 
   await ensureAndroidChannel();
 
-  const granted = await ensurePermission();
-  if (!granted) return { ok: false, reason: "permission_denied" };
+  const { granted, prompted } = await ensurePermission();
+  if (!granted) return { ok: false, reason: "permission_denied", prompted };
 
   const projectId = resolveProjectId();
 
@@ -193,6 +205,7 @@ export async function registerForPushNotifications(
       // token fetch itself.
       reason: projectId ? "token_failed" : "no_project_id",
       message: err instanceof Error ? err.message : String(err),
+      prompted,
     };
   }
 
@@ -208,13 +221,14 @@ export async function registerForPushNotifications(
       ok: false,
       reason: "register_failed",
       message: result.error.message,
+      prompted,
     };
   }
 
   // Signed out while this was in flight: the token is not this session's.
-  if (generation !== signOutGeneration) return { ok: true, token };
+  if (generation !== signOutGeneration) return { ok: true, token, prompted };
   registeredToken = token;
   // Fire and forget: registration never waits on the zone write.
   void recordTimeZone(supabase, athleteId, token);
-  return { ok: true, token };
+  return { ok: true, token, prompted };
 }

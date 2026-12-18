@@ -83,7 +83,7 @@ describe("registerForPushNotifications", () => {
     mockDevice.isDevice = false;
     mockGetToken.mockResolvedValue({ data: "ExponentPushToken[emu]" });
     const res = await registerForPushNotifications(SB, "a1");
-    expect(res).toEqual({ ok: true, token: "ExponentPushToken[emu]" });
+    expect(res).toEqual({ ok: true, token: "ExponentPushToken[emu]", prompted: false });
     expect(mockSetChannel).toHaveBeenCalledWith("default", expect.anything());
     // The channel exists before the token is fetched (Android 13+ ties the
     // notification permission prompt to a channel existing).
@@ -94,7 +94,7 @@ describe("registerForPushNotifications", () => {
     setOS("ios");
     mockDevice.isDevice = false;
     const res = await registerForPushNotifications(SB, "a1");
-    expect(res).toEqual({ ok: false, reason: "not_a_device" });
+    expect(res).toEqual({ ok: false, reason: "not_a_device", prompted: false });
     expect(mockGetToken).not.toHaveBeenCalled();
   });
 
@@ -102,7 +102,7 @@ describe("registerForPushNotifications", () => {
     setOS("android");
     mockGetToken.mockRejectedValue(new Error("Default FirebaseApp is not initialized"));
     const res = await registerForPushNotifications(SB, "a1");
-    expect(res).toEqual({ ok: false, reason: "token_failed", message: "Default FirebaseApp is not initialized" });
+    expect(res).toEqual({ ok: false, reason: "token_failed", message: "Default FirebaseApp is not initialized", prompted: false });
     expect(mockRegister).not.toHaveBeenCalled();
   });
 

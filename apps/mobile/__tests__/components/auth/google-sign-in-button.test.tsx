@@ -14,6 +14,8 @@ const mockGoogle = jest.fn();
 jest.mock("@/lib/auth/hooks", () => ({ useAuth: () => ({ signInWithGoogle: mockGoogle }) }));
 const mockToastError = jest.fn();
 jest.mock("@/components/ui", () => ({ toast: { error: (...a: unknown[]) => mockToastError(...a) } }));
+const mockTrack = jest.fn();
+jest.mock("@/lib/analytics", () => ({ track: (...a: unknown[]) => mockTrack(...a) }));
 
 import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
 
@@ -29,7 +31,7 @@ describe("GoogleSignInButton", () => {
   it("signs in and replaces to / so a new athlete lands in setup", async () => {
     mockGoogle.mockResolvedValue({ error: null });
     const onBusy = jest.fn();
-    render(<GoogleSignInButton testID="signup-google" onBusyChange={onBusy} />);
+    render(<GoogleSignInButton testID="signup-google" surface="signup" onBusyChange={onBusy} />);
     expect(screen.getByText("Continue with Google")).toBeTruthy();
     await press();
     expect(mockGoogle).toHaveBeenCalledTimes(1);
@@ -39,7 +41,7 @@ describe("GoogleSignInButton", () => {
 
   it("stays put on cancel, without a toast", async () => {
     mockGoogle.mockResolvedValue({ error: null, cancelled: true });
-    render(<GoogleSignInButton testID="signup-google" />);
+    render(<GoogleSignInButton testID="signup-google" surface="signup" />);
     await press();
     expect(mockReplace).not.toHaveBeenCalled();
     expect(mockToastError).not.toHaveBeenCalled();
@@ -47,15 +49,32 @@ describe("GoogleSignInButton", () => {
 
   it("toasts the error and stays put", async () => {
     mockGoogle.mockResolvedValue({ error: { message: "Google did not return an ID token." } });
-    render(<GoogleSignInButton testID="signup-google" />);
+    render(<GoogleSignInButton testID="signup-google" surface="signup" />);
     await press();
     expect(mockToastError).toHaveBeenCalledWith("Google did not return an ID token.");
     expect(mockReplace).not.toHaveBeenCalled();
   });
 
   it("does nothing while disabled", async () => {
-    render(<GoogleSignInButton testID="signup-google" disabled />);
+    render(<GoogleSignInButton testID="signup-google" surface="signup" disabled />);
     await press();
     expect(mockGoogle).not.toHaveBeenCalled();
+  });
+
+  it("sends signed_in with its surface only after a successful sign-in", async () => {
+    mockGoogle.mockResolvedValueOnce({ error: null, cancelled: true });
+    const { rerender } = render(<GoogleSignInButton testID="signup-google" surface="signup" />);
+    await press();
+    mockGoogle.mockResolvedValueOnce({ error: { message: "x" } });
+    await press();
+    expect(mockTrack).not.toHaveBeenCalled();
+    mockGoogle.mockResolvedValueOnce({ error: null });
+    await press();
+    expect(mockTrack.mock.calls).toEqual([["signed_in", { method: "google", surface: "signup" }]]);
+    mockTrack.mockClear();
+    rerender(<GoogleSignInButton testID="signup-google" surface="login" />);
+    mockGoogle.mockResolvedValueOnce({ error: null });
+    await press();
+    expect(mockTrack.mock.calls).toEqual([["signed_in", { method: "google", surface: "login" }]]);
   });
 });
