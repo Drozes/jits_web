@@ -33,9 +33,11 @@ jest.mock("@jits/shared/api/highlight-share", () => ({
 
 import {
   appendReels,
+  compareInstant,
   LOAD_MORE_AUTO_RETRIES,
   LOAD_MORE_COOLDOWN_MS,
   mergeHead,
+  pastCursor,
   PROFILE_PAGE_SIZE,
   toProfileReels,
   reloadLimit,
@@ -50,6 +52,22 @@ import { markPublicSeenLocally } from "@/lib/highlight/use-public-reel-lane";
 
 const FLAGS = (publicEnabled = true) => ({ ok: true, data: { clipsEnabled: true, shareEnabled: true, publicEnabled } });
 
+/**
+ * Each test reel's `ready_at`, newest first like the server: new uploads
+ * `nK` (n1 newest), then `rN` (r0 newest), then single letters (a newest).
+ */
+const T0 = Date.UTC(2026, 11, 14, 10);
+function at(id: string): string {
+  const min = 60_000;
+  const n = /^n(\d+)$/.exec(id);
+  if (n) return new Date(T0 + (100 - Number(n[1])) * min).toISOString();
+  const r = /^r(\d+)$/.exec(id);
+  if (r) return new Date(T0 - Number(r[1]) * min).toISOString();
+  return new Date(T0 - (1000 + id.charCodeAt(0)) * min).toISOString();
+}
+/** The server's cursor after the reel `id` (its `ready_at` and id). */
+const cur = (id: string) => ({ before: at(id), beforeId: id });
+
 function pub(id: string, over: Record<string, unknown> = {}) {
   return {
     highlightId: id,
@@ -59,7 +77,7 @@ function pub(id: string, over: Record<string, unknown> = {}) {
     durationS: 21,
     storagePath: `${id}.mp4`,
     posterPath: `${id}.jpg`,
-    readyAt: "2026-12-14T10:00:00Z",
+    readyAt: at(id),
     playedAt: "2026-12-14T09:00:00Z",
     matchType: "ranked",
     subject: { athleteId: "rival", displayName: "Dana Okafor", instagramHandle: null, profilePhotoUrl: null },
@@ -73,10 +91,13 @@ function pub(id: string, over: Record<string, unknown> = {}) {
   };
 }
 
+/** A page of `ids`; any `next` label means more follow, with the server's cursor after the last reel. */
 function page(ids: string[], next: string | null, over: Record<string, unknown> = {}) {
+  const last = ids[ids.length - 1];
+  const after = next && last ? cur(last) : null;
   return {
     ok: true,
-    data: { enabled: true, total: 30, items: ids.map((id) => pub(id)), nextBefore: next, nextBeforeId: next ? `id-${next}` : null, ...over },
+    data: { enabled: true, total: 30, items: ids.map((id) => pub(id)), nextBefore: after?.before ?? null, nextBeforeId: after?.beforeId ?? null, ...over },
   };
 }
 
@@ -186,7 +207,7 @@ describe("useAthleteReels: paging", () => {
       result.current.loadMore();
     });
     expect(mockGetWall).toHaveBeenCalledTimes(2);
-    expect(mockGetWall).toHaveBeenLastCalledWith({}, "rival", { limit: 12, before: "t1", beforeId: "id-t1" });
+    expect(mockGetWall).toHaveBeenLastCalledWith({}, "rival", { limit: 12, ...cur("r11") });
     resolve(page(ids(12, 12), "t2"));
     await settle();
     expect(result.current.reels).toHaveLength(24);
@@ -349,7 +370,7 @@ describe("useAthleteReels: re-reads merge, never shrink", () => {
     mockGetWall.mockResolvedValueOnce(page(ids(2, 60), null));
     act(() => result.current.loadMore());
     await settle();
-    expect(mockGetWall).toHaveBeenLastCalledWith({}, "rival", { limit: 12, before: "t5", beforeId: "id-t5" });
+    expect(mockGetWall).toHaveBeenLastCalledWith({}, "rival", { limit: 12, ...cur("r59") });
     expect(result.current.reels).toHaveLength(62);
   });
 
@@ -371,7 +392,7 @@ describe("useAthleteReels: re-reads merge, never shrink", () => {
     mockGetWall.mockResolvedValueOnce(page(ids(1, 24), null));
     act(() => result.current.loadMore());
     await settle();
-    expect(mockGetWall).toHaveBeenLastCalledWith({}, "rival", { limit: 12, before: "t2", beforeId: "id-t2" });
+    expect(mockGetWall).toHaveBeenLastCalledWith({}, "rival", { limit: 12, ...cur("r23") });
   });
 
   it("a page that lands AFTER a re-read still appends (an equal cursor is the same position)", async () => {
@@ -401,7 +422,41 @@ describe("useAthleteReels: re-reads merge, never shrink", () => {
     mockGetWall.mockResolvedValueOnce(page(ids(1, 12), null));
     act(() => result.current.loadMore());
     await settle();
-    expect(mockGetWall).toHaveBeenLastCalledWith({}, "rival", { limit: 12, before: "t1", beforeId: "id-t1" });
+    expect(mockGetWall).toHaveBeenLastCalledWith({}, "rival", { limit: 12, ...cur("r11") });
+  });
+
+  it("the last loaded reel deleted on the server drops on the re-read (the tail stops at the head's cursor)", async () => {
+    mockGetWall.mockResolvedValueOnce(page(ids(12), "t1"));
+    const { result } = renderHook(() => useAthleteReels("rival", "me", true));
+    await settle();
+    // r11 is gone; the head of 12 now reaches r12.
+    mockGetWall.mockResolvedValueOnce(page([...ids(11), "r12"], "t-head"));
+    focus();
+    await settle();
+    expect(result.current.items.map((i) => i.highlightId)).toEqual([...ids(11), "r12"]);
+    // The head's cursor carries on (past r12), so paging does not repeat it.
+    mockGetWall.mockResolvedValueOnce(page(ids(2, 13), null));
+    act(() => result.current.loadMore());
+    await settle();
+    expect(mockGetWall).toHaveBeenLastCalledWith({}, "rival", { limit: 12, ...cur("r12") });
+    expect(result.current.items.map((i) => i.highlightId)).toEqual([...ids(11), "r12", "r13", "r14"]);
+  });
+
+  it("13 new uploads: a head disjoint from the wall replaces it (no gap where n13 would be missing)", async () => {
+    mockGetWall.mockResolvedValueOnce(page(ids(12), "t1"));
+    const { result } = renderHook(() => useAthleteReels("rival", "me", true));
+    await settle();
+    const fresh = Array.from({ length: 12 }, (_, i) => `n${i + 1}`);
+    mockGetWall.mockResolvedValueOnce(page(fresh, "t-head"));
+    focus();
+    await settle();
+    expect(result.current.items.map((i) => i.highlightId)).toEqual(fresh);
+    expect(result.current.hasMore).toBe(true);
+    mockGetWall.mockResolvedValueOnce(page(["n13", ...ids(11)], "t2"));
+    act(() => result.current.loadMore());
+    await settle();
+    expect(mockGetWall).toHaveBeenLastCalledWith({}, "rival", { limit: 12, ...cur("n12") });
+    expect(result.current.items.map((i) => i.highlightId)).toEqual([...fresh, "n13", ...ids(11)]);
   });
 });
 
@@ -458,6 +513,33 @@ describe("useAthleteReels: paging cool-down", () => {
   });
 });
 
+describe("useAthleteReels: sign-out during a page", () => {
+  it("is not a failed read: no cool-down, no automatic retry", async () => {
+    jest.useFakeTimers();
+    try {
+      mockGetWall.mockResolvedValueOnce(page(ids(3), "t1"));
+      const { result } = renderHook(() => useAthleteReels("rival", "me", true));
+      await settle();
+      let resolve!: (v: unknown) => void;
+      mockGetWall.mockReturnValueOnce(new Promise((r) => (resolve = r)));
+      act(() => result.current.loadMore());
+      expect(mockGetWall).toHaveBeenCalledTimes(2);
+      act(() => resetAthleteReels());
+      resolve(page(ids(2, 3), null));
+      await settle();
+      for (let i = 0; i < LOAD_MORE_AUTO_RETRIES + 2; i++) {
+        await act(async () => {
+          jest.advanceTimersByTime(LOAD_MORE_COOLDOWN_MS);
+        });
+        await settle();
+      }
+      expect(mockGetWall).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
 describe("useAthleteReels: local seen", () => {
   it("a reel watched in the viewer clears its ring at once, before any re-read", async () => {
     mockGetWall.mockResolvedValueOnce({ ok: true, data: { ...page(["a", "b"], null).data, items: [pub("a", { unseen: true }), pub("b", { unseen: true })] } });
@@ -490,29 +572,69 @@ describe("useAthleteReels: local seen", () => {
 
 describe("mergeHead", () => {
   const wallOf = (list: string[]) => toProfileReels(list.map((id) => pub(id)) as never, new Map());
-  const c = (t: string) => ({ before: t, beforeId: `id-${t}` });
+  const c = cur;
+  const idsOf = (out: { reels: { item: ReelItem }[] }) => out.reels.map((r) => r.item.highlightId);
 
   it("the head is the whole list (no cursor): the head is the wall", () => {
     const out = mergeHead(wallOf(["a", "b", "c"]), c("c"), wallOf(["a", "c"]), null);
-    expect(out.reels.map((r) => r.item.highlightId)).toEqual(["a", "c"]);
+    expect(idsOf(out)).toEqual(["a", "c"]);
     expect(out.cursor).toBeNull();
   });
 
-  it("a reel gone from inside the head range drops; the tail and the wall's cursor stay", () => {
+  it("a reel gone from inside the head range drops; the tail past the head's cursor and the wall's cursor stay", () => {
     const out = mergeHead(wallOf(["a", "b", "c", "d", "e"]), c("e"), wallOf(["a", "c"]), c("c"));
-    expect(out.reels.map((r) => r.item.highlightId)).toEqual(["a", "c", "d", "e"]);
+    expect(idsOf(out)).toEqual(["a", "c", "d", "e"]);
     expect(out.cursor).toEqual(c("e"));
   });
 
+  it("the wall's last reel gone: the head reaches past it, so it drops and the head's cursor carries on", () => {
+    const out = mergeHead(wallOf(["a", "b", "c"]), c("c"), wallOf(["a", "b", "d"]), c("d"));
+    expect(idsOf(out)).toEqual(["a", "b", "d"]);
+    expect(out.cursor).toEqual(c("d"));
+  });
+
   it("no tail: the head's cursor carries on", () => {
-    const out = mergeHead(wallOf(["a", "b"]), c("b"), wallOf(["a", "b"]), c("b2"));
-    expect(out.cursor).toEqual(c("b2"));
+    const out = mergeHead(wallOf(["a", "b"]), c("b"), wallOf(["a", "b"]), c("b"));
+    expect(out.cursor).toEqual(c("b"));
+  });
+
+  it("a head that shares no reel with the wall replaces it, with the head's cursor", () => {
+    const out = mergeHead(wallOf(["r0", "r1"]), c("r1"), wallOf(["n1", "n2"]), c("n2"));
+    expect(idsOf(out)).toEqual(["n1", "n2"]);
+    expect(out.cursor).toEqual(c("n2"));
+  });
+
+  it("the cursor's tie-break: the same instant keeps only reels with a lower id", () => {
+    const same = "2026-12-14T09:00:00.123456+00:00";
+    const reel = (id: string, readyAt: string) => toProfileReels([pub(id, { readyAt })] as never, new Map())[0];
+    // Server order at one instant is id DESC: p, m, k, c.
+    const wall = [reel("a", "2026-12-14T09:00:01Z"), reel("p", same), reel("m", same), reel("k", same), reel("c", same)];
+    const out = mergeHead(wall, { before: same, beforeId: "c" }, [reel("a", "2026-12-14T09:00:01Z"), reel("m", same)], { before: same, beforeId: "m" });
+    // p sits inside the head's range (a higher id than m) and is gone; k and c sit past it.
+    expect(idsOf(out)).toEqual(["a", "m", "k", "c"]);
+    expect(out.cursor).toEqual({ before: same, beforeId: "c" });
   });
 
   it("keeps the old objects for unchanged reels", () => {
     const prev = wallOf(["a", "b"]);
     const out = mergeHead(prev, c("b"), wallOf(["a", "b"]), c("b"));
     expect(out.reels[0]).toBe(prev[0]);
+  });
+});
+
+describe("compareInstant / pastCursor", () => {
+  it("orders microseconds within one millisecond", () => {
+    expect(compareInstant("2026-12-14T09:00:00.123456+00:00", "2026-12-14T09:00:00.123457+00:00")).toBeLessThan(0);
+    expect(compareInstant("2026-12-14T09:00:00.1235+00:00", "2026-12-14T09:00:00.123456+00:00")).toBeGreaterThan(0);
+    expect(compareInstant("2026-12-14T09:00:00Z", "2026-12-14T09:00:00.000+00:00")).toBe(0);
+  });
+
+  it("a cursor without an id is time-only (strictly older)", () => {
+    const item = { readyAt: "2026-12-14T09:00:00Z", highlightId: "a" };
+    expect(pastCursor(item, { before: "2026-12-14T09:00:00Z", beforeId: null })).toBe(false);
+    expect(pastCursor(item, { before: "2026-12-14T09:00:01Z", beforeId: null })).toBe(true);
+    expect(pastCursor(item, { before: "2026-12-14T09:00:00Z", beforeId: "b" })).toBe(true);
+    expect(pastCursor(item, { before: "2026-12-14T09:00:00Z", beforeId: "a" })).toBe(false);
   });
 });
 

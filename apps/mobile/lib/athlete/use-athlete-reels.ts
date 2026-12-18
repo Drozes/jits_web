@@ -19,8 +19,9 @@ import { isBlocked, useBlockState } from "@/lib/moderation/block-store";
  * past 12 minutes). Seen marking stays on the viewer's public path
  * (`mark_public_highlight_seen`): a reel the viewer watched clears its ring
  * at once from the public lanes' local seen set, and the wall also re-reads
- * its head on every focus and foreground as a backup. A re-read only merges
- * into the wall (it never shrinks it or drops a page loaded past the head).
+ * its head on every focus and foreground as a backup. A re-read merges into
+ * the wall: it drops only reels gone on the server, never a page loaded past
+ * the head.
  */
 
 /** One page of the wall (contract 6: pages of 12). */
@@ -127,17 +128,50 @@ export function sameCursor(a: ReelCursor | null, b: ReelCursor | null): boolean 
 }
 
 /**
+ * Orders two server instants (`ready_at`, `next_before`): negative when `a` is
+ * older. Postgres sends microseconds, which `Date.parse` may drop, so equal
+ * milliseconds fall back to the sub-millisecond digits. Unparseable input
+ * falls back to comparing the strings.
+ */
+export function compareInstant(a: string, b: string): number {
+  const ms = (t: string) => Date.parse(t.replace(/(\.\d{3})\d+/, "$1"));
+  const micros = (t: string) => Number(((/:\d{2}\.(\d+)/.exec(t)?.[1] ?? "") + "000000").slice(3, 6));
+  const ma = ms(a);
+  const mb = ms(b);
+  if (Number.isNaN(ma) || Number.isNaN(mb)) return a < b ? -1 : a > b ? 1 : 0;
+  if (ma !== mb) return ma - mb;
+  return micros(a) - micros(b);
+}
+
+/**
+ * The reel sits strictly past `cursor` in the server's order (`live_ready_at
+ * DESC, id DESC`, keyset `(ready_at, id) < (before, before_id)`; an older
+ * cursor without an id is time-only, `ready_at < before`).
+ */
+export function pastCursor(item: Pick<ReelItem, "readyAt" | "highlightId">, cursor: ReelCursor): boolean {
+  const cmp = compareInstant(item.readyAt, cursor.before);
+  if (cmp !== 0) return cmp < 0;
+  if (!cursor.beforeId) return false;
+  return item.highlightId.toLowerCase() < cursor.beforeId.toLowerCase();
+}
+
+/**
  * Merges a re-read of the wall's head (the newest `head.length` reels, the
- * server's order and unseen flags) into what the wall holds NOW, which may
- * have grown since the read was asked for (a page landed meanwhile):
+ * server's order and unseen flags, ending at `headCursor`) into what the wall
+ * holds NOW, which may have grown since the read was asked for (a page landed
+ * meanwhile):
  *
  * - the head replaces the start of the wall, in the server's order;
- * - a reel the wall holds before the last reel the head shares with it, but
- *   missing from the head, is gone on the server and is dropped;
- * - every reel after that point (a page loaded past the head, or reels new
- *   uploads pushed past it) is kept, with the wall's cursor;
+ * - a wall reel inside the head's range (not strictly past `headCursor`) but
+ *   missing from the head is gone on the server and is dropped, even the
+ *   wall's last loaded reel;
+ * - a wall reel strictly past `headCursor` (a page loaded past the head) is
+ *   kept, with the wall's cursor;
  * - with no such tail the head's cursor carries on; a head with no cursor is
- *   the server's whole list, so it is the wall.
+ *   the server's whole list, so it is the wall;
+ * - a head that shares no reel with the wall (more new uploads than the head
+ *   holds) would leave a gap between the two, so the head becomes the wall,
+ *   with its cursor.
  */
 export function mergeHead(
   reels: readonly ProfileReel[],
@@ -148,11 +182,8 @@ export function mergeHead(
   const fresh = reuse(reels, head);
   if (!headCursor) return { reels: fresh, cursor: null };
   const headIds = new Set(fresh.map((r) => r.item.highlightId));
-  let lastShared = -1;
-  reels.forEach((r, i) => {
-    if (headIds.has(r.item.highlightId)) lastShared = i;
-  });
-  const tail = reels.slice(lastShared + 1).filter((r) => !headIds.has(r.item.highlightId));
+  if (!reels.some((r) => headIds.has(r.item.highlightId))) return { reels: fresh, cursor: headCursor };
+  const tail = reels.filter((r) => !headIds.has(r.item.highlightId) && pastCursor(r.item, headCursor));
   return tail.length > 0 ? { reels: [...fresh, ...tail], cursor } : { reels: fresh, cursor: headCursor };
 }
 
@@ -340,7 +371,9 @@ export function useAthleteReels(athleteId: string | undefined, viewerId: string 
     const gen = generation;
     const run = fetchAthleteReelPage(athleteId, startCursor)
       .then((page) => {
-        if (!page || gen !== generation) {
+        // Signed out meanwhile: nothing more for this wall, and not a failed read.
+        if (gen !== generation) return [];
+        if (!page) {
           failedAt.current = Date.now();
           failures.current += 1;
           return null;
@@ -355,6 +388,7 @@ export function useAthleteReels(athleteId: string | undefined, viewerId: string 
         return page.reels;
       })
       .catch(() => {
+        if (gen !== generation) return [];
         failedAt.current = Date.now();
         failures.current += 1;
         return null;
