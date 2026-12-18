@@ -12,6 +12,7 @@ import {
 } from "@jits/shared/api/friend-requests";
 import { removeFriend } from "@jits/shared/api/friends";
 import { notifyFriendsChanged } from "@/lib/invites/use-friend-ids";
+import { notifyFriendRequestsChanged, subscribeFriendRequestsChanged } from "@/lib/friends/friend-requests-signal";
 import { refreshBlocks } from "@/lib/moderation/block-store";
 import { MODERATION_COPY } from "@/lib/moderation/moderation-copy";
 import { useForegroundEffect } from "@/lib/highlight/highlight-store";
@@ -24,6 +25,13 @@ import { toast } from "@/components/ui";
  * server's message when a write fails. One write at a time, and a read never
  * lands over a newer write (each act bumps a write counter at its start and
  * its end; a read that started under an older count is dropped).
+ *
+ * Friend requests signal (`lib/friends/friend-requests-signal.ts`): a write
+ * that succeeds raises it, so the bell, its badge and the Friends screen
+ * re-read; and the button re-reads when anyone else raises it (the Friends
+ * screen accepted or declined this athlete, a friend request push arrived).
+ * The hook's own raise is ignored: it is tagged with the write count it was
+ * raised under, and the write's settle read already covers it.
  */
 
 /** `decline_block`: Decline and block from the incoming request sheet (board SHIP-FR-17). */
@@ -95,6 +103,8 @@ export function useRelationship(athleteId: string | null, athleteName = "this at
   const seq = React.useRef(0);
   /** Bumped when a write starts and when it settles: a read begun under an older count is stale. */
   const writes = React.useRef(0);
+  /** The write count while this hook raises the friend requests signal, else -1. */
+  const ownSignal = React.useRef(-1);
   const nameRef = React.useRef(athleteName);
   nameRef.current = athleteName;
 
@@ -155,6 +165,13 @@ export function useRelationship(athleteId: string | null, athleteName = "this at
             return;
           }
           if (out.next && relRef.current) commit({ ...relRef.current, ...out.next });
+          // The bell, its badge and the Friends screen re-read; this hook skips its own raise.
+          ownSignal.current = writes.current;
+          try {
+            notifyFriendRequestsChanged();
+          } finally {
+            ownSignal.current = -1;
+          }
           if (action === "accept" || action === "unfriend" || out.next?.status === "friends") notifyFriendsChanged();
           // Decline and block: the block store learns of the block, so the profile hides like any block.
           if (out.next?.status === "blocked") {
@@ -175,6 +192,16 @@ export function useRelationship(athleteId: string | null, athleteName = "this at
   }, [athleteId, read]);
   useFocusEffect(reread);
   useForegroundEffect(reread);
+
+  // Someone else changed the requests (the Friends screen, a push): re-read, unless it is this hook's own write.
+  React.useEffect(
+    () =>
+      subscribeFriendRequestsChanged(() => {
+        if (ownSignal.current !== -1 && ownSignal.current === writes.current) return;
+        reread();
+      }),
+    [reread],
+  );
 
   return { relationship, busy, act };
 }

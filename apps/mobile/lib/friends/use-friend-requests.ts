@@ -17,6 +17,10 @@
  *   athlete's rows: a refresh that reached the server before the mutation
  *   (so it still lists the row) cannot bring the row back. The filter lifts
  *   when the mutation settles.
+ * - A mutation that succeeds raises `notifyFriendRequestsChanged`, so a
+ *   mounted profile of that athlete (`lib/athlete/use-relationship.ts`)
+ *   re-reads its friend button. The store skips its own raise (its rows are
+ *   already patched).
  * - Keyed by athlete: another athlete signing in starts from an empty store.
  */
 import * as React from "react";
@@ -30,7 +34,7 @@ import {
 } from "@jits/shared/api/friend-requests";
 import type { DomainError, Result } from "@jits/shared/api/errors";
 import { supabase } from "@/lib/supabase/client";
-import { subscribeFriendRequestsChanged } from "./friend-requests-signal";
+import { notifyFriendRequestsChanged, subscribeFriendRequestsChanged } from "./friend-requests-signal";
 
 export interface FriendRequestsState {
   athleteId: string | null;
@@ -48,6 +52,8 @@ const listeners = new Set<() => void>();
 let readSeq = 0;
 let signalUnsubscribe: (() => void) | null = null;
 let mounted = 0;
+/** True while the store itself raises the signal: its own listener skips that raise. */
+let raising = false;
 /** Mutations in flight, by the other athlete's id (a count, so overlapping calls nest). */
 const pending = new Map<string, number>();
 
@@ -127,6 +133,15 @@ async function optimistic<T>(
   } finally {
     releasePending(otherId);
   }
+  // Others showing this pair (a mounted profile's friend button) re-read.
+  if (res.ok) {
+    raising = true;
+    try {
+      notifyFriendRequestsChanged();
+    } finally {
+      raising = false;
+    }
+  }
   if (!athleteId) return res;
   if (!res.ok) {
     if (res.error.code === "FRIEND_REQUEST_NOT_FOUND") {
@@ -181,7 +196,7 @@ export function useFriendRequests(athleteId: string | null | undefined): UseFrie
     mounted += 1;
     if (!signalUnsubscribe) {
       signalUnsubscribe = subscribeFriendRequestsChanged(() => {
-        if (mounted > 0) void refreshFriendRequests();
+        if (mounted > 0 && !raising) void refreshFriendRequests();
       });
     }
     void refreshFriendRequests(id);
@@ -213,6 +228,7 @@ export function __resetFriendRequestsForTests(): void {
   state = EMPTY;
   readSeq = 0;
   mounted = 0;
+  raising = false;
   pending.clear();
   if (signalUnsubscribe) signalUnsubscribe();
   signalUnsubscribe = null;

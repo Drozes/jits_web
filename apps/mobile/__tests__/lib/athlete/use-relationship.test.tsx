@@ -3,7 +3,9 @@
  * state. Read once per athlete; each action shows its result at once and
  * rolls back with the server's message when the write fails; one write at a
  * time; Add friend is inert while a cooldown applies; a stale read never
- * lands over a newer write; focus and foreground re-read; Decline and block.
+ * lands over a newer write; focus and foreground re-read; Decline and block;
+ * the friend requests signal both ways (a write raises it, someone else's
+ * raise re-reads, the hook's own raise does not).
  */
 import { act, renderHook } from "@testing-library/react-native";
 
@@ -55,6 +57,7 @@ jest.mock("@jits/shared/api/friend-requests", () => ({
 jest.mock("@jits/shared/api/friends", () => ({ removeFriend: (...a: unknown[]) => mockApi.remove(...a) }));
 
 import { optimisticRelationship, UNFRIEND_FAILED, useRelationship } from "@/lib/athlete/use-relationship";
+import { notifyFriendRequestsChanged, subscribeFriendRequestsChanged } from "@/lib/friends/friend-requests-signal";
 import type { Relationship } from "@jits/shared/api/friend-requests";
 
 const rel = (over: Partial<Relationship> = {}): Relationship => ({ enabled: true, status: "none", requestId: null, canRequest: true, ...over });
@@ -334,5 +337,103 @@ describe("useRelationship", () => {
     await settle();
     expect(result.current.relationship?.status).toBe("none");
     expect(mockToast.error).toHaveBeenCalledWith("Something went wrong.");
+  });
+});
+
+describe("useRelationship and the friend requests signal", () => {
+  let signals = 0;
+  let off: () => void = () => undefined;
+  beforeEach(() => {
+    signals = 0;
+    off = subscribeFriendRequestsChanged(() => (signals += 1));
+  });
+  afterEach(() => off());
+
+  it.each([
+    ["send", rel(), "send", ok({ status: "requested", requestId: "q1" })],
+    ["cancel", rel({ status: "outgoing", requestId: "q1" }), "cancel", ok({ cancelled: true })],
+    ["accept", rel({ status: "incoming", requestId: "q2" }), "accept", ok({ status: "friends" })],
+    ["decline", rel({ status: "incoming", requestId: "q2" }), "decline", ok({ declined: true, blocked: false })],
+    ["decline_block", rel({ status: "incoming", requestId: "q2" }), "decline", ok({ declined: true, blocked: true })],
+    ["unfriend", rel({ status: "friends" }), "remove", { ok: true, data: { removed: true } }],
+  ] as const)("a %s that lands raises the signal once (bell, badge, Friends screen re-read)", async (action, start, api, res) => {
+    const { result } = await mounted(start);
+    mockApi[api].mockResolvedValueOnce(res);
+    act(() => result.current.act(action));
+    expect(signals).toBe(0);
+    await settle();
+    expect(signals).toBe(1);
+  });
+
+  it("a failed write does not raise the signal", async () => {
+    const { result } = await mounted(rel({ status: "incoming", requestId: "q2" }));
+    mockApi.accept.mockResolvedValueOnce(fail("This request is no longer open."));
+    act(() => result.current.act("accept"));
+    await settle();
+    expect(signals).toBe(0);
+  });
+
+  it("its own raise does not re-read (the settle read covers it)", async () => {
+    const { result } = await mounted(rel({ status: "incoming", requestId: "q2" }));
+    mockApi.accept.mockResolvedValueOnce(ok({ status: "friends" }));
+    mockApi.get.mockResolvedValueOnce(ok(rel({ status: "friends" })));
+    act(() => result.current.act("accept"));
+    await settle();
+    expect(signals).toBe(1);
+    // The first read plus the write's own settle read, nothing more.
+    expect(mockApi.get).toHaveBeenCalledTimes(2);
+    expect(result.current.relationship?.status).toBe("friends");
+  });
+
+  it("someone else's raise re-reads: the Friends screen accepted this athlete while the profile is mounted", async () => {
+    const { result } = await mounted(rel({ status: "incoming", requestId: "q2" }));
+    expect(mockApi.get).toHaveBeenCalledTimes(1);
+    mockApi.get.mockResolvedValueOnce(ok(rel({ status: "friends" })));
+    act(() => notifyFriendRequestsChanged());
+    await settle();
+    expect(mockApi.get).toHaveBeenCalledTimes(2);
+    expect(result.current.relationship?.status).toBe("friends");
+  });
+
+  it("an outside raise after its own write still re-reads", async () => {
+    const { result } = await mounted(rel({ status: "outgoing", requestId: "q1" }));
+    mockApi.cancel.mockResolvedValueOnce(ok({ cancelled: true }));
+    act(() => result.current.act("cancel"));
+    await settle();
+    expect(mockApi.get).toHaveBeenCalledTimes(2);
+    mockApi.get.mockResolvedValueOnce(ok(rel({ status: "incoming", requestId: "q9" })));
+    act(() => notifyFriendRequestsChanged());
+    await settle();
+    expect(mockApi.get).toHaveBeenCalledTimes(3);
+    expect(result.current.relationship).toMatchObject({ status: "incoming", requestId: "q9" });
+  });
+
+  it("an outside raise while its own write is in flight is ignored (the write's settle read follows)", async () => {
+    const { result } = await mounted(rel());
+    mockApi.send.mockReturnValueOnce(new Promise(() => undefined));
+    act(() => result.current.act("send"));
+    act(() => notifyFriendRequestsChanged());
+    await settle();
+    expect(mockApi.get).toHaveBeenCalledTimes(1);
+    expect(result.current.relationship?.status).toBe("outgoing");
+  });
+
+  it("no re-read before the first read, on your own profile, or after unmount", async () => {
+    mockApi.get.mockReturnValueOnce(new Promise(() => undefined));
+    const pending = renderHook(() => useRelationship("rival"));
+    act(() => notifyFriendRequestsChanged());
+    expect(mockApi.get).toHaveBeenCalledTimes(1);
+    pending.unmount();
+
+    renderHook(() => useRelationship(null));
+    act(() => notifyFriendRequestsChanged());
+    expect(mockApi.get).toHaveBeenCalledTimes(1);
+
+    const { unmount } = await mounted(rel());
+    expect(mockApi.get).toHaveBeenCalledTimes(2);
+    unmount();
+    act(() => notifyFriendRequestsChanged());
+    await settle();
+    expect(mockApi.get).toHaveBeenCalledTimes(2);
   });
 });

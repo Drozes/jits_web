@@ -28,7 +28,7 @@ import {
   friendRequestErrorMessage,
   useFriendRequests,
 } from "@/lib/friends/use-friend-requests";
-import { notifyFriendRequestsChanged } from "@/lib/friends/friend-requests-signal";
+import { notifyFriendRequestsChanged, subscribeFriendRequestsChanged } from "@/lib/friends/friend-requests-signal";
 import type { FriendRequest } from "@jits/shared/api/friend-requests";
 
 function req(athleteId: string, createdAt = "2026-12-15T10:00:00Z"): FriendRequest {
@@ -163,6 +163,64 @@ it("a friend push signal re-reads the requests", async () => {
     notifyFriendRequestsChanged();
   });
   expect(result.current.incoming.map((r) => r.athleteId)).toEqual(["z", "a"]);
+});
+
+describe("the friend requests signal (a mounted profile re-reads its friend button)", () => {
+  let signals = 0;
+  let off: () => void = () => undefined;
+  beforeEach(() => {
+    signals = 0;
+    off = subscribeFriendRequestsChanged(() => (signals += 1));
+  });
+  afterEach(() => off());
+
+  it("accept, decline and cancel that land each raise it once, without a re-read of the store", async () => {
+    mockApi.acceptFriendRequest.mockResolvedValue({ ok: true, data: { status: "friends" } });
+    mockApi.declineFriendRequest.mockResolvedValue({ ok: true, data: { declined: true, blocked: true } });
+    mockApi.cancelFriendRequest.mockResolvedValue({ ok: true, data: { cancelled: true } });
+    const { result } = await mount();
+    await act(async () => {
+      await acceptRequest("a");
+    });
+    expect(signals).toBe(1);
+    await act(async () => {
+      await declineRequest("b", true);
+    });
+    expect(signals).toBe(2);
+    await act(async () => {
+      await cancelRequest("c");
+    });
+    expect(signals).toBe(3);
+    // Its own raises do not re-read: only the mount read happened, and the rows stay gone.
+    expect(mockApi.getFriendRequests).toHaveBeenCalledTimes(1);
+    expect(result.current.incoming).toEqual([]);
+    expect(result.current.outgoing).toEqual([]);
+  });
+
+  it("a failed mutation does not raise it", async () => {
+    mockApi.acceptFriendRequest.mockResolvedValue(FAIL("UNKNOWN"));
+    mockApi.declineFriendRequest.mockResolvedValue(FAIL("FRIEND_REQUEST_NOT_FOUND"));
+    await mount();
+    await act(async () => {
+      await acceptRequest("a");
+      await declineRequest("b");
+    });
+    expect(signals).toBe(0);
+  });
+
+  it("someone else's raise (the profile's friend button) still re-reads the store", async () => {
+    mockApi.acceptFriendRequest.mockResolvedValue({ ok: true, data: { status: "friends" } });
+    const { result } = await mount();
+    await act(async () => {
+      await acceptRequest("a");
+    });
+    mockApi.getFriendRequests.mockResolvedValue(ON([], [req("c")]));
+    await act(async () => {
+      notifyFriendRequestsChanged();
+    });
+    expect(mockApi.getFriendRequests).toHaveBeenCalledTimes(2);
+    expect(result.current.incoming).toEqual([]);
+  });
 });
 
 it("a slow read never overwrites a newer optimistic change", async () => {
