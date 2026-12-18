@@ -61,6 +61,7 @@ import {
   acceptRequest,
   declineRequest,
 } from "@/lib/friends/use-friend-requests";
+import { __resetBlocksForTests, noteBlocked } from "@/lib/moderation/block-store";
 import type { FriendRequest } from "@jits/shared/api/friend-requests";
 
 function req(athleteId: string, name: string): FriendRequest {
@@ -110,6 +111,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   resetBellStore();
   __resetFriendRequestsForTests();
+  __resetBlocksForTests();
   mockUnseen = 1;
   mockPanelItems = [];
   mockApi.getFriendRequests.mockResolvedValue(TWO);
@@ -175,6 +177,60 @@ it("flag off: requests add nothing to the badge and no rows", async () => {
   const u = await mount();
   expect(badge(u)).toBe("1");
   expect(friendRows()).toEqual([]);
+  u.unmount();
+});
+
+describe("blocked athletes are left out (as the Friends screen does)", () => {
+  it("a request from an athlete already in a block with me is no row and no count", async () => {
+    __resetBlocksForTests({ athleteId: "me", loaded: true, settled: true, ids: new Set(["a-1"]) });
+    const u = await mount();
+    expect(badge(u)).toBe("2");
+    expect(friendRows()).toEqual(["friend-request-r-a-2"]);
+    u.unmount();
+  });
+
+  it("blocking an athlete drops their request from the bell at once", async () => {
+    __resetBlocksForTests({ athleteId: "me", loaded: true, settled: true });
+    const u = await mount();
+    expect(badge(u)).toBe("3");
+    await act(async () => {
+      noteBlocked("a-2", "Luis Ortega");
+    });
+    expect(badge(u)).toBe("2");
+    expect(friendRows()).toEqual(["friend-request-r-a-1"]);
+    u.unmount();
+  });
+});
+
+it("flag off: a foreground, a bell open and Home's pull-to-refresh spend no friend request read", async () => {
+  mockApi.getFriendRequests.mockResolvedValue({ ...TWO, data: { ...TWO.data, enabled: false } });
+  const u = await mount();
+  expect(mockApi.getFriendRequests).toHaveBeenCalledTimes(1);
+  mockApi.getFriendRequests.mockClear();
+  mockRefetchPending.mockClear();
+  await act(async () => {
+    for (const l of [...appStateListeners]) l("background");
+    for (const l of [...appStateListeners]) l("active");
+    openBell();
+    requestBellRefresh();
+  });
+  await settle();
+  expect(mockApi.getFriendRequests).not.toHaveBeenCalled();
+  // The challenges still re-read.
+  expect(mockRefetchPending).toHaveBeenCalled();
+  u.unmount();
+});
+
+it("a failed first read is retried by the next resync (the flag state is unknown yet)", async () => {
+  mockApi.getFriendRequests.mockResolvedValueOnce({ ok: false, error: { code: "UNKNOWN", message: "x" } });
+  const u = await mount();
+  expect(badge(u)).toBe("1");
+  await act(async () => {
+    requestBellRefresh();
+  });
+  await settle();
+  expect(mockApi.getFriendRequests).toHaveBeenCalledTimes(2);
+  expect(badge(u)).toBe("3");
   u.unmount();
 });
 

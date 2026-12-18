@@ -12,7 +12,8 @@
  * Badge (jits-dq85.8): FRESH incoming challenges (created within
  * `ARENA_CHALLENGE_FRESH_MS`) plus unseen highlight reels, plus open
  * incoming friend requests while `friend_requests_enabled` is on (PFA
- * Track 3; each is an unread row that waits on the athlete). Older pending
+ * Track 3; each is an unread row that waits on the athlete; anyone in a block
+ * with me is left out). Older pending
  * challenges are listed under "Missed" and never counted; expired ones are
  * dropped. The lists are re-derived at the moment the next fresh challenge
  * goes stale (or a listed one expires), so the badge drops without a
@@ -47,6 +48,7 @@ import {
   type BellItem,
 } from "@/lib/notifications/notification-items";
 import { useFriendRequests } from "@/lib/friends/use-friend-requests";
+import { useBlockState, withoutBlocked } from "@/lib/moderation/block-store";
 import {
   closeBell,
   publishBellBadge,
@@ -109,11 +111,14 @@ function BellHost({ athleteId }: { athleteId: string }) {
     athleteId,
   );
   const { history, highlights, unseenHighlights, refresh } = useNotificationHistory(athleteId);
-  // Open incoming friend requests (empty while the flag is off).
+  // Open incoming friend requests (empty while the flag is off), minus anyone
+  // in a block with me, as the Friends screen shows them: a request from an
+  // athlete I just blocked (Decline and block) is neither a row nor a count.
   const friendRequests = useFriendRequests(athleteId);
+  const blockIds = useBlockState().ids;
   const friendItems = React.useMemo(
-    () => toFriendRequestBellItems(friendRequests.incoming),
-    [friendRequests.incoming],
+    () => toFriendRequestBellItems(withoutBlocked(friendRequests.incoming, (r) => r.athleteId, blockIds)),
+    [friendRequests.incoming, blockIds],
   );
 
   const now = useBoundaryNow(pending);
@@ -149,11 +154,16 @@ function BellHost({ athleteId }: { athleteId: string }) {
   // pull-to-refresh (only the reels on a header focus).
   const refetchRef = React.useRef(refetchPending);
   refetchRef.current = refetchPending;
-  const refreshRequestsRef = React.useRef(friendRequests.refresh);
-  refreshRequestsRef.current = friendRequests.refresh;
+  // Friend requests re-read here only while the flag is on (or before the
+  // first read has landed, so a failed mount read is retried): with the flag
+  // off a foreground or panel open spends no read. The mount read and the
+  // push signal still pick up a flag flip.
+  const requestsRef = React.useRef(friendRequests);
+  requestsRef.current = friendRequests;
   const resyncPending = React.useCallback(() => {
     void refetchRef.current();
-    void refreshRequestsRef.current();
+    const requests = requestsRef.current;
+    if (requests.enabled || !requests.loaded) void requests.refresh();
   }, []);
   useForegroundEffect(resyncPending);
   useOnCountChange(useBellRefreshCount(), resyncPending);
