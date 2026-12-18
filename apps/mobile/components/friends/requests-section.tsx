@@ -7,6 +7,12 @@
  * Decline opens a sheet with Decline and Decline and block. A decline is
  * never pushed to the requester. Every action is optimistic (the store) and
  * a failure shows the server's message as a toast.
+ *
+ * The decline sheet stays mounted from the moment it opens until it reports
+ * `onClosed`, even when the optimistic decline empties the section: the
+ * component then renders the sheet alone (at the same tree position), so it
+ * animates closed normally instead of vanishing mid-flight. Screens render
+ * this whenever friend requests are on and let it decide what to draw.
  */
 import * as React from "react";
 import { Text, View } from "react-native";
@@ -30,6 +36,8 @@ export interface RequestsSectionProps {
   outgoing: FriendRequest[];
   /** A request was accepted: the friends list has a new row. */
   onFriendAdded?: () => void;
+  /** Drawn under the rows, only while there are rows (the screen's next header). */
+  footer?: React.ReactNode;
 }
 
 function SectionLabel({ label, count }: { label: string; count?: number }) {
@@ -41,11 +49,21 @@ function SectionLabel({ label, count }: { label: string; count?: number }) {
   );
 }
 
-export function RequestsSection({ incoming, outgoing, onFriendAdded }: RequestsSectionProps) {
+export function RequestsSection({ incoming, outgoing, onFriendAdded, footer }: RequestsSectionProps) {
   const router = useRouter();
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [declining, setDeclining] = React.useState<FriendRequest | null>(null);
   const [sheetBusy, setSheetBusy] = React.useState(false);
+  // True from the sheet opening until it reports closed (not just `declining`).
+  const [sheetMounted, setSheetMounted] = React.useState(false);
+  const openDecline = (r: FriendRequest) => {
+    setDeclining(r);
+    setSheetMounted(true);
+  };
+  const handleSheetClosed = React.useCallback(() => {
+    setDeclining(null);
+    setSheetMounted(false);
+  }, []);
   // The sheet keeps the last name while it animates closed.
   const shownName = React.useRef("");
   if (declining) shownName.current = declining.displayName;
@@ -85,40 +103,48 @@ export function RequestsSection({ incoming, outgoing, onFriendAdded }: RequestsS
     if (!res.ok) toast.error(friendRequestErrorMessage(res.error));
   };
 
-  if (incoming.length === 0 && outgoing.length === 0) return null;
+  const hasRows = incoming.length > 0 || outgoing.length > 0;
+  if (!hasRows && !sheetMounted) return null;
 
   return (
-    <View testID="friend-requests-section" className="gap-4 pb-2">
-      {incoming.length > 0 ? (
-        <View className="gap-2">
-          <SectionLabel label="Requests" count={incoming.length} />
-          {incoming.map((r) => (
-            <IncomingRequestRow
-              key={r.requestId}
-              request={r}
-              busy={busyId === r.athleteId}
-              onOpen={() => open(r)}
-              onAccept={() => void accept(r)}
-              onDecline={() => setDeclining(r)}
-            />
-          ))}
+    <>
+      {hasRows ? (
+        <View className="gap-4">
+          <View testID="friend-requests-section" className="gap-4 pb-2">
+            {incoming.length > 0 ? (
+              <View className="gap-2">
+                <SectionLabel label="Requests" count={incoming.length} />
+                {incoming.map((r) => (
+                  <IncomingRequestRow
+                    key={r.requestId}
+                    request={r}
+                    busy={busyId === r.athleteId}
+                    onOpen={() => open(r)}
+                    onAccept={() => void accept(r)}
+                    onDecline={() => openDecline(r)}
+                  />
+                ))}
+              </View>
+            ) : null}
+            {outgoing.length > 0 ? (
+              <View className="gap-2">
+                <SectionLabel label="Sent" />
+                {outgoing.map((r) => (
+                  <OutgoingRequestRow
+                    key={r.requestId}
+                    request={r}
+                    busy={busyId === r.athleteId}
+                    onOpen={() => open(r)}
+                    onCancel={() => void cancel(r)}
+                  />
+                ))}
+              </View>
+            ) : null}
+          </View>
+          {footer}
         </View>
       ) : null}
-      {outgoing.length > 0 ? (
-        <View className="gap-2">
-          <SectionLabel label="Sent" />
-          {outgoing.map((r) => (
-            <OutgoingRequestRow
-              key={r.requestId}
-              request={r}
-              busy={busyId === r.athleteId}
-              onOpen={() => open(r)}
-              onCancel={() => void cancel(r)}
-            />
-          ))}
-        </View>
-      ) : null}
-      <FormSheet open={declining !== null} busy={sheetBusy} onClosed={() => setDeclining(null)}>
+      <FormSheet open={declining !== null} busy={sheetBusy} onClosed={handleSheetClosed}>
         <View testID="friend-request-decline-sheet" className="gap-4 px-4 pb-8 pt-2">
           <Text accessibilityRole="header" className="font-heading text-title-l text-ink" numberOfLines={2}>
             {shownName.current}
@@ -142,6 +168,6 @@ export function RequestsSection({ incoming, outgoing, onFriendAdded }: RequestsS
           </View>
         </View>
       </FormSheet>
-    </View>
+    </>
   );
 }

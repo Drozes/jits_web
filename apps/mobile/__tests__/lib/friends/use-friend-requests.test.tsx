@@ -182,6 +182,75 @@ it("a slow read never overwrites a newer optimistic change", async () => {
   expect(result.current.incoming.map((r) => r.athleteId)).toEqual(["b"]);
 });
 
+describe("a refresh issued after the optimistic change (the flicker race)", () => {
+  it("returning pre-mutation rows does not bring the row back while the mutation is in flight", async () => {
+    const { result } = await mount();
+    let resolveAccept: (v: unknown) => void = () => {};
+    mockApi.acceptFriendRequest.mockReturnValue(new Promise((r) => (resolveAccept = r)));
+    let done: Promise<unknown> = Promise.resolve();
+    act(() => {
+      done = acceptRequest("a");
+    });
+    // The read starts AFTER the patch and lands before the server applied the accept.
+    mockApi.getFriendRequests.mockResolvedValue(ON([req("a"), req("b")], [req("c")]));
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.incoming.map((r) => r.athleteId)).toEqual(["b"]);
+    await act(async () => {
+      resolveAccept({ ok: true, data: { status: "friends" } });
+      await done;
+    });
+    expect(result.current.incoming.map((r) => r.athleteId)).toEqual(["b"]);
+    // Settled: the filter lifts, so a later read is taken as is.
+    mockApi.getFriendRequests.mockResolvedValue(ON([req("a"), req("b")]));
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.incoming.map((r) => r.athleteId)).toEqual(["a", "b"]);
+  });
+
+  it("filters the outgoing side too (cancel), and a failure still restores the row", async () => {
+    const { result } = await mount();
+    let resolveCancel: (v: unknown) => void = () => {};
+    mockApi.cancelFriendRequest.mockReturnValue(new Promise((r) => (resolveCancel = r)));
+    let done: Promise<unknown> = Promise.resolve();
+    act(() => {
+      done = cancelRequest("c");
+    });
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.outgoing).toEqual([]);
+    expect(result.current.incoming.map((r) => r.athleteId)).toEqual(["a", "b"]);
+    await act(async () => {
+      resolveCancel(FAIL("UNKNOWN"));
+      await done;
+    });
+    expect(result.current.outgoing.map((r) => r.athleteId)).toEqual(["c"]);
+  });
+
+  it("a push signal read during the mutation is filtered the same way", async () => {
+    const { result } = await mount();
+    let resolveDecline: (v: unknown) => void = () => {};
+    mockApi.declineFriendRequest.mockReturnValue(new Promise((r) => (resolveDecline = r)));
+    let done: Promise<unknown> = Promise.resolve();
+    act(() => {
+      done = declineRequest("b");
+    });
+    mockApi.getFriendRequests.mockResolvedValue(ON([req("z"), req("a"), req("b")]));
+    await act(async () => {
+      notifyFriendRequestsChanged();
+    });
+    expect(result.current.incoming.map((r) => r.athleteId)).toEqual(["z", "a"]);
+    await act(async () => {
+      resolveDecline({ ok: true, data: { declined: true, blocked: false } });
+      await done;
+    });
+    expect(result.current.incoming.map((r) => r.athleteId)).toEqual(["z", "a"]);
+  });
+});
+
 it("another athlete starts from an empty store", async () => {
   const hook = await mount("me");
   let resolveRead: (v: unknown) => void = () => {};

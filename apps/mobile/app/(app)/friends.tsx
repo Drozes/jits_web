@@ -62,7 +62,6 @@ export default function FriendsScreen() {
   // Requests from blocked athletes never show (a block deletes them server-side).
   const incoming = React.useMemo(() => withoutBlocked(requests.incoming, (r) => r.athleteId, blockIds), [requests.incoming, blockIds]);
   const outgoing = React.useMemo(() => withoutBlocked(requests.outgoing, (r) => r.athleteId, blockIds), [requests.outgoing, blockIds]);
-  const showRequests = requests.enabled && (incoming.length > 0 || outgoing.length > 0);
 
   const confirmRemove = (f: FriendCard) =>
     Alert.alert(`Remove ${f.display_name}?`, "You won't see when they're on the mat.", [
@@ -99,16 +98,23 @@ export default function FriendsScreen() {
           keyExtractor={(f) => f.athlete_id}
           contentContainerStyle={{ padding: 16, gap: 8 }}
           ListHeaderComponent={
-            showRequests ? (
-              <View className="gap-4">
-                <RequestsSection incoming={incoming} outgoing={outgoing} onFriendAdded={() => void load()} />
-                <View className="flex-row items-center justify-between">
-                  <Text accessibilityRole="header" className="font-mono text-caption tabular-nums uppercase tracking-caps-l text-ink-3">
-                    Friends
-                  </Text>
-                  <Text className="font-mono text-caption tabular-nums text-ink-3">{visibleFriends.length}</Text>
-                </View>
-              </View>
+            // Mounted whenever requests are on: the section draws itself only
+            // while it has rows, but keeps its decline sheet up until it has
+            // closed, even when that decline emptied the list.
+            requests.enabled ? (
+              <RequestsSection
+                incoming={incoming}
+                outgoing={outgoing}
+                onFriendAdded={() => void load()}
+                footer={
+                  <View className="flex-row items-center justify-between">
+                    <Text accessibilityRole="header" className="font-mono text-caption tabular-nums uppercase tracking-caps-l text-ink-3">
+                      Friends
+                    </Text>
+                    <Text className="font-mono text-caption tabular-nums text-ink-3">{visibleFriends.length}</Text>
+                  </View>
+                }
+              />
             ) : null
           }
           ListEmptyComponent={

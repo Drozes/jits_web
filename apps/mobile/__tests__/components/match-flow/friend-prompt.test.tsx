@@ -31,6 +31,7 @@ jest.mock("@jits/shared/api/friend-requests", () => ({
 import { FriendPromptRow } from "@/components/match-flow/verdict/friend-prompt-row";
 import {
   friendPromptKey,
+  isFriendPromptEligible,
   promptFirstName,
   shouldShowFriendPrompt,
   type FriendPromptGate,
@@ -86,8 +87,11 @@ describe("FriendPromptRow", () => {
     mockApi.sendFriendRequest.mockResolvedValue({ ok: true, data: { status: "requested", requestId: "r-1" } });
   });
 
-  async function mount(eligible = true) {
-    const s = render(<FriendPromptRow opponent={OPP} eligible={eligible} />);
+  const GATE = { bothConfirmed: true, disputed: false, timekeeperMode: false };
+  type Gate = typeof GATE;
+
+  async function mount(over: Partial<Gate> = {}) {
+    const s = render(<FriendPromptRow opponent={OPP} {...GATE} {...over} />);
     await act(async () => {});
     return s;
   }
@@ -108,11 +112,45 @@ describe("FriendPromptRow", () => {
     expect(mockApi.getAthleteRelationship).not.toHaveBeenCalled();
   });
 
-  it("not eligible (timekeeper mode, dispute, a missing confirmation): nothing is read or shown", async () => {
-    const s = await mount(false);
+  it.each<[string, Partial<Gate>]>([
+    ["timekeeper mode", { timekeeperMode: true }],
+    ["a dispute", { disputed: true }],
+    ["a missing confirmation", { bothConfirmed: false }],
+  ])("not eligible (%s): nothing is read or shown", async (_name, over) => {
+    const s = await mount(over);
     expect(s.queryByTestId("verdict-friend-prompt")).toBeNull();
     expect(mockApi.getAthleteRelationship).not.toHaveBeenCalled();
     expect(await AsyncStorage.getItem(friendPromptKey("opp-1"))).toBeNull();
+  });
+
+  it("isFriendPromptEligible states every match-side condition", () => {
+    expect(isFriendPromptEligible(GATE)).toBe(true);
+    expect(isFriendPromptEligible({ ...GATE, timekeeperMode: true })).toBe(false);
+    expect(isFriendPromptEligible({ ...GATE, disputed: true })).toBe(false);
+    expect(isFriendPromptEligible({ ...GATE, bothConfirmed: false })).toBe(false);
+  });
+
+  it("a dispute filed after it showed hides it; the shown key stays, so it never returns", async () => {
+    const s = await mount();
+    expect(s.getByTestId("verdict-friend-prompt")).toBeTruthy();
+    s.rerender(<FriendPromptRow opponent={OPP} {...GATE} disputed />);
+    await act(async () => {});
+    expect(s.queryByTestId("verdict-friend-prompt")).toBeNull();
+    expect(await AsyncStorage.getItem(friendPromptKey("opp-1"))).not.toBeNull();
+    // A fresh verdict for the same opponent: never again.
+    s.unmount();
+    mockApi.getAthleteRelationship.mockClear();
+    const again = await mount();
+    expect(again.queryByTestId("verdict-friend-prompt")).toBeNull();
+    expect(mockApi.getAthleteRelationship).not.toHaveBeenCalled();
+  });
+
+  it("a switch to timekeeper mode after it showed hides it too", async () => {
+    const s = await mount();
+    expect(s.getByTestId("verdict-friend-prompt")).toBeTruthy();
+    s.rerender(<FriendPromptRow opponent={OPP} {...GATE} timekeeperMode />);
+    await act(async () => {});
+    expect(s.queryByTestId("verdict-friend-prompt")).toBeNull();
   });
 
   it("flag off: hidden and not recorded", async () => {

@@ -81,9 +81,10 @@ jest.mock("@jits/shared/api/highlight-share", () => ({
 
 // The friend prompt (PFA M-3) is covered in friend-prompt.test.tsx; here only
 // what the verdict hands it. Timekeeper mode's own verdict never draws it.
-let mockFriendPromptProps: { eligible: boolean; opponent: { athleteId: string } } | null = null;
+type MockPromptProps = { bothConfirmed: boolean; disputed: boolean; timekeeperMode: boolean; opponent: { athleteId: string } };
+let mockFriendPromptProps: MockPromptProps | null = null;
 jest.mock("@/components/match-flow/verdict/friend-prompt-row", () => ({
-  FriendPromptRow: (p: { eligible: boolean; opponent: { athleteId: string } }) => {
+  FriendPromptRow: (p: MockPromptProps) => {
     mockFriendPromptProps = p;
     return null;
   },
@@ -857,19 +858,24 @@ describe("the friend prompt (PFA M-3, SHIP-FR-11)", () => {
   it("eligible once both athletes confirmed", async () => {
     renderVerdict({ confirmedAthleteIds: ["me", "opp"], opponent: { athleteId: "opp", displayName: "Mina Park", photoUrl: "p.jpg" } });
     await flush();
-    expect(mockFriendPromptProps).toMatchObject({ eligible: true, opponent: { athleteId: "opp", displayName: "Mina Park", photoUrl: "p.jpg" } });
+    expect(mockFriendPromptProps).toMatchObject({
+      bothConfirmed: true,
+      disputed: false,
+      timekeeperMode: false,
+      opponent: { athleteId: "opp", displayName: "Mina Park", photoUrl: "p.jpg" },
+    });
   });
 
   it.each([[[] as string[]], [["me"]], [["opp"]]])("not eligible while a confirmation is missing (%j)", async (ids) => {
     renderVerdict({ confirmedAthleteIds: ids });
     await flush();
-    expect(mockFriendPromptProps?.eligible).toBe(false);
+    expect(mockFriendPromptProps?.bothConfirmed).toBe(false);
   });
 
   it("not eligible on a disputed result", async () => {
     renderVerdict({ confirmedAthleteIds: ["me", "opp"], matchStatus: "disputed" });
     await flush();
-    expect(mockFriendPromptProps?.eligible).toBe(false);
+    expect(mockFriendPromptProps?.disputed).toBe(true);
   });
 
   it("never drawn in timekeeper mode", async () => {

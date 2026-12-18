@@ -111,8 +111,9 @@ export function VerdictStep(props: VerdictStepProps) {
   const opponentConfirmed = confirmedAthleteIds.includes(opponent.athleteId);
   const disputed = matchStatus === "disputed" || disputedHere;
   const awaitingOpponent = !disputed && matchStatus === "completed" && !opponentConfirmed;
-  // The friend prompt's match side (PFA Track 3): both confirmed, no dispute.
-  // Timekeeper mode returns its own verdict below and never draws it.
+  // The friend prompt's match side (PFA Track 3): both confirmed, no dispute,
+  // not timekeeper mode. Timekeeper mode returns its own verdict below and
+  // never draws the row, but the gate still states it explicitly.
   const bothConfirmed = opponentConfirmed && confirmedAthleteIds.includes(me.athleteId);
 
   useStepMatchSync({
@@ -392,7 +393,9 @@ export function VerdictStep(props: VerdictStepProps) {
 
         <FriendPromptRow
           opponent={{ athleteId: opponent.athleteId, displayName: opponent.displayName, photoUrl: opponent.photoUrl ?? null }}
-          eligible={bothConfirmed && !disputed}
+          bothConfirmed={bothConfirmed}
+          disputed={disputed}
+          timekeeperMode={timekeeperMode}
         />
       </View>
     </View>

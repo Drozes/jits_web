@@ -13,6 +13,10 @@
  *   if the call fails. A FRIEND_REQUEST_NOT_FOUND means the request is gone
  *   already (expired, cancelled, answered elsewhere), so the row stays gone
  *   and the list is re-read.
+ * - While a mutation on an athlete is in flight, every read drops that
+ *   athlete's rows: a refresh that reached the server before the mutation
+ *   (so it still lists the row) cannot bring the row back. The filter lifts
+ *   when the mutation settles.
  * - Keyed by athlete: another athlete signing in starts from an empty store.
  */
 import * as React from "react";
@@ -44,6 +48,25 @@ const listeners = new Set<() => void>();
 let readSeq = 0;
 let signalUnsubscribe: (() => void) | null = null;
 let mounted = 0;
+/** Mutations in flight, by the other athlete's id (a count, so overlapping calls nest). */
+const pending = new Map<string, number>();
+
+function holdPending(otherId: string): void {
+  pending.set(otherId, (pending.get(otherId) ?? 0) + 1);
+}
+
+function releasePending(otherId: string): void {
+  const n = (pending.get(otherId) ?? 0) - 1;
+  if (n > 0) pending.set(otherId, n);
+  else pending.delete(otherId);
+}
+
+/** A read's rows minus every athlete with a mutation in flight. */
+function withoutPending(d: FriendRequests): FriendRequests {
+  if (pending.size === 0) return d;
+  const keep = (r: FriendRequest) => !pending.has(r.athleteId);
+  return { ...d, incoming: d.incoming.filter(keep), outgoing: d.outgoing.filter(keep) };
+}
 
 function set(next: FriendRequestsState): void {
   state = next;
@@ -68,7 +91,7 @@ export async function refreshFriendRequests(athleteId: string | null = state.ath
   const id = ++readSeq;
   const res = await getFriendRequests(supabase);
   if (id !== readSeq || state.athleteId !== athleteId) return;
-  if (res.ok) set({ athleteId, data: res.data, error: false });
+  if (res.ok) set({ athleteId, data: withoutPending(res.data), error: false });
   else set({ ...state, error: true });
 }
 
@@ -97,7 +120,13 @@ async function optimistic<T>(
   const athleteId = state.athleteId;
   const row = state.data?.[side].find((r) => r.athleteId === otherId) ?? null;
   if (athleteId) patch(athleteId, (d) => ({ ...d, [side]: without(d[side], otherId) }));
-  const res = await run();
+  holdPending(otherId);
+  let res: Result<T>;
+  try {
+    res = await run();
+  } finally {
+    releasePending(otherId);
+  }
   if (!athleteId) return res;
   if (!res.ok) {
     if (res.error.code === "FRIEND_REQUEST_NOT_FOUND") {
@@ -184,6 +213,7 @@ export function __resetFriendRequestsForTests(): void {
   state = EMPTY;
   readSeq = 0;
   mounted = 0;
+  pending.clear();
   if (signalUnsubscribe) signalUnsubscribe();
   signalUnsubscribe = null;
 }

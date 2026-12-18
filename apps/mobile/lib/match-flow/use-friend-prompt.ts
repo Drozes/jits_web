@@ -9,7 +9,8 @@
  *   `friend-prompt:v1:<opponentId>`, written the first time it shows).
  *
  * Once shown it stays for the rest of this verdict (Add's outcome is drawn in
- * the row) until the athlete dismisses it.
+ * the row) until the athlete dismisses it, or the match side stops holding
+ * (a dispute filed later hides it).
  */
 import * as React from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -63,13 +64,24 @@ export interface UseFriendPrompt {
   dismiss: () => void;
 }
 
-interface Args {
-  opponentId: string;
-  /** Both confirmed, not disputed, not timekeeper mode (the match side of the gate). */
-  eligible: boolean;
+/** The match side of the gate, as the verdict knows it. */
+export interface FriendPromptMatchGate {
+  bothConfirmed: boolean;
+  disputed: boolean;
+  timekeeperMode: boolean;
 }
 
-export function useFriendPrompt({ opponentId, eligible }: Args): UseFriendPrompt {
+interface Args extends FriendPromptMatchGate {
+  opponentId: string;
+}
+
+/** The match side alone: both confirmed, no dispute, not timekeeper mode. */
+export function isFriendPromptEligible(g: FriendPromptMatchGate): boolean {
+  return g.bothConfirmed && !g.disputed && !g.timekeeperMode;
+}
+
+export function useFriendPrompt({ opponentId, bothConfirmed, disputed, timekeeperMode }: Args): UseFriendPrompt {
+  const eligible = isFriendPromptEligible({ bothConfirmed, disputed, timekeeperMode });
   const [relationship, setRelationship] = React.useState<Relationship | null>(null);
   const [alreadyShown, setAlreadyShown] = React.useState<boolean | null>(null);
   const [shown, setShown] = React.useState(false);
@@ -99,13 +111,7 @@ export function useFriendPrompt({ opponentId, eligible }: Args): UseFriendPrompt
     };
   }, [eligible, opponentId, shown]);
 
-  const pass = shouldShowFriendPrompt({
-    bothConfirmed: eligible,
-    timekeeperMode: false,
-    disputed: false,
-    relationship,
-    alreadyShown,
-  });
+  const pass = shouldShowFriendPrompt({ bothConfirmed, timekeeperMode, disputed, relationship, alreadyShown });
 
   // Latch and record the first showing.
   React.useEffect(() => {
@@ -131,5 +137,8 @@ export function useFriendPrompt({ opponentId, eligible }: Args): UseFriendPrompt
 
   const dismiss = React.useCallback(() => setDismissed(true), []);
 
-  return { visible: (shown || pass) && !dismissed, status, add, dismiss };
+  // The latch keeps it through Add's outcome, but never past the match side:
+  // a later dispute (or a switch to timekeeper mode) hides it. The stored
+  // shown key stays, so it never comes back for this opponent.
+  return { visible: (shown || pass) && eligible && !dismissed, status, add, dismiss };
 }

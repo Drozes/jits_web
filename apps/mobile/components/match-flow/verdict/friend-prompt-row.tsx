@@ -10,7 +10,11 @@ import { Check, UserPlus, X } from "lucide-react-native";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/elo-system/button";
 import { useThemedTokens } from "@/lib/theme/use-theme";
-import { promptFirstName, useFriendPrompt } from "@/lib/match-flow/use-friend-prompt";
+import {
+  promptFirstName,
+  useFriendPrompt,
+  type FriendPromptMatchGate,
+} from "@/lib/match-flow/use-friend-prompt";
 
 export interface FriendPromptOpponent {
   athleteId: string;
@@ -18,15 +22,13 @@ export interface FriendPromptOpponent {
   photoUrl?: string | null;
 }
 
-interface Props {
+interface Props extends FriendPromptMatchGate {
   opponent: FriendPromptOpponent;
-  /** Both confirmed, not disputed, not timekeeper mode. */
-  eligible: boolean;
 }
 
-export function FriendPromptRow({ opponent, eligible }: Props) {
+export function FriendPromptRow({ opponent, bothConfirmed, disputed, timekeeperMode }: Props) {
   const tokens = useThemedTokens();
-  const prompt = useFriendPrompt({ opponentId: opponent.athleteId, eligible });
+  const prompt = useFriendPrompt({ opponentId: opponent.athleteId, bothConfirmed, disputed, timekeeperMode });
   if (!prompt.visible) return null;
   const first = promptFirstName(opponent.displayName);
   const done = prompt.status === "requested" || prompt.status === "friends";
