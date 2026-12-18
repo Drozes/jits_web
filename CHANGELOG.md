@@ -11,8 +11,9 @@
 
 **Changed**
 - `apps/mobile/lib/onboarding/use-finish-signup.ts`: `cityOptional` option, so the invite rows' free agent finishes with no city (left unset, as the old invite setup did). The gym is still written only by Finish's one `set_my_home_gym` call, so an invitee never has a gym or free agent before Your game.
-- `apps/mobile/app/invite-setup.tsx`: a signed-out user goes to Welcome when the last `signup_gk` resolution is on, else to `/signup` as before.
-- `apps/mobile/components/onboarding/gym-choice-row.tsx`: optional `trailing` glyph.
+- `apps/mobile/app/(app)/invite/claim.tsx` and `lib/invites/launch-route.ts` (`claimSetupRoute`): the claim runner's not-active (`setup`) step goes to the new flow while `signup_gk` is on (Welcome signed out, the `/onboarding` resolver signed in, whose guard still applies the latch), and to `/invite-setup` as before while it is off or unresolved. `app/invite-setup.tsx` is untouched (spec PM4): every route a signed-out invitee takes (`/c/<token>`, the challenge code, Login, the launch gate, the claim) reaches Welcome before it, with the flag on.
+- `apps/mobile/lib/onboarding/use-invite-onboarding.ts`: Where you train's 3 s wait for the inviter's gym starts only once the lookup has started (a slow attribution on a relaunch straight onto the step no longer eats it); an attribution that ends without starting the lookup (a wrong or throttled code, a failed call) decides the standard step at once. `useInviteAttribution` gains an optional `onSettled` callback for this (no change for the old invite setup, which does not pass it).
+- `apps/mobile/components/onboarding/gym-choice-row.tsx`: optional `trailing` glyph and `minHeight` (52, 56 or 62); the invite Free agent row is 56 pt per board GK-L-09 (Join 62, Pick a different gym 52).
 
 ### Mobile: signup G·K int review fixes (epic jits-643p)
 

@@ -17,6 +17,13 @@ interface Options {
   loaded: boolean;
   /** Runs once attribution is recorded (or there is nothing to attribute): reads the inviter's gym. */
   onAttributed: () => void;
+  /**
+   * Optional: runs once the attribution call has finished, whichever way it
+   * went (after `onAttributed` when that ran, or on the wrong-code redirect,
+   * or a throw). The new signup's Where you train uses it to stop waiting for
+   * an inviter lookup that will never start (S9).
+   */
+  onSettled?: () => void;
 }
 
 /**
@@ -33,10 +40,12 @@ interface Options {
  * It never runs once a wrong-code redirect has started, even if the pending
  * invite is cleared under it (review N2).
  */
-export function useInviteAttribution({ userId, pending, loaded, onAttributed }: Options): void {
+export function useInviteAttribution({ userId, pending, loaded, onAttributed, onSettled }: Options): void {
   const router = useRouter();
   const attributedRef = React.useRef<string | null>(null);
   const redirectingRef = React.useRef(false);
+  const onSettledRef = React.useRef(onSettled);
+  onSettledRef.current = onSettled;
 
   React.useEffect(() => {
     if (userId && loaded && !pending && !redirectingRef.current) onAttributed();
@@ -49,20 +58,28 @@ export function useInviteAttribution({ userId, pending, loaded, onAttributed }: 
     attributedRef.current = key;
     void deferPushUntilFirstMatch();
     void (async () => {
-      const res = await recordInviteAttribution(supabase, {
-        token: pending.token,
-        code: pending.code,
-        gateway: pending.gateway,
-        platform: invitePlatform(),
-        firstTouchAt: pending.first_touch_at,
-      });
+      let res: Awaited<ReturnType<typeof recordInviteAttribution>>;
+      try {
+        res = await recordInviteAttribution(supabase, {
+          token: pending.token,
+          code: pending.code,
+          gateway: pending.gateway,
+          platform: invitePlatform(),
+          firstTouchAt: pending.first_touch_at,
+        });
+      } catch (e) {
+        onSettledRef.current?.();
+        throw e;
+      }
       const r = pending.code && res.ok ? res.data : null;
       const throttled = !!r && !r.ok && r.code === "throttled";
       if (!r || (!throttled && !(r.ok && r.result === "invalid"))) {
         if (!redirectingRef.current) onAttributed();
+        onSettledRef.current?.();
         return;
       }
       redirectingRef.current = true;
+      onSettledRef.current?.();
       const retryAfterS = !r.ok ? r.retry_after_s : null;
       const msg = throttled ? claimFailureView("throttled", { retryAfterS }).message : WRONG_CODE_COPY;
       await clearPendingInvite();

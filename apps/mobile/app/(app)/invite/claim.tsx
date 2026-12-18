@@ -21,18 +21,20 @@ import { useAuth } from "@/lib/auth/hooks";
 import { usePendingInvite } from "@/lib/invites/use-pending-invite";
 import { useClaimRunner } from "@/lib/invites/use-claim-runner";
 import { useClaimBackGuard } from "@/lib/invites/claim-back-guard";
-import { INVITE_SETUP_HREF } from "@/lib/invites/launch-route";
+import { claimSetupRoute } from "@/lib/invites/launch-route";
 import { clearPendingInvite } from "@/lib/invites/pending-invite";
 import { isNewAccountForInvite } from "@/lib/invites/claim-flow";
 import { ARENA_HREF, arenaMatchHref } from "@/lib/arena/constants";
 import { isInArenaMatch } from "@/lib/arena/arena-store";
 import { readMatchLocationRequired } from "@/lib/arena/match-location-flag";
+import { getLastSignupFlag } from "@/lib/onboarding/signup-flow-flag";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 
 export default function InviteClaimScreen() {
   const router = useRouter();
   const tokens = useThemedTokens();
   const { user, athlete, signOut, refreshAthleteSoft } = useAuth();
+  const signedIn = Boolean(user);
   const { pending, loaded } = usePendingInvite();
   const newAccount = pending ? isNewAccountForInvite(user?.created_at, pending.first_touch_at) : false;
   const { state, run, locationDenied, submitDob, dobError } = useClaimRunner(pending, athlete?.status, {
@@ -77,7 +79,9 @@ export default function InviteClaimScreen() {
     if (step.type === "go_match" && !isInArenaMatch()) {
       router.replace(arenaMatchHref(step.matchId) as Href);
     } else if (step.type === "setup") {
-      router.replace(INVITE_SETUP_HREF);
+      // Not active yet: the old invite setup while `signup_gk` is off or
+      // unresolved (as before), the new flow while it is on (specs/signup-gk PM4).
+      router.replace(claimSetupRoute({ signedIn, flow: getLastSignupFlag()?.enabled ? "gk" : null }));
     } else if (step.type === "message" && !step.terminal && pending?.code) {
       // A wrong code or a throttle belongs on the code entry screen.
       const until = step.retryAfterS ? Date.now() + step.retryAfterS * 1000 : null;
@@ -88,7 +92,7 @@ export default function InviteClaimScreen() {
         } as Href),
       );
     }
-  }, [step, router, pending?.code]);
+  }, [step, router, pending?.code, signedIn]);
 
   if (loaded && !pending && !step) return <Redirect href="/" />;
 

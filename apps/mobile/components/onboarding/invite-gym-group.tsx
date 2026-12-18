@@ -23,7 +23,8 @@ interface InviteGymGroupProps {
 /**
  * GK-L-09 state 2: the invite's Home gym radiogroup on Where you train.
  * "Join {inviter} at {gym}" (preselected by the screen) with its city line,
- * "Free agent (no gym)", then the "Pick a different gym" action.
+ * "Free agent (no gym)", then the "Pick a different gym" action. Row
+ * heights per the board: Join 62, Free agent 56, Pick a different gym 52.
  */
 export function InviteGymGroup({ inviter, gymId, onJoin, onFreeAgent, onPickDifferent }: InviteGymGroupProps) {
   const tokens = useThemedTokens();
@@ -41,6 +42,7 @@ export function InviteGymGroup({ inviter, gymId, onJoin, onFreeAgent, onPickDiff
           testID="train-free-agent"
           label={GYM_COPY.freeAgent}
           selected={gymId === FREE_AGENT_OPTION}
+          minHeight={56}
           onPress={onFreeAgent}
         />
         <GymChoiceRow

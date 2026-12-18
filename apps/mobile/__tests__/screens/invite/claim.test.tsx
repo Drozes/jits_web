@@ -63,6 +63,13 @@ jest.mock("@jits/shared/api/invites", () => ({
   logInviteEvent: jest.fn(() => Promise.resolve({ ok: true, data: { logged: true } })),
 }));
 
+// The `signup_gk` resolution this run (null: never resolved, the flag-off routes).
+let mockLastFlag: { enabled: boolean; source: string } | null = null;
+jest.mock("@/lib/onboarding/signup-flow-flag", () => ({
+  ...jest.requireActual("@/lib/onboarding/signup-flow-flag"),
+  getLastSignupFlag: () => mockLastFlag,
+}));
+
 import InviteClaimScreen from "@/app/(app)/invite/claim";
 
 const TOKEN = "Ab3_dE-fGhIjKlMnOpQrSt";
@@ -77,6 +84,7 @@ beforeEach(async () => {
   await AsyncStorage.clear();
   mockAuth.user.created_at = "2026-01-01T00:00:00Z";
   mockLocationRequired = true;
+  mockLastFlag = null;
   mockJoin.mockResolvedValue({ ok: true, data: { ok: false, code: "invalid" } });
   mockReading.mockResolvedValue({ status: "ok", reading: { lat: 1, lng: 2, accuracyM: 10 } });
 });
@@ -324,5 +332,53 @@ describe("Android hardware back (jits-mafl.2 M7)", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe("not active yet: the setup step (specs/signup-gk PM4, jits-643p.8)", () => {
+  const saved = { user: mockAuth.user, status: mockAuth.athlete.status };
+  const auth = mockAuth as { user: typeof mockAuth.user | null; athlete: typeof mockAuth.athlete };
+
+  beforeEach(async () => {
+    auth.athlete.status = "pending";
+    mockClaim.mockResolvedValue({ ok: true, data: { ok: false, code: "claimer_not_active", inviter: null } });
+    await withPending({ code: "K7Q4M2" }, "code");
+  });
+
+  afterEach(() => {
+    auth.user = saved.user;
+    auth.athlete.status = saved.status;
+  });
+
+  it("flag off or unresolved: the old invite setup, as before", async () => {
+    const first = render(<InviteClaimScreen />);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/invite-setup"));
+    first.unmount();
+    mockReplace.mockClear();
+    mockLastFlag = { enabled: false, source: "remote" };
+    render(<InviteClaimScreen />);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/invite-setup"));
+  });
+
+  it("flag on, signed in: the new flow's resolver, never the old screen", async () => {
+    mockLastFlag = { enabled: true, source: "remote" };
+    render(<InviteClaimScreen />);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/onboarding"));
+    expect(mockReplace).not.toHaveBeenCalledWith("/invite-setup");
+  });
+
+  it("flag on, signed out (the session ended here): Welcome, never the old screen", async () => {
+    mockLastFlag = { enabled: true, source: "remote" };
+    auth.user = null;
+    render(<InviteClaimScreen />);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/onboarding/welcome"));
+    expect(mockReplace).not.toHaveBeenCalledWith("/invite-setup");
+  });
+
+  it("flag off, signed out: the old invite setup (its own /signup redirect), as before", async () => {
+    mockLastFlag = { enabled: false, source: "remote" };
+    auth.user = null;
+    render(<InviteClaimScreen />);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/invite-setup"));
   });
 });

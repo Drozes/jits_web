@@ -44,3 +44,20 @@ export function inviteLaunchRoute(state: {
   }
   return INVITE_CLAIM_HREF;
 }
+
+/**
+ * Where the claim runner's `setup` step goes: the server says the account
+ * behind the claim is not active yet (`app/(app)/invite/claim.tsx`). `flow` is
+ * the signup the `signup_gk` flag chose this run (null: not resolved).
+ *
+ *  - Flag off or unresolved: the old invite setup, exactly as before.
+ *  - Flag on, signed in: the `/onboarding` resolver. Its guard still applies
+ *    the latch, so an athlete who started on the old flow goes on to
+ *    `/invite-setup` from there.
+ *  - Flag on, signed out (a session that ended on the claim screen): Welcome,
+ *    which carries the invite, never the old screen's `/signup` redirect.
+ */
+export function claimSetupRoute(state: { signedIn: boolean; flow: SignupFlow | null }): InviteLaunchRoute {
+  if (state.flow !== "gk") return INVITE_SETUP_HREF;
+  return state.signedIn ? ONBOARDING_RESOLVER_HREF : ONBOARDING_WELCOME_HREF;
+}

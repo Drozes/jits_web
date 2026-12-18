@@ -328,6 +328,13 @@ describe("invite path (jits-643p.8 S9, board GK-L-09 state 2)", () => {
     expect(finishEnabled()).toBe(true);
   });
 
+  it("row heights follow the board: Join 62, Free agent 56, Pick a different gym 52", () => {
+    render(<OnboardingTrainScreen />);
+    expect(screen.getByTestId("train-invite-join").props.className).toMatch(/\bmin-h-\[62px\]/);
+    expect(screen.getByTestId("train-free-agent").props.className).toMatch(/\bmin-h-\[56px\]/);
+    expect(screen.getByTestId("train-invite-pick-different").props.className).toMatch(/\bmin-h-\[52px\]/);
+  });
+
   it("Finish joins the inviter's gym (the one gym write), its city on the athlete, then You're in", async () => {
     mockHandlers.set_my_home_gym = () => ({
       data: { outcome: "set", gym: { id: "g-tor", name: "Toronto BJJ Academy", status: "active", city_label: TORONTO } },

@@ -40,6 +40,10 @@ export interface InviteOnboarding {
   home: ReturnType<typeof useInviteHomeGym>;
   /** A step screen passed the guard on the new flow: attribution may start. */
   markFlowReady: () => void;
+  /** The inviter lookup has been sent (the 3 s wait on Where you train runs from here). */
+  lookupStarted: boolean;
+  /** The attribution call has finished, whichever way it went. */
+  attributionSettled: boolean;
 }
 
 const InviteOnboardingContext = React.createContext<InviteOnboarding | null>(null);
@@ -51,19 +55,31 @@ export function InviteOnboardingProvider({ children }: { children: React.ReactNo
   const [flowReady, setFlowReady] = React.useState(false);
   const markFlowReady = React.useCallback(() => setFlowReady(true), []);
 
+  const [lookupStarted, setLookupStarted] = React.useState(false);
+  const [attributionSettled, setAttributionSettled] = React.useState(false);
+
   const hasPending = pending !== null;
   const { lookup } = home;
   const onAttributed = React.useCallback(() => {
-    if (hasPending) lookup();
+    if (!hasPending) return;
+    lookup();
+    setLookupStarted(true);
   }, [hasPending, lookup]);
+  // Runs after `onAttributed` (same tick), so a lookup that starts is always
+  // seen as started before attribution reads as settled.
+  const onSettled = React.useCallback(() => setAttributionSettled(true), []);
   useInviteAttribution({
     userId: flowReady ? (user?.id ?? null) : null,
     pending,
     loaded,
     onAttributed,
+    onSettled,
   });
 
-  const value = React.useMemo(() => ({ pending, loaded, home, markFlowReady }), [pending, loaded, home, markFlowReady]);
+  const value = React.useMemo(
+    () => ({ pending, loaded, home, markFlowReady, lookupStarted, attributionSettled }),
+    [pending, loaded, home, markFlowReady, lookupStarted, attributionSettled],
+  );
   return React.createElement(InviteOnboardingContext.Provider, { value }, children);
 }
 
@@ -73,11 +89,18 @@ export function useInviteOnboarding(): InviteOnboarding | null {
 }
 
 /**
- * Where you train's view of the inviter's gym, decided once: with an invite
- * pending it waits for the lookup at most `INVITER_GYM_WAIT_MS` (it is
- * usually done long before step 4; a relaunch straight onto the step starts
- * it fresh), then keeps the answer, so a late reply never swaps the screen
- * under the athlete. `inviter` null means the standard step.
+ * Where you train's view of the inviter's gym, decided once, then kept, so a
+ * late reply never swaps the screen under the athlete. `inviter` null means
+ * the standard step. With an invite pending:
+ *
+ *  - Before the lookup starts (the guard is not ready yet, or attribution is
+ *    still running), it waits, with no timer: on a relaunch straight onto
+ *    this step, attribution runs first and must not eat the lookup's wait.
+ *  - Attribution finished without starting the lookup (a wrong or throttled
+ *    code on its way back to code entry, or a failed call): the standard
+ *    step at once, there is nothing to wait for.
+ *  - Once the lookup has started: its answer, or the standard step after
+ *    `INVITER_GYM_WAIT_MS` (it is usually done long before step 4).
  */
 export function useTrainInviterGym(): {
   ready: boolean;
@@ -87,15 +110,17 @@ export function useTrainInviterGym(): {
   const decided = React.useRef<{ inviter: InviterGym | null } | null>(null);
   const [, rerender] = React.useReducer((n: number) => n + 1, 0);
   const waiting = flow !== null && (!flow.loaded || (flow.pending !== null && flow.home.status === "pending"));
+  const lookupStarted = flow?.lookupStarted ?? false;
+  const abandoned = waiting && flow.loaded && flow.attributionSettled && !lookupStarted;
   // A latch, not state: decided in the render that first can, never again.
-  if (!decided.current && !waiting) {
+  if (!decided.current && (!waiting || abandoned)) {
     decided.current = {
-      inviter: flow?.pending && flow.home.status === "done" ? flow.home.inviter : null,
+      inviter: !abandoned && flow?.pending && flow.home.status === "done" ? flow.home.inviter : null,
     };
   }
   const settle = flow?.home.settle;
   React.useEffect(() => {
-    if (!waiting || !settle) return;
+    if (!waiting || !lookupStarted || !settle) return;
     let live = true;
     // The lookup's answer, or null at the timeout (today's standard step).
     void settle(INVITER_GYM_WAIT_MS).then((res) => {
@@ -106,6 +131,6 @@ export function useTrainInviterGym(): {
     return () => {
       live = false;
     };
-  }, [waiting, settle]);
+  }, [waiting, lookupStarted, settle]);
   return decided.current ? { ready: true, inviter: decided.current.inviter } : { ready: false, inviter: null };
 }

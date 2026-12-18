@@ -4,7 +4,7 @@
  *
  * Source: apps/mobile/lib/onboarding/routes.ts, lib/invites/launch-route.ts
  */
-import { inviteLaunchRoute } from "@/lib/invites/launch-route";
+import { claimSetupRoute, inviteLaunchRoute } from "@/lib/invites/launch-route";
 import { makePendingInvite } from "@/lib/invites/pending-invite";
 import {
   ONBOARDING_STEP_HREF,
@@ -80,5 +80,19 @@ describe("inviteLaunchRoute flow input", () => {
       "/invite/claim",
     );
     expect(inviteLaunchRoute({ pending: null, signedIn: false, athleteStatus: null, flow: "gk" })).toBeNull();
+  });
+});
+
+describe("claimSetupRoute (the claim runner's not-active step, PM4)", () => {
+  it.each`
+    signedIn | flow        | href
+    ${true}  | ${null}     | ${"/invite-setup"}
+    ${false} | ${null}     | ${"/invite-setup"}
+    ${true}  | ${"legacy"} | ${"/invite-setup"}
+    ${false} | ${"legacy"} | ${"/invite-setup"}
+    ${true}  | ${"gk"}     | ${"/onboarding"}
+    ${false} | ${"gk"}     | ${"/onboarding/welcome"}
+  `("signedIn $signedIn, flow $flow -> $href", ({ signedIn, flow, href }) => {
+    expect(claimSetupRoute({ signedIn, flow })).toBe(href);
   });
 });
