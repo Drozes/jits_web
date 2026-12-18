@@ -4,6 +4,11 @@ import { Plate } from "@/components/ui/elo-system";
 import type { RankedAthlete } from "@/lib/leaderboard/use-leaderboard-data";
 import { RankingsListShell, rankLabel, rankSubtitle, type RankingsLayoutProps } from "./rankings-list-shell";
 
+/** The spoken W-L record: "1 win, 6 losses", "2 wins, 1 loss". */
+export function recordLabel(wins: number, losses: number): string {
+  return `${wins} ${wins === 1 ? "win" : "wins"}, ${losses} ${losses === 1 ? "loss" : "losses"}`;
+}
+
 function Card({ athlete, rank, name, you, onPress }: { athlete: RankedAthlete; rank: number; name: string; you?: boolean; onPress: () => void }) {
   const record = `${athlete.wins}-${athlete.losses}`;
   const body = (
@@ -36,7 +41,7 @@ function Card({ athlete, rank, name, you, onPress }: { athlete: RankedAthlete; r
       testID={you ? "rankings-b-you" : `rankings-b-card-${athlete.id}`}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${rankLabel(rank)}, ${name}, ${athlete.currentElo}, ${athlete.wins} wins ${athlete.losses} losses`}
+      accessibilityLabel={`${rankLabel(rank)}, ${name}, ${athlete.currentElo}, ${recordLabel(athlete.wins, athlete.losses)}`}
       className="active:opacity-80"
     >
       {you ? (

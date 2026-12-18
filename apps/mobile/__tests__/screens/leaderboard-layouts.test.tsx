@@ -88,7 +88,7 @@ const RANKINGS_LAYOUT_SERVER_KEY = rankingsLayoutServerKey("me");
 import { PODIUM_LABEL, RankingsPodium } from "@/components/leaderboard/rankings-podium";
 import { LayoutClassic } from "@/components/leaderboard/layout-classic";
 import { LayoutA } from "@/components/leaderboard/layout-a";
-import { LayoutB } from "@/components/leaderboard/layout-b";
+import { LayoutB, recordLabel } from "@/components/leaderboard/layout-b";
 import { LayoutC } from "@/components/leaderboard/layout-c";
 import { FightersList } from "@/components/leaderboard/fighters-list";
 
@@ -183,10 +183,27 @@ describe("the four layouts", () => {
   it("B: one card per athlete with the W-L record and its spoken label", () => {
     const v = render(<LayoutB {...props} />);
     expect(v.queryByTestId("rankings-podium")).toBeNull();
-    expect(v.getByLabelText("01, Ana Smith, 1999, 9 wins 1 losses")).toBeTruthy();
+    expect(v.getByLabelText("01, Ana Smith, 1999, 9 wins, 1 loss")).toBeTruthy();
+    expect(v.getByLabelText("02, Mia Smith, 1998, 8 wins, 2 losses")).toBeTruthy();
     expect(v.getByText("9-1")).toBeTruthy();
     expect(v.getByTestId("rankings-b-card-Ana")).toBeTruthy();
     expect(v.getByTestId("rankings-b-you")).toBeTruthy();
+  });
+
+  it("B: the spoken record is singular for one and plural otherwise", () => {
+    expect(recordLabel(1, 6)).toBe("1 win, 6 losses");
+    expect(recordLabel(2, 1)).toBe("2 wins, 1 loss");
+    expect(recordLabel(0, 0)).toBe("0 wins, 0 losses");
+    const one = { ...athlete("Ed", 9), wins: 1, losses: 1 };
+    const v = render(<LayoutB {...props} athletes={[one]} currentUser={null} />);
+    expect(v.getByLabelText("09, Ed Smith, 1991, 1 win, 1 loss")).toBeTruthy();
+  });
+
+  it("A and C rows speak no record (nothing to pluralise)", () => {
+    const a = render(<LayoutA {...props} />);
+    expect(a.getByTestId("rankings-a-row-Di").props.accessibilityLabel).not.toMatch(/win|loss/);
+    const c = render(<LayoutC {...props} />);
+    expect(c.getByTestId("rankings-c-row-Di").props.accessibilityLabel).not.toMatch(/win|loss/);
   });
 
   it("C: tall podium plus dense rows with the flat delta mark", () => {

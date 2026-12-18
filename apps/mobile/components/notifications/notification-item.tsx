@@ -49,6 +49,9 @@ export function NotificationRow({
       testID={`notification-row-${item.id}`}
       onPress={onPress}
       accessibilityRole={onPress ? "button" : undefined}
+      // One element per row for VoiceOver: who and what (a friend request
+      // reads "Owen wants to be friends, 1500 ELO"), and a tap opens it.
+      accessibilityLabel={`${item.title}, ${item.body}`}
       // The dot is visual only; tell VoiceOver which rows the badge counts.
       accessibilityValue={unread ? { text: "new" } : undefined}
       className="flex-row items-start gap-3 rounded-xs px-3 py-3 active:bg-surface-3"
