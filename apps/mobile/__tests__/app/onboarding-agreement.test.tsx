@@ -6,6 +6,8 @@
  * tap), the record RPC with the bundle's EN versions, platform, app version
  * and flow, then the push hold, `signup_consent_accepted` and the resolver.
  * A refusal stays on the screen with friendly copy and the button works again.
+ * Back from About you with a current acceptance on file: both boxes ticked,
+ * Agree moves on without recording again, and back stays blocked.
  *
  * Source: app/onboarding/agreement.tsx, components/onboarding/agreement-sign-out.tsx,
  * lib/onboarding/use-agreement-accept.ts
@@ -20,10 +22,11 @@ jest.mock("react-native-safe-area-context", () => ({
 }));
 let mockHasAthlete = true;
 let mockHasInvite = false;
+let mockResolved = "agreement";
 jest.mock("@/lib/onboarding/use-onboarding-guard", () => ({
   useOnboardingGuard: () => ({
     status: "ready",
-    resolved: "agreement",
+    resolved: mockResolved,
     hasInvite: mockHasInvite,
     hasAthlete: mockHasAthlete,
   }),
@@ -78,6 +81,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockHasAthlete = true;
   mockHasInvite = false;
+  mockResolved = "agreement";
   mockRecord.mockResolvedValue(OK);
   jest.spyOn(global, "requestAnimationFrame").mockImplementation((cb: FrameRequestCallback) => {
     cb(0);
@@ -350,5 +354,49 @@ describe("invite banner (jits-643p.8 S9, spec 5.2)", () => {
   it("without one, no banner", () => {
     render(<OnboardingAgreementScreen />);
     expect(screen.queryByTestId("invite-banner")).toBeNull();
+  });
+});
+
+describe("Back from About you with a current acceptance on file (jits-643p.9 QA)", () => {
+  beforeEach(() => {
+    mockResolved = "about";
+  });
+
+  it("opens with both boxes ticked and Agree not dimmed", () => {
+    render(<OnboardingAgreementScreen />);
+    expect(screen.getByTestId("consent-terms").props.accessibilityState).toMatchObject({ checked: true });
+    expect(screen.getByTestId("consent-waiver").props.accessibilityState).toMatchObject({ checked: true });
+    expect(RN.StyleSheet.flatten(screen.getByTestId("agreement-continue").props.style)?.opacity).not.toBe(0.5);
+  });
+
+  it("Agree goes to the resolver without recording, holding push or tracking again", async () => {
+    render(<OnboardingAgreementScreen />);
+    fireEvent.press(screen.getByTestId("agreement-continue"));
+    await flush();
+    expect(mockReplace).toHaveBeenCalledWith("/onboarding");
+    expect(mockRecord).not.toHaveBeenCalled();
+    expect(mockDefer).not.toHaveBeenCalled();
+    expect(mockTrack).not.toHaveBeenCalledWith("signup_consent_accepted", expect.anything());
+  });
+
+  it("unticking a box still shows the unticked error and does not move on", async () => {
+    render(<OnboardingAgreementScreen />);
+    fireEvent.press(screen.getByTestId("consent-waiver"));
+    fireEvent.press(screen.getByTestId("agreement-continue"));
+    await flush();
+    expect(screen.getByText(CONSENT_COPY.error)).toBeTruthy();
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it("swipe back and Android back stay blocked", () => {
+    mockScreenOptions.length = 0;
+    const handlers: Array<() => boolean | null | undefined> = [];
+    jest.spyOn(RN.BackHandler, "addEventListener").mockImplementation((event, handler) => {
+      if (event === "hardwareBackPress") handlers.push(handler);
+      return { remove: jest.fn() };
+    });
+    render(<OnboardingAgreementScreen />);
+    expect(mockScreenOptions).toContainEqual({ gestureEnabled: false });
+    expect(handlers[0]()).toBe(true);
   });
 });

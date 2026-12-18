@@ -27,20 +27,32 @@ export const AGREEMENT_COPY = {
  * until both are ticked but always answers a tap: with a box unticked the
  * ConsentBlock shows "Tick both boxes to continue" (alert, focus to the
  * first unticked box) on every try; with both, it records the acceptance.
+ *
+ * Back from About you: when an acceptance for the current versions already
+ * exists (the guard resolved a later step), both boxes open ticked and Agree
+ * moves on without recording again (QA fix, jits-643p.9). Swipe back and
+ * Android back stay blocked either way.
  */
 export default function OnboardingAgreementScreen() {
   const guard = useOnboardingGuard("agreement");
   if (guard.status !== "ready") return <OnboardingLoading />;
-  return <AgreementStep hasAthlete={guard.hasAthlete} hasInvite={guard.hasInvite} />;
+  return (
+    <AgreementStep
+      hasAthlete={guard.hasAthlete}
+      hasInvite={guard.hasInvite}
+      alreadyAccepted={guard.resolved !== "agreement"}
+    />
+  );
 }
 
-function AgreementStep({ hasAthlete, hasInvite }: { hasAthlete: boolean; hasInvite: boolean }) {
+function AgreementStep(props: { hasAthlete: boolean; hasInvite: boolean; alreadyAccepted: boolean }) {
+  const { hasAthlete, hasInvite, alreadyAccepted } = props;
   const insets = useSafeAreaInsets();
-  const [terms, setTerms] = React.useState(false);
-  const [waiver, setWaiver] = React.useState(false);
+  const [terms, setTerms] = React.useState(alreadyAccepted);
+  const [waiver, setWaiver] = React.useState(alreadyAccepted);
   const [errorAttempt, setErrorAttempt] = React.useState(0);
   const errorShown = React.useRef(false);
-  const { busy, error, accept } = useAgreementAccept(hasAthlete);
+  const { busy, error, accept } = useAgreementAccept(hasAthlete, alreadyAccepted);
   const both = terms && waiver;
 
   React.useEffect(() => {

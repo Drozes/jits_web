@@ -49,10 +49,15 @@ function platform(): "ios" | "android" | "web" {
  * 3. Sets the push hold, tracks `signup_consent_accepted` and goes to the
  *    resolver.
  *
+ * With `alreadyAccepted` (Back from About you, an acceptance for the current
+ * versions on file), Agree only goes to the resolver: no second record (the
+ * RPC is idempotent anyway), no push hold write and no second
+ * `signup_consent_accepted`.
+ *
  * Fails closed: an error stays on the screen, inline, and the button works
  * again (busy is always cleared, whatever happens).
  */
-export function useAgreementAccept(hasAthlete: boolean) {
+export function useAgreementAccept(hasAthlete: boolean, alreadyAccepted = false) {
   const router = useRouter();
   const { refreshAthlete } = useAuth();
   const [busy, setBusy] = React.useState(false);
@@ -62,6 +67,10 @@ export function useAgreementAccept(hasAthlete: boolean) {
   const accept = React.useCallback(
     async (errorShown: boolean) => {
       if (inFlight.current) return;
+      if (alreadyAccepted) {
+        router.replace(ONBOARDING_RESOLVER_HREF);
+        return;
+      }
       inFlight.current = true;
       setBusy(true);
       setError(null);
@@ -92,7 +101,7 @@ export function useAgreementAccept(hasAthlete: boolean) {
         setBusy(false);
       }
     },
-    [router, hasAthlete, refreshAthlete],
+    [router, hasAthlete, alreadyAccepted, refreshAthlete],
   );
 
   return { busy, error, accept };
