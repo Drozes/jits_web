@@ -1,11 +1,12 @@
 import * as React from "react";
-import { ScrollView, Text, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { Button, DISABLED_OPACITY } from "@/components/ui/elo-system/button";
 import { GroupErrorLine } from "@/components/ui/elo-system/group-error-line";
 import { PinnedCtaBar } from "@/components/ui/elo-system/pinned-cta-bar";
 import { StepBar } from "@/components/ui/elo-system/step-bar";
 import { useWindowInsets } from "@/lib/layout/window-insets";
 import { InviteBannerPlate } from "./invite-banner-plate";
+import { OnboardingTitle } from "./onboarding-title";
 
 /** Space under the CTA while the keyboard is down on a form step (board: 34pt). */
 export const STEP_CTA_BOTTOM = 34;
@@ -50,9 +51,7 @@ export function StepScreen(props: StepScreenProps) {
         keyboardDismissMode="interactive"
       >
         {invite ? <InviteBannerPlate className="mt-[14px]" /> : null}
-        <Text accessibilityRole="header" className={`font-heading text-headline-2xl text-ink ${titleClassName}`}>
-          {title}
-        </Text>
+        <OnboardingTitle className={titleClassName}>{title}</OnboardingTitle>
         {children}
       </ScrollView>
       <PinnedCtaBar bottomPadding={STEP_CTA_BOTTOM} testID={`${testID}-cta-bar`}>

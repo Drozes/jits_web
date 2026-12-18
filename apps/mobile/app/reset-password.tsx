@@ -7,6 +7,7 @@ import { GroupErrorLine } from "@/components/ui/elo-system/group-error-line";
 import { PinnedCtaBar } from "@/components/ui/elo-system/pinned-cta-bar";
 import { StatePressable } from "@/components/ui/state-pressable";
 import { PasswordField } from "@/components/auth/password-field";
+import { OnboardingTitle } from "@/components/onboarding/onboarding-title";
 import { toast } from "@/components/ui";
 import { useAuth } from "@/lib/auth/hooks";
 import { parseRecoveryLink } from "@/lib/auth/recovery-link";
@@ -115,9 +116,7 @@ export default function ResetPasswordScreen() {
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}
         keyboardShouldPersistTaps="handled"
       >
-        <Text accessibilityRole="header" className="mt-4 font-heading text-headline-2xl text-ink">
-          {RESET_COPY.title}
-        </Text>
+        <OnboardingTitle className="mt-4">{RESET_COPY.title}</OnboardingTitle>
         {email ? (
           <Text testID="reset-password-email" className="mt-2 font-body text-subhead text-ink-2">
             For {email}

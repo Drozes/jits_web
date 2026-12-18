@@ -33,6 +33,9 @@ jest.mock("@/lib/profile/use-profile-photo-upload", () => ({
 }));
 
 import OnboardingAboutScreen from "@/app/onboarding/about";
+import { DOB_CHIP_MAX_FONT_SCALE } from "@/components/onboarding/dob-chip";
+import { ONBOARDING_TITLE_MAX_FONT_SCALE } from "@/components/onboarding/onboarding-title";
+import { INSET_ROW_LABEL_MAX_FONT_SCALE } from "@/components/ui/elo-system/inset-form-group";
 
 const GOOGLE_PHOTO = "https://lh3.googleusercontent.com/a/abc=s96-c";
 const refreshAthlete = jest.fn();
@@ -63,6 +66,21 @@ it("Google: prefills the names, shows the account photo with Change photo and Re
   fireEvent.press(screen.getByTestId("about-photo-remove"));
   expect(mockRemove).toHaveBeenCalledTimes(1);
   expect(screen.queryByTestId("about-photo-optional")).toBeNull();
+});
+
+it("largest text sizes: row labels and the DOB chip cap at 2x, the chip shrinks to fit one line; the title caps at 2x (jits-643p.15)", () => {
+  signIn({});
+  render(<OnboardingAboutScreen />);
+  for (const label of ["First name", "Last name", "Date of birth"]) {
+    expect(screen.getByText(label, { includeHiddenElements: true }).props.maxFontSizeMultiplier).toBe(
+      INSET_ROW_LABEL_MAX_FONT_SCALE,
+    );
+  }
+  const date = screen.getByText("Select date", { includeHiddenElements: true });
+  expect(date.props.maxFontSizeMultiplier).toBe(DOB_CHIP_MAX_FONT_SCALE);
+  expect(date.props.numberOfLines).toBe(1);
+  expect(date.props.adjustsFontSizeToFit).toBe(true);
+  expect(screen.getByRole("header").props.maxFontSizeMultiplier).toBe(ONBOARDING_TITLE_MAX_FONT_SCALE);
 });
 
 it("Apple or email (or a Google signup whose photo never arrived): initials, Add photo and the Optional line", () => {

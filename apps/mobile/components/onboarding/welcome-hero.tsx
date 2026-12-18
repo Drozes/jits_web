@@ -5,6 +5,7 @@ import { ThemeSwitch } from "@/components/ui/elo-system/theme-switch";
 import { Wordmark } from "@/components/ui/elo-system/wordmark";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 import { InviteBannerPlate } from "./invite-banner-plate";
+import { OnboardingTitle } from "./onboarding-title";
 
 /** Welcome copy (COPY-DECK G-01, verbatim). */
 export const WELCOME_COPY = {
@@ -34,12 +35,7 @@ export function WelcomeHero({ invite = false }: { invite?: boolean }) {
         <ThemeSwitch surface="welcome" testID="welcome-theme-switch" />
       </View>
       {invite ? <InviteBannerPlate className="mt-[10px]" /> : null}
-      <Text
-        accessibilityRole="header"
-        className={`${invite ? "mt-[28px]" : "mt-[17px]"} font-heading text-headline-2xl text-ink`}
-      >
-        {WELCOME_COPY.title}
-      </Text>
+      <OnboardingTitle className={invite ? "mt-[28px]" : "mt-[17px]"}>{WELCOME_COPY.title}</OnboardingTitle>
       <Text className="mt-[10.5px] font-body text-subhead text-ink-2">{WELCOME_COPY.lead}</Text>
       {invite ? null : <FeatureRows />}
     </View>

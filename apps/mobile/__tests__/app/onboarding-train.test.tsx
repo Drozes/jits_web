@@ -106,6 +106,8 @@ jest.mock("expo-router", () => ({
 jest.mock("@/components/ui/toast", () => ({ toast: { success: jest.fn(), info: jest.fn(), error: jest.fn() } }));
 
 import OnboardingTrainScreen from "@/app/onboarding/train";
+import { ONBOARDING_TITLE_MAX_FONT_SCALE } from "@/components/onboarding/onboarding-title";
+import { TRAIN_CITY_MAX_FONT_SCALE } from "@/components/onboarding/train-city-group";
 import { clearJustActivated, wasJustActivated } from "@/lib/onboarding/session";
 import { GYM_COPY } from "@/lib/profile-setup/gym-copy";
 
@@ -168,6 +170,16 @@ it("draws GK-07: 4 of 4, the heading, City then Home gym, and the three plate ro
   expect(screen.getByText("Finish")).toBeTruthy();
   // The athlete has a city but no gym yet.
   expect(finishEnabled()).toBe(false);
+});
+
+it("largest text sizes: the closed City field's text caps at 2x so the 42pt row never clips it; the title caps at 2x (jits-643p.15)", () => {
+  render(<OnboardingTrainScreen />);
+  const texts = screen.getByTestId("train-city").findAll((n: { type: unknown }) => n.type === "Text");
+  expect(texts.length).toBeGreaterThan(0);
+  for (const t of texts) expect(t.props.maxFontSizeMultiplier).toBe(TRAIN_CITY_MAX_FONT_SCALE);
+  expect(screen.getByRole("header", { name: "Where do you train?" }).props.maxFontSizeMultiplier).toBe(
+    ONBOARDING_TITLE_MAX_FONT_SCALE,
+  );
 });
 
 it("free agent: Finish sets free agent, verifies activation, marks the session and goes to You're in", async () => {

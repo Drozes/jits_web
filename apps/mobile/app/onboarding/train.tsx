@@ -5,6 +5,7 @@ import type { InviterGym } from "@jits/shared/api/gyms";
 import { InviteBannerPlate } from "@/components/onboarding/invite-banner-plate";
 import { InviteGymGroup } from "@/components/onboarding/invite-gym-group";
 import { OnboardingLoading } from "@/components/onboarding/onboarding-loading";
+import { OnboardingTitle } from "@/components/onboarding/onboarding-title";
 import { TrainCityGroup } from "@/components/onboarding/train-city-group";
 import { TrainGymGroup } from "@/components/onboarding/train-gym-group";
 import { selectedFromInviter } from "@/components/profile-setup/gym-picker";
@@ -111,9 +112,7 @@ function TrainForm({ hasInvite, inviter }: { hasInvite: boolean; inviter: Invite
       <StepBar step={4} onBack={back} testID="train-step-bar" />
       <ScrollView className="flex-1" contentContainerClassName="px-4 pb-6" keyboardShouldPersistTaps="handled">
         {hasInvite ? <InviteBannerPlate className="mt-[14px]" /> : null}
-        <Text accessibilityRole="header" className="mt-4 font-heading text-headline-2xl text-ink">
-          {TRAIN_COPY.title}
-        </Text>
+        <OnboardingTitle className="mt-4">{TRAIN_COPY.title}</OnboardingTitle>
         {inviteRows && inviter ? (
           <>
             <Text className="mt-[7px] font-body text-subhead text-ink-2">{TRAIN_COPY.inviteLead}</Text>

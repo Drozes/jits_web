@@ -1,14 +1,17 @@
 import * as React from "react";
 import { Text } from "react-native";
 import { useRouter } from "expo-router";
+import { STEP_BAR_MAX_FONT_SCALE } from "@/components/ui/elo-system/step-bar";
 import { StatePressable } from "@/components/ui/state-pressable";
 import { useAuth } from "@/lib/auth/hooks";
 
 /**
  * Step 1's quiet exit (PM15): Agreement has no back chevron, because the
  * account already exists, so the StepBar's leading slot holds this small
- * "Sign out" text link (44pt tall). `signOut` also clears the signup latch;
- * the launch route then shows the signed-out front door.
+ * "Sign out" text link (44pt tall; its label caps Dynamic Type like the bar's
+ * counter, so the fixed 48pt bar never clips it, jits-643p.15). `signOut`
+ * also clears the signup latch; the launch route then shows the signed-out
+ * front door.
  */
 export function AgreementSignOut() {
   const router = useRouter();
@@ -33,7 +36,13 @@ export function AgreementSignOut() {
       onPress={() => void onPress()}
       className="h-[44px] min-w-[44px] items-center justify-center px-[10px]"
     >
-      <Text className="font-body text-body text-ink-2 underline">Sign out</Text>
+      <Text
+        numberOfLines={1}
+        maxFontSizeMultiplier={STEP_BAR_MAX_FONT_SCALE}
+        className="font-body text-body text-ink-2 underline"
+      >
+        Sign out
+      </Text>
     </StatePressable>
   );
 }

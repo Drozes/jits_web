@@ -127,6 +127,12 @@ type SearchSelectProps = SearchSelectSource & {
    * what the athlete had typed after a sheet on top of it is cancelled.
    */
   initialQuery?: string;
+  /**
+   * Dynamic Type cap on the closed trigger's text (default: none, the OS
+   * scale). The trigger is a fixed 42pt row, so a caller that must hold the
+   * largest sizes passes about 2 (callout's line is then 36pt, inside it).
+   */
+  triggerMaxFontSizeMultiplier?: number;
   /** Async results are in flight: a spinner (`-loading`) shows above the results. */
   loading?: boolean;
   /**
@@ -206,6 +212,7 @@ export function SearchSelect({
   open: openProp,
   onOpenChange,
   initialQuery,
+  triggerMaxFontSizeMultiplier,
   pane,
   onDismiss,
   autoFocusSearch = true,
@@ -468,10 +475,13 @@ export function SearchSelect({
               shown ? "text-ink" : "text-ink-3",
             )}
             numberOfLines={1}
+            maxFontSizeMultiplier={triggerMaxFontSizeMultiplier}
           >
             {shown || placeholder}
           </Text>
-          <Text className="text-callout text-ink-3 ml-2">{"⌕"}</Text>
+          <Text maxFontSizeMultiplier={triggerMaxFontSizeMultiplier} className="text-callout text-ink-3 ml-2">
+            {"⌕"}
+          </Text>
         </View>
       </Pressable>
 

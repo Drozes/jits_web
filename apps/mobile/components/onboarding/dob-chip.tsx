@@ -19,6 +19,14 @@ export interface DobChipProps {
  * past the 18th-birthday cutoff; Done without moving the wheels never commits
  * a default the athlete did not choose).
  */
+/**
+ * Dynamic Type cap on the chip's date (jits-643p.15): the value column is
+ * what is left beside the 112pt label, so the date stops growing at 2x, the
+ * chip grows taller with it (its heights are minimums), and on a narrow phone
+ * the one line shrinks to fit rather than clip.
+ */
+export const DOB_CHIP_MAX_FONT_SCALE = 2;
+
 export function DobChip({ value, onChange, testID }: DobChipProps) {
   const bounds = React.useMemo(() => dobBounds(), []);
   const [iosOpen, setIosOpen] = React.useState(false);
@@ -58,10 +66,14 @@ export function DobChip({ value, onChange, testID }: DobChipProps) {
         onPress={() => presentAfterKeyboard(present, waiting)}
         accessibilityRole="button"
         accessibilityLabel={`Date of birth, ${formatted ?? "not set"}`}
-        className="h-[44px] items-end justify-center"
+        className="min-h-[44px] items-end justify-center"
       >
-        <View className="h-[36px] justify-center rounded-xs border border-hairline-strong bg-surface-4 px-3">
-          <Text numberOfLines={1} className={`font-mono text-callout tabular-nums ${formatted ? "text-ink" : "text-ink-3"}`}>
+        <View className="min-h-[36px] justify-center rounded-xs border border-hairline-strong bg-surface-4 px-3">
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            maxFontSizeMultiplier={DOB_CHIP_MAX_FONT_SCALE}
+            className={`font-mono text-callout tabular-nums ${formatted ? "text-ink" : "text-ink-3"}`}>
             {formatted ?? "Select date"}
           </Text>
         </View>

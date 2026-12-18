@@ -49,6 +49,14 @@ export interface InsetFormRowProps {
   testID?: string;
 }
 
+/**
+ * Dynamic Type cap on the row label (jits-643p.15). The label column is a
+ * fixed 112pt: past about 2x one word ("name", "birth") no longer fits it and
+ * iOS breaks it mid-word. At the cap the label wraps at word boundaries and
+ * the row grows (it is a minimum height).
+ */
+export const INSET_ROW_LABEL_MAX_FONT_SCALE = 2;
+
 /** One row of an `InsetFormGroup`: min 52pt tall, 14pt side padding, label then value. */
 export function InsetFormRow({ label, children, a11y, testID }: InsetFormRowProps) {
   const [first, ...rest] = React.Children.toArray(children);
@@ -64,6 +72,7 @@ export function InsetFormRow({ label, children, a11y, testID }: InsetFormRowProp
       className="min-h-[52px] flex-row items-center px-4"
     >
       <Text
+        maxFontSizeMultiplier={INSET_ROW_LABEL_MAX_FONT_SCALE}
         className="w-32 font-body text-callout text-ink"
         importantForAccessibility={hideLabel ? "no" : undefined}
         accessibilityElementsHidden={hideLabel || undefined}

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { ScrollView, Text, View, type TextInput } from "react-native";
+import { ScrollView, View, type TextInput } from "react-native";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronLeft } from "lucide-react-native";
@@ -8,6 +8,7 @@ import { PinnedCtaBar } from "@/components/ui/elo-system/pinned-cta-bar";
 import { StatePressable } from "@/components/ui/state-pressable";
 import { InviteBannerPlate } from "@/components/onboarding/invite-banner-plate";
 import { OnboardingLoading } from "@/components/onboarding/onboarding-loading";
+import { OnboardingTitle } from "@/components/onboarding/onboarding-title";
 import { EmailConfirmFallback } from "@/components/onboarding/email-confirm-fallback";
 import { EmailField } from "@/components/onboarding/email-field";
 import { EmailSignupError } from "@/components/onboarding/email-signup-error";
@@ -72,9 +73,7 @@ function EmailForm({ hasInvite }: { hasInvite: boolean }) {
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}
       >
         {hasInvite ? <InviteBannerPlate className="mt-[14px]" /> : null}
-        <Text accessibilityRole="header" className="mt-[14px] font-heading text-headline-2xl text-ink">
-          Your email and a password
-        </Text>
+        <OnboardingTitle className="mt-[14px]">Your email and a password</OnboardingTitle>
         <EmailField
           ref={emailRef}
           testID="email-input"

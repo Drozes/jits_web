@@ -68,6 +68,8 @@ jest.mock("@/lib/onboarding/latch", () => ({ startSignupAttempt: (...a: unknown[
 
 import OnboardingWelcomeScreen from "@/app/onboarding/welcome";
 import { WELCOME_COPY } from "@/components/onboarding/welcome-hero";
+import { WELCOME_SIGN_IN_MAX_FONT_SCALE } from "@/components/onboarding/welcome-actions";
+import { ONBOARDING_TITLE_MAX_FONT_SCALE } from "@/components/onboarding/onboarding-title";
 
 const flush = () => act(async () => {});
 const DASHES = [String.fromCharCode(0x2014), String.fromCharCode(0x2013)];
@@ -102,6 +104,16 @@ it("the title is a header and the CTA order is Apple, Google, email", () => {
   const positions = ids.map((id) => tree.indexOf(`"testID":"${id}"`));
   expect(positions.every((p) => p >= 0)).toBe(true);
   expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+});
+
+it("largest text sizes: the title caps at 2x and the Sign in line wraps inside a growing row (jits-643p.15)", () => {
+  render(<OnboardingWelcomeScreen />);
+  expect(screen.getByRole("header", { name: WELCOME_COPY.title }).props.maxFontSizeMultiplier).toBe(
+    ONBOARDING_TITLE_MAX_FONT_SCALE,
+  );
+  const line = screen.getByText(/Already have an account\?/);
+  expect(line.props.maxFontSizeMultiplier).toBe(WELCOME_SIGN_IN_MAX_FONT_SCALE);
+  expect(line.props.numberOfLines).toBeUndefined();
 });
 
 it("hides Apple off iOS-availability or with the flag off", () => {

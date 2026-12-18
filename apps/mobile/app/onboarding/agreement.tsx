@@ -11,6 +11,7 @@ import { ConsentBlock } from "@/components/onboarding/consent-block";
 import { ConsentVersionLine } from "@/components/onboarding/consent-waiver";
 import { InviteBannerPlate } from "@/components/onboarding/invite-banner-plate";
 import { OnboardingLoading } from "@/components/onboarding/onboarding-loading";
+import { OnboardingTitle } from "@/components/onboarding/onboarding-title";
 import { useAgreementAccept } from "@/lib/onboarding/use-agreement-accept";
 import { useOnboardingGuard } from "@/lib/onboarding/use-onboarding-guard";
 
@@ -81,9 +82,7 @@ function AgreementStep(props: { hasAthlete: boolean; hasInvite: boolean; already
       <StepBar step={1} leading={<AgreementSignOut />} testID="agreement-step-bar" />
       <ScrollView className="flex-1" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}>
         {hasInvite ? <InviteBannerPlate className="mt-[14px]" /> : null}
-        <Text accessibilityRole="header" className="mt-[14px] font-heading text-headline-2xl text-ink">
-          {AGREEMENT_COPY.title}
-        </Text>
+        <OnboardingTitle className="mt-[14px]">{AGREEMENT_COPY.title}</OnboardingTitle>
         <Text className="mt-[7px] font-body text-subhead text-ink-2">{AGREEMENT_COPY.lead}</Text>
         <ConsentBlock
           termsChecked={terms}

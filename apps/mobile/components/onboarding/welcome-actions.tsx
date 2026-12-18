@@ -17,7 +17,8 @@ import { useResolvedColorScheme } from "@/lib/theme/use-theme";
  * Welcome's pinned actions (boards GKT-01, GK-L-01): Apple's own button
  * (guideline 4.8; iOS only, behind `APPLE_SIGN_IN_ENABLED`), Google as the
  * secondary button with its mark, "Continue with email" as the one red CTA,
- * then the 44pt "Already have an account? Sign in" line to Login. No
+ * then the "Already have an account? Sign in" line to Login (44pt, taller
+ * when a large text size wraps it). No
  * challenge-code link here (owner decision Dec 18: Login only).
  *
  * While an SSO sign-in runs, its button shows busy (Apple's own button cannot
@@ -26,6 +27,14 @@ import { useResolvedColorScheme } from "@/lib/theme/use-theme";
  * Welcome loses focus, so a second tap during the push transition cannot
  * stack Email twice (it is cleared on blur, and when the latch write fails).
  */
+/**
+ * Dynamic Type cap on the "Already have an account? Sign in" line
+ * (jits-643p.15). It stays in the pinned bar, so at the largest sizes it must
+ * wrap inside the bar (it grows from 44pt) rather than run off its edges, and
+ * the cap keeps the bar from eating the screen (about two lines at 2x).
+ */
+export const WELCOME_SIGN_IN_MAX_FONT_SCALE = 2;
+
 export function WelcomeActions() {
   const router = useRouter();
   const scheme = useResolvedColorScheme();
@@ -104,9 +113,9 @@ export function WelcomeActions() {
         accessibilityRole="link"
         accessibilityLabel="Already have an account? Sign in"
         onPress={() => router.push(LOGIN_HREF)}
-        className="h-[44px] flex-row items-center justify-center"
+        className="min-h-[44px] flex-row items-center justify-center"
       >
-        <Text className="font-body text-body text-ink-2">
+        <Text maxFontSizeMultiplier={WELCOME_SIGN_IN_MAX_FONT_SCALE} className="shrink text-center font-body text-body text-ink-2">
           Already have an account?{" "}
           <Text className="font-body-medium text-ink underline">Sign in</Text>
         </Text>

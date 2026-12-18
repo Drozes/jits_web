@@ -57,6 +57,8 @@ jest.mock("@jits/shared/api/onboarding", () => ({
 }));
 
 import OnboardingDoneScreen from "@/app/onboarding/done";
+import { ONBOARDING_TITLE_MAX_FONT_SCALE } from "@/components/onboarding/onboarding-title";
+import { STARTING_NUMBER_MAX_FONT_SCALE } from "@/components/onboarding/starting-number";
 import { __resetSignupFlagForTests } from "@/lib/onboarding/signup-flow-flag";
 import { clearJustActivated, markJustActivated, wasJustActivated } from "@/lib/onboarding/session";
 import { deferPushUntilFirstMatch, isPushDeferred } from "@/lib/invites/pending-invite";
@@ -92,6 +94,17 @@ it("straight after activation: the starting number, the first name, the body and
   expect(screen.getByTestId("done-not-now")).toBeTruthy();
   expect(mockTrack).toHaveBeenCalledWith("onboarding_step_viewed", { step: "done", step_index: 0, has_invite: false });
   expect(mockScreenOptions).toContainEqual({ gestureEnabled: false });
+});
+
+it("largest text sizes: the 1500 stays on one line, capped at 1.3x, shrinking to fit; the title caps at 2x (jits-643p.14, .15)", async () => {
+  await showDone();
+  const numeral = screen.getByTestId("done-starting-number");
+  expect(numeral.props.numberOfLines).toBe(1);
+  expect(numeral.props.adjustsFontSizeToFit).toBe(true);
+  expect(numeral.props.maxFontSizeMultiplier).toBe(STARTING_NUMBER_MAX_FONT_SCALE);
+  expect(STARTING_NUMBER_MAX_FONT_SCALE).toBe(1.3);
+  expect(screen.getByTestId("done-title").props.maxFontSizeMultiplier).toBe(ONBOARDING_TITLE_MAX_FONT_SCALE);
+  expect(screen.getByLabelText("Your starting number, 1500")).toBeTruthy();
 });
 
 it("an already-active athlete (not activated in this session) never sees it: Home", async () => {

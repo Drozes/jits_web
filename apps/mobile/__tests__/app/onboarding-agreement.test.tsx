@@ -62,6 +62,8 @@ jest.mock("@/lib/invites/pending-invite", () => ({ deferPushUntilFirstMatch: () 
 
 import OnboardingAgreementScreen, { AGREEMENT_COPY } from "@/app/onboarding/agreement";
 import { CONSENT_COPY } from "@/components/onboarding/consent-copy";
+import { ONBOARDING_TITLE_MAX_FONT_SCALE } from "@/components/onboarding/onboarding-title";
+import { STEP_BAR_MAX_FONT_SCALE } from "@/components/ui/elo-system/step-bar";
 import { AGREEMENT_NETWORK_ERROR } from "@/lib/onboarding/use-agreement-accept";
 import { BUNDLE_LEGAL_VERSIONS } from "@/lib/onboarding/legal-versions";
 import { PRIVACY_EN, TERMS_EN } from "@jits/shared/legal";
@@ -117,6 +119,16 @@ it("shows the G-02 copy, step 1 of 4 with Sign out instead of Back, and the vers
   expect(screen.getByLabelText("Sign out")).toBeTruthy();
   expect(screen.getByText(CONSENT_COPY.version)).toBeTruthy();
   expect(screen.getByTestId("agreement-continue")).toBeTruthy();
+});
+
+it("largest text sizes: Sign out stays one line at the step bar's 1.3x cap; the title caps at 2x (jits-643p.15)", () => {
+  render(<OnboardingAgreementScreen />);
+  const label = screen.getByText("Sign out");
+  expect(label.props.numberOfLines).toBe(1);
+  expect(label.props.maxFontSizeMultiplier).toBe(STEP_BAR_MAX_FONT_SCALE);
+  expect(screen.getByRole("header", { name: AGREEMENT_COPY.title }).props.maxFontSizeMultiplier).toBe(
+    ONBOARDING_TITLE_MAX_FONT_SCALE,
+  );
 });
 
 it("Agree and continue is dimmed until both boxes are ticked, never disabled", () => {
