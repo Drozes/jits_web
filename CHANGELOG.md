@@ -34,6 +34,33 @@ The new signup is built behind the `signup_gk` flag so it can ship dark and be r
 - `apps/mobile/lib/invites/launch-route.ts`: optional `flow` input; with the new flow a signed-out invitee goes to Welcome and a pending one to `/onboarding` (omitted means today's routes).
 - `apps/mobile/app/(auth)/login.tsx`: Register goes to `/signup` or the new Welcome by flag.
 
+### Mobile: signup G·K kit primitives (epic jits-643p, slice S4)
+
+Token-driven building blocks for the new signup flow (spec `specs/signup-gk/spec.md` section 9), drawn in both themes. Nothing renders them yet: the screens come in later slices behind the signup flag.
+
+**Added**
+- `apps/mobile/components/ui/elo-system/step-bar.tsx` (new): `StepBar`, the 48pt bar with a 44pt back chevron (or a `leading` slot on step 1), the pip track and a mono "N of 4" counter capped at 1.3x.
+- `apps/mobile/components/ui/elo-system/pinned-cta-bar.tsx` (new): `PinnedCtaBar`, the bottom action bar that rides above the keyboard on iOS and Android and clears the home indicator; `apps/mobile/lib/layout/use-keyboard-height.ts` (new): `useKeyboardHeight()` (iOS will-events on the keyboard curve unless Reduce Motion, Android did-events under edge-to-edge).
+- `apps/mobile/components/ui/elo-system/inset-form-group.tsx` (new): `InsetFormGroup` and `InsetFormRow`, rows of fields on one plate with an invalid edge.
+- `apps/mobile/components/ui/elo-system/segmented-control.tsx` (new): `SegmentedControl`, a full-width radiogroup of two or three options using the kit's selected state.
+- `apps/mobile/components/ui/elo-system/group-error-line.tsx` (new): `GroupErrorLine`, one `negative` error line for a group, announced as an alert.
+- `apps/mobile/components/onboarding/consent-block.tsx`, `consent-row.tsx`, `consent-waiver.tsx`, `consent-copy.ts` (new): `ConsentBlock`, the injury waiver plate and the two required checkboxes (edge `ink-3`; missed boxes and rows in `negative`, the error line, focus to the first unticked box), plus `ConsentVersionLine` for the pinned bar. The old wizard's `tos-step.tsx` is unchanged.
+- `apps/mobile/components/onboarding/push-priming-card.tsx` (new): `PushPrimingCard` and `PUSH_PRIMING_COPY`.
+- `apps/mobile/components/onboarding/photo-avatar.tsx` and `google-mark.tsx` (new): `PhotoAvatar`, the 112pt square avatar with initials, a camera mark, the "From your Google account" source line and Change / Remove / Add photo actions.
+- Tests: `apps/mobile/__tests__/components/ui/elo-system/signup-kit.test.tsx`, `apps/mobile/__tests__/components/onboarding/onboarding-kit.test.tsx`, `apps/mobile/__tests__/lib/layout/use-keyboard-height.test.tsx` (new). The color guard allowlists the new `negative` lines with their reasons.
+- Design system mirror (repo only, not published): nine mobile-only cards in `design/system/project/components/` (StepBar, PinnedCtaBar, InsetFormGroup, SegmentedControl, GroupErrorLine, ConsentBlock, PushPrimingCard, PhotoAvatar, ThemeSwitch), each drawing Void and Paddock side by side; decisions 20 (default theme System) and 21 (required consent checkbox edge `ink-3`); a Theme switch row in the Motion registry; Components.md and `DESIGN.md` updated to match.
+
+**Changed**
+- `apps/mobile/components/profile-setup/wizard-progress.tsx`: the pip track is now the exported `WizardPips`, shared by `WizardProgress` (look unchanged) and `StepBar`.
+- Review fixes (S4 round 1):
+  - `useKeyboardHeight` on Android lifts by the keyboard's top to the physical bottom of the screen (`androidKeyboardLift`: `Dimensions.get("screen").height - endCoordinates.screenY`), re-measured on every DidShow. RN's `endCoordinates.height` leaves out the navigation bar under the keyboard on Android 11+ (48dp on 3-button nav), which left "Continue" behind the keyboard. `PinnedCtaBar` adds no safe-area padding while the keyboard is up.
+  - `StepBar`: the counter stays on one line, at least 52pt wide and growing to fit "4 OF 4" at the 1.3x cap; `WizardPips` pips may shrink on a narrow track (320pt phone at a large text size), so the old wizard looks the same.
+  - `ConsentBlock` API: `showError: boolean` is replaced by `errorAttempt: number` (0 = no error; add 1 on each failed CTA tap, reset to 0 once both are ticked). Every failed tap moves focus to the first unticked box again, through `apps/mobile/lib/a11y/focus.ts` (new, `focusForAccessibility`: iOS `sendAccessibilityEvent(ref, "focus")`, Android `setAccessibilityFocus(findNodeHandle(ref))`). A missed box's hint is "Required. Tick both boxes to continue" (`CONSENT_COPY.requiredHint`).
+  - `GroupErrorLine` stays mounted (empty, no height, without a message) and only its content changes, so Android's live region announces each new message; new `announce` prop (default true) for the iOS announcement, off in `ConsentBlock` where the focus move would cut it off.
+  - `InsetFormRow` gets the label to assistive tech: a single control child (an input, a chip button) takes `accessibilityLabel = label` unless it sets its own; a text-only row is one accessible element read as "label, value" (new `a11y` prop, `"control"` or `"value"`, to override the default).
+  - `PUSH_PRIMING_COPY.body` uses a curly apostrophe ("we’ll"), as on the board.
+  - Docs: the ThemeSwitch card, `Motion.md` and `DESIGN.md` "Theme switch" row now describe S3's `ThemeDip` exactly (old-theme veil in, swap, new-theme veil out, 100ms linear each, a 300ms safety wait, no dip when the scheme does not change, Reduce Motion cut); the ConsentBlock, GroupErrorLine, InsetFormGroup, PinnedCtaBar and StepBar cards follow the changes above.
+
 ### Web: /android
 
 **Changed**

@@ -30,6 +30,14 @@ Three token channels exist in code, and the kit draws all three from the same to
 | A busy action | `Button busy` (the busy-button pattern) | a spinner next to a button |
 | A picker | `SearchSelect` (`NativeSelect` wraps it) | shadcn `Select` (deleted, WP4) |
 | A sheet | `Sheet` or a `BottomSheetModal` spreading `useSheetChrome()` with `SheetBackdrop` (`components/ui/sheet.tsx`); an RN `Modal` picker uses `SHEET_RADIUS`, `panel`, `ON_MEDIA.scrim` and `useModalAnimation("slide")` | gorhom's default 15px radius, a sheet's own background, handle or black backdrop literal |
+| A short form of related fields (signup) | `InsetFormGroup` + `InsetFormRow` (mobile only) | a stack of FormFields inside one Plate |
+| A required choice of two or three (signup) | `SegmentedControl` (mobile only) | a row of Chips, a red selected segment |
+| One error for a group of fields or boxes | `GroupErrorLine` (`negative`, alert role) | a toast, or an error under every field |
+| A step's primary action above the keyboard | `PinnedCtaBar` (mobile only), the last child after a flex-1 ScrollView | an absolutely positioned bar over the form |
+| A signup step's back, progress and counter | `StepBar` (mobile only) | `AppHeader` with a title |
+| Terms and waiver consent at signup | `ConsentBlock` (required boxes edge `ink-3`, decision 21) | `selectionSurface` boxes (their `hairline-strong` edge is 2.23:1) |
+| The 112pt signup photo | `PhotoAvatar` (mobile only) | `ProfileAvatar` (80pt, the Profile tab) |
+| The appearance choice on Welcome | `ThemeSwitch` (Auto, Light, Dark; mobile only) | `ThemeSwitcherRow` (the Profile tab's settings row) |
 
 ## Families
 
@@ -111,9 +119,28 @@ Built from `fight-ui.tsx` and `fight-tokens.ts` on `usePalette()` and `ON_MEDIA`
 
 Cards (Match flow family): **Countdown**, **RatingMoment** (verdict rating card with the tap marks).
 
+### Signup G·K kit (mobile only)
+
+Built for the new signup flow (epic jits-643p, spec `specs/signup-gk/spec.md` section 9) and not shipped until that flow goes live behind its flag; none has a web twin (spec PM12). Every piece reads kit tokens only and draws in both themes.
+
+| Component | Path | Notes |
+|---|---|---|
+| `StepBar` | `components/ui/elo-system/step-bar.tsx` | 48pt: 44pt back chevron (`ink-2`, label "Back"; hidden on step 1, a `leading` slot takes it), `WizardPips` (`signal-red` done and current, decision 12), mono "N of 4" capped at 1.3x |
+| `WizardPips` | `components/profile-setup/wizard-progress.tsx` | The pip track (`progressbar`), shared by the old `WizardProgress` (look unchanged) and `StepBar` |
+| `PinnedCtaBar` | `components/ui/elo-system/pinned-cta-bar.tsx` | `panel` fill, `hairline` top edge, padding 14/16; rides above the keyboard via `useKeyboardHeight` (`lib/layout/use-keyboard-height.ts`: iOS will-events on the keyboard curve, Android did-events under edge-to-edge) |
+| `InsetFormGroup`, `InsetFormRow` | `components/ui/elo-system/inset-form-group.tsx` | `plate` card, `hairline` edge, radius 4; rows 52pt with a 112pt label column; `hairline-faint` dividers inset 14 |
+| `SegmentedControl` | `components/ui/elo-system/segmented-control.tsx` | 44pt segments, the selected state of decision 9, radiogroup of radios with `checked`, `select` haptic |
+| `GroupErrorLine` | `components/ui/elo-system/group-error-line.tsx` | CircleAlert 16 + Inter 500 callout in `negative`; alert role, announced on iOS |
+| `ConsentBlock` | `components/onboarding/consent-block.tsx` (+ `consent-row.tsx`, `consent-waiver.tsx`, `consent-copy.ts`) | Waiver plate with the Section 5 link, two required boxes (`ink-3` edge, decision 21), missed state in `negative`, focus to the first unticked box; `ConsentVersionLine` for the pinned bar |
+| `PushPrimingCard` | `components/onboarding/push-priming-card.tsx` | `plate` card, 44pt bell box, title header; actions live in the PinnedCtaBar |
+| `PhotoAvatar` | `components/onboarding/photo-avatar.tsx` | 112pt square, initials on `plate-bright` with a camera mark, Google source line (the G keeps Google's colors), ghost Change photo / Remove / Add photo |
+| `ThemeSwitch` | `components/ui/elo-system/theme-switch.tsx` | Built in slice S3: Auto / Light / Dark, 136 x 34, radiogroup "Appearance"; default Auto (decision 20) |
+
+Cards: **StepBar** (Navigation), **PinnedCtaBar** (Actions), **InsetFormGroup**, **SegmentedControl**, **GroupErrorLine**, **ConsentBlock**, **ThemeSwitch** (Forms), **PushPrimingCard** (Surfaces), **PhotoAvatar** (Identity).
+
 ## Canonical kit set
 
-The 32 cards in `components/`, by family (the `group` on each card). The cover (`components/Cover/`) is a preview only and is not counted.
+The 41 cards in `components/`, by family (the `group` on each card). The cover (`components/Cover/`) is a preview only and is not counted.
 
 | Family | Card | RN source |
 |---|---|---|
@@ -149,6 +176,15 @@ The 32 cards in `components/`, by family (the `group` on each card). The cover (
 | Arena | ChallengeStrip (incoming, afterglow edge cooled) | `components/arena/mat-board.tsx`, `afterglow-edge.tsx` |
 | Match flow | Countdown | `components/match-flow/countdown/countdown.tsx` |
 | Match flow | RatingMoment (verdict rating card and the tap) | `components/match-flow/verdict/rating-moment.tsx` |
+| Actions | PinnedCtaBar (signup, mobile only) | `components/ui/elo-system/pinned-cta-bar.tsx` |
+| Navigation | StepBar (signup, mobile only) | `components/ui/elo-system/step-bar.tsx` |
+| Surfaces | PushPrimingCard (signup, mobile only) | `components/onboarding/push-priming-card.tsx` |
+| Forms | InsetFormGroup (signup, mobile only) | `components/ui/elo-system/inset-form-group.tsx` |
+| Forms | SegmentedControl (signup, mobile only) | `components/ui/elo-system/segmented-control.tsx` |
+| Forms | GroupErrorLine (signup, mobile only) | `components/ui/elo-system/group-error-line.tsx` |
+| Forms | ConsentBlock (signup, mobile only) | `components/onboarding/consent-block.tsx` |
+| Forms | ThemeSwitch (Welcome, mobile only) | `components/ui/elo-system/theme-switch.tsx` |
+| Identity | PhotoAvatar (signup, mobile only) | `components/onboarding/photo-avatar.tsx` |
 
 ## Web parity
 
