@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+### Mobile: signup G·K last QA fixes (epic jits-643p, beads jits-643p.9, jits-643p.13, jits-643p.14, jits-643p.15)
+
+**Added**
+- `apps/mobile/components/onboarding/onboarding-title.tsx` (new): `OnboardingTitle`, the one title of every signup screen (Welcome, Email, Agreement, About you, Your game, Where you train, You're in) and Reset password, capped at 2x Dynamic Type (`ONBOARDING_TITLE_MAX_FONT_SCALE`) so headings wrap at word boundaries at the largest text sizes; identical at the default size. `__tests__/components/onboarding/onboarding-title-guard.test.ts` fails if a signup screen writes `text-headline-2xl` outside it (jits-643p.15).
+- `apps/mobile/lib/auth/hooks.ts`: `SIGNED_OUT_HREF` (`"/"`, the launch gate) and the pure `requireAthleteRedirect()` behind `useRequireAthlete`.
+- `apps/mobile/components/ui/search-select.tsx`, `components/profile-setup/city-autocomplete.tsx`: optional `triggerMaxFontSizeMultiplier` (default unchanged, no cap) for the closed field's text.
+
+**Changed**
+- `apps/mobile/components/onboarding/starting-number.tsx`: the You're in 1500 never wraps or breaks: one line, capped at 1.3x Dynamic Type, shrinking to fit on narrow phones; its accessibility label is unchanged (jits-643p.14).
+- Largest text sizes (jits-643p.15): Welcome's "Already have an account? Sign in" wraps inside a row that grows from 44pt (capped at 2x) instead of running off the screen (`components/onboarding/welcome-actions.tsx`); Agreement's Sign out stays on one line at the step bar's 1.3x cap (`components/onboarding/agreement-sign-out.tsx`); inset row labels cap at 2x (`components/ui/elo-system/inset-form-group.tsx`, `INSET_ROW_LABEL_MAX_FONT_SCALE`); the date of birth chip grows with its text, caps at 2x and shrinks to fit one line (`components/onboarding/dob-chip.tsx`); Where you train's City field caps at 2x so its 42pt row never clips the city (`components/onboarding/train-city-group.tsx`).
+- Signing out from inside the app now goes through the launch gate (`/`) instead of straight to Login, so with `signup_gk` on the signed-out front door is Welcome (owner decision) and with it off it is Login as before: `useRequireAthlete` (Profile sign-out, an expired session), Settings sign-out and account deletion (`app/(app)/settings/index.tsx`, `app/(app)/settings/delete-account.tsx`). The old signup files (spec PM4) are untouched (jits-643p.9).
+- `apps/mobile/lib/onboarding/use-dob-settle.ts`: Done with every touched wheel settled no longer commits at once when the finger lifted under 700 ms ago; it waits for the quiet window once the lift is 700 ms old (any change before then leaves it to the 2 s cap), as the wait path already did (jits-643p.9).
+- `apps/mobile/lib/invites/use-invite-attribution.ts`: `onAttributed` and `onSettled` receive the user id the call was made for (invite setup ignores it, unchanged); `lib/onboarding/use-invite-onboarding.ts` drops a reply for a user who is no longer signed in, so a slow attribution for the last account never starts a lookup or ends the wait for the next one (jits-643p.9).
+- `tools/qa/signup-gk/RUNBOOK.md`, `specs/signup-gk/spec.md`: TH-06 expects no dip when Auto would not change the shown theme; RP-07 expects the other signed-in account to stay signed in with "Back to Home" and be signed out only on "Send a new link" (documented decision in spec 5.3: the expired-link error carries no account); E-04 notes the confirmation link opening `localhost` as pre-existing and out of scope; spec 6.2 lists the in-app signed-out route.
+
+**Fixed**
+- `apps/mobile/app/(auth)/forgot-password.tsx`: the back chevron works with no history (a cold link, a cleared stack): it falls back to the launch gate, which picks Welcome or Login by the flag (jits-643p.13).
+
 ### Mobile: signup G·K S10 QA fixes (epic jits-643p, beads jits-643p.9, jits-643p.12)
 
 **Added**

@@ -189,7 +189,7 @@ Welcome "What's your number?" with Continue with Apple (iOS), Continue with Goog
 | E-01 | SIM EMU | Flag on. Welcome > Continue with email. Enter `qa+gk1@example.com` and an 8+ character password, Continue. | No "Account created" screen; straight to Agreement (1 of 4). `signup_submitted` sent. |
 | E-02 | SIM | Email screen: invalid email; 7-character password; Show/Hide. | "Enter a valid email."; the 8-character rule shown as an error, no request sent; Show reveals and Hide masks; Continue stays tappable (never a dead button). |
 | E-03 | SIM | Email screen with an email that already has an account. | "There's already an account with this email." with "Sign in instead"; it opens Login with the email prefilled. |
-| E-04 | SIM | Email screen on a backend with confirmations ON (there is no staging: set `enable_confirmations = true` in the local `config.toml`, a local uncommitted edit, and restart). | The existing confirm-email content ("Check Your Email") as the fallback; after confirming, sign in lands in the resolver. |
+| E-04 | SIM | Email screen on a backend with confirmations ON (there is no staging: set `enable_confirmations = true` in the local `config.toml`, a local uncommitted edit, and restart). | The existing confirm-email content ("Check Your Email") as the fallback; after confirming, sign in lands in the resolver. Known and out of scope: the confirmation link in the email opens `localhost` in a browser instead of the app (pre-existing; the local backend's site URL, not this flow). |
 | E-05 | SIM EMU | Email screen: focus each field. | Keyboard appearance matches the app theme; the pinned Continue sits above the keyboard and never covers a field. |
 
 ### 4.3 Google and Apple
@@ -308,7 +308,7 @@ Prerequisite: the redirect allowlist edit in 2.1. Send the mail from Login > For
 | RP-04 | SIM | 8+ characters, Save password. | Toast "Password updated"; Home (a pending athlete goes to the resolver with the flag on, or `/profile-setup` with it off). Sign out, sign in with the new password. |
 | RP-05 | SIM | Open the same link again; and a link older than 1 hour. | "This link has expired or was already used." with "Send a new link", which opens Forgot password (one auth stack, no bounce Home). |
 | RP-06 | SIM | Signed in as account B, open account A's link. | B is signed out under the screen (not sent to Sign in); the screen shows A's email; saving signs A in and goes Home. |
-| RP-07 | SIM | Signed in as B, open a DEAD link for A. | B is signed out, the expired state shows, the back label reads "Back to sign in"; Back leaves the screen and lands on Sign in. |
+| RP-07 | SIM | Signed in as B, open a DEAD link for A. | B stays signed in, the expired state shows, and the back label reads "Back to Home" (Back goes Home as B). B is signed out only on "Send a new link", which opens Forgot password. Decision (spec 5.3): the expired-link error carries no account, so the app cannot tell A's dead link from B's and never signs B out on it alone. |
 | RP-08 | SIM | Open a valid link, then tap Back before saving. | Signed in by the link: "Back to Home" goes Home cleanly. |
 | RP-09 | SIM | Repeat RP-01 and RP-04 with the flag off. | Same screen and behaviour. |
 | RP-10 | SIM | Light and dark. | Keyboard appearance matches the theme on both fields. |
@@ -323,7 +323,7 @@ Prerequisite: the redirect allowlist edit in 2.1. Send the mail from Login > For
 | TH-03 | SIM | Stored Light, phone dark: kill and relaunch. Then stored Dark, phone light. | The stored choice from the first frame; the gate opens well under 400 ms. |
 | TH-04 | SIM | Welcome Appearance switch: Auto, Light, Dark. | Each tap dips through the old theme's void (about 100 ms out, 100 ms in), the select haptic plays (device), and the choice persists across a relaunch. `theme_changed {preference, surface: "welcome"}` once per real change, after the choice is saved. |
 | TH-05 | SIM | Profile > Account theme row. | Auto, Light, Dark in that order (Contrast, Sun, Moon icons), radios; shows Auto on a fresh install. `theme_changed {surface: "profile"}`. |
-| TH-06 | SIM | Light to Auto on a phone that is light (unchanged). | A dip of about 500 ms of void (100 in, 300 swap timeout, 100 out); acceptable, known. |
+| TH-06 | SIM | Light to Auto on a phone that is light (unchanged). | No dip: the shown theme does not change, so the switch saves Auto without a veil. |
 | TH-07 | SIM | Dark to Auto on a dark phone; then switch the phone to light. | The veil lifts in the dark void (no appearance event); the later phone change cuts to light with no extra dip. |
 | TH-08 | SIM | Under Light, change the phone appearance; then choose Auto. | The app stays Light while overridden; Auto follows the phone's new setting. |
 | TH-09 | SIM EMU | Status bar and keyboard in both themes on Welcome, Email, every step and Reset. | Status bar readable; `keyboardAppearance` matches. |

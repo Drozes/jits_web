@@ -109,7 +109,11 @@ When a pending invite exists (`usePendingInvite`), the same screens run with the
 
 ### 5.3 Reset password (G-10, not flagged)
 
-New root route `app/reset-password.tsx`: "Choose a new password", "For {email}", New password + Show, "At least 8 characters", "Save password". On success: toast "Password updated", the athlete is signed in and goes Home (or the resolver, if still pending). Recovery link handling: `lib/deep-links/system-path.ts` rewrites `reset-password` to `/reset-password` instead of `/login`, keeping the token fragment or query; the screen exchanges it for a session (`supabase.auth.exchangeCodeForSession` for PKCE codes, or `setSession` from the fragment tokens, whichever the current `resetPasswordForEmail` redirect produces; the builder confirms on a real link), then `supabase.auth.updateUser({ password })`. An expired or used link shows an inline error with "Send a new link" (to `/forgot-password`). This closes jits-r75.12's in-app half; the Apple Private Relay sender work stays an ops item.
+New root route `app/reset-password.tsx`: "Choose a new password", "For {email}", New password + Show, "At least 8 characters", "Save password". On success: toast "Password updated", the athlete is signed in and goes Home (or the resolver, if still pending). Recovery link handling: `lib/deep-links/system-path.ts` rewrites `reset-password` to `/reset-password` instead of `/login`, keeping the token fragment or query; the screen exchanges it for a session (`supabase.auth.exchangeCodeForSession` for PKCE codes, or `setSession` from the fragment tokens, whichever the current `resetPasswordForEmail` redirect produces; the builder confirms on a real link), then `supabase.auth.updateUser({ password })`. An expired or used link shows an inline error with "Send a new link" (to `/forgot-password`).
+
+**A dead link opened while another account is signed in (decision, S10 QA, RP-07):** the expired or used link error carries no account, so the app cannot tell whether the dead link was for the signed-in athlete (B) or someone else (A). B therefore stays signed in: the expired state shows with the back label "Back to Home" (Back goes Home as B), and B is signed out only when they tap "Send a new link" (the recovery sign-out keeps the reset screen in charge of navigation, then Forgot password opens). A valid link for A still signs B out under the screen (RP-06).
+
+This closes jits-r75.12's in-app half; the Apple Private Relay sender work stays an ops item.
 
 ## 6. The flag
 
@@ -137,6 +141,8 @@ New root route `app/reset-password.tsx`: "Choose a new password", "For {email}",
 | Signed in, active | `/(app)/(home)` | `/(app)/(home)` |
 | Login "Register" | `/signup` | `/onboarding/welcome` |
 | Edit Profile | `/profile-setup` | `/profile-setup` (unchanged) |
+| Signed out from inside the app (Profile or Settings sign-out, account deletion, an expired session) | `/` (the launch gate), which routes as "Signed out" above: `/login` (or `/signup` with a pending invite) | `/` (the launch gate): `/onboarding/welcome` (owner decision, S10 QA: Welcome is the signed-out front door) |
+| Forgot password back with no history | `/` (the launch gate) | `/` (the launch gate) |
 
 `/onboarding` (`app/onboarding/index.tsx`) is the resolver screen: it loads state, calls the pure resolver and `router.replace`s to the step. Each step screen also runs the resolver on mount and redirects if it is not the right step (so a deep link or a stale back stack cannot skip Agreement).
 
