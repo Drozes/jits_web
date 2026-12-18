@@ -140,14 +140,65 @@ describe("Done while a wheel is still settling (jits-643p.12)", () => {
     expect(onDone).toHaveBeenCalledWith(opening, true);
   });
 
-  it("commits at once when the last touch has already settled", () => {
+  it("commits at once when the last touch has settled and the lift is past the minimum spin", () => {
     const onDone = jest.fn();
     open(onDone);
     fireEvent(wheels(), "touchStart");
     fireEvent(wheels(), "touchEnd");
     act(() => mockPickerOnChange?.({ type: "set" }, moved));
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_MIN_SPIN_MS));
     fireEvent.press(screen.getByTestId("dob-sheet-done"));
     expect(onDone).toHaveBeenCalledWith(moved, true);
+  });
+
+  describe("Done right after the lift with the count settled (jits-643p.9 QA)", () => {
+    it("waits for the minimum spin plus the quiet window, then commits the newest date", () => {
+      const onDone = jest.fn();
+      open(onDone);
+      fireEvent(wheels(), "touchStart");
+      fireEvent(wheels(), "touchEnd");
+      act(() => mockPickerOnChange?.({ type: "set" }, moved)); // one change for the one touch
+      act(() => jest.advanceTimersByTime(100));
+      fireEvent.press(screen.getByTestId("dob-sheet-done"));
+      expect(onDone).not.toHaveBeenCalled();
+      expect(screen.getByTestId("dob-sheet-done").props.accessibilityState).toEqual({ busy: true });
+      act(() => jest.advanceTimersByTime(DOB_SETTLE_MIN_SPIN_MS - 100 + DOB_SETTLE_QUIET_MS - 1));
+      expect(onDone).not.toHaveBeenCalled();
+      act(() => jest.advanceTimersByTime(1));
+      expect(onDone).toHaveBeenCalledTimes(1);
+      expect(onDone).toHaveBeenCalledWith(moved, true);
+    });
+
+    it("a further change inside the minimum spin cancels the early commit; the cap commits the newest date", () => {
+      const onDone = jest.fn();
+      open(onDone);
+      fireEvent(wheels(), "touchStart");
+      fireEvent(wheels(), "touchEnd");
+      act(() => mockPickerOnChange?.({ type: "set" }, moved));
+      fireEvent.press(screen.getByTestId("dob-sheet-done"));
+      act(() => jest.advanceTimersByTime(200));
+      act(() => mockPickerOnChange?.({ type: "set" }, later)); // another wheel lands
+      act(() => jest.advanceTimersByTime(DOB_SETTLE_MAX_MS - 200 - 1));
+      expect(onDone).not.toHaveBeenCalled();
+      act(() => jest.advanceTimersByTime(1));
+      expect(onDone).toHaveBeenCalledTimes(1);
+      expect(onDone).toHaveBeenCalledWith(later, true);
+    });
+
+    it("a change past the minimum spin while waiting restarts the quiet window from that change", () => {
+      const onDone = jest.fn();
+      open(onDone);
+      fireEvent(wheels(), "touchStart");
+      fireEvent(wheels(), "touchEnd");
+      act(() => mockPickerOnChange?.({ type: "set" }, moved));
+      fireEvent.press(screen.getByTestId("dob-sheet-done"));
+      act(() => jest.advanceTimersByTime(DOB_SETTLE_MIN_SPIN_MS + 100));
+      act(() => mockPickerOnChange?.({ type: "set" }, later));
+      act(() => jest.advanceTimersByTime(DOB_SETTLE_QUIET_MS - 1));
+      expect(onDone).not.toHaveBeenCalled();
+      act(() => jest.advanceTimersByTime(1));
+      expect(onDone).toHaveBeenCalledWith(later, true);
+    });
   });
 
   it("commits at once when the last lift is older than the cap", () => {
@@ -275,13 +326,14 @@ describe("Done while a wheel is still settling (jits-643p.12)", () => {
       expect(onDone).toHaveBeenCalledWith(moved, true);
     });
 
-    it("commits at once when both flung wheels have settled", () => {
+    it("commits at once when both flung wheels have settled and the lift is past the minimum spin", () => {
       const onDone = jest.fn();
       open(onDone);
       flick();
       flick();
       act(() => mockPickerOnChange?.({ type: "set" }, moved));
       act(() => mockPickerOnChange?.({ type: "set" }, later));
+      act(() => jest.advanceTimersByTime(DOB_SETTLE_MIN_SPIN_MS));
       fireEvent.press(screen.getByTestId("dob-sheet-done"));
       expect(onDone).toHaveBeenCalledWith(later, true);
     });

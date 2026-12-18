@@ -23,7 +23,11 @@ import * as React from "react";
  *    hint). Two wheels flung one after the other are two touches, so the
  *    month settling alone does not read as settled while the year still
  *    spins (review fix, jits-643p.9).
- *  - Done with every touch matched commits at once.
+ *  - Done with every touch matched commits at once, provided the last finger
+ *    lift is at least `DOB_SETTLE_MIN_SPIN_MS` old (or the wheels were never
+ *    touched). Within that window it waits as below, with the quiet window
+ *    armed to open once the lift is old enough (jits-643p.9 QA): a change
+ *    reported right after the lift is no proof the spin ended.
  *  - Done otherwise waits: the sheet stays open with Done busy and the wheels
  *    take no new touch (the sheet sets `pointerEvents="none"` while
  *    `settling`), so a new drag cannot race the commit. A short quiet window
@@ -155,12 +159,17 @@ export function useDobSettle({
 
   const done = React.useCallback(() => {
     if (waiting.current) return;
-    if (unsettled.current === 0) {
+    const now = Date.now();
+    const sinceLift = now - liftedAt.current;
+    const hintSettled = unsettled.current === 0 && !fingerDown.current;
+    // Settled per the hint and either never lifted (untouched) or lifted long
+    // enough ago that the settle can be trusted: commit at once.
+    if (hintSettled && (liftedAt.current === 0 || sinceLift >= DOB_SETTLE_MIN_SPIN_MS)) {
       commit();
       return;
     }
-    const from = fingerDown.current ? Date.now() : liftedAt.current;
-    const wait = from + DOB_SETTLE_MAX_MS - Date.now();
+    const from = fingerDown.current ? now : liftedAt.current;
+    const wait = from + DOB_SETTLE_MAX_MS - now;
     if (wait <= 0) {
       commit();
       return;
@@ -168,6 +177,11 @@ export function useDobSettle({
     waiting.current = true;
     setSettling(true);
     cap.current = setTimeout(commit, wait);
+    // Settled per the hint but within the minimum spin of the lift: the quiet
+    // window opens once the lift is DOB_SETTLE_MIN_SPIN_MS old, so a wheel
+    // still turning gets that long to report (any change in between cancels
+    // it, leaving the cap, as in onChange).
+    if (hintSettled) quiet.current = setTimeout(commit, DOB_SETTLE_MIN_SPIN_MS - sinceLift + DOB_SETTLE_QUIET_MS);
   }, [commit]);
 
   return { value, settling, onChange, touchHandlers, done };
