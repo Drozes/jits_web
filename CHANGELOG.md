@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Web: public Android beta download page (hotfix to main)
+
+Beta testers install the Android app by sideloading an APK while the Google Play listing waits for approval.
+
+**Added**
+- `apps/web/app/android/page.tsx` and `apps/web/components/android-beta/` (new): the unlisted (`noindex, nofollow`) page "ELO RATED for Android (beta)" with a Download for Android button, the four install steps (Chrome warning, allow installs from Chrome, Install, Play Protect), a Samsung Auto Blocker callout, an "Already installed?" note, a collapsible "Verify the download" section with the signing certificate SHA-256 fingerprint and a link to the GitHub release checksum, and, for iPhone visitors only, a note linking to the App Store (`APP_STORE_URL` from `apps/web/lib/app-links.ts`).
+- `apps/web/app/android/download/route.ts` (new): a `302` with `Cache-Control: no-store` to the APK on the `android-beta` GitHub release (`apps/web/lib/android-beta.ts`; override with `NEXT_PUBLIC_ANDROID_APK_URL`, an https URL, at build time).
+
+**Changed**
+- `apps/web/lib/supabase/public-paths.ts`: `/android` (and everything below it) is in `PUBLIC_PATHS` and `LOCKED_ALLOWED_PATHS`, so the page and the download serve signed out whether the web app is locked or not. `/androidx` and similar stay blocked.
+- `apps/web/public/.well-known/assetlinks.json`: the `PLACEHOLDER_SHA256_FINGERPRINT` is replaced by the real signing certificate fingerprint (`docs/universal-links-setup.md` updated).
+
 ### Mobile: PostHog product analytics, slice A foundation (jits-r75.10.1.1)
 
 OTA-eligible (spec `specs/posthog-analytics/spec.md` section 3): the only dependency added is `posthog-react-native` `5.2.0` (exact pin, pure JS; every optional native peer it uses is already in the 1.0 and 1.1 binaries, and `expo-localization` stays absent). iOS and Android `expo-modules-autolinking resolve` and `react-native-config` output are identical before and after the install. No `app.json`, `eas.json`, `metro.config.js`, `babel.config.js` or config plugin change; `app.config.js` only gains two optional `extra` keys. Analytics is off without `EXPO_PUBLIC_POSTHOG_KEY` (and in dev unless `EXPO_PUBLIC_POSTHOG_DEV=1`), so this ships dark until the key is set in the EAS environment.

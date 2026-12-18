@@ -4,7 +4,7 @@
     "target": {
       "namespace": "android_app",
       "package_name": "com.elorated.mobile",
-      "sha256_cert_fingerprints": ["PLACEHOLDER_SHA256_FINGERPRINT"]
+      "sha256_cert_fingerprints": ["B6:E4:B0:9A:E1:4A:0F:6A:8A:8A:5E:75:72:9E:16:A7:32:07:89:57:EA:52:9B:F7:1F:5A:38:62:52:CF:0C:D0"]
     }
   }
 ]
