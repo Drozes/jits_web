@@ -1,0 +1,112 @@
+/**
+ * The generic signup step save: one profile write through the typed
+ * wrapper, the fresh row handed to the auth context before the caller
+ * navigates, inline error copy, and no double write on a double tap.
+ *
+ * Source: apps/mobile/lib/onboarding/use-step-save.ts
+ */
+import { act, renderHook } from "@testing-library/react-native";
+
+const mockRefreshAthlete = jest.fn();
+let mockAthlete: { id: string } | null = { id: "a1" };
+jest.mock("@/lib/auth/hooks", () => ({
+  useAuth: () => ({ athlete: mockAthlete, refreshAthlete: mockRefreshAthlete }),
+}));
+jest.mock("@/lib/supabase/client", () => ({ supabase: { tag: "client" } }));
+const mockUpdate = jest.fn();
+jest.mock("@jits/shared/api/athlete-profile", () => ({
+  updateMyAthleteProfile: (...a: unknown[]) => mockUpdate(...a),
+}));
+
+import { STEP_SAVE_COPY, useStepSave } from "@/lib/onboarding/use-step-save";
+
+const row = { id: "a1", first_name: "Ana" };
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockAthlete = { id: "a1" };
+  mockRefreshAthlete.mockResolvedValue(true);
+  mockUpdate.mockResolvedValue({ ok: true, data: row });
+});
+
+it("writes the fields for the signed-in athlete and refreshes auth with the returned row", async () => {
+  const { result } = renderHook(() => useStepSave());
+  let ok = false;
+  await act(async () => {
+    ok = await result.current.save({ first_name: "Ana" });
+  });
+  expect(ok).toBe(true);
+  expect(mockUpdate).toHaveBeenCalledWith({ tag: "client" }, "a1", { first_name: "Ana" });
+  expect(mockRefreshAthlete).toHaveBeenCalledWith(row);
+  expect(result.current.error).toBeNull();
+  expect(result.current.saving).toBe(false);
+});
+
+it("a second tap while saving writes nothing", async () => {
+  let resolve!: (v: unknown) => void;
+  mockUpdate.mockReturnValue(new Promise((r) => (resolve = r)));
+  const { result } = renderHook(() => useStepSave());
+  let first!: Promise<boolean>;
+  let second = true;
+  await act(async () => {
+    first = result.current.save({ gender: "M" });
+    second = await result.current.save({ gender: "M" });
+  });
+  expect(second).toBe(false);
+  expect(result.current.saving).toBe(true);
+  await act(async () => {
+    resolve({ ok: true, data: row });
+    await first;
+  });
+  expect(mockUpdate).toHaveBeenCalledTimes(1);
+  expect(result.current.saving).toBe(false);
+});
+
+it("a failed write shows the generic line and does not refresh", async () => {
+  mockUpdate.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "x" } });
+  const { result } = renderHook(() => useStepSave());
+  let ok = true;
+  await act(async () => {
+    ok = await result.current.save({ gender: "M" });
+  });
+  expect(ok).toBe(false);
+  expect(result.current.error).toBe(STEP_SAVE_COPY.generic);
+  expect(mockRefreshAthlete).not.toHaveBeenCalled();
+  act(() => result.current.clearError());
+  expect(result.current.error).toBeNull();
+});
+
+it("an Instagram CHECK violation names the handle", async () => {
+  mockUpdate.mockResolvedValue({
+    ok: false,
+    error: { code: "UNKNOWN", message: "x", raw: { code: "23514", message: 'violates check constraint "chk_athletes_instagram_handle"' } },
+  });
+  const { result } = renderHook(() => useStepSave());
+  await act(async () => {
+    await result.current.save({ instagram_handle: "bad" });
+  });
+  expect(result.current.error).toBe(STEP_SAVE_COPY.instagram);
+});
+
+it("a thrown write is caught as the generic line", async () => {
+  mockUpdate.mockRejectedValue(new Error("network"));
+  const { result } = renderHook(() => useStepSave());
+  let ok = true;
+  await act(async () => {
+    ok = await result.current.save({ gender: "F" });
+  });
+  expect(ok).toBe(false);
+  expect(result.current.error).toBe(STEP_SAVE_COPY.generic);
+});
+
+it("with no athlete row it writes nothing", async () => {
+  mockAthlete = null;
+  const { result } = renderHook(() => useStepSave());
+  let ok = true;
+  await act(async () => {
+    ok = await result.current.save({ gender: "F" });
+  });
+  expect(ok).toBe(false);
+  expect(mockUpdate).not.toHaveBeenCalled();
+  expect(result.current.error).toBe(STEP_SAVE_COPY.generic);
+});
