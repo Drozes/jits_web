@@ -194,7 +194,7 @@ Cross cases, all safe because both flows write the same `athletes` columns and t
 `apps/mobile/lib/onboarding/resolve-step.ts`, `resolveOnboardingStep(state) -> step`, where state is `{ signedIn, athlete (row or null), hasCurrentAcceptance, hasLegacyAck, justActivated }`:
 
 1. Not signed in: `welcome`.
-2. Athlete row missing: retry the load once (the trigger may lag the session by a moment), then `agreement` with an insert fallback as the old wizard does.
+2. Athlete row missing: retry the load once (the trigger may lag the session by a moment), then `agreement`. The server creates the missing row inside `record_legal_acceptance` when Agreement records; the client never inserts one (athletes has no client INSERT policy). Agreement always calls the RPC, whatever the guard found, then refreshes the athlete when the guard had no row. A `no_athlete` refusal then means server-side creation failed and shows its own copy ("We couldn't find your profile. Try again.").
 3. Athlete active: `done` if `justActivated` in this session, else `home` (or `invite-claim` when an invite is pending).
 4. No current-version acceptance: `agreement`.
 5. Missing first_name, last_name or date_of_birth: `about`.

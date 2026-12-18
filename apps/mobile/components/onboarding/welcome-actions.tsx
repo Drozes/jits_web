@@ -1,15 +1,16 @@
 import * as React from "react";
 import { ActivityIndicator, Text, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import * as AppleAuthentication from "expo-apple-authentication";
 import { Button, BUTTON_HEIGHT, DISABLED_OPACITY } from "@/components/ui/elo-system/button";
 import { StatePressable } from "@/components/ui/state-pressable";
 import { GoogleMark } from "@/components/onboarding/google-mark";
+import { toast } from "@/components/ui";
 import { useAppleSignInAvailable } from "@/lib/auth/apple";
 import { APPLE_SIGN_IN_ENABLED } from "@/lib/env";
 import { startSignupAttempt } from "@/lib/onboarding/latch";
 import { LOGIN_HREF, ONBOARDING_EMAIL_HREF } from "@/lib/onboarding/routes";
-import { useWelcomeSso } from "@/lib/onboarding/use-welcome-sso";
+import { WELCOME_GENERIC_ERROR, useWelcomeSso } from "@/lib/onboarding/use-welcome-sso";
 import { useResolvedColorScheme } from "@/lib/theme/use-theme";
 
 /**
@@ -21,7 +22,9 @@ import { useResolvedColorScheme } from "@/lib/theme/use-theme";
  *
  * While an SSO sign-in runs, its button shows busy (Apple's own button cannot
  * draw a spinner, so it dims under one) and "Continue with email" is
- * disabled; a double tap on "Continue with email" pushes Email once.
+ * disabled. "Continue with email" pushes Email once: its guard stays set until
+ * Welcome loses focus, so a second tap during the push transition cannot
+ * stack Email twice (it is cleared on blur, and when the latch write fails).
  */
 export function WelcomeActions() {
   const router = useRouter();
@@ -31,15 +34,27 @@ export function WelcomeActions() {
   const emailInFlight = React.useRef(false);
   const appleBusy = busy === "apple";
 
+  // Welcome blurs once Email is on top: only then may the button push again.
+  useFocusEffect(
+    React.useCallback(
+      () => () => {
+        emailInFlight.current = false;
+      },
+      [],
+    ),
+  );
+
   const continueWithEmail = async () => {
     if (emailInFlight.current || busy) return;
     emailInFlight.current = true;
     try {
       await startSignupAttempt("gk");
-      router.push(ONBOARDING_EMAIL_HREF);
-    } finally {
+    } catch {
       emailInFlight.current = false;
+      toast.error(WELCOME_GENERIC_ERROR);
+      return;
     }
+    router.push(ONBOARDING_EMAIL_HREF);
   };
 
   return (

@@ -9,6 +9,9 @@ import { ONBOARDING_RESOLVER_HREF } from "./routes";
 
 export type WelcomeSsoMethod = "apple" | "google";
 
+/** Toasted when a Welcome action throws instead of answering (never raw error text). */
+export const WELCOME_GENERIC_ERROR = "Something went wrong. Try again.";
+
 type SsoOutcome = { kind: "signed_in" } | { kind: "cancelled" } | { kind: "error"; message: string };
 
 /**
@@ -18,7 +21,8 @@ type SsoOutcome = { kind: "signed_in" } | { kind: "cancelled" } | { kind: "error
  * landing differs: the tap starts a G·K signup attempt (latch, PM9), success
  * tracks `signed_in` with surface `welcome` and goes straight to the
  * onboarding resolver (no "Account created" stop). A cancel is silent, an
- * error toasts. One sign-in at a time: a second tap while one runs is ignored.
+ * error toasts (a throw anywhere toasts the generic copy). One sign-in at a
+ * time: a second tap while one runs is ignored.
  */
 export function useWelcomeSso() {
   const router = useRouter();
@@ -31,21 +35,27 @@ export function useWelcomeSso() {
       if (inFlight.current) return;
       inFlight.current = true;
       setBusy(method);
-      let outcome: SsoOutcome;
       try {
-        await startSignupAttempt("gk");
-        outcome = method === "apple" ? await apple() : await google(signInWithGoogle);
-      } finally {
-        inFlight.current = false;
-        setBusy(null);
+        let outcome: SsoOutcome;
+        try {
+          await startSignupAttempt("gk");
+          outcome = method === "apple" ? await apple() : await google(signInWithGoogle);
+        } finally {
+          inFlight.current = false;
+          setBusy(null);
+        }
+        if (outcome.kind === "cancelled") return;
+        if (outcome.kind === "error") {
+          toast.error(outcome.message);
+          return;
+        }
+        track("signed_in", { method, surface: "welcome" });
+        router.replace(ONBOARDING_RESOLVER_HREF);
+      } catch {
+        // Anything that throws (the latch write, an SSO call, routing): a
+        // generic toast, never an unhandled rejection or raw error text.
+        toast.error(WELCOME_GENERIC_ERROR);
       }
-      if (outcome.kind === "cancelled") return;
-      if (outcome.kind === "error") {
-        toast.error(outcome.message);
-        return;
-      }
-      track("signed_in", { method, surface: "welcome" });
-      router.replace(ONBOARDING_RESOLVER_HREF);
     },
     [router, signInWithGoogle],
   );

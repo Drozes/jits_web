@@ -16,7 +16,7 @@ jest.mock("@/lib/invites/use-pending-invite", () => ({ usePendingInvite: () => (
 const mockReplace = jest.fn();
 jest.mock("expo-router", () => {
   const { View } = jest.requireActual("react-native");
-  return { useRouter: () => ({ replace: mockReplace, push: jest.fn() }), Stack: View };
+  return { useRouter: () => ({ replace: mockReplace, push: jest.fn() }), useFocusEffect: jest.fn(), Stack: View };
 });
 jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 // The real step screens (S5) read the safe-area insets; there is no provider here.
@@ -28,13 +28,11 @@ const mockTrack = jest.fn();
 jest.mock("@/lib/analytics", () => ({ track: (...a: unknown[]) => mockTrack(...a), trackOnce: jest.fn() }));
 const mockGetPublicFlags = jest.fn();
 const mockGetMyLegalAcceptance = jest.fn();
-const mockEnsureRow = jest.fn();
 const mockRecord = jest.fn();
 jest.mock("@jits/shared/api/onboarding", () => ({
   ...jest.requireActual("@jits/shared/api/onboarding"),
   getPublicFlags: (...a: unknown[]) => mockGetPublicFlags(...a),
   getMyLegalAcceptance: (...a: unknown[]) => mockGetMyLegalAcceptance(...a),
-  ensureMyAthleteRow: (...a: unknown[]) => mockEnsureRow(...a),
   recordLegalAcceptance: (...a: unknown[]) => mockRecord(...a),
 }));
 const mockGetCurrentAthleteResult = jest.fn();
@@ -126,9 +124,9 @@ it("a missing athlete row is read once more before resolving to Agreement", asyn
   expect(mockGetCurrentAthleteResult).toHaveBeenCalledWith({}, "u1");
 });
 
-it("a row still missing after the retry: Agreement inserts it before recording", async () => {
-  mockAuth = { ...mockAuth, athlete: null };
-  mockEnsureRow.mockResolvedValue({ ok: true, data: { created: true } });
+it("a row still missing after the retry: Agreement records directly (the server makes the row) and refreshes the athlete", async () => {
+  const refreshAthlete = jest.fn(() => Promise.resolve(true));
+  mockAuth = { ...mockAuth, athlete: null, refreshAthlete };
   mockRecord.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "stop here" } });
   render(<OnboardingAgreementScreen />);
   await waitFor(() => expect(screen.getByTestId("onboarding-agreement")).toBeTruthy());
@@ -136,8 +134,18 @@ it("a row still missing after the retry: Agreement inserts it before recording",
   fireEvent.press(screen.getByTestId("consent-waiver"));
   fireEvent.press(screen.getByTestId("agreement-continue"));
   await act(async () => {});
-  expect(mockEnsureRow).toHaveBeenCalledWith({}, { authUserId: "u1", displayName: "Athlete_u1" });
   expect(mockRecord).toHaveBeenCalledTimes(1);
+  // A failed record does not refresh or route.
+  expect(refreshAthlete).not.toHaveBeenCalled();
+  mockRecord.mockResolvedValue({
+    ok: true,
+    data: { acceptedAt: "x", termsVersion: "t", privacyVersion: "p", alreadyRecorded: false, legacyAckWritten: true },
+  });
+  fireEvent.press(screen.getByTestId("agreement-continue"));
+  await act(async () => {});
+  expect(mockRecord).toHaveBeenCalledTimes(2);
+  expect(refreshAthlete).toHaveBeenCalledTimes(1);
+  expect(mockReplace).toHaveBeenCalledWith("/onboarding");
 });
 
 it("signed out: Welcome renders", async () => {

@@ -17,13 +17,11 @@
 
 ### Mobile: signup G·K S5 review fixes (jits-643p.4; behind `signup_gk`)
 
-**Added**
-- `packages/shared/src/api/onboarding.ts`: `ensureMyAthleteRow(supabase, { authUserId, displayName })`, the Agreement step's athlete-row insert fallback (spec 7.2 rule 2; `auth_user_id` and `display_name`, status takes its `pending` default; a unique violation, 23505, reads as an existing row), and `athleteFallbackDisplayName(user)` (the signup trigger's order: metadata display_name, first and last name, email local part, `Athlete_<id8>`). Tests in `onboarding.test.ts`.
-
 **Changed**
-- `apps/mobile/lib/onboarding/use-agreement-accept.ts`: inserts the athlete row before recording when the guard found none (`useOnboardingGuard` ready state now carries `hasAthlete`), and after a `no_athlete` refusal runs the fallback and records once more. `RPC_MISSING` shows the connection message instead of developer copy (the code is kept for logging). Busy is cleared in a `finally`.
+- `apps/mobile/lib/onboarding/use-agreement-accept.ts`: always calls `recordLegalAcceptance` directly, whatever the guard found; the client never inserts an athlete row (athletes has no client INSERT policy). `record_legal_acceptance` creates a missing row server-side (jr_be S1 amendment), so a `no_athlete` refusal now means that creation failed and shows its own copy ("We couldn't find your profile. Try again."). When the guard had no row (`useOnboardingGuard` ready state carries `hasAthlete`), a successful record refreshes the auth context's athlete before routing to the resolver (a failed refresh is not fatal). `RPC_MISSING` shows the connection message instead of developer copy (the code is kept for logging). Busy is cleared in a `finally`. Spec 7.2 rule 2 and the `resolve-step.ts` header say the same.
 - `apps/mobile/lib/onboarding/use-email-signup.ts`: submit body in try/finally (a throw shows "Something went wrong. Try again." and Continue works again); editing the password clears the error too.
-- `apps/mobile/components/onboarding/welcome-actions.tsx`: "Continue with email" ignores a double tap and is disabled while an SSO runs; Apple's button dims under a spinner while its sign-in runs.
+- `apps/mobile/components/onboarding/welcome-actions.tsx`: "Continue with email" pushes Email once: its guard stays set until Welcome blurs (`useFocusEffect` cleanup), so a second tap during the push transition cannot stack Email twice; a failed latch write toasts "Something went wrong. Try again." and frees the button. It is disabled while an SSO runs; Apple's button dims under a spinner while its sign-in runs.
+- `apps/mobile/lib/onboarding/use-welcome-sso.ts`: the sign-in body is wrapped in try/catch, so anything that throws (the latch write, an SSO call) toasts the generic "Something went wrong. Try again." (`WELCOME_GENERIC_ERROR`) instead of an unhandled rejection.
 - `apps/mobile/app/(auth)/login.tsx`: the `email` prefill is trimmed and capped at 254 characters (`loginEmailPrefill`).
 - `design/native-screens/proposals/2026-12-13-signup/COPY-DECK.md`: S5 addendum with the already-registered and agreement-save strings.
 

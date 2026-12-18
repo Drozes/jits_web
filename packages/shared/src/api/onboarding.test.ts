@@ -1,7 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
 import {
-  athleteFallbackDisplayName,
-  ensureMyAthleteRow,
   getMyLegalAcceptance,
   isAcceptanceSatisfied,
   getPublicFlags,
@@ -221,58 +219,5 @@ describe("isAcceptanceSatisfied (S1 contract rule 2)", () => {
 describe("mapOnboardingRpcError", () => {
   it("falls back to the shared hint table, then UNKNOWN with the message", () => {
     expect(mapOnboardingRpcError(pgError("P0001", "", "weird") as never).code).toBe("UNKNOWN");
-  });
-});
-
-describe("ensureMyAthleteRow", () => {
-  function insertClient(result: { error: unknown } | Error) {
-    const insert = vi.fn(() => (result instanceof Error ? Promise.reject(result) : Promise.resolve(result)));
-    const from = vi.fn(() => ({ insert }));
-    return { client: { from } as never, from, insert };
-  }
-  const params = { authUserId: "user-1", displayName: "kai" };
-
-  it("inserts auth_user_id and display_name into athletes", async () => {
-    const { client, from, insert } = insertClient({ error: null });
-    await expect(ensureMyAthleteRow(client, params)).resolves.toEqual({ ok: true, data: { created: true } });
-    expect(from).toHaveBeenCalledWith("athletes");
-    expect(insert).toHaveBeenCalledWith({ auth_user_id: "user-1", display_name: "kai" });
-  });
-
-  it("a unique violation (the row already exists) is success, not created", async () => {
-    const { client } = insertClient({ error: pgError("23505") });
-    await expect(ensureMyAthleteRow(client, params)).resolves.toEqual({ ok: true, data: { created: false } });
-  });
-
-  it("any other failure is an error", async () => {
-    const { client } = insertClient({ error: pgError("42501", "", "new row violates row-level security") });
-    const res = await ensureMyAthleteRow(client, params);
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.error.code).toBe("RLS_VIOLATION");
-  });
-
-  it("never throws", async () => {
-    const { client } = insertClient(new Error("offline"));
-    await expect(ensureMyAthleteRow(client, params)).resolves.toEqual({
-      ok: false,
-      error: { code: "UNKNOWN", message: "offline" },
-    });
-  });
-});
-
-describe("athleteFallbackDisplayName", () => {
-  const id = "0123456789abcdef";
-
-  it("follows the signup trigger's order", () => {
-    expect(athleteFallbackDisplayName({ id, email: "a@b.co", user_metadata: { display_name: " Kai ", first_name: "X" } })).toBe("Kai");
-    expect(athleteFallbackDisplayName({ id, email: "a@b.co", user_metadata: { first_name: "Kai", last_name: "Lee" } })).toBe("Kai Lee");
-    expect(athleteFallbackDisplayName({ id, email: "a@b.co", user_metadata: { last_name: "Lee" } })).toBe("Lee");
-    expect(athleteFallbackDisplayName({ id, email: "kai.lee@b.co", user_metadata: {} })).toBe("kai.lee");
-    expect(athleteFallbackDisplayName({ id, email: null, user_metadata: null })).toBe("Athlete_01234567");
-    expect(athleteFallbackDisplayName({ id })).toBe("Athlete_01234567");
-  });
-
-  it("caps at 100 characters", () => {
-    expect(athleteFallbackDisplayName({ id, email: `${"x".repeat(150)}@b.co` })).toHaveLength(100);
   });
 });

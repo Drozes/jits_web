@@ -20,7 +20,20 @@ jest.mock("@/lib/onboarding/use-onboarding-guard", () => ({
 }));
 const mockReplace = jest.fn();
 const mockPush = jest.fn();
-jest.mock("expo-router", () => ({ useRouter: () => ({ replace: mockReplace, push: mockPush }) }));
+// useFocusEffect runs on mount; `mockBlur()` runs its cleanup, as a blur does.
+let mockBlurCleanup: (() => void) | undefined;
+const mockBlur = () => mockBlurCleanup?.();
+jest.mock("expo-router", () => {
+  const R = jest.requireActual("react");
+  return {
+    useRouter: () => ({ replace: mockReplace, push: mockPush }),
+    useFocusEffect: (cb: () => (() => void) | undefined) =>
+      R.useEffect(() => {
+        mockBlurCleanup = cb() ?? undefined;
+        return mockBlurCleanup;
+      }, [cb]),
+  };
+});
 const mockSignInWithGoogle = jest.fn();
 jest.mock("@/lib/auth/hooks", () => ({ useAuth: () => ({ signInWithGoogle: mockSignInWithGoogle }) }));
 const mockAppleSignIn = jest.fn();
@@ -167,6 +180,57 @@ it("a double tap on Continue with email opens the Email screen once", async () =
   await flush();
   expect(mockStartAttempt).toHaveBeenCalledTimes(1);
   expect(mockPush).toHaveBeenCalledTimes(1);
+});
+
+it("a second tap during the push transition does not stack Email; after Welcome blurs it pushes again", async () => {
+  render(<OnboardingWelcomeScreen />);
+  fireEvent.press(screen.getByTestId("welcome-email"));
+  await flush();
+  expect(mockPush).toHaveBeenCalledTimes(1);
+  // Email is animating in; Welcome has not blurred yet.
+  fireEvent.press(screen.getByTestId("welcome-email"));
+  await flush();
+  expect(mockPush).toHaveBeenCalledTimes(1);
+  expect(mockStartAttempt).toHaveBeenCalledTimes(1);
+  // Welcome blurs (Email on top), then the athlete comes back and taps again.
+  act(() => mockBlur());
+  fireEvent.press(screen.getByTestId("welcome-email"));
+  await flush();
+  expect(mockPush).toHaveBeenCalledTimes(2);
+});
+
+it("a failed latch write toasts the generic copy, pushes nothing, and the button works again", async () => {
+  mockStartAttempt.mockRejectedValueOnce(new Error("storage full"));
+  render(<OnboardingWelcomeScreen />);
+  fireEvent.press(screen.getByTestId("welcome-email"));
+  await flush();
+  expect(mockToastError).toHaveBeenCalledWith("Something went wrong. Try again.");
+  expect(mockPush).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByTestId("welcome-email"));
+  await flush();
+  expect(mockPush).toHaveBeenCalledWith("/onboarding/email");
+});
+
+it("an SSO call that throws toasts the generic copy, never raw text, and clears busy", async () => {
+  mockSignInWithGoogle.mockRejectedValueOnce(new Error("TypeError: boom"));
+  render(<OnboardingWelcomeScreen />);
+  fireEvent.press(screen.getByTestId("welcome-google"));
+  await flush();
+  expect(mockToastError).toHaveBeenCalledWith("Something went wrong. Try again.");
+  expect(mockToastError).not.toHaveBeenCalledWith(expect.stringContaining("boom"));
+  expect(mockTrack).not.toHaveBeenCalled();
+  expect(mockReplace).not.toHaveBeenCalled();
+  expect(screen.getByTestId("welcome-google").props.accessibilityState?.busy).toBe(false);
+  expect(screen.getByTestId("welcome-email").props.accessibilityState?.disabled).toBe(false);
+});
+
+it("a throwing latch write on an SSO tap toasts the generic copy and does not sign in", async () => {
+  mockStartAttempt.mockRejectedValueOnce(new Error("storage full"));
+  render(<OnboardingWelcomeScreen />);
+  fireEvent.press(screen.getByTestId("apple-native-button"));
+  await flush();
+  expect(mockAppleSignIn).not.toHaveBeenCalled();
+  expect(mockToastError).toHaveBeenCalledWith("Something went wrong. Try again.");
 });
 
 it("while an SSO runs, Continue with email is disabled and Apple shows busy", async () => {

@@ -48,7 +48,11 @@ export type OnboardingGuardState =
       status: "ready";
       resolved: ResolvedOnboardingStep;
       hasInvite: boolean;
-      /** The athlete row was found (after the one retry); Agreement inserts it when false (7.2 rule 2). */
+      /**
+       * The athlete row was found (after the one retry). When false, Agreement
+       * refreshes the athlete after recording, since `record_legal_acceptance`
+       * creates a missing row server-side (7.2 rule 2; the client never inserts).
+       */
       hasAthlete: boolean;
     };
 
