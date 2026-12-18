@@ -1,8 +1,9 @@
 import { Pressable, Text, View } from "react-native";
-import { CheckCircle, Clapperboard, Swords, XCircle, Zap } from "lucide-react-native";
+import { CheckCircle, Clapperboard, Swords, UserPlus, XCircle, Zap } from "lucide-react-native";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 import { formatRelativeDate } from "@jits/shared/utils";
-import type { BellItem } from "@/lib/notifications/notification-items";
+import { bellItemAthlete, type BellItem } from "@/lib/notifications/notification-items";
+import { Avatar } from "@/components/ui/avatar";
 
 /**
  * Icon tones are ink steps only (WP2, R3 SC-6): a notification icon is a
@@ -21,6 +22,7 @@ const iconConfig: Record<
   challenge_declined: { Icon: XCircle, tone: "neutral" },
   session_joined: { Icon: Swords, tone: "neutral" },
   highlight_ready: { Icon: Clapperboard, tone: "neutral" },
+  friend_request: { Icon: UserPlus, tone: "strong" },
 };
 
 function useIconColor(tone: IconKind) {
@@ -39,6 +41,8 @@ export function NotificationRow({
   const iconColor = useIconColor(tone);
   // Unseen reels and fresh pending challenges (the rows the badge counts).
   const unread = item.unread === true;
+  // Rows about one athlete show their face (PFA M-3, board SHIP-FR-08).
+  const athlete = bellItemAthlete(item);
 
   return (
     <Pressable
@@ -49,9 +53,22 @@ export function NotificationRow({
       accessibilityValue={unread ? { text: "new" } : undefined}
       className="flex-row items-start gap-3 rounded-xs px-3 py-3 active:bg-surface-3"
     >
-      <View pointerEvents="none" className="w-8 h-8 items-center justify-center rounded-xs border border-hairline bg-surface-3">
-        <Icon size={14} color={iconColor} />
-      </View>
+      {athlete ? (
+        <View pointerEvents="none" testID={`notification-avatar-${item.id}`}>
+          <Avatar
+            size={40}
+            name={athlete.name}
+            firstName={athlete.firstName}
+            lastName={athlete.lastName}
+            photoUrl={athlete.photoUrl}
+            decorative
+          />
+        </View>
+      ) : (
+        <View pointerEvents="none" className="w-8 h-8 items-center justify-center rounded-xs border border-hairline bg-surface-3">
+          <Icon size={14} color={iconColor} />
+        </View>
+      )}
       <View className="flex-1 min-w-0 gap-1">
         <Text
           numberOfLines={1}

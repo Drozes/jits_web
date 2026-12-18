@@ -10,7 +10,9 @@
  * the next athlete starts clean. Header bells read `bell-store.ts`.
  *
  * Badge (jits-dq85.8): FRESH incoming challenges (created within
- * `ARENA_CHALLENGE_FRESH_MS`) plus unseen highlight reels. Older pending
+ * `ARENA_CHALLENGE_FRESH_MS`) plus unseen highlight reels, plus open
+ * incoming friend requests while `friend_requests_enabled` is on (PFA
+ * Track 3; each is an unread row that waits on the athlete). Older pending
  * challenges are listed under "Missed" and never counted; expired ones are
  * dropped. The lists are re-derived at the moment the next fresh challenge
  * goes stale (or a listed one expires), so the badge drops without a
@@ -41,8 +43,10 @@ import {
   buildBellLists,
   nextFreshnessChangeAt,
   splitPendingByFreshness,
+  toFriendRequestBellItems,
   type BellItem,
 } from "@/lib/notifications/notification-items";
+import { useFriendRequests } from "@/lib/friends/use-friend-requests";
 import {
   closeBell,
   publishBellBadge,
@@ -105,6 +109,12 @@ function BellHost({ athleteId }: { athleteId: string }) {
     athleteId,
   );
   const { history, highlights, unseenHighlights, refresh } = useNotificationHistory(athleteId);
+  // Open incoming friend requests (empty while the flag is off).
+  const friendRequests = useFriendRequests(athleteId);
+  const friendItems = React.useMemo(
+    () => toFriendRequestBellItems(friendRequests.incoming),
+    [friendRequests.incoming],
+  );
 
   const now = useBoundaryNow(pending);
   // Challenges the Arena dismissed on this device without answering (decision
@@ -124,21 +134,27 @@ function BellHost({ athleteId }: { athleteId: string }) {
     [pending, now, dismissedVersion],
   );
   const { feed, missed } = React.useMemo(
-    () => buildBellLists(history, highlights, pending, now, isIncomingChallengeDismissed),
+    () => buildBellLists(history, highlights, pending, now, isIncomingChallengeDismissed, friendItems),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- dismissedVersion re-reads the dismissed set
-    [history, highlights, pending, now, dismissedVersion],
+    [history, highlights, pending, now, dismissedVersion, friendItems],
   );
 
+  const friendCount = friendItems.length;
   React.useEffect(() => {
-    publishBellBadge(freshCount + unseenHighlights, freshCount, pendingLoaded);
-  }, [freshCount, unseenHighlights, pendingLoaded]);
+    publishBellBadge(freshCount + unseenHighlights + friendCount, freshCount, pendingLoaded);
+  }, [freshCount, unseenHighlights, friendCount, pendingLoaded]);
 
   // Re-read the pending list where realtime may have missed events. The
   // history hook re-reads its whole feed on foreground, panel open and Home's
   // pull-to-refresh (only the reels on a header focus).
   const refetchRef = React.useRef(refetchPending);
   refetchRef.current = refetchPending;
-  const resyncPending = React.useCallback(() => void refetchRef.current(), []);
+  const refreshRequestsRef = React.useRef(friendRequests.refresh);
+  refreshRequestsRef.current = friendRequests.refresh;
+  const resyncPending = React.useCallback(() => {
+    void refetchRef.current();
+    void refreshRequestsRef.current();
+  }, []);
   useForegroundEffect(resyncPending);
   useOnCountChange(useBellRefreshCount(), resyncPending);
 
