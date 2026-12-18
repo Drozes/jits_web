@@ -30,6 +30,8 @@ export interface ReportFormProps {
   /** Sent: the host closes the sheet (the thanks toast is already up). */
   onDone: () => void;
   onCancel: () => void;
+  /** The sent toast; defaults to the 24 hour promise (`MODERATION_COPY.reportThanks`). */
+  thanksCopy?: string;
 }
 
 /**
@@ -37,7 +39,7 @@ export interface ReportFormProps {
  * reasons, optional details (1000 max), Submit. A refused report keeps the
  * sheet up with the reason inline; a sent one toasts the 24 hour promise.
  */
-export function ReportForm({ targetType, targetId, onBusyChange, onDone, onCancel }: ReportFormProps) {
+export function ReportForm({ targetType, targetId, onBusyChange, onDone, onCancel, thanksCopy }: ReportFormProps) {
   const tokens = useThemedTokens();
   const [reason, setReason] = React.useState<ReportReason | null>(null);
   const [details, setDetails] = React.useState("");
@@ -56,7 +58,7 @@ export function ReportForm({ targetType, targetId, onBusyChange, onDone, onCance
       setError(moderationErrorCopy(res.error.hint, REPORT_FAILED));
       return;
     }
-    toast.success(MODERATION_COPY.reportThanks);
+    toast.success(thanksCopy ?? MODERATION_COPY.reportThanks);
     onDone();
   };
 

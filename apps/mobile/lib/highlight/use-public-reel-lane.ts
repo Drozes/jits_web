@@ -48,6 +48,8 @@ const posters = new Map<string, { url: string; at: number }>();
  * mark cannot bring it back. Cleared on sign-out with the rest.
  */
 const locallySeen = new Set<string>();
+/** Told whenever `locallySeen` gains a reel or is cleared (an athlete profile's wall clears its rings at once). */
+const seenListeners = new Set<() => void>();
 /** Bumped on sign-out: a read or a sign still in flight for the old account never writes. */
 let generation = 0;
 
@@ -133,6 +135,7 @@ function toItems(raw: PublicHighlightItem[], urls: Map<string, string | null>): 
  * viewer). Never reorders.
  */
 export function markPublicSeenLocally(highlightId: string, version?: number | null): void {
+  const before = locallySeen.size;
   if (version != null) locallySeen.add(`${highlightId}:${version}`);
   let changed = false;
   for (const [key, lane] of lanes) {
@@ -144,6 +147,25 @@ export function markPublicSeenLocally(highlightId: string, version?: number | nu
     changed = true;
   }
   if (changed) for (const l of laneListeners) l();
+  if (locallySeen.size !== before) for (const l of seenListeners) l();
+}
+
+/**
+ * Was this render of a public reel watched on this device this session
+ * (`markPublicSeenLocally`)? Lanes outside this module (an athlete profile's
+ * wall, PFA M-1) read it to clear a ring before the server's seen mark is
+ * read back.
+ */
+export function isPublicSeenLocally(highlightId: string, version: number | null | undefined): boolean {
+  return version != null && locallySeen.has(`${highlightId}:${version}`);
+}
+
+/** Called whenever a public reel is newly marked watched locally, and on sign-out. Returns the unsubscribe. */
+export function subscribePublicSeen(listener: () => void): () => void {
+  seenListeners.add(listener);
+  return () => {
+    seenListeners.delete(listener);
+  };
 }
 
 /**
@@ -331,6 +353,7 @@ export function resetPublicReelLanes(): void {
   inFlight.clear();
   lastRead.clear();
   for (const l of laneListeners) l();
+  for (const l of seenListeners) l();
 }
 
 onHighlightStoreReset(resetPublicReelLanes);
