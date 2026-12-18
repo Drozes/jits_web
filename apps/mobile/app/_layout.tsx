@@ -6,7 +6,6 @@ import { initSentry } from "@/lib/error-tracking/sentry";
 import { AnalyticsBootstrap, initAnalytics } from "@/lib/analytics";
 import * as SplashScreen from "expo-splash-screen";
 import { Stack } from "expo-router";
-import { colorScheme } from "nativewind";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -28,7 +27,8 @@ import {
   JetBrainsMono_700Bold,
 } from "@expo-google-fonts/jetbrains-mono";
 import { AuthProvider } from "@/lib/auth/auth-context";
-import { ThemeProvider } from "@/lib/theme";
+import { ThemeProvider, restoreThemePreference, useThemeRestored } from "@/lib/theme";
+import { ThemedStatusBar } from "@/lib/theme/themed-status-bar";
 import { darkTokens } from "@/lib/tokens";
 import { Toaster } from "@/components/ui/toast";
 import { PushRegistrationBootstrap } from "@/lib/notifications/push-registration-bootstrap";
@@ -64,10 +64,14 @@ initAnalytics();
 // hand-off is seamless. SplashReveal calls hideAsync() once it paints.
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
-// Brand is dark-first: open in dark by default (before first paint, so there's
-// no light flash). A stored user preference (light/dark/system) is re-applied at
-// launch by ThemeProvider's restore(); the Light/Dark/System toggle still works.
-colorScheme.set("dark");
+// Theme: follow the phone unless the athlete picked Light or Dark (spec
+// signup-gk 8.1; stored choices are kept as is, no migration). Restore the
+// stored preference now, while the native splash is up, and render nothing
+// themed until it settles: the stored choice is applied AND NativeWind
+// reports it (on a device that lands on the native appearance event, a frame
+// or more later). Bounded at 400 ms in all, falling back to Auto, so the
+// first themed frame is already in the athlete's theme.
+void restoreThemePreference();
 
 // Android: create the "default" notification channel at startup, not only on
 // push registration, so it exists before any push arrives (the backend sends
@@ -90,6 +94,7 @@ function RootLayout() {
     JetBrainsMono_700Bold,
   });
 
+  const themeRestored = useThemeRestored();
   const [revealDone, setRevealDone] = useState(false);
   const [targetElo, setTargetElo] = useState<number | null>(null);
   const [variant, setVariant] = useState<SplashVariant | null>(null);
@@ -127,15 +132,19 @@ function RootLayout() {
     return () => clearTimeout(fallback);
   }, []);
 
-  // While fonts load, paint the Void background (matches the native splash and
-  // the reveal) so there's never a white flash if the native splash lifts early.
-  if (!fontsLoaded) return <View style={{ flex: 1, backgroundColor: darkTokens.bgPrimary }} />;
+  // While fonts load and the theme restores, paint the Void background
+  // (matches the native splash and the reveal) so there's never a white
+  // flash if the native splash lifts early.
+  if (!fontsLoaded || !themeRestored) return <View style={{ flex: 1, backgroundColor: darkTokens.bgPrimary }} />;
 
   return (
     <ErrorBoundary>
       <GestureHandlerRootView style={{ flex: 1 }}>
         <OrientationBootstrap />
         <ThemeProvider>
+          {/* Status bar follows the app theme; light over the dark launch
+            reveal. Screens over camera or video mount their own above it. */}
+          <ThemedStatusBar overMedia={!revealDone} />
           <SafeAreaProvider>
             {/*
               BottomSheetModalProvider hosts the portal that all <BottomSheetModal>

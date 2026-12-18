@@ -13,28 +13,20 @@
  */
 import * as React from "react";
 import { useColorScheme } from "nativewind";
-import { ForcedSchemeContext } from "./forced-scheme-context";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useResolvedColorScheme } from "./resolved-scheme";
+import { ThemeChangeContext } from "./theme-change-context";
+import {
+  applyColorScheme,
+  getThemePreference,
+  storeThemePreference,
+  useStoredThemePreference,
+  type ColorScheme,
+  type ThemePreference,
+} from "./theme-preference";
 import { darkTokens, lightTokens, type ColorTokens } from "../tokens";
 
-export type ColorScheme = "light" | "dark";
-export type ThemePreference = "light" | "dark" | "system";
-
-const THEME_STORAGE_KEY = "elo-rated-theme-preference";
-
-/**
- * Returns the resolved color scheme. NativeWind's `useColorScheme` may report
- * `undefined` on the very first render (before Appearance has settled); we
- * default to `"light"` in that case so consumers always get a usable map.
- */
-export function useResolvedColorScheme(): ColorScheme {
-  const { colorScheme } = useColorScheme();
-  // A subtree pinned to one scheme (`ForceDarkTheme`, over full-screen
-  // video) wins over the system / user preference.
-  const forced = React.useContext(ForcedSchemeContext);
-  if (forced) return forced;
-  return colorScheme === "dark" ? "dark" : "light";
-}
+export type { ColorScheme, ThemePreference } from "./theme-preference";
+export { useResolvedColorScheme, useKeyboardAppearance } from "./resolved-scheme";
 
 /** Returns the runtime token map matching the current color scheme. */
 export function useThemedTokens(): ColorTokens {
@@ -42,34 +34,27 @@ export function useThemedTokens(): ColorTokens {
 }
 
 /**
- * Manages the user's theme preference (light/dark/system) with AsyncStorage
- * persistence. Calls NativeWind's `setColorScheme` to apply the choice.
+ * The athlete's theme preference (Auto / Light / Dark) and the one way to
+ * change it. `preference` is the stored choice (`"system"` for Auto, the
+ * default); `resolved` is the scheme on screen. `setPreference` saves the
+ * choice and changes the theme through the root dip (`ThemeChangeContext`,
+ * mounted by `ThemeProvider`); a tap on the current choice does nothing.
  */
 export function useThemePreference() {
-  const { colorScheme, setColorScheme } = useColorScheme();
+  const { colorScheme } = useColorScheme();
   const resolved: ColorScheme = colorScheme === "dark" ? "dark" : "light";
+  const preference = useStoredThemePreference();
+  const change = React.useContext(ThemeChangeContext);
 
-  const setPreference = async (pref: ThemePreference) => {
-    setColorScheme(pref);
-    await AsyncStorage.setItem(THEME_STORAGE_KEY, pref);
-  };
+  const setPreference = React.useCallback(
+    async (pref: ThemePreference) => {
+      if (pref === getThemePreference()) return;
+      if (change) return change(pref);
+      await storeThemePreference(pref);
+      applyColorScheme(pref);
+    },
+    [change],
+  );
 
-  return { resolved, setPreference };
-}
-
-/**
- * Restores the persisted theme preference on app launch. Call once from the
- * root layout or ThemeProvider.
- */
-export function useRestoreThemePreference() {
-  const { setColorScheme } = useColorScheme();
-
-  const restore = async () => {
-    const stored = await AsyncStorage.getItem(THEME_STORAGE_KEY);
-    if (stored === "light" || stored === "dark" || stored === "system") {
-      setColorScheme(stored);
-    }
-  };
-
-  return { restore };
+  return { resolved, preference, setPreference };
 }
