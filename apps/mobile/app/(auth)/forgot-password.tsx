@@ -54,7 +54,10 @@ export default function ForgotPasswordScreen() {
       className="bg-surface"
     >
       <View style={{ flex: 1 }} className="bg-surface">
-        <AppHeader title="Reset Password" back />
+        {/* Opened with no history (a cold link, a reset stack): the launch gate
+            picks the signed-out front door, Welcome with signup_gk on and Login
+            with it off (jits-643p.13). */}
+        <AppHeader title="Reset Password" back backFallback="/" />
         <ScrollView
           contentContainerStyle={{
             flexGrow: 1,
