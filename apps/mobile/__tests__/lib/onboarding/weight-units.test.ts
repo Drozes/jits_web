@@ -82,12 +82,15 @@ describe("weightToSaveLbs (50 to 400 lbs)", () => {
     ["22.7", "kg", 50],
     ["22.68", "kg", 50],
     ["181.4", "kg", 399.9],
-    ["181.44", "kg", 400],
+    ["399.96", "lbs", 400],
   ] as const)("%s %s saves %p", (text, unit, lbs) => expect(weightToSaveLbs(typed(text, unit))).toBe(lbs));
 
   it.each([
     ["49.9", "lbs"],
+    ["49.96", "lbs"],
     ["400.1", "lbs"],
+    ["400.04", "lbs"],
+    ["181.44", "kg"],
     ["22.6", "kg"],
     ["181.5", "kg"],
     ["", "lbs"],

@@ -31,13 +31,17 @@ export function DobSheet({ visible, initial, bounds, onDone, onClose }: DobSheet
   const animationType = useModalAnimation("slide");
   const [draft, setDraft] = React.useState(initial);
   const [touched, setTouched] = React.useState(false);
-  // Reset on each open only: `initial` is a fresh Date per render.
-  React.useEffect(() => {
-    if (!visible) return;
-    setDraft(initial);
-    setTouched(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible]);
+  // Reset on each open only (`initial` is a fresh Date per render), during
+  // render rather than in an effect, so the first frame of an open never
+  // shows the previous open's wheels.
+  const [wasVisible, setWasVisible] = React.useState(visible);
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
+    if (visible) {
+      setDraft(initial);
+      setTouched(false);
+    }
+  }
 
   return (
     <Modal visible={visible} transparent animationType={animationType} onRequestClose={onClose} statusBarTranslucent>

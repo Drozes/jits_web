@@ -78,9 +78,13 @@ export function switchWeightUnit(entry: WeightEntry, unit: WeightUnit): WeightEn
   return { text, unit, lbs: entry.lbs };
 }
 
-/** The pounds to write (0.1 precision), or null when the entry is empty, not a number or out of range. */
+/**
+ * The pounds to write (0.1 precision), or null when the entry is empty, not a
+ * number or out of range. The range is checked on the exact pounds before
+ * rounding, as the old wizard checks the typed text (49.96 lbs is invalid,
+ * not rounded up to 50); a value inside 50 to 400 always rounds inside it.
+ */
 export function weightToSaveLbs(entry: WeightEntry): number | null {
-  if (entry.lbs == null) return null;
-  const lbs = roundToTenth(entry.lbs);
-  return isValidWeight(String(lbs)) ? lbs : null;
+  if (entry.lbs == null || !isValidWeight(String(entry.lbs))) return null;
+  return roundToTenth(entry.lbs);
 }

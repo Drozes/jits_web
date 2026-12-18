@@ -3,6 +3,7 @@ import { updateMyAthleteProfile, type AthleteProfileFields } from "@jits/shared/
 import type { DomainError } from "@jits/shared/api/errors";
 import { supabase } from "@/lib/supabase/client";
 import { useAuth } from "@/lib/auth/hooks";
+import { markJustActivated } from "@/lib/onboarding/session";
 
 export const STEP_SAVE_COPY = {
   generic: "Couldn't save. Check your connection and try again.",
@@ -25,6 +26,9 @@ export interface StepSave {
    * Writes `fields` to the signed-in athlete's row, then hands the fresh row
    * to the auth context (`refreshAthlete`) so the next step's guard sees it.
    * Resolves true only when both are done, so the caller navigates on true.
+   * If the write activated a pending athlete (the server trigger saw every
+   * activation column), it marks the session just-activated first, so the
+   * guard routes to Done (You're in) instead of skipping straight to Home.
    * A second call while one is in flight resolves false and writes nothing.
    */
   save: (fields: AthleteProfileFields) => Promise<boolean>;
@@ -51,6 +55,7 @@ export function useStepSave(): StepSave {
     };
   }, []);
   const athleteId = athlete?.id ?? null;
+  const wasPending = athlete?.status === "pending";
 
   const save = React.useCallback(
     async (fields: AthleteProfileFields) => {
@@ -68,6 +73,10 @@ export function useStepSave(): StepSave {
           if (mounted.current) setError(stepSaveErrorMessage(res.error));
           return false;
         }
+        // Fallback only: no column here can activate on its own, but an athlete
+        // who already had a gym (invite path) completes activation with this
+        // write. Mark before the refresh so the guard sees it on re-render.
+        if (wasPending && res.data.status === "active") markJustActivated();
         await refreshAthlete(res.data);
         return true;
       } catch {
@@ -78,7 +87,7 @@ export function useStepSave(): StepSave {
         if (mounted.current) setSaving(false);
       }
     },
-    [athleteId, refreshAthlete],
+    [athleteId, wasPending, refreshAthlete],
   );
 
   const clearError = React.useCallback(() => setError(null), []);

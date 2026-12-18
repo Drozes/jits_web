@@ -13,6 +13,12 @@
 - `apps/mobile/components/onboarding/step-screen.tsx`, `about-fields.tsx`, `dob-chip.tsx`, `dob-sheet.tsx`, `inset-text-input.tsx`, `weight-field.tsx` (new): the counted-step frame (StepBar, scroll, pinned Continue with the save error line), the About you form, the 36 pt date chip in a 44 pt target with its iOS sheet (Android: the system dialog), and the weight field.
 - Tests: `__tests__/app/onboarding-about.test.tsx`, `__tests__/app/onboarding-game.test.tsx`, `__tests__/lib/onboarding/use-step-save.test.tsx`, `weight-units.test.ts`, `about-profile.test.ts`, `packages/shared/src/api/athlete-profile.test.ts`; `__tests__/app/onboarding-guard.test.tsx` now mocks the window insets the pinned bar reads.
 
+**Fixed** (independent review of S6)
+- `packages/shared/src/api/athlete-profile.ts`: the column allowlist is enforced at runtime (`ATHLETE_PROFILE_COLUMNS`, `pickAthleteProfileFields`): the payload is built from those seven columns only, undefined dropped, so a widened object can never send `primary_gym_id`, `free_agent` or `status`.
+- `apps/mobile/lib/onboarding/use-step-save.ts`: if a save activates a pending athlete (the server trigger), it calls `markJustActivated()` before `refreshAthlete`, so the guard shows Done instead of skipping to Home.
+- `apps/mobile/lib/onboarding/weight-units.ts`: the 50 to 400 lbs range is checked on the unrounded pounds (49.96 lbs is invalid, as in the old wizard), then rounded to 0.1 for storage; the kg bounds are unchanged (22.7 and 181.4 kg).
+- `apps/mobile/components/onboarding/dob-sheet.tsx`: the draft resets during render on each open, so the sheet never shows the previous open's date for a frame (test `__tests__/components/onboarding/dob-sheet.test.tsx`).
+
 ### Mobile: signup G·K wave 1 integration (epic jits-643p: S2, S3, S4)
 
 **Changed**
