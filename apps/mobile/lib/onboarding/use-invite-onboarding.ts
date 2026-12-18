@@ -88,16 +88,27 @@ export function InviteOnboardingProvider({ children }: { children: React.ReactNo
     }
   }
 
+  // The signed-in user now. An attribution call that started for another user
+  // (signed out, or replaced, while it was in flight) finishes for nobody: its
+  // callbacks must not start a lookup or settle the wait for this user.
+  const userRef = React.useRef(userId);
+  userRef.current = userId;
+
   const hasPending = pending !== null;
   const { lookup } = home;
-  const onAttributed = React.useCallback(() => {
-    if (!hasPending) return;
-    lookup();
-    setLookupStarted(true);
-  }, [hasPending, lookup]);
+  const onAttributed = React.useCallback(
+    (forUser: string) => {
+      if (forUser !== userRef.current || !hasPending) return;
+      lookup();
+      setLookupStarted(true);
+    },
+    [hasPending, lookup],
+  );
   // Runs after `onAttributed` (same tick), so a lookup that starts is always
   // seen as started before attribution reads as settled.
-  const onSettled = React.useCallback(() => setAttributionSettled(true), []);
+  const onSettled = React.useCallback((forUser: string) => {
+    if (forUser === userRef.current) setAttributionSettled(true);
+  }, []);
   useInviteAttribution({
     userId: flowReady ? userId : null,
     pending,

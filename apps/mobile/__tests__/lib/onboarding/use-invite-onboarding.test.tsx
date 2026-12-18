@@ -234,6 +234,27 @@ describe("a user change resets the lookup and attribution progress (review N2)",
     expect(mockInviterGym).toHaveBeenCalledTimes(2);
   });
 
+  it("the last user's attribution answering after the change starts no lookup and settles nothing for the next user", async () => {
+    await withPending({ token: TOKEN }, "universal_link");
+    let answerU1!: (v: unknown) => void;
+    mockAttribution.mockReturnValueOnce(new Promise((r) => (answerU1 = r)));
+    const view = render(tree("about"));
+    await waitFor(() => expect(mockAttribution).toHaveBeenCalledTimes(1));
+    expect(state()).toBe("ready|no-lookup|unsettled|pending|none");
+
+    mockUser = { id: "u2" };
+    // u2's own attribution never answers, so anything that moves is u1's.
+    mockAttribution.mockReturnValue(new Promise(() => {}));
+    view.rerender(tree("game"));
+    await waitFor(() => expect(mockAttribution).toHaveBeenCalledTimes(2));
+    expect(state()).toBe("ready|no-lookup|unsettled|pending|none");
+
+    await act(async () => answerU1({ ok: true, data: { ok: true, result: "attributed" } }));
+    await act(() => new Promise<void>((r) => setTimeout(r, 30)));
+    expect(state()).toBe("ready|no-lookup|unsettled|pending|none");
+    expect(mockInviterGym).not.toHaveBeenCalled();
+  });
+
   it("sign-out resets them too", async () => {
     await withPending({ token: TOKEN }, "universal_link");
     const view = render(tree("about"));

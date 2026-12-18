@@ -16,8 +16,12 @@ interface Options {
   pending: PendingInvite | null;
   /** The pending invite has been read (`usePendingInvite().loaded`). */
   loaded: boolean;
-  /** Runs once attribution is recorded (or there is nothing to attribute): reads the inviter's gym. */
-  onAttributed: () => void;
+  /**
+   * Runs once attribution is recorded (or there is nothing to attribute):
+   * reads the inviter's gym. It gets the user id the call was made for, so a
+   * caller can drop a reply that lands after another account signed in.
+   */
+  onAttributed: (userId: string) => void;
   /**
    * Optional: runs once the attribution call has finished, whichever way it
    * went (after `onAttributed` when that ran, or on the wrong-code redirect,
@@ -25,7 +29,7 @@ interface Options {
    * signup's Where you train uses it to stop waiting for an inviter lookup
    * that will never start (S9).
    */
-  onSettled?: () => void;
+  onSettled?: (userId: string) => void;
 }
 
 /**
@@ -50,7 +54,7 @@ export function useInviteAttribution({ userId, pending, loaded, onAttributed, on
   onSettledRef.current = onSettled;
 
   React.useEffect(() => {
-    if (userId && loaded && !pending && !redirectingRef.current) onAttributed();
+    if (userId && loaded && !pending && !redirectingRef.current) onAttributed(userId);
   }, [userId, loaded, pending, onAttributed]);
 
   React.useEffect(() => {
@@ -75,19 +79,19 @@ export function useInviteAttribution({ userId, pending, loaded, onAttributed, on
         // for an unexpected exception (a client bug): settle so no screen
         // waits on it, and report it rather than leave an unhandled rejection
         // (S10).
-        onSettledRef.current?.();
+        onSettledRef.current?.(userId);
         captureException(e, { where: "recordInviteAttribution" });
         return;
       }
       const r = pending.code && res.ok ? res.data : null;
       const throttled = !!r && !r.ok && r.code === "throttled";
       if (!r || (!throttled && !(r.ok && r.result === "invalid"))) {
-        if (!redirectingRef.current) onAttributed();
-        onSettledRef.current?.();
+        if (!redirectingRef.current) onAttributed(userId);
+        onSettledRef.current?.(userId);
         return;
       }
       redirectingRef.current = true;
-      onSettledRef.current?.();
+      onSettledRef.current?.(userId);
       const retryAfterS = !r.ok ? r.retry_after_s : null;
       const msg = throttled ? claimFailureView("throttled", { retryAfterS }).message : WRONG_CODE_COPY;
       await clearPendingInvite();
