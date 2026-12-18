@@ -1,6 +1,6 @@
 import * as React from "react";
 import { ScrollView, Text, View } from "react-native";
-import { Button } from "@/components/ui/elo-system/button";
+import { Button, DISABLED_OPACITY } from "@/components/ui/elo-system/button";
 import { GroupErrorLine } from "@/components/ui/elo-system/group-error-line";
 import { PinnedCtaBar } from "@/components/ui/elo-system/pinned-cta-bar";
 import { StepBar } from "@/components/ui/elo-system/step-bar";
@@ -19,7 +19,11 @@ export interface StepScreenProps {
   title: string;
   /** Title top margin (board: 14pt on About you, 10.5pt on Your game). */
   titleClassName?: string;
-  cta: { label: string; onPress: () => void; disabled?: boolean; busy?: boolean };
+  /**
+   * `dimmed`: drawn at the disabled opacity but still tappable, for a tap that
+   * explains what is missing (the Agreement pattern).
+   */
+  cta: { label: string; onPress: () => void; disabled?: boolean; dimmed?: boolean; busy?: boolean };
   /** A pending invite: the challenge banner above the title (spec 5.2). */
   invite?: boolean;
   /** A failed save, shown above the CTA and announced. */
@@ -60,6 +64,7 @@ export function StepScreen(props: StepScreenProps) {
             onPress={cta.onPress}
             disabled={cta.disabled}
             busy={cta.busy}
+            style={cta.dimmed && !cta.disabled ? { opacity: DISABLED_OPACITY } : undefined}
             testID={`${testID}-continue`}
           />
         </View>

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Text, View } from "react-native";
+import { Text, View, type TextInput } from "react-native";
 import { EloField, EloTextInput } from "@/components/profile-setup/elo-form-field";
 import { SegmentedControl } from "@/components/ui/elo-system/segmented-control";
 import { typeSize } from "@/lib/typography";
@@ -24,6 +24,12 @@ export const WEIGHT_HELPER = "Used for weight class matching.";
 export interface WeightFieldProps {
   entry: WeightEntry;
   onChange: (entry: WeightEntry) => void;
+  /**
+   * Bumped by a Continue tap while the weight is missing or out of range:
+   * from the first one the range error shows (empty field included) and each
+   * one focuses the field (owner decision 2026-12-18, the Agreement pattern).
+   */
+  errorAttempt?: number;
 }
 
 /**
@@ -32,16 +38,24 @@ export interface WeightFieldProps {
  * segmented toggle beside it. Switching shows the same weight converted
  * (`lib/onboarding/weight-units.ts`); the screen saves pounds. Decimal pad,
  * no autofocus. The range error shows once the field has been left (or on a
- * unit switch), never while the athlete is still typing.
+ * unit switch), never while the athlete is still typing, or after a Continue
+ * tap with the weight missing or out of range (`errorAttempt`).
  */
-export function WeightField({ entry, onChange }: WeightFieldProps) {
+export function WeightField({ entry, onChange, errorAttempt = 0 }: WeightFieldProps) {
   const [touched, setTouched] = React.useState(false);
-  const invalid = touched && entry.text.trim() !== "" && weightToSaveLbs(entry) == null;
+  const input = React.useRef<TextInput>(null);
+  const outOfRange = weightToSaveLbs(entry) == null;
+  const invalid = outOfRange && (errorAttempt > 0 || (touched && entry.text.trim() !== ""));
+
+  React.useEffect(() => {
+    if (errorAttempt > 0) input.current?.focus();
+  }, [errorAttempt]);
   return (
     <EloField label="Weight" helper={WEIGHT_HELPER} error={invalid ? WEIGHT_RANGE_ERROR[entry.unit] : null}>
       <View className="flex-row items-center gap-2">
         <View className="flex-1 justify-center">
           <EloTextInput
+            ref={input}
             testID="game-weight"
             accessibilityLabel={`Weight in ${UNIT_NAME[entry.unit]}`}
             value={entry.text}

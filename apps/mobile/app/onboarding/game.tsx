@@ -27,7 +27,10 @@ const asGender = (v: string | null | undefined): Gender | null => (v === "M" || 
 /**
  * `/onboarding/game` (specs/signup-gk section 5: Your game, 3 of 4; board
  * GK-06). Keep the guard call first: it redirects when this is not the
- * athlete's step. No field autofocuses.
+ * athlete's step. No field autofocuses. Continue stays tappable (dimmed)
+ * while the weight is missing or out of range: a tap shows the range error and
+ * focuses the field (owner decision 2026-12-18); a missing gender or an
+ * invalid Instagram handle still disables it.
  */
 export default function OnboardingGameScreen() {
   const guard = useOnboardingGuard("game");
@@ -43,10 +46,22 @@ function GameStep({ hasInvite }: { hasInvite: boolean }) {
   const [weight, setWeight] = React.useState<WeightEntry>(() => initialWeightEntry(athlete?.current_weight));
   const [instagram, setInstagram] = React.useState(() => formatInstagramHandle(athlete?.instagram_handle));
 
+  const [weightAttempt, setWeightAttempt] = React.useState(0);
+
   const lbs = weightToSaveLbs(weight);
-  const valid = gender != null && lbs != null && isValidInstagramInput(instagram);
+  const rest = gender != null && isValidInstagramInput(instagram);
+  const valid = lbs != null && rest;
+
+  const onWeight = (next: WeightEntry) => {
+    setWeight(next);
+    if (weightToSaveLbs(next) != null) setWeightAttempt(0);
+  };
 
   const onContinue = async () => {
+    if (lbs == null) {
+      setWeightAttempt((n) => n + 1);
+      return;
+    }
     if (!valid) return;
     const saved = await save({
       gender,
@@ -64,14 +79,14 @@ function GameStep({ hasInvite }: { hasInvite: boolean }) {
       title="Your game"
       invite={hasInvite}
       titleClassName="mt-3"
-      cta={{ label: "Continue", onPress: () => void onContinue(), disabled: !valid, busy: saving }}
+      cta={{ label: "Continue", onPress: () => void onContinue(), disabled: lbs != null && !rest, dimmed: !valid, busy: saving }}
       error={error}
     >
       <View className="mt-5 gap-5">
         <EloField label="Gender" helper="Used for competition brackets.">
           <SegmentedControl testID="game-gender" label="Gender" options={GENDER_OPTIONS} value={gender} onChange={setGender} />
         </EloField>
-        <WeightField entry={weight} onChange={setWeight} />
+        <WeightField entry={weight} onChange={onWeight} errorAttempt={weightAttempt} />
         <InstagramField
           testID="game-instagram"
           label="Instagram (optional)"
