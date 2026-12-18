@@ -20,6 +20,7 @@ import { resetNotificationRouterReady } from "../notifications/handlers";
 import { unregisterPushDeviceOnSignOut } from "../notifications/register-push";
 import { resetHighlightStore } from "../highlight/highlight-store";
 import { clearPushDeferral } from "../invites/pending-invite";
+import { clearSignupLatch } from "../onboarding/latch";
 import { resetInvitesEnabledCache } from "../invites/use-invites-enabled";
 import { resetMatchLocationRequired } from "../arena/match-location-flag";
 import { resetLocationFlags } from "../arena/location-flags";
@@ -383,6 +384,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // claim screen's "Not you?" sign-out keeps it, contract 7.)
     void clearPushDeferral();
     resetInvitesEnabledCache();
+    // The signup latch (specs/signup-gk 6.4) belongs to this account's signup
+    // attempt; every sign-out route (Settings, the setup wizard, delete
+    // account) comes through here. Best effort, never throws.
+    void clearSignupLatch();
     resetMatchLocationRequired();
     resetLocationFlags();
     // The athlete's last accepted location never outlives the session

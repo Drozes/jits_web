@@ -6,6 +6,7 @@
  */
 import {
   ONBOARDING_STEP_INDEX,
+  isPendingStatus,
   isScreenAllowed,
   resolveOnboardingStep,
   type OnboardingAthlete,
@@ -43,6 +44,24 @@ describe("resolveOnboardingStep (7.2)", () => {
     expect(resolveOnboardingStep(state({ athlete: active }))).toBe("home");
     expect(resolveOnboardingStep(state({ athlete: active, hasPendingInvite: true }))).toBe("invite-claim");
     expect(resolveOnboardingStep(state({ athlete: active, hasCurrentAcceptance: false }))).toBe("home");
+  });
+
+  it("3. any other non-pending status (inactive, unknown) is never a signup step", () => {
+    for (const status of ["inactive", "banned", "something-new"]) {
+      // Even with nothing filled and no acceptance: Home, never Agreement or About.
+      expect(resolveOnboardingStep(state({ athlete: { status }, hasCurrentAcceptance: false }))).toBe("home");
+      expect(resolveOnboardingStep(state({ athlete: { status }, hasPendingInvite: true }))).toBe("invite-claim");
+      // "You're in" belongs to an activation only.
+      expect(resolveOnboardingStep(state({ athlete: { status }, justActivated: true }))).toBe("home");
+    }
+  });
+
+  it("3. a null status reads as pending (as at the launch gate)", () => {
+    expect(resolveOnboardingStep(state({ athlete: { status: null }, hasCurrentAcceptance: false }))).toBe("agreement");
+    expect(isPendingStatus(null)).toBe(true);
+    expect(isPendingStatus(undefined)).toBe(true);
+    expect(isPendingStatus("pending")).toBe(true);
+    expect(isPendingStatus("inactive")).toBe(false);
   });
 
   it("4. no current-version acceptance: agreement, even with every field filled", () => {

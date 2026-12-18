@@ -8,10 +8,17 @@
  *  3. the last remote value cached in AsyncStorage;
  *  4. the compiled default `SIGNUP_GK_DEFAULT` (`false` in the first OTA).
  *
- * A fetch error, a timeout, a missing RPC (old backend) or a reply without the
- * key all fall through to the cache, then the default: fail safe to the old
- * signup. Nothing here throws. The latch (`latch.ts`) is applied on top by the
- * router; a flag that reads off always wins there.
+ * Definitive server answers fail closed: a missing RPC (an old backend) or a
+ * reply without the `signup_gk` key reads as off, and that off is cached. Only
+ * an unknown answer (a network error, a timeout, an unexpected reply) falls
+ * through to the cache, then the default. Nothing here throws. The latch
+ * (`latch.ts`) is applied on top by the router; a flag that reads off always
+ * wins there.
+ *
+ * Launch latency (`resolveLaunchSignupFlag`): when the cache already reads
+ * off, a signed-out or pending launch goes to the old flow at once and the
+ * remote value is refreshed in the background for next time. The launch waits
+ * (up to the cap) only when the cache reads on or is empty.
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { SignupFlagSource } from "@jits/shared/analytics";
@@ -28,7 +35,10 @@ export interface SignupFlagResolution {
 
 export interface SignupFlagDeps {
   override: boolean | null;
-  /** The remote value, or null when unknown (error, missing RPC, missing key). */
+  /**
+   * The remote value, or null when unknown (network error, unexpected reply).
+   * A missing RPC or a reply without the key is a definitive `false`.
+   */
   fetchRemote: () => Promise<boolean | null>;
   readCache: () => Promise<boolean | null>;
   writeCache: (enabled: boolean) => Promise<void>;
@@ -107,9 +117,11 @@ async function fetchRemoteDefault(): Promise<boolean | null> {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { getPublicFlags } = require("@jits/shared/api/onboarding") as typeof import("@jits/shared/api/onboarding");
   const res = await getPublicFlags(supabase);
-  if (!res.ok) return null;
+  // An old backend without the RPC is a definitive answer: the old signup.
+  if (!res.ok) return res.error.code === "RPC_MISSING" ? false : null;
+  // The server allowlists the key; a reply without it means the flag is not on.
   const value = res.data[SIGNUP_GK_FLAG_KEY];
-  return typeof value === "boolean" ? value : null;
+  return typeof value === "boolean" ? value : false;
 }
 
 export const defaultSignupFlagDeps: SignupFlagDeps = {
@@ -141,6 +153,33 @@ export function refreshSignupFlag(deps: SignupFlagDeps = defaultSignupFlagDeps):
       inflight = null;
     });
   return inflight;
+}
+
+/**
+ * The launch gate's resolution (signed-out and pending launches). An override
+ * wins as usual. When the cache already reads off, the old flow is returned at
+ * once (source `cache`) and the remote value is refreshed in the background:
+ * that refresh only rewrites the cache for the next launch, it never changes
+ * this run's remembered resolution, so the session stays on one flow. When the
+ * cache reads on or is empty, this waits for `refreshSignupFlag` (up to the
+ * cap), so a revert to off is still seen before routing.
+ */
+export async function resolveLaunchSignupFlag(
+  deps: SignupFlagDeps = defaultSignupFlagDeps,
+): Promise<SignupFlagResolution> {
+  if (deps.override !== null) return refreshSignupFlag(deps);
+  let cached: boolean | null = null;
+  try {
+    cached = await deps.readCache();
+  } catch {
+    cached = null;
+  }
+  if (cached !== false) return refreshSignupFlag(deps);
+  const resolution: SignupFlagResolution = { enabled: false, source: "cache" };
+  last = resolution;
+  // resolveSignupFlag never throws and writes the cache on a known remote value.
+  void resolveSignupFlag(deps);
+  return resolution;
 }
 
 /** The last resolution this run, or null before the first one finishes. */

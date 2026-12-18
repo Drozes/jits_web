@@ -120,7 +120,8 @@ New root route `app/reset-password.tsx`: "Choose a new password", "For {email}",
   2. The remote value, fetched once at launch and again whenever the Welcome screen or the resolver mounts, with a 2.5 s timeout.
   3. The last remote value cached in AsyncStorage (`elorated.signup-gk.flag.v1`).
   4. The compiled default `SIGNUP_GK_DEFAULT` in `lib/env.ts`: `false` in the first OTA.
-  A fetch error or timeout falls through to the cache, then the default (fail safe to the old flow until the team flips the default).
+  A fetch error or timeout falls through to the cache, then the default (fail safe to the old flow until the team flips the default). A definitive server answer fails closed and is cached: a backend without the RPC (`RPC_MISSING`) or a reply without the `signup_gk` key reads as off. Only an unknown answer (network error, timeout, unexpected reply) falls through to the cache.
+  **Launch latency (review fix, 2026-12-18):** on a signed-out or pending launch, when the cache already reads off (and no env override is set), the app routes to the old flow at once and refreshes the remote value in the background; that refresh rewrites the cache for the next launch but does not change the current run's flow. The launch waits (up to 2.5 s) only when the cache reads on or is empty, so a revert to off is always seen before routing ("off always wins"). The cost: a flip from off to on reaches an app with a cached off one launch later (or sooner, at the next Welcome or resolver mount).
 - **Where it is read:** `app/index.tsx` (signed-out landing and pending-athlete routing), `lib/invites/launch-route.ts` (`inviteLaunchRoute` gains a `flow` input), and Login's "Register" link. Nothing else branches on it.
 
 ### 6.2 Routing switch
@@ -320,6 +321,10 @@ Each slice's bead repeats its criteria. Summary:
 | **S10** QA runbook + simulator pass + fixes filed (`jits-643p.9`) | jits_web | `tools/qa/signup-gk/RUNBOOK.md`, any jest integration tests | S1 to S9 | none | full gate: typecheck, test, expo export, runbook run |
 
 **Critical path:** S1, S2, (S5 with S6 and S7 in parallel), S9, S10, release. S3, S4 and S8 run beside S1 and S2 and must be merged before S5 starts (S3 and S4) or before S10 (S8).
+
+**S2 deviations recorded (2026-12-18):**
+- `packages/shared/src/types/database.ts` was NOT regenerated in S2. A trial run against S1's isolated local stack (`supabase gen types typescript --db-url` on port 57922, never `--linked`) produced a diff far beyond the three RPCs and two tables of S1: the CLI (v3.5.0) adds `ComputedFields: never` to every table (105 lines), and the stack carries other features' migrations not yet in jits_web's types (app version policy, upload reminders, gym merge and publish functions, among others). The wrappers in `packages/shared/src/api/onboarding.ts` keep the untyped client cast (the `api/app-version-policy.ts` precedent) and parse every reply at runtime. Regenerate in a dedicated chore once the jr_be schema and the CLI version are settled, then switch the wrappers to typed `rpc` calls.
+- S2 also edits `apps/mobile/lib/auth/auth-context.tsx` (one import and one line in `signOut`: clear the signup latch on every sign-out). S8 may touch the same file for the recovery session; the edits do not overlap, but merge the two with care.
 
 **File-overlap rules for parallel worktrees:** S2 must not edit `app/_layout.tsx` (Expo Router registers `app/onboarding/` without a root `Stack.Screen`; screen options live in `app/onboarding/_layout.tsx`). S3 owns `app/_layout.tsx`. Only S2 edits `packages/shared/src/analytics/events.ts`; later slices import the types. S5, S6 and S7 each create their own files under `app/onboarding/` and `lib/onboarding/` and replace only their own placeholder file.
 

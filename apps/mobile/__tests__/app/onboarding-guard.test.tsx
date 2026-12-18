@@ -129,6 +129,45 @@ it("an active athlete on a step screen goes Home", async () => {
   await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/(app)/(home)"));
 });
 
+describe("non-pending athletes never see a signup step", () => {
+  it.each(["inactive", "something-new"])("a %s athlete on a step screen goes Home (flag on)", async (status) => {
+    // Nothing filled and no acceptance: without the rule this would be Agreement.
+    mockAuth = { ...mockAuth, athlete: { status } };
+    mockGetMyLegalAcceptance.mockResolvedValue({ ok: false, error: { code: "RPC_MISSING", message: "x" } });
+    render(<OnboardingAboutScreen />);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/(app)/(home)"));
+    expect(mockGetMyLegalAcceptance).not.toHaveBeenCalled();
+    expect(mockTrack).not.toHaveBeenCalled();
+  });
+
+  it("an inactive athlete on the resolver goes Home (flag on)", async () => {
+    mockAuth = { ...mockAuth, athlete: { status: "inactive" } };
+    render(<OnboardingResolverScreen />);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/(app)/(home)"));
+  });
+
+  it("an inactive athlete on a step screen goes Home (flag off)", async () => {
+    mockGetPublicFlags.mockResolvedValue({ ok: true, data: { signup_gk: false } });
+    mockAuth = { ...mockAuth, athlete: { status: "inactive" } };
+    render(<OnboardingAgreementScreen />);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/(app)/(home)"));
+  });
+});
+
+it("the fail-safe fallback routes from the freshest athlete row, not the one captured at mount", async () => {
+  // Mounted with no row; the retry read finds the athlete already active.
+  mockGetCurrentAthleteResult.mockResolvedValue({ ok: true, data: { status: "active" } });
+  const refreshAthlete = jest.fn(() => {
+    throw new Error("boom");
+  });
+  mockAuth = { ...mockAuth, athlete: null, refreshAthlete };
+  render(<OnboardingAgreementScreen />);
+  // With the mount value (no row) the fallback would be /profile-setup.
+  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/(app)/(home)"));
+  expect(refreshAthlete).toHaveBeenCalled();
+  expect(mockReplace).not.toHaveBeenCalledWith("/profile-setup");
+});
+
 describe("S1 contract rules 1 and 2 (legal versions)", () => {
   it("the bundle records and compares the EN canonical versions", () => {
     expect(BUNDLE_LEGAL_VERSIONS).toEqual({ termsVersion: TERMS_EN.version, privacyVersion: PRIVACY_EN.version });

@@ -3,7 +3,9 @@
  *
  * - `useLaunchSignupFlow`: the launch gate (`app/index.tsx`). Fetches the flag
  *   at launch only for signed-out or pending users, so an active athlete's
- *   launch never waits on it; an active launch just clears the latch.
+ *   launch never waits on it; an active launch just clears the latch. A
+ *   cached off routes at once (the refresh runs in the background); only a
+ *   cached on or an empty cache waits, up to the 2.5 s cap.
  * - `useRegisterLink`: Login's "Register" link. Uses the flag the launch
  *   already resolved (else resolves it), starts a signup attempt (an unbound
  *   latch) and pushes the table's route.
@@ -14,7 +16,7 @@ import type { SignupFlow } from "@jits/shared/analytics";
 import { clearSignupLatch, startSignupAttempt } from "./latch";
 import { registerHref } from "./routes";
 import { decideSignupFlow, type SignupAudience } from "./signup-flow";
-import { currentSignupFlag, getLastSignupFlag, refreshSignupFlag } from "./signup-flow-flag";
+import { currentSignupFlag, getLastSignupFlag, resolveLaunchSignupFlag } from "./signup-flow-flag";
 
 export function useLaunchSignupFlow(input: {
   /** False until auth and the pending invite have loaded. */
@@ -33,7 +35,7 @@ export function useLaunchSignupFlow(input: {
   React.useEffect(() => {
     if (!key) return;
     let cancelled = false;
-    void refreshSignupFlag()
+    void resolveLaunchSignupFlag()
       .then((flag) => decideSignupFlow({ flag, audience, authUserId, clearLatchWhenSignedOut: true }))
       .catch(() => ({ flow: "legacy" as const }))
       .then((decision) => {

@@ -8,7 +8,9 @@
  * (signed out, so `authUserId` is null: "unbound"), or the launch gate first
  * routes a pending athlete (bound to that auth user). An unbound latch is
  * adopted by the next pending athlete on this device within a day. Cleared on
- * activation, and on a signed-out launch (the stand-in for sign-out).
+ * activation, on sign-out (`signOut` in `lib/auth/auth-context.tsx`, so every
+ * sign-out button), and on a signed-out launch (which also covers an
+ * involuntary sign-out, such as an expired session).
  *
  *  - Flag off: always legacy, whatever the latch says.
  *  - Flag on, latch legacy for this auth user (or unbound): legacy until activation.

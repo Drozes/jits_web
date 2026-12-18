@@ -117,3 +117,46 @@ it("a failed fetch uses the cached flag", async () => {
   mockAuth = { user: null, athlete: null, isLoading: false };
   expect(await target()).toBe("/onboarding/welcome");
 });
+
+describe("launch latency (cached off routes at once)", () => {
+  const CACHE_KEY = "elorated.signup-gk.flag.v1";
+
+  it("signed out with a cached off goes to login without waiting, and refreshes the cache in the background", async () => {
+    await AsyncStorage.setItem(CACHE_KEY, JSON.stringify({ enabled: false, at: "x" }));
+    // The remote now reads on but never answers in time for this launch.
+    let reply: (v: unknown) => void = () => undefined;
+    mockGetPublicFlags.mockReturnValue(new Promise((resolve) => (reply = resolve)));
+    mockAuth = { user: null, athlete: null, isLoading: false };
+    expect(await target()).toBe("/login");
+    expect(mockGetPublicFlags).toHaveBeenCalledTimes(1);
+    reply({ ok: true, data: { signup_gk: true } });
+    await waitFor(async () => expect(JSON.parse((await AsyncStorage.getItem(CACHE_KEY)) ?? "{}").enabled).toBe(true));
+  });
+
+  it("a pending athlete with a cached off goes to profile setup at once", async () => {
+    await AsyncStorage.setItem(CACHE_KEY, JSON.stringify({ enabled: false, at: "x" }));
+    let reply: (v: unknown) => void = () => undefined;
+    mockGetPublicFlags.mockReturnValue(new Promise((resolve) => (reply = resolve)));
+    mockAuth = { user: { id: "u1" }, athlete: { status: "pending" }, isLoading: false };
+    expect(await target()).toBe("/profile-setup");
+    // Settle the background refresh so no timer outlives the test.
+    reply({ ok: true, data: { signup_gk: false } });
+    await waitFor(async () => expect(JSON.parse((await AsyncStorage.getItem(CACHE_KEY)) ?? "{}").at).not.toBe("x"));
+  });
+
+  it("a cached on waits for the remote, so a revert to off is seen before routing", async () => {
+    await AsyncStorage.setItem(CACHE_KEY, JSON.stringify({ enabled: true, at: "x" }));
+    flagOff();
+    mockAuth = { user: null, athlete: null, isLoading: false };
+    expect(await target()).toBe("/login");
+    expect(JSON.parse((await AsyncStorage.getItem(CACHE_KEY)) ?? "{}").enabled).toBe(false);
+  });
+});
+
+it("an old backend (RPC missing) overrides a cached on: login, and the cache is rewritten off", async () => {
+  await AsyncStorage.setItem("elorated.signup-gk.flag.v1", JSON.stringify({ enabled: true, at: "x" }));
+  mockGetPublicFlags.mockResolvedValue({ ok: false, error: { code: "RPC_MISSING", message: "missing" } });
+  mockAuth = { user: null, athlete: null, isLoading: false };
+  expect(await target()).toBe("/login");
+  expect(JSON.parse((await AsyncStorage.getItem("elorated.signup-gk.flag.v1")) ?? "{}").enabled).toBe(false);
+});

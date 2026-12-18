@@ -6,6 +6,8 @@
  *
  *  - flow legacy (flag off wins, or an old-flow latch): the old route for this
  *    user (`/login`, `/signup`, `/profile-setup`, `/invite-setup`, ...);
+ *  - any athlete status other than pending (active, inactive, ...): Home (or
+ *    the invite claim when one is pending), never a signup step;
  *  - the `/onboarding` resolver screen: always to the resolved step;
  *  - a step screen: stays when allowed (`isScreenAllowed`), else to the
  *    resolved step, so a deep link or stale back stack cannot skip Agreement.
@@ -25,6 +27,7 @@ import { supabase } from "@/lib/supabase/client";
 import { BUNDLE_LEGAL_VERSIONS } from "./legal-versions";
 import {
   ONBOARDING_STEP_INDEX,
+  isPendingStatus,
   isScreenAllowed,
   resolveOnboardingStep,
   type OnboardingAthlete,
@@ -83,9 +86,11 @@ export function useOnboardingGuard(target: OnboardingGuardTarget): OnboardingGua
   React.useEffect(() => {
     if (isLoading || !invite.loaded || started.current) return;
     started.current = true;
+    // The freshest athlete row this run has seen (the mount value, or the
+    // retry read): the catch fallback routes from it too.
+    let row: OnboardingAthlete | null = athlete;
     const run = async (): Promise<OnboardingGuardState> => {
       const signedIn = Boolean(user);
-      let row: OnboardingAthlete | null = athlete;
       if (user && !row) {
         row = await retryAthleteRead(user.id);
         if (row) void refreshAthlete();
@@ -102,7 +107,8 @@ export function useOnboardingGuard(target: OnboardingGuardTarget): OnboardingGua
       if (decision.flow === "legacy") {
         return { status: "redirect", href: legacySignupRoute({ pending, signedIn, athleteStatus }) };
       }
-      const needsAcceptance = signedIn && row !== null && athleteStatus !== "active";
+      // Only a pending athlete can still be on a signup step.
+      const needsAcceptance = signedIn && row !== null && isPendingStatus(athleteStatus);
       const resolved = resolveOnboardingStep({
         signedIn,
         athlete: row,
@@ -124,7 +130,7 @@ export function useOnboardingGuard(target: OnboardingGuardTarget): OnboardingGua
           href: legacySignupRoute({
             pending: invite.pending,
             signedIn: Boolean(user),
-            athleteStatus: athlete?.status ?? null,
+            athleteStatus: row?.status ?? null,
           }),
         }),
       )

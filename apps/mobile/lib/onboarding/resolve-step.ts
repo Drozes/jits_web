@@ -6,8 +6,11 @@
  *  1. Not signed in: `welcome`.
  *  2. Athlete row missing (after the loader's one retry): `agreement` (the
  *     Agreement screen inserts the row as the old wizard does).
- *  3. Active: `done` straight after activation in this session, else
- *     `invite-claim` when an invite is pending, else `home`.
+ *  3. Any status other than pending (active, inactive, anything else): not a
+ *     signup. Active: `done` straight after activation in this session.
+ *     Otherwise `invite-claim` when an invite is pending (the launch gate's
+ *     row for a signed-in, non-pending athlete), else `home`. Never a step.
+ *     A null status reads as pending, as at the launch gate.
  *  4. No current-version acceptance: `agreement`. A legacy `app-liability-v1`
  *     ack alone never skips it (6.6: old-flow ToS, then the new flow, shows
  *     Agreement once).
@@ -51,12 +54,17 @@ function filled(value: string | null | undefined): boolean {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+/** Pending, or no status yet: still signing up (matches the launch gate). */
+export function isPendingStatus(status: string | null | undefined): boolean {
+  return !status || status === ATHLETE_STATUS.PENDING;
+}
+
 export function resolveOnboardingStep(state: OnboardingState): ResolvedOnboardingStep {
   if (!state.signedIn) return "welcome";
   const a = state.athlete;
   if (!a) return "agreement";
-  if (a.status === ATHLETE_STATUS.ACTIVE) {
-    if (state.justActivated) return "done";
+  if (!isPendingStatus(a.status)) {
+    if (a.status === ATHLETE_STATUS.ACTIVE && state.justActivated) return "done";
     return state.hasPendingInvite ? "invite-claim" : "home";
   }
   if (!state.hasCurrentAcceptance) return "agreement";

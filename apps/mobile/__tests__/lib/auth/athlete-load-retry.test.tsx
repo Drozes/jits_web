@@ -12,6 +12,7 @@
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { CAPTURE_HISTORY_KEY } from "@/lib/video/capture-bitrate-history";
+import { SIGNUP_LATCH_KEY } from "@/lib/onboarding/latch";
 import { loadUploadJob, saveUploadJob } from "@/lib/video/upload-persistence";
 import * as React from "react";
 import { Text } from "react-native";
@@ -270,6 +271,27 @@ describe("cold-start athlete load", () => {
     });
     expect(mockClearLocations).toHaveBeenCalledTimes(1);
     expect(mockResetLocationFlags).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears the signup latch on sign-out (specs/signup-gk 6.4), so every sign-out route drops it", async () => {
+    mockRead.mockResolvedValue(OK(ACTIVE));
+    // No Index here: the launch gate clears the latch on its own, and this
+    // pins the sign-out itself.
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+    await flush();
+    await AsyncStorage.setItem(
+      SIGNUP_LATCH_KEY,
+      JSON.stringify({ flow: "legacy", authUserId: "u-1", at: new Date().toISOString() }),
+    );
+    await act(async () => {
+      await signOut!();
+    });
+    await flush();
+    expect(await AsyncStorage.getItem(SIGNUP_LATCH_KEY)).toBeNull();
   });
 
   it("forgets the last Arena nearby read on sign-out (jr_be spec 023, review: account switch)", async () => {

@@ -21,6 +21,7 @@ import {
   getLastSignupFlag,
   parseCachedFlag,
   refreshSignupFlag,
+  resolveLaunchSignupFlag,
   resolveSignupFlag,
   type SignupFlagDeps,
 } from "@/lib/onboarding/signup-flow-flag";
@@ -73,7 +74,7 @@ describe("resolveSignupFlag precedence", () => {
     await expect(resolveSignupFlag(d)).resolves.toEqual({ enabled: false, source: "remote" });
   });
 
-  it("an unknown remote (missing RPC or key) falls through to the cache", async () => {
+  it("an unknown remote (network error, unexpected reply) falls through to the cache", async () => {
     const d = deps({ readCache: jest.fn(async () => true) });
     await expect(resolveSignupFlag(d)).resolves.toEqual({ enabled: true, source: "cache" });
     expect(d.writes).toEqual([]);
@@ -166,15 +167,134 @@ describe("default deps (AsyncStorage + get_public_flags)", () => {
 
   it("an old backend (RPC missing) fails closed to the old flow with no error", async () => {
     mockGetPublicFlags.mockResolvedValue({ ok: false, error: { code: "RPC_MISSING", message: "x" } });
-    await expect(resolveSignupFlag(live)).resolves.toEqual({ enabled: false, source: "default" });
+    await expect(resolveSignupFlag(live)).resolves.toEqual({ enabled: false, source: "remote" });
   });
 
-  it("a reply without the key falls through to the cache", async () => {
+  it("RPC missing is definitive: it beats a cached on, and the cache is rewritten off", async () => {
+    await AsyncStorage.setItem(SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: true, at: "x" }));
+    mockGetPublicFlags.mockResolvedValue({ ok: false, error: { code: "RPC_MISSING", message: "x" } });
+    await expect(resolveSignupFlag(live)).resolves.toEqual({ enabled: false, source: "remote" });
+    expect(parseCachedFlag(await AsyncStorage.getItem(SIGNUP_GK_CACHE_KEY))).toBe(false);
+  });
+
+  it("a reply without the key is definitive off: it beats a cached on and is cached", async () => {
     await AsyncStorage.setItem(SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: true, at: "x" }));
     mockGetPublicFlags.mockResolvedValue({ ok: true, data: {} });
+    await expect(resolveSignupFlag(live)).resolves.toEqual({ enabled: false, source: "remote" });
+    expect(parseCachedFlag(await AsyncStorage.getItem(SIGNUP_GK_CACHE_KEY))).toBe(false);
+  });
+
+  it("a non-boolean value for the key reads as off too", async () => {
+    mockGetPublicFlags.mockResolvedValue({ ok: true, data: { signup_gk: "true" } });
+    await expect(resolveSignupFlag(live)).resolves.toEqual({ enabled: false, source: "remote" });
+  });
+
+  it.each([
+    ["a network error", { code: "UNKNOWN", message: "Network request failed" }],
+    ["an unexpected reply", { code: "UNKNOWN", message: "Unexpected response from the server." }],
+    ["a refusal", { code: "NOT_AUTHORIZED", message: "x" }],
+  ])("%s is unknown: it falls through to the cache, which is kept", async (_label, error) => {
+    await AsyncStorage.setItem(SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: true, at: "x" }));
+    mockGetPublicFlags.mockResolvedValue({ ok: false, error });
+    await expect(resolveSignupFlag(live)).resolves.toEqual({ enabled: true, source: "cache" });
+    expect(parseCachedFlag(await AsyncStorage.getItem(SIGNUP_GK_CACHE_KEY))).toBe(true);
+  });
+
+  it("a rejected call (offline) falls through to the cache", async () => {
+    await AsyncStorage.setItem(SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: true, at: "x" }));
+    mockGetPublicFlags.mockRejectedValue(new Error("offline"));
     await expect(resolveSignupFlag(live)).resolves.toEqual({ enabled: true, source: "cache" });
   });
 });
+
+describe("resolveLaunchSignupFlag (launch latency)", () => {
+  it("cached off: the old flow at once, and the remote refresh runs in the background", async () => {
+    let reply: (v: boolean) => void = () => undefined;
+    const d = deps({
+      readCache: jest.fn(async () => false),
+      fetchRemote: jest.fn(() => new Promise<boolean>((resolve) => (reply = resolve))),
+    });
+    // Resolves even though the fetch is still hanging.
+    await expect(resolveLaunchSignupFlag(d)).resolves.toEqual({ enabled: false, source: "cache" });
+    expect(d.fetchRemote).toHaveBeenCalledTimes(1);
+    expect(getLastSignupFlag()).toEqual({ enabled: false, source: "cache" });
+    expect(d.writes).toEqual([]);
+    reply(true);
+    await new Promise((r) => setImmediate(r));
+    // The late value updates the cache for next time, not this run's flow.
+    expect(d.writes).toEqual([true]);
+    expect(getLastSignupFlag()).toEqual({ enabled: false, source: "cache" });
+  });
+
+  it("cached off with the live deps: the background refresh rewrites the AsyncStorage cache", async () => {
+    await AsyncStorage.setItem(SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: false, at: "x" }));
+    mockGetPublicFlags.mockResolvedValue({ ok: true, data: { signup_gk: true } });
+    const live = { ...defaultSignupFlagDeps, override: null, compiledDefault: false };
+    await expect(resolveLaunchSignupFlag(live)).resolves.toEqual({ enabled: false, source: "cache" });
+    await waitForCache(true);
+  });
+
+  it("cached on: waits for the remote, so a revert to off is seen before routing", async () => {
+    const d = deps({ readCache: jest.fn(async () => true), fetchRemote: jest.fn(async () => false) });
+    await expect(resolveLaunchSignupFlag(d)).resolves.toEqual({ enabled: false, source: "remote" });
+    expect(d.writes).toEqual([false]);
+  });
+
+  it("empty cache: waits for the remote", async () => {
+    const d = deps({ fetchRemote: jest.fn(async () => true) });
+    await expect(resolveLaunchSignupFlag(d)).resolves.toEqual({ enabled: true, source: "remote" });
+    expect(getLastSignupFlag()).toEqual({ enabled: true, source: "remote" });
+  });
+
+  it("a cache read that throws counts as empty: waits for the remote", async () => {
+    const d = deps({ readCache: jest.fn(() => Promise.reject(new Error("disk"))), fetchRemote: jest.fn(async () => true) });
+    await expect(resolveLaunchSignupFlag(d)).resolves.toEqual({ enabled: true, source: "remote" });
+  });
+
+  it("an override wins over a cached off, without the shortcut", async () => {
+    const d = deps({ override: true, readCache: jest.fn(async () => false) });
+    await expect(resolveLaunchSignupFlag(d)).resolves.toEqual({ enabled: true, source: "override" });
+    expect(d.readCache).not.toHaveBeenCalled();
+    expect(d.fetchRemote).not.toHaveBeenCalled();
+  });
+
+  describe("with the 2.5 s cap", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it("cached on and a hanging fetch: waits the full cap, then uses the cache", async () => {
+      const d = deps({
+        readCache: jest.fn(async () => true),
+        fetchRemote: jest.fn(() => new Promise<boolean>(() => undefined)),
+      });
+      let settled: unknown = null;
+      void resolveLaunchSignupFlag(d).then((r) => (settled = r));
+      await jest.advanceTimersByTimeAsync(2499);
+      expect(settled).toBeNull();
+      await jest.advanceTimersByTimeAsync(1);
+      expect(settled).toEqual({ enabled: true, source: "cache" });
+    });
+
+    it("cached off and a hanging fetch: no wait at all", async () => {
+      const d = deps({
+        readCache: jest.fn(async () => false),
+        fetchRemote: jest.fn(() => new Promise<boolean>(() => undefined)),
+      });
+      let settled: unknown = null;
+      void resolveLaunchSignupFlag(d).then((r) => (settled = r));
+      await jest.advanceTimersByTimeAsync(0);
+      expect(settled).toEqual({ enabled: false, source: "cache" });
+    });
+  });
+});
+
+async function waitForCache(expected: boolean): Promise<void> {
+  for (let i = 0; i < 20; i += 1) {
+    if (parseCachedFlag(await AsyncStorage.getItem(SIGNUP_GK_CACHE_KEY)) === expected) return;
+    await new Promise((r) => setImmediate(r));
+  }
+  throw new Error(`cache never became ${String(expected)}`);
+}
 
 describe("refreshSignupFlag / currentSignupFlag", () => {
   it("concurrent callers share one fetch and the result is remembered", async () => {

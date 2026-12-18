@@ -34,7 +34,10 @@ export async function decideSignupFlow(input: {
   flag: SignupFlagResolution;
   audience: SignupAudience;
   authUserId: string | null;
-  /** The launch gate only: a signed-out launch clears the latch (the stand-in for sign-out). */
+  /**
+   * The launch gate only: a signed-out launch clears the latch. `signOut`
+   * clears it too; this also covers an involuntary sign-out.
+   */
   clearLatchWhenSignedOut?: boolean;
   now?: Date;
 }): Promise<SignupFlowDecision> {
