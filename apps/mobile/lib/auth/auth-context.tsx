@@ -12,6 +12,7 @@ import { supabase } from "../supabase/client";
 import { SecureStoreAdapter } from "../supabase/secure-storage";
 import { setCachedElo } from "../splash/elo-cache";
 import { needsAthleteLoad } from "./athlete-load";
+import { createRecoveryHolds, type RecoveryHolds } from "./recovery-holds";
 import { loadGoogleSignin } from "./google-module";
 import { resetLiveOverlayState, takeArenaOfflineBeforeSignOut } from "../arena/arena-store";
 import { loadPersistedLiveIntent } from "../arena/live-intent-persist";
@@ -57,7 +58,13 @@ export type AuthState = {
     email: string,
     password: string,
   ) => Promise<{ error: AuthError | null; needsEmailConfirmation: boolean }>;
-  signOut: () => Promise<void>;
+  /**
+   * The full sign-out. It also drops every recovery hold, except when the
+   * reset password screen itself signs out (`keepRecovery`: another account
+   * before the link's session, or a dead recovery session before a new link),
+   * because that screen is still focused and owns navigation (S8 review S1).
+   */
+  signOut: (options?: SignOutOptions) => Promise<void>;
   resetPassword: (email: string) => Promise<{ error: AuthError | null }>;
   /**
    * Re-read the athlete row (retrying once). Resolves true when a read
@@ -73,16 +80,25 @@ export type AuthState = {
    */
   refreshAthleteSoft: () => Promise<void>;
   /**
-   * True while the reset password screen is turning a recovery link into a
-   * session and saving the new password (specs/signup-gk 5.3). The link signs
-   * the user in under screens that are still mounted (Sign in, Forgot
-   * password, a signed-out user's tabs); their "signed in, go Home" and
-   * "signed out, go to Sign in" redirects must wait, or they replace the
-   * focused reset screen before a password is chosen (S8 review B1).
+   * True while a reset password screen is FOCUSED (specs/signup-gk 5.3). The
+   * recovery link signs the user in under screens that are still mounted
+   * (Sign in, Forgot password, a signed-out user's tabs); their "signed in, go
+   * Home" and "signed out, go to Sign in" redirects must wait, or they replace
+   * the focused reset screen before a password is chosen (S8 review B1). A
+   * screen pushed over the reset screen (a deep link, a notification tap)
+   * blurs it and turns the flag off, so the guards work again there.
    */
   recoveryInProgress: boolean;
-  /** Set by `usePasswordReset` on mount, cleared when the reset screen leaves. */
-  setRecoveryInProgress: (on: boolean) => void;
+  /**
+   * Take a recovery hold (`usePasswordReset`, while its screen is focused);
+   * call the returned release on blur or unmount. See lib/auth/recovery-holds.ts.
+   */
+  holdRecovery: () => () => void;
+};
+
+export type SignOutOptions = {
+  /** Keep the reset password screen's recovery hold (only that screen passes it). */
+  keepRecovery?: boolean;
 };
 
 /** Backoff between cold-start athlete reads: about 1s, 2s, 4s, then 8s apart. */
@@ -142,6 +158,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [athlete, setAthlete] = React.useState<AthleteGuardRow | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
   const [recoveryInProgress, setRecoveryInProgress] = React.useState(false);
+  const recoveryHolds = React.useRef<RecoveryHolds | null>(null);
+  if (!recoveryHolds.current) recoveryHolds.current = createRecoveryHolds(setRecoveryInProgress);
+  const holdRecovery = React.useCallback(() => recoveryHolds.current!.hold(), []);
 
   // The user id whose athlete-guard row we have actually loaded. Lets the
   // auth-state callback tell a brand-new sign-in (athlete not loaded yet) apart
@@ -356,7 +375,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const signOut = React.useCallback(async () => {
+  const signOut = React.useCallback(async (options?: SignOutOptions) => {
     // Match-video uploads belong to the athlete who is leaving (jits-n2im.6):
     // stop every runner now, while its token is still good (each tus offset
     // stays on the server, so the same athlete resumes where they left off),
@@ -421,6 +440,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAthlete(null);
     setAthleteLoadFailed(false);
     setIsLoading(false);
+    // A recovery hold never outlives a sign-out (batched with the user reset
+    // above), unless the reset screen itself is signing out and still owns
+    // navigation. `=== true`: a press event passed in is not an option bag.
+    if (options?.keepRecovery !== true) recoveryHolds.current!.clear();
   }, []);
 
   const resetPassword = React.useCallback(async (email: string) => {
@@ -454,7 +477,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       refreshAthlete,
       refreshAthleteSoft,
       recoveryInProgress,
-      setRecoveryInProgress,
+      holdRecovery,
     }),
     [
       user,
@@ -472,6 +495,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       refreshAthlete,
       refreshAthleteSoft,
       recoveryInProgress,
+      holdRecovery,
     ],
   );
 

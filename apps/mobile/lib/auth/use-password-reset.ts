@@ -1,6 +1,7 @@
 import * as React from "react";
 import type { AuthError, Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase/client";
+import { useScreenFocused } from "@/lib/navigation/use-screen-focused";
 import { useAuth } from "./hooks";
 import { recoveryLinkKey, recoveryLinkUserId, type RecoveryLink } from "./recovery-link";
 
@@ -54,6 +55,9 @@ function establish(link: RecoveryLink) {
   }
 }
 
+/** The app's full sign-out, keeping this screen's recovery hold (S1). */
+type SignOutForLink = () => Promise<void>;
+
 /**
  * Before the link's session replaces the current one: a different account
  * signed in on this device is signed out through the app's full sign-out
@@ -62,14 +66,14 @@ function establish(link: RecoveryLink) {
  * token's `sub`); a code or token hash does not, so any session counts as
  * another account. The same account just carries on.
  */
-async function signOutOtherAccount(link: RecoveryLink, signOut: () => Promise<void>): Promise<void> {
+async function signOutOtherAccount(link: RecoveryLink, signOut: SignOutForLink): Promise<void> {
   const current = (await supabase.auth.getSession()).data.session?.user.id ?? null;
   if (!current || current === recoveryLinkUserId(link)) return;
   // A failed sign-out still lets the link's session replace the old one.
   await signOut().catch(() => undefined);
 }
 
-async function attempt(link: RecoveryLink, signOut: () => Promise<void>): Promise<boolean> {
+async function attempt(link: RecoveryLink, signOut: SignOutForLink): Promise<boolean> {
   if (!recoveryLinkKey(link)) return false;
   await signOutOtherAccount(link, signOut);
   const call = establish(link);
@@ -78,7 +82,7 @@ async function attempt(link: RecoveryLink, signOut: () => Promise<void>): Promis
   return !error && Boolean(data.session);
 }
 
-async function sessionFromLink(link: RecoveryLink, signOut: () => Promise<void>): Promise<Session | null> {
+async function sessionFromLink(link: RecoveryLink, signOut: SignOutForLink): Promise<Session | null> {
   const key = recoveryLinkKey(link);
   if (!key) return null;
   let pending = linkAttempts.get(key);
@@ -98,14 +102,20 @@ async function sessionFromLink(link: RecoveryLink, signOut: () => Promise<void>)
  * recovery link into a signed-in session once, then saves the new password
  * with `updateUser`. The session stays signed in afterwards.
  *
- * While the screen is mounted the auth context's `recoveryInProgress` is
- * set, so the screens left underneath do not redirect when the link signs
- * the user in (or another account out). It is set before the link is used
- * and cleared when the screen leaves, which a successful save does at once
- * (clearing it earlier would let those redirects race the save's own exit).
+ * While the screen is FOCUSED it holds the auth context's
+ * `recoveryInProgress`, so the screens left underneath do not redirect when
+ * the link signs the user in (or another account out). The hold is taken
+ * before the link is used and released when the screen blurs or leaves: a
+ * successful save leaves at once (releasing earlier would let those
+ * redirects race the save's own exit), and a screen pushed over this one (a
+ * deep link, a notification tap) gets working guards back. Only the focused
+ * reset screen holds, so a second one on the stack never clears the first's.
+ * Its own sign-outs keep the hold (`keepRecovery`), as it still owns
+ * navigation then.
  */
 export function usePasswordReset(link: RecoveryLink) {
-  const { signOut, setRecoveryInProgress } = useAuth();
+  const { signOut, holdRecovery } = useAuth();
+  const focused = useScreenFocused();
   const key = recoveryLinkKey(link);
   const [phase, setPhase] = React.useState<ResetPhase>(key ? "verifying" : "invalid");
   const [email, setEmail] = React.useState<string | null>(null);
@@ -114,11 +124,11 @@ export function usePasswordReset(link: RecoveryLink) {
   const signOutRef = React.useRef(signOut);
   signOutRef.current = signOut;
 
-  // Declared before the link effect below, so it runs first.
+  // Declared before the link effect below, so the hold is taken first.
   React.useEffect(() => {
-    setRecoveryInProgress(true);
-    return () => setRecoveryInProgress(false);
-  }, [setRecoveryInProgress]);
+    if (!focused) return;
+    return holdRecovery();
+  }, [focused, holdRecovery]);
 
   React.useEffect(() => {
     if (!key) {
@@ -127,7 +137,7 @@ export function usePasswordReset(link: RecoveryLink) {
     }
     let cancelled = false;
     setPhase("verifying");
-    sessionFromLink(linkRef.current, () => signOutRef.current())
+    sessionFromLink(linkRef.current, () => signOutRef.current({ keepRecovery: true }))
       .catch(() => null)
       .then((session) => {
         if (cancelled) return;

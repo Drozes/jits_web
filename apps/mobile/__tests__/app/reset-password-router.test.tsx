@@ -9,9 +9,12 @@
  * password. Now those screens redirect only while focused and never while
  * `recoveryInProgress` is set; the tab guard (`useRequireAthlete`) waits too,
  * so signing another account out under the screen does not send it to Sign in.
+ * The flag is held only while a reset screen is FOCUSED: a screen pushed over
+ * it (a deep link, a notification tap) gets working guards back.
  *
  * Real: expo-router, the reset screen and its hook, Forgot password,
- * `useSignedInRedirect`, `useRequireAthlete`, the AuthContext consumer side.
+ * `useSignedInRedirect`, `useRequireAthlete`, the AuthContext consumer side,
+ * the recovery holds (lib/auth/recovery-holds.ts).
  * Stubbed: the Supabase client and the AuthProvider (a tiny store feeding the
  * real AuthContext), Sign in and Home (each running the real guard hook).
  *
@@ -45,8 +48,14 @@ const subscribe = (l: () => void) => {
 const LINK_USER: FakeUser = { id: "u-link", email: "alex@example.com" };
 const signInAs = (user: FakeUser) => setAuth({ user, athlete: { id: `a-${user.id}`, status: "active" } });
 
-const mockSignOut = jest.fn(async () => setAuth({ user: null, athlete: null }));
-const setRecoveryInProgress = (on: boolean) => setAuth({ recovery: on });
+// The provider's own holds, feeding the store's flag.
+const holds = createRecoveryHolds((on) => setAuth({ recovery: on }));
+const holdRecovery = () => holds.hold();
+/** The provider's signOut in short: drops every hold unless the reset screen keeps its own. */
+const mockSignOut = jest.fn(async (options?: SignOutOptions) => {
+  setAuth({ user: null, athlete: null });
+  if (options?.keepRecovery !== true) holds.clear();
+});
 
 const mockAuthApi = {
   getSession: jest.fn(async () => ({
@@ -70,7 +79,8 @@ jest.mock("@/lib/supabase/client", () => ({
   },
 }));
 
-import { AuthContext, type AuthState } from "@/lib/auth/auth-context";
+import { AuthContext, type AuthState, type SignOutOptions } from "@/lib/auth/auth-context";
+import { createRecoveryHolds } from "@/lib/auth/recovery-holds";
 import { useAuth, useRequireAthlete } from "@/lib/auth/hooks";
 import { useSignedInRedirect } from "@/lib/auth/use-signed-in-redirect";
 import { __resetRecoveryLinkAttempts } from "@/lib/auth/use-password-reset";
@@ -86,7 +96,7 @@ function RootLayout() {
         athlete: snap.athlete,
         isLoading: false,
         recoveryInProgress: snap.recovery,
-        setRecoveryInProgress,
+        holdRecovery,
         signOut: mockSignOut,
         resetPassword: async () => ({ error: null }),
       }) as unknown as AuthState,
@@ -160,6 +170,7 @@ const flush = () => act(async () => {});
 beforeEach(() => {
   jest.clearAllMocks();
   __resetRecoveryLinkAttempts();
+  holds.clear();
   mockSnap = { user: null, athlete: null, recovery: false };
   mockAuthApi.updateUser.mockResolvedValue({ data: { user: LINK_USER }, error: null });
 });
@@ -270,5 +281,57 @@ describe("Send a new link (S3)", () => {
     expect(r.getPathname()).toBe("/forgot-password");
     expect(r.queryByTestId("home")).toBeNull();
     expect(rootNames(r.getRouterState())).toEqual(["(auth)"]);
+  });
+});
+
+describe("a screen pushed over the reset screen (focus, not mount)", () => {
+  it("releases the hold, so Home's guard redirects again, and takes it back on return", async () => {
+    const r = await openLinkOverAuthScreens();
+    expect(mockSnap.recovery).toBe(true);
+
+    // A notification tap or deep link opens Home over the reset screen.
+    act(() => router.push("/home"));
+    await flush();
+    expect(r.getByTestId("home")).toBeTruthy();
+    expect(rootNames(r.getRouterState())).toEqual(["(auth)", "reset-password", "(app)"]);
+    expect(mockSnap.recovery).toBe(false);
+
+    // Back on the reset screen, it holds again.
+    act(() => router.back());
+    await flush();
+    expect(r.getPathname()).toBe("/reset-password");
+    expect(mockSnap.recovery).toBe(true);
+
+    // Over it again, then signed out elsewhere: useRequireAthlete sends Home to Sign in.
+    act(() => router.push("/home"));
+    await flush();
+    expect(mockSnap.recovery).toBe(false);
+    act(() => setAuth({ user: null, athlete: null }));
+    await flush();
+    await waitFor(() => expect(r.getPathname()).toBe("/login"));
+  });
+
+  it("keeps the hold while a second reset screen leaves the first one focused", async () => {
+    const r = await openLinkOverAuthScreens();
+    act(() => router.push("/reset-password?code=c2"));
+    await flush();
+    expect(rootNames(r.getRouterState())).toEqual(["(auth)", "reset-password", "reset-password"]);
+    expect(mockSnap.recovery).toBe(true);
+
+    act(() => router.back());
+    await flush();
+    expect(rootNames(r.getRouterState())).toEqual(["(auth)", "reset-password"]);
+    expect(r.getPathname()).toBe("/reset-password");
+    expect(mockSnap.recovery).toBe(true);
+    expect(r.queryByTestId("home")).toBeNull();
+  });
+
+  it("drops a hold on a sign-out the reset screen did not ask to keep it through", async () => {
+    await openLinkOverAuthScreens();
+    expect(mockSnap.recovery).toBe(true);
+    await act(async () => {
+      await mockSignOut();
+    });
+    expect(mockSnap.recovery).toBe(false);
   });
 });

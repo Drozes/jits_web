@@ -25,6 +25,7 @@ export const RESET_COPY = {
   expired: "This link has expired or was already used.",
   sendNew: "Send a new link",
   back: "Back to sign in",
+  backHome: "Back to Home",
 } as const;
 
 /**
@@ -90,7 +91,8 @@ export default function ResetPasswordScreen() {
     setLeaving(true);
     // A dead recovery session (or another account) would bounce Forgot
     // password straight Home: sign out first, with the full cleanup.
-    if (user) await signOut();
+    // The screen still owns navigation until it leaves: keep its recovery hold.
+    if (user) await signOut({ keepRecovery: true });
     leaveResetForNewLink(router, navigationRef.isReady() ? navigationRef.getRootState() : undefined);
   };
 
@@ -102,7 +104,7 @@ export default function ResetPasswordScreen() {
           testID="reset-password-back"
           onPress={onBack}
           accessibilityRole="button"
-          accessibilityLabel={RESET_COPY.back}
+          accessibilityLabel={user ? RESET_COPY.backHome : RESET_COPY.back}
           className="h-[44px] w-[44px] items-center justify-center"
         >
           <ChevronLeft size={20} color={tokens.textSecondary} strokeWidth={2} />

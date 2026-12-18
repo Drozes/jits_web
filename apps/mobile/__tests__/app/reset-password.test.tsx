@@ -40,12 +40,13 @@ jest.mock("expo-router", () => ({
   useNavigationContainerRef: () => ({ isReady: () => true, getRootState: () => mockRootState }),
 }));
 
-// The auth context: who is signed in, the full sign-out, the recovery flag.
+// The auth context: who is signed in, the full sign-out, the recovery hold.
 const mockSignOut = jest.fn();
-const mockSetRecovery = jest.fn();
+const mockReleaseRecovery = jest.fn();
+const mockHoldRecovery = jest.fn(() => mockReleaseRecovery);
 let mockUser: { id: string } | null = null;
 jest.mock("@/lib/auth/hooks", () => ({
-  useAuth: () => ({ user: mockUser, signOut: mockSignOut, setRecoveryInProgress: mockSetRecovery }),
+  useAuth: () => ({ user: mockUser, signOut: mockSignOut, holdRecovery: mockHoldRecovery }),
 }));
 
 const mockToastSuccess = jest.fn();
@@ -352,6 +353,15 @@ describe("accessibility", () => {
   });
 });
 
+describe("back button label", () => {
+  it("says Back to Home once someone is signed in (it goes Home then)", async () => {
+    mockUser = { id: "u-link" };
+    await renderReady();
+    expect(screen.getByRole("button", { name: "Back to Home" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Back to sign in" })).toBeNull();
+  });
+});
+
 describe.each([
   ["light", lightTokens],
   ["dark", darkTokens],
@@ -365,24 +375,24 @@ describe.each([
   });
 });
 
-describe("recovery flag (S8 review B1)", () => {
-  it("is set before the link is used and cleared when the screen leaves", async () => {
+describe("recovery hold (S8 review B1)", () => {
+  it("is taken before the link is used and released when the screen leaves", async () => {
     const r = render(<ResetPasswordScreen />);
-    expect(mockSetRecovery).toHaveBeenCalledWith(true);
+    expect(mockHoldRecovery).toHaveBeenCalledTimes(1);
     await flush();
-    expect(mockSetRecovery.mock.invocationCallOrder[0]).toBeLessThan(mockAuth.setSession.mock.invocationCallOrder[0]);
-    expect(mockSetRecovery).not.toHaveBeenCalledWith(false);
+    expect(mockHoldRecovery.mock.invocationCallOrder[0]).toBeLessThan(mockAuth.setSession.mock.invocationCallOrder[0]);
+    expect(mockReleaseRecovery).not.toHaveBeenCalled();
     r.unmount();
-    expect(mockSetRecovery).toHaveBeenLastCalledWith(false);
+    expect(mockReleaseRecovery).toHaveBeenCalledTimes(1);
   });
 
-  it("stays set on a successful save until the screen leaves", async () => {
+  it("is kept on a successful save until the screen leaves", async () => {
     const input = await renderReady();
     fireEvent.changeText(input, "trainhard8");
     fireEvent.press(screen.getByText("Save password"));
     await flush();
     expect(mockReplace).toHaveBeenCalledWith("/");
-    expect(mockSetRecovery).not.toHaveBeenCalledWith(false);
+    expect(mockReleaseRecovery).not.toHaveBeenCalled();
   });
 });
 
@@ -399,6 +409,8 @@ describe("another account signed in (S1)", () => {
     mockAuth.getSession.mockResolvedValueOnce(signedInAs("u-other"));
     await renderReady();
     expect(mockSignOut).toHaveBeenCalledTimes(1);
+    // The screen still owns navigation: its sign-out keeps the recovery hold.
+    expect(mockSignOut).toHaveBeenCalledWith({ keepRecovery: true });
     expect(mockSignOut.mock.invocationCallOrder[0]).toBeLessThan(mockAuth.setSession.mock.invocationCallOrder[0]);
   });
 
@@ -462,6 +474,7 @@ describe("Send a new link (S3)", () => {
     fireEvent.press(screen.getByText("Send a new link"));
     await flush();
     expect(mockSignOut).toHaveBeenCalledTimes(1);
+    expect(mockSignOut).toHaveBeenCalledWith({ keepRecovery: true });
     // Nothing of the old stack is in history: emptied, then a fresh Forgot password.
     expect(mockSignOut.mock.invocationCallOrder[0]).toBeLessThan(mockDismissAll.mock.invocationCallOrder[0]);
     expect(mockReplace).toHaveBeenCalledWith("/forgot-password");

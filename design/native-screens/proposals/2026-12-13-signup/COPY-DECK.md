@@ -2230,7 +2230,9 @@ _Added with slice S8 (jits-643p.7), after its independent review. These strings 
 - Checking your link
   - Accessibility label of the spinner while the link is turned into a session. Not visible text.
 - Back to sign in
-  - Accessibility label of the back chevron. Signed out it goes back (or to Sign in); once the link has signed the athlete in it goes Home (saving is optional: the link proves the email).
+  - Accessibility label of the back chevron while signed out: it goes back (or to Sign in).
+- Back to Home
+  - Accessibility label of the back chevron once someone is signed in (the link, or already): it goes Home (saving is optional: the link proves the email).
 - Choose a password you haven't used before.
   - Inline error when the new password equals the old one (Supabase `same_password`).
 - That password is too easy to guess. Try a longer one.
