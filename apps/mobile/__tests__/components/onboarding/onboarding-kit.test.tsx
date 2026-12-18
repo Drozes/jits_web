@@ -1,8 +1,9 @@
 /**
  * Signup G·K onboarding pieces (jits-643p.3, spec specs/signup-gk sections 4
  * and 9): ConsentBlock (ink-3 required-box edge, kit decision 21; the missed
- * state; focus to the first unticked box; legal links), PushPrimingCard and
- * PhotoAvatar, in both themes.
+ * state; focus to the first unticked box on every failed tap, per platform;
+ * the error read through the focused box's hint, not a second iOS
+ * announcement; legal links), PushPrimingCard and PhotoAvatar, in both themes.
  */
 import * as React from "react";
 import * as RN from "react-native";
@@ -33,6 +34,11 @@ const DASHES = [String.fromCharCode(0x2014), String.fromCharCode(0x2013)];
 beforeEach(() => {
   mockScheme = "light";
   mockPush.mockClear();
+  // RN's jest setup makes these jest.fn()s, so a spy on them is the same mock
+  // across tests: clear the calls each time.
+  for (const fn of ["sendAccessibilityEvent", "setAccessibilityFocus", "announceForAccessibility"] as const) {
+    (RN.AccessibilityInfo[fn] as unknown as jest.Mock).mockClear?.();
+  }
 });
 
 function consent(over: Partial<React.ComponentProps<typeof ConsentBlock>> = {}) {
@@ -41,11 +47,18 @@ function consent(over: Partial<React.ComponentProps<typeof ConsentBlock>> = {}) 
     waiverChecked: false,
     onToggleTerms: jest.fn(),
     onToggleWaiver: jest.fn(),
-    showError: false,
+    errorAttempt: 0,
     ...over,
   };
   return { props, u: render(<ConsentBlock {...props} />) };
 }
+
+/** Runs `requestAnimationFrame` callbacks at once, so focus lands inside the render's act. */
+const syncFrames = () =>
+  jest.spyOn(global, "requestAnimationFrame").mockImplementation((cb: FrameRequestCallback) => {
+    cb(0);
+    return 0;
+  });
 
 describe("ConsentBlock", () => {
   it("two checkboxes, unticked, with an ink-3 edge (not hairline-strong)", () => {
@@ -64,7 +77,7 @@ describe("ConsentBlock", () => {
     fireEvent.press(u.getByTestId("consent-waiver"));
     expect(props.onToggleTerms).toHaveBeenCalledTimes(1);
     expect(props.onToggleWaiver).toHaveBeenCalledTimes(1);
-    expect(u.queryByTestId("consent-error")).toBeNull();
+    expect(u.queryByText(CONSENT_COPY.error)).toBeNull();
   });
 
   it.each(THEMES)("%s: ticked is plate-bright with an ink check, edge stays ink-3", (scheme, tokens) => {
@@ -77,10 +90,9 @@ describe("ConsentBlock", () => {
   });
 
   it("missed: negative edge on the unticked box and row only, alert line, focus on the first unticked box", () => {
-    jest.useFakeTimers();
+    syncFrames();
     const focus = jest.spyOn(RN.AccessibilityInfo, "sendAccessibilityEvent").mockImplementation(() => {});
-    const { u } = consent({ termsChecked: true, waiverChecked: false, showError: true });
-    act(() => jest.runOnlyPendingTimers());
+    const { u } = consent({ termsChecked: true, waiverChecked: false, errorAttempt: 1 });
     expect(u.getByTestId("consent-waiver-box").props.className).toMatch(/\bborder-negative\b/);
     expect(u.getByTestId("consent-waiver").props.className).toMatch(/\bborder-negative\b/);
     expect(u.getByTestId("consent-terms-box").props.className).toMatch(/\bborder-ink-3\b/);
@@ -90,13 +102,61 @@ describe("ConsentBlock", () => {
     expect(focus).toHaveBeenCalledTimes(1);
     expect(focus.mock.calls[0][1]).toBe("focus");
     expect((focus.mock.calls[0][0] as unknown as { props: { testID: string } }).props.testID).toBe("consent-waiver");
+    expect(u.getByTestId("consent-waiver").props.accessibilityHint).toBe("Required. Tick both boxes to continue");
+    expect(u.getByTestId("consent-terms").props.accessibilityHint).toBeUndefined();
+    u.unmount();
     jest.restoreAllMocks();
-    jest.useRealTimers();
   });
 
-  it("the error line goes once both are ticked", () => {
-    const { u } = consent({ termsChecked: true, waiverChecked: true, showError: true });
-    expect(u.queryByTestId("consent-error")).toBeNull();
+  it("every failed tap moves focus again (keyed on errorAttempt, not on the error showing)", () => {
+    syncFrames();
+    const focus = jest.spyOn(RN.AccessibilityInfo, "sendAccessibilityEvent").mockImplementation(() => {});
+    const { u, props } = consent({ errorAttempt: 1 });
+    u.rerender(<ConsentBlock {...props} errorAttempt={2} />);
+    expect(focus).toHaveBeenCalledTimes(2);
+    for (const call of focus.mock.calls) {
+      expect((call[0] as unknown as { props: { testID: string } }).props.testID).toBe("consent-terms");
+    }
+    // A tick alone does not move focus.
+    u.rerender(<ConsentBlock {...props} errorAttempt={2} termsChecked />);
+    expect(focus).toHaveBeenCalledTimes(2);
+    u.unmount();
+    jest.restoreAllMocks();
+  });
+
+  it("Android: focus goes through setAccessibilityFocus(findNodeHandle(row))", () => {
+    syncFrames();
+    const original = RN.Platform.OS;
+    Object.defineProperty(RN.Platform, "OS", { value: "android", configurable: true });
+    const setFocus = jest.spyOn(RN.AccessibilityInfo, "setAccessibilityFocus").mockImplementation(() => {});
+    const send = jest.spyOn(RN.AccessibilityInfo, "sendAccessibilityEvent").mockImplementation(() => {});
+    // The real module object (the `import * as RN` namespace is a copy).
+    const rn = require("react-native") as typeof RN;
+    const handle = jest.fn((_: unknown) => 42);
+    const realHandle = Object.getOwnPropertyDescriptor(rn, "findNodeHandle")!;
+    Object.defineProperty(rn, "findNodeHandle", { value: handle, configurable: true });
+    const { u } = consent({ errorAttempt: 1 });
+    expect(handle).toHaveBeenCalledTimes(1);
+    expect((handle.mock.calls[0][0] as unknown as { props: { testID: string } }).props.testID).toBe("consent-terms");
+    expect(setFocus).toHaveBeenCalledWith(42);
+    expect(send).not.toHaveBeenCalled();
+    Object.defineProperty(rn, "findNodeHandle", realHandle);
+    Object.defineProperty(RN.Platform, "OS", { value: original, configurable: true });
+    u.unmount();
+    jest.restoreAllMocks();
+  });
+
+  it("iOS: no announcement for the error line (the focused box's hint carries it)", () => {
+    const announce = jest.spyOn(RN.AccessibilityInfo, "announceForAccessibility").mockImplementation(() => {});
+    consent({ errorAttempt: 1 });
+    expect(announce).not.toHaveBeenCalled();
+    jest.restoreAllMocks();
+  });
+
+  it("the error line empties once both are ticked, and stays mounted", () => {
+    const { u } = consent({ termsChecked: true, waiverChecked: true, errorAttempt: 1 });
+    expect(u.queryByText(CONSENT_COPY.error)).toBeNull();
+    expect(u.getByTestId("consent-error").props.children).toBeNull();
   });
 
   it("legal links: Section 5 of the Terms, Terms and Privacy; custom actions for screen readers", () => {
@@ -109,7 +169,7 @@ describe("ConsentBlock", () => {
     expect(row.props.accessibilityActions.map((a: { name: string }) => a.name)).toEqual(["terms", "privacy"]);
     fireEvent(row, "accessibilityAction", { nativeEvent: { actionName: "terms" } });
     expect(mockPush).toHaveBeenLastCalledWith("/legal/terms");
-    const fr = render(<ConsentBlock termsChecked={false} waiverChecked={false} onToggleTerms={jest.fn()} onToggleWaiver={jest.fn()} showError={false} lang="fr" />);
+    const fr = render(<ConsentBlock termsChecked={false} waiverChecked={false} onToggleTerms={jest.fn()} onToggleWaiver={jest.fn()} errorAttempt={0} lang="fr" />);
     fireEvent.press(fr.getByText("Section 5"));
     expect(mockPush).toHaveBeenLastCalledWith("/legal/terms?lang=fr&section=5");
   });

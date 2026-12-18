@@ -8,7 +8,8 @@ GroupErrorLine is one error for a whole group of fields or boxes, in `negative`,
 
 | Prop | Type | Notes |
 |---|---|---|
-| `message` | string or null | nothing renders while it is null or empty |
+| `message` | string or null | the line is empty (no height) while it is null or empty |
+| `announce` | boolean | iOS: announce the message when it appears or changes. Default true; false when focus moves to the field whose hint carries the error |
 | `className`, `testID` | | |
 
 ## Anatomy
@@ -29,7 +30,7 @@ None.
 
 ## Accessibility
 
-`accessibilityRole="alert"` with an assertive live region (Android reads it); on iOS it is announced with `announceForAccessibility` when it appears. Pair it with focus on the first field to fix (ConsentBlock does).
+`accessibilityRole="alert"` with an assertive live region. The view stays mounted while there is no message (it takes no height then) and only its content changes, so Android's live region announces each new message. iOS has no live regions: the message is announced with `announceForAccessibility` when it appears or changes, unless `announce={false}`. Pass `announce={false}` when the screen moves focus to the field to fix and that field's hint carries the error (ConsentBlock does): an announcement would be cut off by the focus move.
 
 ## Source
 

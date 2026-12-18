@@ -5,7 +5,7 @@ import { useThemedTokens } from "@/lib/theme/use-theme";
 
 export const PUSH_PRIMING_COPY = {
   title: "Get told when someone challenges you",
-  body: "Turn on notifications and we'll tell you the moment a challenge comes in.",
+  body: "Turn on notifications and we’ll tell you the moment a challenge comes in.",
   cta: "Turn on notifications",
   later: "Not now",
 } as const;

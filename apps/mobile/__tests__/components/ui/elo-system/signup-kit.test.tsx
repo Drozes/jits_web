@@ -5,7 +5,7 @@
  * test through the nativewind mock; icon colors must follow the tokens).
  */
 import * as React from "react";
-import { Keyboard, Platform, StyleSheet, Text, TextInput } from "react-native";
+import { AccessibilityInfo, Dimensions, Keyboard, Platform, Pressable, StyleSheet, Text, TextInput } from "react-native";
 import { act, fireEvent, render } from "@testing-library/react-native";
 import { ChevronLeft, CircleAlert } from "lucide-react-native";
 
@@ -60,6 +60,23 @@ describe("StepBar", () => {
     const pips = bar.props.children as React.ReactElement<{ className: string }>[];
     expect(pips.map((p) => /\bbg-cta\b/.test(p.props.className))).toEqual([true, true, true, false]);
     expect(u.getByText("3 of 4").props.maxFontSizeMultiplier).toBe(STEP_BAR_MAX_FONT_SCALE);
+  });
+
+  it("the counter stays on one line and never squeezes: a 52pt floor that can grow (4 OF 4 at 1.3x)", () => {
+    const counter = render(<StepBar step={4} />).getByText("4 of 4");
+    expect(counter.props.numberOfLines).toBe(1);
+    expect(counter.props.className).toMatch(/\bmin-w-\[52px\]/);
+    expect(counter.props.className).toMatch(/\bshrink-0\b/);
+    expect(counter.props.className).not.toMatch(/(^|\s)w-\[/);
+  });
+
+  it("pips may shrink when the track is narrow (320pt phone, large text); WizardProgress keeps 48pt pips", () => {
+    const bar = render(<StepBar step={1} />).getByLabelText("Signup progress");
+    expect(bar.props.className).toMatch(/\bflex-1\b/);
+    for (const pip of bar.props.children as React.ReactElement<{ className: string }>[]) {
+      expect(pip.props.className).toMatch(/\bw-12\b/);
+      expect(pip.props.className).toMatch(/(^|\s)shrink(\s|$)/);
+    }
   });
 
   it("step 1: no back button; the leading slot (Sign out) takes its place", () => {
@@ -117,6 +134,30 @@ describe("PinnedCtaBar", () => {
     expect(flat(u.getByTestId("bar"))).toMatchObject({ marginBottom: 0, paddingBottom: 34 });
   });
 
+  // A 412 x 915dp Android phone, edge-to-edge. The IME inset is 336dp from the
+  // physical bottom (keyboard plus the nav bar strip under it); RN reports
+  // `height` as ime - navBar (ReactRootView, API 30+) and `screenY` as the
+  // keyboard's top.
+  it.each([
+    ["3-button nav (48dp)", 48],
+    ["gesture nav (24dp)", 24],
+  ])("android, %s: the bar's bottom edge sits on the keyboard's top", (_name, nav) => {
+    Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
+    const realGet = Dimensions.get;
+    jest.spyOn(Dimensions, "get").mockImplementation((dim) =>
+      dim === "screen" ? { width: 412, height: 915, scale: 2.625, fontScale: 1 } : realGet(dim),
+    );
+    const ime = 336;
+    const keyboardTop = 915 - ime;
+    const u = render(<PinnedCtaBar testID="bar"><TextInput /></PinnedCtaBar>);
+    act(() => kb.keyboardDidShow.forEach((l) => l({ endCoordinates: { height: ime - nav, screenY: keyboardTop } } as never)));
+    const style = flat(u.getByTestId("bar"));
+    // The column runs to the physical bottom (915); the bar's bottom is 915 - marginBottom.
+    expect(915 - style.marginBottom).toBe(keyboardTop);
+    // No safe-area padding while the keyboard is up (it covers the nav bar).
+    expect(style.paddingBottom).toBe(PINNED_BAR_KEYBOARD_GAP);
+  });
+
   it("reports its height", () => {
     const onHeight = jest.fn();
     const u = render(<PinnedCtaBar testID="bar" onHeightChange={onHeight}><Text>CTA</Text></PinnedCtaBar>);
@@ -143,6 +184,63 @@ describe("InsetFormGroup", () => {
     expect(u.getAllByTestId("inset-form-divider")).toHaveLength(2);
     expect(u.getAllByTestId("inset-form-divider")[0].props.className).toMatch(/\bbg-hairline-faint\b/);
     expect(u.getByLabelText("Name")).toBeTruthy();
+  });
+
+  it("a TextInput row: the input takes the row label; the label text is hidden (no double read)", () => {
+    const u = render(
+      <InsetFormRow label="Email">
+        <TextInput testID="email" />
+      </InsetFormRow>,
+    );
+    expect(u.getByTestId("email").props.accessibilityLabel).toBe("Email");
+    const label = u.getByText("Email", { includeHiddenElements: true });
+    expect(label.props.accessibilityElementsHidden).toBe(true);
+    expect(label.props.importantForAccessibility).toBe("no");
+  });
+
+  it("an input with its own label keeps it", () => {
+    const u = render(
+      <InsetFormRow label="Name">
+        <TextInput testID="name" accessibilityLabel="Your name" />
+      </InsetFormRow>,
+    );
+    expect(u.getByTestId("name").props.accessibilityLabel).toBe("Your name");
+  });
+
+  it("a chip button row (non-input control): the button takes the row label", () => {
+    const u = render(
+      <InsetFormRow label="Born">
+        <Pressable testID="chip" accessibilityRole="button" onPress={jest.fn()}>
+          <Text>Mar 4, 1994</Text>
+        </Pressable>
+      </InsetFormRow>,
+    );
+    expect(u.getByTestId("chip").props.accessibilityLabel).toBe("Born");
+  });
+
+  it("a plain value row is one element read as label, value", () => {
+    const u = render(
+      <InsetFormRow testID="row" label="Born">
+        <Text>Mar 4, 1994</Text>
+      </InsetFormRow>,
+    );
+    const row = u.getByTestId("row");
+    expect(row.props.accessible).toBe(true);
+    const label = u.getByText("Born");
+    expect(label.props.accessibilityElementsHidden).toBeUndefined();
+    expect(label.props.importantForAccessibility).toBeUndefined();
+    expect(u.getByText("Mar 4, 1994").props.accessibilityLabel).toBeUndefined();
+  });
+
+  it("a control row with several children keeps the label readable", () => {
+    const u = render(
+      <InsetFormRow testID="row" label="Weight">
+        <TextInput />
+        <Text>lbs</Text>
+      </InsetFormRow>,
+    );
+    expect(u.getByText("Weight").props.accessibilityElementsHidden).toBeUndefined();
+    expect(u.getByTestId("row").props.accessible).toBeUndefined();
   });
 
   it("invalid: negative edge", () => {
@@ -194,8 +292,29 @@ describe("SegmentedControl", () => {
 });
 
 describe("GroupErrorLine", () => {
-  it("renders nothing without a message", () => {
-    expect(render(<GroupErrorLine message={null} />).toJSON()).toBeNull();
+  afterEach(() => (AccessibilityInfo.announceForAccessibility as unknown as jest.Mock).mockClear?.());
+
+  it("stays mounted but empty without a message, so Android's live region announces the next one", () => {
+    const u = render(<GroupErrorLine testID="err" className="mx-4" message={null} />);
+    const line = u.getByTestId("err");
+    expect(line.props.accessibilityLiveRegion).toBe("assertive");
+    expect(line.props.children).toBeNull();
+    expect(line.props.className ?? "").not.toMatch(/\bmt-3\b|\bmx-4\b/);
+    u.rerender(<GroupErrorLine testID="err" className="mx-4" message="Pick one" />);
+    expect(u.getByTestId("err")).toBe(line);
+    expect(u.getByText("Pick one")).toBeTruthy();
+    expect(u.getByTestId("err").props.className).toMatch(/\bmt-3\b.*\bmx-4\b/);
+  });
+
+  it("iOS: announces a new message by default, not with announce={false}", () => {
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => {});
+    announce.mockClear();
+    const u = render(<GroupErrorLine message="First" />);
+    u.rerender(<GroupErrorLine message="Second" />);
+    expect(announce.mock.calls.map((c) => c[0])).toEqual(["First", "Second"]);
+    announce.mockClear();
+    render(<GroupErrorLine message="Quiet" announce={false} />);
+    expect(announce).not.toHaveBeenCalled();
   });
 
   it.each(THEMES)("%s: an alert in negative, icon in the negative token", (scheme, tokens) => {

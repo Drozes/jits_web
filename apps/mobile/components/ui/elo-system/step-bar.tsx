@@ -25,7 +25,10 @@ export interface StepBarProps {
 /**
  * Signup step bar (G·K kit, mobile only): back chevron, the shared
  * `WizardPips` track (red for done and current, kit decision 12) and a mono
- * "N of 4" counter. 48pt tall, 5.25pt left / 16pt right padding.
+ * "N of 4" counter. 48pt tall, 5.25pt left / 16pt right padding. The
+ * counter never wraps or shrinks: it is at least 52pt wide (1x) and grows to
+ * fit "4 OF 4" at the 1.3x cap; the pips shrink to make room on a 320pt
+ * phone.
  */
 export function StepBar({ step, total = 4, onBack, leading, progressLabel = "Signup progress", testID }: StepBarProps) {
   const tokens = useThemedTokens();
@@ -47,8 +50,9 @@ export function StepBar({ step, total = 4, onBack, leading, progressLabel = "Sig
       )}
       <WizardPips currentIdx={step - 1} total={total} accessibilityLabel={progressLabel} className="flex-1" />
       <Text
+        numberOfLines={1}
         maxFontSizeMultiplier={STEP_BAR_MAX_FONT_SCALE}
-        className="w-[52px] text-right font-mono tabular-nums text-micro uppercase tracking-caps-xl text-ink-3"
+        className="min-w-[52px] shrink-0 text-right font-mono tabular-nums text-micro uppercase tracking-caps-xl text-ink-3"
       >
         {step} of {total}
       </Text>

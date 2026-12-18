@@ -28,7 +28,23 @@ ThemeSwitch is the small Auto / Light / Dark control on the Welcome screen, so a
 
 ## Motion
 
-Reactive (registry row "Theme switch"): the selection moves at once (0ms), the `select` haptic fires, the choice is saved and the scheme is set. A tap on the current segment does nothing. The theme swap is a dip: a full-screen overlay in the old theme's `void` fades in over `duration.instant` (100ms), the theme swaps, and it fades out over `duration.instant`, on the UI thread. Reduce Motion: an instant cut; the haptic stays. Never on mount or on an OS appearance change. A 240ms true crossfade (`brandOut`) is deferred to a TestFlight build (it needs a native snapshot module).
+Reactive (registry row "Theme switch"): the selection moves at once (0ms), the `select` haptic fires and the choice is saved (`elo-rated-theme-preference`, the key Profile writes). A tap on the current segment does nothing.
+
+The theme change runs through the root `ThemeDip` (`apps/mobile/lib/theme/theme-dip.tsx`), Reanimated on the UI thread:
+
+| Phase | Veil | Duration |
+|---|---|---|
+| Fade in | full screen, the OLD theme's `void` (`bgPrimary`), opacity 0 to 1 | `duration.instant` (100ms), linear |
+| Swap | stays opaque; the scheme is applied (the latest choice, so a second tap during the fade in wins) and the veil takes the NEW theme's `void` | until the new theme has rendered; at most 300ms (`THEME_DIP_SWAP_TIMEOUT_MS`, a safety wait for when nothing re-renders, not a motion duration) |
+| Fade out | the NEW theme's `void` (the theme that actually rendered), opacity 1 to 0 | `duration.instant` (100ms), linear |
+
+- No dip when the choice resolves to the scheme already on screen (Auto on a phone already in that appearance): a plain swap.
+- Light or Dark to Auto always dips: with an override on, the phone's own appearance cannot be read, so the change may be visible.
+- A tap during the swap or the fade out applies at once, with no new dip.
+- Reduce Motion: an instant cut, no veil; the haptic stays.
+- Never on mount, and never when the phone itself changes appearance under Auto (iOS cuts; we follow).
+- The veil takes no touches and is hidden from screen readers.
+- A 240ms true crossfade (`brandOut`) is deferred to a TestFlight build (it needs a native snapshot module).
 
 ## Accessibility
 

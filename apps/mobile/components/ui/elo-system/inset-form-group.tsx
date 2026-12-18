@@ -33,21 +33,51 @@ export function InsetFormGroup({ children, invalid, className, testID }: InsetFo
 }
 
 export interface InsetFormRowProps {
-  /** The visible label, in a fixed 112pt column. Inputs inside use it as their accessibilityLabel. */
+  /** The visible label, in a fixed 112pt column. */
   label: string;
   /** The value: an input, a chip button, or plain text. */
   children: React.ReactNode;
+  /**
+   * How the label reaches VoiceOver / TalkBack. "control": the one child
+   * element is the focusable control and gets `accessibilityLabel = label`
+   * unless it sets its own. "value": the row is one element read as
+   * "label, value" (plain text, a read-only value). Default: "value" when the
+   * children are only text (strings, numbers or `Text`), otherwise "control".
+   */
+  a11y?: "control" | "value";
   testID?: string;
 }
 
+const isTextOnly = (children: React.ReactNode) =>
+  React.Children.toArray(children).every(
+    (c) => typeof c === "string" || typeof c === "number" || (React.isValidElement(c) && c.type === Text),
+  );
+
 /** One row of an `InsetFormGroup`: min 52pt tall, 14pt side padding, label then value. */
-export function InsetFormRow({ label, children, testID }: InsetFormRowProps) {
+export function InsetFormRow({ label, children, a11y, testID }: InsetFormRowProps) {
+  const mode = a11y ?? (isTextOnly(children) ? "value" : "control");
+  const [first, ...rest] = React.Children.toArray(children);
+  const single = mode === "control" && rest.length === 0 && React.isValidElement<{ accessibilityLabel?: string }>(first);
+  const control = single ? (first as React.ReactElement<{ accessibilityLabel?: string }>) : null;
+  // A control row hides the label (the control says it); if there is no single
+  // control to carry it, the label stays readable on its own.
+  const hideLabel = control != null;
   return (
-    <View testID={testID} className="min-h-[52px] flex-row items-center px-4">
-      <Text className="w-32 font-body text-callout text-ink" importantForAccessibility="no" accessibilityElementsHidden>
+    <View
+      testID={testID}
+      accessible={mode === "value" ? true : undefined}
+      className="min-h-[52px] flex-row items-center px-4"
+    >
+      <Text
+        className="w-32 font-body text-callout text-ink"
+        importantForAccessibility={hideLabel ? "no" : undefined}
+        accessibilityElementsHidden={hideLabel || undefined}
+      >
         {label}
       </Text>
-      <View className="flex-1">{children}</View>
+      <View className="flex-1">
+        {control ? React.cloneElement(control, { accessibilityLabel: control.props.accessibilityLabel ?? label }) : children}
+      </View>
     </View>
   );
 }

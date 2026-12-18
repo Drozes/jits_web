@@ -9,7 +9,7 @@ PushPrimingCard explains why to allow notifications, on the screen shown before 
 | Prop | Type | Notes |
 |---|---|---|
 | `title` | string | default "Get told when someone challenges you" |
-| `body` | string | default "Turn on notifications and we'll tell you the moment a challenge comes in." |
+| `body` | string | default "Turn on notifications and we’ll tell you the moment a challenge comes in." |
 | `testID` | string | |
 
 No states: the card is presentational. Its actions ("Turn on notifications", primary; "Not now", ghost) live in the screen's PinnedCtaBar (bottom padding 24).

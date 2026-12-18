@@ -1,5 +1,5 @@
 import * as React from "react";
-import { AccessibilityInfo, Text, View, type View as RNView } from "react-native";
+import { Text, View, type View as RNView } from "react-native";
 import { useRouter } from "expo-router";
 import type { LegalDocId, LegalLang } from "@jits/shared/legal/paths";
 import { GroupErrorLine } from "@/components/ui/elo-system/group-error-line";
@@ -7,29 +7,36 @@ import { ConsentRow } from "@/components/onboarding/consent-row";
 import { CONSENT_COPY } from "@/components/onboarding/consent-copy";
 import { InlineLink as Link, WaiverPlate } from "@/components/onboarding/consent-waiver";
 import { legalHref } from "@/lib/legal/legal-copy";
+import { focusForAccessibility } from "@/lib/a11y/focus";
 
 export interface ConsentBlockProps {
   termsChecked: boolean;
   waiverChecked: boolean;
   onToggleTerms: () => void;
   onToggleWaiver: () => void;
-  /** True after a tap on the CTA with a box unticked; the parent clears it. */
-  showError: boolean;
+  /**
+   * Failed CTA taps so far: 0 shows no error. The parent adds 1 on each tap
+   * of the CTA with a box unticked (each one moves focus to the first
+   * unticked box again) and sets it back to 0 once both are ticked.
+   */
+  errorAttempt: number;
   lang?: LegalLang;
 }
 
-
 /**
  * Signup agreement (G·K kit, mobile only): the waiver plate ending in a
- * "Section 5" link, then the two required boxes. With `showError`, each
- * unticked box and its row edge go `negative`, "Tick both boxes to continue"
- * shows as an alert, and accessibility focus moves to the first unticked box.
+ * "Section 5" link, then the two required boxes. Once `errorAttempt` is
+ * above 0, each unticked box and its row edge go `negative`, "Tick both
+ * boxes to continue" shows as an alert, and on every failed tap focus moves
+ * to the first unticked box, whose hint reads "Required. Tick both boxes to
+ * continue" (so iOS gets no separate announcement for the focus to cut off).
  */
-export function ConsentBlock({ termsChecked, waiverChecked, onToggleTerms, onToggleWaiver, showError, lang }: ConsentBlockProps) {
+export function ConsentBlock({ termsChecked, waiverChecked, onToggleTerms, onToggleWaiver, errorAttempt, lang }: ConsentBlockProps) {
   const router = useRouter();
   const open = (doc: LegalDocId, section?: string) => router.push(legalHref(doc, lang, section));
   const termsRef = React.useRef<RNView>(null);
   const waiverRef = React.useRef<RNView>(null);
+  const showError = errorAttempt > 0;
   const termsMissed = showError && !termsChecked;
   const waiverMissed = showError && !waiverChecked;
 
@@ -37,13 +44,11 @@ export function ConsentBlock({ termsChecked, waiverChecked, onToggleTerms, onTog
     if (!showError) return;
     const target = !termsChecked ? termsRef : !waiverChecked ? waiverRef : null;
     // After the frame that draws the error, so the box is laid out when focus lands.
-    const frame = requestAnimationFrame(() => {
-      if (target?.current) AccessibilityInfo.sendAccessibilityEvent(target.current, "focus");
-    });
+    const frame = requestAnimationFrame(() => focusForAccessibility(target?.current));
     return () => cancelAnimationFrame(frame);
-    // Only when the error is raised, not on every tick.
+    // On each failed tap, not on every tick.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showError]);
+  }, [errorAttempt]);
 
   return (
     <View>
@@ -80,7 +85,7 @@ export function ConsentBlock({ termsChecked, waiverChecked, onToggleTerms, onTog
           <Text className="font-body text-callout text-ink">{CONSENT_COPY.release}</Text>
         </ConsentRow>
       </View>
-      <GroupErrorLine testID="consent-error" message={termsMissed || waiverMissed ? CONSENT_COPY.error : null} />
+      <GroupErrorLine testID="consent-error" announce={false} message={termsMissed || waiverMissed ? CONSENT_COPY.error : null} />
     </View>
   );
 }

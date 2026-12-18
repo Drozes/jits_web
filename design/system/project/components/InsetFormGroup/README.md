@@ -18,8 +18,9 @@ InsetFormGroup is a short form drawn as one plate card of rows, each with a labe
 
 | Prop | Type | Notes |
 |---|---|---|
-| `label` | string | the visible label, in a 112pt column; hidden from assistive tech, so the input inside must take it as its `accessibilityLabel` |
+| `label` | string | the visible label, in a 112pt column |
 | `children` | ReactNode | the value |
+| `a11y` | `"control"` or `"value"` | how the label reaches assistive tech. `control`: the one child element (an input, a chip button) gets `accessibilityLabel = label` unless it sets its own, and the label Text is hidden to avoid a double read. `value`: the row is one element read as "label, value". Default: `value` when the children are only text, otherwise `control`. With no single child element to carry it, the label stays readable |
 
 ## Anatomy
 
@@ -37,7 +38,8 @@ None.
 
 ## Accessibility
 
-- Each input's `accessibilityLabel` is its row's visible label (the label Text is hidden to avoid a double read).
+- A control row gives its control the row's visible label as `accessibilityLabel` (a label the control sets itself wins); the label Text is then hidden to avoid a double read.
+- A plain value row (text only) is one accessible element, read as "label, value".
 - Inputs placed in a row should set `keyboardAppearance` from the resolved theme (spec 8.1); the group does not set it for them.
 - Errors go under the group with GroupErrorLine.
 

@@ -27,8 +27,8 @@ StepBar is the 48pt bar at the top of each signup step: a back chevron, four pro
 |---|---|---|
 | Bar | 48pt tall, padding 0 16 0 5.25, gap 10.5 | |
 | Back | 44 x 44 button, lucide ChevronLeft 20, stroke 2 | `ink-2` |
-| Pips | `WizardPips`: 42 x 3.5 segments, 7 apart, centered in the remaining width | `signal-red`, `hairline-strong` |
-| Counter | JetBrains Mono `micro` 10/13, caps, `tracking-caps-xl`, tabular, 52pt wide, right-aligned | `ink-3` |
+| Pips | `WizardPips`: 42 x 3.5 segments, 7 apart, centered in the remaining width; on a narrow phone at a large text size they shrink to fit (`flexShrink`) | `signal-red`, `hairline-strong` |
+| Counter | JetBrains Mono `micro` 10/13, caps, `tracking-caps-xl`, tabular, one line, at least 52pt wide and growing to fit "4 OF 4" at the 1.3x cap, never shrinks, right-aligned | `ink-3` |
 
 ## Tokens used
 

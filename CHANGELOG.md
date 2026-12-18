@@ -20,6 +20,14 @@ Token-driven building blocks for the new signup flow (spec `specs/signup-gk/spec
 
 **Changed**
 - `apps/mobile/components/profile-setup/wizard-progress.tsx`: the pip track is now the exported `WizardPips`, shared by `WizardProgress` (look unchanged) and `StepBar`.
+- Review fixes (S4 round 1):
+  - `useKeyboardHeight` on Android lifts by the keyboard's top to the physical bottom of the screen (`androidKeyboardLift`: `Dimensions.get("screen").height - endCoordinates.screenY`), re-measured on every DidShow. RN's `endCoordinates.height` leaves out the navigation bar under the keyboard on Android 11+ (48dp on 3-button nav), which left "Continue" behind the keyboard. `PinnedCtaBar` adds no safe-area padding while the keyboard is up.
+  - `StepBar`: the counter stays on one line, at least 52pt wide and growing to fit "4 OF 4" at the 1.3x cap; `WizardPips` pips may shrink on a narrow track (320pt phone at a large text size), so the old wizard looks the same.
+  - `ConsentBlock` API: `showError: boolean` is replaced by `errorAttempt: number` (0 = no error; add 1 on each failed CTA tap, reset to 0 once both are ticked). Every failed tap moves focus to the first unticked box again, through `apps/mobile/lib/a11y/focus.ts` (new, `focusForAccessibility`: iOS `sendAccessibilityEvent(ref, "focus")`, Android `setAccessibilityFocus(findNodeHandle(ref))`). A missed box's hint is "Required. Tick both boxes to continue" (`CONSENT_COPY.requiredHint`).
+  - `GroupErrorLine` stays mounted (empty, no height, without a message) and only its content changes, so Android's live region announces each new message; new `announce` prop (default true) for the iOS announcement, off in `ConsentBlock` where the focus move would cut it off.
+  - `InsetFormRow` gets the label to assistive tech: a single control child (an input, a chip button) takes `accessibilityLabel = label` unless it sets its own; a text-only row is one accessible element read as "label, value" (new `a11y` prop, `"control"` or `"value"`, to override the default).
+  - `PUSH_PRIMING_COPY.body` uses a curly apostrophe ("we’ll"), as on the board.
+  - Docs: the ThemeSwitch card, `Motion.md` and `DESIGN.md` "Theme switch" row now describe S3's `ThemeDip` exactly (old-theme veil in, swap, new-theme veil out, 100ms linear each, a 300ms safety wait, no dip when the scheme does not change, Reduce Motion cut); the ConsentBlock, GroupErrorLine, InsetFormGroup, PinnedCtaBar and StepBar cards follow the changes above.
 
 ### Web: /android
 

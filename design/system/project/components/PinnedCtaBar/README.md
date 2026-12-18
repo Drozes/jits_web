@@ -16,7 +16,7 @@ PinnedCtaBar is the bottom bar that holds a step's primary action (and any line 
 | State | Look |
 |---|---|
 | Keyboard down | padding-bottom = max(safe-area bottom, `bottomPadding`) |
-| Keyboard up | lifted by the keyboard's height; padding-bottom 10.5 |
+| Keyboard up | lifted by the distance from the keyboard's top to the screen's bottom edge; padding-bottom 10.5 (no safe-area padding: the keyboard covers the home indicator and nav bar) |
 
 ## Anatomy
 
@@ -34,7 +34,7 @@ Render it as the LAST child of a flex-1 column, after a flex-1 ScrollView. It ta
 `useKeyboardHeight()` (`apps/mobile/lib/layout/use-keyboard-height.ts`):
 
 - iOS: `keyboardWillShow` / `keyboardWillHide`; the move is scheduled on the keyboard's own curve (`Keyboard.scheduleLayoutAnimation`), skipped under Reduce Motion.
-- Android: `keyboardDidShow` / `keyboardDidHide`. The app runs edge-to-edge (`edgeToEdgeEnabled`), so the window is not resized for the IME and the bar lifts itself.
+- Android: `keyboardDidShow` / `keyboardDidHide`, re-measured on every DidShow. The app runs edge-to-edge (`edgeToEdgeEnabled`), so the window is not resized for the IME and the bar lifts itself by `androidKeyboardLift`: `Dimensions.get("screen").height - endCoordinates.screenY`, the keyboard's top to the physical bottom edge. Not `endCoordinates.height`: on Android 11+ React Native reports that without the navigation bar under the keyboard (48dp on 3-button nav, about 24dp on gesture nav), which would leave the CTA behind the keyboard.
 
 ## Motion
 

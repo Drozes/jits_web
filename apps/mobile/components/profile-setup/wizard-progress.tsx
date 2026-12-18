@@ -39,7 +39,9 @@ interface WizardPipsProps {
  * The pip track alone (a `progressbar`): `h-1 w-12` segments `gap-2` apart,
  * Signal Red for done and current (brand chrome, kit decision 12),
  * `hairline-strong` for upcoming. Shared by `WizardProgress` and the signup
- * `StepBar` so both draw the same pips.
+ * `StepBar` so both draw the same pips. Each pip may shrink below 48pt when
+ * the track is narrower than its four pips (the StepBar on a 320pt phone at
+ * a large text size); with room, as in `WizardProgress`, they stay 48pt.
  */
 export function WizardPips({ currentIdx, total, accessibilityLabel, className }: WizardPipsProps) {
   return (
@@ -53,7 +55,7 @@ export function WizardPips({ currentIdx, total, accessibilityLabel, className }:
         <View
           key={i}
           className={cn(
-            "h-1 w-12",
+            "h-1 w-12 shrink",
             i <= currentIdx ? "bg-cta" : "bg-hairline-strong",
           )}
         />

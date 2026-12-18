@@ -5,8 +5,15 @@ import { useThemedTokens } from "@/lib/theme/use-theme";
 import { cn } from "@/lib/cn";
 
 export interface GroupErrorLineProps {
-  /** The message; nothing renders while it is null or empty. */
+  /** The message; the line is empty (no height) while it is null or empty. */
   message: string | null | undefined;
+  /**
+   * iOS: announce the message when it appears or changes (default true).
+   * Pass false when the screen moves VoiceOver focus to the failing control
+   * and that control's hint carries the error (`ConsentBlock`): an
+   * announcement would be cut off by the focus move.
+   */
+  announce?: boolean;
   className?: string;
   testID?: string;
 }
@@ -14,24 +21,28 @@ export interface GroupErrorLineProps {
 /**
  * Group-level error line (G·K kit, mobile only): a 16pt circle-alert and an
  * Inter callout 500 message, both `negative`, under the group it is about.
- * Role alert; iOS also announces it when it appears (Android reads the live
- * region).
+ * Role alert. The view stays mounted and only its content changes, so
+ * Android's assertive live region announces each new message; iOS has no
+ * live regions and announces it instead (unless `announce` is false).
  */
-export function GroupErrorLine({ message, className, testID }: GroupErrorLineProps) {
+export function GroupErrorLine({ message, announce = true, className, testID }: GroupErrorLineProps) {
   const tokens = useThemedTokens();
   React.useEffect(() => {
-    if (message && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(message);
-  }, [message]);
-  if (!message) return null;
+    if (message && announce && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(message);
+  }, [message, announce]);
   return (
     <View
       testID={testID}
       accessibilityRole="alert"
       accessibilityLiveRegion="assertive"
-      className={cn("mt-3 flex-row items-start gap-1.5", className)}
+      className={cn(message ? "mt-3 flex-row items-start gap-1.5" : null, message ? className : null)}
     >
-      <CircleAlert size={16} color={tokens.stateNegative} strokeWidth={2} />
-      <Text className="flex-1 font-body-medium text-callout text-negative">{message}</Text>
+      {message ? (
+        <>
+          <CircleAlert size={16} color={tokens.stateNegative} strokeWidth={2} />
+          <Text className="flex-1 font-body-medium text-callout text-negative">{message}</Text>
+        </>
+      ) : null}
     </View>
   );
 }

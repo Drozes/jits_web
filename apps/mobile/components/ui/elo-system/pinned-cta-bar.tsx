@@ -29,7 +29,9 @@ export interface PinnedCtaBarProps {
  * window's bottom edge (no bottom safe-area padding of its own): the bar
  * pads the home indicator itself. It rides above the
  * software keyboard on iOS and on Android (edge-to-edge, so the window is
- * not resized) and otherwise clears the home indicator.
+ * not resized), lifted by the keyboard's top to the screen's physical
+ * bottom (`useKeyboardHeight`), so it adds no safe-area padding while the
+ * keyboard is up; otherwise it clears the home indicator.
  */
 export function PinnedCtaBar({ children, bottomPadding, onHeightChange, testID }: PinnedCtaBarProps) {
   const insets = useWindowInsets();

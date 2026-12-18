@@ -10,14 +10,14 @@ ConsentBlock is the signup agreement (step 1 of 4): the injury waiver plate endi
 |---|---|---|
 | `termsChecked`, `waiverChecked` | boolean | |
 | `onToggleTerms`, `onToggleWaiver` | `() => void` | |
-| `showError` | boolean | set after a tap on the CTA with a box unticked; the parent clears it |
+| `errorAttempt` | number | failed CTA taps: 0 shows no error; the parent adds 1 on each tap of the CTA with a box unticked (each one moves focus again) and sets it back to 0 once both are ticked |
 | `lang` | `"en"` or `"fr"` | passed to `legalHref` |
 
 | State | Look |
 |---|---|
 | Unticked | box fill `plate`, edge `ink-3` |
 | Ticked | box fill `plate-bright`, ink check 13, edge `ink-3` |
-| Missed (`showError`) | the unticked box and its row take a `negative` 1pt edge; GroupErrorLine "Tick both boxes to continue"; focus moves to the first unticked box |
+| Missed (`errorAttempt` above 0) | the unticked box and its row take a `negative` 1pt edge; GroupErrorLine "Tick both boxes to continue"; focus moves to the first unticked box |
 
 ## Anatomy
 
@@ -50,7 +50,8 @@ None.
 
 - Each row is a `checkbox` with `checked`, labelled with its whole sentence.
 - The Terms row offers "Open the Terms of Service" and "Open the Privacy Policy" as accessibility actions, since a screen reader treats the row as one control. Links inside the label and the plate are `link`s.
-- The error line is an alert; focus moves to the first unticked box (`sendAccessibilityEvent(ref, "focus")`, after the frame that draws the error).
+- On every failed tap, focus moves to the first unticked box after the frame that draws the error (`focusForAccessibility` in `apps/mobile/lib/a11y/focus.ts`: iOS `sendAccessibilityEvent(ref, "focus")`, Android `setAccessibilityFocus(findNodeHandle(ref))`). A missed box's hint is "Required. Tick both boxes to continue", so the error is read where focus lands.
+- The error line is an alert and an assertive live region (Android). It stays mounted and only its text changes. On iOS it makes no separate announcement here (`announce={false}`): the focus move would cut it off, and the focused box's hint carries the error.
 - The CTA stays tappable while unticked (dimmed, never silently dead), so a tap can explain what is missing.
 
 ## Source

@@ -6,5 +6,7 @@ export const CONSENT_COPY = {
   terms: "I agree to the Terms of Service and Privacy Policy",
   release: "I accept the injury waiver and release (Section 5)",
   error: "Tick both boxes to continue",
+  /** Read on an unticked box after a failed tap, where focus lands (no separate announcement on iOS). */
+  requiredHint: "Required. Tick both boxes to continue",
   version: "We save the version you accept and the time.",
 } as const;
