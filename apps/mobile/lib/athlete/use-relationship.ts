@@ -13,7 +13,7 @@ import {
 import { removeFriend } from "@jits/shared/api/friends";
 import { notifyFriendsChanged } from "@/lib/invites/use-friend-ids";
 import { notifyFriendRequestsChanged, subscribeFriendRequestsChanged } from "@/lib/friends/friend-requests-signal";
-import { refreshBlocks } from "@/lib/moderation/block-store";
+import { noteBlocked, refreshBlocks } from "@/lib/moderation/block-store";
 import { MODERATION_COPY } from "@/lib/moderation/moderation-copy";
 import { useForegroundEffect } from "@/lib/highlight/highlight-store";
 import { toast } from "@/components/ui";
@@ -165,6 +165,11 @@ export function useRelationship(athleteId: string | null, athleteName = "this at
             return;
           }
           if (out.next && relRef.current) commit({ ...relRef.current, ...out.next });
+          // Decline and block: the block store learns of the block at once (the
+          // server confirmed it), so the profile hides like any block even if
+          // the re-read below fails.
+          const blockedNow = out.next?.status === "blocked";
+          if (blockedNow) noteBlocked(athleteId, nameRef.current);
           // The bell, its badge and the Friends screen re-read; this hook skips its own raise.
           ownSignal.current = writes.current;
           try {
@@ -173,8 +178,7 @@ export function useRelationship(athleteId: string | null, athleteName = "this at
             ownSignal.current = -1;
           }
           if (action === "accept" || action === "unfriend" || out.next?.status === "friends") notifyFriendsChanged();
-          // Decline and block: the block store learns of the block, so the profile hides like any block.
-          if (out.next?.status === "blocked") {
+          if (blockedNow) {
             toast.success(MODERATION_COPY.blocked(nameRef.current));
             notifyFriendsChanged();
             void refreshBlocks();

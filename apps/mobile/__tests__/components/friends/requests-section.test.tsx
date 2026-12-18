@@ -28,7 +28,11 @@ jest.mock("@/components/ui/toast", () => ({
 const mockNotifyFriends = jest.fn();
 jest.mock("@/lib/invites/use-friend-ids", () => ({ notifyFriendsChanged: () => mockNotifyFriends() }));
 const mockRefreshBlocks = jest.fn();
-jest.mock("@/lib/moderation/block-store", () => ({ refreshBlocks: () => mockRefreshBlocks() }));
+const mockNoteBlocked = jest.fn();
+jest.mock("@/lib/moderation/block-store", () => ({
+  refreshBlocks: () => mockRefreshBlocks(),
+  noteBlocked: (...a: unknown[]) => mockNoteBlocked(...a),
+}));
 const mockStore = { acceptRequest: jest.fn(), declineRequest: jest.fn(), cancelRequest: jest.fn() };
 jest.mock("@/lib/friends/use-friend-requests", () => ({
   ...jest.requireActual("@/lib/friends/use-friend-requests"),
@@ -137,6 +141,8 @@ it("Decline and block declines with the block and refreshes blocks", async () =>
     fireEvent.press(s.getByTestId("friend-request-decline-block"));
   });
   expect(mockStore.declineRequest).toHaveBeenCalledWith("a-1", true);
+  // The block store learns of the block at once (not only through the re-read, which may fail).
+  expect(mockNoteBlocked).toHaveBeenCalledWith("a-1", TRISTAN.displayName);
   expect(mockRefreshBlocks).toHaveBeenCalled();
 });
 

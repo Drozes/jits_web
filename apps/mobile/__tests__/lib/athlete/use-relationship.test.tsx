@@ -26,7 +26,11 @@ jest.mock("@/lib/highlight/highlight-store", () => ({
   },
 }));
 const mockRefreshBlocks = jest.fn(() => Promise.resolve(true));
-jest.mock("@/lib/moderation/block-store", () => ({ refreshBlocks: () => mockRefreshBlocks() }));
+const mockNoteBlocked = jest.fn();
+jest.mock("@/lib/moderation/block-store", () => ({
+  refreshBlocks: () => mockRefreshBlocks(),
+  noteBlocked: (...a: unknown[]) => mockNoteBlocked(...a),
+}));
 
 jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 const mockToast = { error: jest.fn(), success: jest.fn(), info: jest.fn() };
@@ -185,6 +189,7 @@ describe("useRelationship", () => {
     expect(mockApi.decline).toHaveBeenCalledWith({}, "rival", undefined);
     expect(result.current.relationship?.status).toBe("none");
     expect(mockRefreshBlocks).not.toHaveBeenCalled();
+    expect(mockNoteBlocked).not.toHaveBeenCalled();
   });
 
   it("Decline and block: declines with a block, hides the button (blocked), tells the block store, toasts", async () => {
@@ -199,6 +204,9 @@ describe("useRelationship", () => {
     expect(mockApi.decline).toHaveBeenCalledWith({}, "rival", { block: true });
     expect(result.current.relationship?.status).toBe("blocked");
     expect(mockRefreshBlocks).toHaveBeenCalledTimes(1);
+    // The block store learns of the block at once, before the re-read (which may fail).
+    expect(mockNoteBlocked).toHaveBeenCalledWith("rival", "Tristan");
+    expect(mockNoteBlocked.mock.invocationCallOrder[0]).toBeLessThan(mockRefreshBlocks.mock.invocationCallOrder[0]);
     expect(mockNotify).toHaveBeenCalled();
     expect(mockToast.success).toHaveBeenCalledWith("You blocked Tristan.");
   });

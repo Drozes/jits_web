@@ -27,7 +27,7 @@ import {
   declineRequest,
   friendRequestErrorMessage,
 } from "@/lib/friends/use-friend-requests";
-import { refreshBlocks } from "@/lib/moderation/block-store";
+import { noteBlocked, refreshBlocks } from "@/lib/moderation/block-store";
 import { notifyFriendsChanged } from "@/lib/invites/use-friend-ids";
 import { IncomingRequestRow, OutgoingRequestRow } from "./request-row";
 
@@ -93,6 +93,8 @@ export function RequestsSection({ incoming, outgoing, onFriendAdded, footer }: R
       toast.error(friendRequestErrorMessage(res.error));
       return;
     }
+    // The server confirmed the block: hide them everywhere at once, then re-read.
+    if (block && res.data.blocked) noteBlocked(r.athleteId, r.displayName);
     if (block) void refreshBlocks();
   };
 
