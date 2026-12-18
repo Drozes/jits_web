@@ -10,6 +10,7 @@ import { Eye, EyeOff } from "lucide-react-native";
 import { cn } from "@/lib/cn";
 import { typeSize } from "@/lib/typography";
 import { useThemedTokens } from "@/lib/theme/use-theme";
+import { useKeyboardAppearance } from "@/lib/theme/resolved-scheme";
 
 type AuthFormFieldProps = TextInputProps & {
   label: string;
@@ -37,6 +38,7 @@ export function AuthFormField({
 }: AuthFormFieldProps) {
   const labelId = React.useId();
   const tokens = useThemedTokens();
+  const keyboardAppearance = useKeyboardAppearance();
   const [hidden, setHidden] = React.useState(true);
   const [focused, setFocused] = React.useState(false);
   const isPassword = secureTextEntry !== undefined;
@@ -56,6 +58,7 @@ export function AuthFormField({
           // iOS ignores accessibilityLabelledBy; the visible label is the name.
           accessibilityLabel={label}
           placeholderTextColor={tokens.textTertiary}
+          keyboardAppearance={keyboardAppearance}
           {...inputProps}
           secureTextEntry={isPassword ? hidden : undefined}
           onFocus={(e) => {

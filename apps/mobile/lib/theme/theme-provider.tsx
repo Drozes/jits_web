@@ -12,7 +12,9 @@
 import * as React from "react";
 import { View } from "react-native";
 import { vars } from "nativewind";
-import { useResolvedColorScheme, useRestoreThemePreference } from "./use-theme";
+import { useResolvedColorScheme } from "./use-theme";
+import { restoreThemePreference } from "./theme-preference";
+import { ThemeDip } from "./theme-dip";
 import { darkTokens, lightTokens } from "../tokens";
 
 export function buildVars(t: typeof lightTokens) {
@@ -57,13 +59,17 @@ export interface ThemeProviderProps {
 
 export function ThemeProvider({ children }: ThemeProviderProps) {
   const scheme = useResolvedColorScheme();
-  const { restore } = useRestoreThemePreference();
 
   React.useEffect(() => {
-    // Defer restore so the navigation tree finishes mounting first;
-    // calling setColorScheme synchronously during the initial layout
-    // triggers a state update on the Stack before it's ready.
-    const id = requestAnimationFrame(() => restore());
+    // Re-sync only: the root layout restores the stored preference before
+    // the first themed paint (`restoreThemePreference()` at module scope in
+    // app/_layout.tsx), and the restore is idempotent, so this resolves to
+    // the same promise. It still restores a tree mounted without that gate.
+    // Deferred a frame so no scheme update lands while the navigation tree
+    // is mounting.
+    const id = requestAnimationFrame(() => {
+      void restoreThemePreference();
+    });
     return () => cancelAnimationFrame(id);
   }, []);
 
@@ -71,5 +77,9 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
   // rather than remounting children (which would tear down the navigation
   // container and crash Expo Router).
   const themeVars = scheme === "dark" ? darkVarsStyle : lightVarsStyle;
-  return <View style={[{ flex: 1 }, themeVars]}>{children}</View>;
+  return (
+    <View style={[{ flex: 1 }, themeVars]}>
+      <ThemeDip>{children}</ThemeDip>
+    </View>
+  );
 }

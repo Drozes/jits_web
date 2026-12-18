@@ -6,6 +6,7 @@ import { useAndroidKeyboardHeight } from "@/lib/layout/android-keyboard-height";
 import { X } from "lucide-react-native";
 import { cn } from "@/lib/cn";
 import { useThemedTokens } from "@/lib/theme/use-theme";
+import { useKeyboardAppearance } from "@/lib/theme/resolved-scheme";
 import { typeSize } from "@/lib/typography";
 import { useModalAnimation } from "@/lib/motion";
 import { SelectCheck } from "@/components/ui/elo-system/selection";
@@ -210,6 +211,7 @@ export function SearchSelect({
   autoFocusSearch = true,
 }: SearchSelectProps) {
   const tokens = useThemedTokens();
+  const keyboardAppearance = useKeyboardAppearance();
   const animationType = useModalAnimation("slide");
   const insets = useWindowInsets();
   const [openState, setOpenState] = React.useState(false);
@@ -519,6 +521,7 @@ export function SearchSelect({
                 onChangeText={changeQuery}
                 placeholder={searchPlaceholder}
                 placeholderTextColor={tokens.textTertiary}
+                keyboardAppearance={keyboardAppearance}
                 autoFocus={autoFocusSearch}
                 autoCapitalize="words"
                 autoCorrect={false}

@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Mobile: theme follows the phone (Signup G·K S3, jits-643p.2; not behind the signup flag)
+
+**Changed**
+- `apps/mobile/app/_layout.tsx`: the module-scope `colorScheme.set("dark")` is gone. The stored `elo-rated-theme-preference` is restored at module scope while the native splash is up, and nothing themed renders until it settles (400 ms cap, falling back to Auto), so there is no wrong-theme frame at launch. The default is Auto (`"system"`, follow the phone); a stored `light`, `dark` or `system` is kept as is (no migration). A root `ThemedStatusBar` follows the app theme (light over the dark launch reveal).
+- `apps/mobile/lib/theme/theme-preference.ts` (new): one cached preference (restore, store, `useStoredThemePreference`, `useThemeRestored`); a read that misses the 400 ms budget still applies the saved choice when it lands, unless the athlete picked one since. `lib/theme/theme-provider.tsx`'s `requestAnimationFrame` restore is now an idempotent re-sync. `useThemePreference()` now also returns `preference`; a tap on the current choice does nothing.
+- `apps/mobile/lib/theme/theme-dip.tsx` (new): theme changes dip through `void` (the old theme's `void` fades in over `duration.instant`, the scheme swaps, the new theme's `void` fades out over `duration.instant`, on the UI thread); an instant cut under Reduce Motion, and no dip when the scheme on screen does not change. Motion registry row "Theme switch" (Reactive): the DESIGN.md row lands with the S4 kit mirror.
+- `apps/mobile/components/profile/account-section.tsx`: the theme row reads Auto (lucide `Contrast`), Light, Dark in that order, as a `radiogroup` of `radio`s with `checked` state, and reads the preference from the provider, which fixes it showing System while the app was dark.
+- `apps/mobile/components/auth/auth-form-field.tsx`, `components/profile-setup/elo-form-field.tsx`, `components/ui/search-select.tsx`: `keyboardAppearance` follows the app theme (`useKeyboardAppearance()`, new `lib/theme/resolved-scheme.ts`, which now also holds `useResolvedColorScheme`, re-exported by `use-theme.ts`, so the many tests that mock `use-theme` keep working), so Light on a dark phone gets a light keyboard.
+
+**Added**
+- `apps/mobile/components/ui/elo-system/theme-switch.tsx` (new): `ThemeSwitch`, the compact Auto / Light / Dark icon control of board GKT-04 (44 x 32 pt segments, hitSlop 6, 16 pt icons, `plate-bright` + `ink` + 1 pt `ink-2` edge when selected, radiogroup "Appearance", select haptic). Placed on Welcome by S5.
+- Tests: `__tests__/lib/theme/theme-preference.test.ts`, `__tests__/components/ui/theme-switch.test.tsx`, `__tests__/lib/theme/keyboard-and-root-theme.test.tsx`.
+
 ### Web: /android
 
 **Changed**
