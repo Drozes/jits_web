@@ -109,3 +109,20 @@ export function parseBooleanOverride(raw: string | undefined | null): boolean | 
 
 export const APPLE_SIGN_IN_ENABLED: boolean =
   parseBooleanOverride(process.env.EXPO_PUBLIC_APPLE_SIGN_IN) ?? APPLE_SIGN_IN_DEFAULT;
+
+/**
+ * Signup G·K compiled default (specs/signup-gk 6.1 step 4 and 6.5). The last
+ * fallback of the `signup_gk` flag, used only when there is no override, no
+ * remote value and no cached value (a first launch offline, or an old
+ * backend). `false` until the team flips it in a later OTA, after two OTAs
+ * with the remote flag on and no revert.
+ */
+export const SIGNUP_GK_DEFAULT = false;
+
+/**
+ * Build or QA override for the `signup_gk` flag (spec 6.1 step 1):
+ * `EXPO_PUBLIC_SIGNUP_GK=true` / `1` forces the new signup, `false` / `0` the
+ * old one, anything else (unset included) defers to the remote flag. A static
+ * `process.env.EXPO_PUBLIC_*` member access so Metro inlines it.
+ */
+export const SIGNUP_GK_OVERRIDE: boolean | null = parseBooleanOverride(process.env.EXPO_PUBLIC_SIGNUP_GK);

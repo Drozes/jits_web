@@ -19,6 +19,7 @@ import { AppleSignInButton } from "@/components/auth/AppleSignInButton";
 import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
 import { APPLE_SIGN_IN_ENABLED } from "@/lib/env";
 import { track } from "@/lib/analytics";
+import { useRegisterLink } from "@/lib/onboarding/use-signup-flow";
 
 /**
  * Mobile login screen. Mirrors the wireframe A1 visual pattern:
@@ -28,6 +29,8 @@ import { track } from "@/lib/analytics";
  */
 export default function LoginScreen() {
   const router = useRouter();
+  // Register: /signup (flag off) or the new Welcome (flag on), specs/signup-gk 6.2.
+  const openRegister = useRegisterLink();
   const { user, isLoading: authLoading, signIn } = useAuth();
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
@@ -129,7 +132,7 @@ export default function LoginScreen() {
 
           <View className="gap-3">
             <Pressable
-              onPress={() => router.push("/signup")}
+              onPress={openRegister}
               hitSlop={8}
               accessibilityRole="button"
               className="active:opacity-70"

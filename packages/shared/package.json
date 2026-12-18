@@ -33,6 +33,7 @@
     "./api/rankings": "./src/api/rankings.ts",
     "./api/gyms": "./src/api/gyms.ts",
     "./api/profile-photo": "./src/api/profile-photo.ts",
+    "./api/onboarding": "./src/api/onboarding.ts",
     "./constants": "./src/constants.ts",
     "./constants/highlights": "./src/constants/highlights.ts",
     "./constants/go-live": "./src/constants/go-live.ts",

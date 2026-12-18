@@ -15,6 +15,25 @@
 - `apps/mobile/components/ui/elo-system/theme-switch.tsx` (new): `ThemeSwitch`, the compact Auto / Light / Dark icon control of board GKT-04 (44 x 32 pt segments, hitSlop 6, 16 pt icons, `plate-bright` + `ink` + 1 pt `ink-2` edge when selected, radiogroup "Appearance", select haptic). Placed on Welcome by S5.
 - Tests: `__tests__/lib/theme/theme-preference.test.ts`, `__tests__/components/ui/theme-switch.test.tsx`, `__tests__/lib/theme/keyboard-and-root-theme.test.tsx`.
 
+### Mobile: new signup (G·K) switch and route shell (specs/signup-gk, S2)
+
+The new signup is built behind the `signup_gk` flag so it can ship dark and be reverted without a release. With the flag off (the default) every route is exactly what it was.
+
+**Added**
+- `apps/mobile/lib/onboarding/signup-flow-flag.ts`: the flag resolver. Order: `EXPO_PUBLIC_SIGNUP_GK` override, then the remote `get_public_flags` value (2.5 s cap, cached in AsyncStorage `elorated.signup-gk.flag.v1`), then the cache, then `SIGNUP_GK_DEFAULT` (false). An old backend without the RPC, or a reply without the key, fails closed to the old flow (cached as off); only a network error or timeout falls through to the cache. A launch whose cache already reads off routes to the old flow at once and refreshes the flag in the background.
+- `apps/mobile/lib/onboarding/latch.ts`, `signup-flow.ts`: the per-signup latch (`elorated.signup-flow.latch.v1`). Flag off always wins; with the flag on, an athlete who started the old signup finishes it there. Cleared on activation, on every sign-out (`signOut` in `lib/auth/auth-context.tsx`) and on a signed-out launch. Any athlete status other than pending (active, inactive, ...) that reaches an onboarding screen goes Home (or to the invite claim), never to a signup step.
+- `apps/mobile/lib/onboarding/resolve-step.ts`: the step resolver (spec 7.2), from server state only, so a killed app or a second device resumes at the right step.
+- `apps/mobile/lib/onboarding/routes.ts`: the routing table (spec 6.2) for both flows; `use-signup-flow.ts` (launch gate and Login's Register link), `use-onboarding-guard.ts` (the guard every onboarding screen runs), `session.ts`.
+- `apps/mobile/app/onboarding/`: `_layout.tsx`, the `/onboarding` resolver (`index.tsx`) and placeholder screens `welcome`, `email`, `agreement`, `about`, `game`, `train`, `done` (filled by later slices), plus `components/onboarding/onboarding-placeholder.tsx`.
+- `packages/shared/src/api/onboarding.ts` (export `@jits/shared/api/onboarding`): `getPublicFlags`, `recordLegalAcceptance`, `getMyLegalAcceptance` wrappers for the jr_be signup-gk RPCs (contract jr_be `feat/signup-gk-s1`), plus `isAcceptanceSatisfied`: Agreement counts as done when the acceptance is current on the server OR matches this bundle's own versions, so an old bundle never loops on Agreement after a legal bump. `apps/mobile/lib/onboarding/legal-versions.ts`: the bundle always records the EN canonical versions (`TERMS_EN.version`, `PRIVACY_EN.version`), whatever language it shows.
+- Analytics events `signup_flow_resolved`, `onboarding_step_viewed`, `signup_consent_accepted`, `push_priming_choice`, `theme_changed`; `signed_in.surface` gains `welcome` and `athlete_activated.source` gains `onboarding`.
+- `EXPO_PUBLIC_SIGNUP_GK` documented in `apps/mobile/.env.example`.
+
+**Changed**
+- `apps/mobile/app/index.tsx`: waits for the flag only for signed-out or pending users (an active athlete's launch never waits) and routes through `launchRoute`.
+- `apps/mobile/lib/invites/launch-route.ts`: optional `flow` input; with the new flow a signed-out invitee goes to Welcome and a pending one to `/onboarding` (omitted means today's routes).
+- `apps/mobile/app/(auth)/login.tsx`: Register goes to `/signup` or the new Welcome by flag.
+
 ### Web: /android
 
 **Changed**
