@@ -257,6 +257,25 @@ describe("mutations", () => {
   });
 });
 
+describe("cannot_block_self friend copy is local to the friend mutations", () => {
+  it("decline and block on yourself reads the friend copy", async () => {
+    const { client } = rpcClient({ data: null, error: pgErr("cannot_block_self") });
+    const res = await declineFriendRequest(client, A, { block: true });
+    expect(res).toMatchObject({ ok: false, error: { code: "INVALID_ATHLETE", message: "You can't add yourself." } });
+    if (!res.ok) expect(res.error.raw).toBeDefined();
+  });
+  it("only a P0001 business error gets the local copy", async () => {
+    const { client } = rpcClient({ data: null, error: { code: "XX000", message: "db text", details: "", hint: "cannot_block_self" } });
+    const res = await declineFriendRequest(client, A, { block: true });
+    expect(res).toMatchObject({ ok: false, error: { code: "UNKNOWN", message: "db text" } });
+  });
+  it("other hints still use the global table", async () => {
+    const { client } = rpcClient({ data: null, error: pgErr("friend_request_not_found") });
+    const res = await declineFriendRequest(client, A);
+    expect(res).toMatchObject({ ok: false, error: { code: "FRIEND_REQUEST_NOT_FOUND", message: "This request is no longer open." } });
+  });
+});
+
 describe("friend request push preference", () => {
   function prefsClient(result: { data: unknown; error: unknown }) {
     const maybeSingle = vi.fn().mockResolvedValue(result);

@@ -61,6 +61,28 @@ const DISABLED_ERROR: DomainError = {
 };
 const MALFORMED: DomainError = { code: "UNKNOWN", message: "Unexpected response from the server." };
 
+/**
+ * Hints whose friend copy differs from the global table, applied only to the
+ * friend mutations (the mutations.ts GYM_INSTAGRAM_HINT_ERRORS pattern). The
+ * global table stays untouched for these hints, so Block elsewhere keeps its
+ * own reading (moderation-copy.ts maps the raw hint itself).
+ */
+const FRIEND_HINT_ERRORS: Record<string, { code: DomainError["code"]; message: string }> = {
+  // Decline and block on yourself: block_athlete's own refusal, reached
+  // through decline_friend_request p_block.
+  cannot_block_self: { code: "INVALID_ATHLETE", message: "You can't add yourself." },
+};
+
+/** A friend mutation's error: the local friend copy first, else the global mapping. */
+function mapFriendError(error: PostgrestError, fn: string): DomainError {
+  const local =
+    error.code === "P0001" && error.hint && Object.prototype.hasOwnProperty.call(FRIEND_HINT_ERRORS, error.hint)
+      ? FRIEND_HINT_ERRORS[error.hint]
+      : undefined;
+  if (local) return { ...local, raw: error };
+  return mapPostgrestError(error, fn);
+}
+
 type RpcResponse = { data: unknown; error: PostgrestError | null };
 
 async function call(supabase: Client, fn: string, args: Record<string, unknown>): Promise<RpcResponse> {
@@ -172,7 +194,7 @@ async function mutate<T>(
     const { data, error } = await call(supabase, fn, args);
     if (error) {
       if (isMissingRpcError(error)) return { ok: false, error: { ...DISABLED_ERROR } };
-      return { ok: false, error: mapPostgrestError(error, fn) };
+      return { ok: false, error: mapFriendError(error, fn) };
     }
     const parsed = isObject(data) ? parse(data) : null;
     return parsed === null ? { ok: false, error: { ...MALFORMED } } : { ok: true, data: parsed };
