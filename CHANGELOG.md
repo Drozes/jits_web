@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Mobile: signup G·K Where you train, You're in and push priming (S7, jits-643p.6; behind `signup_gk`)
+
+**Added**
+- `apps/mobile/app/onboarding/train.tsx`: Where you train, 4 of 4 (GK-07). City comes first (the Use my location row, then the City search with "From your location" when the fix filled it). Home gym follows (Option E): "Search gyms", a radiogroup plate with the picked gym or New gym draft, "Free agent (no gym)" and "Add a gym that isn’t listed" (it opens the New gym sheet in the search overlay). The Gym Instagram field shows for an existing gym. "Finish" sits in `PinnedCtaBar`, so the keyboard never hides it.
+- `apps/mobile/lib/onboarding/use-finish-signup.ts`: Finish, as the old wizard's final submit. It writes City and the derived `display_name`, then ONE `set_my_home_gym` (free agent, existing or new), then the Gym Instagram a member typed. It checks activation on a fresh guard read, tracks `athlete_activated { source: "onboarding" }` once, marks the session "just activated" before refreshing the auth athlete, and replaces to You're in. A gym refusal shows its copy; on `GYM_EXISTS` the draft sheet reopens.
+- `apps/mobile/app/onboarding/done.tsx` and `components/onboarding/starting-number.tsx`: You're in (GK-08). The screen shows "Your starting number" 1500 at display-96 mono, "You’re in, {first name}.", the body line and `PushPrimingCard`. There is no swipe back and Android back is held. Only an athlete Finish just activated in this session sees it.
+- `apps/mobile/lib/onboarding/use-push-priming.ts`: "Turn on notifications" releases the push hold (`releasePushDeferral`, and `PushRegistrationBootstrap` then shows the OS prompt). "Not now" keeps it (the prompt then comes after the first match exit). Both track `push_priming_choice`, clear the "just activated" mark and go Home, or to `/invite/claim` when an invite is pending. Only the first choice counts.
+- `apps/mobile/lib/onboarding/use-train-data.ts` (City suggestions, gym manager access), `use-gym-overlay.ts` (the search overlay, the New gym pane and the auto-open after Use my location), `components/onboarding/gym-search-field.tsx`, `gym-choice-row.tsx`, `new-gym-pane.tsx`, `train-gym-group.tsx`, `train-city-group.tsx`.
+- Tests: `__tests__/app/onboarding-train.test.tsx`, `__tests__/app/onboarding-done.test.tsx`, `__tests__/lib/onboarding/use-finish-signup.test.tsx`.
+
 ### Mobile: signup G·K wave 1 integration (epic jits-643p: S2, S3, S4)
 
 **Changed**

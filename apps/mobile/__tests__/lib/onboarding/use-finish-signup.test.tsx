@@ -1,0 +1,218 @@
+/**
+ * jits-643p.6 (specs/signup-gk section 5 row 4): Finish on "Where you train"
+ * writes City (and the derived display_name), then ONE `set_my_home_gym` for
+ * the gym, free agent or new unlisted gym, checks activation on the fresh
+ * guard row, tracks athlete_activated with source "onboarding", marks the
+ * session "just activated" BEFORE refreshing the auth athlete, and replaces
+ * to You're in.
+ *
+ * Source: apps/mobile/lib/onboarding/use-finish-signup.ts
+ */
+import { act, renderHook } from "@testing-library/react-native";
+
+const mockUpdates: { table: string; payload: Record<string, unknown>; id?: unknown }[] = [];
+let mockUpdateError: unknown = null;
+jest.mock("@/lib/supabase/client", () => ({
+  supabase: {
+    from: (table: string) => ({
+      update: (payload: Record<string, unknown>) => ({
+        eq: (_col: string, id: unknown) => {
+          mockUpdates.push({ table, payload, id });
+          return Promise.resolve({ error: mockUpdateError });
+        },
+      }),
+    }),
+  },
+}));
+const mockSetMyHomeGym = jest.fn();
+jest.mock("@jits/shared/api/gyms", () => ({
+  ...jest.requireActual("@jits/shared/api/gyms"),
+  setMyHomeGym: (...a: unknown[]) => mockSetMyHomeGym(...a),
+}));
+const mockGetCurrentAthleteResult = jest.fn();
+jest.mock("@jits/shared/api/queries", () => ({
+  ...jest.requireActual("@jits/shared/api/queries"),
+  getCurrentAthleteResult: (...a: unknown[]) => mockGetCurrentAthleteResult(...a),
+}));
+const mockSetGymInstagramHandle = jest.fn();
+jest.mock("@jits/shared/api/mutations", () => ({
+  ...jest.requireActual("@jits/shared/api/mutations"),
+  setGymInstagramHandle: (...a: unknown[]) => mockSetGymInstagramHandle(...a),
+}));
+const mockTrackOnce = jest.fn();
+jest.mock("@/lib/analytics", () => ({ track: jest.fn(), trackOnce: (...a: unknown[]) => mockTrackOnce(...a) }));
+const mockMarkedAtRefresh: boolean[] = [];
+const mockRefreshAthlete = jest.fn();
+let mockAthlete: Record<string, unknown> | null = null;
+jest.mock("@/lib/auth/hooks", () => ({
+  useAuth: () => ({ user: { id: "u1" }, athlete: mockAthlete, refreshAthlete: mockRefreshAthlete }),
+}));
+const mockReplace = jest.fn();
+jest.mock("expo-router", () => ({ useRouter: () => ({ replace: mockReplace }) }));
+const mockToast = { success: jest.fn(), info: jest.fn(), error: jest.fn() };
+jest.mock("@/components/ui/toast", () => ({
+  get toast() {
+    return mockToast;
+  },
+}));
+
+import { FINISH_COPY, useFinishSignup, type TrainValues } from "@/lib/onboarding/use-finish-signup";
+import { clearJustActivated, wasJustActivated } from "@/lib/onboarding/session";
+import type { GymInstagramField } from "@/lib/profile-setup/gym-instagram";
+
+const HIDDEN: GymInstagramField = { visible: false, readOnly: false, storedHandle: null, canManage: false };
+const CITY = "Toronto, ON, Canada";
+const PENDING = { id: "a1", status: "pending", first_name: "Ana", last_name: "Silva" };
+const ACTIVE_ROW = { ...PENDING, status: "active", display_name: "Ana Silva" };
+const GYM = { id: "g1", name: "Ronin Grappling", cityLabel: CITY, listed: true, instagramHandle: null };
+const DRAFT = { name: "Ronin BJJ", cityLabel: CITY, instagram: "@roninbjj", staffClaim: true, typed: "ronin bjj" };
+
+const freeAgent: TrainValues = { city: CITY, gymId: "free_agent", gymInstagram: "", gym: null, newGym: null };
+const existing: TrainValues = { city: CITY, gymId: "g1", gymInstagram: "", gym: GYM, newGym: null };
+const unlisted: TrainValues = { city: CITY, gymId: "new_gym", gymInstagram: "", gym: null, newGym: DRAFT };
+
+function setup(field: GymInstagramField = HIDDEN) {
+  return renderHook(() => useFinishSignup(field));
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockUpdates.length = 0;
+  mockMarkedAtRefresh.length = 0;
+  mockUpdateError = null;
+  clearJustActivated();
+  mockAthlete = PENDING;
+  mockSetMyHomeGym.mockResolvedValue({ ok: true, data: { outcome: "free_agent", gym: null } });
+  mockGetCurrentAthleteResult.mockResolvedValue({ ok: true, data: ACTIVE_ROW });
+  mockRefreshAthlete.mockImplementation(() => {
+    mockMarkedAtRefresh.push(wasJustActivated());
+    return Promise.resolve(true);
+  });
+});
+
+it("free agent: writes City and the name, sets free agent, verifies, tracks, marks, then goes to You're in", async () => {
+  const { result } = setup();
+  let res: unknown;
+  await act(async () => {
+    res = await result.current.finish(freeAgent);
+  });
+  expect(res).toEqual({ ok: true });
+  expect(mockUpdates).toEqual([{ table: "athletes", payload: { city: CITY, display_name: "Ana Silva" }, id: "a1" }]);
+  expect(mockSetMyHomeGym).toHaveBeenCalledWith(expect.anything(), { mode: "free_agent" });
+  expect(mockGetCurrentAthleteResult).toHaveBeenCalledWith(expect.anything(), "u1");
+  expect(mockTrackOnce).toHaveBeenCalledWith("athlete_activated:a1", "athlete_activated", {
+    source: "onboarding",
+    free_agent: true,
+  });
+  expect(mockRefreshAthlete).toHaveBeenCalledWith(ACTIVE_ROW);
+  expect(mockMarkedAtRefresh).toEqual([true]);
+  expect(mockReplace).toHaveBeenCalledWith("/onboarding/done");
+  expect(mockSetGymInstagramHandle).not.toHaveBeenCalled();
+});
+
+it("an existing gym: sets it by id, tracks free_agent false and says You joined on a join", async () => {
+  mockSetMyHomeGym.mockResolvedValue({
+    ok: true,
+    data: { outcome: "joined", gym: { id: "g1", name: "Ronin Grappling", status: "active", city_label: CITY } },
+  });
+  const { result } = setup();
+  await act(async () => {
+    await result.current.finish(existing);
+  });
+  expect(mockSetMyHomeGym).toHaveBeenCalledWith(expect.anything(), { mode: "existing", gymId: "g1" });
+  expect(mockTrackOnce).toHaveBeenCalledWith("athlete_activated:a1", "athlete_activated", {
+    source: "onboarding",
+    free_agent: false,
+  });
+  expect(mockToast.success).toHaveBeenCalledWith("You joined Ronin Grappling.");
+  expect(mockReplace).toHaveBeenCalledWith("/onboarding/done");
+});
+
+it("a new unlisted gym: sends the draft as one set_my_home_gym 'new' call", async () => {
+  const { result } = setup();
+  await act(async () => {
+    await result.current.finish(unlisted);
+  });
+  expect(mockSetMyHomeGym).toHaveBeenCalledTimes(1);
+  expect(mockSetMyHomeGym).toHaveBeenCalledWith(expect.anything(), {
+    mode: "new",
+    name: "Ronin BJJ",
+    cityLabel: CITY,
+    instagram: "roninbjj",
+    staffClaim: true,
+  });
+  expect(mockReplace).toHaveBeenCalledWith("/onboarding/done");
+});
+
+it("a gym refusal shows its copy, returns its code and never marks or leaves", async () => {
+  mockSetMyHomeGym.mockResolvedValue({
+    ok: false,
+    error: { code: "GYM_EXISTS", message: "That gym is already listed.", hint: "gym_exists" },
+  });
+  const { result } = setup();
+  let res: unknown;
+  await act(async () => {
+    res = await result.current.finish(unlisted);
+  });
+  expect(res).toEqual({ ok: false, code: "GYM_EXISTS" });
+  expect(result.current.error).toBe("That gym is already listed.");
+  expect(wasJustActivated()).toBe(false);
+  expect(mockReplace).not.toHaveBeenCalled();
+  expect(mockTrackOnce).not.toHaveBeenCalled();
+});
+
+it("activation check: a row still pending after the gym write is an error, no event, no Done", async () => {
+  mockGetCurrentAthleteResult.mockResolvedValue({ ok: true, data: { ...ACTIVE_ROW, status: "pending" } });
+  const { result } = setup();
+  await act(async () => {
+    await result.current.finish(freeAgent);
+  });
+  expect(result.current.error).toBe(FINISH_COPY.activationFailed);
+  expect(mockTrackOnce).not.toHaveBeenCalled();
+  expect(mockRefreshAthlete).not.toHaveBeenCalled();
+  expect(wasJustActivated()).toBe(false);
+  expect(mockReplace).not.toHaveBeenCalled();
+});
+
+it("activation check: a failed read is treated as not activated", async () => {
+  mockGetCurrentAthleteResult.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "x" } });
+  const { result } = setup();
+  await act(async () => {
+    await result.current.finish(freeAgent);
+  });
+  expect(result.current.error).toBe(FINISH_COPY.activationFailed);
+  expect(mockReplace).not.toHaveBeenCalled();
+});
+
+it("a failed athlete write stops before the gym write", async () => {
+  mockUpdateError = { code: "500", message: "boom" };
+  const { result } = setup();
+  await act(async () => {
+    await result.current.finish(freeAgent);
+  });
+  expect(result.current.error).toBe(FINISH_COPY.saveFailed);
+  expect(mockSetMyHomeGym).not.toHaveBeenCalled();
+});
+
+it("a double tap sends one Finish", async () => {
+  const { result } = setup();
+  await act(async () => {
+    await Promise.all([result.current.finish(freeAgent), result.current.finish(freeAgent)]);
+  });
+  expect(mockSetMyHomeGym).toHaveBeenCalledTimes(1);
+  expect(mockReplace).toHaveBeenCalledTimes(1);
+});
+
+it("the Gym Instagram a member typed for a gym with none is written after the gym", async () => {
+  mockSetGymInstagramHandle.mockResolvedValue({ ok: true, data: { applied: true, instagramHandle: "ronin" } });
+  const field: GymInstagramField = { visible: true, readOnly: false, storedHandle: null, canManage: false };
+  const { result } = setup(field);
+  await act(async () => {
+    await result.current.finish({ ...existing, gymInstagram: "@ronin" });
+  });
+  expect(mockSetGymInstagramHandle).toHaveBeenCalledWith(expect.anything(), { gymId: "g1", handle: "ronin" });
+  expect(mockSetMyHomeGym.mock.invocationCallOrder[0]).toBeLessThan(
+    mockSetGymInstagramHandle.mock.invocationCallOrder[0],
+  );
+  expect(mockReplace).toHaveBeenCalledWith("/onboarding/done");
+});
