@@ -2,7 +2,7 @@
 
 ThemeSwitch is the small Auto / Light / Dark control on the Welcome screen, so a new athlete can change the look before signing up. Auto follows the phone and is the default.
 
-**Status: Specified, mobile only, not shipped.** Built by slice S3 of epic jits-643p (spec `specs/signup-gk/spec.md` sections 8.3 and 8.4, board GKT-04); this card is written from that spec. There is no web twin (spec PM12).
+**Status: Built, mobile only, not shipped.** Built by slice S3 of epic jits-643p (spec `specs/signup-gk/spec.md` sections 8.3 and 8.4, board GKT-04); this card matches the S3 component and `ThemeDip`. Slice S5 places it on Welcome. There is no web twin (spec PM12).
 
 ## Props, variants, states
 
@@ -11,6 +11,12 @@ ThemeSwitch is the small Auto / Light / Dark control on the Welcome screen, so a
 | Auto | Contrast | `system` | "Auto appearance, matches your phone" |
 | Light | Sun | `light` | "Light appearance" |
 | Dark | Moon | `dark` | "Dark appearance" |
+
+| Prop | Default | Use |
+|---|---|---|
+| `surface` | `"welcome"` | Sent with `theme_changed` (`"welcome"` or `"profile"`) |
+| `testID` | `"theme-switch"` | Segments are `${testID}-system`, `-light`, `-dark` |
+| `className` | none | Placement only |
 
 | State | Look |
 |---|---|
@@ -39,7 +45,7 @@ The theme change runs through the root `ThemeDip` (`apps/mobile/lib/theme/theme-
 | Fade out | the NEW theme's `void` (the theme that actually rendered), opacity 1 to 0 | `duration.instant` (100ms), linear |
 
 - No dip when the choice resolves to the scheme already on screen (Auto on a phone already in that appearance): a plain swap.
-- Light or Dark to Auto always dips: with an override on, the phone's own appearance cannot be read, so the change may be visible.
+- Light or Dark to Auto always dips: with an override on, the phone's own appearance cannot be read, so the change may be visible. On a phone already in the old appearance nothing re-renders, so the screen shows `void` for about 500ms (100ms in, the 300ms wait, 100ms out).
 - A tap during the swap or the fade out applies at once, with no new dip.
 - Reduce Motion: an instant cut, no veil; the haptic stays.
 - Never on mount, and never when the phone itself changes appearance under Auto (iOS cuts; we follow).
@@ -49,6 +55,10 @@ The theme change runs through the root `ThemeDip` (`apps/mobile/lib/theme/theme-
 ## Accessibility
 
 A `radiogroup` labelled "Appearance"; segments are `radio`s with `checked` only (no `selected`). No text, so it does not scale with Dynamic Type. The provider restyles in place, so VoiceOver focus stays on the control.
+
+## Analytics
+
+A real change tracks `theme_changed { preference, surface }` (spec section 10) right after the choice is applied: `surface` is `welcome` here by default and `profile` from the Profile theme row. A tap on the current segment tracks nothing.
 
 ## Contrast
 
@@ -66,7 +76,7 @@ New installs follow the phone (Auto, `system`). A stored choice is kept: existin
 
 ## Source
 
-`apps/mobile/components/ui/elo-system/theme-switch.tsx` (slice S3; spec section 8.3). The Profile tab keeps `ThemeSwitcherRow` for later changes.
+`apps/mobile/components/ui/elo-system/theme-switch.tsx` (slice S3; spec section 8.3). The Profile tab keeps `ThemeSwitcherRow` (`components/profile/account-section.tsx`) for later changes; it writes the same key and runs the same dip.
 
 ## Web twin and parity
 

@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Mobile: signup G·K wave 1 integration (epic jits-643p: S2, S3, S4)
+
+**Changed**
+- `theme_changed { preference, surface }` is now tracked: the Welcome `ThemeSwitch` sends `surface: "welcome"` (new optional `surface` prop) and the Profile theme row sends `"profile"`, each only on a real change (a tap on the current choice sends nothing).
+- `components/ui/elo-system/index.ts` exports the signup kit (`StepBar`, `PinnedCtaBar`, `InsetFormGroup`/`InsetFormRow`, `SegmentedControl`, `GroupErrorLine`) and `ThemeSwitch`; the `components/onboarding/` pieces stay imported by path.
+- Docs: the ThemeSwitch card, the Motion registry row "Theme switch" (DESIGN.md and `design/system/project/Motion.md`) and the kit family section now name the Profile row, the about-500ms `void` of a Light or Dark to Auto change on an unchanged phone, the `theme_changed` event and the index exports.
+
 ### Mobile: theme follows the phone (Signup G·K S3, jits-643p.2; not behind the signup flag)
 
 **Changed**

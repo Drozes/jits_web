@@ -7,6 +7,7 @@ import { useThemedTokens } from "@/lib/theme/use-theme";
 import { useThemePreference, type ThemePreference } from "@/lib/theme";
 import { Plate, MetaTag } from "@/components/ui/elo-system";
 import { cn } from "@/lib/cn";
+import { track } from "@/lib/analytics";
 import { clearPendingInvite } from "@/lib/invites/pending-invite";
 import { confirmSignOutWithPendingUploads } from "@/lib/video/sign-out-guard";
 
@@ -74,9 +75,9 @@ function ThemeSwitcherRow() {
               key={value}
               testID={`theme-option-${value}`}
               onPress={() => {
-                // TODO(jits-643p.1): track("theme_changed", { preference: value, surface: "profile" })
-                // once S2 adds the event type to packages/shared/src/analytics/events.ts.
+                if (active) return;
                 void setPreference(value);
+                track("theme_changed", { preference: value, surface: "profile" });
               }}
               hitSlop={{ top: 10, bottom: 10 }}
               accessibilityRole="radio"

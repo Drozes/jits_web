@@ -25,6 +25,8 @@ jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock("@/lib/auth/hooks", () => ({ useAuth: () => ({ athlete: null, signOut: jest.fn() }) }));
 jest.mock("@/lib/invites/pending-invite", () => ({ clearPendingInvite: jest.fn() }));
 jest.mock("@/lib/video/sign-out-guard", () => ({ confirmSignOutWithPendingUploads: jest.fn() }));
+const mockTrack = jest.fn();
+jest.mock("@/lib/analytics", () => ({ track: (...a: unknown[]) => mockTrack(...a), trackOnce: jest.fn() }));
 
 import { withTiming } from "react-native-reanimated";
 import { ThemeProvider } from "@/lib/theme";
@@ -52,6 +54,7 @@ async function mount(ui: React.ReactElement, stored?: string) {
 }
 
 beforeEach(async () => {
+  mockTrack.mockClear();
   await AsyncStorage.clear();
   __resetThemePreferenceForTests();
   act(() => colorScheme.set("system"));
@@ -118,6 +121,33 @@ describe("ThemeSwitch", () => {
     });
     expect(select).not.toHaveBeenCalled();
     expect(setScheme).not.toHaveBeenCalled();
+    expect(mockTrack).not.toHaveBeenCalled();
+  });
+
+  it("tracks theme_changed once per real change, from Welcome by default", async () => {
+    await mount(<ThemeSwitch />);
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("theme-switch-dark"));
+    });
+    expect(mockTrack).toHaveBeenCalledTimes(1);
+    expect(mockTrack).toHaveBeenCalledWith("theme_changed", { preference: "dark", surface: "welcome" });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("theme-switch-dark"));
+    });
+    expect(mockTrack).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("theme-switch-system"));
+    });
+    expect(mockTrack).toHaveBeenCalledTimes(2);
+    expect(mockTrack).toHaveBeenLastCalledWith("theme_changed", { preference: "system", surface: "welcome" });
+  });
+
+  it("tracks the surface it is given", async () => {
+    await mount(<ThemeSwitch surface="profile" />);
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("theme-switch-light"));
+    });
+    expect(mockTrack).toHaveBeenCalledWith("theme_changed", { preference: "light", surface: "profile" });
   });
 });
 
@@ -260,5 +290,18 @@ describe("Profile > Account theme row", () => {
     });
     await expect(AsyncStorage.getItem(THEME_STORAGE_KEY)).resolves.toBe("system");
     expect(screen.getByTestId("theme-option-system").props.accessibilityState).toEqual({ checked: true });
+  });
+
+  it("tracks theme_changed from Profile on a real change only", async () => {
+    await mount(<AccountSection />, "dark");
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("theme-option-dark"));
+    });
+    expect(mockTrack).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("theme-option-light"));
+    });
+    expect(mockTrack).toHaveBeenCalledTimes(1);
+    expect(mockTrack).toHaveBeenCalledWith("theme_changed", { preference: "light", surface: "profile" });
   });
 });

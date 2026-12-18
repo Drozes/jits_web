@@ -3,7 +3,9 @@ import { Pressable, View } from "react-native";
 import { Contrast, Moon, Sun } from "lucide-react-native";
 import { cn } from "@/lib/cn";
 import { haptics } from "@/lib/motion";
+import { track } from "@/lib/analytics";
 import { useThemedTokens, useThemePreference, type ThemePreference } from "@/lib/theme";
+import type { AnalyticsEventProps } from "@jits/shared/analytics";
 
 /**
  * The compact appearance switch (specs/signup-gk 8.3, board GKT-04): Auto,
@@ -15,6 +17,8 @@ import { useThemedTokens, useThemePreference, type ThemePreference } from "@/lib
  * overflow visible so iOS keeps touches in the slop band. It writes the one
  * stored preference Profile writes (`elo-rated-theme-preference`) and changes
  * the theme through the root dip. Icon only, so Dynamic Type leaves it alone.
+ * A real change tracks `theme_changed` with `surface` (Welcome by default);
+ * a tap on the current choice tracks nothing.
  */
 export const THEME_SWITCH_OPTIONS: readonly {
   value: ThemePreference;
@@ -33,7 +37,18 @@ const DIVIDER = { width: 1, height: 32 } as const;
 /** The selected edge sits 1 pt outside the segment, over the control edge and dividers. */
 const EDGE = { position: "absolute", top: -1, bottom: -1, left: -1, right: -1 } as const;
 
-export function ThemeSwitch({ testID = "theme-switch", className }: { testID?: string; className?: string }) {
+export type ThemeSwitchSurface = AnalyticsEventProps<"theme_changed">["surface"];
+
+export function ThemeSwitch({
+  testID = "theme-switch",
+  className,
+  surface = "welcome",
+}: {
+  testID?: string;
+  className?: string;
+  /** Where the switch sits, for the `theme_changed` event. */
+  surface?: ThemeSwitchSurface;
+}) {
   const { preference, setPreference } = useThemePreference();
   const tokens = useThemedTokens();
 
@@ -59,9 +74,8 @@ export function ThemeSwitch({ testID = "theme-switch", className }: { testID?: s
               onPress={() => {
                 if (checked) return;
                 void haptics.select();
-                // TODO(jits-643p.1): track("theme_changed", { preference: value, surface: "welcome" })
-                // once S2 adds the event type to packages/shared/src/analytics/events.ts.
                 void setPreference(value);
+                track("theme_changed", { preference: value, surface });
               }}
               className={cn(
                 "items-center justify-center",
