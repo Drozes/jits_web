@@ -6,7 +6,10 @@ import { useProfilePhotoUpload } from "@/lib/profile/use-profile-photo-upload";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 
 export const PHOTO_NUDGE_COPY = {
+  /** Only when the athlete has exactly one ranked match. */
   eyebrow: "First ranked match",
+  /** Any later match count: never claim a first match that is not. */
+  eyebrowLater: "Your photo",
   title: "Put a face to your rating",
   body: "Opponents see your photo on rankings and highlights.",
   add: "Add photo",
@@ -16,6 +19,8 @@ export const PHOTO_NUDGE_COPY = {
 
 interface PhotoNudgeCardProps {
   athlete: { display_name: string | null; first_name?: string | null; last_name?: string | null };
+  /** The athlete's ranked matches so far (wins, losses and draws). */
+  matchCount: number;
   onDismiss: () => void;
 }
 
@@ -26,7 +31,7 @@ interface PhotoNudgeCardProps {
  * card or the practice offer) and `Not now`. Add runs the profile photo
  * editor's pick-and-upload flow; the card goes once the photo lands.
  */
-export function PhotoNudgeCard({ athlete, onDismiss }: PhotoNudgeCardProps) {
+export function PhotoNudgeCard({ athlete, matchCount, onDismiss }: PhotoNudgeCardProps) {
   const tokens = useThemedTokens();
   const photo = useProfilePhotoUpload();
   return (
@@ -50,7 +55,7 @@ export function PhotoNudgeCard({ athlete, onDismiss }: PhotoNudgeCardProps) {
           decorative
         />
         <View className="flex-1" style={{ gap: 2 }}>
-          <Text className="font-mono tabular-nums text-micro text-ink-3 uppercase tracking-caps">{PHOTO_NUDGE_COPY.eyebrow}</Text>
+          <Text className="font-mono tabular-nums text-micro text-ink-3 uppercase tracking-caps">{matchCount === 1 ? PHOTO_NUDGE_COPY.eyebrow : PHOTO_NUDGE_COPY.eyebrowLater}</Text>
           <Text className="font-heading text-subhead text-ink">{PHOTO_NUDGE_COPY.title}</Text>
           <Text className="font-body text-body text-ink-2">{PHOTO_NUDGE_COPY.body}</Text>
         </View>

@@ -30,7 +30,7 @@ jest.mock("@/lib/theme/use-theme", () => ({
 jest.mock("@/components/layout/brand-header", () => ({ BrandHeader: () => null }));
 // Rankings layout (PFA M-2): this suite is about the classic list.
 jest.mock("@/lib/leaderboard/use-rankings-layout", () => ({
-  useRankingsLayout: () => ({ layout: "classic", ready: true, isAdmin: false, choice: "server", setChoice: () => undefined }),
+  useRankingsLayout: () => ({ layout: "classic", isAdmin: false, choice: "server", setChoice: () => undefined }),
 }));
 jest.mock("@/lib/auth/hooks", () => ({
   useRequireAthlete: () => ({

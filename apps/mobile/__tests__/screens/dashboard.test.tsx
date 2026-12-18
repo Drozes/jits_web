@@ -1466,10 +1466,16 @@ describe("DashboardScreen photo nudge (PFA M-2, SHIP AV-4-4)", () => {
   });
 
   it("shows once after a first ranked match with no photo, as Home's one red CTA, and stores that it showed", async () => {
+    const queries = require("@jits/shared/api/queries") as QueryMocks;
+    queries.getDashboardSummary.mockResolvedValue({
+      ...mockSummary,
+      stats: { wins: 1, losses: 0, draws: 0, win_streak: 1, best_win_streak: 1 },
+    });
     const utils = render(React.createElement(DashboardScreen));
     await utils.findByTestId("photo-nudge-card");
     expect(utils.getByText("Put a face to your rating")).toBeTruthy();
     expect(utils.getByText("First ranked match")).toBeTruthy();
+    expect(utils.queryByText("Your photo")).toBeNull();
     expect(redCtas(utils)).toHaveLength(1);
     await waitFor(async () => expect(await AsyncStorage.getItem(photoNudgeKey(mockAthlete.id))).toBe("shown"));
     utils.unmount();
@@ -1479,6 +1485,15 @@ describe("DashboardScreen photo nudge (PFA M-2, SHIP AV-4-4)", () => {
     await again.findByText(LOADED);
     await act(async () => undefined);
     expect(again.queryByTestId("photo-nudge-card")).toBeNull();
+  });
+
+  it("never claims a first match after several: the eyebrow is neutral", async () => {
+    // mockSummary has 8 ranked matches (5-2-1) and the nudge was never shown.
+    const utils = render(React.createElement(DashboardScreen));
+    await utils.findByTestId("photo-nudge-card");
+    expect(utils.getByText("Your photo")).toBeTruthy();
+    expect(utils.queryByText("First ranked match")).toBeNull();
+    expect(utils.getByText("Put a face to your rating")).toBeTruthy();
   });
 
   it("Not now hides it and stores the dismissal", async () => {

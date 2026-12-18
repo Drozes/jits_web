@@ -14,10 +14,11 @@ interface Avatar32Props {
  * which is 28 px on native (NativeWind rem = 14 px), so it draws `Avatar`
  * at 28: the same box, the same "F·L" initials, now with expo-image caching
  * and the load-failure fallback. A caller's `className` still lands on an
- * outer clip box (a row that rounds its avatar keeps doing so).
+ * outer clip box. Every caller prints the name beside the face, so the face
+ * is decorative: hidden from screen readers, no second stop per row.
  */
 export function Avatar32({ name, photoUrl, className }: Avatar32Props) {
-  const face = <Avatar size={28} name={name} photoUrl={photoUrl} />;
+  const face = <Avatar size={28} name={name} photoUrl={photoUrl} decorative />;
   if (!className) return face;
   return <View className={cn("overflow-hidden", className)}>{face}</View>;
 }

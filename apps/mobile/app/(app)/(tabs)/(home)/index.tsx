@@ -121,11 +121,11 @@ export default function DashboardScreen() {
   // The one-time photo nudge (PFA M-2): after a first ranked match, still no
   // photo, and never beside a card that holds Home's red CTA.
   const nudgeStats = data?.summary.stats;
+  const nudgeMatches = nudgeStats ? nudgeStats.wins + nudgeStats.losses + nudgeStats.draws : 0;
   const nudgeEligible =
     !!athlete &&
     !athlete.profile_photo_url &&
-    !!nudgeStats &&
-    nudgeStats.wins + nudgeStats.losses + nudgeStats.draws > 0 &&
+    nudgeMatches > 0 &&
     !activeMatch &&
     !timekeepingMatch;
   const photoNudge = usePhotoNudge(athlete?.id, nudgeEligible);
@@ -224,7 +224,7 @@ export default function DashboardScreen() {
             holds Home's red CTA, so never beside the practice offer, Resume
             or a timekeeping card. */}
         {photoNudge.visible && !offerPractice ? (
-          <PhotoNudgeCard athlete={athlete} onDismiss={photoNudge.dismiss} />
+          <PhotoNudgeCard athlete={athlete} matchCount={nudgeMatches} onDismiss={photoNudge.dismiss} />
         ) : null}
         {/* Invite fallback (jr_be spec 016): never beside a practice offer or a resume prompt. */}
         {!offerPractice && !activeMatch && !timekeepingMatch ? <InviteHomeCard /> : null}

@@ -107,9 +107,9 @@ export default function LeaderboardScreen() {
 
   // Hold the list on the skeleton until the last-seen rank is read (capped at
   // RANK_READ_TIMEOUT_MS, 300ms), so a climb starts from the old order
-  // instead of jumping new, old, new.
-  // The layout settles first too, so a server-picked layout never swaps in mid-view.
-  const listLoading = isLoading || !rankClimb.ready || !rankingsLayout.ready;
+  // instead of jumping new, old, new. The layout never holds the list: it
+  // paints with the last known layout and a new one applies on the next visit.
+  const listLoading = isLoading || !rankClimb.ready;
   const Fighters = FIGHTER_LAYOUTS[rankingsLayout.layout];
 
   const countLabel = listLoading

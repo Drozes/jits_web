@@ -12,6 +12,8 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { RankedAthlete } from "@/lib/leaderboard/use-leaderboard-data";
 
+type HostNode = ReturnType<typeof render>["UNSAFE_root"];
+
 jest.mock("react-native-reanimated", () => require("react-native-reanimated/mock"));
 jest.mock("lucide-react-native", () => {
   const R = require("react");
@@ -34,7 +36,9 @@ jest.mock("@/lib/auth/hooks", () => ({
   useIsAdmin: () => mockIsAdmin,
 }));
 let mockServer: { ok: true; data: { layout: string } } | { ok: false; error: unknown } = { ok: true, data: { layout: "classic" } };
-const mockGetSettings = jest.fn(async () => mockServer);
+// When set, the layout RPC never answers (a slow or hung network).
+let mockHang = false;
+const mockGetSettings = jest.fn(() => (mockHang ? new Promise<never>(() => undefined) : Promise.resolve(mockServer)));
 jest.mock("@jits/shared/api/rankings-settings", () => ({
   ...jest.requireActual("@jits/shared/api/rankings-settings"),
   getRankingsSettings: () => mockGetSettings(),
@@ -60,7 +64,12 @@ jest.mock("@/lib/leaderboard/use-leaderboard-data", () => ({
 }));
 
 import LeaderboardScreen from "@/app/(app)/(tabs)/leaderboard/index";
-import { RANKINGS_LAYOUT_OVERRIDE_KEY, resetRankingsLayoutCache } from "@/lib/leaderboard/use-rankings-layout";
+import {
+  RANKINGS_LAYOUT_OVERRIDE_KEY,
+  RANKINGS_LAYOUT_SERVER_KEY,
+  resetRankingsLayoutCache,
+} from "@/lib/leaderboard/use-rankings-layout";
+import { PODIUM_LABEL, RankingsPodium } from "@/components/leaderboard/rankings-podium";
 import { LayoutClassic } from "@/components/leaderboard/layout-classic";
 import { LayoutA } from "@/components/leaderboard/layout-a";
 import { LayoutB } from "@/components/leaderboard/layout-b";
@@ -97,6 +106,7 @@ function shownLayout(utils: ReturnType<typeof render>): string {
 
 beforeEach(async () => {
   mockIsAdmin = false;
+  mockHang = false;
   mockServer = { ok: true, data: { layout: "classic" } };
   mockGetSettings.mockClear();
   mockPush.mockClear();
@@ -161,6 +171,53 @@ describe("the four layouts", () => {
   });
 });
 
+/** Host nodes whose className carries `cls`. */
+function withClass(utils: ReturnType<typeof render>, cls: string) {
+  return utils.UNSAFE_root.findAll(
+    (n: HostNode) => typeof n.type === "string" && typeof n.props.className === "string" && n.props.className.split(/\s+/).includes(cls),
+  );
+}
+/** Host nodes drawn at `size` square (the Avatar root). */
+function facesAt(utils: ReturnType<typeof render>, size: number) {
+  return utils.UNSAFE_root.findAll((n: HostNode) => {
+    if (typeof n.type !== "string") return false;
+    // The Avatar root (podium faces are decorative, so it carries the hidden flag).
+    const st = n.props.style as { width?: number; height?: number } | undefined;
+    return n.props.accessibilityElementsHidden === true && !!st && !Array.isArray(st) && st.width === size && st.height === size;
+  });
+}
+
+describe("RankingsPodium leader treatment keys on rank 1", () => {
+  it("a filtered list starting at rank 4 has no leader rule, no lead face and no 'Top three' claim", () => {
+    const top = [athlete("Cy", 4), athlete("Di", 5), athlete("Ed", 7)];
+    for (const variant of ["compact", "tall"] as const) {
+      const v = render(<RankingsPodium top={top} variant={variant} onOpen={jest.fn()} />);
+      expect(v.getByTestId("rankings-podium").props.accessibilityLabel).toBe(PODIUM_LABEL.list);
+      expect(withClass(v, "border-t-cta")).toHaveLength(0);
+      expect(facesAt(v, variant === "tall" ? 80 : 56)).toHaveLength(0);
+      // The first of the list still takes the middle, raised spot.
+      expect(v.getByTestId("rankings-podium-1")).toBeTruthy();
+      expect(v.getByLabelText("04 Cy Smith, 1996")).toBeTruthy();
+      v.unmount();
+    }
+  });
+
+  it("a tie at rank 1 gives every rank-1 athlete on the podium the leader treatment", () => {
+    const top = [athlete("Ana", 1), athlete("Mia", 1), athlete("Bo", 3)];
+    const v = render(<RankingsPodium top={top} variant="tall" onOpen={jest.fn()} />);
+    expect(v.getByTestId("rankings-podium").props.accessibilityLabel).toBe(PODIUM_LABEL.top);
+    expect(withClass(v, "border-t-cta")).toHaveLength(2);
+    expect(facesAt(v, 80)).toHaveLength(2);
+    expect(facesAt(v, 56)).toHaveLength(1);
+  });
+
+  it("the full list: one leader, labelled Top three", () => {
+    const v = render(<RankingsPodium top={mockAthletes.slice(0, 3)} variant="compact" onOpen={jest.fn()} />);
+    expect(v.getByTestId("rankings-podium").props.accessibilityLabel).toBe(PODIUM_LABEL.top);
+    expect(withClass(v, "border-t-cta")).toHaveLength(1);
+  });
+});
+
 describe("useRankingsLayout precedence", () => {
   it("defaults to classic (server classic)", async () => {
     const v = await renderScreen();
@@ -168,15 +225,44 @@ describe("useRankingsLayout precedence", () => {
     expect(v.queryByTestId("rankings-layout-switcher")).toBeNull();
   });
 
-  it("a non-admin follows the server's layout", async () => {
+  it("classic paints at once without waiting on the layout RPC", async () => {
+    mockHang = true;
+    // The RPC never answers; only the local reads (last-seen rank) flush.
+    const v = await renderScreen();
+    expect(v.queryByTestId("skeleton-shimmer")).toBeNull();
+    expect(v.getByText("Ana Smith")).toBeTruthy();
+    expect(shownLayout(v)).toBe("classic");
+    expect(mockGetSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("a non-admin draws the persisted server layout, and a new server value applies on the next mount", async () => {
+    await AsyncStorage.setItem(RANKINGS_LAYOUT_SERVER_KEY, "a");
     mockServer = { ok: true, data: { layout: "b" } };
     const v = await renderScreen();
-    await waitFor(() => expect(shownLayout(v)).toBe("b"));
+    expect(shownLayout(v)).toBe("a");
+    // The fresh value is persisted, never swapped in mid-view.
+    await waitFor(async () => expect(await AsyncStorage.getItem(RANKINGS_LAYOUT_SERVER_KEY)).toBe("b"));
+    expect(shownLayout(v)).toBe("a");
+    v.unmount();
+
+    const next = await renderScreen();
+    expect(shownLayout(next)).toBe("b");
+    // Asked once per app session.
+    expect(mockGetSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("a non-admin with nothing persisted sees classic first, then the server layout next mount", async () => {
+    mockServer = { ok: true, data: { layout: "b" } };
+    const v = await renderScreen();
+    expect(shownLayout(v)).toBe("classic");
+    v.unmount();
+    const next = await renderScreen();
+    expect(shownLayout(next)).toBe("b");
   });
 
   it("a non-admin never reads the override and never sees the switcher", async () => {
     await AsyncStorage.setItem(RANKINGS_LAYOUT_OVERRIDE_KEY, "c");
-    mockServer = { ok: true, data: { layout: "a" } };
+    await AsyncStorage.setItem(RANKINGS_LAYOUT_SERVER_KEY, "a");
     const getItem = AsyncStorage.getItem as jest.Mock;
     getItem.mockClear();
     const v = await renderScreen();
@@ -185,7 +271,19 @@ describe("useRankingsLayout precedence", () => {
     expect(v.queryByTestId("rankings-layout-switcher")).toBeNull();
   });
 
-  it("a failed server read shows classic", async () => {
+  it("a failed server read is no change: the persisted layout stays, and the session does not ask again", async () => {
+    await AsyncStorage.setItem(RANKINGS_LAYOUT_SERVER_KEY, "c");
+    mockServer = { ok: false, error: { code: "UNKNOWN", message: "x" } };
+    const v = await renderScreen();
+    expect(shownLayout(v)).toBe("c");
+    v.unmount();
+    const next = await renderScreen();
+    expect(shownLayout(next)).toBe("c");
+    expect(await AsyncStorage.getItem(RANKINGS_LAYOUT_SERVER_KEY)).toBe("c");
+    expect(mockGetSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed server read with nothing persisted shows classic", async () => {
     mockServer = { ok: false, error: { code: "UNKNOWN", message: "x" } };
     const v = await renderScreen();
     expect(shownLayout(v)).toBe("classic");
@@ -194,17 +292,18 @@ describe("useRankingsLayout precedence", () => {
   it("an admin's stored override beats the server", async () => {
     mockIsAdmin = true;
     await AsyncStorage.setItem(RANKINGS_LAYOUT_OVERRIDE_KEY, "c");
-    mockServer = { ok: true, data: { layout: "b" } };
+    await AsyncStorage.setItem(RANKINGS_LAYOUT_SERVER_KEY, "b");
     const v = await renderScreen();
     await waitFor(() => expect(shownLayout(v)).toBe("c"));
     expect(v.getByTestId("rankings-layout-option-c").props.accessibilityState).toEqual({ selected: true });
   });
 
-  it("an admin switches layouts on this phone; Server clears the override", async () => {
+  it("an admin switches layouts on this phone at once; Server clears the override and shows the latest server layout", async () => {
     mockIsAdmin = true;
+    await AsyncStorage.setItem(RANKINGS_LAYOUT_SERVER_KEY, "c");
     mockServer = { ok: true, data: { layout: "b" } };
     const v = await renderScreen();
-    await waitFor(() => expect(shownLayout(v)).toBe("b"));
+    await waitFor(() => expect(shownLayout(v)).toBe("c"));
     expect(v.getByTestId("rankings-layout-option-server").props.accessibilityState).toEqual({ selected: true });
 
     fireEvent.press(v.getByTestId("rankings-layout-option-a"));
@@ -219,11 +318,44 @@ describe("useRankingsLayout precedence", () => {
     await waitFor(async () => expect(await AsyncStorage.getItem(RANKINGS_LAYOUT_OVERRIDE_KEY)).toBeNull());
   });
 
+  it("an override read that lands after the admin picked is ignored", async () => {
+    mockIsAdmin = true;
+    await AsyncStorage.setItem(RANKINGS_LAYOUT_OVERRIDE_KEY, "c");
+    const getItem = AsyncStorage.getItem as jest.Mock;
+    const real = getItem.getMockImplementation();
+    let release: () => void = () => undefined;
+    getItem.mockImplementation((key: string) => {
+      if (key !== RANKINGS_LAYOUT_OVERRIDE_KEY) return real ? real(key) : Promise.resolve(null);
+      return new Promise((resolve) => {
+        release = () => resolve("c");
+      });
+    });
+    try {
+      const v = await renderScreen();
+      expect(shownLayout(v)).toBe("classic");
+      fireEvent.press(v.getByTestId("rankings-layout-option-a"));
+      expect(shownLayout(v)).toBe("a");
+      await act(async () => release());
+      expect(shownLayout(v)).toBe("a");
+      expect(v.getByTestId("rankings-layout-option-a").props.accessibilityState).toEqual({ selected: true });
+    } finally {
+      if (real) getItem.mockImplementation(real);
+    }
+  });
+
   it("an unknown stored override is ignored", async () => {
     mockIsAdmin = true;
     await AsyncStorage.setItem(RANKINGS_LAYOUT_OVERRIDE_KEY, "zeta");
-    mockServer = { ok: true, data: { layout: "a" } };
+    await AsyncStorage.setItem(RANKINGS_LAYOUT_SERVER_KEY, "a");
     const v = await renderScreen();
     await waitFor(() => expect(shownLayout(v)).toBe("a"));
+  });
+
+  it("the Gyms tab never waits on the layout either", async () => {
+    mockHang = true;
+    const v = await renderScreen();
+    fireEvent.press(v.getByText("Gyms"));
+    expect(v.getByText("0 Gyms · Live")).toBeTruthy();
+    expect(v.queryByTestId("skeleton-shimmer")).toBeNull();
   });
 });
