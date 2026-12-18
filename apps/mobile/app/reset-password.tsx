@@ -1,6 +1,6 @@
 import * as React from "react";
 import { ActivityIndicator, ScrollView, Text, View } from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useNavigationContainerRef, useRouter } from "expo-router";
 import { ChevronLeft } from "lucide-react-native";
 import { Button } from "@/components/ui/elo-system/button";
 import { GroupErrorLine } from "@/components/ui/elo-system/group-error-line";
@@ -8,7 +8,9 @@ import { PinnedCtaBar } from "@/components/ui/elo-system/pinned-cta-bar";
 import { StatePressable } from "@/components/ui/state-pressable";
 import { PasswordField } from "@/components/auth/password-field";
 import { toast } from "@/components/ui";
+import { useAuth } from "@/lib/auth/hooks";
 import { parseRecoveryLink } from "@/lib/auth/recovery-link";
+import { leaveResetForHome, leaveResetForNewLink } from "@/lib/auth/reset-exit";
 import { PASSWORD_MIN_LENGTH, usePasswordReset } from "@/lib/auth/use-password-reset";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 import { useWindowInsets } from "@/lib/layout/window-insets";
@@ -31,10 +33,17 @@ export const RESET_COPY = {
  * here (lib/deep-links/system-path.ts) with its tokens; the screen turns
  * them into a session, then saves the new password. On success the athlete
  * stays signed in and goes through the launch router (Home, or the signup
- * steps while still pending). An expired or used link offers a new one.
+ * steps while still pending), with the stack beneath cleared. An expired or
+ * used link offers a new one (signed out first, so Forgot password does not
+ * send the athlete Home).
+ *
+ * Saving is not mandatory (owner default, S8 review Q1): the link proves the
+ * email, so backing out once it has signed the athlete in goes Home signed in.
  */
 export default function ResetPasswordScreen() {
   const router = useRouter();
+  const navigationRef = useNavigationContainerRef();
+  const { user, signOut } = useAuth();
   const insets = useWindowInsets();
   const tokens = useThemedTokens();
   const params = useLocalSearchParams();
@@ -44,6 +53,7 @@ export default function ResetPasswordScreen() {
   const [password, setPassword] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
+  const [leaving, setLeaving] = React.useState(false);
 
   const onChange = (next: string) => {
     setPassword(next);
@@ -64,10 +74,25 @@ export default function ResetPasswordScreen() {
       return;
     }
     toast.success(RESET_COPY.saved);
-    router.replace("/");
+    leaveResetForHome(router);
   };
 
-  const onBack = () => (router.canGoBack() ? router.back() : router.replace("/login"));
+  // Signed in (by the link, or already): Home cleanly, never back through
+  // Sign in. Signed out: back where the athlete came from, else Sign in.
+  const onBack = () => {
+    if (user) leaveResetForHome(router);
+    else if (router.canGoBack()) router.back();
+    else router.replace("/login");
+  };
+
+  const onSendNewLink = async () => {
+    if (leaving) return;
+    setLeaving(true);
+    // A dead recovery session (or another account) would bounce Forgot
+    // password straight Home: sign out first, with the full cleanup.
+    if (user) await signOut();
+    leaveResetForNewLink(router, navigationRef.isReady() ? navigationRef.getRootState() : undefined);
+  };
 
   return (
     <View testID="reset-password" className="flex-1 bg-surface" style={{ paddingTop: insets.top }}>
@@ -119,7 +144,7 @@ export default function ResetPasswordScreen() {
       </ScrollView>
       <PinnedCtaBar bottomPadding={34} testID="reset-password-cta-bar">
         {phase === "invalid" ? (
-          <Button testID="reset-password-send-new" label={RESET_COPY.sendNew} onPress={() => router.replace("/forgot-password")} />
+          <Button testID="reset-password-send-new" label={RESET_COPY.sendNew} onPress={() => void onSendNewLink()} busy={leaving} />
         ) : (
           <Button
             testID="reset-password-save"

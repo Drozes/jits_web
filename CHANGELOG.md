@@ -11,6 +11,10 @@
 
 **Changed**
 - `apps/mobile/lib/deep-links/system-path.ts`: `reset-password` links go to `/reset-password` instead of `/login`, with the query and hash kept byte for byte.
+- Review fixes. The auth context has a `recoveryInProgress` flag, set while the reset screen is mounted. Sign in, Sign up and Forgot password now redirect a signed-in user Home through `apps/mobile/lib/auth/use-signed-in-redirect.ts`, which only fires from the focused screen and never during a recovery. `useRequireAuth` and `useRequireAthlete` also wait while the flag is set. Before this, a link opened over those screens was replaced by Home as soon as it signed the user in.
+- A link opened while a different account is signed in now runs the app's full sign-out first (an implicit link's token `sub` is compared; a code or token hash link counts any session as another account).
+- Save and Back (once the link has signed the user in) clear the stack before going Home. "Send a new link" signs any session out, then pops back to the Forgot password in history, or opens it fresh on an emptied stack (`apps/mobile/lib/auth/reset-exit.ts`).
+- Supabase `same_password` and `weak_password` show friendly copy, and a saved link is forgotten.
 
 ### Mobile: signup G·K wave 1 integration (epic jits-643p: S2, S3, S4)
 

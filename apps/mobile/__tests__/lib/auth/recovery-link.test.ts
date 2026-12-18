@@ -4,7 +4,7 @@
  *
  * Source: apps/mobile/lib/auth/recovery-link.ts
  */
-import { parseRecoveryLink, recoveryLinkKey } from "@/lib/auth/recovery-link";
+import { parseRecoveryLink, recoveryLinkKey, recoveryLinkUserId } from "@/lib/auth/recovery-link";
 
 describe("parseRecoveryLink", () => {
   it("reads implicit flow tokens from the hash", () => {
@@ -60,5 +60,30 @@ describe("recoveryLinkKey", () => {
     expect(recoveryLinkKey({ kind: "token_hash", tokenHash: "h" })).toBe("hash:h");
     expect(recoveryLinkKey({ kind: "error", code: "otp_expired" })).toBeNull();
     expect(recoveryLinkKey({ kind: "none" })).toBeNull();
+  });
+});
+
+describe("recoveryLinkUserId", () => {
+  const b64url = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  const token = (payload: object) => `${b64url({ alg: "HS256" })}.${b64url(payload)}.sig`;
+  const tokens = (accessToken: string) => ({ kind: "tokens" as const, accessToken, refreshToken: "r" });
+
+  it("reads the sub claim of an implicit link's access token", () => {
+    expect(recoveryLinkUserId(tokens(token({ sub: "8d0f-ü-1", role: "authenticated" })))).toBe("8d0f-ü-1");
+  });
+
+  it.each([
+    ["no payload", "opaque"],
+    ["not base64 JSON", "a.%%%.c"],
+    ["no sub", token({ role: "authenticated" })],
+    ["an empty sub", token({ sub: "" })],
+  ])("is null for a token with %s", (_label, accessToken) => {
+    expect(recoveryLinkUserId(tokens(accessToken))).toBeNull();
+  });
+
+  it("is null for links that do not name their account", () => {
+    expect(recoveryLinkUserId({ kind: "code", code: "c" })).toBeNull();
+    expect(recoveryLinkUserId({ kind: "token_hash", tokenHash: "h" })).toBeNull();
+    expect(recoveryLinkUserId({ kind: "none" })).toBeNull();
   });
 });

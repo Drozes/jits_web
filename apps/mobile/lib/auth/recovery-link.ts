@@ -78,3 +78,38 @@ export function recoveryLinkKey(link: RecoveryLink): string | null {
       return null;
   }
 }
+
+/** A base64url segment as text; null when it is not valid base64. */
+function decodeBase64Url(segment: string): string | null {
+  try {
+    const b64 = segment.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+    const binary = globalThis.atob(padded);
+    // The JWT payload is UTF-8; atob gives one char per byte.
+    return decodeURIComponent(
+      Array.from(binary, (c) => `%${c.charCodeAt(0).toString(16).padStart(2, "0")}`).join(""),
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The account the link belongs to, when the link says: the `sub` claim of an
+ * implicit link's access token (read, not verified; the server verifies it
+ * when the session is set). Null for a code or token hash link, whose user
+ * is only known once it is spent, and for anything unreadable.
+ */
+export function recoveryLinkUserId(link: RecoveryLink): string | null {
+  if (link.kind !== "tokens") return null;
+  const payload = link.accessToken.split(".")[1];
+  if (!payload) return null;
+  const json = decodeBase64Url(payload);
+  if (!json) return null;
+  try {
+    const sub = (JSON.parse(json) as { sub?: unknown }).sub;
+    return typeof sub === "string" && sub ? sub : null;
+  } catch {
+    return null;
+  }
+}

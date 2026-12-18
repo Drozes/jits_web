@@ -2218,3 +2218,22 @@ _Row G. Clean Light look (L4) on the Dec 13 flow: consent layout 1, error state,
 - Invite path: welcome banner and Join Sam (new)
 - G-10
 - Reset password (new)
+
+## Addendum (2026-12-18): G-10 / GK-10 reset password, shipped strings not on the board
+
+_Added with slice S8 (jits-643p.7), after its independent review. These strings ship in `apps/mobile/app/reset-password.tsx` and `apps/mobile/lib/auth/use-password-reset.ts` but are not drawn on G-10 or GK-10. Board strings above are unchanged._
+
+- This link has expired or was already used.
+  - Inline negative error (an alert for screen readers) when the link is expired, used, missing, or its session is gone at save time. Replaces the password field.
+- Send a new link
+  - The primary button in the expired state. Signs out first if the link (or another account) left a session, then returns to Forgot password.
+- Checking your link
+  - Accessibility label of the spinner while the link is turned into a session. Not visible text.
+- Back to sign in
+  - Accessibility label of the back chevron. Signed out it goes back (or to Sign in); once the link has signed the athlete in it goes Home (saving is optional: the link proves the email).
+- Choose a password you haven't used before.
+  - Inline error when the new password equals the old one (Supabase `same_password`).
+- That password is too easy to guess. Try a longer one.
+  - Inline error for a password the server rejects as weak (Supabase `weak_password`).
+- Couldn't save your password. Try again.
+  - Inline error when the save request fails (network).

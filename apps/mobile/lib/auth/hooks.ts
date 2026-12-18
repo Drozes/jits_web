@@ -20,15 +20,17 @@ export function useAuth(): AuthState {
  * so we don't flash the protected UI before the redirect fires.
  */
 export function useRequireAuth() {
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, recoveryInProgress } = useAuth();
   const router = useRouter();
 
   React.useEffect(() => {
-    if (isLoading) return;
+    // A password recovery may sign the previous account out under this
+    // screen; the reset screen on top owns navigation until it leaves.
+    if (isLoading || recoveryInProgress) return;
     if (!user) {
       router.replace("/login");
     }
-  }, [user, isLoading, router]);
+  }, [user, isLoading, recoveryInProgress, router]);
 
   return { user, isLoading };
 }
@@ -39,11 +41,12 @@ export function useRequireAuth() {
  * still in the `pending` status (activation incomplete).
  */
 export function useRequireAthlete() {
-  const { user, athlete, isLoading } = useAuth();
+  const { user, athlete, isLoading, recoveryInProgress } = useAuth();
   const router = useRouter();
 
   React.useEffect(() => {
-    if (isLoading) return;
+    // See useRequireAuth: never redirect under the reset password screen.
+    if (isLoading || recoveryInProgress) return;
     if (!user) {
       router.replace("/login");
       return;
@@ -51,7 +54,7 @@ export function useRequireAthlete() {
     if (!athlete || athlete.status === ATHLETE_STATUS.PENDING) {
       router.replace("/profile-setup");
     }
-  }, [user, athlete, isLoading, router]);
+  }, [user, athlete, isLoading, recoveryInProgress, router]);
 
   return { user, athlete, isLoading };
 }

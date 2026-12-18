@@ -1,7 +1,8 @@
 import * as React from "react";
 import type { AuthError, Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase/client";
-import { recoveryLinkKey, type RecoveryLink } from "./recovery-link";
+import { useAuth } from "./hooks";
+import { recoveryLinkKey, recoveryLinkUserId, type RecoveryLink } from "./recovery-link";
 
 /** Today's password rule, the same as Sign in and signup (specs/signup-gk G-10). */
 export const PASSWORD_MIN_LENGTH = 8;
@@ -12,6 +13,16 @@ export type ResetPhase = "verifying" | "ready" | "invalid";
 export type SaveResult = { ok: true } | { ok: false; expired: boolean; message: string };
 
 export const SAVE_FAILED_COPY = "Couldn't save your password. Try again.";
+/** Supabase `same_password` (S8 review N2). */
+export const SAME_PASSWORD_COPY = "Choose a password you haven't used before.";
+/** Supabase `weak_password` (S8 review N2). */
+export const WEAK_PASSWORD_COPY = "That password is too easy to guess. Try a longer one.";
+
+/** Friendly copy for the save errors an athlete can fix by choosing again. */
+const SAVE_ERROR_COPY: Record<string, string> = {
+  same_password: SAME_PASSWORD_COPY,
+  weak_password: WEAK_PASSWORD_COPY,
+};
 
 /**
  * One attempt per link in this app run, shared by every mount. A PKCE code
@@ -43,19 +54,36 @@ function establish(link: RecoveryLink) {
   }
 }
 
-async function attempt(link: RecoveryLink): Promise<boolean> {
+/**
+ * Before the link's session replaces the current one: a different account
+ * signed in on this device is signed out through the app's full sign-out
+ * (uploads stopped, Arena offline, push unregistered, caches and the signup
+ * latch cleared; S8 review S1). An implicit link names its account (the
+ * token's `sub`); a code or token hash does not, so any session counts as
+ * another account. The same account just carries on.
+ */
+async function signOutOtherAccount(link: RecoveryLink, signOut: () => Promise<void>): Promise<void> {
+  const current = (await supabase.auth.getSession()).data.session?.user.id ?? null;
+  if (!current || current === recoveryLinkUserId(link)) return;
+  // A failed sign-out still lets the link's session replace the old one.
+  await signOut().catch(() => undefined);
+}
+
+async function attempt(link: RecoveryLink, signOut: () => Promise<void>): Promise<boolean> {
+  if (!recoveryLinkKey(link)) return false;
+  await signOutOtherAccount(link, signOut);
   const call = establish(link);
   if (!call) return false;
   const { data, error } = await call;
   return !error && Boolean(data.session);
 }
 
-async function sessionFromLink(link: RecoveryLink): Promise<Session | null> {
+async function sessionFromLink(link: RecoveryLink, signOut: () => Promise<void>): Promise<Session | null> {
   const key = recoveryLinkKey(link);
   if (!key) return null;
   let pending = linkAttempts.get(key);
   if (!pending) {
-    pending = attempt(link).catch(() => false);
+    pending = attempt(link, signOut).catch(() => false);
     linkAttempts.set(key, pending);
   }
   if (!(await pending)) {
@@ -69,13 +97,28 @@ async function sessionFromLink(link: RecoveryLink): Promise<Session | null> {
  * The reset password screen's state (specs/signup-gk 5.3): turns the
  * recovery link into a signed-in session once, then saves the new password
  * with `updateUser`. The session stays signed in afterwards.
+ *
+ * While the screen is mounted the auth context's `recoveryInProgress` is
+ * set, so the screens left underneath do not redirect when the link signs
+ * the user in (or another account out). It is set before the link is used
+ * and cleared when the screen leaves, which a successful save does at once
+ * (clearing it earlier would let those redirects race the save's own exit).
  */
 export function usePasswordReset(link: RecoveryLink) {
+  const { signOut, setRecoveryInProgress } = useAuth();
   const key = recoveryLinkKey(link);
   const [phase, setPhase] = React.useState<ResetPhase>(key ? "verifying" : "invalid");
   const [email, setEmail] = React.useState<string | null>(null);
   const linkRef = React.useRef(link);
   linkRef.current = link;
+  const signOutRef = React.useRef(signOut);
+  signOutRef.current = signOut;
+
+  // Declared before the link effect below, so it runs first.
+  React.useEffect(() => {
+    setRecoveryInProgress(true);
+    return () => setRecoveryInProgress(false);
+  }, [setRecoveryInProgress]);
 
   React.useEffect(() => {
     if (!key) {
@@ -84,7 +127,7 @@ export function usePasswordReset(link: RecoveryLink) {
     }
     let cancelled = false;
     setPhase("verifying");
-    sessionFromLink(linkRef.current)
+    sessionFromLink(linkRef.current, () => signOutRef.current())
       .catch(() => null)
       .then((session) => {
         if (cancelled) return;
@@ -103,13 +146,18 @@ export function usePasswordReset(link: RecoveryLink) {
     } catch {
       return { ok: false, expired: false, message: SAVE_FAILED_COPY };
     }
-    if (!error) return { ok: true };
+    if (!error) {
+      // The link is spent: a later screen for it must not reuse this attempt (N4).
+      if (key) linkAttempts.delete(key);
+      return { ok: true };
+    }
     if ((error.code && SESSION_GONE.has(error.code)) || error.status === 401) {
       setPhase("invalid");
       return { ok: false, expired: true, message: error.message };
     }
-    return { ok: false, expired: false, message: error.message || SAVE_FAILED_COPY };
-  }, []);
+    const friendly = error.code ? SAVE_ERROR_COPY[error.code] : undefined;
+    return { ok: false, expired: false, message: friendly ?? (error.message || SAVE_FAILED_COPY) };
+  }, [key]);
 
   return { phase, email, save };
 }

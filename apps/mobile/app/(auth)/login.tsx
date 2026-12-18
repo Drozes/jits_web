@@ -15,6 +15,7 @@ import { toast } from "@/components/ui";
 import { AuthFormField } from "@/components/auth/auth-form-field";
 import { AppVersionLabel } from "@/components/layout/app-version-label";
 import { useAuth } from "@/lib/auth/hooks";
+import { useSignedInRedirect } from "@/lib/auth/use-signed-in-redirect";
 import { AppleSignInButton } from "@/components/auth/AppleSignInButton";
 import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
 import { APPLE_SIGN_IN_ENABLED } from "@/lib/env";
@@ -31,16 +32,15 @@ export default function LoginScreen() {
   const router = useRouter();
   // Register: /signup (flag off) or the new Welcome (flag on), specs/signup-gk 6.2.
   const openRegister = useRegisterLink();
-  const { user, isLoading: authLoading, signIn } = useAuth();
+  const { signIn } = useAuth();
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [googleSubmitting, setGoogleSubmitting] = React.useState(false);
   const [touched, setTouched] = React.useState({ email: false, password: false });
 
-  React.useEffect(() => {
-    if (!authLoading && user) router.replace("/");
-  }, [user, authLoading, router]);
+  // Signed in already: Home (focused screen only, never under a password reset).
+  useSignedInRedirect();
 
   const emailError =
     !email.trim() || !email.includes("@") ? "Enter a valid email" : null;

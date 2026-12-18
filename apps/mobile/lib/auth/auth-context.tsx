@@ -72,6 +72,17 @@ export type AuthState = {
    * background refresh (after a match, jits-tlk3) must never apply it.
    */
   refreshAthleteSoft: () => Promise<void>;
+  /**
+   * True while the reset password screen is turning a recovery link into a
+   * session and saving the new password (specs/signup-gk 5.3). The link signs
+   * the user in under screens that are still mounted (Sign in, Forgot
+   * password, a signed-out user's tabs); their "signed in, go Home" and
+   * "signed out, go to Sign in" redirects must wait, or they replace the
+   * focused reset screen before a password is chosen (S8 review B1).
+   */
+  recoveryInProgress: boolean;
+  /** Set by `usePasswordReset` on mount, cleared when the reset screen leaves. */
+  setRecoveryInProgress: (on: boolean) => void;
 };
 
 /** Backoff between cold-start athlete reads: about 1s, 2s, 4s, then 8s apart. */
@@ -130,6 +141,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = React.useState<User | null>(null);
   const [athlete, setAthlete] = React.useState<AthleteGuardRow | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
+  const [recoveryInProgress, setRecoveryInProgress] = React.useState(false);
 
   // The user id whose athlete-guard row we have actually loaded. Lets the
   // auth-state callback tell a brand-new sign-in (athlete not loaded yet) apart
@@ -441,6 +453,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       resetPassword,
       refreshAthlete,
       refreshAthleteSoft,
+      recoveryInProgress,
+      setRecoveryInProgress,
     }),
     [
       user,
@@ -457,6 +471,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       resetPassword,
       refreshAthlete,
       refreshAthleteSoft,
+      recoveryInProgress,
     ],
   );
 
