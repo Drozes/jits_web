@@ -5,9 +5,9 @@
  * `classic`: an unknown or missing value is `classic`, and so is a backend
  * without the RPC ("function not found", `ok:true`). Any other failure is
  * `{ ok:false }`, and the caller shows `classic` (or keeps a cached value).
- * Never throws. Cast-call until the db:types regen adds the function.
+ * Never throws.
  */
-import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "../types/database";
 import { mapPostgrestError, type Result } from "./errors";
 import { isMissingRpcError } from "./film-room";
@@ -31,11 +31,7 @@ export function parseRankingsSettings(data: unknown): { layout: RankingsLayout }
 
 export async function getRankingsSettings(supabase: Client): Promise<Result<{ layout: RankingsLayout }>> {
   try {
-    const rpc = supabase.rpc as unknown as (
-      fn: string,
-      args?: Record<string, unknown>,
-    ) => PromiseLike<{ data: unknown; error: PostgrestError | null }>;
-    const { data, error } = await rpc.call(supabase, "get_rankings_settings", {});
+    const { data, error } = await supabase.rpc("get_rankings_settings", {});
     if (error) {
       if (isMissingRpcError(error)) return { ok: true, data: { layout: DEFAULT_RANKINGS_LAYOUT } };
       return { ok: false, error: mapPostgrestError(error, "rankings_settings") };

@@ -694,7 +694,6 @@ export function toAthletePublicHighlights(data: unknown): AthletePublicHighlight
  * caller's own matches), deduped per match, paged by the same keyset as
  * Home. A missing, hidden or blocked athlete is an empty list, never an
  * error; a backend without the RPC reads as disabled with `ok: true`.
- * Cast-call until the db:types regen adds the function.
  */
 export async function getAthletePublicHighlights(
   supabase: Client,
@@ -708,11 +707,7 @@ export async function getAthletePublicHighlights(
       ...(opts.before ? { p_before: opts.before } : {}),
       ...(opts.beforeId ? { p_before_id: opts.beforeId } : {}),
     };
-    const rpc = supabase.rpc as unknown as (
-      fn: string,
-      a: Record<string, unknown>,
-    ) => PromiseLike<{ data: unknown; error: PostgrestError | null }>;
-    const { data, error } = await rpc.call(supabase, "get_athlete_public_highlights", args);
+    const { data, error } = await supabase.rpc("get_athlete_public_highlights", args);
     if (error) {
       if (isMissingRpcError(error)) return { ok: true, data: { ...ATHLETE_PUBLIC_DISABLED } };
       return { ok: false, error: mapPostgrestError(error, "highlight_athlete_public_highlights") };

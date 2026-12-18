@@ -5,8 +5,8 @@
  *
  * Every wrapper returns `Result<T>` and never throws. RPC errors map through
  * the shared HINT table (`errors.ts`, contract section 5). The functions are
- * not in the generated `database.ts` until the db:types regen, so the calls
- * use the cast-call pattern of `friends.ts`. A backend without the RPCs
+ * called through one string-keyed helper (the cast-call pattern of
+ * `friends.ts`), which every wrapper shares. A backend without the RPCs
  * ("function not found") reads as disabled: the two reads return
  * `enabled:false` with `ok:true`, and a mutation is FRIEND_REQUESTS_DISABLED.
  */
@@ -227,15 +227,14 @@ export function declineFriendRequest(
 // ---------------------------------------------------------------------------
 // The "Friend requests" push toggle (`notification_preferences.enable_friend_requests`).
 // Mirrors getFriendsNotificationsEnabled: an absent row or column reads as on.
-// The column is not in the generated types until the regen, hence the untyped table.
 
-const prefsTable = (supabase: Client) => (supabase as unknown as SupabaseClient).from("notification_preferences");
+const prefsTable = (supabase: Client) => supabase.from("notification_preferences");
 
 export async function getFriendRequestNotificationsEnabled(supabase: Client): Promise<boolean> {
   try {
     const { data, error } = await prefsTable(supabase).select("enable_friend_requests").maybeSingle();
     if (error || !data) return true;
-    return (data as { enable_friend_requests?: boolean }).enable_friend_requests !== false;
+    return data.enable_friend_requests !== false;
   } catch {
     return true;
   }
