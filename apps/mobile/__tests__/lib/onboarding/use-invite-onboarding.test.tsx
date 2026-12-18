@@ -126,6 +126,56 @@ it("waits for a signed-in user (a session restored under a ready step attributes
   await waitFor(() => expect(mockAttribution).toHaveBeenCalledTimes(1));
 });
 
+it("a user change resets flowReady: no attribution for the next user until its own step passes the guard (jits-643p.9)", async () => {
+  await withPending({ token: TOKEN }, "universal_link");
+  function ReadyProbe() {
+    return <Text testID="flow-ready">{useInviteOnboarding()?.flowReady ? "ready" : "not-ready"}</Text>;
+  }
+  const tree = (step: string) => (
+    <InviteOnboardingProvider>
+      <ReadyProbe />
+      <Step key={step} name={step} />
+    </InviteOnboardingProvider>
+  );
+  const view = render(tree("about"));
+  await waitFor(() => expect(mockAttribution).toHaveBeenCalledTimes(1));
+  expect(screen.getByTestId("flow-ready").props.children).toBe("ready");
+
+  // Another account on the same provider, same step still mounted (its guard pass was the last user's).
+  mockUser = { id: "u2" };
+  view.rerender(tree("about"));
+  expect(screen.getByTestId("flow-ready").props.children).toBe("not-ready");
+  await act(() => new Promise<void>((r) => setTimeout(r, 30)));
+  expect(mockAttribution).toHaveBeenCalledTimes(1);
+
+  // The next user's own step passes the guard: attribution runs for them.
+  view.rerender(tree("game"));
+  await waitFor(() => expect(mockAttribution).toHaveBeenCalledTimes(2));
+  expect(screen.getByTestId("flow-ready").props.children).toBe("ready");
+});
+
+it("sign-out resets flowReady", async () => {
+  await withPending({ token: TOKEN }, "universal_link");
+  function ReadyProbe() {
+    return <Text testID="flow-ready">{useInviteOnboarding()?.flowReady ? "ready" : "not-ready"}</Text>;
+  }
+  const view = render(
+    <InviteOnboardingProvider>
+      <ReadyProbe />
+      <Step name="about" />
+    </InviteOnboardingProvider>,
+  );
+  await waitFor(() => expect(screen.getByTestId("flow-ready").props.children).toBe("ready"));
+  mockUser = null;
+  view.rerender(
+    <InviteOnboardingProvider>
+      <ReadyProbe />
+      <Step name="about" />
+    </InviteOnboardingProvider>,
+  );
+  expect(screen.getByTestId("flow-ready").props.children).toBe("not-ready");
+});
+
 it("no pending invite: no attribution and no inviter lookup (the old wizard never asks either)", async () => {
   render(
     <InviteOnboardingProvider>

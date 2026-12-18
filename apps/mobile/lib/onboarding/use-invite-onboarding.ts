@@ -66,6 +66,17 @@ export function InviteOnboardingProvider({ children }: { children: React.ReactNo
   const home = useInviteHomeGym();
   const [flowReady, setFlowReady] = React.useState(false);
   const markFlowReady = React.useCallback(() => setFlowReady(true), []);
+  // A signed-in user leaving (sign-out, or another account) resets the flow,
+  // during render, so attribution never starts for the next user on the last
+  // one's guard pass; the next user's own step marks it ready again
+  // (jits-643p.9). A first sign-in (no user, then one) keeps it: a session
+  // restored under a ready step attributes then.
+  const userId = user?.id ?? null;
+  const [flowUser, setFlowUser] = React.useState(userId);
+  if (userId !== flowUser) {
+    setFlowUser(userId);
+    if (flowUser !== null) setFlowReady(false);
+  }
 
   const [lookupStarted, setLookupStarted] = React.useState(false);
   const [attributionSettled, setAttributionSettled] = React.useState(false);
@@ -81,7 +92,7 @@ export function InviteOnboardingProvider({ children }: { children: React.ReactNo
   // seen as started before attribution reads as settled.
   const onSettled = React.useCallback(() => setAttributionSettled(true), []);
   useInviteAttribution({
-    userId: flowReady ? (user?.id ?? null) : null,
+    userId: flowReady ? userId : null,
     pending,
     loaded,
     onAttributed,

@@ -29,8 +29,9 @@ const asGender = (v: string | null | undefined): Gender | null => (v === "M" || 
  * GK-06). Keep the guard call first: it redirects when this is not the
  * athlete's step. No field autofocuses. Continue stays tappable (dimmed)
  * while the weight is missing or out of range: a tap shows the range error and
- * focuses the field (owner decision 2026-12-18); a missing gender or an
- * invalid Instagram handle still disables it.
+ * focuses the field (owner decision 2026-12-18), even when the gender is
+ * missing too. Only once the weight is valid does a missing gender or an
+ * invalid Instagram handle disable it.
  */
 export default function OnboardingGameScreen() {
   const guard = useOnboardingGuard("game");

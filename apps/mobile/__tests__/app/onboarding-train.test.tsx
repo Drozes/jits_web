@@ -49,18 +49,22 @@ jest.mock("@/lib/onboarding/use-train-data", () => ({
   useTrainData: () => ({ cities: [], access: { isAdmin: false, managedGymIds: [] } }),
 }));
 jest.mock("@/lib/profile-setup/signup-location/use-signup-location", () => ({
-  useSignupLocation: () => ({
-    phase: "idle",
-    showCard: false,
-    requestLocation: jest.fn(),
-    typeCity: jest.fn(),
-    cityOpen: false,
-    setCityOpen: jest.fn(),
-    cityHint: null,
-    prefilledCity: null,
-    gymOpenPending: false,
-    clearGymOpen: jest.fn(),
-  }),
+  // City's overlay open state is real React state, so a test can type a City.
+  useSignupLocation: () => {
+    const [cityOpen, setCityOpen] = require("react").useState(false);
+    return {
+      phase: "idle",
+      showCard: false,
+      requestLocation: jest.fn(),
+      typeCity: jest.fn(),
+      cityOpen,
+      setCityOpen,
+      cityHint: null,
+      prefilledCity: null,
+      gymOpenPending: false,
+      clearGymOpen: jest.fn(),
+    };
+  },
 }));
 
 type Rpc = { data: unknown; error: unknown };
@@ -297,6 +301,108 @@ it("with no City, adding an unlisted gym fills City from the gym's city and Fini
   await pressFinish();
   await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/onboarding/done"));
   expect(calls("set_my_home_gym")).toEqual([{ p_mode: "new", p_name: "Ronin BJJ", p_city_label: TORONTO }]);
+});
+
+describe("City is never overwritten by a gym's city; an empty City is filled (jits-643p.9)", () => {
+  const HAMILTON = "Hamilton";
+
+  async function typeCity(text: string) {
+    fireEvent.press(screen.getByTestId("train-city"));
+    await waitFor(() => expect(screen.getByTestId("train-city-search")).toBeTruthy());
+    fireEvent.changeText(screen.getByTestId("train-city-search"), text);
+    await waitFor(() => expect(screen.getByTestId("train-city-free")).toBeTruthy());
+    fireEvent.press(screen.getByTestId("train-city-free"));
+    await waitFor(() => expect(screen.queryByTestId("train-city-search")).toBeNull());
+  }
+
+  async function openSheetInToronto() {
+    fireEvent.press(screen.getByTestId("train-add-gym"));
+    await waitFor(() => expect(screen.getByTestId("new-gym-sheet")).toBeTruthy());
+    fireEvent.changeText(screen.getByTestId("new-gym-name"), "Ronin BJJ");
+    fireEvent.press(screen.getByTestId("new-gym-city"));
+    await waitFor(() => expect(screen.getByTestId("new-gym-city-search")).toBeTruthy());
+    fireEvent.changeText(screen.getByTestId("new-gym-city-search"), "toronto");
+    await waitFor(() => expect(screen.getByTestId(`new-gym-city-option-${TORONTO}`)).toBeTruthy());
+    fireEvent.press(screen.getByTestId(`new-gym-city-option-${TORONTO}`));
+  }
+
+  async function addUnlistedGymInToronto() {
+    await openSheetInToronto();
+    await waitFor(() =>
+      expect(screen.getByTestId("new-gym-use").props.accessibilityState).toMatchObject({ disabled: false }),
+    );
+    fireEvent.press(screen.getByTestId("new-gym-use"));
+    await waitFor(() => expect(screen.queryByTestId("new-gym-sheet")).toBeNull());
+  }
+
+  const cityLabel = () => screen.getByTestId("train-city").props.accessibilityLabel as string;
+
+  async function finishAndReadCity() {
+    await pressFinish();
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/onboarding/done"));
+    return mockUpdates[0]?.city;
+  }
+
+  beforeEach(() => {
+    mockAthlete = { ...PENDING, city: null };
+  });
+
+  it("a typed City stays when an unlisted gym in another city is added", async () => {
+    mockHandlers.set_my_home_gym = () => ({
+      data: { outcome: "created", gym: { id: "n1", name: "Ronin BJJ", status: "unlisted", city_label: TORONTO } },
+      error: null,
+    });
+    render(<OnboardingTrainScreen />);
+    await typeCity(HAMILTON);
+    expect(cityLabel()).toMatch(/Hamilton/);
+    await addUnlistedGymInToronto();
+    expect(screen.getByTestId("train-gym-draft").props.accessibilityState).toMatchObject({ checked: true });
+    expect(cityLabel()).toMatch(/Hamilton/);
+    expect(cityLabel()).not.toMatch(/Toronto/);
+    expect(await finishAndReadCity()).toBe(HAMILTON);
+    expect(calls("set_my_home_gym")).toEqual([{ p_mode: "new", p_name: "Ronin BJJ", p_city_label: TORONTO }]);
+  });
+
+  it("a typed City stays when a listed gym in another city is picked", async () => {
+    mockHandlers.set_my_home_gym = () => ({
+      data: { outcome: "set", gym: { id: "g1", name: "Ronin Grappling Academy", status: "active", city_label: TORONTO } },
+      error: null,
+    });
+    render(<OnboardingTrainScreen />);
+    await typeCity(HAMILTON);
+    fireEvent.press(screen.getByTestId("train-gym"));
+    await waitFor(() => expect(calls("search_gyms").length).toBeGreaterThan(0));
+    await sleep(60);
+    fireEvent.press(screen.getByTestId("train-gym-option-g1"));
+    expect(screen.getByTestId("train-gym-picked").props.accessibilityState).toMatchObject({ checked: true });
+    expect(cityLabel()).toMatch(/Hamilton/);
+    expect(cityLabel()).not.toMatch(/Toronto/);
+    expect(await finishAndReadCity()).toBe(HAMILTON);
+    expect(calls("set_my_home_gym")).toEqual([{ p_mode: "existing", p_gym_id: "g1" }]);
+  });
+
+  it("with no City, picking a listed gym (the New gym sheet's Use this) fills City from the gym", async () => {
+    const listed = { id: "g1", name: "Ronin BJJ", city: "Toronto", region: "ON", country: "Canada", city_label: TORONTO };
+    mockHandlers.preview_new_gym = () => ({
+      data: { ...emptyPreview, listed_exact: { ...listed, instagram_handle: "roninto" } },
+      error: null,
+    });
+    mockHandlers.set_my_home_gym = () => ({
+      data: { outcome: "set", gym: { id: "g1", name: "Ronin BJJ", status: "active", city_label: TORONTO } },
+      error: null,
+    });
+    render(<OnboardingTrainScreen />);
+    await openSheetInToronto();
+    await waitFor(() => expect(screen.getByTestId("new-gym-listed-exact-use")).toBeTruthy());
+    fireEvent.press(screen.getByTestId("new-gym-listed-exact-use"));
+    await waitFor(() => expect(screen.queryByTestId("new-gym-sheet")).toBeNull());
+    expect(screen.getByTestId("train-gym-picked").props.accessibilityState).toMatchObject({ checked: true });
+    expect(screen.queryByTestId("train-city-needed")).toBeNull();
+    expect(cityLabel()).toMatch(/Toronto/);
+    expect(finishEnabled()).toBe(true);
+    expect(await finishAndReadCity()).toBe(TORONTO);
+    expect(calls("set_my_home_gym")).toEqual([{ p_mode: "existing", p_gym_id: "g1" }]);
+  });
 });
 
 it("Back dismisses to Your game (the previous step)", () => {

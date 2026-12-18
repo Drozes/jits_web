@@ -11,18 +11,25 @@ import * as React from "react";
  *  - Any touch on the wheels marks the draft as the athlete's own pick at once
  *    (`touched`), so once the wheels have moved Done never commits an empty
  *    value, even if the settle never arrives.
- *  - Done with no touch after the last reported change commits at once.
- *  - Done while a touch has not been followed by a reported change waits: the
- *    sheet stays open with Done busy, each change restarts a short quiet
- *    window (`DOB_SETTLE_QUIET_MS`, so wheels settling a moment apart all
- *    land), and the quiet window ending commits the newest date.
+ *  - Each touch counts as one wheel set turning and each reported change as
+ *    one wheel coming to rest (`unsettled`, touches not yet matched by a
+ *    change). Two wheels flung together (month, then year) are two touches,
+ *    so the month settling alone never counts as settled while the year
+ *    still spins (review fix, jits-643p.9).
+ *  - Done with every touched wheel settled commits at once.
+ *  - Done while a touched wheel has not reported waits: the sheet stays open
+ *    with Done busy. Once every touched wheel has reported, a short quiet
+ *    window (`DOB_SETTLE_QUIET_MS`, restarted by each further change, so a
+ *    wheel that settles a moment later still lands) ends with a commit of the
+ *    newest date. A new touch while waiting cancels the quiet window.
  *  - A cap (`DOB_SETTLE_MAX_MS`, counted from the last finger lift, or from
  *    Done while a finger is still down) commits the newest date reported so
  *    far, so a tap that never moved a wheel never hangs the sheet.
  *
  * Limits, accepted: a fling still turning past the cap commits the date
- * reported before it; a tap on the wheels that moved nothing makes Done wait
- * until the cap.
+ * reported before it; a tap on the wheels that moved nothing, or a second
+ * touch on a wheel that was still spinning (two touches, one settle), makes
+ * Done wait until the cap.
  */
 export const DOB_SETTLE_QUIET_MS = 250;
 export const DOB_SETTLE_MAX_MS = 2000;
@@ -40,8 +47,7 @@ export function useDobSettle({
   const [settling, setSettling] = React.useState(false);
   const latest = React.useRef(initial);
   const touched = React.useRef(false);
-  const touchSeq = React.useRef(0);
-  const changeSeq = React.useRef(0);
+  const unsettled = React.useRef(0);
   const fingerDown = React.useRef(false);
   const liftedAt = React.useRef(0);
   const waiting = React.useRef(false);
@@ -71,8 +77,7 @@ export function useDobSettle({
     if (!visible) return;
     latest.current = initial;
     touched.current = false;
-    touchSeq.current = 0;
-    changeSeq.current = 0;
+    unsettled.current = 0;
     fingerDown.current = false;
     liftedAt.current = 0;
     // Only an open resets; `initial` changing while open must not.
@@ -90,13 +95,16 @@ export function useDobSettle({
   const onChange = React.useCallback(
     (date: Date | undefined) => {
       touched.current = true;
-      changeSeq.current = touchSeq.current;
+      unsettled.current = Math.max(0, unsettled.current - 1);
       if (date) {
         latest.current = date;
         setDraft(date);
       }
       if (!waiting.current) return;
       if (quiet.current) clearTimeout(quiet.current);
+      quiet.current = null;
+      // Another touched wheel is still spinning: only the cap may commit.
+      if (unsettled.current > 0) return;
       quiet.current = setTimeout(commit, DOB_SETTLE_QUIET_MS);
     },
     [commit],
@@ -107,7 +115,9 @@ export function useDobSettle({
       onTouchStart: () => {
         touched.current = true;
         fingerDown.current = true;
-        touchSeq.current += 1;
+        unsettled.current += 1;
+        if (quiet.current) clearTimeout(quiet.current);
+        quiet.current = null;
       },
       onTouchEnd: () => {
         fingerDown.current = false;
@@ -123,7 +133,7 @@ export function useDobSettle({
 
   const done = React.useCallback(() => {
     if (waiting.current) return;
-    if (touchSeq.current <= changeSeq.current) {
+    if (unsettled.current === 0) {
       commit();
       return;
     }
