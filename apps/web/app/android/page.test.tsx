@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { AndroidBetaPage } from "@/components/android-beta/android-beta-page";
 import { isAppleMobile } from "@/components/android-beta/ios-note";
-import { ANDROID_SIGNING_CERT_SHA256 } from "@/lib/android-beta";
+import { ANDROID_PLAY_TESTING_URL, ANDROID_SIGNING_CERT_SHA256 } from "@/lib/android-beta";
 import AndroidPage, { metadata } from "./page";
 
 const APPLE = "https://apps.apple.com/app/id6774629438";
@@ -42,6 +42,24 @@ describe("/android", () => {
     expect(installed).toHaveTextContent("we'll let you know how to switch over");
     expect(installed).not.toHaveTextContent("without reinstalling");
     expect(screen.queryByTestId("ios-note")).toBeNull();
+  });
+
+  it("links testers already on the Play list to Google Play, as a text link under the intro", () => {
+    expect(ANDROID_PLAY_TESTING_URL).toBe("https://play.google.com/apps/testing/com.elorated.mobile");
+    render(<AndroidBetaPage appStoreUrl={null} />);
+    const link = screen.getByRole("link", { name: "Get it from Google Play" });
+    expect(link).toBe(screen.getByTestId("android-play-testing-link"));
+    expect(link).toHaveAttribute("href", "https://play.google.com/apps/testing/com.elorated.mobile");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(link.parentElement).toHaveTextContent("Already on our Google Play testing list? Get it from Google Play instead.");
+    expect(link.closest("header")).not.toBeNull();
+    expect(link.getAttribute("style")).not.toContain("--accent-cta");
+    expect(screen.queryByText(/click here/i)).toBeNull();
+    // The page keeps exactly one download CTA, and it stays the sideload.
+    expect(screen.getAllByTestId("android-download")).toHaveLength(1);
+    expect(screen.getAllByRole("link", { name: /download for android/i })).toHaveLength(1);
+    expect(screen.getByText(/18 and over/)).toBeInTheDocument();
   });
 
   it("shows the signing fingerprint and links the release checksum", () => {

@@ -5,6 +5,7 @@ import { Wordmark } from "@/components/ui/elo-system";
 import { APP_STORE_URL } from "@/lib/app-links";
 import { InstallSteps } from "./install-steps";
 import { IosNote } from "./ios-note";
+import { PlayTestingLine } from "./play-testing-line";
 import { BODY, PLATE, SECTION_HEADING } from "./styles";
 import { VerifyDownload } from "./verify-download";
 
@@ -34,6 +35,7 @@ export function AndroidBetaPage({ appStoreUrl = APP_STORE_URL }: { appStoreUrl?:
             ELO RATED for Android (beta)
           </h1>
           <p style={BODY}>We&apos;re on the way to Google Play. For now, install the beta directly from this page.</p>
+          <PlayTestingLine />
           <p style={{ ...BODY, fontSize: "var(--size-body)", color: "var(--text-tertiary)" }}>For adults 18 and over.</p>
         </header>
         <a
