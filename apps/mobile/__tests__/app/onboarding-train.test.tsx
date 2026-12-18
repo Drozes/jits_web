@@ -262,6 +262,43 @@ it("with no City, Search gyms and Finish stay off", () => {
   expect(screen.getByTestId("train-gym").props.accessibilityState).toMatchObject({ disabled: true });
 });
 
+it("with no City, choosing a gym or Free agent shows why Finish is off", () => {
+  mockAthlete = { ...PENDING, city: null };
+  render(<OnboardingTrainScreen />);
+  expect(screen.queryByTestId("train-city-needed")).toBeNull();
+  fireEvent.press(screen.getByTestId("train-free-agent"));
+  expect(screen.getByTestId("train-city-needed")).toBeTruthy();
+  expect(screen.getByText("Add your city to finish.")).toBeTruthy();
+});
+
+it("with no City, adding an unlisted gym fills City from the gym's city and Finish turns on (QA fix)", async () => {
+  mockAthlete = { ...PENDING, city: null };
+  mockHandlers.set_my_home_gym = () => ({
+    data: { outcome: "created", gym: { id: "n1", name: "Ronin BJJ", status: "unlisted", city_label: TORONTO } },
+    error: null,
+  });
+  render(<OnboardingTrainScreen />);
+  fireEvent.press(screen.getByTestId("train-add-gym"));
+  await waitFor(() => expect(screen.getByTestId("new-gym-sheet")).toBeTruthy());
+  fireEvent.changeText(screen.getByTestId("new-gym-name"), "Ronin BJJ");
+  fireEvent.press(screen.getByTestId("new-gym-city"));
+  await waitFor(() => expect(screen.getByTestId("new-gym-city-search")).toBeTruthy());
+  fireEvent.changeText(screen.getByTestId("new-gym-city-search"), "toronto");
+  await waitFor(() => expect(screen.getByTestId(`new-gym-city-option-${TORONTO}`)).toBeTruthy());
+  fireEvent.press(screen.getByTestId(`new-gym-city-option-${TORONTO}`));
+  await waitFor(() =>
+    expect(screen.getByTestId("new-gym-use").props.accessibilityState).toMatchObject({ disabled: false }),
+  );
+  fireEvent.press(screen.getByTestId("new-gym-use"));
+  await waitFor(() => expect(screen.queryByTestId("new-gym-sheet")).toBeNull());
+  expect(screen.getByTestId("train-gym-draft").props.accessibilityState).toMatchObject({ checked: true });
+  expect(screen.queryByTestId("train-city-needed")).toBeNull();
+  expect(finishEnabled()).toBe(true);
+  await pressFinish();
+  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/onboarding/done"));
+  expect(calls("set_my_home_gym")).toEqual([{ p_mode: "new", p_name: "Ronin BJJ", p_city_label: TORONTO }]);
+});
+
 it("Back dismisses to Your game (the previous step)", () => {
   render(<OnboardingTrainScreen />);
   fireEvent.press(screen.getByLabelText("Back"));

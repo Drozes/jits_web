@@ -26,17 +26,28 @@ interface TrainGymGroupProps {
  * the picked gym (or New gym draft), Free agent (no gym) and Add a gym that
  * isn't listed. The pick stays listed after Free agent so it can be picked
  * back. The New gym sheet is drawn inside the search overlay (`pane`).
+ * A gym chosen while City is still empty (Add a gym that isn't listed works
+ * without one) fills City from the gym's city, so Finish is not left off;
+ * a City already set is never overwritten (QA fix, jits-643p.9).
  */
 export function TrainGymGroup({ values, onChange, overlay }: TrainGymGroupProps) {
   const tokens = useThemedTokens();
   const { sheet } = overlay;
+  const cityFrom = (label: string | null | undefined) => (!values.city.trim() && label?.trim() ? { city: label.trim() } : {});
   const pickGym = (gym: SelectedGym) =>
-    onChange({ gymId: gym.id, gym, newGym: null, gymInstagram: formatInstagramHandle(gym.instagramHandle) });
+    onChange({
+      gymId: gym.id,
+      gym,
+      newGym: null,
+      gymInstagram: formatInstagramHandle(gym.instagramHandle),
+      ...cityFrom(gym.cityLabel),
+    });
   const pane = newGymPane({
     sheet,
     city: values.city,
     closeSheet: overlay.closeSheet,
-    onUseDraft: (draft) => onChange({ gymId: NEW_GYM_OPTION, gym: null, newGym: draft, gymInstagram: "" }),
+    onUseDraft: (draft) =>
+      onChange({ gymId: NEW_GYM_OPTION, gym: null, newGym: draft, gymInstagram: "", ...cityFrom(draft.cityLabel) }),
     onUseExisting: pickGym,
   });
   const { gym, newGym } = values;

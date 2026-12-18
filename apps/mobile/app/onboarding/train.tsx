@@ -36,6 +36,7 @@ export const TRAIN_COPY = {
   gymInstagramReadOnly: "Already set for your gym. Only a gym manager can change it.",
   gymInstagramOptional: "Optional.",
   inviteLead: "If you pick a gym, your city comes from it.",
+  cityNeeded: "Add your city to finish.",
 } as const;
 
 /**
@@ -43,7 +44,9 @@ export const TRAIN_COPY = {
  * Where you train, 4 of 4. City first (Use my location, then the City
  * search), then Home gym (Search gyms, the pick, Free agent, Add a gym that
  * isn't listed; Option E). Finish writes the gym or free agent, checks
- * activation and goes to You're in. Keep the guard call first.
+ * activation and goes to You're in. Keep the guard call first. With a gym
+ * or Free agent chosen and City still empty, "Add your city to finish."
+ * shows under City, so Finish is never off without a reason.
  *
  * Invite path (GK-L-09 state 2, S9): with a pending invite and an inviter
  * gym, the step opens on "Join {inviter} at {gym}" (preselected), Free agent
@@ -143,6 +146,11 @@ function TrainForm({ hasInvite, inviter }: { hasInvite: boolean; inviter: Invite
               location={location}
               onCityDismiss={overlay.onCityDismiss}
             />
+            {values.gymId !== "" && !values.city.trim() ? (
+              <Text testID="train-city-needed" accessibilityLiveRegion="polite" className="mt-2 font-body text-small text-ink-2">
+                {TRAIN_COPY.cityNeeded}
+              </Text>
+            ) : null}
             <Label weight="bold" accessibilityRole="header" className="mb-2 mt-6">
               {TRAIN_COPY.homeGym}
             </Label>
