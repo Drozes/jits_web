@@ -55,6 +55,12 @@ jest.mock("@react-native-community/netinfo", () => ({
 }));
 
 jest.mock("@/lib/supabase/client", () => ({ supabase: { tag: "client" } }));
+// PostHog event 10 (challenge_prompt_shown), asserted in "product analytics" below.
+const mockTrack = jest.fn();
+jest.mock("@/lib/analytics", () => ({
+  track: (...a: unknown[]) => mockTrack(...a),
+  trackOnce: jest.fn(),
+}));
 
 const mockGetRatingStakes = jest.fn();
 const mockGetEloStakes = jest.fn();
@@ -1447,5 +1453,30 @@ describe("ChallengePromptSheet: Maybe a different mat (jr_be spec 023 8.4, C6)",
     expect(onDecline).toHaveBeenCalledTimes(1);
     fireEvent.press(screen.getByLabelText("Accept challenge"));
     expect(onAccept).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("product analytics (PostHog event 10)", () => {
+  beforeEach(() => mockTrack.mockClear());
+  const shown = () => mockTrack.mock.calls.filter(([e]) => e === "challenge_prompt_shown").map(([, p]) => p);
+
+  it("sends challenge_prompt_shown once per new challenge, with the queued count", () => {
+    const props = { busy: false, onAccept: jest.fn(), onDecline: jest.fn() };
+    const screen = render(<ChallengePromptSheet challenge={null} {...props} />);
+    expect(shown()).toEqual([]);
+    screen.rerender(<ChallengePromptSheet challenge={RIVAL} moreCount={2} {...props} />);
+    expect(shown()).toEqual([{ challenge_id: "ch-1", queued_count: 2 }]);
+    // Same challenge, a new object and a new count: not a new appearance.
+    screen.rerender(<ChallengePromptSheet challenge={{ ...RIVAL }} moreCount={3} {...props} />);
+    // Hidden (Later) and brought back: still the same challenge.
+    screen.rerender(<ChallengePromptSheet challenge={null} {...props} />);
+    screen.rerender(<ChallengePromptSheet challenge={RIVAL} moreCount={3} {...props} />);
+    expect(shown()).toHaveLength(1);
+    // The next challenger is a new prompt.
+    screen.rerender(<ChallengePromptSheet challenge={{ ...RIVAL, challengeId: "ch-2" }} {...props} />);
+    expect(shown()).toEqual([
+      { challenge_id: "ch-1", queued_count: 2 },
+      { challenge_id: "ch-2", queued_count: 0 },
+    ]);
   });
 });

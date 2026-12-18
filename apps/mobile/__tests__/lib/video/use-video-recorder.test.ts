@@ -35,19 +35,25 @@ jest.mock("@/lib/video/upload-telemetry", () => ({
   trackCaptureBitrate: (...args: unknown[]) => mockTrackCaptureBitrate(...args),
 }));
 
+// PostHog events 19 and 20, asserted in "product analytics" below.
+const mockTrack = jest.fn();
+jest.mock("@/lib/analytics", () => ({ track: (...a: unknown[]) => mockTrack(...a), trackOnce: jest.fn() }));
+
 const mockGetCameraPermission = jest.fn(async () => ({ granted: true, canAskAgain: true }));
 const mockGetMicPermission = jest.fn(async () => ({ granted: true, canAskAgain: true }));
+const mockRequestCamera = jest.fn(async () => ({ granted: true, canAskAgain: true }));
+const mockRequestMic = jest.fn(async () => ({ granted: true, canAskAgain: true }));
 
 jest.mock("expo-camera", () => ({
   CameraView: () => null,
   useCameraPermissions: () => [
     { granted: true, canAskAgain: true },
-    jest.fn(),
+    mockRequestCamera,
     mockGetCameraPermission,
   ],
   useMicrophonePermissions: () => [
     { granted: true, canAskAgain: true },
-    jest.fn(),
+    mockRequestMic,
     mockGetMicPermission,
   ],
 }));
@@ -1528,4 +1534,145 @@ describe("capture bitrate", () => {
     expect(cam.recordAsync).toHaveBeenCalledTimes(2);
     expect(cam.stopRecording).toHaveBeenCalled();
   });
+});
+
+describe("product analytics (PostHog events 19 and 20)", () => {
+  const sent = (name: string) => mockTrack.mock.calls.filter(([e]) => e === name).map(([, p]) => p);
+
+  function manualCamera() {
+    let resolveRecord: ((v: { uri: string } | undefined) => void) | null = null;
+    return {
+      recordAsync: jest.fn(
+        () =>
+          new Promise<{ uri: string } | undefined>((res) => {
+            resolveRecord = res;
+          }),
+      ),
+      stopRecording: jest.fn(() => resolveRecord?.({ uri: "file://clip.mp4" })),
+      settle: (v: { uri: string } | undefined) => resolveRecord?.(v),
+    };
+  }
+
+  it("a recorded match: recording_started once, then recording_stopped with whole seconds, not truncated", async () => {
+    mockStartUpload.mockImplementationOnce(uploadSucceeds);
+    const nowSpy = jest.spyOn(Date, "now");
+    nowSpy.mockReturnValue(1_791_000_000_000);
+    const { result } = renderHook(() => useVideoRecorder("M", "A", 600));
+    const cam = manualCamera();
+    result.current.cameraRef.current = cam as never;
+    act(() => result.current.markCameraReady());
+    let startPromise!: Promise<void>;
+    act(() => {
+      startPromise = result.current.start();
+    });
+    await waitFor(() => expect(cam.recordAsync).toHaveBeenCalledTimes(1));
+    expect(sent("recording_started")).toEqual([{ match_id: "M" }]);
+    expect(sent("recording_stopped")).toEqual([]);
+    nowSpy.mockReturnValue(1_791_000_125_400);
+    await act(async () => {
+      await result.current.stop();
+      await startPromise;
+    });
+    nowSpy.mockRestore();
+    expect(sent("recording_stopped")).toEqual([{ match_id: "M", duration_s: 125, truncated: false }]);
+    expect(sent("recording_started")).toHaveLength(1);
+  });
+
+  it("an OS-ended clip is truncated; with no file it still reports the stop", async () => {
+    const nowSpy = jest.spyOn(Date, "now");
+    nowSpy.mockReturnValue(1_700_000_000_000);
+    const { result } = renderHook(() => useVideoRecorder("M", "A", 600));
+    const cam = manualCamera();
+    result.current.cameraRef.current = cam as never;
+    act(() => result.current.markCameraReady());
+    act(() => {
+      void result.current.start();
+    });
+    await waitFor(() => expect(cam.recordAsync).toHaveBeenCalledTimes(1));
+    nowSpy.mockReturnValue(1_700_000_120_000);
+    await act(async () => {
+      cam.settle(undefined);
+    });
+    await waitFor(() => expect(result.current.state).toBe("error"));
+    nowSpy.mockRestore();
+    expect(sent("recording_stopped")).toEqual([{ match_id: "M", duration_s: 120, truncated: true }]);
+  });
+
+  it("a start that never reaches the camera sends nothing", async () => {
+    const { result } = renderHook(() => useVideoRecorder("M", "A"));
+    await act(async () => {
+      await result.current.start();
+    });
+    expect(sent("recording_started")).toEqual([]);
+    expect(sent("recording_stopped")).toEqual([]);
+  });
+
+  it("practice (upload off) sends nothing", async () => {
+    const { result } = renderHook(() => useVideoRecorder("practice", "A", 30, { upload: false }));
+    const cam = manualCamera();
+    result.current.cameraRef.current = cam as never;
+    act(() => result.current.markCameraReady());
+    let startPromise!: Promise<void>;
+    act(() => {
+      startPromise = result.current.start();
+    });
+    await waitFor(() => expect(cam.recordAsync).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await result.current.stop();
+      await startPromise;
+    });
+    expect(mockTrack).not.toHaveBeenCalled();
+  });
+});
+
+describe("camera and microphone prompts count as a permission request (jits-3dc2)", () => {
+  it("holds permissionRequestInFlight() across both system prompts, then releases it", async () => {
+    const { permissionRequestInFlight } = jest.requireActual(
+      "@/lib/permissions/permission-request",
+    ) as typeof import("@/lib/permissions/permission-request");
+    let answerCamera!: () => void;
+    let answerMic!: () => void;
+    mockRequestCamera.mockImplementationOnce(
+      () => new Promise((r) => (answerCamera = () => r({ granted: true, canAskAgain: true }))),
+    );
+    mockRequestMic.mockImplementationOnce(
+      () => new Promise((r) => (answerMic = () => r({ granted: true, canAskAgain: true }))),
+    );
+    const { result } = renderHook(() => useVideoRecorder("M", "A"));
+    let done!: Promise<void>;
+    act(() => {
+      done = result.current.requestPermission();
+    });
+    expect(permissionRequestInFlight()).toBe(true);
+    await act(async () => {
+      answerCamera();
+      await Promise.resolve();
+    });
+    expect(mockRequestMic).toHaveBeenCalledTimes(1);
+    expect(permissionRequestInFlight()).toBe(true);
+    await act(async () => {
+      answerMic();
+      await done;
+    });
+    expect(permissionRequestInFlight()).toBe(false);
+  });
+
+  it("releases it when a prompt throws", async () => {
+    const { permissionRequestInFlight } = jest.requireActual(
+      "@/lib/permissions/permission-request",
+    ) as typeof import("@/lib/permissions/permission-request");
+    mockRequestCamera.mockRejectedValueOnce(new Error("no activity"));
+    const { result } = renderHook(() => useVideoRecorder("M", "A"));
+    await act(async () => {
+      await expect(result.current.requestPermission()).rejects.toThrow("no activity");
+    });
+    expect(permissionRequestInFlight()).toBe(false);
+  });
+});
+
+// Drop any permission request a test left pending, and its expiry timer.
+afterEach(() => {
+  (
+    jest.requireActual("@/lib/permissions/permission-request") as typeof import("@/lib/permissions/permission-request")
+  ).__resetPermissionRequestsForTests();
 });

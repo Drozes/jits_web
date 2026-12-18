@@ -1,6 +1,6 @@
 # ELO RATED Mobile App, Store Listing Draft
 
-Last updated: 2026-05-06 (Phase 5 B2)
+Last updated: 2026-12-09 (privacy labels: product analytics and the crash data linkage fix, bead jits-r75.10.1.4; the rest of the listing still dates from 2026-05-06, Phase 5 B2)
 
 This document captures the metadata required to submit ELO RATED to the Apple App Store and Google Play Store. Items marked **PLACEHOLDER** must be replaced with real values before submission.
 
@@ -15,6 +15,7 @@ This document captures the metadata required to submit ELO RATED to the Apple Ap
 - **Primary Category:** Sports
 - **Secondary Category:** Health & Fitness
 - **Content Rating:** 12+ (Frequent/Intense Sports themes)
+- **Minimum user age:** 18 (owner decision 2026-12-11; matches TERMS.md 3.1 and PRIVACY_POLICY.md section 19; the app refuses a date of birth under 18 at signup, profile edit and invite claim). **Owner to review in App Store Connect:** whether the age rating above should change to reflect an 18+ audience.
 - **Pricing:** Free
 
 ### Description (long form, up to 4000 chars)
@@ -57,14 +58,21 @@ ELO RATED is the matchmaking app for Brazilian Jiu-Jitsu practitioners. Find spa
 
 ### App Privacy (Data Collection Disclosure)
 
+> **Change note, 2026-12-09 (bead jits-r75.10.1.4, spec `specs/posthog-analytics/spec.md` section 10).** Two changes. (1) **Fix:** Crash data and Performance data were declared "not linked to the user". That was wrong: the app attaches the signed-in user's ID, email and username to every Sentry error and crash report (the upload, playback and timekeeper funnel telemetry is scrubbed down to the ID) (`setSentryUser({ id, email, username })` in `apps/mobile/lib/error-tracking/sentry-user-bootstrap.tsx`), and `PRIVACY_POLICY.md` section 3.3 already says these reports are linked to the account. Both rows are now Linked: Yes. (2) **New:** product usage analytics (PostHog, US cloud, events identified by `athletes.id`, session replay off, no ATT prompt) adds Product Interaction, Other Usage Data, User ID, Device ID and Coarse Location. None of it is used for tracking (no advertising, no data broker, no cross-app linking). The owner must enter these answers in App Store Connect (App Privacy) and Play Console (Data safety) on or before the day the analytics OTA reaches production; the repo cannot change them.
+
 | Data Type | Used to Track? | Linked to User? | Purpose |
 |-----------|----------------|-----------------|---------|
-| Email address | No | Yes | Account creation, auth |
-| Name (display name) | No | Yes | Athlete identity in lobbies and leaderboards |
+| Email address | No | Yes | App Functionality (account creation, auth; also attached to crash reports) |
+| Name (display name) | No | Yes | App Functionality (athlete identity in lobbies and leaderboards; also attached to crash reports as the username) |
 | Photos (profile + match recordings) | No | Yes | User-uploaded content |
-| Location (precise) | No | Yes | Verifying gym proximity at session check-in |
-| Crash data | No | No | Diagnostics (Sentry) |
-| Performance data | No | No | Diagnostics (Sentry) |
+| Location (precise) | No | Yes | App Functionality (same-mat check, nearby athletes and go live) |
+| Coarse Location (Location) | No | Yes | Analytics (an approximate location: country, province or state, city and postal-code area, derived from the IP address by the analytics provider; the IP is then discarded). Declare only while GeoIP stays on (open question Q3, assumed yes) |
+| Crash data (Diagnostics) | No | **Yes** | App Functionality (Sentry; reports carry user ID, email, username) |
+| Performance data (Diagnostics) | No | **Yes** | App Functionality (Sentry performance traces, same user context) |
+| Product Interaction (Usage Data) | No | Yes | Analytics (PostHog: screen views by route template, app opens and backgrounds, feature events such as going live, challenges, match steps, uploads, highlight views, notification opens, invite shares) |
+| Other Usage Data (Usage Data) | No | Yes | Analytics (PostHog: app lifecycle events such as install and update, and outcome events such as upload results that are not direct interactions) |
+| User ID (Identifiers) | No | Yes | App Functionality (account; Sentry user ID) and Analytics (PostHog distinct id = `athletes.id`) |
+| Device ID (Identifiers) | No | Yes | Analytics (the random, app-scoped PostHog anonymous id used before sign-in and merged into the user ID; not the advertising identifier) |
 | Push token | No | Yes | Notifying about challenges and match results |
 
 ### Permission Justification (App Review Notes)
@@ -99,7 +107,7 @@ ELO RATED is the matchmaking app for Brazilian Jiu-Jitsu practitioners. Find spa
 - **Package Name:** `com.elorated.mobile` (**PLACEHOLDER**)
 - **Default Language:** English (US)
 - **Category:** Sports
-- **Target Audience and Content:** Ages 13+
+- **Target Audience and Content:** 18 and over (owner decision 2026-12-11; matches TERMS.md 3.1, PRIVACY_POLICY.md section 19 and the in-app 18 age gate)
 - **Content Rating:** Everyone 10+ (intense sports themes, no violence depicted)
 - **Pricing:** Free, no in-app purchases
 
@@ -123,17 +131,22 @@ ELO RATED is the matchmaking app for Brazilian Jiu-Jitsu practitioners. Find spa
 
 - **CAMERA:** Recording match videos for review.
 - **RECORD_AUDIO:** Audio component of match recordings.
-- **ACCESS_FINE_LOCATION:** Verifying gym proximity for session check-in.
+- **ACCESS_FINE_LOCATION:** Same-mat check, nearby athletes and go live.
 - **POST_NOTIFICATIONS** (Android 13+): Challenge and match notifications.
 
 ### Data Safety Form
 
 Mirror the iOS privacy disclosure. Declare:
 - Personal info (name, email): collected, linked to account, not sold, not shared.
-- Location (approximate or precise): collected, linked to account, used only for proximity gating.
+- Location, **Precise location**: collected, linked, purpose App functionality (same-mat check, nearby athletes, go live). Approximate location: see below (App functionality and Analytics).
 - Photos and videos: collected (profile pic + match recordings), linked to account, user-controlled sharing.
 - App activity (matches, sessions, ELO): collected, linked to account.
-- Crash logs and diagnostics: collected, **not** linked to account (Sentry).
+- App activity, **App interactions**: collected, not shared (a service provider acting for us is not "sharing" under Play's definition), required (no in-app opt-out), purpose **Analytics** (PostHog product usage events and screen views, tied to the account by `athletes.id`).
+- Personal info, **User IDs**: collected, not shared, purposes App functionality and Analytics (`athletes.id` for PostHog; the auth user ID for Sentry).
+- Device or other IDs: collected, not shared, purpose **Analytics** (the random, app-scoped PostHog anonymous id; not the advertising ID).
+- Location, **Approximate location**: collected, not shared, purposes **App functionality** (the location rounded to about 110 m kept for ranking integrity and fraud prevention) and **Analytics** (an approximate location: country, province or state, city and postal-code area, derived from IP by the analytics provider, IP then discarded). Declare the Analytics purpose only while GeoIP stays on (open question Q3, assumed yes).
+- App info and performance, **Crash logs** and **Diagnostics**: collected, not shared, purpose App functionality (Sentry). These are tied to the account: each report carries the user ID, email and username (fixed 2026-12-09; previously stated as not linked, which did not match `apps/mobile/lib/error-tracking/sentry-user-bootstrap.tsx`).
+- No data is used for advertising or sold; session replay and touch autocapture are off.
 
 ### Privacy Policy URL
 
@@ -175,6 +188,8 @@ Items the maintainer must complete before submitting to either store. Order matc
 - [ ] Replace the Android adaptive icon (`apps/mobile/assets/adaptive-icon.png`); verify the foreground asset has the correct safe zone (the inner 66% must hold the logo)
 - [ ] Host AASA file at `https://elorated.com/.well-known/apple-app-site-association` (required for `applinks:elorated.com` Universal Links)
 - [ ] Host `assetlinks.json` at `https://elorated.com/.well-known/assetlinks.json` (required for Android App Links `autoVerify`)
+- [ ] Replace `PLACEHOLDER_SHA256_FINGERPRINT` in `apps/web/public/.well-known/assetlinks.json` with the upload key and Play App Signing key SHA-256 fingerprints (owner; App Links for `/c/` and `/athlete` do not verify until then)
+- [ ] Create the Firebase project for `com.elorated.mobile` and add its `google-services.json` as the EAS file env var `GOOGLE_SERVICES_JSON` (`eas env:create --type file`); a production Android build without it fails on purpose (no push otherwise). Never commit the file: `apps/mobile/google-services.json` is gitignored and only serves local builds
 - [ ] Set `EXPO_PUBLIC_SENTRY_DSN` in EAS secrets (`eas secret:create --scope project --name EXPO_PUBLIC_SENTRY_DSN --value <DSN>`)
 - [ ] Set `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` in EAS secrets
 - [ ] Host `PRIVACY_POLICY.md` content at a public URL and update both store listings with the link

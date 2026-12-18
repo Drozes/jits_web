@@ -39,6 +39,7 @@ export function useReelPage(detail: HighlightDetail, source: HighlightShareSourc
     swiped: binding.swiped,
     method: binding.method,
     firstOpen: binding.firstOpen,
+    own: canManage,
   });
   const shareDetail = React.useMemo(
     () => (canManage ? detail : { ...detail, shareEnabled: false }),

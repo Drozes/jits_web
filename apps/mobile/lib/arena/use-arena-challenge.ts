@@ -85,6 +85,7 @@ import { markMatchProximityRequired } from "./location-flags";
 import { notifyIncomingChallengeEnded } from "./arena-store";
 import { superviseChannel, type SupervisedChannel } from "../supabase/supervise-channel";
 import { isBlocked } from "@/lib/moderation/block-store";
+import { track } from "@/lib/analytics";
 import { ACCEPT_REFUSED_TOAST, acceptArenaChallenge, createArenaChallenge, isBusyRefusal, isRawRefusal, SEND_REFUSED_TOAST, START_REFUSED_TOAST, startArenaMatch } from "./challenge-api";
 
 export interface IncomingChallenge {
@@ -568,7 +569,10 @@ async function settleOthersAfterEntry(
     settle(c.challengeId);
     void cancelChallenge(supabase, c.challengeId, { onlyIfPending: true });
   }
-  for (const c of result.data.declined) settle(c.challengeId);
+  for (const c of result.data.declined) {
+    settle(c.challengeId);
+    track("challenge_declined", { challenge_id: c.challengeId, by: "entered_other_match" });
+  }
   await Promise.all(
     result.data.declined.map((c) => broadcast(c.challengeId, "declined", {})),
   );
@@ -924,7 +928,9 @@ export function useArenaChallenge({
       if (settledRef.current.has(challengeId)) return;
       settle(challengeId);
       void declineChallenge(supabase, challengeId).then((result) => {
-        if (result.ok) void broadcast(challengeId, "declined", {});
+        if (!result.ok) return;
+        track("challenge_declined", { challenge_id: challengeId, by: "busy" });
+        void broadcast(challengeId, "declined", {});
       });
     },
     [settle],
@@ -1755,6 +1761,7 @@ export function useArenaChallenge({
         }
 
         setCapReached(false);
+        track("challenge_sent", { challenge_id: result.data.id, close_band: !!options?.closeBand });
         noteServerTime(result.data.createdAt, Date.now(), "roundtrip");
         setOutgoingBoth({
           challengeId: result.data.id,
@@ -1887,6 +1894,7 @@ export function useArenaChallenge({
         // challenger's fallback starts it, and its `started` UPDATE (or the
         // rejoin read) brings me in.
         acceptedNotEnteredRef.current.add(current.challengeId);
+        track("challenge_accepted", { challenge_id: current.challengeId, crossing });
         writeAccepted(athleteIdRef.current, {
           challengeId: current.challengeId,
           at: Date.now(),
@@ -2081,6 +2089,7 @@ export function useArenaChallenge({
         }
 
         settle(current.challengeId);
+        track("challenge_declined", { challenge_id: current.challengeId, by: "user" });
         await broadcast(current.challengeId, "declined", {});
         setIncomingBoth(null);
         // The next challenger queued behind this one gets offered.

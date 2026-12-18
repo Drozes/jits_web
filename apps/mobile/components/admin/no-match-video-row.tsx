@@ -13,7 +13,7 @@ function ParticipantLine({ p }: { p: NoMatchVideoParticipant }) {
         {`${p.display_name ?? "Unknown"}${p.outcome ? ` · ${p.outcome}` : ""}`}
       </Text>
       {delta != null ? (
-        <DeltaNumber value={delta} size="s" showSign />
+        <DeltaNumber value={delta} size="s" showSign draw={p.outcome === "draw"} />
       ) : (
         <Text className="font-mono tabular-nums text-small text-ink-3">NO CHANGE</Text>
       )}

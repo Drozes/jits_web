@@ -1,6 +1,7 @@
 import * as React from "react";
 import type { HighlightShareSourceTag } from "@jits/shared/api/highlight-share";
 import { sweepShareCache, track } from "@/lib/highlight-share";
+import { track as trackAnalytics } from "@/lib/analytics";
 import type { StoriesMethod } from "@/lib/highlight/stories-math";
 
 export interface ViewerOpenedOptions {
@@ -14,6 +15,8 @@ export interface ViewerOpenedOptions {
    * once per reel per session.
    */
   firstOpen?: (highlightId: string) => boolean;
+  /** False for a reel that is not the athlete's (owner actions off): PostHog `highlight_viewed.own`. */
+  own?: boolean;
 }
 
 /**
@@ -24,20 +27,22 @@ export interface ViewerOpenedOptions {
  * Never on a reel without a live version, and only for the CURRENT page
  * (pass a null version for the others). Marking a reel seen is no longer
  * done here: the viewer reports a watched reel (`onReelWatched`, spec 8.9)
- * and its shell marks it, one rule for own and public reels.
+ * and its shell marks it, one rule for own and public reels. The same
+ * counted open sends the PostHog `highlight_viewed` event (public feed reels
+ * send theirs from `usePublicReelViewed`).
  */
 export function useViewerOpened(
   highlightId: string,
   version: number | null,
   source: HighlightShareSourceTag,
-  { swiped = false, method = "open", firstOpen }: ViewerOpenedOptions = {},
+  { swiped = false, method = "open", firstOpen, own = true }: ViewerOpenedOptions = {},
 ): void {
   const openedKey = React.useRef<string | null>(null);
   const mountedOnce = React.useRef(false);
   const firstOpenRef = React.useRef(firstOpen);
   firstOpenRef.current = firstOpen;
-  const detailRef = React.useRef({ swiped, method });
-  detailRef.current = { swiped, method };
+  const detailRef = React.useRef({ swiped, method, own });
+  detailRef.current = { swiped, method, own };
 
   React.useEffect(() => {
     if (version == null) return;
@@ -49,6 +54,8 @@ export function useViewerOpened(
     const log = !isFirstVersion || (firstOpenRef.current?.(highlightId) ?? true);
     const d = detailRef.current;
     if (log) track(highlightId, "viewer_opened", { source, layout: "stories", swiped: d.swiped, method: d.method });
+    // Product analytics, same counted open (once per reel per viewer session, again for a new version).
+    if (log) trackAnalytics("highlight_viewed", { highlight_id: highlightId, own: d.own, source });
     if (mountedOnce.current) return;
     mountedOnce.current = true;
     if (source === "push") track(highlightId, "notification_opened", { source });

@@ -41,6 +41,12 @@ jest.mock("expo-notifications", () => ({
   clearLastNotificationResponseAsync: (...a: unknown[]) => mockClearLast(...a),
 }));
 
+const mockTrack = jest.fn();
+jest.mock("@/lib/analytics", () => ({
+  track: (...a: unknown[]) => mockTrack(...a),
+  trackOnce: jest.fn(),
+}));
+
 const mockPush = jest.fn();
 const mockNavigate = jest.fn();
 const mockDismissTo = jest.fn();
@@ -1023,6 +1029,115 @@ describe("timekeeper mode, simplified: the no-link kinds and the weight dispute 
     tap(push);
     expect(mockPush).toHaveBeenCalledWith(`/match/${M}`);
     expect(getTimekeeperNotice()).toBeNull();
+  });
+});
+
+describe("notification_opened (PostHog, spec posthog-analytics row 23)", () => {
+  const opened = () => mockTrack.mock.calls.filter((c) => c[0] === "notification_opened").map((c) => c[1]);
+
+  beforeEach(() => mockTrack.mockClear());
+
+  it("counts a routed tap once, with type and kind only", async () => {
+    markNotificationRouterReady();
+    await flush();
+    tap({ ...HIGHLIGHT_PUSH, kind: "own", title: "free text", athlete_id: "a-1" }, "o-1");
+    tap({ ...HIGHLIGHT_PUSH, kind: "own" }, "o-1"); // the same tap again
+    expect(opened()).toEqual([{ type: "highlight_ready", kind: "own", outcome: "routed" }]);
+  });
+
+  it("sends null for a missing or non-string type and kind", async () => {
+    markNotificationRouterReady();
+    await flush();
+    tap({ route: "/athlete/a-1", type: 7 });
+    expect(opened()).toEqual([{ type: null, kind: null, outcome: "routed" }]);
+  });
+
+  it("counts a tab-root tap dropped during a match as dropped_in_match", async () => {
+    markNotificationRouterReady();
+    await flush();
+    const leave = enterMatch();
+    tap({ type: "challenge", route: "/arena?challenge=c-1" }, "d-1");
+    tap({ type: "challenge", route: "/arena?challenge=c-1" }, "d-1");
+    leave();
+    expect(opened()).toEqual([{ type: "challenge", kind: null, outcome: "dropped_in_match" }]);
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it("a held highlight tap counts once, when it is finally routed after the exit", async () => {
+    markNotificationRouterReady();
+    await flush();
+    const leave = enterMatch();
+    tap(HIGHLIGHT_PUSH, "h-held");
+    tap(HIGHLIGHT_PUSH, "h-held");
+    expect(opened()).toEqual([]);
+    leave();
+    await tick();
+    expect(opened()).toEqual([{ type: "highlight_ready", kind: null, outcome: "routed" }]);
+  });
+
+  it("a tap before the router is ready counts only when routed", async () => {
+    tap(HIGHLIGHT_PUSH, "early");
+    expect(opened()).toEqual([]);
+    markNotificationRouterReady();
+    await flush();
+    expect(opened()).toEqual([{ type: "highlight_ready", kind: null, outcome: "routed" }]);
+  });
+
+  describe("held taps claimed without a route", () => {
+    const M = "0c1d2e3f-4a5b-4c6d-8e7f-001122334455";
+    const OTHER = "0c1d2e3f-4a5b-4c6d-8e7f-667788990011";
+    const tk = (kind: string, link: Record<string, string>, matchId = M) => ({ type: "timekeeper", kind, match_id: matchId, ...link });
+    const enterMatchOf = (matchId: string) => renderHook(() => useArenaMatchScreen(matchId)).unmount;
+
+    beforeEach(async () => {
+      __resetTimekeepSheetStoreForTests();
+      markNotificationRouterReady();
+      await flush();
+    });
+
+    it("a tap held during a match whose own match the athlete then opens counts once as routed", async () => {
+      const leaveM = enterMatchOf(M);
+      tap(tk("timekeeper_result_recorded", { match_href: `/match/${OTHER}` }, OTHER), "held-about");
+      expect(opened()).toEqual([]);
+      const leaveOther = enterMatchOf(OTHER); // the athlete is now on the match the tap opens
+      expect(opened()).toEqual([{ type: "timekeeper", kind: "timekeeper_result_recorded", outcome: "routed" }]);
+      leaveOther();
+      leaveM();
+      await tick();
+      expect(mockPush).not.toHaveBeenCalled();
+      expect(opened()).toHaveLength(1);
+    });
+
+    it("a TK-N1 tap held for the prompt, dropped because a match was entered, counts once as dropped_in_match", async () => {
+      const hold = renderHook(({ h }: { h: boolean }) => useTimekeepTapHold(h), { initialProps: { h: true } });
+      tap(tk("timekeeper_requested", { timekeep_href: `/match/${M}/timekeep` }), "tk-drop-count");
+      const leave = enterMatchOf(OTHER);
+      hold.rerender({ h: false });
+      await tick();
+      expect(opened()).toEqual([{ type: "timekeeper", kind: "timekeeper_requested", outcome: "dropped_in_match" }]);
+      leave();
+      await tick();
+      expect(opened()).toHaveLength(1);
+      hold.unmount();
+    });
+
+    it("a held tap dropped by sign-out is not counted", async () => {
+      const hold = renderHook(({ h }: { h: boolean }) => useTimekeepTapHold(h), { initialProps: { h: true } });
+      tap(tk("timekeeper_requested", { timekeep_href: `/match/${M}/timekeep` }), "tk-out-count");
+      resetNotificationRouterReady();
+      hold.rerender({ h: false });
+      await tick();
+      expect(opened()).toEqual([]);
+      hold.unmount();
+    });
+  });
+
+  it("a cold-start tap also seen by the listener counts once", async () => {
+    mockGetLast.mockResolvedValue(response(HIGHLIGHT_PUSH, "cold-x"));
+    tap(HIGHLIGHT_PUSH, "cold-x");
+    markNotificationRouterReady();
+    await flush();
+    expect(opened()).toHaveLength(1);
   });
 });
 

@@ -6,6 +6,7 @@ import { toast } from "@/components/ui";
 import { signInWithApple, useAppleSignInAvailable } from "@/lib/auth/apple";
 import { useResolvedColorScheme } from "@/lib/theme/use-theme";
 import { BUTTON_HEIGHT } from "@/components/ui/elo-system/button";
+import { track } from "@/lib/analytics";
 
 interface AppleSignInButtonProps {
   /** `continue` on signup (the one-tap path), `sign-in` on login. */
@@ -38,6 +39,7 @@ export function AppleSignInButton({ variant = "sign-in", onSignedIn }: AppleSign
       toast.error(result.message);
       return;
     }
+    track("signed_in", { method: "apple", surface: variant === "continue" ? "signup" : "login" });
     if (onSignedIn) onSignedIn();
     else router.replace("/");
   };

@@ -5,7 +5,8 @@
  * service. Steps:
  *   1. Ensure a default Android notification channel exists.
  *   2. Request permission (silently if already granted).
- *   3. Fetch the Expo push token (requires a physical device).
+ *   3. Fetch the Expo push token (a physical iOS device; on Android an
+ *      emulator with Google Play services also gets an FCM token).
  *   4. Persist the token via the shared `registerPushDevice` mutation.
  *   5. Best effort: record the device's time zone on that row
  *      (`setPushDeviceTimezone`, upload reminder quiet hours, jr_be-1m4s).
@@ -70,21 +71,42 @@ export function __getRegisteredPushTokenForTests(): string | null {
   return registeredToken;
 }
 
+/**
+ * `prompted` is true only when this call showed the OS permission prompt
+ * (the permission was still askable), so callers can tell a fresh answer
+ * from a silent re-check.
+ */
 export type RegisterPushResult =
-  | { ok: true; token: string }
+  | { ok: true; token: string; prompted: boolean }
   | {
       ok: false;
       reason:
         | "not_a_device"
         | "permission_denied"
         | "no_project_id"
+        | "token_failed"
         | "register_failed";
       message?: string;
+      prompted: boolean;
     };
 
-async function ensureAndroidChannel(): Promise<void> {
+/**
+ * The Android notification channel every push is posted to. The id MUST stay
+ * "default": the jr_be push function sends `channelId: 'default'`
+ * (jr_be-hfy), and a push to a channel that does not exist is dropped on
+ * Android 8+.
+ */
+export const ANDROID_CHANNEL_ID = "default";
+
+/**
+ * Creates (or updates) the default Android channel; a no-op elsewhere.
+ * Idempotent, so it runs at startup (`app/_layout.tsx`) as well as on
+ * registration: the channel then exists before any push arrives even when
+ * registration never ran.
+ */
+export async function ensureAndroidChannel(): Promise<void> {
   if (Platform.OS !== "android") return;
-  await Notifications.setNotificationChannelAsync("default", {
+  await Notifications.setNotificationChannelAsync(ANDROID_CHANNEL_ID, {
     name: "Default",
     importance: Notifications.AndroidImportance.HIGH,
     vibrationPattern: [0, 250, 250, 250],
@@ -94,11 +116,17 @@ async function ensureAndroidChannel(): Promise<void> {
   });
 }
 
-async function ensurePermission(): Promise<boolean> {
-  const { status: existingStatus } = await Notifications.getPermissionsAsync();
-  if (existingStatus === "granted") return true;
+async function ensurePermission(): Promise<{ granted: boolean; prompted: boolean }> {
+  const existing = await Notifications.getPermissionsAsync();
+  if (existing.status === "granted") return { granted: true, prompted: false };
+  // iOS shows the prompt only while undetermined. Android has a runtime
+  // prompt only from 13 (API 33), shown while it can ask again; below 13 the
+  // request resolves silently, so it never counts as a prompt.
+  const androidPrompt =
+    Platform.OS === "android" && Number(Platform.Version) >= 33 && existing.canAskAgain === true;
+  const prompted = Platform.OS === "android" ? androidPrompt : existing.status === "undetermined";
   const { status } = await Notifications.requestPermissionsAsync();
-  return status === "granted";
+  return { granted: status === "granted", prompted };
 }
 
 function deviceLabel(): string | undefined {
@@ -150,14 +178,16 @@ export async function registerForPushNotifications(
   athleteId: string,
 ): Promise<RegisterPushResult> {
   const generation = signOutGeneration;
-  if (!Device.isDevice) {
-    return { ok: false, reason: "not_a_device" };
+  // iOS simulators cannot get a push token. Android emulators with Google
+  // Play services can (FCM), so they register like a device (jits-mafl.1).
+  if (!Device.isDevice && Platform.OS !== "android") {
+    return { ok: false, reason: "not_a_device", prompted: false };
   }
 
   await ensureAndroidChannel();
 
-  const granted = await ensurePermission();
-  if (!granted) return { ok: false, reason: "permission_denied" };
+  const { granted, prompted } = await ensurePermission();
+  if (!granted) return { ok: false, reason: "permission_denied", prompted };
 
   const projectId = resolveProjectId();
 
@@ -170,8 +200,12 @@ export async function registerForPushNotifications(
   } catch (err) {
     return {
       ok: false,
-      reason: "no_project_id",
+      // `no_project_id` only when there was genuinely no project id to pass;
+      // any other failure (no FCM config, network, Play services) is the
+      // token fetch itself.
+      reason: projectId ? "token_failed" : "no_project_id",
       message: err instanceof Error ? err.message : String(err),
+      prompted,
     };
   }
 
@@ -187,13 +221,14 @@ export async function registerForPushNotifications(
       ok: false,
       reason: "register_failed",
       message: result.error.message,
+      prompted,
     };
   }
 
   // Signed out while this was in flight: the token is not this session's.
-  if (generation !== signOutGeneration) return { ok: true, token };
+  if (generation !== signOutGeneration) return { ok: true, token, prompted };
   registeredToken = token;
   // Fire and forget: registration never waits on the zone write.
   void recordTimeZone(supabase, athleteId, token);
-  return { ok: true, token };
+  return { ok: true, token, prompted };
 }

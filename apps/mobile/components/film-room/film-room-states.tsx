@@ -34,7 +34,7 @@ function Panel({ testID, title, body, action }: { testID: string; title: string;
       </Text>
       {action ? (
         <Pressable accessibilityRole="button" accessibilityLabel={action.label} onPress={action.onPress} hitSlop={{ top: 14, bottom: 14, left: 8, right: 8 }} className="active:opacity-70" style={{ marginTop: 8 }}>
-          <Text className="font-mono-bold uppercase" style={[typeStep("micro"), { letterSpacing: TRACKING["caps-l"], color: p.red }, TABULAR]}>
+          <Text testID={`${testID}-action`} className="font-mono-bold uppercase" style={[typeStep("micro"), { letterSpacing: TRACKING["caps-l"], color: p.text }, TABULAR]}>
             {action.label}
           </Text>
         </Pressable>

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { View } from "react-native";
 import * as Sentry from "@sentry/react-native";
 import { initSentry } from "@/lib/error-tracking/sentry";
+import { AnalyticsBootstrap, initAnalytics } from "@/lib/analytics";
 import * as SplashScreen from "expo-splash-screen";
 import { Stack } from "expo-router";
 import { colorScheme } from "nativewind";
@@ -31,6 +32,7 @@ import { ThemeProvider } from "@/lib/theme";
 import { darkTokens } from "@/lib/tokens";
 import { Toaster } from "@/components/ui/toast";
 import { PushRegistrationBootstrap } from "@/lib/notifications/push-registration-bootstrap";
+import { ensureAndroidChannel } from "@/lib/notifications/register-push";
 import { SentryUserBootstrap } from "@/lib/error-tracking/sentry-user-bootstrap";
 import { OnlinePresenceBootstrap } from "@/lib/presence/online-presence-bootstrap";
 import { VideoUploadBootstrap } from "@/lib/video/video-upload-bootstrap";
@@ -54,6 +56,10 @@ import {
 // No-ops when EXPO_PUBLIC_SENTRY_DSN is not set.
 initSentry();
 
+// Product analytics (PostHog, specs/posthog-analytics). No-ops without
+// EXPO_PUBLIC_POSTHOG_KEY, and in dev unless EXPO_PUBLIC_POSTHOG_DEV=1.
+initAnalytics();
+
 // Keep the native splash up until the JS "Climb" overlay is mounted, so the
 // hand-off is seamless. SplashReveal calls hideAsync() once it paints.
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -62,6 +68,11 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 // no light flash). A stored user preference (light/dark/system) is re-applied at
 // launch by ThemeProvider's restore(); the Light/Dark/System toggle still works.
 colorScheme.set("dark");
+
+// Android: create the "default" notification channel at startup, not only on
+// push registration, so it exists before any push arrives (the backend sends
+// channelId 'default'). Idempotent, Android only, fire and forget.
+ensureAndroidChannel().catch(() => {});
 
 function RootLayout() {
   const [fontsLoaded] = useFonts({
@@ -136,6 +147,7 @@ function RootLayout() {
               <AuthProvider>
                 <PushRegistrationBootstrap />
                 <SentryUserBootstrap />
+                <AnalyticsBootstrap />
                 <OnlinePresenceBootstrap />
                 <VideoUploadBootstrap />
                 <Stack screenOptions={{ headerShown: false }}>

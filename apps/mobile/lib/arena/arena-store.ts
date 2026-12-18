@@ -22,7 +22,9 @@ import * as React from "react";
 import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { isUuid } from "@jits/shared/utils";
+import { track } from "@/lib/analytics";
 import { LIVE_SWITCH_COOLDOWN_MS } from "./constants";
+import { permissionDialogBackgroundGuard } from "@/lib/permissions/permission-request";
 import type {
   IncomingChallenge,
   OutgoingChallenge,
@@ -768,7 +770,11 @@ function clearAthleteGoLive(): void {
 }
 
 try {
+  // An Android permission dialog's "background" is not leaving; Home pressed
+  // with it up clears once it settles (jits-3dc2).
+  const dialog = permissionDialogBackgroundGuard(clearAthleteGoLive);
   AppState.addEventListener?.("change", (next) => {
+    if (dialog.ignore(next)) return;
     if (next === "background") clearAthleteGoLive();
   });
 } catch {
@@ -998,11 +1004,14 @@ async function drive(): Promise<void> {
       if (r === true) {
         if (!state.isLive) keepDisplayUntilLive();
         else goLiveDisplay = null;
+        // Analytics: a tap only, never a silent restore (spec posthog 7, #7).
+        if (target.explicit) track("went_live", { attempt: "tap" });
         settleWaiter(target.seq, true);
         break;
       }
       // Not met (a failure, or a location sheet the athlete closed): the app
       // holds the athlete offline now, so nothing resumes it later.
+      if (target.explicit) track("go_live_failed", { reason: r === false ? "error" : "ignored" });
       if (getGoLiveDisplay() !== "retry") goLiveDisplay = null;
       settleWaiter(target.seq, r);
       setIntent(false, false);

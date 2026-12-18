@@ -186,7 +186,7 @@ export default function AthleteProfileScreen() {
                         subtitle={formatRelativeDate(m.completed_at)}
                         onPress={() => router.push(matchDetailHref(m.match_id))}
                         accessibilityLabel={`Open match vs ${name}`}
-                        action={<HistoryRowAction eloDelta={m.elo_delta} eloAfter={m.elo_after} />}
+                        action={<HistoryRowAction eloDelta={m.elo_delta} eloAfter={m.elo_after} outcome={m.athlete_outcome} />}
                       />
                     );
                   })}

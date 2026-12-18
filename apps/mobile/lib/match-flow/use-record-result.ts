@@ -11,6 +11,8 @@ import { matchHaptics } from "./use-haptics";
 import { SEND_GRACE_MS, useMatchSyncContext, useStepMatchSync } from "./match-sync-context";
 import { CONFIRM_COPY } from "./confirm-copy";
 import { useSendCeiling } from "./send-timing";
+import { useMatchFlowOptional } from "./match-flow-context";
+import { track } from "@/lib/analytics";
 
 export interface RecordedMeta {
   /**
@@ -68,6 +70,10 @@ export function useRecordResult({ matchId, onRecorded, currentAthleteId, onResul
   const [loading, setLoading] = React.useState(false);
   const recordedRef = React.useRef(false);
   const ceiling = useSendCeiling();
+  // Analytics only (match_result_recorded): the viewer's mode and role, when in a provider.
+  const matchFlow = useMatchFlowOptional();
+  const rolesRef = React.useRef(matchFlow?.roles ?? null);
+  rolesRef.current = matchFlow?.roles ?? null;
 
   const { reconcileNow, timekeeperModeSelfId } = useMatchSyncContext();
   const sync = useStepMatchSync({
@@ -124,6 +130,10 @@ export function useRecordResult({ matchId, onRecorded, currentAthleteId, onResul
       }
       const queued = isQueuedResult(res.data);
       recordedRef.current = true;
+      const roles = rolesRef.current;
+      if (roles) {
+        track("match_result_recorded", { match_id: matchId, mode: roles.mode, role: roles.viewer, result_type: outcome, queued });
+      }
       // Success only once the server has it; a result queued offline is not
       // recorded yet, so it gets a light acknowledgement instead.
       if (queued) {

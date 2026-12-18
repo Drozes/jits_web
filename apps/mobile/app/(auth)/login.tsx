@@ -18,6 +18,7 @@ import { useAuth } from "@/lib/auth/hooks";
 import { AppleSignInButton } from "@/components/auth/AppleSignInButton";
 import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
 import { APPLE_SIGN_IN_ENABLED } from "@/lib/env";
+import { track } from "@/lib/analytics";
 
 /**
  * Mobile login screen. Mirrors the wireframe A1 visual pattern:
@@ -54,6 +55,7 @@ export default function LoginScreen() {
       toast.error(error.message);
       return;
     }
+    track("signed_in", { method: "email", surface: "login" });
     router.replace("/");
   };
 
@@ -119,6 +121,7 @@ export default function LoginScreen() {
             {APPLE_SIGN_IN_ENABLED ? <AppleSignInButton /> : null}
             <GoogleSignInButton
               testID="login-google"
+              surface="login"
               disabled={submitting}
               onBusyChange={setGoogleSubmitting}
             />

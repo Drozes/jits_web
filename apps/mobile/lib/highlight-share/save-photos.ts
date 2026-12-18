@@ -1,8 +1,20 @@
+import { trackPermissionRequest } from "@/lib/permissions/permission-request";
 import { loadMediaLibrary } from "./native-modules";
 
 export type SavePhotosResult =
   | { ok: true }
   | { ok: false; reason: "permission" | "unavailable" | "failed"; detail?: string };
+
+type MediaLibrary = NonNullable<ReturnType<typeof loadMediaLibrary>>;
+
+/**
+ * The write-only Photos prompt, held as a system permission request so the
+ * Android dialog's "background" is not read as leaving the app (live status,
+ * presence; jits-3dc2).
+ */
+function askWriteOnly(media: MediaLibrary) {
+  return trackPermissionRequest(() => media.requestPermissionsAsync(true));
+}
 
 /**
  * Ask for WRITE-ONLY Photos access before a long download (match film), so a refusal never costs the bytes. The
@@ -12,7 +24,7 @@ export async function ensureSavePermission(): Promise<SavePhotosResult> {
   const media = loadMediaLibrary();
   if (!media) return { ok: false, reason: "unavailable" };
   try {
-    const permission = await media.requestPermissionsAsync(true);
+    const permission = await askWriteOnly(media);
     return permission?.granted ? { ok: true } : { ok: false, reason: "permission" };
   } catch (err) {
     return { ok: false, reason: "failed", detail: err instanceof Error ? err.message : "permission request failed" };
@@ -28,7 +40,7 @@ export async function saveReelToPhotos(fileUri: string): Promise<SavePhotosResul
   const media = loadMediaLibrary();
   if (!media) return { ok: false, reason: "unavailable" };
   try {
-    const permission = await media.requestPermissionsAsync(true);
+    const permission = await askWriteOnly(media);
     if (!permission?.granted) return { ok: false, reason: "permission" };
   } catch (err) {
     return { ok: false, reason: "failed", detail: err instanceof Error ? err.message : "permission request failed" };
