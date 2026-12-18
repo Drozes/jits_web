@@ -122,10 +122,14 @@ const PAST_BACKOFF = 10_000;
 
 let refreshAthlete: AuthState["refreshAthlete"] | null = null;
 let signOut: AuthState["signOut"] | null = null;
+let holdRecovery: AuthState["holdRecovery"] | null = null;
+let recoveryInProgress = false;
 function Probe() {
   const auth = useAuth();
   refreshAthlete = auth.refreshAthlete;
   signOut = auth.signOut;
+  holdRecovery = auth.holdRecovery;
+  recoveryInProgress = auth.recoveryInProgress;
   return <Text testID="athlete">{auth.athlete ? auth.athlete.status : "none"}</Text>;
 }
 
@@ -154,6 +158,8 @@ beforeEach(() => {
   mockSignOut.mockResolvedValue({ error: null });
   refreshAthlete = null;
   signOut = null;
+  holdRecovery = null;
+  recoveryInProgress = false;
   jest.spyOn(console, "warn").mockImplementation(() => {});
 });
 
@@ -271,6 +277,38 @@ describe("cold-start athlete load", () => {
     });
     expect(mockClearLocations).toHaveBeenCalledTimes(1);
     expect(mockResetLocationFlags).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops every recovery hold on sign-out, unless the reset screen keeps its own (S8)", async () => {
+    mockRead.mockResolvedValue(OK(ACTIVE));
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+    await flush();
+    let release: () => void = () => undefined;
+    act(() => {
+      release = holdRecovery!();
+    });
+    expect(recoveryInProgress).toBe(true);
+
+    // The reset screen's own sign-out (another account, a dead session) keeps it.
+    await act(async () => {
+      await signOut!({ keepRecovery: true });
+    });
+    expect(recoveryInProgress).toBe(true);
+
+    // Any other sign-out drops it; the old holder's late release changes nothing.
+    await act(async () => {
+      await signOut!();
+    });
+    expect(recoveryInProgress).toBe(false);
+    act(() => {
+      holdRecovery!();
+    });
+    act(() => release());
+    expect(recoveryInProgress).toBe(true);
   });
 
   it("clears the signup latch on sign-out (specs/signup-gk 6.4), so every sign-out route drops it", async () => {

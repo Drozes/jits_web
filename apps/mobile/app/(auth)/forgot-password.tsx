@@ -13,6 +13,7 @@ import { toast } from "@/components/ui";
 import { AppHeader } from "@/components/layout/app-header";
 import { AuthFormField } from "@/components/auth/auth-form-field";
 import { useAuth } from "@/lib/auth/hooks";
+import { useSignedInRedirect } from "@/lib/auth/use-signed-in-redirect";
 
 /**
  * Forgot-password screen. ELO design system: hero Wordmark + Plate form +
@@ -21,15 +22,14 @@ import { useAuth } from "@/lib/auth/hooks";
  */
 export default function ForgotPasswordScreen() {
   const router = useRouter();
-  const { user, isLoading: authLoading, resetPassword } = useAuth();
+  const { resetPassword } = useAuth();
   const [email, setEmail] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [submitted, setSubmitted] = React.useState(false);
   const [touched, setTouched] = React.useState(false);
 
-  React.useEffect(() => {
-    if (!authLoading && user) router.replace("/");
-  }, [user, authLoading, router]);
+  // Signed in already: Home (focused screen only, never under a password reset).
+  useSignedInRedirect();
 
   const emailError =
     !email.trim() || !email.includes("@") ? "Enter a valid email" : null;

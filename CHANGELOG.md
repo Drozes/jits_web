@@ -46,6 +46,20 @@
 - `app/onboarding/train.tsx` clears only a home-gym refusal on a new gym choice (`clearGymError`, as the old wizard), never a save or activation error.
 - `use-push-priming.ts` races the hold release against a 1.5 s budget and leaves regardless, so a hung AsyncStorage never traps the athlete on You're in (back is off there). New `apps/mobile/lib/onboarding/settle-within.ts` (`settleWithin`, `DEVICE_WRITE_BUDGET_MS`) backs both.
 
+### Mobile: reset password screen (Signup G·K S8, jits-643p.7; not behind the signup flag)
+
+**Added**
+- `apps/mobile/app/reset-password.tsx`: the recovery email's link now opens a real screen (board G-10 / GK-10: "Choose a new password", "For {email}", a New password field with a Show toggle, the "At least 8 characters" rule, a pinned "Save password"). It turns the link into a session (implicit hash tokens via `setSession`, which is what our implicit-flow client receives, plus a PKCE `code` and a `token_hash` defensively), saves with `updateUser({ password })`, toasts "Password updated" and hands off to the launch router (Home, or the signup steps for a pending athlete). An expired, used or error link shows "This link has expired or was already used." with "Send a new link" back to Forgot password.
+- `apps/mobile/lib/auth/recovery-link.ts` (parses the link from route params, the hash arrives as expo-router's `#` param) and `apps/mobile/lib/auth/use-password-reset.ts` (one sign-in attempt per link, shared across remounts, so a single-use code is never spent twice).
+- `apps/mobile/components/auth/password-field.tsx`: the label-above password field with a Show / Hide text toggle, hint and error line.
+
+**Changed**
+- `apps/mobile/lib/deep-links/system-path.ts`: `reset-password` links go to `/reset-password` instead of `/login`, with the query and hash kept byte for byte.
+- Review fixes. The auth context has a `recoveryInProgress` flag, held while a reset screen is focused (not merely mounted): a screen pushed over it (a deep link, a notification tap) releases it, so the guards work there again. Holds are tokens (new `apps/mobile/lib/auth/recovery-holds.ts`, through `holdRecovery()`), so a second reset screen on the stack never clears the first's, and every sign-out drops them except the reset screen's own (`signOut({ keepRecovery: true })`). The back chevron reads "Back to Home" when signed in. Sign in, Sign up and Forgot password now redirect a signed-in user Home through `apps/mobile/lib/auth/use-signed-in-redirect.ts`, which only fires from the focused screen and never during a recovery. `useRequireAuth` and `useRequireAthlete` also wait while the flag is set. Before this, a link opened over those screens was replaced by Home as soon as it signed the user in.
+- A link opened while a different account is signed in now runs the app's full sign-out first (an implicit link's token `sub` is compared; a code or token hash link counts any session as another account).
+- Save and Back (once the link has signed the user in) clear the stack before going Home. "Send a new link" signs any session out, then pops back to the Forgot password in history, or opens it fresh on an emptied stack (`apps/mobile/lib/auth/reset-exit.ts`).
+- Supabase `same_password` and `weak_password` show friendly copy, and a saved link is forgotten.
+
 ### Mobile: signup G·K wave 1 integration (epic jits-643p: S2, S3, S4)
 
 **Changed**
