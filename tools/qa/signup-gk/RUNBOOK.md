@@ -14,7 +14,7 @@ Every case carries one or more tags:
 
 - **[SIM]**: runnable on the iOS simulator against the local stack.
 - **[EMU]**: runnable on an Android emulator against the local stack.
-- **[DEVICE]**: needs a real phone (a real inbox, Sign in with Apple, real push permission prompts, real keyboards, VoiceOver or TalkBack on hardware, the owner's light-theme pass). Device runs use a development or preview build pointed at the staging or local stack, never production data, except the final owner pass, which runs against production after the flag flip described in section 9.
+- **[DEVICE]**: needs a real phone (a real inbox, Sign in with Apple, real push permission prompts, real keyboards, VoiceOver or TalkBack on hardware, the owner's light-theme pass). There is no staging environment: device runs use a development or preview build pointed at the local stack (section 2.4, with the Mac's LAN address), never production data. The one exception is the owner phone pass (section 8), which runs before the production flag goes on, on a development or preview build carrying `EXPO_PUBLIC_SIGNUP_GK=true`; whether that build talks to production or to the local stack is an owner decision, set out in section 8. The production launch check (section 9) comes after it.
 
 ### 1.2 Recording results
 
@@ -72,12 +72,14 @@ supabase status                # prints them again later
 supabase test db               # optional: the S1 pgTAP suite, must be green
 ```
 
-Reset password links need the app scheme in the local redirect allowlist. Before the reset cases (section 4.9), add `"elorated://reset-password"` to `additional_redirect_urls` in that worktree's `supabase/config.toml` (a local, uncommitted edit) and restart the stack (`supabase stop && supabase start`). Without it, GoTrue sends the link back to `site_url` (`http://localhost:3000`) and the app never opens.
+**Local, uncommitted setup (do this first, never commit it).** The S1 worktree's `supabase/config.toml` must be edited by hand before `supabase start`, so this stack does not collide with the main jr_be stack: set `project_id = "jr_be_sgk_s1"` and move the four ports, `[api] port = 57921`, `[db] port = 57922` (and `shadow_port = 57920`; `[db.pooler] port = 57929` if the pooler is ever enabled), `[studio] port = 57923` and `[local_smtp] port = 57924`. These edits exist only in that worktree's working tree. **Never commit or push `supabase/config.toml` with them**: the committed file must keep `project_id = "jr_be"` and the default 5432x ports, or every other jr_be checkout breaks. Check with `git -C /Users/msponagle/code/EloRated/jr_be-wt-sgk-s1 diff --stat` before any commit there, and revert the file (`git checkout -- supabase/config.toml`) when QA is done.
+
+Reset password links need the app scheme in the local redirect allowlist. Before the reset cases (section 4.10), add `"elorated://reset-password"` to `additional_redirect_urls` in that worktree's `supabase/config.toml` (a local, uncommitted edit) and restart the stack (`supabase stop && supabase start`). Without it, GoTrue sends the link back to `site_url` (`http://localhost:3000`) and the app never opens.
 
 ### 2.2 Seed data
 
 - Invites must be on for the invite cases: `update public.feature_flags set enabled = true where key = 'invites_enabled';` (insert the row if it is missing).
-- One active "inviter" athlete with a home gym (create it through the app with the flag off, or reuse a seeded QA account), used to create invite links in section 4.8.
+- One active "inviter" athlete with a home gym (create it through the app with the flag off, or reuse a seeded QA account), used to create invite links in section 4.9.
 - A few gyms near the simulator's location, so "Use my location" and Search gyms return rows. Set the simulator location with `xcrun simctl location booted set 43.6532,-79.3832` (Toronto) or Features > Location in the Simulator menu.
 
 Handy database reads (run with `psql "postgresql://postgres:postgres@127.0.0.1:57922/postgres" -c "..."`):
@@ -113,7 +115,7 @@ The client resolves the flag in this order (spec 6.1): the `EXPO_PUBLIC_SIGNUP_G
 ### 2.4 Building and pointing the app
 
 1. Work in the worktree under test (for this slice: `/Users/msponagle/code/EloRated/jits_web-wt-sgk-s10`, branch `feat/signup-gk-s10`), with `npm ci` done.
-2. Create `apps/mobile/.env.local` (gitignored; never commit it) with the local stack:
+2. Create `apps/mobile/.env.local` (gitignored; never commit it, and move it aside before any OTA, section 9a) with the local stack:
    ```bash
    EXPO_PUBLIC_SUPABASE_URL=http://127.0.0.1:57921        # Android emulator: http://10.0.2.2:57921
    EXPO_PUBLIC_SUPABASE_ANON_KEY=<anon key from supabase status>
@@ -187,7 +189,7 @@ Welcome "What's your number?" with Continue with Apple (iOS), Continue with Goog
 | E-01 | SIM EMU | Flag on. Welcome > Continue with email. Enter `qa+gk1@example.com` and an 8+ character password, Continue. | No "Account created" screen; straight to Agreement (1 of 4). `signup_submitted` sent. |
 | E-02 | SIM | Email screen: invalid email; 7-character password; Show/Hide. | "Enter a valid email."; the 8-character rule shown as an error, no request sent; Show reveals and Hide masks; Continue stays tappable (never a dead button). |
 | E-03 | SIM | Email screen with an email that already has an account. | "There's already an account with this email." with "Sign in instead"; it opens Login with the email prefilled. |
-| E-04 | SIM | Email screen on a backend with confirmations ON (staging, or set `enable_confirmations = true` locally and restart). | The existing confirm-email content ("Check Your Email") as the fallback; after confirming, sign in lands in the resolver. |
+| E-04 | SIM | Email screen on a backend with confirmations ON (there is no staging: set `enable_confirmations = true` in the local `config.toml`, a local uncommitted edit, and restart). | The existing confirm-email content ("Check Your Email") as the fallback; after confirming, sign in lands in the resolver. |
 | E-05 | SIM EMU | Email screen: focus each field. | Keyboard appearance matches the app theme; the pinned Continue sits above the keyboard and never covers a field. |
 
 ### 4.3 Google and Apple
@@ -218,11 +220,13 @@ Welcome "What's your number?" with Continue with Apple (iOS), Continue with Goog
 | AB-01 | SIM EMU | About you: first and last name, a date of birth under 18. | "You must be at least 18 to compete."; Continue does not save. |
 | AB-02 | SIM | Valid names and a date of birth 18+, Continue. | Your game. DB: first_name, last_name, display_name ("First Last", as the old wizard derives it), date_of_birth saved; status still pending. |
 | AB-03 | SIM EMU | Open the date of birth sheet while a name field has the keyboard up. | Keyboard dismisses, sheet opens cleanly, the chosen date shows on the chip. |
+| AB-05 | SIM DEVICE | iOS: first open of the date sheet, fling the year wheel hard and tap Done while it still spins. Repeat after a slow drag, and after a tap on the wheel that moves nothing. | Done greys while the wheel settles, then the sheet closes with the date the wheel settled on (never the opening date, never an empty chip). The no-move tap closes after at most 2 s. |
 | AB-04 | SIM | Add photo (email account): pick a photo, then Change photo. | Uploads and shows in the 112 pt square avatar; Change replaces it. |
 | GA-01 | SIM EMU | Your game: no field autofocused. Pick Female, weight 165 lbs, an Instagram handle, Continue. | Where you train. DB: gender, current_weight 165, instagram_handle. |
-| GA-02 | SIM | Weight 49 and 401 lbs; switch to kg and enter 22.6 and 181.5. | "Enter a weight between 50 and 400 lbs." / "Enter a weight between 22.7 and 181.4 kg."; no save. |
+| GA-02 | SIM | Weight 49 and 401 lbs; switch to kg and enter 22.6 and 181.5. Also 49.96 lbs (rounds to 50.0 but is out of range unrounded). | "Enter a weight between 50 and 400 lbs." / "Enter a weight between 22.7 and 181.4 kg."; no save. |
+| GA-02b | SIM EMU | Pick a gender, leave the weight empty (then out of range), tap Continue. | Continue looks dimmed but answers the tap: the range error shows under Weight (empty field included) and the weight field takes focus (keyboard up), on every tap; nothing is saved. A missing gender with a valid weight still disables Continue. |
 | GA-03 | SIM | Enter 165 lbs, toggle to kg and back. | 74.8 kg, then exactly 165 lbs again (no drift). Saving in kg stores pounds (75 kg saves about 165.3). |
-| GA-04 | SIM | Instagram "not valid!". | "That Instagram handle isn't valid."; no save. |
+| GA-04 | SIM | Instagram "not valid!". | The shared client rule's copy under the field, "Use up to 30 letters, numbers, periods or underscores." (`INSTAGRAM_HANDLE_ERROR`, the same rule and copy as the old wizard), and Continue disabled; no save. |
 | GA-05 | SIM EMU | Focus the weight field. | Decimal pad; the pinned Continue visible above it; mono font on the value. |
 
 ### 4.6 Where you train (4 of 4) and You're in
@@ -232,6 +236,7 @@ Welcome "What's your number?" with Continue with Apple (iOS), Continue with Goog
 | TR-01 | SIM EMU | Use my location (allow). | "From your location" fills the city; Search gyms opens by itself (iOS fallback after about 1 s); pick a gym; Finish. |
 | TR-02 | SIM | Free agent (no gym) with a typed city, Finish. | Activated: DB status `active`, `free_agent` true, city set. `athlete_activated {source: "onboarding"}`. You're in shows 1500 and "You're in, {first name}." |
 | TR-03 | SIM | "Add a gym that isn't listed": fill the add-gym pane, Finish. | The unlisted (private) gym is created and set as home gym (Option E); activated. The pane sits inside the overlay correctly. |
+| TR-03b | SIM | With City empty, "Add a gym that isn't listed" with a city in the pane; then, with City still empty, Free agent. | The pane's city fills City (Finish turns on). City is never overwritten when it was already set. With Free agent and no City, "Add your city to finish." shows under City, so Finish is never off without a reason. |
 | TR-04 | SIM | An existing gym with no Instagram: fill Gym Instagram, Finish. A gym that already has one. | Saved; for the second, "Gym Instagram already set" / "Already set for your gym. Only a gym manager can change it." |
 | TR-05 | SIM EMU | Focus City or Gym Instagram with the keyboard up. | Finish stays visible above the keyboard (the old jits-c649 bug does not return). |
 | TR-06 | SIM DEVICE | You're in > Turn on notifications. | The OS permission prompt appears after the tap (never over You're in on its own), then Home. `push_priming_choice {choice: "turn_on"}`, then `push_permission_result`. |
@@ -248,6 +253,7 @@ Run once with email and, on a device, once with Google. After each kill, the rel
 | R-01 | SIM EMU | Welcome (signed out) | Welcome. |
 | R-02 | SIM | Email, before Continue | Welcome (no account yet). |
 | R-03 | SIM EMU | Agreement, boxes ticked, not submitted | Agreement, boxes unticked. |
+| R-03b | SIM | About you, then Back to Agreement | Both boxes ticked (the acceptance is on file); swipe back and Android back still do nothing; Agree goes on to About you with no second record (DB: still one `legal_acceptances` row) and no second `signup_consent_accepted`. |
 | R-04 | SIM EMU | About you, after Agreement | About you. |
 | R-05 | SIM | About you, half filled (not saved) | About you, empty (nothing saved). |
 | R-06 | SIM EMU | Your game, after About saved | Your game. |
@@ -261,7 +267,7 @@ Run once with email and, on a device, once with Google. After each kill, the rel
 |---|---|---|---|
 | L-01 | SIM | Flag on. Sign up to About you (Agreement accepted). Flip the flag off. Kill and relaunch. | Old wizard (`/profile-setup`), its ToS step skipped (the legacy ack exists, PM7), saved fields prefilled. Finishing activates as today. |
 | L-02 | SIM | Flag on, on Your game. Flip off, do not kill; tap Continue. | The current screen finishes; the next resolver mount sends to the old wizard (off wins, PM9). |
-| L-03 | SIM | Flag off. Login > Register, create an account, reach the old wizard's profile step. Flip the flag on. Kill and relaunch (twice, see F-10). | Stays in the old wizard (latch `legacy` for this user). Finish activates; latch cleared. |
+| L-03 | SIM | Flag off. Login > Register, create an account, reach the old wizard's profile step. Flip the flag on. Kill and relaunch (twice, see F-10). | Stays in the old wizard (latch `legacy` for this user); `signup_flow_resolved {flow: "legacy", source: "latch"}`. Finish activates; latch cleared. |
 | L-04 | SIM | Flag off. Create an account in the old flow, accept ToS, quit. On a FRESH install (no latch) with the flag on, sign in with it. | Resolver shows Agreement once (no versioned record), then resumes at the first missing field. |
 | L-05 | SIM | Flag on, latch `gk` (mid new flow). Sign out from Agreement, sign up a different email. | Latch belongs to the first auth user; the second gets its own; no cross-account carry-over. |
 | L-06 | SIM | Pending athlete with every field except the gym, either flow. | Finishes at its gym step in either flag state. |
@@ -273,11 +279,11 @@ Create an invite as the inviter (Arena or Profile invite, which calls `create_in
 | ID | Tags | Steps | Expected |
 |---|---|---|---|
 | I-01 | SIM EMU | Fresh install, open the invite link. | Welcome with the banner "Your training partner challenged you. Create your account to accept." (inviter name when the payload has it). Flag off: `/signup` as today. |
-| I-02 | SIM | Continue with email; walk every step. | The banner shows on Email and on steps 1 to 4. Attribution is recorded once (one row server side) after Agreement. `onboarding_step_viewed` carries `has_invite: true`. |
+| I-02 | SIM | Continue with email; walk every step. | The banner shows on Email and on steps 1 to 4. Attribution is recorded once (one row server side), only after Agree succeeds: no attribution row while the athlete is still on Agreement (check the DB before tapping Agree), the row appears once About you opens. Back to Agreement and forward again adds no second row. `onboarding_step_viewed` carries `has_invite: true`. |
 | I-03 | SIM | Where you train. | "If you pick a gym, your city comes from it."; "Join {inviter} at {gym}" preselected, with "Free agent (no gym)" and "Pick a different gym" (it opens search). |
-| I-04 | SIM | Finish with the inviter's gym, then either You're in choice. | `/invite/claim` (not Home); the claim runs as today. |
+| I-04 | SIM | Finish with the inviter's gym, then wait 5 s on You're in before choosing; then either choice. | No claim while You're in waits for the choice (the claim screen mounts only after Turn on or Not now). Then `/invite/claim` (not Home); the claim runs as today. |
 | I-05 | SIM | Kill and relaunch at Agreement, About, Game and Train with the invite pending. | The invite survives; the resume lands as in 4.7; Train shows the invite rows after at most 3 s. |
-| I-06 | SIM | Block the attribution call (stop the API right after Agreement, relaunch onto Train, then restart the API after 15 s). | Train shows the standard step after 10 s (attribution cap); it never swaps under the athlete later. |
+| I-06 | SIM | Block the attribution call (stop the API right after Your game saves, relaunch onto Train, then restart the API after 15 s). | Train shows the standard step 10 s after it is ready to attribute (the cap counts from the flow being ready on Train, not from the screen's first frame); it never swaps under the athlete later. |
 | I-07 | SIM | Code invite with a wrong code, then sign up. | Back to code entry with "That code didn't match. Check it and try again." |
 | I-08 | SIM | Flag off with a pending invite, signed in pending. | `/invite-setup` as today (old invite setup untouched). |
 | I-09 | SIM | An ACTIVE athlete opens an invite link. | `/invite/claim` in both flag states. |
@@ -365,7 +371,7 @@ Run with `EXPO_PUBLIC_POSTHOG_KEY` set to the DEV project and `EXPO_PUBLIC_POSTH
 
 | ID | Event | Props to check | Fired by |
 |---|---|---|---|
-| AN-01 | `signup_flow_resolved` | `flow` legacy or gk; `source` override, remote, cache or default | Once per launch for a signed-out or pending user (F-01, F-03, F-05, F-06, F-07). |
+| AN-01 | `signup_flow_resolved` | `flow` legacy or gk; `source` override, remote, cache, default, or latch (the latch overrode the flag: flag on, an old-flow signup kept on the old flow) | Once per launch for a signed-out or pending user (F-01, F-03, F-05, F-06, F-07; `latch` in L-03). |
 | AN-02 | `onboarding_step_viewed` | `step` welcome, email, agreement, about, game, train, done; `step_index` 0 for welcome, email and done, 1 to 4 for the counted steps; `has_invite` | Each new-flow screen mount (E-01 to TR-02; I-02 for `has_invite: true`). |
 | AN-03 | `signup_consent_accepted` | `error_shown` true or false | Agreement accepted (AG-01 then AG-02, and AG-02 alone). |
 | AN-04 | `push_priming_choice` | `choice` turn_on or not_now | You're in (TR-06, TR-07). The OS result stays `push_permission_result`. |
@@ -429,7 +435,16 @@ These checks come from the slice handoffs (S3 to S9) and cannot be proven in uni
 
 ## 8. Owner phone pass (covers jits-3eeg.12, the never-recorded light pass)
 
-Before the production flag goes on, the owner runs this on their own phone with a build carrying this JS, once with the phone in light and once in dark (Auto), against staging or production with a throwaway account:
+**Order:** this pass runs BEFORE the production flag goes on (section 9 comes after it). The production `signup_gk` row stays off throughout; the new flow is forced on only for this one build.
+
+**Build:** a development or preview build carrying this JS, with `EXPO_PUBLIC_SIGNUP_GK=true` set for that build only (the override ignores the remote flag, spec 6.1). Never set the override in the EAS `production` environment or in any build or OTA that reaches other users.
+
+**Backend: an owner decision.** There is no staging environment, so the choice is one of these two. Record which one was used on jits-643p.9.
+
+- **Option A, production backend, override on this one build.** Point the build at production (the EAS `production` environment's Supabase URL and anon key). Needs jr_be-zbl4 applied in production first (section 9 step 1): without `record_legal_acceptance` and `get_my_legal_acceptance` the flow stops at Agreement. Real Apple or Google sign-in, real inbox and real push all work. Cost: every signup in the pass creates a real production account and real rows (`athletes`, `legal_acceptances`, auth users). They must not stay: after the pass, retire every throwaway account (the team's test-account cleanup, anonymise or delete) and confirm no test account is left in production rankings or lists. The production flag itself is untouched.
+- **Option B, the local stack.** Point the build at the local stack over the LAN (`EXPO_PUBLIC_SUPABASE_URL=http://<Mac LAN IP>:57921`, the phone on the same network; section 2.1 and 2.4). Nothing touches production. Limits: the reset mail lands in Mailpit, not a real inbox (step 5 becomes a Mailpit check); native Apple and Google sign-in are configured in the local `config.toml` but are not proven on a phone against it; push tokens register against the local database only.
+
+Run it once with the phone in light and once in dark (Auto), with throwaway accounts:
 
 1. Fresh install (delete the app; on iOS the old session may survive in the keychain, so sign out first).
 2. Welcome in the phone's theme; flip the Appearance switch through all three; back to Auto.
@@ -439,7 +454,7 @@ Before the production flag goes on, the owner runs this on their own phone with 
 6. Profile > Account theme row: Auto, Light, Dark; kill and relaunch on Light and on Dark.
 7. Spot check the light theme across Home, Arena, Film, Rankings and Profile (the jits-3eeg.12 surfaces: splash variants in light, sheets and modals with Reduce Motion, switches, button variants including busy and disabled, dense screens). File anything off as beads.
 
-Record the pass on jits-643p.9 and on jits-3eeg.12 (`bd update <id> --append-notes ...`).
+Record the pass on jits-643p.9 and on jits-3eeg.12 (`bd update <id> --append-notes ...`), including the backend option used and, for Option A, that every throwaway account was retired.
 
 ## 9. Launch check (production)
 
@@ -447,8 +462,17 @@ After the simulator and device runs are green and findings are filed:
 
 1. Confirm jr_be-zbl4 is applied in production (`supabase migration list --linked` from jr_be) and `select public.get_public_flags();` returns `{"signup_gk": false}`.
 2. Confirm the OTA carrying this epic is live on the production runtime.
-3. Flip the production row on with the audited path (`admin_set_feature_flag('signup_gk', true)` or the admin MCP tool), cold start the team's phones twice (the first cold start may still read the cached off), and run steps 2 to 4 of section 8.
+3. Flip the production row on with the audited path (`admin_set_feature_flag('signup_gk', true)` or the admin MCP tool), cold start the team's phones twice (the first cold start may still read the cached off), and run steps 2 to 4 of section 8 on a store or TestFlight build with no override (this time the remote flag decides). Retire any account this creates, as in section 8 Option A.
 4. Revert drill: flip it off, cold start, confirm Login (old flow) on the next launch; flip it back on.
+
+## 9a. Cleanup before any OTA
+
+QA leaves local files that an OTA publish would read. Before any `eas update` from a worktree used for this runbook:
+
+1. Move `apps/mobile/.env.local` (and any `apps/mobile/.env`) aside, for example `mv apps/mobile/.env.local /private/tmp/signup-gk-env.local.bak`. `eas update` inlines `EXPO_PUBLIC_*` values from these files into the bundle; left in place they would ship the local stack's URL and key, or the `EXPO_PUBLIC_SIGNUP_GK` override, to every user.
+2. Make sure no `EXPO_PUBLIC_SIGNUP_GK` is exported in the publishing shell (`env | grep EXPO_PUBLIC_`).
+3. Revert the S1 worktree's local `supabase/config.toml` edits (section 2.1) if that worktree is going to be committed from.
+4. Then follow the normal OTA rules (CLAUDE.md "Production state and release history": `--environment production`, verify the manifest `extra` against the previous group).
 
 ## 10. Gates for the code in this slice
 

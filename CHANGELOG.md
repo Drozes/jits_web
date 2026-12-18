@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+### Mobile: signup G·K S10 QA fixes (epic jits-643p, beads jits-643p.9, jits-643p.12)
+
+**Added**
+- `apps/mobile/lib/onboarding/use-dob-settle.ts` (new): the date of birth sheet's settle logic. On iOS, Done tapped while a wheel still spins waits for the wheel to settle (Done greys, `busy`) and commits the settled date (250 ms quiet window, 2 s cap from the finger lift); a touch on the wheels marks the value chosen at once, so the chip is never left empty after the wheel moved (jits-643p.12).
+- `packages/shared/src/analytics/events.ts`: `SignupFlowSource` (`SignupFlagSource` plus `"latch"`); `signup_flow_resolved` sends `source: "latch"` when the latch kept an old-flow signup on the old flow against the flag (`apps/mobile/lib/onboarding/signup-flow.ts`).
+- `apps/mobile/app/onboarding/train.tsx`: "Add your city to finish." under City when a gym or Free agent is chosen and City is empty.
+- `tools/qa/signup-gk/RUNBOOK.md`: cases AB-05 (date settle), GA-02b (Your game tap), R-03b (Agreement after Back), TR-03b (city fill and hint); section 9a, cleanup before any OTA (move `apps/mobile/.env.local` aside).
+
+**Changed**
+- `apps/mobile/app/onboarding/game.tsx`, `components/onboarding/weight-field.tsx`, `components/onboarding/step-screen.tsx`: Continue stays tappable (dimmed) while the weight is missing or out of range; a tap shows the range error and focuses the field (`errorAttempt`). The check still runs on the unrounded lbs value (50 to 400). A missing gender or invalid Instagram still disables it. `StepScreen`'s `cta` gains `dimmed`.
+- `apps/mobile/app/onboarding/agreement.tsx`, `lib/onboarding/use-agreement-accept.ts`: back on Agreement with an acceptance for the current versions on file, both boxes start ticked and Agree goes on to the resolver without the record RPC, the push hold or a second `signup_consent_accepted`. Swipe back stays blocked.
+- `apps/mobile/components/onboarding/train-gym-group.tsx`: an unlisted gym added from the sheet (or an existing match it offers) fills City from its city when City is empty.
+- `apps/mobile/lib/onboarding/use-onboarding-guard.ts`, `lib/onboarding/use-invite-onboarding.ts`: invite attribution starts only after the legal acceptance is recorded (About you, Your game, Where you train or You're in pass their guard; never Welcome, Email or Agreement), still once per flow. `INVITER_GYM_ATTRIBUTION_CAP_MS` now counts from the flow being ready on Where you train; the context exposes `flowReady`.
+- `apps/mobile/lib/theme/use-theme.ts`: `setPreference` resolves `true` on a real change and `false` for a no-op; `theme-switch.tsx` and `account-section.tsx` track `theme_changed` only when it changed (a quick repeat tap sends one event).
+- `apps/mobile/lib/invites/use-invite-attribution.ts`: the catch comment (the wrapper returns a Result and does not throw).
+- `tools/qa/signup-gk/RUNBOOK.md`: the owner phone pass runs before the prod flag goes on, on a build with `EXPO_PUBLIC_SIGNUP_GK=true`; no staging environment exists, so the backend (production with the override on that build only and every throwaway account retired, or the local stack) is an owner decision. The S1 worktree's `config.toml` project id and ports are a local, never-committed setup step. Cross-references to 4.9 and 4.10 fixed; GA-04 expects the shared Instagram rule's copy; I-02, I-04 and I-06 follow the new attribution timing and claim order.
+- `specs/signup-gk/spec.md`: section 5 rows 1 to 4, 5.2, 6.5 step 3 and section 10 updated for the above.
+
+**Added (tests)**
+- `dob-sheet.test.tsx` (settle cases), `onboarding-game.test.tsx` (tap with missing or out-of-range weight, 49.96 lbs), `onboarding-agreement.test.tsx` (after Back), `onboarding-train.test.tsx` (hint, city fill from the sheet), `onboarding-guard.test.tsx` (Agreement never attributes, About you does), `use-invite-onboarding.test.tsx` (cap counts from flow ready), `signup-flow.test.ts` (latch source), `theme-switch.test.tsx` (quick repeat tap).
+
 ### Mobile: signup G·K S10 review follow-ups (epic jits-643p, bead jits-643p.9)
 
 **Changed**
