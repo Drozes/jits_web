@@ -2,6 +2,7 @@ import * as React from "react";
 import type { ReelTileModel } from "@/lib/highlight/reel-lane";
 import type { ReelTileSize } from "./reel-tile-frame";
 import { ReadyTile } from "./reel-tile-ready";
+import { tileFace, type TileFace } from "./reel-tile-face";
 import { BuildingTile } from "./reel-tile-building";
 import { CtaTile, GhostTile, SeeAllTile, SkeletonTile } from "./reel-tile-placeholders";
 
@@ -16,6 +17,10 @@ export interface ReelTileProps {
   reveal?: boolean;
   /** False while the host screen is blurred (pauses the building shimmer). Default true. */
   animate?: boolean;
+  /** Ready tiles draw the 48px subject face (Home lane, PFA M-2). */
+  faced?: boolean;
+  /** The viewer's own face, drawn on own reels when `faced`. */
+  ownFace?: TileFace | null;
   testID?: string;
 }
 
@@ -25,11 +30,11 @@ export interface ReelTileProps {
  * re-render only redraws tiles whose model, pulse or reveal changed
  * (`useReelLane` keeps unchanged reels' objects stable).
  */
-function ReelTileImpl({ tile, size, onTilePress, pulse, reveal, animate, testID }: ReelTileProps) {
+function ReelTileImpl({ tile, size, onTilePress, pulse, reveal, animate, faced, ownFace, testID }: ReelTileProps) {
   const press = React.useCallback(() => onTilePress(tile), [onTilePress, tile]);
   switch (tile.kind) {
     case "ready":
-      return <ReadyTile item={tile.item} size={size} pulse={pulse} reveal={reveal} ownChip={tile.ownChip} onPress={press} testID={testID} />;
+      return <ReadyTile item={tile.item} size={size} pulse={pulse} reveal={reveal} ownChip={tile.ownChip} face={tileFace(tile.item, faced, ownFace)} onPress={press} testID={testID} />;
     case "building":
       return <BuildingTile reel={tile.reel} size={size} onPress={press} animate={animate} testID={testID} />;
     case "ghost":
@@ -77,8 +82,16 @@ export function sameTileContent(a: ReelTileModel, b: ReelTileModel): boolean {
   }
 }
 
+function sameFace(a: TileFace | null | undefined, b: TileFace | null | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return !a && !b;
+  return a.name === b.name && a.firstName === b.firstName && a.lastName === b.lastName && a.photoUrl === b.photoUrl;
+}
+
 function sameProps(a: ReelTileProps, b: ReelTileProps): boolean {
   return (
+    !!a.faced === !!b.faced &&
+    sameFace(a.ownFace, b.ownFace) &&
     a.size === b.size &&
     a.onTilePress === b.onTilePress &&
     !!a.pulse === !!b.pulse &&

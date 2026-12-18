@@ -3,7 +3,9 @@ import { Pressable, Text, View } from "react-native";
 import { Image } from "expo-image";
 import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { Clapperboard } from "lucide-react-native";
+import { Avatar } from "@/components/ui/avatar";
 import type { ReelItem } from "@/lib/highlight/reel-types";
+import type { TileFace } from "./reel-tile-face";
 import { highlightPosterCacheKey } from "@/lib/highlight/poster-cache-key";
 import { useReduceMotion } from "@/lib/motion";
 import { ON_MEDIA } from "@/lib/theme/palette";
@@ -26,7 +28,10 @@ export function withAlpha(hex: string | undefined, alpha: number): string | unde
  * `ownChip`, a mixed Home carousel; none on anyone else's), the unseen ring, and
  * the caption (`vs {opp}` for an own reel, else the subject's name). `pulse`
  * runs one ring pulse; `reveal` fades the tile in (a building tile that just
- * landed). Neither moves under Reduce Motion.
+ * landed). Neither moves under Reduce Motion. With `face` (Home, PFA M-2)
+ * a 48px subject face sits bottom-left over the poster (ON_MEDIA edge,
+ * decorative: the tile's label already names the subject) and the duration
+ * chip moves bottom-right.
  */
 export function ReadyTile({
   item,
@@ -34,6 +39,7 @@ export function ReadyTile({
   pulse,
   reveal,
   ownChip,
+  face,
   onPress,
   testID,
 }: {
@@ -43,6 +49,8 @@ export function ReadyTile({
   reveal?: boolean;
   /** Own reels chip `YOU` (a Home carousel that also shows other athletes' reels). */
   ownChip?: boolean;
+  /** The 48px face over the poster (Home tiles only). */
+  face?: TileFace | null;
   onPress: () => void;
   testID?: string;
 }) {
@@ -94,8 +102,23 @@ export function ReadyTile({
                 <Text className="font-mono-bold text-micro text-ink-2 tracking-caps tabular-nums">{chip.label}</Text>
               </View>
             ) : null}
+            {face ? (
+              <View style={{ position: "absolute", left: 6, bottom: 6 }}>
+                <Avatar
+                  size={48}
+                  name={face.name}
+                  firstName={face.firstName}
+                  lastName={face.lastName}
+                  photoUrl={face.photoUrl}
+                  onMedia
+                  decorative
+                  testID="reel-tile-face"
+                />
+              </View>
+            ) : null}
             <View
-              style={{ position: "absolute", bottom: 5, left: 5, height: 18, paddingHorizontal: 5, borderRadius: 2, justifyContent: "center", backgroundColor: ON_MEDIA.badge }}
+              testID="reel-duration-chip"
+              style={{ position: "absolute", bottom: 5, ...(face ? { right: 5 } : { left: 5 }), height: 18, paddingHorizontal: 5, borderRadius: 2, justifyContent: "center", backgroundColor: ON_MEDIA.badge }}
             >
               <Text className="font-mono-bold text-micro tabular-nums" style={{ color: ON_MEDIA.white }}>
                 {durationChip(item.durationS)}

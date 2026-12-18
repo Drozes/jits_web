@@ -34,3 +34,18 @@ describe("ActivityFeedItem", () => {
     expect(getByText(/drew with/)).toBeTruthy();
   });
 });
+
+describe("ActivityFeedItem faces (PFA M-2)", () => {
+  it("draws the winner's then the loser's 24px face, decorative", () => {
+    const { getByTestId, getByText } = render(
+      <ActivityFeedItem item={{ ...base, winnerId: "w1", loserId: "l1", winnerPhotoUrl: null, loserPhotoUrl: null }} />,
+    );
+    const faces = getByTestId("activity-faces", { includeHiddenElements: true });
+    expect(faces).toBeTruthy();
+    expect(getByText("D·B", { includeHiddenElements: true })).toBeTruthy();
+    expect(getByText("D·R", { includeHiddenElements: true })).toBeTruthy();
+    expect(getByTestId("activity-winner-face-plate", { includeHiddenElements: true }).props.style).toEqual(
+      expect.objectContaining({ width: 24, height: 24 }),
+    );
+  });
+});

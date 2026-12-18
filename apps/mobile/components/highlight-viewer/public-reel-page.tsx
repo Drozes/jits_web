@@ -64,7 +64,7 @@ export function PublicReelPage({ item, binding, onClose }: { item: ReelItem; bin
     );
   }
   const chip = sourceChip(item);
-  const subjectLine = { name: item.opponentName, tag: chip?.label ?? null, a11y: chip?.a11y ?? "" };
+  const subjectLine = { name: item.opponentName, tag: chip?.label ?? null, a11y: chip?.a11y ?? "", photoUrl: item.subjectPhotoUrl ?? null };
   return (
     <View testID="viewer-public-page" pointerEvents="box-none" className="flex-1">
       <PageFrame binding={page} source={src} playbackFailed={pub.playbackFailed} onRetry={pub.reload} />

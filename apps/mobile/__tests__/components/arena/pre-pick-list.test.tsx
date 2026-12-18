@@ -107,7 +107,8 @@ describe("row photos (jr_be profile_photo_in_cards)", () => {
     });
     const s = render(<PrePickList challengeId="ch-1" opponentName="Daniel Okafor" />);
     await flush();
-    const uris = s.UNSAFE_queryAllByType(require("react-native").Image).map((i) => i.props.source?.uri);
+    // Avatar32 draws the square Avatar (expo-image) since PFA M-2.
+    const uris = s.UNSAFE_queryAllByType(require("expo-image").Image).map((i) => i.props.source?.uri);
     expect(uris.some((u: string) => u?.endsWith("/athlete-photos/cruz/profile.jpg?v=3"))).toBe(true);
     expect(uris.some((u: string) => u?.includes("cruz/avatars"))).toBe(false);
     expect(uris.some((u: string) => u?.endsWith("/athlete-photos/lima/avatars/1.png"))).toBe(true);

@@ -105,6 +105,7 @@ const RED_ALLOWED: Allow = {
   "components/layout/header-status-chip.tsx": { lines: 1, reason: "the incoming-challenge edge (an act)" },
   "components/layout/your-numbers-sheet.tsx": { lines: 1, reason: "a negative rating delta (last match, this month; a draw's last match is amber)" },
   "components/leaderboard/rank-flare.tsx": { lines: 1, reason: "the registered rank flare" },
+  "components/leaderboard/rankings-podium.tsx": { lines: 1, reason: "the leader rule on the #1 plinth (PFA M-2 layouts A and C; the #1 numeral is ink)" },
   "components/match-card.tsx": { lines: 1, reason: "a negative rating delta" },
   "components/match-detail/ai-breakdown.tsx": { lines: 1, reason: "the TRY AGAIN text action after an error" },
   // toneColor moved here from match-detail/film-angles.tsx (jits-n2im.25): the deck's "act" class,

@@ -10,6 +10,7 @@ import { matchDetailHref } from "@/lib/match-detail/href";
 import { MetaTag } from "@/components/ui/elo-system";
 import { SkeletonProvider } from "@/components/ui/skeleton";
 import { ReelTile } from "./reel-tile";
+import type { TileFace } from "./reel-tile-face";
 import { tileColumnWidth } from "./reel-tile-frame";
 import { useReelMoments } from "./use-reel-moments";
 import { ROW_GUTTER, useReelRow } from "./use-reel-row";
@@ -37,6 +38,8 @@ export interface ReelCarouselProps {
   onEndReached?: () => void;
   /** CTA tile tapped (after the switch to the Arena tab), for the host's empty-state telemetry. */
   onCtaPress?: (tile: Extract<ReelTileModel, { kind: "cta" }>) => void;
+  /** The viewer's face for own reels on the Home lane (PFA M-2). Only Home tiles draw faces. */
+  ownFace?: TileFace | null;
   testID?: string;
 }
 
@@ -60,7 +63,7 @@ const HIDDEN = { opacity: 0 } as const;
  * tapped tile for the zoom open, hides the tile the viewer lifted out, and
  * registers the row so a close can follow the reel current at close.
  */
-export function ReelCarousel({ title, laneKey, tiles, onOpenReel, onEndReached, onCtaPress, testID }: ReelCarouselProps) {
+export function ReelCarousel({ title, laneKey, tiles, onOpenReel, onEndReached, onCtaPress, ownFace, testID }: ReelCarouselProps) {
   const router = useRouter();
   const moments = useReelMoments(tiles, laneKey);
   const { pulseIds, revealIds, focused } = moments;
@@ -132,6 +135,8 @@ export function ReelCarousel({ title, laneKey, tiles, onOpenReel, onEndReached, 
           pulse={id ? pulseIds.has(id) : false}
           reveal={id ? revealIds.has(id) : false}
           animate={focused}
+          faced={laneKey === "home"}
+          ownFace={ownFace}
           testID={`reel-tile-${tile.key}`}
         />
       );
@@ -143,7 +148,7 @@ export function ReelCarousel({ title, laneKey, tiles, onOpenReel, onEndReached, 
         </View>
       );
     },
-    [laneKey, onPress, pulseIds, revealIds, focused, cellRef, hiddenId],
+    [laneKey, onPress, pulseIds, revealIds, focused, cellRef, hiddenId, ownFace],
   );
   const extraData = React.useMemo(() => ({ moments, hiddenId }), [moments, hiddenId]);
 

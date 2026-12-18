@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Mobile: faces on Home, the viewer, Recent activity and Rankings (PFA M-2)
+
+**Added**
+- Rankings layouts behind one switch: `apps/mobile/lib/leaderboard/use-rankings-layout.ts` (new) picks the layout from an admin's local override (AsyncStorage `rankings-layout-override:v1`, read only for admins), else the server's `rankings_settings` layout, else classic, holding the skeleton for at most 1.5 s. Layouts in `apps/mobile/components/leaderboard/` (new): `layout-classic.tsx` (today's list, unchanged), `layout-a.tsx` (compact podium, 40px faces, flat delta mark), `layout-b.tsx` (cards with 48px faces and the W-L record), `layout-c.tsx` (tall podium plus dense rows), sharing `rankings-list-shell.tsx` and `rankings-podium.tsx`. `admin-layout-switcher.tsx` (new) is an admin-only Classic / A / B / C / Server chip row on the Fighters tab; it only changes this phone.
+- `apps/mobile/components/profile/add-photo-card.tsx` (new): an "Add a photo" card under the Profile header while the athlete has no photo, opening the photo picker and upload.
+- `apps/mobile/components/dashboard/photo-nudge-card.tsx` and `apps/mobile/lib/profile/use-photo-nudge.ts` (new): a one-time Home nudge after a first ranked match while there is still no photo ("Put a face to your rating"); shown or dismissed once per athlete (AsyncStorage `photo-nudge:v1:<athleteId>`), never alongside the practice offer, a resume card or a timekeeping card.
+- Home reel tiles draw the subject's 48px face over the poster (own reels show the athlete's own face; Home only), via `apps/mobile/components/reels/reel-tile-face.ts` (new); the duration chip moves right when a face is drawn. Player and carousel virtualization are unchanged.
+
+**Changed**
+- `ProfileAvatar` and `Avatar32` now draw the square `Avatar` (initials `F·L`).
+- The viewer's subject line leads with a 28px face; Recent activity rows show the winner's and loser's 24px faces (new optional `winner_id`, `loser_id`, `winner_photo_url`, `loser_photo_url` on `RecentActivityItem`).
+
 ### Web: /android
 
 **Changed**
