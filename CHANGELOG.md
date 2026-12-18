@@ -26,6 +26,7 @@ Athlete profiles get a public reel wall and a friend button (Track 1), faces app
 - Accessibility: Rankings layout B speaks the record in the right number ("1 win, 6 losses", `recordLabel` in `layout-b.tsx`; layouts A and C speak no record). The bell sheet is no longer one "Bottom Sheet" leaf to VoiceOver (`accessible={false}` on the panel's `BottomSheetModal`), and every bell row carries a label of its title and body, so a friend request row reads as a button "{name} wants to be friends, {ELO} ELO · {gym}".
 - `apps/mobile/components/profile/add-photo-card.tsx` (new): an "Add a photo" card under the Profile header while the athlete has no photo, opening the photo picker and upload.
 - `apps/mobile/components/dashboard/photo-nudge-card.tsx` and `apps/mobile/lib/profile/use-photo-nudge.ts` (new): a one-time Home nudge after a first ranked match while there is still no photo ("Put a face to your rating"); shown or dismissed once per athlete (AsyncStorage `photo-nudge:v1:<athleteId>`), never alongside the practice offer, a resume card or a timekeeping card.
+- The Home photo nudge sits above the Highlights rail, as on board SHIP-AV-4-4 (`app/(app)/(tabs)/(home)/index.tsx`).
 - Home reel tiles draw the subject's 48px face over the poster (own reels show the athlete's own face; Home only), via `apps/mobile/components/reels/reel-tile-face.ts` (new); the duration chip moves right when a face is drawn. Player and carousel virtualization are unchanged.
 
 **Added (friend requests, M-3)**

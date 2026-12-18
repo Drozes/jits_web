@@ -198,6 +198,13 @@ export default function DashboardScreen() {
         <TimekeeperBanners athleteId={athlete.id} refreshKey={matchExits} />
         <HomeResumeCards activeMatch={activeMatch} timekeepingMatch={timekeepingMatch} />
 
+        {/* One-time photo nudge after a first ranked match (PFA M-2). It
+            holds Home's red CTA, so never beside the practice offer, Resume
+            or a timekeeping card. Above the Highlights rail (SHIP AV-4-4). */}
+        {photoNudge.visible && !offerPractice ? (
+          <PhotoNudgeCard athlete={athlete} matchCount={nudgeMatches} onDismiss={photoNudge.dismiss} />
+        ) : null}
+
         {/* The ONE Highlights carousel (spec matches-tab 7, C-HM3): own reels
             plus the public feed (friends' and others' winner reels, reels of
             matches you timed; home feed contract D6) in the same row.
@@ -219,12 +226,6 @@ export default function DashboardScreen() {
             it holds Home's red CTA. */}
         {offerPractice ? (
           <PracticeOfferCard onDismiss={() => setPracticeDismissed(true)} />
-        ) : null}
-        {/* One-time photo nudge after a first ranked match (PFA M-2). It
-            holds Home's red CTA, so never beside the practice offer, Resume
-            or a timekeeping card. */}
-        {photoNudge.visible && !offerPractice ? (
-          <PhotoNudgeCard athlete={athlete} matchCount={nudgeMatches} onDismiss={photoNudge.dismiss} />
         ) : null}
         {/* Invite fallback (jr_be spec 016): never beside a practice offer or a resume prompt. */}
         {!offerPractice && !activeMatch && !timekeepingMatch ? <InviteHomeCard /> : null}

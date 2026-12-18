@@ -1487,6 +1487,42 @@ describe("DashboardScreen photo nudge (PFA M-2, SHIP AV-4-4)", () => {
     expect(again.queryByTestId("photo-nudge-card")).toBeNull();
   });
 
+  it("sits above the Highlights rail, which sits above Recent Activity (SHIP AV-4-4)", async () => {
+    mockGetMyHighlights.mockResolvedValue(
+      highlightsPage([
+        {
+          highlightId: "h1",
+          matchId: "m-h1",
+          matchVideoId: "v-h1",
+          version: 2,
+          durationS: 28.4,
+          posterPath: "h1.jpg",
+          readyAt: "2026-10-06T10:00:00Z",
+          opponentName: "Demo Red",
+          matchType: "ranked",
+          outcome: "win",
+          playedAt: "2026-10-06T09:00:00Z",
+          notifiedAt: null,
+          unseen: false,
+          origin: null,
+        },
+      ]),
+    );
+    const utils = render(React.createElement(DashboardScreen));
+    await utils.findByTestId("reel-tile-ready:h1");
+    await utils.findByTestId("photo-nudge-card");
+    const order = utils.root
+      .findAll(
+        (n: { props: Record<string, unknown> }) =>
+          n.props.testID === "photo-nudge-card" || n.props.testID === "reel-carousel-home" || n.props.children === LOADED,
+      )
+      .map((n: { props: Record<string, unknown> }) =>
+        n.props.testID === "photo-nudge-card" ? "nudge" : n.props.testID === "reel-carousel-home" ? "carousel" : "activity",
+      )
+      .filter((v: string, i: number, a: string[]) => a.indexOf(v) === i);
+    expect(order).toEqual(["nudge", "carousel", "activity"]);
+  });
+
   it("never claims a first match after several: the eyebrow is neutral", async () => {
     // mockSummary has 8 ranked matches (5-2-1) and the nudge was never shown.
     const utils = render(React.createElement(DashboardScreen));
