@@ -78,6 +78,9 @@ async function retryAthleteRead(authUserId: string): Promise<OnboardingAthlete |
   }
 }
 
+/** The steps that may start the invite attribution: the ones after Agreement (spec 5.2). */
+const ATTRIBUTION_STEPS: ReadonlySet<OnboardingGuardTarget> = new Set<OnboardingGuardTarget>(["about", "game", "train", "done"]);
+
 export function useOnboardingGuard(target: OnboardingGuardTarget): OnboardingGuardState {
   const router = useRouter();
   const { user, athlete, isLoading, refreshAthlete } = useAuth();
@@ -156,10 +159,12 @@ export function useOnboardingGuard(target: OnboardingGuardTarget): OnboardingGua
 
   React.useEffect(() => {
     if (state.status === "redirect") router.replace(state.href as never);
-    // A signed-in step of the new flow (Agreement on): the invite attribution
-    // may start (S9). Not Welcome or Email: a sign-in there that resolves to
-    // the old flow or straight to the claim attributes there, as before.
-    if (state.status === "ready" && target !== "welcome" && target !== "email") markFlowReady?.();
+    // A step after the legal acceptance (About you on): the invite
+    // attribution may start (S9; moved after Agree by the QA fix,
+    // jits-643p.9). Never Welcome or Email (a sign-in there that resolves to
+    // the old flow or straight to the claim attributes there, as before), and
+    // not Agreement: nothing is recorded before the athlete has agreed.
+    if (state.status === "ready" && ATTRIBUTION_STEPS.has(target)) markFlowReady?.();
     if (state.status === "ready" && target !== "resolver" && !tracked.current) {
       tracked.current = true;
       track("onboarding_step_viewed", {

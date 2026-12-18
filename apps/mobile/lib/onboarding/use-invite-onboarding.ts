@@ -8,11 +8,14 @@
  *    routing and `has_invite`).
  *  - Attribution: `useInviteAttribution`, exactly as `app/invite-setup.tsx`
  *    runs it (once per user and invite for the provider's life, the push
- *    hold, the wrong-code redirect to code entry). It starts at the first
- *    signed-in step screen the guard lets render (`markFlowReady`; Agreement
- *    on, never Welcome or Email), so a run the guard sends to the old flow,
- *    or an existing athlete signing in straight to the claim, never counts a
- *    code twice.
+ *    hold, the wrong-code redirect to code entry). It starts only once the
+ *    legal acceptance is recorded: at the first step after Agreement the
+ *    guard lets render (`markFlowReady`; About you, Your game, Where you
+ *    train or You're in; never Welcome, Email or Agreement), so nothing is
+ *    recorded for an athlete who has not agreed, and a run the guard sends to
+ *    the old flow, or an existing athlete signing in straight to the claim,
+ *    never counts a code twice. Once per flow: Back to Agreement and forward
+ *    again does not repeat it.
  *  - The inviter's gym: `useInviteHomeGym`'s `get_my_inviter_gym`, started
  *    once attribution is recorded and only when an invite is pending on this
  *    device (the old non-invite wizard never asks for it either).
@@ -38,8 +41,10 @@ export interface InviteOnboarding {
   loaded: boolean;
   /** The inviter's gym lookup (`status: "pending"` until it settles). */
   home: ReturnType<typeof useInviteHomeGym>;
-  /** A step screen passed the guard on the new flow: attribution may start. */
+  /** A step after Agreement passed the guard on the new flow: attribution may start. */
   markFlowReady: () => void;
+  /** `markFlowReady` has run: attribution has started (or had nothing to do). */
+  flowReady: boolean;
   /** The inviter lookup has been sent (the 3 s wait on Where you train runs from here). */
   lookupStarted: boolean;
   /** The attribution call has finished, whichever way it went. */
@@ -84,8 +89,8 @@ export function InviteOnboardingProvider({ children }: { children: React.ReactNo
   });
 
   const value = React.useMemo(
-    () => ({ pending, loaded, home, markFlowReady, lookupStarted, attributionSettled }),
-    [pending, loaded, home, markFlowReady, lookupStarted, attributionSettled],
+    () => ({ pending, loaded, home, markFlowReady, flowReady, lookupStarted, attributionSettled }),
+    [pending, loaded, home, markFlowReady, flowReady, lookupStarted, attributionSettled],
   );
   return React.createElement(InviteOnboardingContext.Provider, { value }, children);
 }
@@ -104,8 +109,9 @@ export function useInviteOnboarding(): InviteOnboarding | null {
  *    still running), it waits without the lookup's timer: on a relaunch
  *    straight onto this step, attribution runs first and must not eat the
  *    lookup's wait. A hung attribution call is capped instead: if the lookup
- *    has not started `INVITER_GYM_ATTRIBUTION_CAP_MS` after the invite was
- *    first seen (loaded and pending), the standard step (S10).
+ *    has not started `INVITER_GYM_ATTRIBUTION_CAP_MS` after attribution
+ *    could first start here (invite loaded and pending, flow ready), the
+ *    standard step (S10).
  *  - Attribution finished without starting the lookup (a wrong or throttled
  *    code on its way back to code entry, or a failed call): the standard
  *    step at once, there is nothing to wait for.
@@ -129,10 +135,11 @@ export function useTrainInviterGym(): {
     };
   }
   // The cap on a hung attribution: armed once the invite is loaded and
-  // pending, it decides the standard step only if the lookup never started.
+  // pending and attribution may start (flow ready), it decides the standard
+  // step only if the lookup never started.
   const lookupStartedRef = React.useRef(lookupStarted);
   lookupStartedRef.current = lookupStarted;
-  const capArmed = flow !== null && flow.loaded && flow.pending !== null;
+  const capArmed = flow !== null && flow.loaded && flow.pending !== null && flow.flowReady;
   React.useEffect(() => {
     if (!capArmed) return;
     const timer = setTimeout(() => {

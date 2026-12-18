@@ -2,7 +2,8 @@
  * jits-643p.8 (S9, specs/signup-gk 5.2): the invite path through the new
  * signup. The provider on the `/onboarding` stack records the invite
  * attribution once for the whole flow (as app/invite-setup.tsx does, through
- * useInviteAttribution), only once a step passes the guard, then reads the
+ * useInviteAttribution), only once a step after Agreement passes the guard
+ * (the guard decides which steps may; see onboarding-guard.test), then reads the
  * inviter's gym. It writes no gym: the only gym write is Finish on Where you
  * train, so Your game can never activate an invitee early. Where you train
  * reads the inviter's gym through useTrainInviterGym, decided once.
@@ -47,7 +48,7 @@ const INVITER = {
   gym: { id: "g-tor", name: "Toronto BJJ Academy", status: "active", city_label: "Toronto, ON, Canada" },
 };
 
-/** A step screen: it passes the guard (marks the flow ready) on mount. */
+/** A step screen after Agreement: it passes the guard (marks the flow ready) on mount. */
 function Step({ name }: { name: string }) {
   const flow = useInviteOnboarding();
   const markFlowReady = flow?.markFlowReady;
@@ -85,7 +86,7 @@ it("attributes once for the whole flow after a step passes the guard, reads the 
 
   view.rerender(
     <InviteOnboardingProvider>
-      <Step name="agreement" />
+      <Step name="about" />
     </InviteOnboardingProvider>,
   );
   await waitFor(() => expect(mockInviterGym).toHaveBeenCalledTimes(1));
@@ -93,7 +94,7 @@ it("attributes once for the whole flow after a step passes the guard, reads the 
   expect(mockAttribution).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ token: TOKEN }));
 
   // The next steps mount and unmount under the same provider: no second attribution.
-  for (const name of ["about", "game", "train"]) {
+  for (const name of ["game", "train", "done"]) {
     view.rerender(
       <InviteOnboardingProvider>
         <Step key={name} name={name} />
@@ -111,7 +112,7 @@ it("waits for a signed-in user (a session restored under a ready step attributes
   mockUser = null;
   const view = render(
     <InviteOnboardingProvider>
-      <Step name="agreement" />
+      <Step name="about" />
     </InviteOnboardingProvider>,
   );
   await act(() => new Promise<void>((r) => setTimeout(r, 30)));
@@ -119,7 +120,7 @@ it("waits for a signed-in user (a session restored under a ready step attributes
   mockUser = { id: "u1" };
   view.rerender(
     <InviteOnboardingProvider>
-      <Step name="agreement" />
+      <Step name="about" />
     </InviteOnboardingProvider>,
   );
   await waitFor(() => expect(mockAttribution).toHaveBeenCalledTimes(1));
@@ -128,7 +129,7 @@ it("waits for a signed-in user (a session restored under a ready step attributes
 it("no pending invite: no attribution and no inviter lookup (the old wizard never asks either)", async () => {
   render(
     <InviteOnboardingProvider>
-      <Step name="agreement" />
+      <Step name="about" />
       <TrainProbe />
     </InviteOnboardingProvider>,
   );
@@ -142,7 +143,7 @@ it("a wrong code clears the invite and goes back to code entry", async () => {
   await withPending({ code: "K7Q4M2" }, "code");
   render(
     <InviteOnboardingProvider>
-      <Step name="agreement" />
+      <Step name="about" />
     </InviteOnboardingProvider>,
   );
   await waitFor(() =>
@@ -363,6 +364,41 @@ describe("useTrainInviterGym", () => {
       for (let i = 0; i < 8; i++) await act(async () => {});
       expect(mockInviterGym).toHaveBeenCalledTimes(1);
       expect(screen.getByTestId("train-probe").props.children).toBe("Toronto BJJ Academy");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("the attribution cap counts from the flow being ready, not from Where you train's mount", async () => {
+    jest.useFakeTimers();
+    try {
+      mockAttribution.mockReturnValue(new Promise(() => {}));
+      await withPending({ token: TOKEN }, "universal_link");
+      const view = render(
+        <InviteOnboardingProvider>
+          <TrainProbe />
+        </InviteOnboardingProvider>,
+      );
+      for (let i = 0; i < 5; i++) await act(async () => {});
+      await act(async () => {
+        jest.advanceTimersByTime(INVITER_GYM_ATTRIBUTION_CAP_MS * 2);
+      });
+      expect(screen.getByTestId("train-probe").props.children).toBe("waiting");
+      view.rerender(
+        <InviteOnboardingProvider>
+          <Step name="train" />
+          <TrainProbe />
+        </InviteOnboardingProvider>,
+      );
+      for (let i = 0; i < 5; i++) await act(async () => {});
+      await act(async () => {
+        jest.advanceTimersByTime(INVITER_GYM_ATTRIBUTION_CAP_MS - 1);
+      });
+      expect(screen.getByTestId("train-probe").props.children).toBe("waiting");
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(screen.getByTestId("train-probe").props.children).toBe("standard");
     } finally {
       jest.useRealTimers();
     }

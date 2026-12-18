@@ -269,6 +269,30 @@ describe("with a pending invite (jits-643p.8 S9)", () => {
     await waitFor(() => expect(mockInviterGym).toHaveBeenCalledTimes(1));
   });
 
+  it("Agreement never starts the attribution; About you does once the acceptance is on file (QA fix)", async () => {
+    mockGetMyLegalAcceptance.mockResolvedValue(
+      acceptance({ hasAcceptance: false, isCurrent: false, termsVersion: null, privacyVersion: null }),
+    );
+    const view = render(
+      <InviteOnboardingProvider>
+        <OnboardingAgreementScreen />
+      </InviteOnboardingProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId("onboarding-agreement")).toBeTruthy());
+    expect(screen.getByTestId("invite-banner")).toBeTruthy();
+    await act(() => new Promise<void>((r) => setTimeout(r, 30)));
+    expect(mockAttribution).not.toHaveBeenCalled();
+
+    // Agree recorded the acceptance; the resolver moves on to About you.
+    mockGetMyLegalAcceptance.mockResolvedValue(acceptance());
+    view.rerender(
+      <InviteOnboardingProvider>
+        <OnboardingAboutScreen />
+      </InviteOnboardingProvider>,
+    );
+    await waitFor(() => expect(mockAttribution).toHaveBeenCalledTimes(1));
+  });
+
   it("Welcome never starts the attribution, even after a sign-in there (the resolver decides first)", async () => {
     mockAuth = { ...mockAuth, user: null, athlete: null };
     const view = render(

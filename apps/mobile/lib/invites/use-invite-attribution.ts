@@ -21,8 +21,9 @@ interface Options {
   /**
    * Optional: runs once the attribution call has finished, whichever way it
    * went (after `onAttributed` when that ran, or on the wrong-code redirect,
-   * or a rejected call, which is reported, not rethrown). The new signup's Where you train uses it to stop waiting for
-   * an inviter lookup that will never start (S9).
+   * or an unexpected exception, which is reported, not rethrown). The new
+   * signup's Where you train uses it to stop waiting for an inviter lookup
+   * that will never start (S9).
    */
   onSettled?: () => void;
 }
@@ -69,8 +70,11 @@ export function useInviteAttribution({ userId, pending, loaded, onAttributed, on
           firstTouchAt: pending.first_touch_at,
         });
       } catch (e) {
-        // A thrown call (offline, a client bug): settle so no screen waits on
-        // it, and report it rather than leave an unhandled rejection (S10).
+        // `recordInviteAttribution` returns a Result and does not throw (an
+        // offline call comes back as `ok: false` above). This catch is only
+        // for an unexpected exception (a client bug): settle so no screen
+        // waits on it, and report it rather than leave an unhandled rejection
+        // (S10).
         onSettledRef.current?.();
         captureException(e, { where: "recordInviteAttribution" });
         return;
