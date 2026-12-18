@@ -36,6 +36,7 @@ import {
 import { __setReduceMotionForTests, duration, haptics } from "@/lib/motion";
 import { darkTokens } from "@/lib/tokens";
 import { SEGMENT, ThemeSwitch } from "@/components/ui/elo-system/theme-switch";
+import { THEME_DIP_SWAP_TIMEOUT_MS } from "@/lib/theme/theme-dip";
 import { AccountSection } from "@/components/profile/account-section";
 
 const mockWithTiming = withTiming as jest.Mock;
@@ -151,6 +152,81 @@ describe("the dip", () => {
     expect(mockWithTiming).not.toHaveBeenCalled();
     expect(setScheme).toHaveBeenLastCalledWith("dark");
     expect(select).toHaveBeenCalledTimes(1);
+  });
+
+  it("a second tap during the fade in wins: Light then Dark applies Dark, and the dip ends", async () => {
+    jest.useFakeTimers();
+    try {
+      await mount(<ThemeSwitch />, "dark");
+      // Hold the fade in open: the swap waits until it completes.
+      let fadeInDone: ((finished: boolean) => void) | undefined;
+      mockWithTiming.mockClear();
+      mockWithTiming.mockImplementationOnce((to: number, _cfg: unknown, cb: (finished: boolean) => void) => {
+        fadeInDone = cb;
+        return to;
+      });
+      setScheme.mockClear();
+
+      await act(async () => {
+        fireEvent.press(screen.getByTestId("theme-switch-light"));
+      });
+      await act(async () => {
+        fireEvent.press(screen.getByTestId("theme-switch-dark"));
+      });
+      // Still covering: nothing applied yet, one fade in only.
+      expect(setScheme).not.toHaveBeenCalled();
+      expect(mockWithTiming).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId("theme-switch-dark").props.accessibilityState).toEqual({ checked: true });
+
+      // The fade in completes: the latest choice (Dark) is applied, never Light.
+      act(() => fadeInDone!(true));
+      expect(setScheme).toHaveBeenCalledTimes(1);
+      expect(setScheme).toHaveBeenLastCalledWith("dark");
+      await expect(AsyncStorage.getItem(THEME_STORAGE_KEY)).resolves.toBe("dark");
+
+      // Dark was already on screen, so nothing re-renders: the swap timeout
+      // lifts the veil, not before.
+      act(() => jest.advanceTimersByTime(THEME_DIP_SWAP_TIMEOUT_MS - 1));
+      expect(mockWithTiming).toHaveBeenCalledTimes(1);
+      act(() => jest.advanceTimersByTime(1));
+      expect(mockWithTiming).toHaveBeenCalledTimes(2);
+      expect(mockWithTiming.mock.calls[1][0]).toBe(0);
+
+      // Back to idle: the next change dips again from the start.
+      mockWithTiming.mockClear();
+      await act(async () => {
+        fireEvent.press(screen.getByTestId("theme-switch-light"));
+      });
+      expect(mockWithTiming.mock.calls.map(([to]) => to)).toEqual([1, 0]);
+      expect(setScheme).toHaveBeenLastCalledWith("light");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("the swap waits 300 ms for the new theme to render before lifting the veil", () => {
+    expect(THEME_DIP_SWAP_TIMEOUT_MS).toBe(300);
+  });
+
+  it("Light or Dark to Auto always dips (the phone cannot be read under an override)", async () => {
+    // Light on a light phone, then Auto: the phone may have gone dark while
+    // Light was on, and the OS reports only the override, so dip.
+    jest.useFakeTimers();
+    try {
+      await mount(<ThemeSwitch />, "light");
+      mockWithTiming.mockClear();
+      await act(async () => {
+        fireEvent.press(screen.getByTestId("theme-switch-system"));
+      });
+      expect(mockWithTiming.mock.calls.map(([to]) => to)).toEqual([1]);
+      expect(setScheme).toHaveBeenLastCalledWith("system");
+      // Here the phone was light after all: nothing re-renders, and the swap
+      // timeout lifts the veil.
+      act(() => jest.advanceTimersByTime(THEME_DIP_SWAP_TIMEOUT_MS));
+      expect(mockWithTiming.mock.calls.map(([to]) => to)).toEqual([1, 0]);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("does not dip when the scheme on screen does not change", async () => {

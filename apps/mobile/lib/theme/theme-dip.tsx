@@ -8,7 +8,9 @@
  * `duration.instant`. On the UI thread (Reanimated). Under Reduce Motion the
  * swap is an instant cut (the caller's haptic still plays). A change that
  * resolves to the scheme already on screen (Auto on a phone already in that
- * appearance) is a plain swap with no dip. It never runs on mount or when the
+ * appearance) is a plain swap with no dip. A change from Light or Dark to
+ * Auto always dips: with an override on, the phone's own appearance cannot be
+ * read, so the change may be visible. It never runs on mount or when the
  * phone itself changes appearance under Auto (iOS cuts; we follow).
  *
  * The OTA fallback for the 240 ms true crossfade, which needs a snapshot
@@ -29,6 +31,7 @@ import { darkTokens, lightTokens } from "../tokens";
 import { ThemeChangeContext } from "./theme-change-context";
 import {
   applyColorScheme,
+  canPredictScheme,
   getThemePreference,
   notePhoneScheme,
   predictScheme,
@@ -42,6 +45,15 @@ type Phase = "idle" | "in" | "swapping" | "out";
 
 const voidOf = (s: ColorScheme) => (s === "dark" ? darkTokens.bgPrimary : lightTokens.bgPrimary);
 const timing = { duration: duration.instant, easing: easing.linear };
+/**
+ * Not a motion duration (no animation runs for it): the longest the veil
+ * stays covered after the swap waiting for the new theme to render. The
+ * fade out normally starts as soon as the new scheme renders; this only
+ * lifts the veil when nothing re-renders (the scheme did not change after
+ * all). Long enough for a slow Android re-render, so a late swap is never
+ * uncovered in the old theme.
+ */
+export const THEME_DIP_SWAP_TIMEOUT_MS = 300;
 
 export function ThemeDip({ children }: { children: React.ReactNode }) {
   const scheme = useResolvedColorScheme();
@@ -77,11 +89,16 @@ export function ThemeDip({ children }: { children: React.ReactNode }) {
     // under an override), nothing re-renders: lift the veil anyway.
     fallback.current = setTimeout(() => {
       if (phase.current === "swapping") fadeOut();
-    }, duration.instant);
+    }, THEME_DIP_SWAP_TIMEOUT_MS);
   }, [fadeOut]);
 
   React.useEffect(() => {
-    if (phase.current === "swapping") fadeOut();
+    if (phase.current === "swapping") {
+      // The veil lifts in the theme that actually rendered (the swap's guess
+      // can be wrong when the phone changed under an override).
+      setVeil(scheme);
+      fadeOut();
+    }
     if (phase.current === "idle") setVeil(scheme);
     if (phase.current !== "in" && getThemePreference() === "system") notePhoneScheme(scheme);
   }, [scheme, fadeOut]);
@@ -99,7 +116,8 @@ export function ThemeDip({ children }: { children: React.ReactNode }) {
       const write = storeThemePreference(pref);
       if (phase.current === "in") return write;
       const from = live.current.scheme;
-      if (phase.current !== "idle" || live.current.reduceMotion || predictScheme(pref) === from) {
+      const unchanged = canPredictScheme(pref) && predictScheme(pref) === from;
+      if (phase.current !== "idle" || live.current.reduceMotion || unchanged) {
         applyColorScheme(pref);
         return write;
       }

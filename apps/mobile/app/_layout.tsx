@@ -67,7 +67,9 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 // Theme: follow the phone unless the athlete picked Light or Dark (spec
 // signup-gk 8.1; stored choices are kept as is, no migration). Restore the
 // stored preference now, while the native splash is up, and render nothing
-// themed until it settles (bounded at 400 ms, falling back to Auto), so the
+// themed until it settles: the stored choice is applied AND NativeWind
+// reports it (on a device that lands on the native appearance event, a frame
+// or more later). Bounded at 400 ms in all, falling back to Auto, so the
 // first themed frame is already in the athlete's theme.
 void restoreThemePreference();
 

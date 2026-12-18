@@ -9,8 +9,12 @@
  *   as is (no migration; owner decision O3).
  * - `restoreThemePreference()` runs at module scope in `app/_layout.tsx`, and
  *   the root layout renders nothing themed until it settles, so the first
- *   themed frame is already in the athlete's theme. The read is bounded by a
- *   400 ms timeout that falls back to `"system"`; if the read lands later,
+ *   themed frame is already in the athlete's theme. It settles once
+ *   NativeWind itself reports the restored scheme: on a device NativeWind
+ *   only moves on the native appearance event, a frame or more after
+ *   `colorScheme.set`, so applying the scheme is not enough to open the gate.
+ *   The whole restore (read plus that wait) is bounded by a 400 ms budget;
+ *   a read slower than that falls back to `"system"`, and if it lands later
  *   the saved choice is still applied (unless the athlete picked one since).
  * - The cached value lives at module level and is read with
  *   `useSyncExternalStore`, so every reader agrees on the first render.
@@ -38,10 +42,14 @@ let userChose = false;
 let restorePromise: Promise<ThemePreference> | null = null;
 /**
  * The phone's own appearance, best known. Read before any override is
- * applied, then kept current while the preference is `"system"` (with an
- * override in place the OS reports the override, not the phone).
+ * applied, re-read whenever no override is in place, and kept current while
+ * the preference is `"system"`. With an override in place (Light or Dark
+ * applied) iOS and Android report the override, not the phone, so this is
+ * only the last known value then (see `canPredictScheme`).
  */
 let phoneScheme: ColorScheme = readAppearance();
+/** The preference last handed to NativeWind (`null` before the restore). */
+let applied: ThemePreference | null = null;
 const listeners = new Set<() => void>();
 
 function readAppearance(): ColorScheme {
@@ -65,7 +73,35 @@ function subscribe(cb: () => void) {
 
 /** Sets the NativeWind scheme (and the native window override) to `pref`. */
 export function applyColorScheme(pref: ThemePreference): void {
+  applied = pref;
   colorScheme.set(pref);
+}
+
+/**
+ * Calls `done` once NativeWind's own scheme is `target`, or at `deadline`
+ * (a `Date.now()` time), whichever comes first. On a device NativeWind
+ * (react-native-css-interop) only updates its scheme on the native
+ * appearance event, a frame or more after `colorScheme.set`; in tests the
+ * set is immediate, so this calls `done` at once.
+ */
+function whenNativeWindSchemeIs(target: ColorScheme, deadline: number, done: () => void): void {
+  let finished = false;
+  let frame: number | null = null;
+  let cap: ReturnType<typeof setTimeout> | null = null;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    if (cap !== null) clearTimeout(cap);
+    if (frame !== null) cancelAnimationFrame(frame);
+    done();
+  };
+  const check = () => {
+    frame = null;
+    if (colorScheme.get() === target) finish();
+    else if (!finished) frame = requestAnimationFrame(check);
+  };
+  check();
+  if (!finished) cap = setTimeout(finish, Math.max(0, deadline - Date.now()));
 }
 
 function setCached(pref: ThemePreference) {
@@ -85,13 +121,17 @@ async function readStored(): Promise<ThemePreference | null> {
 
 /**
  * Restores the stored preference and applies it. Idempotent: every call
- * returns the first call's promise. Resolves within `timeoutMs` (with
- * `"system"` when the read is slower), and always marks the theme restored.
+ * returns the first call's promise. Marks the theme restored (and resolves)
+ * once NativeWind reports the restored scheme, or when the `timeoutMs`
+ * budget runs out, whichever comes first; a read slower than the budget
+ * restores `"system"`. It always settles: a failed read counts as nothing
+ * stored.
  */
 export function restoreThemePreference(
   timeoutMs: number = THEME_RESTORE_TIMEOUT_MS,
 ): Promise<ThemePreference> {
   if (restorePromise) return restorePromise;
+  const deadline = Date.now() + timeoutMs;
   restorePromise = new Promise<ThemePreference>((resolve) => {
     let settled = false;
     const settle = (pref: ThemePreference) => {
@@ -100,9 +140,13 @@ export function restoreThemePreference(
         setCached(pref);
         applyColorScheme(pref);
       }
-      restored = true;
-      emit();
-      resolve(preference);
+      // Hold the gate until NativeWind has actually switched, so the first
+      // themed frame is not one frame of the wrong theme (capped).
+      whenNativeWindSchemeIs(predictScheme(preference), deadline, () => {
+        restored = true;
+        emit();
+        resolve(preference);
+      });
     };
     const timer = setTimeout(() => {
       if (!settled) settle(DEFAULT_THEME_PREFERENCE);
@@ -161,13 +205,31 @@ export function notePhoneScheme(scheme: ColorScheme): void {
   phoneScheme = scheme;
 }
 
+/** True while no Light or Dark override is applied, so the OS reports the phone. */
+function followingPhone(): boolean {
+  return applied === null || applied === "system";
+}
+
 /**
  * The scheme `pref` will resolve to. For `"system"` this is the phone's
- * last known appearance, which can be stale if the phone changed while an
- * override was on; callers only use it to skip a dip that changes nothing.
+ * appearance: read fresh from the OS when no override is in place, else the
+ * last known value, which is stale if the phone changed while Light or Dark
+ * was on (check `canPredictScheme` first).
  */
 export function predictScheme(pref: ThemePreference): ColorScheme {
-  return pref === "system" ? phoneScheme : pref;
+  if (pref !== "system") return pref;
+  if (followingPhone()) phoneScheme = readAppearance();
+  return phoneScheme;
+}
+
+/**
+ * False when `pref` is `"system"` while a Light or Dark override is
+ * applied: the OS then reports the override, so the phone's own appearance
+ * cannot be read until the override is lifted. A caller deciding whether a
+ * change is visible (the dip) must assume it is.
+ */
+export function canPredictScheme(pref: ThemePreference): boolean {
+  return pref !== "system" || followingPhone();
 }
 
 /** Tests only: forget the restore and the cached choice. */
@@ -176,6 +238,7 @@ export function __resetThemePreferenceForTests(): void {
   restored = false;
   userChose = false;
   restorePromise = null;
+  applied = null;
   phoneScheme = readAppearance();
   emit();
 }
