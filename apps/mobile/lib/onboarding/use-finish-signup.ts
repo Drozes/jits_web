@@ -9,12 +9,14 @@ import type { WizardValues } from "@/components/profile-setup/types";
 import { toast } from "@/components/ui/toast";
 import { trackOnce } from "@/lib/analytics";
 import { useAuth } from "@/lib/auth/hooks";
+import { deferPushUntilFirstMatch } from "@/lib/invites/pending-invite";
 import { planGymInstagramWrite, type GymInstagramField } from "@/lib/profile-setup/gym-instagram";
 import { youJoined } from "@/lib/profile-setup/gym-copy";
 import { homeGymErrorMessage, homeGymInput, type SetupSubmitOutcome } from "@/lib/profile-setup/use-setup-submit";
 import { supabase } from "@/lib/supabase/client";
 import { ONBOARDING_STEP_HREF } from "./routes";
 import { markJustActivated } from "./session";
+import { settleWithin } from "./settle-within";
 
 /** What "Where you train" holds: City and the home gym choice. */
 export type TrainValues = Pick<WizardValues, "city" | "gymId" | "gymInstagram" | "gym" | "newGym">;
@@ -48,7 +50,11 @@ async function writeGymInstagram(values: TrainValues, field: GymInstagramField):
  * agent; the backend trigger activates), the optional gym Instagram, then the
  * activation check on the fresh guard row (`getCurrentAthleteResult`).
  * There is no typed wrapper for the athlete UPDATE yet; it mirrors the old
- * submit's write. On success it marks this session
+ * submit's write. Right before the activating gym write it re-arms the push
+ * hold (`deferPushUntilFirstMatch`, bounded by `settleWithin`, never
+ * blocking): the hold set at Agreement may be from another device or past
+ * its 4-day cap, and without it the OS prompt would land over You're in and
+ * "Not now" would hold nothing. On success it marks this session
  * "just activated" BEFORE refreshing the auth athlete, so You're in's guard
  * resolves to Done, and replaces to `/onboarding/done`.
  */
@@ -58,6 +64,9 @@ export function useFinishSignup(gymInstagram: GymInstagramField) {
   const [finishing, setFinishing] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const inFlight = React.useRef(false);
+  // Whether the error on screen came from the gym call (the old flow's
+  // gymErrorShown in lib/profile-setup/use-setup-submit.ts).
+  const gymErrorShown = React.useRef(false);
 
   const run = async (values: TrainValues): Promise<SetupSubmitOutcome> => {
     const gymInput = homeGymInput(values as WizardValues);
@@ -73,9 +82,13 @@ export function useFinishSignup(gymInstagram: GymInstagramField) {
       setError(FINISH_COPY.saveFailed);
       return { ok: false };
     }
+    // The gym write activates the athlete: hold the OS push prompt for
+    // You're in first. A failed or hung storage write never blocks Finish.
+    await settleWithin(deferPushUntilFirstMatch());
     const gymRes = await setMyHomeGym(supabase, gymInput);
     if (!gymRes.ok) {
       setError(homeGymErrorMessage(gymRes.error));
+      gymErrorShown.current = true;
       return { ok: false, code: gymRes.error.code };
     }
     const joined = gymRes.data.outcome === "joined" ? (gymRes.data.gym?.name ?? null) : null;
@@ -109,6 +122,7 @@ export function useFinishSignup(gymInstagram: GymInstagramField) {
     inFlight.current = true;
     setFinishing(true);
     setError(null);
+    gymErrorShown.current = false;
     try {
       return await run(values);
     } catch {
@@ -120,6 +134,11 @@ export function useFinishSignup(gymInstagram: GymInstagramField) {
     }
   };
 
-  const clearError = React.useCallback(() => setError(null), []);
-  return { finish, finishing, error, clearError };
+  /** Clears the error only when it came from the gym call; save and activation errors stay. */
+  const clearGymError = React.useCallback(() => {
+    if (!gymErrorShown.current) return;
+    gymErrorShown.current = false;
+    setError(null);
+  }, []);
+  return { finish, finishing, error, clearGymError };
 }

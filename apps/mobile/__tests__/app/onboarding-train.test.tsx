@@ -100,6 +100,7 @@ jest.mock("@/components/ui/toast", () => ({ toast: { success: jest.fn(), info: j
 
 import OnboardingTrainScreen from "@/app/onboarding/train";
 import { clearJustActivated, wasJustActivated } from "@/lib/onboarding/session";
+import { GYM_COPY } from "@/lib/profile-setup/gym-copy";
 
 const TORONTO = "Toronto, ON, Canada";
 const PENDING = { id: "a1", status: "pending", first_name: "Ana", last_name: "Silva", city: TORONTO };
@@ -260,4 +261,35 @@ it("Back goes to the previous step", () => {
   render(<OnboardingTrainScreen />);
   fireEvent.press(screen.getByLabelText("Back"));
   expect(mockBack).toHaveBeenCalled();
+});
+
+describe("the error line on a new gym choice", () => {
+  async function pickG1ThenFreeAgent() {
+    render(<OnboardingTrainScreen />);
+    fireEvent.press(screen.getByTestId("train-gym"));
+    await waitFor(() => expect(calls("search_gyms").length).toBeGreaterThan(0));
+    await sleep(60);
+    fireEvent.press(screen.getByTestId("train-gym-option-g1"));
+    fireEvent.press(screen.getByTestId("train-free-agent"));
+  }
+
+  it("a gym refusal clears when the athlete picks another gym", async () => {
+    mockHandlers.set_my_home_gym = () => ({ data: null, error: { code: "XX000", message: "boom" } });
+    await pickG1ThenFreeAgent();
+    await pressFinish();
+    await waitFor(() => expect(screen.getByText(GYM_COPY.gymSaveFailed)).toBeTruthy());
+    fireEvent.press(screen.getByTestId("train-gym-picked"));
+    await waitFor(() => expect(screen.queryByText(GYM_COPY.gymSaveFailed)).toBeNull());
+  });
+
+  it("an activation error stays when the gym choice changes", async () => {
+    mockGetCurrentAthleteResult.mockResolvedValue({ ok: true, data: { ...PENDING, status: "pending" } });
+    await pickG1ThenFreeAgent();
+    await pressFinish();
+    const copy = "Profile saved but activation failed. Please try again.";
+    await waitFor(() => expect(screen.getByText(copy)).toBeTruthy());
+    fireEvent.press(screen.getByTestId("train-gym-picked"));
+    await sleep(20);
+    expect(screen.getByText(copy)).toBeTruthy();
+  });
 });

@@ -4,11 +4,13 @@
  * the gym, free agent or new unlisted gym, checks activation on the fresh
  * guard row, tracks athlete_activated with source "onboarding", marks the
  * session "just activated" BEFORE refreshing the auth athlete, and replaces
- * to You're in.
+ * to You're in. Before the activating gym write it re-arms the push hold,
+ * bounded so a failed or hung storage write never blocks Finish.
  *
  * Source: apps/mobile/lib/onboarding/use-finish-signup.ts
  */
 import { act, renderHook } from "@testing-library/react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const mockUpdates: { table: string; payload: Record<string, unknown>; id?: unknown }[] = [];
 let mockUpdateError: unknown = null;
@@ -59,6 +61,8 @@ jest.mock("@/components/ui/toast", () => ({
 import { FINISH_COPY, useFinishSignup, type TrainValues } from "@/lib/onboarding/use-finish-signup";
 import { clearJustActivated, wasJustActivated } from "@/lib/onboarding/session";
 import type { GymInstagramField } from "@/lib/profile-setup/gym-instagram";
+import { DEFER_PUSH_KEY, isPushDeferred } from "@/lib/invites/pending-invite";
+import { DEVICE_WRITE_BUDGET_MS } from "@/lib/onboarding/settle-within";
 
 const HIDDEN: GymInstagramField = { visible: false, readOnly: false, storedHandle: null, canManage: false };
 const CITY = "Toronto, ON, Canada";
@@ -75,8 +79,10 @@ function setup(field: GymInstagramField = HIDDEN) {
   return renderHook(() => useFinishSignup(field));
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  jest.restoreAllMocks();
   jest.clearAllMocks();
+  await AsyncStorage.clear();
   mockUpdates.length = 0;
   mockMarkedAtRefresh.length = 0;
   mockUpdateError = null;
@@ -215,4 +221,93 @@ it("the Gym Instagram a member typed for a gym with none is written after the gy
     mockSetGymInstagramHandle.mock.invocationCallOrder[0],
   );
   expect(mockReplace).toHaveBeenCalledWith("/onboarding/done");
+});
+
+describe("push hold", () => {
+  it("re-arms the hold before the activating gym write, so the OS prompt waits past You're in", async () => {
+    expect(await isPushDeferred()).toBe(false);
+    let heldAtGymWrite: boolean | null = null;
+    mockSetMyHomeGym.mockImplementation(async () => {
+      heldAtGymWrite = await isPushDeferred();
+      return { ok: true, data: { outcome: "free_agent", gym: null } };
+    });
+    const { result } = setup();
+    await act(async () => {
+      await result.current.finish(freeAgent);
+    });
+    expect(heldAtGymWrite).toBe(true);
+    expect(await isPushDeferred()).toBe(true);
+    expect(mockReplace).toHaveBeenCalledWith("/onboarding/done");
+  });
+
+  it("a stale hold (past the 4-day cap) is re-armed too", async () => {
+    await AsyncStorage.setItem(DEFER_PUSH_KEY, String(Date.now() - 5 * 24 * 60 * 60 * 1000));
+    expect(await isPushDeferred()).toBe(false);
+    const { result } = setup();
+    await act(async () => {
+      await result.current.finish(freeAgent);
+    });
+    expect(await isPushDeferred()).toBe(true);
+  });
+
+  it("a failing hold write never blocks Finish", async () => {
+    jest.spyOn(AsyncStorage, "setItem").mockRejectedValueOnce(new Error("disk full"));
+    const { result } = setup();
+    let res: unknown;
+    await act(async () => {
+      res = await result.current.finish(freeAgent);
+    });
+    expect(res).toEqual({ ok: true });
+    expect(mockSetMyHomeGym).toHaveBeenCalledTimes(1);
+    expect(mockReplace).toHaveBeenCalledWith("/onboarding/done");
+  });
+
+  it("a hung hold write gives way after the budget and Finish goes on", async () => {
+    jest.useFakeTimers();
+    try {
+      jest.spyOn(AsyncStorage, "setItem").mockImplementationOnce(() => new Promise<void>(() => {}));
+      const { result } = setup();
+      let res: unknown;
+      let pending!: Promise<unknown>;
+      await act(async () => {
+        pending = result.current.finish(freeAgent);
+      });
+      expect(mockSetMyHomeGym).not.toHaveBeenCalled();
+      await act(async () => {
+        jest.advanceTimersByTime(DEVICE_WRITE_BUDGET_MS);
+        res = await pending;
+      });
+      expect(res).toEqual({ ok: true });
+      expect(mockSetMyHomeGym).toHaveBeenCalledTimes(1);
+      expect(mockReplace).toHaveBeenCalledWith("/onboarding/done");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+describe("clearGymError", () => {
+  it("clears a gym refusal", async () => {
+    mockSetMyHomeGym.mockResolvedValue({
+      ok: false,
+      error: { code: "GYM_EXISTS", message: "That gym is already listed.", hint: "gym_exists" },
+    });
+    const { result } = setup();
+    await act(async () => {
+      await result.current.finish(unlisted);
+    });
+    expect(result.current.error).toBe("That gym is already listed.");
+    act(() => result.current.clearGymError());
+    expect(result.current.error).toBeNull();
+  });
+
+  it("keeps a save or activation error", async () => {
+    mockGetCurrentAthleteResult.mockResolvedValue({ ok: true, data: { ...ACTIVE_ROW, status: "pending" } });
+    const { result } = setup();
+    await act(async () => {
+      await result.current.finish(freeAgent);
+    });
+    act(() => result.current.clearGymError());
+    expect(result.current.error).toBe(FINISH_COPY.activationFailed);
+  });
 });

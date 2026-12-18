@@ -65,9 +65,10 @@ function TrainForm() {
     stillWanted: !!values.city.trim() && values.city === location.prefilledCity && !values.gymId,
   });
   const gymInstagram = gymInstagramField(values.gymId, values.gym ?? null, data.access);
-  const { finish, finishing, error, clearError } = useFinishSignup(gymInstagram);
+  const { finish, finishing, error, clearGymError } = useFinishSignup(gymInstagram);
   // A gym refusal is about the choice it was made for: drop it on a new pick.
-  React.useEffect(clearError, [values.gymId, values.newGym, clearError]);
+  // Save and activation errors stay; on mount there is no gym error to clear.
+  React.useEffect(clearGymError, [values.gymId, values.newGym, clearGymError]);
 
   const onFinish = async () => {
     const res = await finish(values);

@@ -60,6 +60,7 @@ import OnboardingDoneScreen from "@/app/onboarding/done";
 import { __resetSignupFlagForTests } from "@/lib/onboarding/signup-flow-flag";
 import { clearJustActivated, markJustActivated, wasJustActivated } from "@/lib/onboarding/session";
 import { deferPushUntilFirstMatch, isPushDeferred } from "@/lib/invites/pending-invite";
+import { DEVICE_WRITE_BUDGET_MS } from "@/lib/onboarding/settle-within";
 
 const ACTIVE = { id: "a1", status: "active", first_name: "Ana", last_name: "Silva" };
 
@@ -150,4 +151,27 @@ it("one choice only: a second tap does nothing", async () => {
   expect(mockTrack.mock.calls.filter((c) => c[0] === "push_priming_choice")).toEqual([
     ["push_priming_choice", { choice: "not_now" }],
   ]);
+});
+
+it("Turn on with a hung push-hold release still leaves after the budget (back is off here)", async () => {
+  await deferPushUntilFirstMatch();
+  await showDone();
+  jest.useFakeTimers();
+  try {
+    // releasePushDeferral reads the hold first: that read never settles.
+    jest.spyOn(AsyncStorage, "getItem").mockImplementation(() => new Promise<string | null>(() => {}));
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("done-turn-on"));
+    });
+    expect(mockReplace).not.toHaveBeenCalled();
+    await act(async () => {
+      jest.advanceTimersByTime(DEVICE_WRITE_BUDGET_MS);
+    });
+    expect(mockReplace).toHaveBeenCalledWith("/(app)/(home)");
+    expect(mockTrack).toHaveBeenCalledWith("push_priming_choice", { choice: "turn_on" });
+    expect(wasJustActivated()).toBe(false);
+  } finally {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  }
 });

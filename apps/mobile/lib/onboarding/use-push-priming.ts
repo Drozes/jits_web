@@ -4,12 +4,13 @@ import { track } from "@/lib/analytics";
 import { releasePushDeferral } from "@/lib/invites/pending-invite";
 import { ONBOARDING_STEP_HREF } from "./routes";
 import { clearJustActivated } from "./session";
+import { settleWithin } from "./settle-within";
 
 export type PushPrimingChoice = "turn_on" | "not_now";
 
 /**
  * You're in's two choices (specs/signup-gk PM10, section 5 row D). "Turn on
- * notifications" releases the push hold set at Agreement
+ * notifications" releases the push hold (set at Agreement, re-armed by Finish)
  * (`releasePushDeferral`), and `PushRegistrationBootstrap` then shows the OS
  * prompt (its result stays `push_permission_result`). "Not now" keeps the
  * hold: the bootstrap asks after the first match exit, or once the hold's
@@ -29,8 +30,9 @@ export function usePushPriming(hasInvite: boolean) {
       track("push_priming_choice", { choice });
       if (choice === "turn_on") {
         setBusy(true);
-        // A storage failure must not strand the athlete here.
-        await releasePushDeferral().catch(() => {});
+        // A storage failure or a hung AsyncStorage must not strand the
+        // athlete here (back is off on this screen): go on after the budget.
+        await settleWithin(releasePushDeferral());
       }
       clearJustActivated();
       router.replace(ONBOARDING_STEP_HREF[hasInvite ? "invite-claim" : "home"] as never);

@@ -12,6 +12,11 @@
 - `apps/mobile/lib/onboarding/use-train-data.ts` (City suggestions, gym manager access), `use-gym-overlay.ts` (the search overlay, the New gym pane and the auto-open after Use my location), `components/onboarding/gym-search-field.tsx`, `gym-choice-row.tsx`, `new-gym-pane.tsx`, `train-gym-group.tsx`, `train-city-group.tsx`.
 - Tests: `__tests__/app/onboarding-train.test.tsx`, `__tests__/app/onboarding-done.test.tsx`, `__tests__/lib/onboarding/use-finish-signup.test.tsx`.
 
+**Fixed** (independent review)
+- `use-finish-signup.ts` re-arms the push hold (`deferPushUntilFirstMatch`) right before the activating `set_my_home_gym`, so an athlete who accepted the Agreement on another device or more than 4 days ago does not get the OS prompt over You're in, and "Not now" holds. The write is bounded and never blocks Finish.
+- `app/onboarding/train.tsx` clears only a home-gym refusal on a new gym choice (`clearGymError`, as the old wizard), never a save or activation error.
+- `use-push-priming.ts` races the hold release against a 1.5 s budget and leaves regardless, so a hung AsyncStorage never traps the athlete on You're in (back is off there). New `apps/mobile/lib/onboarding/settle-within.ts` (`settleWithin`, `DEVICE_WRITE_BUDGET_MS`) backs both.
+
 ### Mobile: signup G·K wave 1 integration (epic jits-643p: S2, S3, S4)
 
 **Changed**
