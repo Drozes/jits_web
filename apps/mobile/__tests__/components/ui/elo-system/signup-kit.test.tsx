@@ -170,10 +170,10 @@ describe("InsetFormGroup", () => {
   it("plate card with hairline edge and faint dividers between rows only", () => {
     const u = render(
       <InsetFormGroup testID="g">
-        <InsetFormRow label="Name"><TextInput accessibilityLabel="Name" /></InsetFormRow>
-        <InsetFormRow label="Born"><Text>Mar 4, 1994</Text></InsetFormRow>
+        <InsetFormRow label="Name" a11y="control"><TextInput accessibilityLabel="Name" /></InsetFormRow>
+        <InsetFormRow label="Born" a11y="value"><Text>Mar 4, 1994</Text></InsetFormRow>
         {null}
-        <InsetFormRow label="Weight"><Text>170</Text></InsetFormRow>
+        <InsetFormRow label="Weight" a11y="value"><Text>170</Text></InsetFormRow>
       </InsetFormGroup>,
     );
     const g = u.getByTestId("g");
@@ -188,7 +188,7 @@ describe("InsetFormGroup", () => {
 
   it("a TextInput row: the input takes the row label; the label text is hidden (no double read)", () => {
     const u = render(
-      <InsetFormRow label="Email">
+      <InsetFormRow label="Email" a11y="control">
         <TextInput testID="email" />
       </InsetFormRow>,
     );
@@ -200,7 +200,7 @@ describe("InsetFormGroup", () => {
 
   it("an input with its own label keeps it", () => {
     const u = render(
-      <InsetFormRow label="Name">
+      <InsetFormRow label="Name" a11y="control">
         <TextInput testID="name" accessibilityLabel="Your name" />
       </InsetFormRow>,
     );
@@ -209,7 +209,7 @@ describe("InsetFormGroup", () => {
 
   it("a chip button row (non-input control): the button takes the row label", () => {
     const u = render(
-      <InsetFormRow label="Born">
+      <InsetFormRow label="Born" a11y="control">
         <Pressable testID="chip" accessibilityRole="button" onPress={jest.fn()}>
           <Text>Mar 4, 1994</Text>
         </Pressable>
@@ -220,7 +220,7 @@ describe("InsetFormGroup", () => {
 
   it("a plain value row is one element read as label, value", () => {
     const u = render(
-      <InsetFormRow testID="row" label="Born">
+      <InsetFormRow testID="row" label="Born" a11y="value">
         <Text>Mar 4, 1994</Text>
       </InsetFormRow>,
     );
@@ -234,7 +234,7 @@ describe("InsetFormGroup", () => {
 
   it("a control row with several children keeps the label readable", () => {
     const u = render(
-      <InsetFormRow testID="row" label="Weight">
+      <InsetFormRow testID="row" label="Weight" a11y="control">
         <TextInput />
         <Text>lbs</Text>
       </InsetFormRow>,
@@ -244,7 +244,7 @@ describe("InsetFormGroup", () => {
   });
 
   it("invalid: negative edge", () => {
-    const u = render(<InsetFormGroup testID="g" invalid><InsetFormRow label="Name"><Text>x</Text></InsetFormRow></InsetFormGroup>);
+    const u = render(<InsetFormGroup testID="g" invalid><InsetFormRow label="Name" a11y="value"><Text>x</Text></InsetFormRow></InsetFormGroup>);
     expect(u.getByTestId("g").props.className).toMatch(/\bborder-negative\b/);
   });
 });

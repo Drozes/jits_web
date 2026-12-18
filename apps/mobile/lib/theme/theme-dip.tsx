@@ -8,10 +8,11 @@
  * `duration.instant`. On the UI thread (Reanimated). Under Reduce Motion the
  * swap is an instant cut (the caller's haptic still plays). A change that
  * resolves to the scheme already on screen (Auto to Light or Dark when the
- * phone already shows that appearance) is a plain swap with no dip. Choosing
- * Auto from Light or Dark always dips: with an override on, the phone's own appearance cannot be
- * read, so the change may be visible. It never runs on mount or when the
- * phone itself changes appearance under Auto (iOS cuts; we follow).
+ * phone already shows that appearance) is a plain swap with no dip.
+ * Choosing Auto from Light or Dark always dips: with an override on, the
+ * phone's own appearance cannot be read, so the change may be visible. It
+ * never runs on mount or when the phone itself changes appearance under
+ * Auto (iOS cuts; we follow).
  *
  * The OTA fallback for the 240 ms true crossfade, which needs a snapshot
  * module and so a TestFlight build (deferred bead).
@@ -82,10 +83,15 @@ export function ThemeDip({ children }: { children: React.ReactNode }) {
   const swap = React.useCallback(() => {
     const pref = getThemePreference();
     phase.current = "swapping";
-    // Apply first: predicting Auto reads the phone only once a Light or Dark
-    // override is lifted; before that it would return a stale phone scheme.
+    // Decide before applying. Lifting a Light or Dark override is async on a
+    // device (iOS main queue, Android runOnUiThread) and the OS keeps
+    // reporting the old override until the appearance event, so Auto from an
+    // override cannot be predicted here, not even after applying.
+    const predictable = canPredictScheme(pref);
     applyColorScheme(pref);
-    setVeil(predictScheme(pref));
+    // Unpredictable: the veil keeps the old theme's void and the scheme effect
+    // below sets the new one once the new theme renders.
+    if (predictable) setVeil(predictScheme(pref));
     // The scheme effect below starts the fade out once the new theme has
     // rendered. If the scheme did not change after all (the phone changed
     // under an override), nothing re-renders: lift the veil anyway.

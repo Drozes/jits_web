@@ -44,7 +44,9 @@ import { ThemeProvider } from "@/lib/theme";
 import {
   THEME_STORAGE_KEY,
   __resetThemePreferenceForTests,
+  canPredictScheme,
   notePhoneScheme,
+  predictScheme,
   restoreThemePreference,
 } from "@/lib/theme/theme-preference";
 import { __setReduceMotionForTests, duration, haptics } from "@/lib/motion";
@@ -54,6 +56,7 @@ import { THEME_DIP_SWAP_TIMEOUT_MS } from "@/lib/theme/theme-dip";
 import { AccountSection } from "@/components/profile/account-section";
 
 const mockWithTiming = withTiming as jest.Mock;
+const realSetScheme = colorScheme.set;
 const setScheme = jest.spyOn(colorScheme, "set");
 const select = jest.spyOn(haptics, "select");
 
@@ -271,15 +274,28 @@ describe("the dip", () => {
     }
   });
 
-  it("Dark to Auto: the veil takes the phone's colour read after the override is lifted", async () => {
-    // The phone went light while Dark was on; the last noted phone scheme is
-    // the stale dark. The swap must read the phone only once Auto is applied.
-    const appearance = jest.spyOn(Appearance, "getColorScheme").mockReturnValue("dark");
+  it("Dark to Auto on a device: the OS is not read while the override lifts; the veil takes the rendered theme", async () => {
+    // A device: Appearance.setColorScheme is async (iOS main queue, Android
+    // runOnUiThread), so getColorScheme keeps reporting the old override, and
+    // NativeWind keeps the old scheme, until the appearance event. The phone
+    // went light while Dark was on; the last noted phone scheme is dark.
     jest.useFakeTimers();
+    let appearance: jest.SpyInstance | undefined;
     try {
       await mount(<ThemeSwitch />, "dark");
       notePhoneScheme("dark");
-      appearance.mockReturnValue("light");
+      const os = { phone: "light" as "light" | "dark", override: "dark" as "light" | "dark" | null };
+      let pending: string | undefined;
+      appearance = jest.spyOn(Appearance, "getColorScheme").mockImplementation(() => os.override ?? os.phone);
+      setScheme.mockImplementation((value: string) => {
+        pending = value;
+      });
+      const appearanceEvent = () => {
+        os.override = pending === "system" ? null : (pending as "light" | "dark");
+        pending = undefined;
+        act(() => realSetScheme(os.override ?? os.phone));
+      };
+
       let fadeInDone: ((finished: boolean) => void) | undefined;
       mockWithTiming.mockClear();
       mockWithTiming.mockImplementationOnce((to: number, _cfg: unknown, cb: (finished: boolean) => void) => {
@@ -293,16 +309,33 @@ describe("the dip", () => {
         StyleSheet.flatten(screen.getByTestId("theme-dip-veil", { includeHiddenElements: true }).props.style).backgroundColor;
       // Covering in the old theme's void.
       expect(veilColor()).toBe(darkTokens.bgPrimary);
+
+      appearance.mockClear();
       mockVeilColors.length = 0;
       act(() => fadeInDone!(true));
       expect(setScheme).toHaveBeenLastCalledWith("system");
+      expect(pending).toBe("system");
+      // The swap neither read the OS (it still reports the override) nor
+      // guessed: the veil keeps the old void while the screen is covered.
+      expect(appearance).not.toHaveBeenCalled();
+      expect(veilColor()).toBe(darkTokens.bgPrimary);
+      expect(canPredictScheme("system")).toBe(false);
+      expect(predictScheme("system")).toBe("dark");
+      expect(appearance).not.toHaveBeenCalled();
+      expect(mockWithTiming.mock.calls.map(([to]) => to)).toEqual([1]);
+      expect(mockVeilColors).not.toContain(lightTokens.bgPrimary);
+
+      // The appearance event: the phone's light renders, the veil follows it
+      // and lifts, and the phone scheme is known again.
+      appearanceEvent();
       expect(veilColor()).toBe(lightTokens.bgPrimary);
-      // No frame after the swap showed the stale dark void.
-      expect(mockVeilColors.length).toBeGreaterThan(0);
-      expect(mockVeilColors).not.toContain(darkTokens.bgPrimary);
+      expect(mockWithTiming.mock.calls.map(([to]) => to)).toEqual([1, 0]);
+      expect(canPredictScheme("system")).toBe(true);
+      expect(predictScheme("system")).toBe("light");
     } finally {
+      setScheme.mockImplementation(realSetScheme);
+      appearance?.mockRestore();
       jest.useRealTimers();
-      appearance.mockRestore();
     }
   });
 

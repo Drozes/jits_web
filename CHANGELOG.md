@@ -5,13 +5,12 @@
 ### Mobile: signup G·K review follow-ups (epic jits-643p)
 
 **Added**
-- `apps/mobile/lib/a11y/is-control-element.ts`: `isControlElement(child)`, true for a TextInput (bare or NativeWind-wrapped) or an element with `onPress`, `onChangeText` or an interactive role.
 - `GroupErrorLine` `liveRegion` prop (default true): false drops the Android assertive live region.
 
 **Fixed**
-- `InsetFormRow`: without an explicit `a11y`, a row is `control` only when a child is clearly a control, otherwise `value`. It no longer compares `type === Text`, which failed on a device (NativeWind's JSX interop wraps Text), so plain value rows read only the label. Callers should pass `a11y`. New suite `__tests__/components/ui/elo-system/inset-form-row-interop.test.tsx` runs with the interop wrapper active.
-- `signup-flow-flag.ts`: the cached-off launch's background refresh shares the one in-flight resolution (no duplicate `get_public_flags` calls on repeated launches or effect runs), and a late reply from an older run can no longer overwrite a newer run's cache write.
-- `ThemeDip`: the swap applies the scheme before predicting the veil colour, so choosing Auto from Light or Dark no longer reads a stale phone appearance for the veil.
+- `InsetFormRow`: `a11y` (`"control"` or `"value"`) is now a required prop and is never inferred. The old `type === Text` check failed on a device (NativeWind's JSX interop wraps Text and every core component), so plain value rows read only the label. New suite `__tests__/components/ui/elo-system/inset-form-row-interop.test.tsx` runs both modes with the interop wrapper active.
+- `signup-flow-flag.ts`: the cached-off launch's background refresh shares the one in-flight resolution (no duplicate `get_public_flags` calls on repeated launches or effect runs), and a late reply from an older run can no longer overwrite a newer run's cache write (the run sequence is monotonic, never reset). A cache read that never settles counts as no cache after 500 ms (`SIGNUP_GK_CACHE_READ_TIMEOUT_MS`), and cache writes are fire and forget, so a stuck AsyncStorage never hangs the launch or the shared resolution.
+- `ThemeDip`: the swap decides whether the new scheme is predictable before applying it. Choosing Auto from Light or Dark is not: on a device `Appearance.setColorScheme` is async and the OS keeps reporting the old override until the appearance event, so the veil keeps the old theme's `void` and takes the new one when the new theme renders. `theme-preference.ts` treats a lifted override as still in effect until the phone's scheme is noted, so `predictScheme` never reads or caches the OS meanwhile.
 - `ConsentBlock`: the error line passes `liveRegion={false}`, so TalkBack does not read "Tick both boxes to continue" on top of the focused box's hint.
 - Docs: the no-dip case is Auto to Light or Dark when the phone already shows that appearance; choosing Auto from an override always dips (DESIGN.md and Motion.md rows kept identical, ThemeSwitch card). InsetFormGroup, GroupErrorLine and ConsentBlock cards updated.
 

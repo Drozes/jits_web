@@ -5,7 +5,8 @@
  *  1. `EXPO_PUBLIC_SIGNUP_GK` (`SIGNUP_GK_OVERRIDE`, a build or QA override);
  *  2. the remote value from the anon RPC `get_public_flags()`, capped at
  *     2.5 s, fetched at launch and again when Welcome or the resolver mounts;
- *  3. the last remote value cached in AsyncStorage;
+ *  3. the last remote value cached in AsyncStorage (a read is capped at
+ *     500 ms; cache writes are never awaited);
  *  4. the compiled default `SIGNUP_GK_DEFAULT` (`false` in the first OTA).
  *
  * Definitive server answers fail closed: a missing RPC (an old backend) or a
@@ -27,6 +28,12 @@ import { SIGNUP_GK_DEFAULT, SIGNUP_GK_OVERRIDE } from "@/lib/env";
 export const SIGNUP_GK_FLAG_KEY = "signup_gk" as const;
 export const SIGNUP_GK_CACHE_KEY = "elorated.signup-gk.flag.v1";
 export const SIGNUP_GK_FETCH_TIMEOUT_MS = 2500;
+/**
+ * The longest a cache read may take before it counts as no cache. An
+ * AsyncStorage read that never settles must not hold the launch or the shared
+ * resolution that every caller waits on.
+ */
+export const SIGNUP_GK_CACHE_READ_TIMEOUT_MS = 500;
 
 export interface SignupFlagResolution {
   enabled: boolean;
@@ -59,15 +66,28 @@ async function withTimeout<T>(promise: Promise<T | null>, ms: number): Promise<T
   }
 }
 
+/** The cached value, or null when absent, failing or slower than the read cap. */
+function readCacheBounded(deps: SignupFlagDeps): Promise<boolean | null> {
+  let read: Promise<boolean | null>;
+  try {
+    read = deps.readCache();
+  } catch {
+    return Promise.resolve(null);
+  }
+  return withTimeout(read, SIGNUP_GK_CACHE_READ_TIMEOUT_MS);
+}
+
 /** The pure resolution, every dependency injected (unit-tested per source). */
 export async function resolveSignupFlag(deps: SignupFlagDeps): Promise<SignupFlagResolution> {
   if (deps.override !== null) return { enabled: deps.override, source: "override" };
 
-  const writeCache = async (value: boolean) => {
+  // Fire and forget: a write that fails or never settles never blocks the
+  // route (nor the shared resolution every caller waits on).
+  const writeCache = (value: boolean) => {
     try {
-      await deps.writeCache(value);
+      void deps.writeCache(value).catch(() => undefined);
     } catch {
-      // A cache write failure never blocks the route.
+      // A synchronous throw is ignored too.
     }
   };
 
@@ -79,18 +99,13 @@ export async function resolveSignupFlag(deps: SignupFlagDeps): Promise<SignupFla
   }
   const remote = await withTimeout(pending, deps.timeoutMs);
   if (remote !== null) {
-    await writeCache(remote);
+    writeCache(remote);
     return { enabled: remote, source: "remote" };
   }
   // A reply that lands after the cap still refreshes the cache for next time.
   void pending.then((late) => (late !== null ? writeCache(late) : undefined));
 
-  let cached: boolean | null = null;
-  try {
-    cached = await deps.readCache();
-  } catch {
-    cached = null;
-  }
+  const cached = await readCacheBounded(deps);
   if (cached !== null) return { enabled: cached, source: "cache" };
 
   return { enabled: deps.compiledDefault, source: "default" };
@@ -136,6 +151,7 @@ export const defaultSignupFlagDeps: SignupFlagDeps = {
 
 let last: SignupFlagResolution | null = null;
 let inflight: Promise<SignupFlagResolution> | null = null;
+/** Monotonic for the module's life (never reset, not even by the test reset). */
 let runSeq = 0;
 
 /**
@@ -184,12 +200,7 @@ export async function resolveLaunchSignupFlag(
   deps: SignupFlagDeps = defaultSignupFlagDeps,
 ): Promise<SignupFlagResolution> {
   if (deps.override !== null) return refreshSignupFlag(deps);
-  let cached: boolean | null = null;
-  try {
-    cached = await deps.readCache();
-  } catch {
-    cached = null;
-  }
+  const cached = await readCacheBounded(deps);
   if (cached !== false) return refreshSignupFlag(deps);
   const resolution: SignupFlagResolution = { enabled: false, source: "cache" };
   last = resolution;
@@ -212,5 +223,6 @@ export function currentSignupFlag(deps: SignupFlagDeps = defaultSignupFlagDeps):
 export function __resetSignupFlagForTests(): void {
   last = null;
   inflight = null;
-  runSeq = 0;
+  // runSeq is not reset: a late reply from an earlier run (or an earlier
+  // test) can never match a newer run's sequence number.
 }

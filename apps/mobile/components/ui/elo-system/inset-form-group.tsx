@@ -1,7 +1,6 @@
 import * as React from "react";
 import { Text, View } from "react-native";
 import { cn } from "@/lib/cn";
-import { isControlElement } from "@/lib/a11y/is-control-element";
 
 export interface InsetFormGroupProps {
   children: React.ReactNode;
@@ -39,23 +38,21 @@ export interface InsetFormRowProps {
   /** The value: an input, a chip button, or plain text. */
   children: React.ReactNode;
   /**
-   * How the label reaches VoiceOver / TalkBack. Callers should pass it.
+   * How the label reaches VoiceOver / TalkBack. Required: it is never
+   * inferred, because element types cannot be trusted on a device
+   * (NativeWind's JSX interop wraps Text, TextInput and every core component).
    * "control": the one child element is the focusable control and gets
    * `accessibilityLabel = label` unless it sets its own. "value": the row is
    * one element read as "label, value" (plain text, a read-only value).
-   * Unset: "control" only when a child is clearly a control (a TextInput, or
-   * it has onPress, onChangeText or an interactive role), otherwise "value".
-   * Never inferred from `type === Text`: on a device NativeWind wraps Text.
    */
-  a11y?: "control" | "value";
+  a11y: "control" | "value";
   testID?: string;
 }
 
 /** One row of an `InsetFormGroup`: min 52pt tall, 14pt side padding, label then value. */
 export function InsetFormRow({ label, children, a11y, testID }: InsetFormRowProps) {
-  const mode = a11y ?? (React.Children.toArray(children).some(isControlElement) ? "control" : "value");
   const [first, ...rest] = React.Children.toArray(children);
-  const single = mode === "control" && rest.length === 0 && React.isValidElement<{ accessibilityLabel?: string }>(first);
+  const single = a11y === "control" && rest.length === 0 && React.isValidElement<{ accessibilityLabel?: string }>(first);
   const control = single ? (first as React.ReactElement<{ accessibilityLabel?: string }>) : null;
   // A control row hides the label (the control says it); if there is no single
   // control to carry it, the label stays readable on its own.
@@ -63,7 +60,7 @@ export function InsetFormRow({ label, children, a11y, testID }: InsetFormRowProp
   return (
     <View
       testID={testID}
-      accessible={mode === "value" ? true : undefined}
+      accessible={a11y === "value" ? true : undefined}
       className="min-h-[52px] flex-row items-center px-4"
     >
       <Text

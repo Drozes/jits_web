@@ -50,6 +50,14 @@ let restorePromise: Promise<ThemePreference> | null = null;
 let phoneScheme: ColorScheme = readAppearance();
 /** The preference last handed to NativeWind (`null` before the restore). */
 let applied: ThemePreference | null = null;
+/**
+ * True from the moment a Light or Dark override is lifted (Auto applied)
+ * until the phone's appearance is noted again (`notePhoneScheme`). On a
+ * device `Appearance.setColorScheme` is async (iOS main queue, Android
+ * `runOnUiThread`) and `getColorScheme` keeps reporting the old override
+ * until the appearance event, so the OS cannot be read meanwhile.
+ */
+let lifting = false;
 const listeners = new Set<() => void>();
 
 function readAppearance(): ColorScheme {
@@ -73,6 +81,8 @@ function subscribe(cb: () => void) {
 
 /** Sets the NativeWind scheme (and the native window override) to `pref`. */
 export function applyColorScheme(pref: ThemePreference): void {
+  if (pref === "system") lifting = lifting || applied === "light" || applied === "dark";
+  else lifting = false;
   applied = pref;
   colorScheme.set(pref);
 }
@@ -200,21 +210,30 @@ export function useThemeRestored(): boolean {
   return useSyncExternalStore(subscribe, isRestored, isRestored);
 }
 
-/** Records the phone's appearance while the app follows it. */
+/**
+ * Records the phone's appearance while the app follows it (the scheme that
+ * rendered under Auto). It also ends an override lift: what rendered is the
+ * phone's own appearance.
+ */
 export function notePhoneScheme(scheme: ColorScheme): void {
   phoneScheme = scheme;
+  lifting = false;
 }
 
-/** True while no Light or Dark override is applied, so the OS reports the phone. */
+/**
+ * True while no Light or Dark override is applied or being lifted, so the
+ * OS reports the phone.
+ */
 function followingPhone(): boolean {
-  return applied === null || applied === "system";
+  return applied === null || (applied === "system" && !lifting);
 }
 
 /**
  * The scheme `pref` will resolve to. For `"system"` this is the phone's
- * appearance: read fresh from the OS when no override is in place, else the
- * last known value, which is stale if the phone changed while Light or Dark
- * was on (check `canPredictScheme` first).
+ * appearance: read fresh from the OS (and cached) only when no override is
+ * in place or being lifted, else the last known value, which is stale if the
+ * phone changed while Light or Dark was on (check `canPredictScheme` first).
+ * It never caches an OS read taken while an override may still be in effect.
  */
 export function predictScheme(pref: ThemePreference): ColorScheme {
   if (pref !== "system") return pref;
@@ -224,9 +243,9 @@ export function predictScheme(pref: ThemePreference): ColorScheme {
 
 /**
  * False when `pref` is `"system"` while a Light or Dark override is
- * applied: the OS then reports the override, so the phone's own appearance
- * cannot be read until the override is lifted. A caller deciding whether a
- * change is visible (the dip) must assume it is.
+ * applied, or lifted but not yet seen to render: the OS then reports the
+ * override, so the phone's own appearance cannot be read. A caller deciding
+ * whether a change is visible (the dip) must assume it is.
  */
 export function canPredictScheme(pref: ThemePreference): boolean {
   return pref !== "system" || followingPhone();
@@ -239,6 +258,7 @@ export function __resetThemePreferenceForTests(): void {
   userChose = false;
   restorePromise = null;
   applied = null;
+  lifting = false;
   phoneScheme = readAppearance();
   emit();
 }

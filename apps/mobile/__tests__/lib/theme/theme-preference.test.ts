@@ -16,6 +16,7 @@ import {
   applyColorScheme,
   canPredictScheme,
   getThemePreference,
+  notePhoneScheme,
   predictScheme,
   restoreThemePreference,
   storeThemePreference,
@@ -228,7 +229,36 @@ describe("predicting Auto", () => {
     // The last known phone value, never the override.
     expect(predictScheme("system")).toBe("dark");
 
-    // Back on Auto: predictable again.
+    // Back on Auto: on a device the override lifts asynchronously and the OS
+    // keeps reporting it until the appearance event, so Auto is still not
+    // predictable and the OS is neither read nor cached meanwhile.
+    applyColorScheme("system");
+    phone.mockClear();
+    expect(canPredictScheme("system")).toBe(false);
+    expect(predictScheme("system")).toBe("dark");
+    expect(phone).not.toHaveBeenCalled();
+    // A second Auto apply while lifting keeps it lifting.
+    applyColorScheme("system");
+    expect(canPredictScheme("system")).toBe(false);
+
+    // The phone's scheme rendered under Auto ends the lift: predictable again.
+    notePhoneScheme("light");
+    phone.mockReturnValue("light");
+    expect(canPredictScheme("system")).toBe(true);
+    expect(predictScheme("system")).toBe("light");
+    expect(phone).toHaveBeenCalled();
+  });
+
+  it("choosing Light or Dark ends a pending lift (it is an override again)", () => {
+    phone = jest.spyOn(Appearance, "getColorScheme").mockReturnValue("dark");
+    applyColorScheme("dark");
+    applyColorScheme("system");
+    expect(canPredictScheme("system")).toBe(false);
+    applyColorScheme("light");
+    expect(canPredictScheme("system")).toBe(false);
+    expect(canPredictScheme("light")).toBe(true);
+    // Auto on a fresh start (no override ever applied) reads the phone.
+    __resetThemePreferenceForTests();
     applyColorScheme("system");
     expect(canPredictScheme("system")).toBe(true);
   });

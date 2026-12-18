@@ -14,6 +14,7 @@ jest.mock("@/lib/supabase/client", () => ({ supabase: { tag: "client" } }));
 
 import {
   SIGNUP_GK_CACHE_KEY,
+  SIGNUP_GK_CACHE_READ_TIMEOUT_MS,
   SIGNUP_GK_FETCH_TIMEOUT_MS,
   __resetSignupFlagForTests,
   currentSignupFlag,
@@ -320,6 +321,83 @@ describe("resolveLaunchSignupFlag (launch latency)", () => {
       await jest.advanceTimersByTimeAsync(0);
       expect(settled).toEqual({ enabled: false, source: "cache" });
     });
+  });
+});
+
+describe("hanging storage never hangs the shared resolution", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  const never = <T,>() => new Promise<T>(() => undefined);
+
+  it("the cache read cap is 500 ms", () => {
+    expect(SIGNUP_GK_CACHE_READ_TIMEOUT_MS).toBe(500);
+  });
+
+  it("a cache read that never settles after a hanging fetch: the default at the fetch cap plus the read cap", async () => {
+    const d = deps({ fetchRemote: jest.fn(() => never<boolean>()), readCache: jest.fn(() => never<boolean>()) });
+    let settled: unknown = null;
+    void resolveSignupFlag(d).then((r) => (settled = r));
+    await jest.advanceTimersByTimeAsync(SIGNUP_GK_FETCH_TIMEOUT_MS + SIGNUP_GK_CACHE_READ_TIMEOUT_MS - 1);
+    expect(settled).toBeNull();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(settled).toEqual({ enabled: false, source: "default" });
+  });
+
+  it("launch: a cache read that never settles counts as empty and waits for the remote", async () => {
+    const d = deps({ fetchRemote: jest.fn(async () => true), readCache: jest.fn(() => never<boolean>()) });
+    let settled: unknown = null;
+    void resolveLaunchSignupFlag(d).then((r) => (settled = r));
+    await jest.advanceTimersByTimeAsync(SIGNUP_GK_CACHE_READ_TIMEOUT_MS - 1);
+    expect(d.fetchRemote).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(settled).toEqual({ enabled: true, source: "remote" });
+  });
+
+  it("a cache read that throws synchronously counts as empty", async () => {
+    const d = deps({
+      fetchRemote: jest.fn(async () => true),
+      readCache: jest.fn(() => {
+        throw new Error("disk");
+      }),
+    });
+    await expect(resolveLaunchSignupFlag(d)).resolves.toEqual({ enabled: true, source: "remote" });
+  });
+
+  it("a cache write that never settles: refresh still resolves and the next refresh fetches again", async () => {
+    const d = deps({ fetchRemote: jest.fn(async () => true), writeCache: jest.fn(() => never<void>()) });
+    let settled: unknown = null;
+    void refreshSignupFlag(d).then((r) => (settled = r));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(settled).toEqual({ enabled: true, source: "remote" });
+    expect(d.writeCache).toHaveBeenCalledWith(true);
+    // The in-flight resolution was released: no caller is stuck joining it.
+    await refreshSignupFlag(d);
+    expect(d.fetchRemote).toHaveBeenCalledTimes(2);
+  });
+
+  it("a cache write that throws synchronously never blocks the remote value", async () => {
+    const d = deps({
+      fetchRemote: jest.fn(async () => false),
+      writeCache: jest.fn(() => {
+        throw new Error("x");
+      }),
+    });
+    await expect(refreshSignupFlag(d)).resolves.toEqual({ enabled: false, source: "remote" });
+  });
+
+  it("a late reply from a run before the test reset can never write (the run sequence is monotonic)", async () => {
+    let lateReply: (v: boolean) => void = () => undefined;
+    const before = deps({ fetchRemote: jest.fn(() => new Promise<boolean>((resolve) => (lateReply = resolve))) });
+    void refreshSignupFlag(before);
+    await jest.advanceTimersByTimeAsync(SIGNUP_GK_FETCH_TIMEOUT_MS + SIGNUP_GK_CACHE_READ_TIMEOUT_MS);
+    __resetSignupFlagForTests();
+    const after = deps({ fetchRemote: jest.fn(() => never<boolean>()) });
+    void refreshSignupFlag(after);
+    lateReply(true);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(before.writes).toEqual([]);
+    expect(after.writes).toEqual([]);
   });
 });
 
