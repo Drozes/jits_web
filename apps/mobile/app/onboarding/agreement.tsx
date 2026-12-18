@@ -1,5 +1,6 @@
 import * as React from "react";
-import { ScrollView, Text, View } from "react-native";
+import { BackHandler, ScrollView, Text, View } from "react-native";
+import { Stack } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, DISABLED_OPACITY } from "@/components/ui/elo-system/button";
 import { GroupErrorLine } from "@/components/ui/elo-system/group-error-line";
@@ -44,6 +45,13 @@ function AgreementStep({ hasAthlete }: { hasAthlete: boolean }) {
   React.useEffect(() => {
     if (both) setErrorAttempt(0);
   }, [both]);
+  // Step 1 has no way back: the account exists, so the signed-out Welcome
+  // (still under it after an email signup) must never show again (PM15).
+  // No swipe back, and Android back is held; Sign out is the way out.
+  React.useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => true);
+    return () => sub.remove();
+  }, []);
 
   const onAgree = () => {
     if (!both) {
@@ -56,6 +64,7 @@ function AgreementStep({ hasAthlete }: { hasAthlete: boolean }) {
 
   return (
     <View testID="onboarding-agreement" className="flex-1 bg-surface" style={{ paddingTop: insets.top }}>
+      <Stack.Screen options={{ gestureEnabled: false }} />
       <StepBar step={1} leading={<AgreementSignOut />} testID="agreement-step-bar" />
       <ScrollView className="flex-1" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}>
         <Text accessibilityRole="header" className="mt-[14px] font-heading text-headline-2xl text-ink">

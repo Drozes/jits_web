@@ -16,7 +16,9 @@ jest.mock("@/lib/invites/use-pending-invite", () => ({ usePendingInvite: () => (
 const mockReplace = jest.fn();
 jest.mock("expo-router", () => {
   const { View } = jest.requireActual("react-native");
-  return { useRouter: () => ({ replace: mockReplace, push: jest.fn() }), useFocusEffect: jest.fn(), Stack: View };
+  // Stack.Screen: Agreement and You're in set screen options (no swipe back).
+  const Stack = Object.assign(View, { Screen: () => null });
+  return { useRouter: () => ({ replace: mockReplace, push: jest.fn() }), useFocusEffect: jest.fn(), Stack };
 });
 jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 // The real step screens read the safe-area insets, directly (S5) or through

@@ -23,7 +23,17 @@ jest.mock("@/lib/onboarding/use-onboarding-guard", () => ({
   useOnboardingGuard: () => ({ status: "ready", resolved: "agreement", hasInvite: false, hasAthlete: mockHasAthlete }),
 }));
 const mockReplace = jest.fn();
-jest.mock("expo-router", () => ({ useRouter: () => ({ replace: mockReplace, push: jest.fn() }) }));
+const mockScreenOptions: unknown[] = [];
+jest.mock("expo-router", () => {
+  const { View } = jest.requireActual("react-native");
+  const Stack = Object.assign(View, {
+    Screen: ({ options }: { options: unknown }) => {
+      mockScreenOptions.push(options);
+      return null;
+    },
+  });
+  return { useRouter: () => ({ replace: mockReplace, push: jest.fn() }), Stack };
+});
 const mockSignOut = jest.fn(() => Promise.resolve());
 const mockRefreshAthlete = jest.fn((..._a: unknown[]) => Promise.resolve(true));
 jest.mock("@/lib/auth/hooks", () => ({
@@ -69,6 +79,23 @@ beforeEach(() => {
 });
 
 afterEach(() => jest.restoreAllMocks());
+
+it("blocks swipe back and Android back, so the signed-out Welcome under it never shows again (PM15)", () => {
+  mockScreenOptions.length = 0;
+  const handlers: Array<() => boolean | null | undefined> = [];
+  const remove = jest.fn();
+  jest.spyOn(RN.BackHandler, "addEventListener").mockImplementation((event, handler) => {
+    if (event === "hardwareBackPress") handlers.push(handler);
+    return { remove };
+  });
+  const view = render(<OnboardingAgreementScreen />);
+  expect(mockScreenOptions).toContainEqual({ gestureEnabled: false });
+  expect(handlers).toHaveLength(1);
+  expect(handlers[0]()).toBe(true);
+  expect(mockReplace).not.toHaveBeenCalled();
+  view.unmount();
+  expect(remove).toHaveBeenCalled();
+});
 
 it("shows the G-02 copy, step 1 of 4 with Sign out instead of Back, and the version line", () => {
   render(<OnboardingAgreementScreen />);

@@ -76,7 +76,7 @@ function TrainForm() {
       overlay.openSheet(values.newGym.typed, values.newGym, "draft");
     }
   };
-  const back = () => (router.canGoBack() ? router.back() : router.replace(ONBOARDING_STEP_HREF.game as never));
+  const back = () => router.dismissTo(ONBOARDING_STEP_HREF.game as never);
 
   return (
     <View testID="onboarding-train" className="flex-1 bg-surface" style={{ paddingTop: insets.top }}>

@@ -22,12 +22,6 @@ import { APPLE_SIGN_IN_ENABLED } from "@/lib/env";
 import { track } from "@/lib/analytics";
 import { useRegisterLink } from "@/lib/onboarding/use-signup-flow";
 
-/**
- * Mobile login screen. Mirrors the wireframe A1 visual pattern:
- *   - Hero Wordmark + "What's your number?" caption
- *   - Plate-wrapped email + password form
- *   - Primary CTA (Sign In), secondary register link, tertiary forgot link
- */
 /** The longest email address (RFC 5321); a longer param is cut, not trusted. */
 const MAX_EMAIL_LENGTH = 254;
 
@@ -36,6 +30,12 @@ export function loginEmailPrefill(param: unknown): string {
   return typeof param === "string" ? param.trim().slice(0, MAX_EMAIL_LENGTH) : "";
 }
 
+/**
+ * Mobile login screen. Mirrors the wireframe A1 visual pattern:
+ *   - Hero Wordmark + "What's your number?" caption
+ *   - Plate-wrapped email + password form
+ *   - Primary CTA (Sign In), secondary register link, tertiary forgot link
+ */
 export default function LoginScreen() {
   const router = useRouter();
   // Register: /signup (flag off) or the new Welcome (flag on), specs/signup-gk 6.2.

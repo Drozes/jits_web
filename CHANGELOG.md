@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Mobile: signup G·K int review fixes (epic jits-643p)
+
+**Fixed**
+- `apps/mobile/app/onboarding/agreement.tsx`: step 1 blocks swipe back (`gestureEnabled: false`) and holds Android back, as You're in does. After an email signup the stack is Welcome then Agreement, so Back showed the stale signed-out Welcome to a signed-in athlete (spec PM15). Sign out stays the way out.
+- `apps/mobile/app/onboarding/train.tsx`: Back is `router.dismissTo` Your game, like About you and Your game.
+- `apps/mobile/app/(auth)/login.tsx`: `MAX_EMAIL_LENGTH` and `loginEmailPrefill` sit above the LoginScreen JSDoc, so the comment documents LoginScreen again.
+
 ### Mobile: signup G·K S5 integration (epic jits-643p)
 
 **Changed**

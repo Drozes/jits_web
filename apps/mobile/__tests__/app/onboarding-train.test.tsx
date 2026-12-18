@@ -92,9 +92,9 @@ jest.mock("@/lib/auth/hooks", () => ({
   useAuth: () => ({ user: { id: "u1" }, athlete: mockAthlete, refreshAthlete: mockRefreshAthlete }),
 }));
 const mockReplace = jest.fn();
-const mockBack = jest.fn();
+const mockDismissTo = jest.fn();
 jest.mock("expo-router", () => ({
-  useRouter: () => ({ replace: mockReplace, push: jest.fn(), back: mockBack, canGoBack: () => true }),
+  useRouter: () => ({ replace: mockReplace, push: jest.fn(), dismissTo: mockDismissTo }),
 }));
 jest.mock("@/components/ui/toast", () => ({ toast: { success: jest.fn(), info: jest.fn(), error: jest.fn() } }));
 
@@ -257,10 +257,10 @@ it("with no City, Search gyms and Finish stay off", () => {
   expect(screen.getByTestId("train-gym").props.accessibilityState).toMatchObject({ disabled: true });
 });
 
-it("Back goes to the previous step", () => {
+it("Back dismisses to Your game (the previous step)", () => {
   render(<OnboardingTrainScreen />);
   fireEvent.press(screen.getByLabelText("Back"));
-  expect(mockBack).toHaveBeenCalled();
+  expect(mockDismissTo).toHaveBeenCalledWith("/onboarding/game");
 });
 
 describe("the error line on a new gym choice", () => {
