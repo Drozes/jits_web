@@ -22,6 +22,7 @@ import {
   getLastSignupFlag,
   knownSignedOutHref,
   parseCachedFlag,
+  primeSignupFlagCache,
   refreshSignupFlag,
   resolveLaunchSignupFlag,
   resolveSignupFlag,
@@ -505,6 +506,107 @@ describe("signedOutHref / knownSignedOutHref", () => {
     await expect(signedOutHref({ ...defaultSignupFlagDeps, override: null })).resolves.toBe("/");
     await AsyncStorage.setItem(SIGNUP_GK_CACHE_KEY, "corrupt");
     await expect(signedOutHref({ ...defaultSignupFlagDeps, override: null })).resolves.toBe("/login");
+    expect(mockGetPublicFlags).not.toHaveBeenCalled();
+  });
+});
+
+// The app-start prime (jits-643p.9 review S1): an active athlete's launch never
+// resolves the flag, so the root layout reads the cache into memory, fire and
+// forget, and a later sign-out lands without a storage read.
+describe("primeSignupFlagCache", () => {
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  it.each([
+    ["cached on", async () => true, "/"],
+    ["cached off", async () => false, "/login"],
+    ["empty cache", async () => null, "/login"],
+    ["a failing cache read", () => Promise.reject(new Error("io")), "/login"],
+  ] as [string, () => Promise<boolean | null>, string][])(
+    "%s: knownSignedOutHref answers synchronously once the read settles",
+    async (_n, readCache, href) => {
+      const d = deps({ readCache: jest.fn(readCache) });
+      expect(primeSignupFlagCache(d)).toBeUndefined();
+      expect(knownSignedOutHref(d)).toBeNull();
+      await flush();
+      expect(knownSignedOutHref(d)).toBe(href);
+      await expect(signedOutHref(d)).resolves.toBe(href);
+      expect(d.readCache).toHaveBeenCalledTimes(1);
+      expect(d.fetchRemote).not.toHaveBeenCalled();
+    },
+  );
+
+  it("a cache read that throws synchronously primes /login and never throws", async () => {
+    const d = deps({
+      readCache: jest.fn(() => {
+        throw new Error("sync");
+      }),
+    });
+    expect(() => primeSignupFlagCache(d)).not.toThrow();
+    await flush();
+    expect(knownSignedOutHref(d)).toBe("/login");
+  });
+
+  it("never delays: a hanging read returns at once and the bounded read still decides meanwhile", async () => {
+    const hanging = deps({ readCache: jest.fn(() => new Promise<boolean | null>(() => undefined)) });
+    primeSignupFlagCache(hanging);
+    expect(knownSignedOutHref(hanging)).toBeNull();
+    await expect(signedOutHref(deps({ readCache: jest.fn(async () => true) }))).resolves.toBe("/");
+  });
+
+  it("runs once: later calls read nothing", async () => {
+    const d = deps({ readCache: jest.fn(async () => true) });
+    primeSignupFlagCache(d);
+    primeSignupFlagCache(d);
+    await flush();
+    const later = deps({ readCache: jest.fn(async () => false) });
+    primeSignupFlagCache(later);
+    await flush();
+    expect(d.readCache).toHaveBeenCalledTimes(1);
+    expect(later.readCache).not.toHaveBeenCalled();
+    expect(knownSignedOutHref(d)).toBe("/");
+  });
+
+  it("an override skips the read, and still wins over a primed value", async () => {
+    const withOverride = deps({ override: false, readCache: jest.fn(async () => true) });
+    primeSignupFlagCache(withOverride);
+    await flush();
+    expect(withOverride.readCache).not.toHaveBeenCalled();
+    primeSignupFlagCache(deps({ readCache: jest.fn(async () => true) }));
+    await flush();
+    expect(knownSignedOutHref(deps())).toBe("/");
+    expect(knownSignedOutHref(deps({ override: false }))).toBe("/login");
+  });
+
+  it.each([
+    [true, "/login"],
+    [false, "/"],
+  ] as const)("a primed cache of %s never overrides this run's resolution, before or after it", async (cached, href) => {
+    primeSignupFlagCache(deps({ readCache: jest.fn(async () => cached) }));
+    await flush();
+    await refreshSignupFlag(deps({ fetchRemote: jest.fn(async () => !cached) }));
+    expect(knownSignedOutHref(deps())).toBe(href);
+
+    __resetSignupFlagForTests();
+    await refreshSignupFlag(deps({ fetchRemote: jest.fn(async () => !cached) }));
+    primeSignupFlagCache(deps({ readCache: jest.fn(async () => cached) }));
+    await flush();
+    expect(knownSignedOutHref(deps())).toBe(href);
+  });
+
+  it("a read still in flight at the test reset never lands", async () => {
+    let release: (v: boolean | null) => void = () => undefined;
+    primeSignupFlagCache(deps({ readCache: jest.fn(() => new Promise<boolean | null>((r) => (release = r))) }));
+    __resetSignupFlagForTests();
+    release(true);
+    await flush();
+    expect(knownSignedOutHref(deps())).toBeNull();
+  });
+
+  it("the default deps read the AsyncStorage cache", async () => {
+    await AsyncStorage.setItem(SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: true, at: "2026-12-18T00:00:00Z" }));
+    primeSignupFlagCache({ ...defaultSignupFlagDeps, override: null });
+    await flush();
+    expect(knownSignedOutHref({ override: null })).toBe("/");
     expect(mockGetPublicFlags).not.toHaveBeenCalled();
   });
 });

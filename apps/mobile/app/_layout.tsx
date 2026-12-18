@@ -27,6 +27,7 @@ import {
   JetBrainsMono_700Bold,
 } from "@expo-google-fonts/jetbrains-mono";
 import { AuthProvider } from "@/lib/auth/auth-context";
+import { primeSignupFlagCache } from "@/lib/onboarding/signup-flow-flag";
 import { ThemeProvider, restoreThemePreference, useThemeRestored } from "@/lib/theme";
 import { ThemedStatusBar } from "@/lib/theme/themed-status-bar";
 import { darkTokens } from "@/lib/tokens";
@@ -72,6 +73,11 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 // or more later). Bounded at 400 ms in all, falling back to Auto, so the
 // first themed frame is already in the athlete's theme.
 void restoreThemePreference();
+
+// signup_gk (spec signup-gk 6.2): read the cached flag into memory now, fire
+// and forget, so an in-app sign-out (an active athlete's launch never resolves
+// the flag) knows where to land without a storage read. Never awaited.
+primeSignupFlagCache();
 
 // Android: create the "default" notification channel at startup, not only on
 // push registration, so it exists before any push arrives (the backend sends

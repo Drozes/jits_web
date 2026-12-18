@@ -96,6 +96,31 @@ describe("signed out (an expired session, Profile sign-out)", () => {
     expect(mockReplace).toHaveBeenCalledWith("/");
   });
 
+  // Review S1: an active athlete's launch never resolves the flag; the cache
+  // primed at app start answers their sign-out with no storage read.
+  it.each([
+    [true, "/"],
+    [false, "/login"],
+  ] as const)("primed cache %s at app start: lands at once, with no storage read at sign-out", async (enabled, href) => {
+    await AsyncStorage.setItem(flag.SIGNUP_GK_CACHE_KEY, CACHE(enabled));
+    flag.primeSignupFlagCache({ ...flag.defaultSignupFlagDeps, override: null });
+    await new Promise((r) => setTimeout(r, 0));
+    mockUser = { id: "u1" };
+    mockAthlete = { id: "a1", status: "active" };
+    const h = renderHook(() => useRequireAthlete());
+    expect(mockReplace).not.toHaveBeenCalled();
+    const spy = jest.spyOn(AsyncStorage, "getItem");
+    spy.mockClear(); // the AsyncStorage jest mock keeps earlier calls
+    mockUser = null;
+    mockAthlete = null;
+    h.rerender({});
+    expect(mockReplace).toHaveBeenCalledWith(href);
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+    expect(spy).not.toHaveBeenCalled();
+    expect(mockGetPublicFlags).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
   it("an unmount before the cache read settles navigates nowhere", async () => {
     let release: (v: string | null) => void = () => undefined;
     const spy = jest

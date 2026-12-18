@@ -49,7 +49,10 @@ interface Options {
 export function useInviteAttribution({ userId, pending, loaded, onAttributed, onSettled }: Options): void {
   const router = useRouter();
   const attributedRef = React.useRef<string | null>(null);
-  const redirectingRef = React.useRef(false);
+  // The user a wrong-code redirect is running for, else null. Keyed by user so
+  // a redirect abandoned for one user never holds back the next user's
+  // `onAttributed` (jits-643p.9 review N-b).
+  const redirectingRef = React.useRef<string | null>(null);
   const onSettledRef = React.useRef(onSettled);
   onSettledRef.current = onSettled;
   // The wrong-code redirect lands after an await: it must not navigate once
@@ -66,7 +69,7 @@ export function useInviteAttribution({ userId, pending, loaded, onAttributed, on
   }, []);
 
   React.useEffect(() => {
-    if (userId && loaded && !pending && !redirectingRef.current) onAttributed(userId);
+    if (userId && loaded && !pending && redirectingRef.current !== userId) onAttributed(userId);
   }, [userId, loaded, pending, onAttributed]);
 
   React.useEffect(() => {
@@ -98,16 +101,21 @@ export function useInviteAttribution({ userId, pending, loaded, onAttributed, on
       const r = pending.code && res.ok ? res.data : null;
       const throttled = !!r && !r.ok && r.code === "throttled";
       if (!r || (!throttled && !(r.ok && r.result === "invalid"))) {
-        if (!redirectingRef.current) onAttributed(userId);
+        if (redirectingRef.current !== userId) onAttributed(userId);
         onSettledRef.current?.(userId);
         return;
       }
-      redirectingRef.current = true;
+      redirectingRef.current = userId;
       onSettledRef.current?.(userId);
       const retryAfterS = !r.ok ? r.retry_after_s : null;
       const msg = throttled ? claimFailureView("throttled", { retryAfterS }).message : WRONG_CODE_COPY;
       await clearPendingInvite();
-      if (!mountedRef.current || userIdRef.current !== userId) return;
+      if (!mountedRef.current || userIdRef.current !== userId) {
+        // Abandoned: release the hold so this user, if they come back, is
+        // attributed normally (N-b).
+        if (redirectingRef.current === userId) redirectingRef.current = null;
+        return;
+      }
       router.replace({
         pathname: "/invite-code",
         params: { msg, ...(retryAfterS ? { until: String(Date.now() + retryAfterS * 1000) } : {}) },

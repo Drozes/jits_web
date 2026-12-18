@@ -99,6 +99,45 @@ describe("wrong-code redirect", () => {
     hold.spy.mockRestore();
   });
 
+  // Review N-b: an abandoned redirect never holds back the next user's (or the
+  // same user's later) onAttributed.
+  type Props = { userId: string | null; pending: typeof codeInvite | null };
+  const render = (onAttributed: jest.Mock) =>
+    renderHook(
+      ({ userId, pending: p }: Props) => useInviteAttribution({ userId, pending: p, loaded: true, onAttributed }),
+      { initialProps: { userId: "u1", pending: codeInvite } as Props },
+    );
+
+  it("another user signs in while the invite is cleared: that user's onAttributed still runs", async () => {
+    mockAttribution.mockResolvedValue(wrong);
+    const hold = holdClear();
+    const onAttributed = jest.fn();
+    const h = render(onAttributed);
+    await waitFor(() => expect(hold.spy).toHaveBeenCalledWith(PENDING_INVITE_KEY));
+    h.rerender({ userId: "u2", pending: null });
+    expect(onAttributed).toHaveBeenCalledWith("u2");
+    hold.release();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(onAttributed).not.toHaveBeenCalledWith("u1");
+    hold.spy.mockRestore();
+  });
+
+  it("the same user comes back after an abandoned redirect: onAttributed runs for them", async () => {
+    mockAttribution.mockResolvedValue(wrong);
+    const hold = holdClear();
+    const onAttributed = jest.fn();
+    const h = render(onAttributed);
+    await waitFor(() => expect(hold.spy).toHaveBeenCalledWith(PENDING_INVITE_KEY));
+    h.rerender({ userId: null, pending: null });
+    hold.release();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(mockReplace).not.toHaveBeenCalled();
+    h.rerender({ userId: "u1", pending: null });
+    expect(onAttributed).toHaveBeenCalledWith("u1");
+    hold.spy.mockRestore();
+  });
+
   it("unmounted while the invite was cleared: no navigation", async () => {
     mockAttribution.mockResolvedValue(wrong);
     const hold = holdClear();

@@ -227,21 +227,66 @@ export function currentSignupFlag(deps: SignupFlagDeps = defaultSignupFlagDeps):
  * is known to be on, else "/login" exactly as before signup G·K (PM4).
  *
  * Known on means the override says true, or (with no override) this run's
- * resolution says true, or (with no resolution this run) the cache says true.
- * Off, unknown, an empty cache, a slow cache read or an override of false all
- * return "/login", so a pending invite never sends a signed-out athlete to the
- * invite signup and nothing waits on the network.
+ * resolution says true, or (with no resolution this run) the cache says true:
+ * the value `primeSignupFlagCache` read at app start once that read has
+ * settled, else one cache read within the 500 ms cap. Off, unknown, an empty
+ * cache, a slow cache read or an override of false all return "/login", so a
+ * pending invite never sends a signed-out athlete to the invite signup and
+ * nothing waits on the network.
  */
 export type SignedOutHref = "/" | "/login";
 
-/** The answer when it needs no I/O (override or this run's resolution), else null. */
+/**
+ * The cache as `primeSignupFlagCache` read it at app start: `undefined` until
+ * that read settles (or when it never ran), then the cached value or null
+ * (empty, corrupt or failing).
+ */
+let primedCache: boolean | null | undefined = undefined;
+let primeStarted = false;
+/** Bumped by each prime and by the test reset, so a stale read never lands. */
+let primeSeq = 0;
+
+/**
+ * Reads the cached flag once into module state, fire and forget, so an
+ * active athlete's sign-out (whose launch never resolves the flag) lands
+ * without waiting on storage (`knownSignedOutHref` answers synchronously once
+ * it has settled). Called once from the root layout at module load; never
+ * awaited, never throws, never fetches. It only fills the gap below the
+ * override and this run's resolution, which both still win. Skipped under an
+ * override (nothing to read). Later calls are no-ops.
+ */
+export function primeSignupFlagCache(deps: SignupFlagDeps = defaultSignupFlagDeps): void {
+  if (primeStarted || deps.override !== null) return;
+  primeStarted = true;
+  const seq = ++primeSeq;
+  let read: Promise<boolean | null>;
+  try {
+    read = deps.readCache();
+  } catch {
+    read = Promise.resolve(null);
+  }
+  void read
+    .catch(() => null)
+    .then((value) => {
+      if (seq === primeSeq) primedCache = value;
+    });
+}
+
+/**
+ * The answer when it needs no I/O (the override, this run's resolution, or the
+ * cache primed at app start), else null.
+ */
 export function knownSignedOutHref(deps: Pick<SignupFlagDeps, "override"> = defaultSignupFlagDeps): SignedOutHref | null {
   if (deps.override !== null) return deps.override ? "/" : "/login";
   if (last) return last.enabled ? "/" : "/login";
+  if (primedCache !== undefined) return primedCache === true ? "/" : "/login";
   return null;
 }
 
-/** `knownSignedOutHref`, else the cache read (capped at 500 ms). Never throws, never fetches. */
+/**
+ * `knownSignedOutHref`, else (the app-start prime has not settled yet) one
+ * cache read capped at 500 ms. Never throws, never fetches.
+ */
 export async function signedOutHref(deps: SignupFlagDeps = defaultSignupFlagDeps): Promise<SignedOutHref> {
   const known = knownSignedOutHref(deps);
   if (known) return known;
@@ -252,6 +297,9 @@ export async function signedOutHref(deps: SignupFlagDeps = defaultSignupFlagDeps
 export function __resetSignupFlagForTests(): void {
   last = null;
   inflight = null;
+  primedCache = undefined;
+  primeStarted = false;
+  primeSeq++;
   // runSeq is not reset: a late reply from an earlier run (or an earlier
   // test) can never match a newer run's sequence number.
 }

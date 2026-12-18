@@ -51,9 +51,11 @@ export function useRequireAthlete() {
     // See useRequireAuth: never redirect under the reset password screen.
     if (isLoading || recoveryInProgress) return;
     if (!user) {
-      // Synchronous when the answer needs no I/O (an override, or the flag
-      // this run already resolved); otherwise one bounded cache read, never
-      // the network. A user who comes back (or an unmount) cancels it.
+      // Synchronous when the answer needs no I/O (an override, the flag this
+      // run already resolved, or the cache primed at app start, which covers
+      // an active athlete); otherwise, only before that prime settles, one
+      // bounded cache read, never the network. A user who comes back (or an
+      // unmount) cancels it.
       const known = knownSignedOutHref();
       if (known) {
         router.replace(known);
