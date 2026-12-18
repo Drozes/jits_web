@@ -478,6 +478,8 @@ describe("useAthleteReels: paging cool-down", () => {
       });
       await settle();
       expect(mockGetWall).toHaveBeenCalledTimes(2);
+      // One failure is still inside the automatic retries: no Retry yet.
+      expect(result.current.loadStalled).toBe(false);
       mockGetWall.mockResolvedValueOnce(page(ids(2, 3), null));
       await act(async () => {
         jest.advanceTimersByTime(LOAD_MORE_COOLDOWN_MS);
@@ -507,6 +509,14 @@ describe("useAthleteReels: paging cool-down", () => {
       }
       // The first try plus the bounded automatic retries, then it stops.
       expect(mockGetWall).toHaveBeenCalledTimes(2 + LOAD_MORE_AUTO_RETRIES);
+      // Then the wall offers Retry; a tap reads again at once and clears it on success.
+      expect(result.current.loadStalled).toBe(true);
+      mockGetWall.mockResolvedValueOnce(page(ids(2, 3), null));
+      act(() => result.current.retryLoadMore());
+      await settle();
+      expect(mockGetWall).toHaveBeenCalledTimes(3 + LOAD_MORE_AUTO_RETRIES);
+      expect(result.current.loadStalled).toBe(false);
+      expect(result.current.reels).toHaveLength(5);
     } finally {
       jest.useRealTimers();
     }

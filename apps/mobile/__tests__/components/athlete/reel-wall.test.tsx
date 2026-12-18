@@ -7,7 +7,22 @@
 import * as React from "react";
 import { act, fireEvent, render } from "@testing-library/react-native";
 
-jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
+/** Every mounted wall's focus callback, newest last: a test calls one to "focus" that wall's screen. */
+const mockFocus: (() => void)[] = [];
+jest.mock("expo-router", () => ({
+  useRouter: () => ({ push: jest.fn() }),
+  useFocusEffect: (cb: () => void) => {
+    const R = require("react");
+    R.useEffect(() => {
+      mockFocus.push(cb);
+      cb();
+      return () => {
+        const i = mockFocus.indexOf(cb);
+        if (i >= 0) mockFocus.splice(i, 1);
+      };
+    }, [cb]);
+  },
+}));
 jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 jest.mock("lucide-react-native", () => {
   const R = require("react");
@@ -56,6 +71,8 @@ function wall(reels: ProfileReel[], over: Partial<UseAthleteReelsResult> = {}): 
     loadMore: jest.fn(),
     viewerLoadMore: jest.fn(() => undefined),
     noteViewerOpened: jest.fn(),
+    loadStalled: false,
+    retryLoadMore: jest.fn(),
     ...over,
   };
 }
@@ -68,6 +85,7 @@ const reel = (id: string, over: Partial<ReelItem> = {}): ProfileReel => ({ item:
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockFocus.length = 0;
   __resetReelRowsForTests();
 });
 
@@ -132,6 +150,67 @@ describe("ReelWall", () => {
     expect(s.getByTestId("athlete-reel-b").props.style).not.toEqual(expect.arrayContaining([{ opacity: 0 }]));
     s.unmount();
     expect(getReelRow("profile")).toBeNull();
+  });
+
+  it("claims the profile row only while the grid shows (not on Head to head)", () => {
+    const s = renderWall(wall([reel("a")]), { showGrid: false, footer: <Text>H2H</Text> });
+    expect(getReelRow("profile")).toBeNull();
+    s.rerender(<ReelWall wall={wall([reel("a")])} showGrid header={<Text>Header</Text>} />);
+    expect(getReelRow("profile")).not.toBeNull();
+    s.rerender(<ReelWall wall={wall([reel("a")])} showGrid={false} header={<Text>Header</Text>} footer={<Text>H2H</Text>} />);
+    expect(getReelRow("profile")).toBeNull();
+  });
+
+  it("a second profile pushed on top owns the row; back on the first, its focus takes the row back", () => {
+    const first = renderWall(wall([reel("a")]));
+    const focusFirst = mockFocus[mockFocus.length - 1];
+    // The first profile's row hides its own tiles.
+    act(() => getReelRow("profile")!.setHidden("a"));
+    expect(first.getByTestId("athlete-reel-a").props.style).toEqual(expect.arrayContaining([{ opacity: 0 }]));
+    act(() => getReelRow("profile")!.setHidden(null));
+    const second = renderWall(wall([reel("z")]));
+    act(() => getReelRow("profile")!.setHidden("a"));
+    // The row now belongs to the second profile: the first one's tile is untouched.
+    expect(first.getByTestId("athlete-reel-a").props.style).not.toEqual(expect.arrayContaining([{ opacity: 0 }]));
+    // Back: the first regains focus, then the second unmounts (its unregister must not delete the first's row).
+    act(() => focusFirst());
+    second.unmount();
+    const row = getReelRow("profile");
+    expect(row).not.toBeNull();
+    act(() => row!.setHidden("a"));
+    expect(first.getByTestId("athlete-reel-a").props.style).toEqual(expect.arrayContaining([{ opacity: 0 }]));
+  });
+
+  it("the pushed profile unmounting first: the first profile's focus still takes the row back", () => {
+    const first = renderWall(wall([reel("a")]));
+    const focusFirst = mockFocus[mockFocus.length - 1];
+    const second = renderWall(wall([reel("z")]));
+    second.unmount();
+    expect(getReelRow("profile")).toBeNull();
+    act(() => focusFirst());
+    act(() => getReelRow("profile")!.setHidden("a"));
+    expect(first.getByTestId("athlete-reel-a").props.style).toEqual(expect.arrayContaining([{ opacity: 0 }]));
+  });
+});
+
+describe("ReelWall: paging Retry", () => {
+  it("no Retry while paging works (or retries by itself)", () => {
+    const s = renderWall(wall([reel("a")], { hasMore: true }));
+    expect(s.queryByTestId("athlete-reels-retry")).toBeNull();
+  });
+
+  it("past the automatic retries: a small secondary Retry under the wall loads the next page", () => {
+    const w = wall([reel("a")], { hasMore: true, loadStalled: true });
+    const s = renderWall(w);
+    const retry = s.getByTestId("athlete-reels-retry");
+    expect(s.getByText(REEL_WALL_COPY.retry)).toBeTruthy();
+    fireEvent.press(retry);
+    expect(w.retryLoadMore).toHaveBeenCalledTimes(1);
+  });
+
+  it("no Retry on Head to head", () => {
+    const s = renderWall(wall([reel("a")], { hasMore: true, loadStalled: true }), { showGrid: false, footer: <Text>H2H</Text> });
+    expect(s.queryByTestId("athlete-reels-retry")).toBeNull();
   });
 });
 

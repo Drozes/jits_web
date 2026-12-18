@@ -210,6 +210,13 @@ export interface UseAthleteReelsResult {
   /** The wall's end reached: load the next page (deduped while one is in flight). */
   loadMore: () => void;
   /**
+   * The next page failed more times in a row than the automatic retries
+   * cover (`LOAD_MORE_AUTO_RETRIES`): the wall offers a Retry in its footer.
+   */
+  loadStalled: boolean;
+  /** The footer's Retry: forget the failures and the cool-down, and load the next page now. */
+  retryLoadMore: () => void;
+  /**
    * The viewer's `loadMore` for a session opened on `shown`: first the reels
    * the wall loaded past `shown`, then further pages (which also land on the
    * wall). `[]` once exhausted; REJECTS on a failed read so the pager retries.
@@ -276,6 +283,7 @@ export function useAthleteReels(athleteId: string | undefined, viewerId: string 
   const failures = React.useRef(0);
   const retryTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const alive = React.useRef(true);
+  const [loadStalled, setLoadStalled] = React.useState(false);
 
   const commit = React.useCallback(
     (next: WallState) => {
@@ -293,6 +301,7 @@ export function useAthleteReels(athleteId: string | undefined, viewerId: string 
     moreRef.current = null;
     failedAt.current = 0;
     failures.current = 0;
+    setLoadStalled(false);
     alive.current = true;
     const warm = key ? (walls.get(key) ?? LOADING) : OFF;
     stateRef.current = warm;
@@ -379,6 +388,7 @@ export function useAthleteReels(athleteId: string | undefined, viewerId: string 
           return null;
         }
         failures.current = 0;
+        setLoadStalled(false);
         const now = stateRef.current;
         // Only append onto the window this page continues (a re-read merges, so the cursor normally holds).
         if (sameCursor(now.cursor, startCursor) && now.phase === "ready") {
@@ -415,10 +425,18 @@ export function useAthleteReels(athleteId: string | undefined, viewerId: string 
       return;
     }
     void fetchMore().then((page) => {
-      if (page === null && failures.current > 0 && failures.current <= LOAD_MORE_AUTO_RETRIES) retryAfter(LOAD_MORE_COOLDOWN_MS);
+      if (page !== null || failures.current === 0 || !alive.current) return;
+      if (failures.current <= LOAD_MORE_AUTO_RETRIES) retryAfter(LOAD_MORE_COOLDOWN_MS);
+      else setLoadStalled(true);
     });
   }, [fetchMore, retryAfter]);
   loadMoreRef.current = loadMore;
+  const retryLoadMore = React.useCallback(() => {
+    failures.current = 0;
+    failedAt.current = 0;
+    setLoadStalled(false);
+    loadMoreRef.current();
+  }, []);
 
   const viewerLoadMore = React.useCallback(
     (shown: readonly ReelItem[]) => {
@@ -470,6 +488,8 @@ export function useAthleteReels(athleteId: string | undefined, viewerId: string 
     items: on ? items : [],
     hasMore: on && state.cursor !== null,
     loadMore,
+    loadStalled: on && loadStalled && state.cursor !== null,
+    retryLoadMore,
     viewerLoadMore,
     noteViewerOpened,
   };

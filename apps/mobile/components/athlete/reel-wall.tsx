@@ -1,12 +1,13 @@
 import * as React from "react";
 import { FlatList, Text, useWindowDimensions, View, type ListRenderItem } from "react-native";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import type { ProfileReel, UseAthleteReelsResult } from "@/lib/athlete/use-athlete-reels";
-import { registerReelRow } from "@/lib/highlight/reel-row-registry";
+import { registerReelRow, type ReelRowHandle } from "@/lib/highlight/reel-row-registry";
 import { posterRectInCell, type Rect } from "@/lib/highlight/viewer-transition-math";
 import { openReelFromLane } from "@/components/reels/open-reel";
 import { measureInWindowRect, OPEN_MEASURE_TIMEOUT_MS } from "@/components/reels/use-reel-row";
 import { RING_GAP, RING_WIDTH } from "@/components/reels/reel-tile-frame";
+import { Button } from "@/components/ui/elo-system/button";
 import { ReelWallTile } from "./reel-wall-tile";
 
 /** The screen's side padding; the grid bleeds by the frame inset so posters line up with it. */
@@ -20,7 +21,7 @@ export const END_REACHED_THRESHOLD = 1;
 const SECTION_GAP = 24;
 const ROW_GAP = 12;
 
-export const REEL_WALL_COPY = { emptyTitle: "NO PUBLIC REELS YET", emptyBody: "Next win, next reel." } as const;
+export const REEL_WALL_COPY = { emptyTitle: "NO PUBLIC REELS YET", emptyBody: "Next win, next reel.", retry: "Retry" } as const;
 
 /** `{total} REELS` (`1 REEL`). */
 export function reelCountLabel(total: number): string {
@@ -50,6 +51,12 @@ interface ReelWallProps {
  * seam Home uses (`openReelFromLane`), with the wall's paging as its
  * `loadMore`; the wall registers the `profile` row so the viewer zooms from
  * and back to the tile (a tile scrolled out of the rendered window fades).
+ *
+ * The `profile` row is one global slot, and a profile can push another
+ * profile: the wall claims it only while its grid shows, and claims it again
+ * on every focus, so the profile on top owns it and the one underneath takes
+ * it back when it is shown again (a popped profile's unregister is then a
+ * no-op). It never lets go on blur: the viewer it opens blurs it.
  */
 export function ReelWall({ wall, showGrid, header, footer }: ReelWallProps) {
   const router = useRouter();
@@ -81,18 +88,31 @@ export function ReelWall({ wall, showGrid, header, footer }: ReelWallProps) {
     [poster, screenHeight],
   );
 
-  React.useEffect(
-    () =>
-      registerReelRow("profile", {
-        follow: async (highlightId) => {
-          if (!cells.current.has(highlightId)) return null;
-          setHiddenId(highlightId);
-          return posterRect(highlightId);
-        },
-        setHidden: setHiddenId,
-      }),
+  const rowHandle = React.useMemo<ReelRowHandle>(
+    () => ({
+      follow: async (highlightId) => {
+        if (!cells.current.has(highlightId)) return null;
+        setHiddenId(highlightId);
+        return posterRect(highlightId);
+      },
+      setHidden: setHiddenId,
+    }),
     [posterRect],
   );
+  const release = React.useRef<(() => void) | null>(null);
+  const claimRow = React.useCallback(() => {
+    if (!showGrid) return;
+    release.current?.();
+    release.current = registerReelRow("profile", rowHandle);
+  }, [showGrid, rowHandle]);
+  React.useEffect(() => {
+    claimRow();
+    return () => {
+      release.current?.();
+      release.current = null;
+    };
+  }, [claimRow]);
+  useFocusEffect(claimRow);
 
   // The latest wall for a tap, so `open` (and the rendered rows) stay put across renders.
   const wallRef = React.useRef(wall);
@@ -153,7 +173,15 @@ export function ReelWall({ wall, showGrid, header, footer }: ReelWallProps) {
       extraData={renderItem}
       ListHeaderComponent={listHeader}
       ListEmptyComponent={empty}
-      ListFooterComponent={footer ? <View style={{ gap: SECTION_GAP, paddingTop: SECTION_GAP }}>{footer}</View> : null}
+      ListFooterComponent={
+        footer ? (
+          <View style={{ gap: SECTION_GAP, paddingTop: SECTION_GAP }}>{footer}</View>
+        ) : showGrid && wall.loadStalled ? (
+          <View style={{ paddingTop: ROW_GAP }}>
+            <Button testID="athlete-reels-retry" variant="secondary" height={36} className="self-center" label={REEL_WALL_COPY.retry} onPress={wall.retryLoadMore} />
+          </View>
+        ) : null
+      }
       onEndReached={showGrid && wall.hasMore ? wall.loadMore : undefined}
       onEndReachedThreshold={END_REACHED_THRESHOLD}
       initialNumToRender={6}

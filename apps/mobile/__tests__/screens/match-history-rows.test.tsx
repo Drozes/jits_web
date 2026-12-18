@@ -10,6 +10,7 @@ const mockPush = jest.fn();
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, back: jest.fn() }),
   useLocalSearchParams: () => ({ id: "opp-1" }),
+  useFocusEffect: () => undefined,
 }));
 jest.mock("lucide-react-native", () => {
   const R = require("react");
