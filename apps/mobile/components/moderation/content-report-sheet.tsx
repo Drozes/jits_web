@@ -12,8 +12,6 @@ export interface ReportTarget {
 interface ContentReportSheetProps {
   target: ReportTarget | null;
   onClose: () => void;
-  /** A report is sending (the sheet cannot be closed meanwhile); optional. */
-  onBusyChange?: (busy: boolean) => void;
 }
 
 /**
@@ -27,15 +25,10 @@ export function ContentReportSheet(props: ContentReportSheetProps) {
   return used ? <ContentReportSheetBody {...props} /> : null;
 }
 
-function ContentReportSheetBody({ target, onClose, onBusyChange }: ContentReportSheetProps) {
-  const [busy, setBusyState] = React.useState(false);
-  const setBusy = React.useCallback(
-    (next: boolean) => {
-      setBusyState(next);
-      onBusyChange?.(next);
-    },
-    [onBusyChange],
-  );
+function ContentReportSheetBody({ target, onClose }: ContentReportSheetProps) {
+  // A report is sending: FormSheet blocks the swipe, the backdrop and the
+  // Android back until it settles.
+  const [busy, setBusy] = React.useState(false);
   const [shown, setShown] = React.useState<ReportTarget | null>(target);
   React.useEffect(() => {
     if (target) setShown(target);

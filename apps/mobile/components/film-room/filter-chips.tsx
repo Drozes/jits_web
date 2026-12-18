@@ -1,7 +1,7 @@
 import * as React from "react";
 import { ScrollView, Text } from "react-native";
 import { StatePressable } from "@/components/ui/state-pressable";
-import { usePalette } from "@/lib/theme/palette";
+import { usePalette, type Palette } from "@/lib/theme/palette";
 import { TABULAR, TRACKING, typeStep } from "@/lib/typography";
 import type { LibraryFilter, OutcomeFilter } from "@/lib/film-room/rows";
 
@@ -12,8 +12,20 @@ const OUTCOMES: { id: OutcomeFilter; label: string }[] = [
   { id: "draw", label: "Draws" },
 ];
 
+/**
+ * The kit Chip's selected treatment (`components/ui/elo-system/chip.tsx`,
+ * DESIGN.md Open decision 14) on this row's 36 pt mono chip: selected =
+ * `plate-bright` fill + `hairline-strong` edge + `ink` label; unselected =
+ * `plate` fill + `hairline-strong` edge + `ink-2` label. Never inverted and
+ * never red. The kit Chip itself is not used here: it is a 10px DM Sans
+ * chip with no fixed height, and this row keeps its 36 pt mono chips.
+ */
+export function filterChipColors(p: Palette, on: boolean): { fill: string; edge: string; label: string } {
+  return on ? { fill: p.panel, edge: p.strong, label: p.text } : { fill: p.plate, edge: p.strong, label: p.text2 };
+}
+
 function Chip({ label, on, onPress, testID, a11y, role = "tab" }: { label: string; on: boolean; onPress: () => void; testID: string; a11y?: string; role?: "tab" | "button" }) {
-  const p = usePalette();
+  const c = filterChipColors(usePalette(), on);
   return (
     <StatePressable
       dim
@@ -30,11 +42,11 @@ function Chip({ label, on, onPress, testID, a11y, role = "tab" }: { label: strin
         borderRadius: 2,
         justifyContent: "center",
         borderWidth: 1,
-        borderColor: on ? p.text : p.strong,
-        backgroundColor: on ? p.text : p.secondaryBg,
+        borderColor: c.edge,
+        backgroundColor: c.fill,
       }}
     >
-      <Text className="font-mono-bold uppercase" style={[typeStep("caption"), { letterSpacing: TRACKING["caps-l"], color: on ? p.bg : p.text }, TABULAR]}>
+      <Text className="font-mono-bold uppercase" style={[typeStep("caption"), { letterSpacing: TRACKING["caps-l"], color: c.label }, TABULAR]}>
         {label}
       </Text>
     </StatePressable>

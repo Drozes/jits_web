@@ -12,6 +12,7 @@ import { ReelOverlay } from "./reel-overlay";
 import { ReelScrims } from "./reel-scrims";
 import { sourceChip } from "@/components/reels/reel-tile-copy";
 import { VIEWER_COPY } from "./viewer-copy";
+import { usePublicReelViewed } from "./use-public-reel-viewed";
 import type { ReelBinding } from "./reel-binding";
 import { usePageStatus } from "./use-page-status";
 
@@ -22,9 +23,9 @@ const NOOP = () => undefined;
  * Another athlete's reel from the public Home feed (jr_be spec 025 section 14):
  * plays the lane item's render signed for 900 s and makes NONE of the
  * own-only calls (no detail or progress read, no `viewer_opened`, share or
- * save). Report is the only rail action; the meta is the subject with its
- * source tag, the date line and the `@handle`. A reel that stopped being
- * public shows not found (the stories viewer skips it in lane mode).
+ * save; PostHog `highlight_viewed` only, once per reel per viewer session).
+ * Report is the only rail action; the meta is the subject, source tag, date
+ * line and `@handle`. A reel no longer public shows not found (skipped in lanes).
  */
 export function PublicReelPage({ item, binding, onClose }: { item: ReelItem; binding: ReelBinding; onClose: () => void }) {
   const pub = usePublicReelPlayback(item, { preferCached: binding.prefetched });
@@ -41,6 +42,7 @@ export function PublicReelPage({ item, binding, onClose }: { item: ReelItem; bin
     pool.onError(index, onPlayerError);
     return () => pool.onError(index, null);
   }, [pool, index, onPlayerError]);
+  usePublicReelViewed(item.highlightId, page.active, !!src && !notFound, page.firstOpen);
   const unplayable = notFound ? "not_found" : pub.playbackFailed ? "player_error" : null;
   usePageStatus(binding, { version: pub.playback?.version ?? null, durationS: pub.playback?.durationS ?? item.durationS, item, unplayable });
   const { onReport, sheet: reportSheet } = useReelReport(false, item.highlightId, page);

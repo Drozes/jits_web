@@ -1,4 +1,4 @@
-<!-- @dsCard group="Arena" height=358 subtitle="Mat Board challenge strips" -->
+<!-- @dsCard group="Arena" height=458 subtitle="Mat Board challenge strips" -->
 <!doctype html>
 <html>
 <head>
@@ -25,6 +25,8 @@ body{background:var(--void);color:var(--ink);font-family:var(--font-body);-webki
 .line{flex:1;min-width:0;display:flex;align-items:center;white-space:nowrap;overflow:hidden}
 .mx{font-family:var(--font-mono);font-weight:700;font-size:11px;line-height:14px;text-transform:uppercase;color:var(--ink);font-variant-numeric:tabular-nums}
 .oa{height:28px;display:inline-flex;align-items:center;padding:0 10.5px;border:1px solid var(--hairline-strong);border-radius:var(--radius-tag);font-family:var(--font-heading);font-weight:700;font-size:11px;letter-spacing:1.12px;text-transform:uppercase;color:var(--ink);flex:none}
+.two{flex:1;min-width:0;display:flex;flex-direction:column}
+.band{margin-top:1.75px;font-family:var(--font-body);font-size:12px;line-height:16px;color:var(--ink-2)}
 .edge{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--plate-bright)}
 .edge.hot{background:var(--signal-red)}
 .edge.hot::after{content:"";position:absolute;inset:0;background:var(--heat-orange)}
@@ -43,6 +45,9 @@ body{background:var(--void);color:var(--ink);font-family:var(--font-body);-webki
   </div>
   <div class="cell"><p class="cap">Waiting (neutral rail)</p>
     <div class="shell"><span class="line"><span class="mx">Waiting &middot; Alex</span><span class="mx">&nbsp;&middot; 8:12</span></span><span class="oa">Cancel</span></div>
+  </div>
+  <div class="cell"><p class="cap">Waiting, sent to someone close: different-mat line</p>
+    <div class="shell"><span class="two"><span class="line"><span class="mx">Waiting &middot; Alex</span><span class="mx">&nbsp;&middot; 8:12</span></span><span class="band">Possibly on a different mat &middot; &lt; 3 km</span></span><span class="oa">Cancel</span></div>
   </div>
 </div>
 </body>

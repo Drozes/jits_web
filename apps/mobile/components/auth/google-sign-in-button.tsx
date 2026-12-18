@@ -3,9 +3,12 @@ import { useRouter } from "expo-router";
 import { Button } from "@/components/ui/elo-system/button";
 import { toast } from "@/components/ui";
 import { useAuth } from "@/lib/auth/hooks";
+import { track } from "@/lib/analytics";
 
 interface GoogleSignInButtonProps {
   testID: string;
+  /** The screen it sits on, for the `signed_in` analytics event. */
+  surface: "login" | "signup";
   /** Disable while another auth action on the screen is in flight. */
   disabled?: boolean;
   /** Lets the screen disable its own form while Google is open. */
@@ -21,7 +24,7 @@ interface GoogleSignInButtonProps {
  * Secondary variant: the screen's one red CTA is the email action, and on
  * iOS the Apple button sits above this one at the same height (guideline 4.8).
  */
-export function GoogleSignInButton({ testID, disabled, onBusyChange }: GoogleSignInButtonProps) {
+export function GoogleSignInButton({ testID, surface, disabled, onBusyChange }: GoogleSignInButtonProps) {
   const router = useRouter();
   const { signInWithGoogle } = useAuth();
   const [busy, setBusy] = React.useState(false);
@@ -41,6 +44,7 @@ export function GoogleSignInButton({ testID, disabled, onBusyChange }: GoogleSig
       toast.error(error.message);
       return;
     }
+    track("signed_in", { method: "google", surface });
     router.replace("/");
   };
 

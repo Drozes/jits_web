@@ -7,6 +7,7 @@ import { formatInstagramHandle, normalizeInstagramHandle } from "@jits/shared/ut
 import { supabase } from "@/lib/supabase/client";
 import { useAuth } from "@/lib/auth/hooks";
 import { toast } from "@/components/ui/toast";
+import { trackOnce } from "@/lib/analytics";
 import { setMyHomeGym, type GymDomainError, type SetMyHomeGymInput } from "@jits/shared/api/gyms";
 import {
   FREE_AGENT_OPTION,
@@ -72,6 +73,8 @@ interface UseSetupSubmitArgs {
   gymInstagramFor: (gymId: string) => GymInstagramField;
   /** False on a screen with no gym field (invite setup): neutral save errors. Default true. */
   hasGymField?: boolean;
+  /** Which setup screen activates the athlete (analytics only). */
+  analyticsSource?: "profile_setup" | "invite_setup";
 }
 
 /**
@@ -102,9 +105,11 @@ export function useSetupSubmit({
   onAfterTos,
   gymInstagramFor,
   hasGymField = true,
+  analyticsSource = "profile_setup",
 }: UseSetupSubmitArgs) {
   const router = useRouter();
-  const { refreshAthlete } = useAuth();
+  const { athlete: authAthlete, refreshAthlete } = useAuth();
+  const authStatus = authAthlete?.status ?? null;
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const inFlight = React.useRef(false);
@@ -145,6 +150,8 @@ export function useSetupSubmit({
 
   const run = React.useCallback(
     async (values: WizardValues): Promise<SetupSubmitOutcome> => {
+      // Read at submit start: an athlete already active before this submit is not activated by it.
+      const wasActive = authStatus === ATHLETE_STATUS.ACTIVE;
       const gymInput = homeGymInput(values);
       if (!gymInput) {
         setError("Pick your home gym.");
@@ -269,6 +276,13 @@ export function useSetupSubmit({
         return { ok: false };
       }
 
+      if (!isEditing && !wasActive) {
+        trackOnce(`athlete_activated:${resolvedAthleteId}`, "athlete_activated", {
+          source: analyticsSource,
+          free_agent: gymInput.mode === "free_agent",
+        });
+      }
+
       // Never navigate with a stale "pending" athlete in the context: that
       // routes a just-activated athlete back into setup (as Edit Profile).
       await refreshAthlete(updated as unknown as AthleteGuardRow);
@@ -295,7 +309,7 @@ export function useSetupSubmit({
       }
       return { ok: true };
     },
-    [athleteId, authUserId, waiverId, isEditing, refreshAthlete, router, gymInstagramFor, hasGymField],
+    [athleteId, authUserId, waiverId, isEditing, refreshAthlete, router, gymInstagramFor, hasGymField, analyticsSource, authStatus],
   );
 
   const submit = React.useCallback(

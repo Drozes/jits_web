@@ -11,7 +11,12 @@ jest.mock("@/lib/auth/hooks", () => ({
 }));
 jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 
-const mockRegister = jest.fn(() => Promise.resolve({ ok: true }));
+const mockRegister = jest.fn((): Promise<Record<string, unknown>> => Promise.resolve({ ok: true }));
+const mockTrack = jest.fn();
+jest.mock("@/lib/analytics", () => ({
+  track: (...a: unknown[]) => mockTrack(...a),
+  trackOnce: jest.fn(),
+}));
 jest.mock("@/lib/notifications/register-push", () => ({
   registerForPushNotifications: (...a: unknown[]) => mockRegister(...(a as [])),
 }));
@@ -117,4 +122,33 @@ describe("invitee push deferral (jr_be spec 016: asked after the first match)", 
     expect(await AsyncStorage.getItem("elorated.invite.deferPush.v1")).toBeNull();
   });
 
+});
+
+describe("push_permission_result (PostHog, spec posthog-analytics row 6)", () => {
+  const results = () => mockTrack.mock.calls.filter((c) => c[0] === "push_permission_result");
+
+  it.each([
+    [{ ok: true, token: "t", prompted: true }, true],
+    [{ ok: false, reason: "permission_denied", prompted: true }, false],
+    // Granted at the prompt, then the token or the row failed: still a yes.
+    [{ ok: false, reason: "register_failed", message: "x", prompted: true }, true],
+  ])("fires with granted for a prompt shown this time: %p", async (result, granted) => {
+    mockRegister.mockResolvedValueOnce(result);
+    mockAthlete = { id: "me-1", status: "active" };
+    render(<PushRegistrationBootstrap />);
+    await flush();
+    expect(results()).toEqual([["push_permission_result", { granted }]]);
+  });
+
+  it.each([
+    [{ ok: true, token: "t", prompted: false }],
+    [{ ok: false, reason: "permission_denied", prompted: false }],
+    [{ ok: false, reason: "not_a_device", prompted: false }],
+  ])("sends nothing when no prompt was shown: %p", async (result) => {
+    mockRegister.mockResolvedValueOnce(result);
+    mockAthlete = { id: "me-1", status: "active" };
+    render(<PushRegistrationBootstrap />);
+    await flush();
+    expect(results()).toEqual([]);
+  });
 });

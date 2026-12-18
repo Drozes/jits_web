@@ -146,6 +146,13 @@ jest.mock("@/lib/arena/location-flags", () => ({
   markMatchProximityRequired: (...a: unknown[]) => mockMarkProximity(...a),
 }));
 
+// PostHog (specs/posthog-analytics events 9, 11, 12): asserted in "product analytics" below.
+const mockTrack = jest.fn();
+jest.mock("@/lib/analytics", () => ({
+  track: (...a: unknown[]) => mockTrack(...a),
+  trackOnce: jest.fn(),
+}));
+
 const mockToastError = jest.fn();
 const mockToastInfo = jest.fn();
 jest.mock("@/components/ui/toast", () => ({
@@ -5161,5 +5168,137 @@ describe("proximity_required DETAIL: whose location is missing (M1)", () => {
     });
     expect(result.current.startBlocked).toBeNull();
     expect(mockPush).toHaveBeenCalledWith(`/match/${MATCH}`);
+  });
+});
+
+describe("product analytics (PostHog events 9, 11, 12)", () => {
+  function events(name: string) {
+    return mockTrack.mock.calls.filter(([e]) => e === name).map(([, props]) => props);
+  }
+
+  it("challenge_sent: once after the insert, with the id and close_band only", async () => {
+    const { result } = mount();
+    await act(async () => {
+      await result.current.sendChallenge(OPPONENT, "Rival");
+    });
+    expect(events("challenge_sent")).toEqual([{ challenge_id: CHALLENGE, close_band: false }]);
+  });
+
+  it("challenge_sent: close_band true for an Online & close send", async () => {
+    const { result } = mount();
+    await act(async () => {
+      await result.current.sendChallenge(OPPONENT, "Rival", {
+        closeBand: { maxM: 3000, label: "< 3 km", spoken: "under 3 kilometers" },
+      });
+    });
+    expect(events("challenge_sent")).toEqual([{ challenge_id: CHALLENGE, close_band: true }]);
+  });
+
+  it("challenge_sent: nothing for a refused insert", async () => {
+    mockCreateChallenge.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "x" } });
+    const { result } = mount();
+    await act(async () => {
+      await result.current.sendChallenge(OPPONENT, "Rival");
+    });
+    expect(events("challenge_sent")).toEqual([]);
+  });
+
+  it("challenge_accepted: once after the accept landed, crossing false", async () => {
+    const { result } = mount();
+    await raiseIncoming(result);
+    await act(async () => {
+      await result.current.accept();
+    });
+    expect(events("challenge_accepted")).toEqual([{ challenge_id: CHALLENGE, crossing: false }]);
+  });
+
+  it("challenge_accepted: crossing true for the canonical half of a crossing pair", async () => {
+    const { result } = mount();
+    await withOutgoing(result, "ch-b", OPPONENT);
+    await withIncoming(result, "ch-a", OPPONENT);
+    await act(async () => {
+      await result.current.accept();
+    });
+    expect(events("challenge_accepted")).toEqual([{ challenge_id: "ch-a", crossing: true }]);
+  });
+
+  it("challenge_accepted: nothing when the accept was refused", async () => {
+    mockAcceptChallenge.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "x" } });
+    const { result } = mount();
+    await raiseIncoming(result);
+    await act(async () => {
+      await result.current.accept();
+    });
+    expect(events("challenge_accepted")).toEqual([]);
+  });
+
+  it("challenge_declined by the user: once after the decline write", async () => {
+    const { result } = mount();
+    await raiseIncoming(result);
+    await act(async () => {
+      await result.current.decline();
+    });
+    expect(events("challenge_declined")).toEqual([{ challenge_id: CHALLENGE, by: "user" }]);
+  });
+
+  it("challenge_declined by the user: nothing when the write failed", async () => {
+    mockDeclineChallenge.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "nope" } });
+    const { result } = mount();
+    await raiseIncoming(result);
+    await act(async () => {
+      await result.current.decline();
+    });
+    expect(events("challenge_declined")).toEqual([]);
+  });
+
+  it("challenge_declined as busy: once for an INSERT that lands mid-match", async () => {
+    renderHook(() => useArenaChallenge({ athleteId: ME, athleteWeight: 180, inMatch: true }));
+    await act(async () => {
+      await incomingBinding().handler({
+        new: { id: "ch-late", challenger_id: "opp-late", opponent_id: ME, status: "pending" },
+      });
+      await flushAsync();
+    });
+    expect(events("challenge_declined")).toEqual([{ challenge_id: "ch-late", by: "busy" }]);
+  });
+
+  it("challenge_declined as busy: nothing when the decline write failed", async () => {
+    mockDeclineChallenge.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "nope" } });
+    renderHook(() => useArenaChallenge({ athleteId: ME, athleteWeight: 180, inMatch: true }));
+    await act(async () => {
+      await incomingBinding().handler({
+        new: { id: "ch-late", challenger_id: "opp-late", opponent_id: ME, status: "pending" },
+      });
+      await flushAsync();
+    });
+    expect(events("challenge_declined")).toEqual([]);
+  });
+
+  it("challenge_declined on entering a match: one per declined id, none for skipped ones", async () => {
+    mockDeclineOthers.mockResolvedValue({
+      ok: true,
+      data: { declined: [pendingRow("ch-b", "opp-b"), pendingRow("ch-c", "opp-c")], skipped: [pendingRow("ch-d", "opp-d")] },
+    });
+    const { result } = mount();
+    await raiseIncoming(result);
+    await act(async () => {
+      await result.current.accept();
+    });
+    await waitFor(() => expect(events("challenge_declined")).toHaveLength(2));
+    expect(events("challenge_declined")).toEqual([
+      { challenge_id: "ch-b", by: "entered_other_match" },
+      { challenge_id: "ch-c", by: "entered_other_match" },
+    ]);
+  });
+
+  it("challenge_declined on entering a match: nothing when the batch decline failed", async () => {
+    mockDeclineOthers.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "x" } });
+    const { result } = mount();
+    await raiseIncoming(result);
+    await act(async () => {
+      await result.current.accept();
+      await flushAsync();
+    });
+    expect(events("challenge_declined")).toEqual([]);
   });
 });

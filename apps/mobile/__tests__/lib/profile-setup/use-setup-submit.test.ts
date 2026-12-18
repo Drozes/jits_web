@@ -26,6 +26,12 @@ let mockStatus = "active";
 /** Whether the waiver acknowledgement already exists (select finds a row). */
 let mockAckExists = true;
 const VERIFIED = { id: "me-1", auth_user_id: "u-1", status: "active", display_name: "A B" };
+let mockAuthAthlete: { status: string } | null = null;
+const mockTrackOnce = jest.fn();
+jest.mock("@/lib/analytics", () => ({
+  track: jest.fn(),
+  trackOnce: (...a: unknown[]) => mockTrackOnce(...a),
+}));
 
 function mockChain(result: unknown) {
   const chain: Record<string, unknown> = {};
@@ -67,7 +73,7 @@ jest.mock("@/lib/supabase/client", () => ({
 
 const mockRefreshAthlete = jest.fn((_fallback?: unknown) => Promise.resolve(false));
 jest.mock("@/lib/auth/hooks", () => ({
-  useAuth: () => ({ refreshAthlete: mockRefreshAthlete }),
+  useAuth: () => ({ refreshAthlete: mockRefreshAthlete, athlete: mockAuthAthlete }),
 }));
 const mockReplace = jest.fn();
 jest.mock("expo-router", () => ({
@@ -116,6 +122,7 @@ function renderSubmit(
   field: GymInstagramField = MEMBER_BLANK_GYM,
   athleteId: string | null = "me-1",
   hasGymField?: boolean,
+  analyticsSource?: "profile_setup" | "invite_setup",
 ) {
   return renderHook(() =>
     useSetupSubmit({
@@ -126,6 +133,7 @@ function renderSubmit(
       onAfterTos: jest.fn(),
       gymInstagramFor: () => field,
       hasGymField,
+      analyticsSource,
     }),
   );
 }
@@ -138,6 +146,7 @@ beforeEach(() => {
   mockInsertCount = 0;
   mockStatus = "active";
   mockAckExists = true;
+  mockAuthAthlete = null;
   mockHomeGym = [SET_G1];
   mockRpcResult = {
     data: { gym_id: "g1", instagram_handle: "atosaustin", applied: true },
@@ -492,5 +501,91 @@ describe("useSetupSubmit set_my_home_gym (jits-6mk1.3)", () => {
     });
     expect(result.current.error).toBe("Profile saved but activation failed. Please try again.");
     expect(mockReplace).not.toHaveBeenCalled();
+  });
+});
+
+describe("athlete_activated (PostHog, spec posthog-analytics row 5)", () => {
+  it("fires once via trackOnce keyed by the athlete id after the verified activation", async () => {
+    mockAuthAthlete = { status: "pending" };
+    const { result } = renderSubmit(false);
+    await act(async () => {
+      await result.current.submit(VALUES);
+    });
+    expect(mockTrackOnce).toHaveBeenCalledTimes(1);
+    expect(mockTrackOnce).toHaveBeenCalledWith("athlete_activated:me-1", "athlete_activated", {
+      source: "profile_setup",
+      free_agent: false,
+    });
+    // Before the context refresh (the refresh can fail; activation already happened).
+    expect(mockTrackOnce.mock.invocationCallOrder[0]).toBeLessThan(
+      mockRefreshAthlete.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("keys on the inserted row for a brand-new signup", async () => {
+    const { result } = renderSubmit(false, MEMBER_BLANK_GYM, null);
+    await act(async () => {
+      await result.current.submit(VALUES);
+    });
+    expect(mockTrackOnce).toHaveBeenCalledWith("athlete_activated:new-1", "athlete_activated", {
+      source: "profile_setup",
+      free_agent: false,
+    });
+  });
+
+  it("carries invite_setup and free_agent from the invite screen", async () => {
+    mockHomeGym = [{ data: { outcome: "free_agent", gym: null }, error: null }];
+    const { result } = renderSubmit(false, NEW_GYM_FIELD, "me-1", false, "invite_setup");
+    await act(async () => {
+      await result.current.submit({ ...VALUES, gymId: "free_agent" });
+    });
+    expect(mockTrackOnce).toHaveBeenCalledWith("athlete_activated:me-1", "athlete_activated", {
+      source: "invite_setup",
+      free_agent: true,
+    });
+  });
+
+  it("a New gym draft is not a free agent", async () => {
+    mockHomeGym = [
+      {
+        data: { outcome: "created", gym: { id: "u1", name: "Ronin BJJ", city_label: "Toronto, ON, Canada", status: "unlisted" } },
+        error: null,
+      },
+    ];
+    const { result } = renderSubmit(false, NEW_GYM_FIELD);
+    await act(async () => {
+      await result.current.submit(NEW_VALUES);
+    });
+    expect(mockTrackOnce.mock.calls[0]?.[2]).toEqual({ source: "profile_setup", free_agent: false });
+  });
+
+  it("sends nothing when the gym call refuses or activation is not verified", async () => {
+    mockHomeGym = [hintError("gym_exists", "g-listed")];
+    const refused = renderSubmit(false, NEW_GYM_FIELD);
+    await act(async () => {
+      await refused.result.current.submit(NEW_VALUES);
+    });
+    expect(refused.result.current.error).not.toBeNull();
+    mockHomeGym = [SET_G1];
+    mockStatus = "pending";
+    const { result } = renderSubmit(false);
+    await act(async () => {
+      await result.current.submit(VALUES);
+    });
+    expect(result.current.error).toBe("Profile saved but activation failed. Please try again.");
+    expect(mockTrackOnce).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing in Edit Profile or for an athlete who was already active", async () => {
+    const edit = renderSubmit(true);
+    await act(async () => {
+      await edit.result.current.submit(VALUES);
+    });
+    mockAuthAthlete = { status: "active" };
+    const again = renderSubmit(false);
+    await act(async () => {
+      await again.result.current.submit(VALUES);
+    });
+    expect(mockTrackOnce).not.toHaveBeenCalled();
   });
 });

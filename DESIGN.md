@@ -1,10 +1,10 @@
 # ELO RATED Design System
 
-> This document is the consolidated ELO RATED brand book. It carries the same text as the live Design System artifact "ELO RATED Design System", https://claude.ai/artifact/NkvxzxKo3R7acP5j6aRTTe (version `1790970770-1f18`), whose files are mirrored in [design/system/project/](design/system/project/) (see [design/system/README.md](design/system/README.md) for how to update both). Tokens live in [design/system/project/tokens.json](design/system/project/tokens.json); component cards in `design/system/project/components/`. **Code wins:** values come from [apps/mobile/lib/tokens.ts](apps/mobile/lib/tokens.ts) and [apps/mobile/lib/motion/tokens.ts](apps/mobile/lib/motion/tokens.ts); where this document and the code disagree, fix the document. Screens are drawn on the "ELO RATED Native Screens" canvas, https://claude.ai/artifact/PJWm2WeqsG56HS13jHsd5D.
+> This document is the consolidated ELO RATED brand book. It carries the same text as the live Design System artifact "ELO RATED Design System", https://claude.ai/artifact/NkvxzxKo3R7acP5j6aRTTe (version `1797354650-2f60`, 2026-12-15), whose files are mirrored in [design/system/project/](design/system/project/) (see [design/system/README.md](design/system/README.md) for how to update both). Tokens live in [design/system/project/tokens.json](design/system/project/tokens.json); component cards in `design/system/project/components/`. **Code wins:** values come from [apps/mobile/lib/tokens.ts](apps/mobile/lib/tokens.ts) and [apps/mobile/lib/motion/tokens.ts](apps/mobile/lib/motion/tokens.ts); where this document and the code disagree, fix the document. Screens are drawn on the "ELO RATED Native Screens" canvas, https://claude.ai/artifact/PJWm2WeqsG56HS13jHsd5D.
 
 ELO RATED is a ranked-match app for Brazilian jiu-jitsu. Athletes go live in the **Arena**, challenge someone close to their rating and weight, roll, confirm the result, and watch their **ELO** move. Every match is ranked. The product should feel like premium sports tech (think timing screens and broadcast graphics): dark, precise, data-forward, and quiet until something real happens.
 
-This system describes the mobile app (`apps/mobile` in jits_web), which is the source of truth. Web appears only as parity notes. Read this page first, then the sections: [Color](#color), [Typography](#typography-1), [Layout](#layout), [Motion](#motion-1), [Accessibility](#accessibility), [Components](#components), [Conformance](#conformance), [Legacy](#legacy-retiring-wp4).
+This system describes the mobile app (`apps/mobile` in jits_web), which is the source of truth. Web appears only as parity notes. Read this page first. If you are designing something new (a screen, a flow or a redesign), read [Designing new screens](#designing-new-screens) next: it holds the process, the product principles and the screen patterns every new design follows. Designing opens with [Using this with Claude](#using-this-with-claude): ready-to-copy prompts for designing with Claude. The sections, in reading order: [Designing new screens](#designing-new-screens), [Color](#color), [Typography](#typography-1), [Layout](#layout), [Motion](#motion-1), [Accessibility](#accessibility), [Components](#components), [Conformance](#conformance), [Legacy](#legacy-retired-wp4).
 
 ## Voice and copy
 
@@ -20,13 +20,13 @@ This system describes the mobile app (`apps/mobile` in jits_web), which is the s
 ## Visual foundations
 
 - **Dark first.** Design in the `dark` theme (Void); `light` (Paddock) must also work with the same token names.
-- **Surfaces step, nothing floats.** Paint the page `void`, chrome (headers, tab bar, Arena strips) `panel`, content `plate`, pressed and selected `plate-bright`. In dark the steps get lighter, in light darker. There are no shadows and no gradients (camera scrims excepted).
+- **Surfaces step, nothing floats.** Paint the page `void`, chrome (headers, tab bar, Arena strips) `panel`, content `plate`, pressed and selected `plate-bright`. In dark the steps get lighter, in light darker. There are no shadows and no gradients (camera scrims and the steel sheen excepted).
 - **Hairlines, not boxes.** Draw every border 1px in `hairline`, `hairline-faint` or `hairline-strong`. Use a 2px `stroke-edge` only for state edges (the active tab, the challenge afterglow) and a 3px `stroke-rail` only for rails (Plate accent, StripShell, the EloTile bar).
-- **Sharp corners.** `radius-tag` 2px for tags, chips and avatars, `radius-button` 3px for buttons, `radius-plate` 4px for everything else, `radius-sheet` 8px for sheets and modals and never more. Only dots are round (live, status and seek-marker dots); every other control, play buttons and check badges included, takes the radius scale.
+- **Sharp corners.** `radius-tag` 2px for tags, chips and small avatars (the 70px profile photo takes `radius-plate`, see Decision 6), `radius-button` 3px for buttons, `radius-plate` 4px for everything else, `radius-sheet` 8px for sheets and modals and never more. Only dots are round (live, status and seek-marker dots); every other control, play buttons and check badges included, takes the radius scale.
 - **Ink for content.** Text in `ink`, secondary copy in `ink-2`, mono labels 10px and up in `ink-3`. Every number is `ink` unless it is a delta.
 - **Signal Red means "act" or "lose".** Fill ONE primary action per surface with `signal-red`, label it in `on-signal` (never white), press it to `signal-red-lift`. Red text uses `negative` (losses, errors) or `signal-red-text`, never `signal-red`. Red never decorates data, spinners, icons, switches or selections.
 - **Gain Green means "gain, win, live".** `gain-green` only for rating increases, wins and LIVE. A ready check, a confirmed result or a finished upload is `ink` with a glyph.
-- **Amber means "draw" or "waiting".** `attention` for the draw headline (the verdict DRAW and the draw delta), pressure score, and pending, processing, paused or disputed states. The D outcome letter in a list stays neutral.
+- **Amber means "draw" or "waiting".** `attention` for the draw headline (the verdict DRAW), every draw's negative rating delta (headlines, list rows and match detail alike; a draw's gain stays `gain-green` and a zero stays neutral), pressure score, and pending, processing, paused or disputed states. The D outcome letter in a list stays neutral.
 - **Heat is the Arena's alone.** `heat-orange` and `heat-red` appear only on the Arena tab icon's embers and the challenge afterglow.
 - **Selected is a surface, not a color.** A selected option steps to `plate-bright` with a `hairline-strong` edge and an `ink` check. Never a red fill.
 - **No decorative color.** If a color does not mean one of the above, it is grey.
@@ -47,7 +47,7 @@ Motion carries meaning or does not exist. Every animation is **Reactive** (a res
 
 ## Iconography
 
-- **lucide** (`lucide-react-native` 1.16 on mobile, `lucide-react` on web): 24-unit grid, no fill, stroke 2, round caps and joins. 52 distinct icons ship; do not mix in another set and do not redraw them.
+- **lucide** (`lucide-react-native` 1.16 on mobile, `lucide-react` on web): 24-unit grid, no fill, stroke 2, round caps and joins. 75 distinct icons ship; do not mix in another set and do not redraw them.
 - **Size:** tab bar icons 18px (`size-tab-icon`), header back chevron 20px, media controls 22 to 28px.
 - **Color:** icons take an ink (`ink` active, `ink-3` inactive, `ink-2` for the back chevron), never `signal-red` as decoration. Over media, `on-media-white`.
 - **The Arena icon** is lucide `Swords` split into two blade halves so it can carry heat: blade A (polyline `14.5 17.5 3 6 3 3 6 3 17.5 14.5`, lines 13,19 to 19,13; 16,16 to 20,20; 19,21 to 21,19) and blade B (polyline `14.5 6.5 18 3 21 3 21 6 17.5 9.5`, lines 5,14 to 9,18; 7,17 to 4,20; 3,19 to 5,21). At rest it is exactly lucide `Swords`. Live: three 2px embers (two `heat-orange`, one `signal-red`). One to three pending challenges: that many 2.5px `heat-red` embers. More than three: the `CountPill` returns.
@@ -59,49 +59,207 @@ Motion carries meaning or does not exist. Every animation is **Reactive** (a res
 - **In the RN code** the same values are NativeWind classes (`bg-surface`, `bg-surface-2/3/4`, `text-ink`, `text-ink-2/3`, `text-ink-on-cta`, `bg-cta`, `text-cta`, `text-positive`, `text-negative`, `text-attention`, `border-attention(-rule)`, `bg-heat-orange`, `bg-heat-red`, `border-unseen-ring`, `border-hairline(-faint|-strong)`, `rounded-xs/sm/md/lg`, `font-display/heading/body/mono`, `text-<step>` (`text-micro` ... `text-display-240`), `tracking-caps(-l|-xl)`, `tracking-code`); [Color](#color) lists the mapping. JS call sites use `useThemedTokens()`, `usePalette()` or `ON_MEDIA` (= `onMediaTokens`).
 - **Units:** every length is device px at **NativeWind rem = 14px** (one spacing step = 3.5px; `p-4` = 14px). Arbitrary `[Npx]` values stay literal. Web renders the same class at rem 16.
 - **Where the code lives (jits_web):** colors `apps/mobile/lib/tokens.ts` (the source of truth; web `apps/web/app/design-system/tokens.css` mirrors it), classes `apps/mobile/tailwind.config.js`, match-flow palette `apps/mobile/lib/theme/palette.ts`, motion `apps/mobile/lib/motion/`, primitives `apps/mobile/components/ui/elo-system/`, Arena `apps/mobile/components/arena/`, chrome `apps/mobile/components/layout/`.
-- **Screens:** the ELO RATED Native Screens canvas mirrors the shipped app; draw boards from this kit's tokens at 390px wide, dark.
+- **Screens:** the ELO RATED Native Screens canvas (https://claude.ai/artifact/PJWm2WeqsG56HS13jHsd5D) mirrors the shipped app on its "Current app" page; draw boards from this kit's tokens at 390px wide, dark. New designs go on a proposed page and follow [Designing new screens](#designing-new-screens).
 
 ## Component cards
 
-Twenty cards, each a static HTML twin of the RN component with a README (`components/<Name>/`). Cards marked target draw the WP end state; their READMEs show today's code too.
+Thirty-two cards, each a static HTML twin of the RN component with a README (`components/<Name>/`); the cover (`components/Cover/`) is a preview only and is not counted. Cards marked target draw the WP end state; their READMEs show today's code too. The tab bar has five tabs: Home, Arena, Film, Rankings, Profile. The third tab's label is FILM; the feature, its route (`matches`) and the specs still call it Matches.
 
 | Family | Cards |
 |---|---|
 | Actions | Button, OutlineAction |
-| Status | MetaTag, LivePill (with LiveDot), CountPill (with tab badges) |
-| Data | EloTile, RollingNumber (settled frame), DeltaChip |
-| Navigation | TabBar (with the Arena icon's embers), AppHeader (with the header status chip), Chip (shipped, WP2) |
-| Surfaces | Plate, Sheet (shipped, WP1) |
-| Feedback | Toast, Skeleton |
+| Status | MetaTag, LivePill (with LiveDot), CountPill (with tab badges), StatusChip (the header status chip), FilmStatus (the upload strip and the Film status plate) |
+| Data | EloTile, RollingNumber (settled frame), DeltaChip, ListRow (match, rank, participant, activity and notification rows) |
+| Navigation | TabBar (with the Arena icon's embers), AppHeader, Chip (shipped, WP2), SectionHeader |
+| Surfaces | Plate, Sheet (shipped, WP1), YourNumbersSheet |
+| Feedback | Toast, Skeleton, EmptyState (with the error state), Banner (offline, milestone, timekeeper and Home action cards) |
+| Forms | FormField (with Switch), SearchSelect (with the gym row) |
+| Media | ReelTile (with the reel carousel), StoriesViewer (the full-screen highlights viewer's chrome), MatchFeedCard |
 | Identity | Avatar |
 | Arena | OnAirStrip, ChallengeStrip |
 | Match flow | Countdown, RatingMoment |
 
-## Open decisions (decided by default, owner to confirm)
+## Decisions
 
-1. **Source of truth:** `apps/mobile/lib/tokens.ts` and `lib/motion/tokens.ts`; web `tokens.css` mirrors them (the old DESIGN.md claimed the reverse; the drift test already treats mobile as the source).
-2. **Units:** device px at rem 14.
-3. **Theme order:** `dark` first, then `light`.
-4. **Color set:** the 17 core tokens plus `attention` (amber, scoped to draws, pressure and pending, processing, paused or disputed states, as the code does), `heat-orange` and `heat-red` (Arena heat only), the semantic alias `unseen-ring` (= `ink`, the unwatched-reel ring), and the `on-media-*` set (one source, `onMediaTokens` in `lib/tokens.ts`, behind both `ON_MEDIA` and `BROADCAST` since WP7). Legacy shadcn colors are not kit tokens.
-5. **Display numerals:** Bebas Neue is allowed for numerals 40px and up as brand moments (countdown 240px, GO 116px, the wordmark); every other number is mono. Face-off weights are 36px Bebas today: either raise them to 40px or accept 36px as the floor.
-6. **Radius scale:** 2 tag, 3 button, 4 plate (default), 8 sheets and modals maximum; dots round. Avatars: the code's `Avatar32` is a 2px-radius square, while the old DESIGN.md said avatars stay circular; the kit follows the code (square) until decided.
-7. **Shadows:** none; no shadow family.
-8. **Weight unit:** lbs (code truth; DESIGN.md's kg is wrong).
-9. **Selected state:** `plate-bright` plus a `hairline-strong` edge and an `ink` check, never a red fill (shipped in WP2, jits-3eeg.3: `selectionSurface()` and `SelectCheck` in `components/ui/elo-system/selection.tsx`; `hairline-strong` alone is below 3:1, so the surface step and the glyph are required).
-10. **Motion values** live in the [Motion](#motion-1) section (the format has no motion family).
-11. **Logo:** the E·R lettermark SVGs; the old `apps/web/public/logo.svg` is retired; the wordmark is live Bebas Neue text, no file.
-12. **Wizard progress segments** in `signal-red` (MF-8) and the "VS" in red display type (MF-12) are treated as brand chrome until decided. The same brand chrome covers your-side accent and you-mark next to the VS: the red accent block and dot on your side of the face-off (`faceoff-top.tsx`) and the 4px you-mark beside the broadcast VS on the live screen (`athlete-bar.tsx`, `live-you-mark`). Identity red appears only beside the VS; anywhere else "you" is `ink` (the result form's YOU label is ink since WP2). WP2 kept all of these red under this decision; the color guard test allowlists them by name, so changing the decision is an allowlist edit plus those classes.
-13. **Destructive button:** an outline in `negative` (border and label; 6.28:1 on `void` dark, 6.37:1 light), proposed by the kit. The code has no ELO destructive button: today's `DestructiveButton` (one use, Delete account) fills with the legacy red under a `#E8EDF2` label at 3.54:1 and reads as a second red CTA.
-14. **Chip selected state:** `plate-bright` fill, `hairline-strong` border, `ink` label, no red square (shipped in WP2, bead jits-3eeg.3). On this compact control the label's step from `ink-2` to `ink` stands in for the check glyph. The result OutcomeToggle (Submission / Draw) is the other compact segmented control under this exception: its icon and label step from `ink-3` to `ink`.
-15. **Circular elements (D-6):** only dots are round: live dots, status dots, seek markers. Avatars are square (as code). The round play buttons (`player-controls.tsx`, `match-hero.tsx`), the round seek thumb and the round check badges in the match flow (R3 FR-8) are non-conforming and take `radius-plate` / `radius-tag` when their package touches them.
-16. **Centered modals (D-4):** sheets are the default modal. The challenge prompt is a centered card by decision (jits-02vo.3). Compare Stats, the go-live location prompt and the start-blocked notice are centered today and are decided in WP1 (R3 SH-5): move to a sheet or record the exception here.
-17. **Contrast on media:** on-media text sits on `on-media-badge` or the light `on-media-chip` only (see [Color](#color)).
-18. **Draws (decided 2026-10-02, WP2):** amber (`attention`) marks the draw headline: the verdict DRAW (the verdict step and the confirm banner), and the draw delta in the rating moment, `DeltaChip`, the `EloTile` draw tone and the stakes strip. The D outcome letter in lists (`OutcomeTag`, Film Room poster cards) stays neutral (`ink-3` / on-media `text`, with a `hairline-strong` edge): a list is not a headline.
-19. **Input focus (decided 2026-10-02, WP2):** a focused input takes a neutral `ink-2` edge at the same 1px stroke (6.27:1 on dark `plate`, 5.82:1 on light), never `signal-red`, so focus and error (`negative`) no longer look alike (`AuthFormField`, `EloTextInput`).
+Each decision carries its status: **Decided** (settled, and the code follows it), **Shipped** (decided and built in a work package), or **Open** (the kit's default is in force until the owner confirms or changes it).
+
+1. **Source of truth (Decided):** `apps/mobile/lib/tokens.ts` and `lib/motion/tokens.ts`; web `tokens.css` mirrors them (the old DESIGN.md claimed the reverse; the drift test, `tokens-mirror-drift.test.ts`, treats mobile as the source).
+2. **Units (Decided):** device px at rem 14.
+3. **Theme order (Decided):** `dark` first, then `light`.
+4. **Color set (Shipped, WP7):** the 17 core tokens plus `attention` (amber, scoped to draws, pressure and pending, processing, paused or disputed states, as the code does), `heat-orange` and `heat-red` (Arena heat only), the semantic alias `unseen-ring` (= `ink`, the unwatched-reel ring), and the `on-media-*` set (one source, `onMediaTokens` in `lib/tokens.ts`, behind both `ON_MEDIA` and `BROADCAST` since WP7). Legacy shadcn colors are not kit tokens.
+5. **Display numerals (Open):** Bebas Neue is allowed for numerals 40px and up as brand moments (countdown 240px, GO 116px, the wordmark); every other number is mono. Face-off weights are 36px Bebas today (`display-36`, `faceoff-top.tsx:112,139`): either raise them to 40px or accept 36px as the floor.
+6. **Radius scale (Decided; avatar shape Open):** 2 tag, 3 button, 4 plate (default), 8 sheets and modals maximum; dots round. Avatars: the code's `Avatar32` is a 2px-radius square and the profile photo (`ProfileAvatar`, `components/profile/profile-avatar.tsx:30`) is a 70px square on device (`h-20 w-20` at rem 14; the code comment says 80) at `radius-plate` (4px), while the old DESIGN.md said avatars stay circular; the kit follows the code (square) until decided.
+7. **Shadows (Decided):** none; no shadow family.
+8. **Weight unit (Decided):** lbs (code truth; DESIGN.md's kg was wrong).
+9. **Selected state (Shipped, WP2):** `plate-bright` plus a `hairline-strong` edge and an `ink` check, never a red fill (jits-3eeg.3: `selectionSurface()` and `SelectCheck` in `components/ui/elo-system/selection.tsx`; `hairline-strong` alone is below 3:1, so the surface step and the glyph are required).
+10. **Motion values (Decided):** they live in the [Motion](#motion-1) section (the format has no motion family).
+11. **Logo (Decided):** the E·R lettermark SVGs; the old `apps/web/public/logo.svg` is retired; the wordmark is live Bebas Neue text, no file.
+12. **Wizard progress segments (Open):** the segments in `signal-red` (MF-8) and the "VS" in red display type (MF-12) are treated as brand chrome until decided. The same brand chrome covers your-side accent and you-mark next to the VS: the red accent block and dot on your side of the face-off (`faceoff-top.tsx`) and the 4px you-mark beside the broadcast VS on the live screen (`athlete-bar.tsx`, `live-you-mark`). Identity red appears only beside the VS; anywhere else "you" is `ink` (the result form's YOU label is ink since WP2). WP2 kept all of these red under this decision; the color guard test (`color-semantics-guard.test.ts`) allowlists them by name, so changing the decision is an allowlist edit plus those classes.
+13. **Destructive button (Shipped, WP3):** `Button` `variant="destructive"`, an outline in `negative` (border and label; 6.28:1 on `void` dark, 6.37:1 light), never a second red fill (`components/ui/elo-system/button.tsx`). Used on Delete account, the block confirm in the moderation sheet and the admin timekeeper review.
+14. **Chip selected state (Shipped, WP2):** `plate-bright` fill, `hairline-strong` border, `ink` label, no red square (bead jits-3eeg.3). On this compact control the label's step from `ink-2` to `ink` stands in for the check glyph. The result OutcomeToggle (Submission / Draw) is the other compact segmented control under this exception: its icon and label step from `ink-3` to `ink`.
+15. **Circular elements (Decided, D-6; fixes Open):** only dots are round: live dots, status dots, seek markers and the unread dot on a notification (`notification-item.tsx:74`). Avatars are square (as code). Still round in code and non-conforming, each to take `radius-plate` / `radius-tag` when its package touches it: the 72px play buttons (`match-detail/match-hero.tsx:56` and `film-room/player-controls.tsx:57`, radius 36), the round seek thumb (`film-room/seek-bar.tsx:97`), the round check badges in the match flow (R3 FR-8: `match-flow/steps/confirm-step-panels.tsx:116,120`, `match-flow/steps/ready-panel.tsx:37`) and the round radio on the admin unlisted gym card (`admin/unlisted-gym-entry-card.tsx:37`). The Film feed card's play glyph is already square (4px).
+16. **Centered modals (Decided, D-4, WP1):** sheets are the default modal. The challenge prompt is a centered card by decision (jits-02vo.3). WP1 settled the rest (R3 SH-5): a centered dialog is the exception for a blocking prompt that must be answered (the challenge prompt, the start-blocked notice, the go-live location prompt) and for a short read-only overlay with no actions (Compare Stats); anything else with actions or a list is a sheet (see Components, Inputs and overlays).
+17. **Contrast on media (Decided, WP7):** on-media text sits on `on-media-badge` or the light `on-media-chip` only (see [Color](#color)). The remaining text-on-tag sites wait for jits-3eeg.9 (see Conformance).
+18. **Draws (Decided 2026-10-02, WP2; extended 2026-12-15):** amber (`attention`) marks the draw headline: the verdict DRAW (the verdict step and the confirm banner), and the draw delta in the rating moment, `DeltaChip`, the `EloTile` draw tone and the stakes strip. Owner decision 2026-12-15, extending the 2026-10-02 decision: a draw's NEGATIVE rating delta is amber everywhere, never loss red (a draw is not a loss), including the list rows (MatchCard history rows on Home and Profile, the Film feed card's meta row, the athlete profile history rows, the admin no-match video rows) and the match detail result delta. A draw's positive delta stays `gain-green` and a zero change stays neutral. The D outcome letter in lists (`OutcomeTag`, the Film feed card's outcome tag) stays neutral (`ink-3` / on-media `text`, with a `hairline-strong` edge): a list is not a headline. In code this is on development and ships with the next OTA (fix/design-conformance-drift; `DeltaNumber` takes a `draw` prop).
+19. **Input focus (Decided 2026-10-02, WP2):** a focused input takes a neutral `ink-2` edge at the same 1px stroke (6.27:1 on dark `plate`, 5.82:1 on light), never `signal-red`, so focus and error (`negative`) no longer look alike (`AuthFormField`, `EloTextInput`).
 
 ## Not synced
 
 Not carried into tokens: web-only values (the web `--size-*` type scale, the web z-index ladder, web `--opacity-*`, the shadcn `--chart-*` slots), `palette.ts` match-flow mirrors (`winRule`, `secondaryBg`, `secondaryBgPressed`, `track`), and the push accent `#ef4444` in `app.json` (native config). Components are static HTML twins hand-written from the RN sources (React Native cannot run in the preview frame); no bundle was built.
+
+## Designing new screens
+
+How the team designs something new for the ELO RATED app: where the work goes, the product rules every design keeps, and the screen patterns to start from. It is written for everyone who designs: Mattie, Thomas, and Claude (in Claude Design or as an agent). Plain product language comes first; the exact token or file name follows in parentheses for whoever builds it.
+
+Two links hold all the design work:
+
+- **The canvas, "ELO RATED Native Screens":** https://claude.ai/artifact/PJWm2WeqsG56HS13jHsd5D. Every screen design lives here, the real app and every proposal.
+- **This design system, "ELO RATED Design System":** https://claude.ai/artifact/NkvxzxKo3R7acP5j6aRTTe. The colors, type, spacing, motion and component cards every design is built from.
+
+### Using this with Claude
+
+You do not need to know the tokens or the code to design with Claude. Give Claude the two links above and say what you want. Claude reads this design system first (the brand rules, then this page) and builds from it.
+
+**Before you start:** both links must be shared with you, or Claude cannot open them. Ask Mattie if a link says you do not have access.
+
+**Copy one of these prompts and fill in the brackets.**
+
+To design something new:
+
+> Design [what you want, for example: a gym leaderboard section on Home that shows my gym-mates' ratings]. Use the ELO RATED Design System, https://claude.ai/artifact/NkvxzxKo3R7acP5j6aRTTe: read its README and the Designing section first and follow them. Draw it at 390 px wide in dark mode, on a new "Proposed ([today's date] [topic])" page of the ELO RATED Native Screens canvas, https://claude.ai/artifact/PJWm2WeqsG56HS13jHsd5D. Never change the "Current app" page. Draw every state (loading, empty, error, the normal state) and list every piece of text in a copy deck.
+
+To change something that already exists:
+
+> Propose a change to [the screen, for example: the Rankings tab] so that [the goal]. Start from its board on the "Current app" page of the ELO RATED Native Screens canvas, https://claude.ai/artifact/PJWm2WeqsG56HS13jHsd5D, and follow the ELO RATED Design System, https://claude.ai/artifact/NkvxzxKo3R7acP5j6aRTTe (README and Designing first). Put the proposal on a new "Proposed" page and leave "Current app" untouched.
+
+To revise after feedback:
+
+> Here is the feedback on [the proposal]: [the feedback]. Make the revision as a new row of boards under the old ones. Do not edit the existing options.
+
+To check a design before handing it over:
+
+> Check [the proposal page or board] against the ELO RATED Design System, https://claude.ai/artifact/NkvxzxKo3R7acP5j6aRTTe. List every place it breaks a rule (colors, one red action per screen, type sizes, corners, copy voice, every state drawn, accessibility), with the fix for each.
+
+**Where to use it**
+
+- **Claude Design or a claude.ai chat:** paste the prompt as is. Claude opens both links itself.
+- **Claude Code in the jits_web repo:** the same rules are in the repo, so you can say "follow DESIGN.md and design/system/project" instead of the system link. The project CLAUDE.md already tells Claude how to publish to the canvas.
+
+**What good output looks like:** new boards on a "Proposed" page, built only from this system's colors, type and component cards. The proposal also has a copy deck with every string, and every state drawn. Anything Claude could not decide is listed as an open question for Mattie. If you see a color, font or rounded corner that is not in this system, ask Claude to fix it against the system.
+
+**What Claude will not do for you:** share the canvas or this system with someone, or ship a design to the app. Sharing is the Share button on each link. Shipping goes through the steps in "How a new design gets made" below.
+
+### How a new design gets made
+
+1. **Draw in the one canvas.** Every design goes on "ELO RATED Native Screens". Never start a new canvas. (Agents: always publish to it with its URL; a publish without one makes a new, disconnected canvas.)
+2. **New ideas go on a proposed page, never on "Current app".** Make a page named "Proposed (<date> <topic>)", for example "Proposed (Oct 6 Matches tab)". The "Current app" page shows only what the shipped app does today. It changes only when code ships (after a release, only the boards that release touched are redrawn), and it never holds proposals or sticky notes. Review feedback goes in the canvas comments or on the proposed page.
+3. **Name the boards so a round reads as one set.** Boards are `P-<ROUND>-NN-Name` (the Oct 4 video status round is `P-VS-*`, the Matches tab round `P-MT-*`, the Stories viewer round `P-SV-*`). Start each round with a `00-Map` board, 1440 wide, that says the decision being asked for, the flow, what changes, what stays, what is decided and what is open. Lay the boards out in rows, with a short title note above each row.
+4. **Boards are phone-sized and dark first.** Draw at 390 px wide in the dark theme. The light theme (Paddock) must also work with the same token names, so check light against the contrast tables in [Accessibility](#accessibility).
+5. **Build from this design system.** Use its colors, sizes and component cards; never invent a color, and take every size from the scales in [Typography](#typography-1) and [Layout](#layout). When this system and the app's code disagree, the code wins (`apps/mobile/lib/tokens.ts`).
+6. **Write like the app talks.** Follow the [Voice and copy](#voice-and-copy) rules: short and active, spoken like the mat and not like a dashboard; source strings in sentence case (the style sets action labels in caps); errors that say what failed and what to do; soft dismissals ("Not now"); exact numbers with units; no exclamation marks, no em dashes and no emoji.
+7. **Ship a copy deck with the boards.** List every string by board and state, each with a copy id. Where the spec and a board differ, the spec's copy wins. Mark sample names and numbers as illustrative.
+8. **Draw every state, not only the happy path.** Loading, empty (zero), low data, error, offline, in flight (something is uploading or processing), the success moment, Reduce Motion (the still end state), and large text.
+9. **Spec first.** The feature has a spec (`specs/<feature>/spec.md` in jits_web) linked from the proposal, with its beads epic. Where a board and the spec differ, the spec wins. When it helps Mattie and Thomas decide, add a clickable prototype artifact.
+10. **A new row for every revision.** After feedback, never edit the options that were reviewed. Draw the revision as new boards in a new row and leave the old ones as they were. The one exception is a bug fix the owner asks for on an existing board.
+11. **(Agents) Read before you publish.** Read the live canvas index (`project/canvas.json`) and each board you change right before every publish, and keep every key you are not changing: teammates edit the canvas too.
+12. **Someone else reviews before anything is published.** A person or agent who did not draw the boards checks them against the code and the spec.
+13. **Annotations only on proposed pages.** Numbered marks and dashed outlines belong on proposals, never on "Current app".
+14. **From proposal to shipped.** Mattie and Thomas approve; the spec is amended; a beads epic and its slices are filed; the build is made, reviewed independently and tested; it ships by OTA or TestFlight; then the touched "Current app" boards are redrawn and the proposal is marked SHIPPED.
+15. **Accessibility minimums, every time:**
+    - Text contrast at least 4.5:1 (3:1 for text 24px and up, or bold 19px and up) in both themes; borders and icons that carry meaning at least 3:1.
+    - No text below 10px, and every touch target at least 44pt.
+    - Never show a win, loss or gain by color alone: add an arrow, a sign or the W / L / D letter.
+    - Never white text on red: text on a Signal Red fill is dark (`on-signal`).
+    - A selected item is a lighter surface plus a check (`plate-bright`, `hairline-strong`, an `ink` check), never a red fill.
+    - Text over video or photos sits only on the dark badge or the light chip (`on-media-badge`, `on-media-chip`).
+    - Every animation has a still end state for Reduce Motion, is one of the three kinds (Reactive, Moment or Ambient) and is listed in the Motion registry.
+    - No haptic on a loss, a draw or ambient motion.
+    - Every action has a role and a label for VoiceOver.
+    - Fixed-height chrome (headers, tab bar, chips) caps text scaling at 1.3x.
+
+### Product principles
+
+These are product decisions the team has made. A design that breaks one needs an owner decision first.
+
+1. **Every match is ranked.** There are no casual matches and no Rematch button. Practice matches exist, and practice wins are not public. (Sept 30 review.)
+2. **Athletes must look good in their highlights.** Reels are the emotional payoff of the app. Never trade visible quality for file size; playback starts fast and never sits on a frozen frame.
+3. **Reels have energy.** They are hype pieces, not archives.
+4. **Winner highlights are public on Home.** Each carries a badge when it involves you: YOU, FRIEND or YOU TIMED (others carry none). Losing and draw reels stay private, except that the timekeeper sees both reels of a match they filmed. Home's order: your reels still being made, your unwatched reels, friends' and timed-by-you reels, then everyone else's, newest first.
+5. **The highlight viewer is "Flat Stories".** Swipe sideways between reels with a cube turn; tap right for the next reel and left for the previous one; hold to pause; segmented progress bars at the top; swipe down to close. It keeps going while there are more reels, every watched reel loses its ring, and sound is on, with mute remembered.
+6. **Same-gym community.** Athletes at the same gym know each other. Lean Home and Arena into gym sections (gym-mates on the mat, the gym ladder, head-to-head with gym-mates, visitors), and keep athlete avatars. Likes and comments on highlights are an idea only, not built. Anything that needs gym totals is a new backend read: flag it in the proposal.
+7. **No AI wording shown to athletes for now.** AI move, position and technique labels stay hidden from everyone but admins until they are accurate. At most, future-tense copy such as "AI coaching coming".
+8. **Timekeeper mode is on.** Design the live match flow with a timekeeper who starts the match, films it and logs the result.
+9. **18 and over only** (Canada and the US). Copy says 18.
+10. **Weight is in pounds, never kilograms** (`LBS` in mono data strips, "lbs" in prose).
+11. **Dark first, and light must work.**
+12. **A premium sports-tech tone.** Quiet until something real happens, then loud and short: YOU WON, GO, ON AIR.
+13. **Store images show no-gi only.** Each screenshot stands on its own, with no text cut off.
+
+### Things that are easy to get wrong
+
+- **The third tab is labeled FILM.** In code its route is still `matches`, and the specs and the canvas call the feature Matches. Label it FILM on screen; call the feature Matches in specs.
+- **The Stories viewer replaced the vertical viewer.** The Matches tab proposal's vertical swipe viewer (board P-MT-08) is no longer the reference; draw the Flat Stories viewer.
+- **"Current app" is synced per release, not continuously.** It mirrors the shipped code as of its last sync. Drift since then is reported every weekday in a GitHub issue labeled `canvas-drift`, so check that issue before treating a board as exact.
+- **The rules describe the target.** A few spots in the shipped code still break them; [Conformance](#conformance) lists them under "Known code drift (do not copy)". Draw the system's version, not the drift.
+
+### Screen patterns
+
+Start a new screen from the pattern that fits it.
+
+#### Tab root (Home, Arena, Film, Rankings, Profile)
+
+- The screen is the darkest surface (`void`) edge to edge. The header sits outside the scroll.
+- The header (`BrandHeader`, 56pt plus the top safe area, on `panel` with a `hairline` bottom edge, 16px side margins) has the "ELO RATED" wordmark, a thin rule and the athlete's rating on the left (tapping the rating opens Your numbers), and the status chip then the notification bell on the right. Nothing else goes in it, and there is no visible tab title (each tab keeps an accessibility-only heading).
+- The content scrolls with 16px side margins, 24px at the top, 20px between sections and room for the tab bar at the bottom (`PageContainer`). Pull to refresh uses a neutral spinner (`ink-3`).
+- Pushed screens (a match, an athlete, settings) use the other header (`AppHeader`): a centered title and a back button, no wordmark or rating.
+- One red button per screen. On Home that is the one thing the athlete should do next (resume a match, start practice).
+
+#### Lists (the Film tab, Rankings)
+
+- The Film tab is one long list: a header with the record strip (for example `21 MATCHES · 14W 6L 1D · 1487`), the highlights carousel and the filter chips, then match cards one per row, full width, grouped under month headers (`SEPTEMBER 2026 ──── 6 MATCHES`). More matches load as you scroll, with a spinner, or a retry at the bottom if loading fails.
+- Rankings switches between Fighters and Gyms with chips, filters by gender, and lists rank rows with the leader marked by a red rule on the left.
+- In a list, tags and chips are neutral; gain and loss color goes on the numbers only.
+
+#### Empty states
+
+- Show a ghost of the real screen (dashed outlines, dimmed silhouettes of the cards that will appear), not a blank panel or an illustration.
+- Sentence case, no exclamation marks.
+- One action at most. Never add a red button to an empty state on Home.
+- A section that waits on a feature flag holds an empty slot of the same height, so the screen does not jump when it fills.
+
+#### Loading
+
+- One skeleton per screen (`SkeletonProvider`) that mirrors the real layout, with bars one surface step lighter than their host (`plate-bright`). One shared shimmer runs across all of them; under Reduce Motion they are still. Skeletons are hidden from VoiceOver.
+- A centered spinner only when there is no layout to mirror.
+
+#### Errors and retry
+
+- An error never looks like an empty state.
+- Keep it neutral: a degraded card gets a grey left rail (`ink-3`). Red (`negative`) is only for form errors; amber (`attention`) is for waiting.
+- Every error offers a real 44pt "Try again", except "not found" or "not yours", which offers "Back".
+- Reads that happen in the background fail quietly. The offline banner covers lost connection, so screens do not repeat it.
+
+#### Full-screen media viewer (highlights, match film)
+
+- Always dark, whatever the app theme, on the on-media colors, status bar included.
+- The controls and labels are one layer that fades together (150ms).
+- It opens by zooming out of the tapped tile, closes with a swipe down, and moves between reels with the cube turn.
+- One red button: Share, in the side rail.
+- With a screen reader on there is no hold to pause; use the play and pause control.
+- A reel that cannot play shows its poster and a badge for 1.5 seconds, then skips ahead.
+- Sheets open over the viewer and pause its gestures while open.
+
+### Before you hand a design over
+
+- [ ] It is on a "Proposed (<date> <topic>)" page of the one canvas, with a `00-Map` board, and nothing changed on "Current app".
+- [ ] Every color, size and component comes from this design system; nothing invented.
+- [ ] Every state is drawn: loading, empty, low data, error, offline, in flight, success, Reduce Motion, large text.
+- [ ] The light theme works and the contrast minimums hold in both themes.
+- [ ] One red button per screen; no gain or loss shown by color alone; nothing under 10px; touch targets 44pt.
+- [ ] Every animation is in the Motion registry, or a new row is proposed for it.
+- [ ] The copy deck lists every string with a copy id, and the spec is linked.
+- [ ] The product principles hold (or the proposal asks for an owner decision on the one it breaks).
+- [ ] Someone who did not draw it has reviewed it against the code and the spec.
 
 ## Color
 
@@ -111,7 +269,7 @@ Every value below is exact from `apps/mobile/lib/tokens.ts` (the source of truth
 
 ### Themes
 
-- **`dark` (Void) is the default and the first theme.** The app paints dark before first paint (`colorScheme.set("dark")`, `app/_layout.tsx:62`), restores a stored preference, and offers Light, Dark and System in Settings.
+- **`dark` (Void) is the default and the first theme.** The app paints dark before first paint (`colorScheme.set("dark")`, `app/_layout.tsx:64`), restores a stored preference, and offers Light, Dark and System on the Profile tab (the Account section, `components/profile/account-section.tsx`).
 - **`light` (Paddock)** is fully supported with the same token names.
 - In dark, surfaces step **lighter** as they lift; in light they step **darker**. The extreme surface (`plate-bright`) sets the contrast floor for every ink in both themes.
 
@@ -148,7 +306,7 @@ The mobile CSS variables behind the classes are the web names (`--bg-primary`, `
 | `attention` | `#F59E0B` | `#92400E` | `lib/tokens.ts` key `attention`; Tailwind `text-attention`, `border-attention`, `bg-attention` |
 | `attention-rule` | `rgba(245,158,11,0.7)` | `rgba(146,64,14,0.6)` | `lib/tokens.ts` key `attentionRule`; Tailwind `border-attention-rule` |
 
-Amber marks the draw headline (the verdict DRAW and the draw delta; a D letter in a list stays neutral) and pressure score, and the states that are waiting on something: pending, processing, paused, disputed (decided 2026-10-02). The CSS vars are `--attention` and `--attention-rule`, written by `theme-provider.tsx` like the core set; `usePalette().amber` / `.amberRule` and `useAmber()` (`components/match-detail/use-amber.ts`, which returns `text-attention` / `border-attention`) read the same token. Light mode uses amber-800 because amber-500 does not reach 4.5:1 on the light plates. Amber is never decoration: the launch splash's gold cap (`splash-reveal.tsx`, the dark `attention` value) is the one sanctioned exception, a brand moment, and is not to be copied.
+Amber marks the draw headline (the verdict DRAW and the draw delta), a draw's negative rating delta wherever it shows, list rows and match detail included (decided 2026-12-15, extending 2026-10-02; a draw's gain stays `gain-green`, a zero stays neutral and a D letter in a list stays neutral), and pressure score, and the states that are waiting on something: pending, processing, paused, disputed (decided 2026-10-02). The CSS vars are `--attention` and `--attention-rule`, written by `theme-provider.tsx` like the core set; `usePalette().amber` / `.amberRule` and `useAmber()` (`components/match-detail/use-amber.ts`, which returns `text-attention` / `border-attention`) read the same token. Light mode uses amber-800 because amber-500 does not reach 4.5:1 on the light plates. Amber is never decoration: the launch splash's gold cap (`splash-reveal.tsx`, the dark `attention` value) is the one sanctioned exception, a brand moment, and is not to be copied.
 
 #### Heat (Arena only)
 
@@ -219,7 +377,7 @@ Chrome over a camera preview, a video or a photo does not follow the app theme. 
 - Never set text in `signal-red`. Red words use `negative` (losses, errors) or `signal-red-text`.
 - Use `signal-red` as a rule only where it means "act" or "the leader": the active tab edge, the accent Plate rail, the EloTile bar, the countdown drain bar, CountPill, the leader rule.
 - Use `gain-green` only for rating increases, wins and LIVE. A ready check, a confirmed result, an upload that finished and a recording light are not gains: draw them in `ink` with a glyph.
-- Use `attention` for the draw headline (the verdict DRAW on the verdict step and the confirm banner; the draw delta in the rating moment, `DeltaChip`, the `EloTile` draw tone and the stakes strip), pressure, and pending, processing, paused or disputed states; its rules use `attention-rule`. The D outcome letter in lists (`OutcomeTag`, poster cards) stays neutral.
+- Use `attention` for the draw headline (the verdict DRAW on the verdict step and the confirm banner; the draw delta in the rating moment, `DeltaChip`, the `EloTile` draw tone and the stakes strip), for a draw's negative rating delta in every list row and on match detail (MatchCard history rows, the Film feed card's meta row, athlete history rows, admin rows, the match detail result delta; decided 2026-12-15, extending 2026-10-02), pressure, and pending, processing, paused or disputed states; its rules use `attention-rule`. A draw's positive delta stays `gain-green` and a zero stays neutral. The D outcome letter in lists (`OutcomeTag`, poster cards) stays neutral.
 - Edge a focused input in `ink-2` (1px, the same stroke as rest), never red: red edges mean an error (`negative`).
 - Use `heat-orange` and `heat-red` only on the Arena tab icon and the challenge afterglow.
 - Show a selected option with `plate-bright` plus a `hairline-strong` edge and an `ink` check glyph, never a red fill, edge, dot or check: `selectionSurface(selected)` and `SelectCheck` in `components/ui/elo-system/selection.tsx` (shipped in WP2). The Chip and the result OutcomeToggle (compact segmented controls) use the surface step and an `ink` label without the glyph; the match flow uses `usePalette().panel` (the same `plate-bright`) and an `ink` check.
@@ -232,10 +390,10 @@ Chrome over a camera preview, a video or a photo does not follow the app theme. 
 
 ### Known non-tokens in code (not to copy)
 
-- Push notification accent `#ef4444` (Tailwind red-500) in `app.json:119` is not a brand color. The Android channel light in `lib/notifications/register-push.ts` now uses `signal-red` (WP7); the `app.json` value is native config and changes only with the next store build.
+- Push notification accent `#ef4444` (Tailwind red-500) in `app.json:131` is not a brand color. The Android channel light in `lib/notifications/register-push.ts` now uses `signal-red` (WP7); the `app.json` value is native config and changes only with the next store build.
 - The splash files read the dark tokens (`darkTokens`, `onMediaTokens.white`) instead of hard-coding them (WP7). Their gold cap is the dark `attention` value, a sanctioned one-off for the launch moment, not a pattern.
 - `palette.ts` also carries `winRule`, `secondaryBg`, `secondaryBgPressed` and `track` for the match flow; they are JS mirrors, not kit tokens. Its old `selectedBg` (`rgba(230,57,70,0.16)`, a red selection tint) was retired in WP2.
-- Legacy shadcn colors (`primary`, `muted`, `card`, `success` and friends) were removed by WP4 and no longer resolve; see [Legacy](#legacy-retiring-wp4).
+- Legacy shadcn colors (`primary`, `muted`, `card`, `success` and friends) were removed by WP4 and no longer resolve; see [Legacy](#legacy-retired-wp4).
 
 ## Typography
 
@@ -245,16 +403,16 @@ Four families, each bound to one job. The font tells you what kind of thing you 
 |---|---|---|---|---|
 | `display` | Bebas Neue | 400 | The wordmark and display numerals 40px and up | `font-display` |
 | `heading` | DM Sans | 700, 500, 400 | Headings, UI labels, buttons, tab labels, chips | `font-heading` (700), `font-heading-medium`, `font-heading-regular` |
-| `body` | Inter | 400, 500 | Prose, helper copy, toasts' descriptions | `font-body`, `font-body-medium` |
+| `body` | Inter | 400, 400 italic, 500 | Prose, helper copy, toasts' descriptions; the italic is for emphasis inside the legal documents only | `font-body`, `font-body-italic`, `font-body-medium` |
 | `mono` | JetBrains Mono | 400, 500, 700 | ALL numbers (tabular-nums) and caps meta labels | `font-mono`, `font-mono-medium`, `font-mono-bold` |
 
-Sources: `apps/mobile/tailwind.config.js` `theme.extend.fontFamily` (families), `apps/mobile/app/_layout.tsx:65-75` (`useFonts`, nine faces from `@expo-google-fonts/*`: bebas-neue 0.4.1, dm-sans 0.4.2, inter 0.4.2, jetbrains-mono 0.4.1). The kit's `fonts/` folder holds those exact nine TTFs. React Native cannot synthesize weights, so each weight is its own family name (`DMSans_700Bold`, ...) and `font-semibold` / `font-medium` classes do nothing but fall back to the system font: never use them.
+Sources: `apps/mobile/tailwind.config.js` `theme.extend.fontFamily` (families), `apps/mobile/app/_layout.tsx:67-80` (`useFonts`, ten faces from `@expo-google-fonts/*`: bebas-neue 0.4.1, dm-sans 0.4.2, inter 0.4.2, jetbrains-mono 0.4.1; the tenth, `Inter_400Regular_Italic`, renders emphasis in the legal documents, `components/legal/legal-document.tsx`, jits-rog5.8). The kit's `fonts/` folder holds those exact ten TTFs. React Native cannot synthesize weights, so each weight is its own family name (`DMSans_700Bold`, ...) and `font-semibold` / `font-medium` classes do nothing but fall back to the system font: never use them.
 
 ### Rules
 
 - Set every size from the [type scale](#type-scale): a `text-<step>` class or, in a style prop, `typeStep("<step>")`. Never a literal (`text-[13px]`, `fontSize: 13`). The typography guard test fails on any new literal.
 - Set every number in `mono` with tabular figures: ELO, deltas, ranks, records, weights, timers, counts, step counters ("Step 2 / 3"). Numbers keep tabular figures while they roll. `<Mono>` does this for you.
-- The one exception: `display` (Bebas Neue) may set a numeral at 40px and up when it is a brand moment, namely the face-off countdown (240px) and the GO slam (116px). Face-off weights are 36px Bebas today (`faceoff-top.tsx:152,179`), recorded under [Open decisions](#open-decisions-decided-by-default-owner-to-confirm).
+- The one exception: `display` (Bebas Neue) may set a numeral at 40px and up when it is a brand moment, namely the face-off countdown (240px) and the GO slam (116px). Face-off weights are 36px Bebas today (`faceoff-top.tsx:112,139`), recorded under [Decisions](#decisions) (item 5, open).
 - Set labels you act on (buttons, tabs, chips, header titles) in `heading`, uppercase, with tracking.
 - Set small metadata in `mono`, uppercase, at `tracking-caps-l` (1.68px) or wider. A caps label with no tracking is a bug (R3 TY-3); `<Label>` cannot render one.
 - 11px mono data lines in strips (a name, a countdown, stakes, a booked time: the Mat Board strip lines, ConfirmStrip, the Closest stakes, the booked strip) stay untracked even when uppercase: caps tracking is for labels, and a data line carries a name or figures that must not truncate (the kit ChallengeStrip card). The 10px section labels and counts beside them keep `tracking-caps-l` or wider.
@@ -272,7 +430,7 @@ Copy, labels and inline data, in any family. Line height is about 1.3x up to 16p
 
 | Step | Class | Size | Line | Used for |
 |---|---|---|---|---|
-| `micro` | `text-micro` | 10 | 13 | Caps meta labels, tab labels, chips, strip labels; the 10px floor (text-[10px], 117 uses). |
+| `micro` | `text-micro` | 10 | 13 | Caps meta labels, tab labels, chips, strip labels; the 10px floor (117 `text-[10px]` uses before WP5; WP5 moved them to the step). |
 | `caption` | `text-caption` | 11 | 14 | Small actions (ROLL), small data, captions (text-[11px]). |
 | `small` | `text-small` | 12 | 16 | Secondary body, header titles, small buttons, inline data (text-[12px]). |
 | `body` | `text-body` | 13 | 17 | Body copy, the most common size; toast titles (text-[13px]). |
@@ -345,7 +503,7 @@ Both live in `apps/mobile/components/ui/elo-system/` (exported from its `index.t
 
 ### How to migrate
 
-The WP5 sweeps (5a: Arena, Rankings, Profile, Home, invites, the className sites; 5b: match flow, Film Room, match detail, the style-prop sites) follow this table. Keep pixels unless the row says otherwise; never move a registered Adding Flare element (odometer, delta chip, tap marks, countdown, verdict, splash) to a different size.
+The WP5 sweeps (5a: Arena, Rankings, Profile, Home, invites, the className sites; 5b: match flow, Film Room, match detail, the style-prop sites) followed this table, and both have landed; it stays as the record of what each old literal became and as the rule for any literal that turns up in new code. Keep pixels unless the row says otherwise; never move a registered Adding Flare element (odometer, delta chip, tap marks, countdown, verdict, splash) to a different size.
 
 Rules for every site:
 
@@ -415,7 +573,7 @@ Line height: a site with no line height gets the step's (within a pixel or two o
 
 #### The guard
 
-`apps/mobile/__tests__/components/ui/typography-guard.test.ts` counts, per file: `text-[Npx]` classes, `fontSize` literals, sizes under 10px, rem-named sizes (`text-xs`, `text-sm`, `text-base`, `text-lg`, `text-xl` to `text-9xl`; 10.5 / 12.25 / 14 / 15.75 / 17.5px at rem 14), off-scale tracking and `font-mono` `<Text>` tags with no tabular figures. The registered moments that keep a literal on purpose (the CountPill 9px digit, the splash 15px line and its 6.3 / 3.6 / 3 tracking, the GO slam's 2px tracking, the verdict SlamIn's 1px tracking) are a named sanctioned list pinned to exact counts, outside the ratchet. The baseline (`__tests__/fixtures/typography-baseline.json`, WP5-core: 445 `text-[Npx]` / 172 `fontSize` / 12 under 10px / 8 rem-named / 53 off-scale tracking / 192 untabular mono, across 189 files) only goes down: a count above it fails, and a count below it fails until you lower it with `UPDATE_TYPOGRAPHY_BASELINE=1 npx jest __tests__/components/ui/typography-guard` (it never raises a count). `Mono`, `Label` and `MetaTag` are held at zero.
+`apps/mobile/__tests__/components/ui/typography-guard.test.ts` counts, per file: `text-[Npx]` classes, `fontSize` literals, sizes under 10px, rem-named sizes (`text-xs`, `text-sm`, `text-base`, `text-lg`, `text-xl` to `text-9xl`; 10.5 / 12.25 / 14 / 15.75 / 17.5px at rem 14), off-scale tracking and `font-mono` `<Text>` tags with no tabular figures. The registered moments that keep a literal on purpose (the CountPill 9px digit, the splash 15px line and its 6.3 / 3.6 / 3 tracking, the GO slam's 2px tracking, the verdict SlamIn's 1px tracking) are a named sanctioned list pinned to exact counts, outside the ratchet. The baseline (`__tests__/fixtures/typography-baseline.json`) only goes down. It started at WP5-core with 445 `text-[Npx]` / 172 `fontSize` / 12 under 10px / 8 rem-named / 53 off-scale tracking / 192 untabular mono across 189 files; the WP5 sweeps took it to 4 inline `fontSize` literals in 3 splash files (`splash-glow-statement.tsx`, `splash-reveal.tsx`, `splash-statement.tsx`) and nothing else, so `text-[Npx]` now remains only in the sanctioned CountPill digit (`count-pill.tsx`) and `live-pill.tsx`. The rule holds: a count above it fails, and a count below it fails until you lower it with `UPDATE_TYPOGRAPHY_BASELINE=1 npx jest __tests__/components/ui/typography-guard` (it never raises a count). `Mono`, `Label` and `MetaTag` are held at zero.
 
 ### Text styles
 
@@ -430,7 +588,7 @@ The styles in `tokens.json` (`type.groups`) are the real top combinations in the
 | `wordmark-md` | `title-xl` | 22 / 22 | -0.07px | ELO RATED (BrandHeader) | same |
 | `countdown-numeral` | `display-240` | 240 / 240 | 0 | 3 | `countdown.tsx:46-48,182` |
 | `countdown-go` | `display-116` | 116 | 2px | GO | `countdown.tsx:235-236` |
-| `faceoff-weight` | `display-36` | 36 | 0 | 172.5 LBS | `faceoff-top.tsx:152,179` |
+| `faceoff-weight` | `display-36` | 36 | 0 | 172.5 LBS | `faceoff-top.tsx:112,139` |
 
 #### Heading (`heading`, 700)
 
@@ -525,26 +683,26 @@ The mobile scale is Tailwind's default (no `spacing` extension in `tailwind.conf
 In CSS the dotted names are escaped: `var(--space-0\.5)`, `var(--space-1\.5)`, `var(--space-2\.5)`.
 
 - Pad a `Plate` with `space-4` (14px).
-- Keep screen content `gutter` (16px) from the screen edges: `PageContainer` (`page-container.tsx:33`) and the header bars (`app-header.tsx:71`) use a literal 16, widened by the safe-area inset in landscape.
+- Keep screen content `gutter` (16px) from the screen edges: `PageContainer` (`page-container.tsx:32`) and the header bars (`app-header.tsx:72-73`) use a literal 16, widened by the safe-area inset in landscape.
 - Leave room for the tab bar: `PageContainer` pads the bottom 96px plus the inset (16px plus inset on screens with no tab bar).
-- Prefer steps over literals. The match flow still has 106 off-grid inline paddings (R3 MF-6).
+- Prefer steps over literals. The October audit counted 106 off-grid inline paddings in the match flow (R3 MF-6); new code uses the steps.
 
 ### Radius
 
 | Token | Value | Tailwind (mobile) | Use |
 |---|---|---|---|
-| `radius-tag` | 2px | `rounded-xs` (60 uses) | Tags, chips, MetaTag, Avatar32, OutlineAction, StripShell, CountPill |
-| `radius-button` | 3px | `rounded-sm` (38) | Buttons (CtaButton, FightButton, glass buttons) |
-| `radius-plate` | 4px | `rounded-md` (47) | THE default: plates, cards, rating tiles, toasts, popovers |
-| `radius-sheet` | 8px | `rounded-lg` (5) | Sheets and modals only, the ceiling |
-| `radius-round` | 9999px | `rounded-full` (14) | Live dots, status dots and seek markers only (D-6: play buttons and check badges are not dots) |
+| `radius-tag` | 2px | `rounded-xs` (72 uses) | Tags, chips, MetaTag, Avatar32, OutlineAction, StripShell, CountPill |
+| `radius-button` | 3px | `rounded-sm` (25) | Buttons (`Button` and its wrappers, glass buttons; `BUTTON_RADIUS` in `button.tsx`) |
+| `radius-plate` | 4px | `rounded-md` (56) | THE default: plates, cards, rating tiles, toasts, popovers |
+| `radius-sheet` | 8px | `rounded-lg` (7) | Sheets and modals only, the ceiling |
+| `radius-round` | 9999px | `rounded-full` (15) | Live dots, status dots, seek markers and the notification unread dot only (D-6: play buttons and check badges are not dots; the ones still round are listed in [Decisions](#decisions), item 15) |
 
-Sources: `tailwind.config.js` `theme.extend.borderRadius`, `FIGHT_RADIUS` (`fight-tokens.ts:9`), `BROADCAST_RADIUS` (`broadcast-tokens.ts`), `PROMPT_RADIUS = 8` (`challenge-prompt-sheet.tsx:89`).
+Sources: `tailwind.config.js` `theme.extend.borderRadius`, `FIGHT_RADIUS` (`fight-tokens.ts:9`), `BROADCAST_RADIUS` (`broadcast-tokens.ts`), `PROMPT_RADIUS = 8` (`challenge-prompt-sheet.tsx:97`).
 
 - Corners are sharp. Nothing exceeds `radius-sheet`.
 - A bottom sheet takes `radius-sheet` on its top corners only, with a square bottom. Every gorhom sheet takes `useSheetChrome()` (`components/ui/sheet.tsx`, `SHEET_RADIUS` 8), which also zeroes gorhom's default 15px radius (WP1).
 - Web Tailwind `rounded-sm` is 2px, not 3px; the token is 3px.
-- `Avatar32` is a 2px-radius square in code, while the old DESIGN.md says avatars are circular. See [Open decisions](#open-decisions-decided-by-default-owner-to-confirm).
+- `Avatar32` is a 2px-radius square in code, while the old DESIGN.md says avatars are circular. See [Decisions](#decisions) (item 6).
 
 ### Borders
 
@@ -558,18 +716,18 @@ Sources: `tailwind.config.js` `theme.extend.borderRadius`, `FIGHT_RADIUS` (`figh
 
 ### Shadows
 
-None. There is no shadow token family and there will not be one. Hierarchy comes from surface steps (`void`, `panel`, `plate`, `plate-bright`) and hairlines. The toast zeroes its shadow explicitly (`components/ui/toast.tsx:133`). The single shadow in the app is the launch splash's text halo (`splash-statement.tsx:241-243`), sanctioned for that moment only. No gradients either, except camera scrims.
+None. There is no shadow token family and there will not be one. Hierarchy comes from surface steps (`void`, `panel`, `plate`, `plate-bright`) and hairlines. The toast zeroes its shadow explicitly (`components/ui/toast.tsx:188`). The single shadow in the app is the launch splash's text halo (`splash-statement.tsx:284-286`), sanctioned for that moment only. No gradients either, except camera scrims and the steel sheen (`components/ui/steel-sheen.tsx`, the Ambient highlight that crosses the one waiting-on-you button; see Motion).
 
 ### Sizes
 
 | Token | Value | Use |
 |---|---|---|
-| `size-header` | 56px | Header bar height, plus the top inset (`app-header.tsx:69`) |
-| `size-button` | 56px | FightButton default height (`fight-ui.tsx:113`) |
+| `size-header` | 56px | Header bar height, plus the top inset (`app-header.tsx:70`) |
+| `size-button` | 56px | `Button` default height (`BUTTON_HEIGHT`, `components/ui/elo-system/button.tsx:45`; FightButton is now a thin wrapper of `Button`) |
 | `size-hit` | 44px | Minimum touch target; OutlineAction reaches it with an 8px vertical `hitSlop` |
 | `size-action` | 28px | OutlineAction (`h-8`), Avatar32 (`w-8 h-8`; 28px on device despite the name) |
-| `size-tab-icon` | 18px | Tab bar icons (`elo-tab-bar.tsx:260`) |
-| `size-live-dot` | 7px | LiveDot default (`live-pill.tsx:63`) |
+| `size-tab-icon` | 18px | Tab bar icons (`elo-tab-bar.tsx:261`) |
+| `size-live-dot` | 7px | LiveDot default (`live-pill.tsx:65`) |
 | `safe-top` | 47px | Top safe area for 390px frames (`design/native-screens/BUILD-SPEC.md:123`) |
 | `safe-bottom` | 34px | Bottom safe area (`BUILD-SPEC.md:124`) |
 
@@ -582,7 +740,7 @@ Other fixed sizes live with their components: the live broadcast HUD uses `BROAD
 | `opacity-disabled` | 0.5 | The one disabled style: `DISABLED_OPACITY` in `components/ui/elo-system/button.tsx`, used by `Button`, `OutlineAction` and the Arena controls (WP3). `__tests__/components/ui/one-button-guard.test.ts` fails on any 0.6 dim (`opacity: 0.6` or an `opacity-60` class) except three reviewed ones: the challenge prompt busy dims (Adding Flare), the Mat Board locked live toggle (locked, not disabled) and the face-off Cancel match pressed / cancelling dip |
 | `opacity-pressed` | 0.7 | Press dip on rows, chips and ghost links that do not scale (`active:opacity-70`, `StatePressable dim`, `Button` ghost; `PRESSED_OPACITY`) |
 | `opacity-reduced-press` | 0.85 | PressableScale's dip under Reduce Motion (`pressable-scale.tsx:45`) |
-| `opacity-ember-min` | 0.35 | Countable embers never fade below this (`arena-tab-icon.tsx:143`) |
+| `opacity-ember-min` | 0.35 | Countable embers never fade below this (`arena-tab-icon.tsx:148`) |
 
 ### Screen frame
 
@@ -597,30 +755,30 @@ Mobile has no z tokens. In use: splash overlays 9999, the offline banner 1000, t
 
 ## Motion
 
-Motion in ELO RATED carries meaning or it does not exist. This section carries over the Motion Rule as shipped in jits_web (Adding Flare, 2026-10-01; the previous DESIGN.md "Motion" section, verified against `apps/mobile/lib/motion/tokens.ts` at 69e2e7f; line numbers refreshed for WP6). The design-system format has no motion token family, so the exact values live here.
+Motion in ELO RATED carries meaning or it does not exist. This section carries over the Motion Rule as shipped in jits_web (Adding Flare, 2026-10-01; the previous DESIGN.md "Motion" section, verified against `apps/mobile/lib/motion/tokens.ts` at 69e2e7f and again at main d06ae34a on 2026-12-15). The design-system format has no motion token family, so the exact values live here.
 
 ### Token values at a glance
 
-| Token (`@/lib/motion`) | Value | Line | Web twin (`tokens.css`) |
-|---|---|---|---|
-| `duration.instant` | 100ms | 11 | `--duration-instant` |
-| `duration.fast` | 240ms | 13 | `--duration-fast` |
-| `duration.base` | 480ms | 15 | `--duration-base` |
-| `duration.slow` | 720ms | 17 | `--duration-slow` |
-| `duration.pulse` | 1400ms | 19 | `--duration-pulse` |
-| `duration.ember` | 2400ms | 21 | (none) |
-| `duration.shimmer` | 1400ms | 23 | (none; web Tailwind `shimmer` is 3s) |
-| `moment.*` (single Moments) | `goFade` 700, `confettiFall` 1800, `confettiFadeDelay` 1200, `confettiFade` 600, `slamIn` 520, `slamInFade` 300, `riseInDelay` 500, `riseIn` 400, `tapMarkFill` 80, `tapNudge` 50, `angleDip` 80, `reelRingPulse` 600, `milestoneBurstFall` 900, `milestoneBurstStagger` 180, `milestoneBurstFadeDelay` 600, `milestoneBurstFade` 300ms | 33-54 | (none) |
-| `tempo.quiet` / `normal` / `busy` | 3000 / 1600 / 800ms | 66-70 | (none) |
-| `BRAND_EASE_OUT_CURVE`, `easing.brandOut` | `cubic-bezier(0.22, 1, 0.36, 1)` | 80, 85 | `--easing-default` |
-| `easing.outCubic` | `Easing.out(Easing.cubic)` | 87 | (none) |
-| `easing.inQuad` | `Easing.in(Easing.quad)` (a fall or a fade off) | 89 | (none) |
-| `easing.linear` | `Easing.linear` (elapsed-time readouts) | 91 | (none) |
-| `spring.press` | damping 18, stiffness 300 | 97 | (none) |
-| `spring.select` | damping 14, stiffness 260 | 99 | (none) |
-| `PRESS_SCALE` | 0.97 | 103 | web press scale 0.98 (`globals.css:143`) |
+| Token (`@/lib/motion`) | Value | Web twin (`tokens.css`) |
+|---|---|---|
+| `duration.instant` | 100ms | `--duration-instant` |
+| `duration.fast` | 240ms | `--duration-fast` |
+| `duration.base` | 480ms | `--duration-base` |
+| `duration.slow` | 720ms | `--duration-slow` |
+| `duration.pulse` | 1400ms | `--duration-pulse` |
+| `duration.ember` | 2400ms | (none) |
+| `duration.shimmer` | 1400ms | (none; web Tailwind `shimmer` is 3s) |
+| `moment.*` (single Moments) | `goFade` 700, `confettiFall` 1800, `confettiFadeDelay` 1200, `confettiFade` 600, `slamIn` 520, `slamInFade` 300, `riseInDelay` 500, `riseIn` 400, `tapMarkFill` 80, `tapNudge` 50, `angleDip` 80, `reelRingPulse` 600, `milestoneBurstFall` 900, `milestoneBurstStagger` 180, `milestoneBurstFadeDelay` 600, `milestoneBurstFade` 300ms | (none) |
+| `tempo.quiet` / `normal` / `busy` | 3000 / 1600 / 800ms | (none) |
+| `BRAND_EASE_OUT_CURVE`, `easing.brandOut` | `cubic-bezier(0.22, 1, 0.36, 1)` | `--easing-default` |
+| `easing.outCubic` | `Easing.out(Easing.cubic)` | (none) |
+| `easing.inQuad` | `Easing.in(Easing.quad)` (a fall or a fade off) | (none) |
+| `easing.linear` | `Easing.linear` (elapsed-time readouts) | (none) |
+| `spring.press` | damping 18, stiffness 300 | (none) |
+| `spring.select` | damping 14, stiffness 260 | (none) |
+| `PRESS_SCALE` | 0.97 | web press scale 0.98 (`globals.css:143`) |
 
-Component constants outside the token file: `ROLL_MS` 600 and `ROLL_MAX_SPAN` 30 (`rolling-number.tsx`); blade clash 60ms spread plus 160ms snap, spark 80ms in and 300ms out (`arena-tab-icon.tsx:125-133`); `FIGHT_EASING = BRAND_EASE_OUT_CURVE` (`fight-tokens.ts:14`). The single-Moment durations that were literals (the countdown GO fade, the verdict celebration, the tap marks) are named in `moment` with their shipped values (R3 MF-11, WP6), and the hold-to-end retract is `duration.fast`. The offline banner slides over `duration.fast` (WP4, R3 SC-1). The launch splash keeps its own timing in `@jits/shared/constants` (`SPLASH_REVEAL`, `SPLASH_STATEMENT`, `SPLASH_GLOW_STATEMENT`).
+Component constants outside the token file: `ROLL_MS` 600 and `ROLL_MAX_SPAN` 30 (`rolling-number.tsx`); blade clash 60ms spread plus 160ms snap, spark 80ms in and 300ms out (`arena-tab-icon.tsx:130-136`); `FIGHT_EASING = BRAND_EASE_OUT_CURVE` (`fight-tokens.ts:14`). The single-Moment durations that were literals (the countdown GO fade, the verdict celebration, the tap marks) are named in `moment` with their shipped values (R3 MF-11, WP6), and the hold-to-end retract is `duration.fast`. The offline banner slides over `duration.fast` (WP4, R3 SC-1). The launch splash keeps its own timing in `@jits/shared/constants` (`SPLASH_REVEAL`, `SPLASH_STATEMENT`, `SPLASH_GLOW_STATEMENT`).
 
 In a static preview, draw the Reduce Motion end state: the final number, the cooled edge, the static ember, the filled tally.
 
@@ -632,7 +790,7 @@ Mobile tokens live in `apps/mobile/lib/motion/tokens.ts` and are imported from `
 
 - **Durations:** `instant` 100ms (reactive feedback), `fast` 240ms, `base` 480ms (rating tick), `slow` 720ms, `pulse` 1400ms (fixed LIVE pulse cycle), `ember` 2400ms (Arena ember cycle), `shimmer` 1400ms (skeleton sweep).
 - **LIVE pulse tempo:** `tempo.quiet` 3000ms, `tempo.normal` 1600ms, `tempo.busy` 800ms, chosen by how many athletes are live in the lobby. One shared clock drives every live dot so they never beat out of step.
-- **Single Moments:** `moment` names the durations that belong to one registered Moment (`goFade`, `confettiFall`, `confettiFadeDelay`, `confettiFade`, `slamIn`, `slamInFade`, `riseInDelay`, `riseIn`, `tapMarkFill`, `tapNudge`, `angleDip`, `reelRingPulse`). Name a new Moment's own timing there instead of writing a literal.
+- **Single Moments:** `moment` names the durations that belong to one registered Moment (`goFade`, `confettiFall`, `confettiFadeDelay`, `confettiFade`, `slamIn`, `slamInFade`, `riseInDelay`, `riseIn`, `tapMarkFill`, `tapNudge`, `angleDip`, `reelRingPulse`, `milestoneBurstFall`, `milestoneBurstStagger`, `milestoneBurstFadeDelay`, `milestoneBurstFade`). Name a new Moment's own timing there instead of writing a literal.
 - **Easing:** brand ease-out `cubic-bezier(0.22, 1, 0.36, 1)` (`easing.brandOut`, no bounce) by default; `easing.outCubic` for counts; `easing.inQuad` for a fall or a fade off; `easing.linear` for a readout of elapsed time.
 - **Springs:** `spring.press` (damping 18, stiffness 300) for a pressed control returning to rest; `spring.select` (damping 14, stiffness 260) for the tab select bounce.
 - **Press scale:** `PRESS_SCALE` 0.97.
@@ -717,7 +875,7 @@ Every approved animation in the mobile app. **Adding a new animation means addin
 | Time-up drain bar | Moment | Live match state strip (`components/match-flow/live/state-strip.tsx`) | Time is up: a 2px bar empties on `scaleX` from the left, linear over the auto-end delay (`AUTO_END_DELAY_MS` 1000ms), on the UI thread; the auto-end itself is timed by the live step, not the bar | none | Unchanged (it is a timer, not decoration) |
 | Offline banner | Moment | Root layout, challenge prompt (`components/offline-banner.tsx`) | Connectivity changes: slides down on the UI thread when offline (Reanimated `translateY`, `duration.fast` 240ms, brand ease-out); its content drops at once when back online | none | Appears in place, no slide |
 | Angle crossfade | Moment | `AngleViewStack` (`apps/mobile/components/film-room/angle-view-stack.tsx`) for a keep-watching switch, `SwitchOverlay` (`apps/mobile/components/film-room/switch-overlay.tsx`) for an in_place one, match player | An exact-synced angle switch lands. Keep-watching (jits-xfvd.19): the outgoing angle, still live and playing on the top view, fades from 1 to 0 over the incoming angle (already in step and fully opaque beneath it), `duration.fast` (240ms) on the brand ease-out, inside the hook's 300ms settle; the clock, seek bar, key moments and the switcher's selection flip as it starts. In_place (the fallback, or the return after a failed in_place switch): the held still of the outgoing frame fades out over the landed video, same timing | `select` on the accepted tap (switcher), none here (no haptic on landing) | Cut: the outgoing view (or the still) is removed at landing |
-| Angle dip | Moment | `AngleViewStack` (keep-watching) or `SwitchOverlay` (in_place), match player | An approximate (clock-only or unsynced) angle switch lands (a keep-watching angle that does not cover the moment crossfades like an exact one): `ON_MEDIA.black` fades in over `moment.angleDip` (80ms), the outgoing view (or the still) is removed, the black fades out over 80ms (160ms in all) | none | Cut |
+| Angle dip | Moment | `AngleViewStack` (keep-watching) or `SwitchOverlay` (in_place), match player | An approximate (clock-only or unsynced) angle switch lands (a keep-watching angle that does not cover the moment crossfades like an exact one): `ON_MEDIA.black` fades in over `moment.angleDip` (80ms), the outgoing view (or the still) is removed, the black fades out over 80ms (160ms in all). The dev-only multi-angle player (`AngleStack`, `components/film-room/multi-angle/angle-stack.tsx`, behind `isMultiAnglePlayerEnabled()`, off in every release bundle) draws the same dip with React Native `Animated.timing` on the native driver (`DIP_MS` 80), a reviewed exception to the Reanimated rule while it stays dev-only; move it to Reanimated before it ships | none | Cut |
 | Audio crossfade | (audio, no animation) | `useVideoPlayback` (`apps/mobile/lib/match-detail/use-video-playback.ts`), match player | A keep-watching switch: the outgoing angle keeps its audio while the new one loads muted underneath; an exact-synced landing ramps the two volumes equal-power (cosine out, sine in) in 6 JS-timer steps over `CROSSFADE_MS` 240ms (= `duration.fast`), with the picture; an approximate landing cuts the audio at the bottom of the dip; the kill switch `AUDIO_RAMP` false cuts at the crossfade's midpoint | none | Unchanged: Reduce Motion changes the picture only |
 | Held frame | (no animation) | `SwitchOverlay`, match player | While an in_place angle switch is pending: a native still of the outgoing frame (`expo-image`, `contain`) covers the player, so no black and no frame 0 of the next angle shows; dropped at once if the switch is still pending after 4s. A keep-watching switch holds no still: the outgoing angle stays live on screen | none | Same |
 | Syncing pill | Moment + Ambient | `SyncingPill` (`apps/mobile/components/film-room/syncing-pill.tsx`), match player under the angle switcher | An angle switch not landed 200ms after the tap (keep-watching: the athlete keeps watching the outgoing angle under it): "SYNCING ANGLE" (exact) or "SWITCHING ANGLE" (approximate) fades in over `instant`, stays at least 400ms and until the switch lands, then fades out over `fast` (the approximate note and the failure tag share its slot and never overlap it: the note appears only once the pill is gone, and a failed or abandoned-for-failure switch removes the pill at once, no fade, for the failure tag); while up, a 2px band of `on-media text2` sweeps its bottom edge (`duration.shimmer` 1400ms, linear, `translateX` only), paused in background. Hidden from screen readers (the segment's busy state carries it) | none | Shown and hidden in place, static full-width bar |
@@ -726,6 +884,7 @@ Every approved animation in the mobile app. **Adding a new animation means addin
 | Reel reveal | Moment | `ReelTile` via `ReelCarousel` (`apps/mobile/components/reels/`) | A building tile lands as ready while the carousel's screen is focused: the ready tile fades in over `duration.fast` (240ms), together with the ring pulse | `reelRevealed` once per landing | No fade (the ready tile and its ring appear at once); the haptic still fires |
 | Reel cube turn | Reactive | Stories viewer (`apps/mobile/components/highlight-viewer/stories/`), the full-screen highlights viewer (specs/matches-tab 8.3) | A horizontal drag between reels: the current and the next (or previous) reel turn as two faces of a cube about their shared edge with the finger (perspective 1100, each face dimmed by `void` up to 60% as it turns away), on the UI thread; release commits past 25% of the width or a 450 pt/s flick and finishes on a spring (stiffness 200, damping ratio 0.95, about 350 ms), else springs back (stiffness 320, damping 32). The first reel rubber-bands toward previous (25% of travel, at most 18% of the width). Taps and auto-advance are cuts, never a cube | none | The two reels cross-fade by the drag's progress with the same commit rules; a commit finishes the fade over 200 ms |
 | Reel chrome fade | Reactive | Stories viewer: the progress bars, top row, rail, meta and any banner | A press held still for 220 ms pauses the reel and fades the chrome to 0 over 150 ms; release fades it back over 150 ms; a hold that starts moving restores it at once | none | Chrome hides and returns at once |
+| Reel progress glide | Ambient (a readout of playback) | Stories viewer progress bars (`apps/mobile/components/highlight-viewer/stories/stories-progress-bars.tsx`) | While the current reel plays: the current segment's fill follows `currentTime / duration` on the UI thread, gliding linearly over `PROGRESS_STEP_MS` (250ms, `lib/motion/stories-motion.ts`) between the roughly 4 Hz time updates; a restart (progress going down) snaps back at once | none | Unchanged: the glide carries information (how far into the reel), so it still moves |
 | Reel zoom open / close | Moment | Stories viewer shell (`apps/mobile/components/highlight-viewer/transition/`), opened from the Home and Film reel rows | A real navigation. Open: the card grows out of the tapped tile's poster rect (corners from the tile's 4 pt) to full screen on a spring (stiffness 250, damping 28, about 300 ms) while the `void` backdrop fades in, and the tile is hidden while the viewer is open; playback and gestures wait for it to settle. The chrome stays hidden during the zoom (the card flies as a bare poster) and fades in over `CHROME_FADE_MS` (150 ms) when the open settles; it fades out over 150 ms at the dismiss commit and at the start of every other close. Close (close button, swipe down, end of list, Android back, accessibility escape): the row scrolls without animation to the last watched reel, then the card flies into that tile (stiffness 320, critically damped, about 300 ms) while the backdrop fades out, and the tile shows again. With no tile (single-reel mode, a deep link, a reel paged in past the row, an unmounted row) the card fades out while scaling to 0.92 over 200 ms; an open with no tile fades in over 200 ms | none | 200 ms fade in and fade out, no zoom; the chrome appears and leaves at once |
 | Reel swipe-down dismiss | Reactive | Stories viewer shell | A downward drag: the card follows the finger, scales to `1 - 0.34 * min(dy / 700, 1)`, rounds up to 8 pt and the backdrop fades to `1 - 0.9 * d`; upward travel is resisted at 15%; playback pauses. Release commits past 130 pt, or 500 pt/s with at least 20 pt, into the zoom close; otherwise it springs back (stiffness 420, damping 36) and the reel resumes | none | The card moves vertically only (no scale, no corner change); a commit fades it out over 200 ms |
 | Reel building shimmer | Ambient | Building `ReelTile` (`apps/mobile/components/reels/reel-tile-building.tsx`) | While a reel is being made: a skewed `ON_MEDIA.glass` band sweeps the scrimmed poster every `duration.shimmer` (1400ms), linear, repeating | none | No sweep (static scrim and step plate) |
@@ -814,7 +973,7 @@ Every text token passes 4.5:1 on every surface in both themes. `plate-bright` is
 
 1. **`signal-red` on light `plate-bright`: 2.89:1.** A red rule or fill on a pressed or selected light surface drops below 3:1. Light `void`, `panel` and `plate` pass (3.21 to 3.98:1).
 2. **`signal-red-lift` on light `panel`, `plate`, `plate-bright`: 2.34 to 2.83:1.** The pressed CTA fill against light surfaces, a documented exception in web `tokens.css:284-290`; the label on it still reads 5.67:1.
-3. **`heat-orange` and `heat-red` on every light surface: 1.93 to 2.92:1.** Both are fixed across themes. The countable embers carry a count (meaning), so in light mode they rely on VoiceOver's count and the opacity floor; WP7's heat sub-palette is the place to give light mode its own heat values.
+3. **`heat-orange` and `heat-red` on every light surface: 1.93 to 2.92:1.** Both are fixed across themes. The countable embers carry a count (meaning), so in light mode they rely on VoiceOver's count and the 0.35 opacity floor. Heat stays fixed in both themes by decision (WP7 shipped `heat-orange` and `heat-red` with one value each).
 4. **`attention-rule` on every light surface: 2.50 to 2.87:1.** The pending StatusPlate's dashed amber edge; the status also carries a word ("pending" state copy), so it is not color-only.
 5. **`hairline` and `hairline-strong`: below 3:1 everywhere (1.60 to 2.24:1).** Fine for decorative separation. Not fine as the only signal of a state: a selected option must also step to `plate-bright` and show an `ink` check glyph, and an input's edge is not its only affordance.
 6. **Gain and loss are told apart by hue alone at the color level.** `gain-green` against `negative` is 1.34:1 (dark) and 1.01:1 (light). The system already compensates: deltas carry an arrow and a sign ("▲ +14", U+2212 minus), outcome tags carry W / L / D letters, and LIVE carries the word. Keep it that way: never show a gain or loss by color alone.
@@ -839,7 +998,7 @@ On-media chrome sits over camera, video or photos, so its ground is unknown. Wor
 | `on-media-ink3` on `on-media-chip` | 5.64 | 5.14 |
 | `on-media-ink-red` on `on-media-chip` | 5.62 | 5.12 |
 
-Rule (the on-media contrast rule, WP7): on-media text sits only on `on-media-badge` or, for the dark inks, the light `on-media-chip`. The scrim, tag and glass fills are grounds for marks and controls; text on them is safe only over dark footage. `on-media-text3` belongs on the badge only (R3 CO-5, A1-4). `__tests__/lib/on-media-tokens.test.ts` recomputes the badge and chip columns above from the tokens and fails if one drops below 4.5:1. Text on a tag fill still ships on the HUD tag, the film tags and the opening-still tag (`hud-tag.tsx`, `match-hero.tsx`, `verdict-hero.tsx`, `poster-card.tsx`, `moment-stepper.tsx`, `angle-switcher.tsx`, `countdown.tsx`); those move to the badge fill in a follow-up (they change pixels on the live and Film Room boards). The camera card's REC tag already sits on the badge.
+Rule (the on-media contrast rule, WP7): on-media text sits only on `on-media-badge` or, for the dark inks, the light `on-media-chip`. The scrim, tag and glass fills are grounds for marks and controls; text on them is safe only over dark footage. `on-media-text3` belongs on the badge only (R3 CO-5, A1-4). `__tests__/lib/on-media-tokens.test.ts` recomputes the badge and chip columns above from the tokens and fails if one drops below 4.5:1. Text on a tag fill still ships on the HUD tag, the film tags and the opening-still tag (`hud-tag.tsx`, `match-hero.tsx`, `verdict-hero.tsx`, `moment-stepper.tsx`, `angle-switcher.tsx`, `countdown.tsx`; the old `poster-card.tsx` has since been deleted); those move to the badge fill in jits-3eeg.9, still open (they change pixels on the live and Film Room boards). The camera card's REC tag already sits on the badge.
 
 ### Reduce Motion
 
@@ -851,7 +1010,7 @@ Rule (the on-media contrast rule, WP7): on-media text sits only on `on-media-bad
 
 ### Labels and roles
 
-- Every pressable that acts has `accessibilityRole="button"` and a label. Missing today: the error boundary's "Try again" and "Sign out" (`components/error-boundary.tsx:88,98`, R3 A1-1).
+- Every pressable that acts has `accessibilityRole="button"` and a label. The error boundary's "Try again" and "Sign out" were the last gap (R3 A1-1); both are `Button`s now (`components/error-boundary.tsx:89,92`), which carry the role and label.
 - A `Pressable` with a single `Text` child takes its name from the text; icon-only controls need an explicit label ("Go back" on the AppHeader back button).
 - Text inputs and switches need `accessibilityLabel` set to the visible label; React Native does not link a sibling `Text`. The ui `Switch` requires a `label` prop (it becomes the accessible name), and `EloTextInput` takes its enclosing `EloField` label by default (WP7, R3 A1-2).
 - Tabs expose `accessibilityState.selected` and an `accessibilityValue` for badges ("2 challenges", "3 NEW"; `elo-tab-bar.tsx:66-75`); the countable embers keep the count readable.
@@ -860,7 +1019,7 @@ Rule (the on-media contrast rule, WP7): on-media text sits only on `on-media-bad
 
 ### Text size and Dynamic Type
 
-- 10px is the floor (`palette.ts:28`: `text3` is for "labels only, mono 10px and up"). Thirteen sites still render 8 or 9px (R3 A1-3, WP5); only the CountPill digit is sanctioned at 9px.
+- 10px is the floor (`palette.ts:28`: `text3` is for "labels only, mono 10px and up"). WP5 lifted the thirteen 8 and 9px sites the October audit found (R3 A1-3): only the CountPill digit (9px) and the pinned launch-splash sizes fall outside the scale.
 - Fixed-height chrome caps Dynamic Type: `maxFontSizeMultiplier={1.3}` on CountPill, OutlineAction (`MAX_SCALE`), the header status chip and the header rating (`HEADER_ELO_MAX_FONT_SCALE`); the BrandHeader wordmark is capped at 1. Everything else scales.
 - The smallest tappable text is "Not now" (10px `ink-3` underlined mono, `practice-offer-card.tsx:50-57`); check it at large Dynamic Type sizes (R3 A1-5).
 
@@ -872,7 +1031,7 @@ Rule (the on-media contrast rule, WP7): on-media text sits only on `on-media-bad
 
 The family map of the mobile app (`apps/mobile`), which component is canonical in each family, and what is legacy. Each kit card (`components/<Comp>/`) is a static HTML twin of a React Native component, drawn from the code with these tokens; React Native cannot run in the preview frame, so every card README says which RN file it was hand-written from.
 
-Three token channels exist in code, and the kit draws all three from the same tokens: NativeWind ELO classes (most components), `usePalette()` JS colors (the match flow; a mirror of the same values), and the fixed `ON_MEDIA` / `BROADCAST` on-media set (chrome over video). The legacy shadcn classes were a fourth channel; WP4 removed them (see [Legacy](#legacy-retiring-wp4)).
+Three token channels exist in code, and the kit draws all three from the same tokens: NativeWind ELO classes (most components), `usePalette()` JS colors (the match flow; a mirror of the same values), and the fixed `ON_MEDIA` / `BROADCAST` on-media set (chrome over video). The legacy shadcn classes were a fourth channel; WP4 removed them (see [Legacy](#legacy-retired-wp4)).
 
 ### Which component to use
 
@@ -919,9 +1078,9 @@ Cards (Actions family): **Button** (primary, secondary, ghost, destructive outli
 
 #### Status and badges
 
-`MetaTag` (21 sites) is the canonical tag: `hairline` border, `radius-tag`, `meta-label` text in `ink-2`. `OutcomeTag` and `LivePill` are semantic wrappers. `CountPill` (`components/ui/count-pill.tsx`) is the filled count: `signal-red` fill, `on-signal` 9px mono bold digits, `radius-tag`, shared by the header bell and the tab bar. `HeaderStatusChip` (`components/layout/header-status-chip.tsx`) sits on every tab root and says live (`gain-green` edge), neutral (`ink-3` edge) or incoming (`signal-red` edge). Overlapping tags (`FilmBadge`, `HudTag`, participant `StatusBadge`) fold into one tag with tones. `Badge` (`components/ui/badge.tsx`, admin members) already is that tag since WP4: the `MetaTag` look with tones `default` (`hairline-strong` border, `ink`), `secondary` (`plate` fill, `ink-2`), `destructive` (`negative`), `success` (`gain-green`, wins only) and `outline` (exactly `MetaTag`).
+`MetaTag` (23 uses) is the canonical tag: `hairline` border, `radius-tag`, `meta-label` text in `ink-2`. `OutcomeTag` and `LivePill` are semantic wrappers. `CountPill` (`components/ui/count-pill.tsx`) is the filled count: `signal-red` fill, `on-signal` 9px mono bold digits, `radius-tag`, shared by the header bell and the tab bar. `HeaderStatusChip` (`components/layout/header-status-chip.tsx`) sits on every tab root and says live (`gain-green` edge), neutral (`ink-3` edge) or incoming (`signal-red` edge). Overlapping tags (`FilmBadge`, `HudTag`, participant `StatusBadge`) fold into one tag with tones. `Badge` (`components/ui/badge.tsx`, admin members) already is that tag since WP4: the `MetaTag` look with tones `default` (`hairline-strong` border, `ink`), `secondary` (`plate` fill, `ink-2`), `destructive` (`negative`), `success` (`gain-green`, wins only) and `outline` (exactly `MetaTag`).
 
-Cards (Status family): **MetaTag**, **LivePill** (with LiveDot), **CountPill** (with tab badges). The header status chip is drawn in the AppHeader card.
+Cards (Status family): **MetaTag**, **LivePill** (with LiveDot), **CountPill** (with tab badges), **StatusChip** (the header status chip, `components/layout/header-status-chip.tsx`: a 28px frame in a 44px row, every live, offline, challenge, timekeeping and CONFIRM state) and **FilmStatus** (the app-wide upload strip and the Film status plate, `components/video-status/`).
 
 #### Data and ELO
 
@@ -935,39 +1094,45 @@ Cards (Status family): **MetaTag**, **LivePill** (with LiveDot), **CountPill** (
 | `ParticipantRow`, `DataRow` | `components/ui/elo-system/` | `DataRow` is unused on mobile |
 | `Mono`, `StakesStrip`, `RatingBlock`, `StatusPlate` | `fight-ui.tsx` | Match-flow building blocks on `usePalette()` |
 
-Cards (Data family): **EloTile**, **RollingNumber** (settled frame), **DeltaChip**.
+Cards (Data family): **EloTile**, **RollingNumber** (settled frame), **DeltaChip**, **ListRow** (the match, rank, participant, activity and notification rows: one row anatomy, gain and loss color only on numbers).
 
 #### Navigation
 
-`EloTabBar` (`components/layout/elo-tab-bar.tsx`): five tabs (Home, Arena, Matches, Rankings, Profile) on `panel`, 18px lucide icons, `tab-label` text (`ink` active, `ink-3` inactive), a 2px `signal-red` top edge on the active tab, tab select bounce. `ArenaTabIcon` (`components/layout/arena-tab-icon.tsx`) draws lucide `Swords` as two blade halves so it can carry heat: live embers, countable embers (1 to 3 pending), blade clash. Headers are one system of two slot layouts on the same 56px `panel` bar: `AppHeader` (pushed screens) and `BrandHeader` (every tab root: the wordmark, a rule and the athlete's rating, which opens Your numbers).
+`EloTabBar` (`components/layout/elo-tab-bar.tsx`): five tabs (Home, Arena, Film, Rankings, Profile; the third tab's label is FILM, while the feature, its route `matches` and the specs call it Matches) on `panel`, 18px lucide icons, `tab-label` text (`ink` active, `ink-3` inactive), a 2px `signal-red` top edge on the active tab, tab select bounce. The web bottom bar (`NAV_TABS` in `apps/web/components/layout/nav-config.ts`) keeps four tabs: Home, Arena, Rankings, Profile. `ArenaTabIcon` (`components/layout/arena-tab-icon.tsx`) draws lucide `Swords` as two blade halves so it can carry heat: live embers, countable embers (1 to 3 pending), blade clash. Headers are one system of two slot layouts on the same 56px `panel` bar: `AppHeader` (pushed screens) and `BrandHeader` (every tab root: the wordmark, a rule and the athlete's rating, which opens Your numbers).
 
-Cards (Navigation family): **TabBar** (with the Arena icon's live ember and countable embers), **AppHeader** (with the header status chip) and **Chip** (shipped in WP2: selected = `plate-bright`, `hairline-strong`, `ink`).
+Cards (Navigation family): **TabBar** (with the Arena icon's live ember and countable embers), **AppHeader** (the pushed-screen header and the tab-root `BrandHeader`; the status chip has its own card), **Chip** (shipped in WP2: selected = `plate-bright`, `hairline-strong`, `ink`) and **SectionHeader** (the section title row: MetaTag title with an optional View all, the Arena and Mat Board labels, and the Film tab's month header).
 
 #### Surfaces
 
 `Plate` (71 sites, `components/ui/elo-system/plate.tsx`) is the surface: `plate` fill, 1px `hairline` border, `radius-plate`, `space-4` padding, and a left rail (1px default; 3px `signal-red` accent, `gain-green` live and win, `negative` loss). `StripShell` is its compact Arena strip on `panel` with `radius-tag` and a 3px rail (`signal-red` when someone wants you). `AfterglowEdge` cools a new incoming challenge strip's 2px bottom edge from heat to hairline over 2000ms. `OnAirStrip` (`components/arena/on-air-strip.tsx`) is the green ON AIR tally and heartbeat trace in the Arena body.
 
-Cards: **Plate** (Surfaces family); **OnAirStrip** and **ChallengeStrip** (incoming, afterglow edge cooled) form the Arena family.
+Cards: **Plate** and **YourNumbersSheet** (the sheet behind the header rating, `components/layout/your-numbers-sheet.tsx`) in the Surfaces family; **OnAirStrip** and **ChallengeStrip** (incoming, afterglow edge cooled) form the Arena family.
 
 #### Feedback and loading
 
 `toast` + `BrandToast` (`components/ui/toast.tsx`, 89 calls) is canonical: `plate` fill, `hairline-strong` border, `radius-plate`, a 3px left rule (success `ink`, deliberately not green; error `signal-red`; info `ink-3`), `toast-title` plus `body-12`, no shadow. The skeleton set (`components/ui/skeleton/skeleton.tsx`) runs one shared 1400ms shimmer clock. Skeleton bars (`SkeletonBlock`) are `plate-bright` (`bg-surface-4`), one tier above their host plate (`Plate`, `SkeletonPlate`, the rank and participant rows), with an `ink` band at 8% opacity, so they read at rest and under Reduce Motion (WP6, bead jits-3eeg.7). Banners (offline, update, upload progress, queue status) have no shared shell yet. Since WP4 the offline banner is a `panel` bar with a `hairline-strong` bottom edge and mono caps `ink` copy (R3 SC-1), the update banner is a `panel` card with a `hairline-strong` border, `ink` text and a `secondary` RESTART `Button`, and the critical update modal sits on `void` with `ink` / `ink-2` text (R3 SC-2).
 
-Cards (Feedback family): **Toast**, **Skeleton**.
+Cards (Feedback family): **Toast**, **Skeleton**, **EmptyState** (with the error state: ghost the real surface, one action, an error never looks like empty) and **Banner** (the offline banner, the milestone banner, the timekeeper banners and the Home action cards).
 
 #### Inputs and overlays
 
-`SearchSelect` is the canonical picker. Every gorhom sheet (Share Profile through the shadcn `Sheet`, the notifications panel, the highlight pre-share and feedback sheets) shares one chrome from `components/ui/sheet.tsx` (WP1): `useSheetChrome()` gives the `panel` fill, `radius-sheet` top corners with a square bottom, a `hairline` top edge, the 30x4 `ink-3` handle, a background with no VoiceOver stop and the Reduce-Motion-aware present; `SheetBackdrop` is the `on-media-scrim` backdrop. `SheetTitle` and `DialogTitle` are DM Sans 700 14px caps, tracking 1.68px, `ink`, role header; descriptions are Inter 13px `ink-2`; `DialogContent` is a `panel` card with a `hairline` border and `radius-sheet`. Every modal backdrop is the one scrim: `bg-on-media-scrim` in classes, `ON_MEDIA.scrim` in style props. A dismissable backdrop is a labeled button and a sibling of the card, never its parent (so VoiceOver reaches the card's controls). `AuthFormField` and `EloField` fold into one form field (WP3/WP5 follow-ups); both edge a focused input in `ink-2` (since WP2), and an error in `negative`. `Switch` has the one neutral look since WP2 (R3 ST-1): `switchColors()` gives an `ink` track when on, `ink-3` when off and a `void` thumb, and the face-off record toggle shares it.
+`SearchSelect` is the canonical picker; `NativeSelect` (`components/ui/native-select.tsx`) is a thin wrapper of it for the profile-setup gym field (no free text). `FormSheet` (`components/ui/form-sheet.tsx`) is the gorhom sheet around a short form (the highlight feedback form, the report and block sheets): dynamic height, keyboard aware, no swipe or backdrop close while a submit is busy, the shared chrome. Every gorhom sheet (Share Profile through the shadcn `Sheet`, the notifications panel, the highlight pre-share and feedback sheets) shares one chrome from `components/ui/sheet.tsx` (WP1): `useSheetChrome()` gives the `panel` fill, `radius-sheet` top corners with a square bottom, a `hairline` top edge, the 30x4 `ink-3` handle, a background with no VoiceOver stop and the Reduce-Motion-aware present; `SheetBackdrop` is the `on-media-scrim` backdrop. `SheetTitle` and `DialogTitle` are DM Sans 700 14px caps, tracking 1.68px, `ink`, role header; descriptions are Inter 13px `ink-2`; `DialogContent` is a `panel` card with a `hairline` border and `radius-sheet`. Every modal backdrop is the one scrim: `bg-on-media-scrim` in classes, `ON_MEDIA.scrim` in style props. A dismissable backdrop is a labeled button and a sibling of the card, never its parent (so VoiceOver reaches the card's controls). `AuthFormField` and `EloField` fold into one form field (WP3/WP5 follow-ups); both edge a focused input in `ink-2` (since WP2), and an error in `negative`. `Switch` has the one neutral look since WP2 (R3 ST-1): `switchColors()` gives an `ink` track when on, `ink-3` when off and a `void` thumb, and the face-off record toggle shares it.
 
 **Sheets are the default modal.** A centered dialog is the documented exception for two cases (R3 SH-5, decided in WP1): a blocking prompt that must be answered and is not dismissed by a backdrop tap (the incoming challenge prompt by decision jits-02vo.3 with `radius-sheet`; `StartBlockedSheet`; `GoLiveLocationSheet`, which gates the system location prompt), and a short read-only overlay with no actions (`CompareStatsModal`, through `Dialog`). Anything else with actions or a list is a sheet.
 
-Card (Surfaces family): **Sheet** (shipped in WP1, 8px top corners).
+Cards: **Sheet** (Surfaces family, shipped in WP1, 8px top corners); **FormField** (with Switch: `EloField` / `EloTextInput` and `AuthFormField`) and **SearchSelect** (with the gym row) form the Forms family.
 
 #### Avatars and identity
 
 `Avatar32` (`components/ui/elo-system/avatar-32.tsx`): a 28px square on device, `radius-tag`, `hairline-strong` border, photo or "F·L" initials in mono bold 10px on `plate-bright`. `Wordmark`: "ELO RATED" in Bebas Neue, sm 18 / md 22 / lg 48 / hero 72. `ErMark`: the animated E·R lettermark (same vector as `splash.svg`).
 
 Card (Identity family): **Avatar**.
+
+#### Media and highlights
+
+Reels and match film. `ReelTile` and `ReelCarousel` (`components/reels/`) are the highlight lane on Home and the Film tab: a portrait poster tile with a 2px ring that is `unseen-ring` (`ink`) while a reel is unwatched and drops once it is watched (never Signal Red), a building state with a shimmer, and the reel ring pulse when a tile lands as ready. The Stories viewer (`components/highlight-viewer/stories/` and the viewer chrome around it) is the full-screen highlights viewer: always dark on the on-media tokens, segmented progress bars, a cube turn between reels, hold to pause, swipe down to close into the tile. `MatchFeedCard` (`components/matches/match-feed-card.tsx`) is the Film tab's full-width match card: the media frame with a square play glyph and a status badge, then the outcome tag, opponent, delta and date.
+
+Cards (Media family): **ReelTile** (with the reel carousel), **StoriesViewer** (the viewer's chrome) and **MatchFeedCard**.
 
 #### Match flow
 
@@ -977,7 +1142,7 @@ Cards (Match flow family): **Countdown**, **RatingMoment** (verdict rating card 
 
 ### Canonical kit set
 
-The 20 cards in `components/`, by family (the `group` on each card):
+The 32 cards in `components/`, by family (the `group` on each card). The cover (`components/Cover/`) is a preview only and is not counted.
 
 | Family | Card | RN source |
 |---|---|---|
@@ -986,16 +1151,28 @@ The 20 cards in `components/`, by family (the `group` on each card):
 | Status | MetaTag | `components/ui/elo-system/meta-tag.tsx` |
 | Status | LivePill (with LiveDot) | `components/ui/elo-system/live-pill.tsx` |
 | Status | CountPill (with tab badges) | `components/ui/count-pill.tsx`, `elo-tab-bar.tsx` |
+| Status | StatusChip (the header status chip) | `components/layout/header-status-chip.tsx`, `lib/arena/header-chip-model.ts` |
+| Status | FilmStatus (upload strip and Film status plate) | `components/video-status/upload-strip.tsx`, `film-status-plate.tsx` |
 | Data | EloTile | `components/ui/elo-system/elo-tile.tsx` |
 | Data | RollingNumber (settled frame) | `components/ui/elo-system/rolling-number.tsx` |
 | Data | DeltaChip | `components/ui/elo-system/delta-chip.tsx` |
+| Data | ListRow (match, rank, participant, activity and notification rows) | `components/match-card.tsx`, `components/ui/elo-system/rank-row.tsx`, `participant-row.tsx`, `components/dashboard/activity-feed-item.tsx`, `components/notifications/notification-item.tsx` |
 | Navigation | TabBar (Arena icon live ember and countable embers) | `components/layout/elo-tab-bar.tsx`, `arena-tab-icon.tsx` |
-| Navigation | AppHeader (with the header status chip) | `components/layout/app-header.tsx`, `header-status-chip.tsx` |
+| Navigation | AppHeader (pushed screens and the tab-root BrandHeader) | `components/layout/app-header.tsx`, `brand-header.tsx` |
 | Navigation | Chip (shipped, WP2; selected: `plate-bright`, `hairline-strong`, `ink`) | `components/ui/elo-system/chip.tsx` |
+| Navigation | SectionHeader | MetaTag section titles, the Arena and Mat Board section labels, the Film tab month header |
 | Surfaces | Plate | `components/ui/elo-system/plate.tsx` |
 | Surfaces | Sheet (shipped, WP1: 8px top corners) | `components/ui/sheet.tsx` (`useSheetChrome()`) and the direct sheets |
+| Surfaces | YourNumbersSheet | `components/layout/your-numbers-sheet.tsx`, `lib/rating/your-numbers.ts` |
 | Feedback | Toast | `components/ui/toast.tsx` |
 | Feedback | Skeleton | `components/ui/skeleton/skeleton.tsx` |
+| Feedback | EmptyState (with the error state) | `components/film-room/film-room-states.tsx`, `components/arena/arena-plates.tsx`, `components/error-boundary.tsx` |
+| Feedback | Banner (offline, milestone, timekeeper, Home action cards) | `components/offline-banner.tsx`, `components/milestones/milestone-banner.tsx`, `components/dashboard/timekeeper-banners.tsx`, `practice-offer-card.tsx` |
+| Forms | FormField (with Switch) | `components/profile-setup/elo-form-field.tsx`, `components/auth/auth-form-field.tsx`, `components/ui/switch.tsx` |
+| Forms | SearchSelect (with the gym row) | `components/ui/search-select.tsx`, `components/profile-setup/gym-picker.tsx` |
+| Media | ReelTile (with the reel carousel) | `components/reels/reel-tile.tsx`, `reel-carousel.tsx` |
+| Media | StoriesViewer (the viewer's chrome) | `components/highlight-viewer/stories/` |
+| Media | MatchFeedCard | `components/matches/match-feed-card.tsx`, `match-feed-media.tsx`, `match-feed-meta.tsx` |
 | Identity | Avatar | `components/ui/elo-system/avatar-32.tsx` |
 | Arena | OnAirStrip | `components/arena/on-air-strip.tsx` |
 | Arena | ChallengeStrip (incoming, afterglow edge cooled) | `components/arena/mat-board.tsx`, `afterglow-edge.tsx` |
@@ -1008,16 +1185,32 @@ The 20 cards in `components/`, by family (the `group` on each card):
 
 ## Conformance
 
-How far the shipped mobile app is from this system, and the plan to close the gap. Source: a read-only audit of `apps/mobile` at jits_web 69e2e7f (481 non-test files) against the brand, motion, typography and accessibility rules. **63 distinct findings: 8 high, 25 medium, 30 low.** Each work package is a bead under the kit epic jits-3eeg and changes pixels on the "Current app" boards of the ELO RATED Native Screens canvas, so each ends with a `/canvas-sync` pass after release.
+How far the shipped mobile app is from this system, and what is left. **Status: the audit of 2026-10-02 (63 findings) has been closed by work packages WP1 to WP7, shipped in OTA `c54b2861` ("Design system conformance") and later releases. Four follow-up beads remain open: jits-3eeg.9, .10, .11 and .12 (see Work packages).**
 
-### What already conforms
+Source: a read-only audit of `apps/mobile` at jits_web 69e2e7f (481 non-test files) against the brand, motion, typography and accessibility rules. **63 distinct findings: 8 high, 25 medium, 30 low.** Every finding is tracked in beads under the kit epic jits-3eeg (`jits-3eeg.*`). Each work package changed pixels on the "Current app" boards of the ELO RATED Native Screens canvas, so each was followed by a `/canvas-sync` pass after release.
 
-- The haptics vocabulary is clean: the only direct `expo-haptics` calls are the sanctioned four (the offline-queue Light impact and the three splash lock beats).
+### What conforms, and what keeps it that way
+
+- The haptics vocabulary is clean: the only direct `expo-haptics` calls are the sanctioned ones (the offline-queue Light impact and the launch splash lock beats).
 - No `LayoutAnimation`; every Reanimated animation maps to a registry row and reads `useReduceMotion`; ambient loops pause in the background.
 - No drop shadows or elevation in product UI (the toast zeroes them; the splash halo is the one sanctioned exception).
 - `setInterval` is used for data polling and countdown text only, never for animation.
 
-### Findings by category
+Guard tests hold the closed work in place; each fails the suite when a rule is broken again:
+
+| Guard | What it stops |
+|---|---|
+| `__tests__/components/legacy-shadcn-guard.test.ts` | Any legacy shadcn color class (`text-primary`, `bg-card`, `border-border` and friends) coming back |
+| `__tests__/components/ui/color-semantics-guard.test.ts` | A new red or green line that is not on the reviewed allowlist |
+| `__tests__/components/ui/one-button-guard.test.ts` | A 0.6 dim outside the three reviewed ones (the one disabled style is `opacity-disabled`) |
+| `__tests__/components/ui/modal-chrome-guard.test.ts` | A gorhom sheet without the shared chrome (`useSheetChrome()`), an RN `Modal` with a literal animation instead of `useModalAnimation()`, or a backdrop with its own black |
+| `__tests__/components/ui/typography-guard.test.ts` | Any size, tracking or untabular mono count rising above the baseline |
+| `__tests__/lib/motion/motion-rule-guard.test.ts` | The WP6 Motion Rule fixes coming back (JS-thread width animation, `setState` animation loops, an ungated loop) |
+| `__tests__/lib/tokens-mirror-drift.test.ts` | This kit's `tokens.json` or the web `tokens.css` disagreeing with `lib/tokens.ts` |
+
+### Findings by category (the baseline)
+
+The counts as the audit found them on 2026-10-02, kept as the baseline the work packages closed.
 
 | Category | High | Medium | Low |
 |---|---|---|---|
@@ -1031,85 +1224,69 @@ How far the shipped mobile app is from this system, and the plan to close the ga
 | Legacy shadcn, dead code, stale docs | 0 | 3 | 2 |
 | **Total** | **8** | **25** | **30** |
 
-### Top fixes
-
-1. Every gorhom bottom sheet renders a 15px corner radius; the ceiling is `radius-sheet` 8px (high).
-2. Signal Red on data: submission and weekly-activity bars and the #1 rank numeral are drawn in `signal-red` (high).
-3. Gain Green used as generic success: ready, confirmed, upload done, recording, FINISH tag, a switch track, about 12 sites (high).
-4. The primary CTA family has no press scale: `CtaButton` (30 sites), `ViewerButton` (12), `PracticeButton` (10) and 8 hand-rolled red CTAs (high).
-5. Legacy `Dialog` and `Sheet` titles render in the system font on user-facing surfaces (Compare Stats, Share Profile) (high).
-6. The legacy `Button` sets system-font text on legacy tokens, on the user-facing update banner (high).
-7. The error boundary's "Try again" and "Sign out" have no `accessibilityRole` (high).
-8. The live match's hold-to-end fill and time-up drain bar animate `width` on the JS thread (medium).
-9. The offline banner is a full-width Signal Red bar in a system font (offline is not a loss) (medium).
-10. Hero ELO numbers and records are missing `tabular-nums` (medium).
-11. Modal and sheet transitions are unregistered and not gated on Reduce Motion (medium).
-12. Decorative Signal Red: 17 red spinner and refresh tints, the Switch track, red selection fills, red notification icons (medium).
-13. The splash odometer is a `requestAnimationFrame` + `setState` loop and the splash glow loops forever (medium).
-14. Amber has no token: three hex copies plus Tailwind amber classes (medium).
-15. Text inputs and switches with no accessible name (medium).
+The fifteen top fixes the audit named (the 15px gorhom sheet radius, Signal Red on data, Gain Green as generic success, the CTA family without press scale, system-font dialog and sheet titles, the legacy `Button`, the error boundary's unlabeled buttons, JS-thread width animation in the live match, the red offline banner, missing `tabular-nums`, unregistered modal transitions, decorative red, the splash `setState` odometer and endless glow, amber with no token, and inputs with no accessible name) are all closed.
 
 ### Work packages
 
-| Bead | Package | Covers | What changes |
-|---|---|---|---|
-| jits-3eeg.2 | WP1 Sheet and modal chrome | SH-1 to SH-5, MO-5, A1-1 backdrops | One shared sheet background and handle with `radius-sheet` top corners; brand type in sheet and dialog titles; one `on-media-scrim` backdrop; a "Sheet / modal present" registry row and a Reduce-Motion-aware modal animation helper |
-| jits-3eeg.3 | WP2 Color semantics sweep | CO-1, CO-2, CO-6, CO-7, ST-1 to ST-3, ST-6, MF-5, MF-8, PR-1, PR-2, PR-6, RK-1, SC-6, FR-1, FR-2 | Red only on CTAs and negatives, green only on gains, wins and live; neutral spinners; one selected state (`plate-bright` + `hairline-strong` + check); neutral Switch track; a grep guard test |
-| jits-3eeg.4 | WP3 One Button, one press feedback | BT-1 to BT-7, SC-3 | A unified `Button` on `PressableScale` (primary, secondary, ghost, destructive, glass), one disabled style (`opacity-disabled`); auth, practice and viewer buttons migrated; `StatePressable` on 25 rows and toggles without feedback |
-| jits-3eeg.5 | WP4 Retire the legacy shadcn layer | LG-1 to LG-3, SC-1, SC-2, ST-8, TY-5, MF-9 | Delete unused primitives; restyle Badge, the offline banner, the update banner and modal; remove the legacy token keys, `brandOrange` included (Arena heat reads `heatOrange` since WP7) |
-| jits-3eeg.6 | WP5 Type scale and numeric typography | TY-1 to TY-4, TY-6, PR-3, PR-4, MF-3, MF-6, MF-7, FR-7, ST-4, ST-5, AR-1, AR-6, A1-3 | Named size and tracking steps (the Typography styles), a scale-driven mono label, `tabular-nums` on every number, tracking on every caps label, the 10px floor |
-| jits-3eeg.7 | WP6 Motion Rule hygiene | MF-2, SP-1 to SP-4, MO-4, MO-6, MF-11, FR-3, FR-4 | Hold-to-end and time-up on Reanimated `scaleX`; the splash odometer via `RollingNumber`; the splash glow plays once; `useReduceMotion()` everywhere; literal durations named; shimmer restored in Film Room and the highlight viewer |
-| jits-3eeg.8 | WP7 Tokens, on-media, labels, doc truth | CO-3, CO-4, CO-5, AR-4, SP-5, SC-4, SC-5, FR-6, MF-10, A1-2, A1-4, D-1 to D-7 | An amber `attention` token in `tokens.ts`; the heat sub-palette; one on-media source behind `ON_MEDIA` and `BROADCAST`; labels on 7 inputs and switches; the docs brought in line with this kit |
+| Bead | Package | Covers | What changed | Status |
+|---|---|---|---|---|
+| jits-3eeg.1 | The kit itself | | This design system, its tokens and component cards | Closed |
+| jits-3eeg.2 | WP1 Sheet and modal chrome | SH-1 to SH-5, MO-5, A1-1 backdrops | One shared sheet background and handle with `radius-sheet` top corners; brand type in sheet and dialog titles; one `on-media-scrim` backdrop; a "Sheet / modal present" registry row and a Reduce-Motion-aware modal animation helper | Closed |
+| jits-3eeg.3 | WP2 Color semantics sweep | CO-1, CO-2, CO-6, CO-7, ST-1 to ST-3, ST-6, MF-5, MF-8, PR-1, PR-2, PR-6, RK-1, SC-6, FR-1, FR-2 | Red only on CTAs and negatives, green only on gains, wins and live; neutral spinners; one selected state (`plate-bright` + `hairline-strong` + check); neutral Switch track; a grep guard test | Closed |
+| jits-3eeg.4 | WP3 One Button, one press feedback | BT-1 to BT-7, SC-3 | A unified `Button` on `PressableScale` (primary, secondary, ghost, destructive, glass), one disabled style (`opacity-disabled`); auth, practice and viewer buttons migrated; `StatePressable` on 25 rows and toggles without feedback | Closed |
+| jits-3eeg.5 | WP4 Retire the legacy shadcn layer | LG-1 to LG-3, SC-1, SC-2, ST-8, TY-5, MF-9 | Deleted unused primitives; restyled Badge, the offline banner, the update banner and modal; removed the legacy token keys, `brandOrange` included (Arena heat reads `heatOrange` since WP7) | Closed |
+| jits-3eeg.6 | WP5 Type scale and numeric typography | TY-1 to TY-4, TY-6, PR-3, PR-4, MF-3, MF-6, MF-7, FR-7, ST-4, ST-5, AR-1, AR-6, A1-3 | Named size and tracking steps (the Typography styles), a scale-driven mono label, `tabular-nums` on every number, tracking on every caps label, the 10px floor | Closed |
+| jits-3eeg.7 | WP6 Motion Rule hygiene | MF-2, SP-1 to SP-4, MO-4, MO-6, MF-11, FR-3, FR-4 | Hold-to-end and time-up on Reanimated `scaleX`; the splash odometer via `RollingNumber`; the splash glow plays once; `useReduceMotion()` everywhere; literal durations named; shimmer restored in Film Room and the highlight viewer | Closed |
+| jits-3eeg.8 | WP7 Tokens, on-media, labels, doc truth | CO-3, CO-4, CO-5, AR-4, SP-5, SC-4, SC-5, FR-6, MF-10, A1-2, A1-4, D-1 to D-7 | An amber `attention` token in `tokens.ts`; the heat sub-palette; one on-media source behind `ON_MEDIA` and `BROADCAST`; labels on 7 inputs and switches; the docs brought in line with this kit | Closed |
+| jits-3eeg.9 | On-media text on tag fills (P3) | A1-4 follow-up | Move the text-on-tag sites (`hud-tag`, `match-hero`, `verdict-hero`, `player-controls`, `angle-switcher`, `countdown`; the old `poster-card` has been deleted) onto `on-media-badge`, then redraw the live HUD, Film Room and countdown boards | Open |
+| jits-3eeg.10 | Fold the match-flow Mono into the kit Mono (P4) | | The match flow's `fight-ui` `Mono` becomes the kit `Mono` (`components/ui/elo-system/mono.tsx`), so the typography guard's Mono-held-at-zero covers the match flow | Open |
+| jits-3eeg.11 | Header status chip tracking (P4) | | Caps tracking on the header status chip's copy, once its width estimate (`estimateChipWidth`, `lib/arena/header-chip-model.ts`) models tracked mono advances | Open |
+| jits-3eeg.12 | On-device checks for OTA `c54b2861` (P1) | | The conformance OTA checked on real phones (splash in light theme, hold-to-end and time-up drain, offline banner, sheets and modals under Reduce Motion, every Button variant, Dynamic Type on dense screens) | Open |
 
-Order: WP3 lands before WP4, because WP4 deletes what WP3 replaces. The open decisions in the README (amber scope, Bebas numerals, the selected state, circular elements) settle before WP2 and WP5 finalize.
+Order, as it ran: WP3 landed before WP4, because WP4 deleted what WP3 replaced. The decisions in the README (amber scope, the selected state, circular elements) were settled before WP2 and WP5 finalized; Bebas numerals and avatar shape are still open there.
+
+### Known code drift (do not copy)
+
+The shipped code still has a few spots that break this system. They are recorded here so nobody draws from them; draw the kit's version instead.
+
+- **Round play buttons and check badges** still ship in a few places (listed in [Decisions](#decisions), item 15). The kit draws them square at `radius-plate` or `radius-tag`.
+
+#### Fixed on development, ships with the next OTA (fix/design-conformance-drift)
+
+These were drift in the shipped app. The fixes are on development and reach users with the next OTA; until then the installed app still shows the old look.
+
+- **The SearchSelect sheet's close control** (`components/ui/search-select.tsx`): the visible "Done" label is `ink-2` text instead of red text (`text-cta`). Its accessibility label changed from "Close" to "Done" so it matches the visible label (WCAG 2.5.3).
+- **The Film tab's empty and error panel action** (`components/film-room/film-room-states.tsx`, Try again, Show all, Search older matches): `ink` text instead of a red mono text link.
+- **The Film tab's filter chips** (`components/film-room/filter-chips.tsx`): the selected chip takes the kit Chip's selected treatment (`plate-bright` fill, `hairline-strong` edge, `ink` label; unselected `plate`, `hairline-strong`, `ink-2`) instead of the inverted `ink` fill with `void` text ([Decisions](#decisions), item 14). The row keeps its own 36pt mono chip.
+- **Draw deltas in rows and on match detail** (`match-card.tsx`, `matches/match-feed-meta.tsx`, `ui/elo-system/delta-number.tsx` through `profile/history-row-action.tsx` and `admin/no-match-video-row.tsx`, `match-detail/match-verdict.tsx`): a draw's negative delta is amber (`attention`) instead of loss red ([Decisions](#decisions), item 18, extended 2026-12-15).
 
 ### Finding IDs
 
 Finding IDs (SH, BT, HO, AR, RK, PR, MF, FR, ST, SC, SP, LG, CO, TY, MO, RA, A1, D) are stable and quoted in the beads and in this kit's other sections. The full per-file list lives with the kit's recon (R3).
 
-## Legacy (retiring, WP4)
+## Legacy (retired, WP4)
 
-The pre-redesign shadcn layer is retired from the mobile app by bead jits-3eeg.5 (WP4), after WP3 landed the unified Button. It was never part of this system: its colors were not kit tokens and were not contrast-gated. `__tests__/components/legacy-shadcn-guard.test.ts` fails if a deleted primitive, a legacy color class or the legacy CSS-variable plumbing comes back.
+The pre-redesign shadcn layer was retired from the mobile app by bead jits-3eeg.5 (WP4, closed), after WP3 landed the unified Button. It was never part of this system: its colors were not kit tokens and were not contrast-gated. `__tests__/components/legacy-shadcn-guard.test.ts` fails if a deleted primitive, a legacy color class or the legacy CSS-variable plumbing comes back.
 
 ### Legacy colors
 
-Removed. The legacy keys are gone from `apps/mobile/lib/tokens.ts`, the legacy `cssVarColors` and `lightVars` entries from `tailwind.config.js`, and the legacy variables from `lib/theme/theme-provider.tsx` `buildVars`, so a legacy class (`bg-background`, `text-foreground`, `text-muted-foreground`, `bg-primary`, `bg-destructive`, `border-input` and friends) no longer resolves to a color. The last three keys (`background`, `primary`, `muted`), which only `components/ui/switch.tsx` read, left `ColorTokens` once WP2 moved the Switch onto ELO tokens; `__tests__/components/legacy-shadcn-guard.test.ts` fails if one comes back. The table records what each retired key mapped to, for reading old code and the web shadcn layer.
+Removed. The legacy keys are gone from `apps/mobile/lib/tokens.ts`, the legacy `cssVarColors` and `lightVars` entries from `tailwind.config.js`, and the legacy variables from `lib/theme/theme-provider.tsx` `buildVars`, so a legacy class (`bg-background`, `text-foreground`, `text-muted-foreground`, `bg-primary`, `bg-destructive`, `border-input` and friends) no longer resolves to a color. The last three keys (`background`, `primary`, `muted`), which only `components/ui/switch.tsx` read, left `ColorTokens` once WP2 moved the Switch onto ELO tokens; `__tests__/components/legacy-shadcn-guard.test.ts` fails if one comes back. What each retired key became, for reading old code and the web shadcn layer:
 
-| Key | Tailwind | Light | Dark | Use instead |
-|---|---|---|---|---|
-| `background` | `bg-background` | `hsl(216, 24%, 96%)` (#F2F4F7) | `hsl(223, 21%, 6%)` (#0C0E13) | `void` |
-| `foreground` | `text-foreground` | `hsl(223, 21%, 6%)` | `hsl(210, 28%, 93%)` (#E8EDF2) | `ink` |
-| `card`, `popover` | `bg-card` | `hsl(218, 20%, 89%)` (#DDE1E9) | `hsl(222, 16%, 12%)` (#1A1D23) | `plate` |
-| `cardForeground`, `popoverForeground` | `text-card-foreground` | `hsl(223, 21%, 6%)` | `hsl(210, 28%, 93%)` | `ink` |
-| `primary`, `accent`, `destructive`, `ring` | `bg-primary`, `text-primary` | `hsl(355, 78%, 56%)` (#E63746) | same | `signal-red` (fills), `negative` (text) |
-| `primaryForeground`, `accentForeground`, `destructiveForeground` | `text-primary-foreground` | `hsl(210, 28%, 93%)` (#E8EDF2) | same | `on-signal` (white on red is 3.54:1) |
-| `secondary` | `bg-secondary` | `hsl(217, 21%, 93%)` (#E9ECF1) | `hsl(225, 17%, 9%)` (#13151B) | `panel` |
-| `secondaryForeground` | `text-secondary-foreground` | `hsl(223, 21%, 6%)` | `hsl(210, 28%, 93%)` | `ink` |
-| `muted` | `bg-muted` | `hsl(219, 18%, 85%)` (#D2D7E0) | `hsl(223, 16%, 17%)` (#242832) | `plate-bright` |
-| `mutedForeground` | `text-muted-foreground` | `hsl(215, 14%, 34%)` (#4B5563) | `hsl(218, 11%, 65%)` (#9CA3B0) | `ink-2` or `ink-3` |
-| `success` | `bg-success` | `hsl(142, 72%, 29%)` (#157F3C, pre-AA) | `hsl(142, 71%, 45%)` (#21C45D) | `gain-green`, only for gains and live |
-| `successForeground` | `text-success-foreground` | `hsl(0, 0%, 100%)` | same | (none) |
-| `border` | `border-border` | `hsl(218, 12%, 83%)` (#CED2D9) | `hsl(222, 13%, 18%)` (#282C34) | `hairline` |
-| `input` | `border-input` | `hsl(218, 14%, 79%)` (#C2C7D1) | `hsl(222, 13%, 21%)` (#2F333D) | `hairline-strong` |
-| `gold` | `bg-gold` | `hsl(38, 92%, 50%)` (#F59F0A) | same | `attention` |
-| `brandOrange` | `bg-brand-orange` | `hsl(25, 95%, 53%)` (#F97415) | same | `heat-orange` (`heatOrange` / `bg-heat-orange`, the same value, added by WP7) |
-| `deepRed` | `bg-deep-red` | `hsl(355, 67%, 47%)` (#C82835) | same | `signal-red` |
+- `background` to `void`; `secondary` to `panel`; `card` and `popover` to `plate`; `muted` to `plate-bright`.
+- `foreground`, `cardForeground`, `popoverForeground` and `secondaryForeground` to `ink`; `mutedForeground` to `ink-2` or `ink-3`.
+- `primary`, `accent`, `destructive`, `ring` and `deepRed` to `signal-red` for fills and `negative` for text; `primaryForeground`, `accentForeground` and `destructiveForeground` to `on-signal` (white on red was 3.54:1).
+- `success` to `gain-green`, only for gains, wins and live (`successForeground` has no replacement).
+- `border` to `hairline`; `input` to `hairline-strong`.
+- `gold` to `attention`; `brandOrange` to `heat-orange` (`heatOrange` / `bg-heat-orange`, the same value, added by WP7).
 
 **Naming trap.** On mobile `text-primary` was the LEGACY brand red (`--primary`), while web's `--text-primary` is the ink. ELO ink on mobile is `text-ink`. Never write `text-primary`. The same collision exists in web Tailwind, where the shadcn layer still lives.
 
 ### Legacy components
 
+Deleted by WP4: the `Card` family (use `Plate`), `Input` (it had no callers; text inputs use the ELO form fields), `Label`, `Separator` (a 1px `hairline` view), the round `Avatar` (it contradicted the square `Avatar32`), `Select` (use `SearchSelect`), `Tabs` (use `Chip` rows), `OnlineIndicator`, and the legacy `Button` (every caller is on the unified `Button`, `components/ui/elo-system/button.tsx`, WP3, the update banner last). Kept or restyled:
+
 | Component | Path | Fate |
 |---|---|---|
-| `Card` family | `components/ui/card.tsx` | Deleted (WP4); use `Plate` |
-| `Input` | `components/ui/input.tsx` | Deleted (WP4; it had no callers). The raw `TextInput`s fold into one ELO form field (WP3/WP5 follow-up) |
-| `Label` | `components/ui/label.tsx` | Deleted (WP4) |
-| `Separator` | `components/ui/separator.tsx` | Deleted (WP4); a 1px `hairline` view |
-| `Avatar` | `components/ui/avatar.tsx` | Deleted (WP4); round, contradicted the square `Avatar32` |
-| `Select` | `components/ui/select.tsx` | Deleted (WP4); use `SearchSelect` |
-| `Tabs` | `components/ui/tabs.tsx` | Deleted (WP4); use `Chip` rows |
-| `OnlineIndicator` | `components/online-indicator.tsx` | Deleted (WP4) |
-| `Button` | `components/ui/button.tsx` | Deleted (WP4); every caller is on the unified `Button` (`components/ui/elo-system/button.tsx`, WP3), the update banner last |
 | `Badge` | `components/ui/badge.tsx` | Kept, restyled (WP4): the `MetaTag` look (`radius-tag`, 1px border, 10px mono caps) with tones `default` (`hairline-strong`, `ink`), `secondary` (`plate` fill, `ink-2`), `destructive` (`negative`), `success` (`gain-green`, kept for win badges) and `outline` (exactly `MetaTag`). One caller (admin members) |
 | `Dialog` | `components/ui/dialog.tsx` | Kept: brand titles since WP1 (Compare Stats) |
 | `Sheet` | `components/ui/sheet.tsx` | Kept: the one sheet shell, and home of `useSheetChrome()` / `SheetBackdrop` (WP1) |
@@ -1119,10 +1296,12 @@ Removed. The legacy keys are gone from `apps/mobile/lib/tokens.ts`, the legacy `
 
 The system-font weight classes (`font-semibold`, `font-medium`, `text-xs` without a brand family) lived in these atoms; React Native cannot synthesize weights from the custom fonts, so they rendered in the system font (R3 TY-5). They left with the deleted files and the restyles.
 
+`components/ui/` also holds two newer primitives that are not legacy: `FormSheet` (`form-sheet.tsx`, the gorhom sheet around a short form such as the highlight feedback, report and block sheets) and `NativeSelect` (`native-select.tsx`, a thin wrapper of `SearchSelect` for the profile-setup gym field). See Components.
+
 ### Retired brand assets
 
 - The old "E with ascending bars and a gold peak" mark, `apps/web/public/logo.svg` (red `#bf1212` rounded-square ground), is retired. The E·R lettermark replaced it on 2026-06-08.
-- The `#bf1212` splash background is retired; the splash is `void` (`#0D0F14`, `app.json:42,97`).
+- The `#bf1212` splash background is retired; the splash is `void` (`#0D0F14`, `app.json:43,98`).
 - The app-icon explorations in `design/icon-options/batch1..batch10` are history, not assets.
 - The old screen files (`apps/web/public/design/native-screen-inventory.html`, `wireframe.html`) are stale and are not a source.
 
@@ -1156,7 +1335,7 @@ Facts carried over from the previous DESIGN.md that are still true and are not p
 ### Shadcn primitives
 
 - Web `apps/web/components/ui/` is shadcn/ui, managed by `npx shadcn@latest add <component>` and not edited by hand; the custom `success` variant on `badge` is the one exception and must survive regeneration.
-- Mobile `apps/mobile/components/ui/` holds hand-written equivalents that are retiring (see [Legacy](#legacy-retiring-wp4)).
+- Mobile `apps/mobile/components/ui/` holds hand-written equivalents that are retiring (see [Legacy](#legacy-retired-wp4)).
 
 ### Domain components
 

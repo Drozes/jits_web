@@ -14,6 +14,7 @@ import { registerForPushNotifications } from "./register-push";
 import { setupNotificationHandlers } from "./handlers";
 import { useMatchExitCount } from "@/lib/arena/arena-store";
 import { clearPushDeferral, isPushDeferred, onPushDeferralReleased } from "@/lib/invites/pending-invite";
+import { track } from "@/lib/analytics";
 
 export function PushRegistrationBootstrap() {
   const { athlete } = useAuth();
@@ -47,6 +48,11 @@ export function PushRegistrationBootstrap() {
       }
       if (cancelled) return;
       const result = await registerForPushNotifications(supabase, athleteId);
+      // Only an answer to a prompt shown now; every failure other than a
+      // denial happens after the permission was granted.
+      if (result.prompted) {
+        track("push_permission_result", { granted: result.ok || result.reason !== "permission_denied" });
+      }
       if (cancelled) return;
       if (!result.ok && result.reason !== "permission_denied" && result.reason !== "not_a_device") {
         console.warn("[push] registration failed", result.reason, result.message);

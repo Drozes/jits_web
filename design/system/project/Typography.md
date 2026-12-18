@@ -6,16 +6,16 @@ Four families, each bound to one job. The font tells you what kind of thing you 
 |---|---|---|---|---|
 | `display` | Bebas Neue | 400 | The wordmark and display numerals 40px and up | `font-display` |
 | `heading` | DM Sans | 700, 500, 400 | Headings, UI labels, buttons, tab labels, chips | `font-heading` (700), `font-heading-medium`, `font-heading-regular` |
-| `body` | Inter | 400, 500 | Prose, helper copy, toasts' descriptions | `font-body`, `font-body-medium` |
+| `body` | Inter | 400, 400 italic, 500 | Prose, helper copy, toasts' descriptions; the italic is for emphasis inside the legal documents only | `font-body`, `font-body-italic`, `font-body-medium` |
 | `mono` | JetBrains Mono | 400, 500, 700 | ALL numbers (tabular-nums) and caps meta labels | `font-mono`, `font-mono-medium`, `font-mono-bold` |
 
-Sources: `apps/mobile/tailwind.config.js` `theme.extend.fontFamily` (families), `apps/mobile/app/_layout.tsx:65-75` (`useFonts`, nine faces from `@expo-google-fonts/*`: bebas-neue 0.4.1, dm-sans 0.4.2, inter 0.4.2, jetbrains-mono 0.4.1). The kit's `fonts/` folder holds those exact nine TTFs. React Native cannot synthesize weights, so each weight is its own family name (`DMSans_700Bold`, ...) and `font-semibold` / `font-medium` classes do nothing but fall back to the system font: never use them.
+Sources: `apps/mobile/tailwind.config.js` `theme.extend.fontFamily` (families), `apps/mobile/app/_layout.tsx:67-80` (`useFonts`, ten faces from `@expo-google-fonts/*`: bebas-neue 0.4.1, dm-sans 0.4.2, inter 0.4.2, jetbrains-mono 0.4.1; the tenth, `Inter_400Regular_Italic`, renders emphasis in the legal documents, `components/legal/legal-document.tsx`, jits-rog5.8). The kit's `fonts/` folder holds those exact ten TTFs. React Native cannot synthesize weights, so each weight is its own family name (`DMSans_700Bold`, ...) and `font-semibold` / `font-medium` classes do nothing but fall back to the system font: never use them.
 
 ## Rules
 
 - Set every size from the [type scale](#type-scale): a `text-<step>` class or, in a style prop, `typeStep("<step>")`. Never a literal (`text-[13px]`, `fontSize: 13`). The typography guard test fails on any new literal.
 - Set every number in `mono` with tabular figures: ELO, deltas, ranks, records, weights, timers, counts, step counters ("Step 2 / 3"). Numbers keep tabular figures while they roll. `<Mono>` does this for you.
-- The one exception: `display` (Bebas Neue) may set a numeral at 40px and up when it is a brand moment, namely the face-off countdown (240px) and the GO slam (116px). Face-off weights are 36px Bebas today (`faceoff-top.tsx:152,179`), recorded under Open decisions.
+- The one exception: `display` (Bebas Neue) may set a numeral at 40px and up when it is a brand moment, namely the face-off countdown (240px) and the GO slam (116px). Face-off weights are 36px Bebas today (`faceoff-top.tsx:112,139`), recorded under Decisions (item 5, open).
 - Set labels you act on (buttons, tabs, chips, header titles) in `heading`, uppercase, with tracking.
 - Set small metadata in `mono`, uppercase, at `tracking-caps-l` (1.68px) or wider. A caps label with no tracking is a bug (R3 TY-3); `<Label>` cannot render one.
 - 11px mono data lines in strips (a name, a countdown, stakes, a booked time: the Mat Board strip lines, ConfirmStrip, the Closest stakes, the booked strip) stay untracked even when uppercase: caps tracking is for labels, and a data line carries a name or figures that must not truncate (the kit ChallengeStrip card). The 10px section labels and counts beside them keep `tracking-caps-l` or wider.
@@ -33,7 +33,7 @@ Copy, labels and inline data, in any family. Line height is about 1.3x up to 16p
 
 | Step | Class | Size | Line | Used for |
 |---|---|---|---|---|
-| `micro` | `text-micro` | 10 | 13 | Caps meta labels, tab labels, chips, strip labels; the 10px floor (text-[10px], 117 uses). |
+| `micro` | `text-micro` | 10 | 13 | Caps meta labels, tab labels, chips, strip labels; the 10px floor (117 `text-[10px]` uses before WP5; WP5 moved them to the step). |
 | `caption` | `text-caption` | 11 | 14 | Small actions (ROLL), small data, captions (text-[11px]). |
 | `small` | `text-small` | 12 | 16 | Secondary body, header titles, small buttons, inline data (text-[12px]). |
 | `body` | `text-body` | 13 | 17 | Body copy, the most common size; toast titles (text-[13px]). |
@@ -106,7 +106,7 @@ Both live in `apps/mobile/components/ui/elo-system/` (exported from its `index.t
 
 ## How to migrate
 
-The WP5 sweeps (5a: Arena, Rankings, Profile, Home, invites, the className sites; 5b: match flow, Film Room, match detail, the style-prop sites) follow this table. Keep pixels unless the row says otherwise; never move a registered Adding Flare element (odometer, delta chip, tap marks, countdown, verdict, splash) to a different size.
+The WP5 sweeps (5a: Arena, Rankings, Profile, Home, invites, the className sites; 5b: match flow, Film Room, match detail, the style-prop sites) followed this table, and both have landed; it stays as the record of what each old literal became and as the rule for any literal that turns up in new code. Keep pixels unless the row says otherwise; never move a registered Adding Flare element (odometer, delta chip, tap marks, countdown, verdict, splash) to a different size.
 
 Rules for every site:
 
@@ -176,7 +176,7 @@ Line height: a site with no line height gets the step's (within a pixel or two o
 
 ### The guard
 
-`apps/mobile/__tests__/components/ui/typography-guard.test.ts` counts, per file: `text-[Npx]` classes, `fontSize` literals, sizes under 10px, rem-named sizes (`text-xs`, `text-sm`, `text-base`, `text-lg`, `text-xl` to `text-9xl`; 10.5 / 12.25 / 14 / 15.75 / 17.5px at rem 14), off-scale tracking and `font-mono` `<Text>` tags with no tabular figures. The registered moments that keep a literal on purpose (the CountPill 9px digit, the splash 15px line and its 6.3 / 3.6 / 3 tracking, the GO slam's 2px tracking, the verdict SlamIn's 1px tracking) are a named sanctioned list pinned to exact counts, outside the ratchet. The baseline (`__tests__/fixtures/typography-baseline.json`, WP5-core: 445 `text-[Npx]` / 172 `fontSize` / 12 under 10px / 8 rem-named / 53 off-scale tracking / 192 untabular mono, across 189 files) only goes down: a count above it fails, and a count below it fails until you lower it with `UPDATE_TYPOGRAPHY_BASELINE=1 npx jest __tests__/components/ui/typography-guard` (it never raises a count). `Mono`, `Label` and `MetaTag` are held at zero.
+`apps/mobile/__tests__/components/ui/typography-guard.test.ts` counts, per file: `text-[Npx]` classes, `fontSize` literals, sizes under 10px, rem-named sizes (`text-xs`, `text-sm`, `text-base`, `text-lg`, `text-xl` to `text-9xl`; 10.5 / 12.25 / 14 / 15.75 / 17.5px at rem 14), off-scale tracking and `font-mono` `<Text>` tags with no tabular figures. The registered moments that keep a literal on purpose (the CountPill 9px digit, the splash 15px line and its 6.3 / 3.6 / 3 tracking, the GO slam's 2px tracking, the verdict SlamIn's 1px tracking) are a named sanctioned list pinned to exact counts, outside the ratchet. The baseline (`__tests__/fixtures/typography-baseline.json`) only goes down. It started at WP5-core with 445 `text-[Npx]` / 172 `fontSize` / 12 under 10px / 8 rem-named / 53 off-scale tracking / 192 untabular mono across 189 files; the WP5 sweeps took it to 4 inline `fontSize` literals in 3 splash files (`splash-glow-statement.tsx`, `splash-reveal.tsx`, `splash-statement.tsx`) and nothing else, so `text-[Npx]` now remains only in the sanctioned CountPill digit (`count-pill.tsx`) and `live-pill.tsx`. The rule holds: a count above it fails, and a count below it fails until you lower it with `UPDATE_TYPOGRAPHY_BASELINE=1 npx jest __tests__/components/ui/typography-guard` (it never raises a count). `Mono`, `Label` and `MetaTag` are held at zero.
 
 ## Text styles
 
@@ -191,7 +191,7 @@ The styles in `tokens.json` (`type.groups`) are the real top combinations in the
 | `wordmark-md` | `title-xl` | 22 / 22 | -0.07px | ELO RATED (BrandHeader) | same |
 | `countdown-numeral` | `display-240` | 240 / 240 | 0 | 3 | `countdown.tsx:46-48,182` |
 | `countdown-go` | `display-116` | 116 | 2px | GO | `countdown.tsx:235-236` |
-| `faceoff-weight` | `display-36` | 36 | 0 | 172.5 LBS | `faceoff-top.tsx:152,179` |
+| `faceoff-weight` | `display-36` | 36 | 0 | 172.5 LBS | `faceoff-top.tsx:112,139` |
 
 ### Heading (`heading`, 700)
 

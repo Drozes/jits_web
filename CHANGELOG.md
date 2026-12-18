@@ -2,6 +2,81 @@
 
 ## [Unreleased]
 
+### Mobile: PostHog product analytics, slice A foundation (jits-r75.10.1.1)
+
+OTA-eligible (spec `specs/posthog-analytics/spec.md` section 3): the only dependency added is `posthog-react-native` `5.2.0` (exact pin, pure JS; every optional native peer it uses is already in the 1.0 and 1.1 binaries, and `expo-localization` stays absent). iOS and Android `expo-modules-autolinking resolve` and `react-native-config` output are identical before and after the install. No `app.json`, `eas.json`, `metro.config.js`, `babel.config.js` or config plugin change; `app.config.js` only gains two optional `extra` keys. Analytics is off without `EXPO_PUBLIC_POSTHOG_KEY` (and in dev unless `EXPO_PUBLIC_POSTHOG_DEV=1`), so this ships dark until the key is set in the EAS environment.
+
+**Added**
+- `packages/shared/src/analytics/` (export `@jits/shared/analytics`, not in the root barrel): `events.ts` (the typed `AnalyticsEventMap` of the 24 first-ship events, `AnalyticsEventName`, `AnalyticsEventProps`, `AnalyticsValue`, `ANALYTICS_EVENT_NAMES`), `screen-name.ts` (`normalizeScreenName(segments)`: route templates, groups dropped, `(home)` to `/home`, an id-looking segment becomes `[id]`, redirects and `+` routes untracked).
+- `apps/mobile/lib/analytics/` (the only import path for call sites): `initAnalytics`, `isAnalyticsEnabled`, `track`, `trackOnce`, `trackScreen`, `identifyAthlete`, `resetAnalytics`, `flushAnalytics`, `AnalyticsBootstrap`, `normalizeScreenName`, `__resetAnalyticsForTests`. Session replay, surveys, feature flags (including the remote `/flags` reload on identify and reset: `disableRemoteFeatureFlags`), PostHog error tracking and touch autocapture are off; lifecycle events on. `before_send` strips every URL-carrying property from every event (`url`, which the SDK sets from `Linking.getInitialURL()` on the cold-start `Application Opened` and can hold a password-reset token, an invite token or an athlete id, plus web-style `$current_url` / `$pathname` / `$referrer` keys and any URL-valued property, in `properties`, `$set` and `$set_once`). Identity work waits at most 5 s for the SDK's storage, and an identify that throws is retried by the next identical call (an identify queued before a reset no longer records itself as sent after the reset, so it cannot suppress that retry). Super properties `app_channel` (EAS channel, `dev` in a dev session), `runtime_version`, `ota_update_id`, `app_env_label`. The distinct id is `athletes.id` with only `athlete_status`, `platform_role` and `is_bot` as person properties; sign-out resets an identified client (never an anonymous one, and never while the session is still restoring), and a different athlete is reset before being identified. Free-plan levers `LIFECYCLE_BACKGROUNDED_ENABLED` and `SCREEN_VIEWS_ENABLED` in `config.ts`.
+- `app/_layout.tsx`: `initAnalytics()` beside `initSentry()`, `<AnalyticsBootstrap />` beside `<SentryUserBootstrap />`. `lib/env.ts`: `env.posthogKey` / `env.posthogHost`. `app.config.js` `extra`: `POSTHOG_KEY`, `POSTHOG_HOST`. `.env.example`: the three `EXPO_PUBLIC_POSTHOG_*` keys.
+
+**Tests**
+- New: `apps/mobile/__tests__/lib/analytics/client.test.ts`, `apps/mobile/__tests__/lib/analytics/identity.test.tsx`, `packages/shared/src/analytics/__tests__/screen-name.test.ts`, `packages/shared/src/analytics/__tests__/events.test.ts`, helper `apps/mobile/__tests__/support/posthog-mock.ts`; two PostHog cases in `apps/mobile/__tests__/app-config.test.ts`; a global inert `posthog-react-native` mock in `apps/mobile/jest.setup.js`.
+
+### Mobile: PostHog analytics, activation, push, notification, highlight and invite events (slice B1, jits-r75.10.1.2)
+
+JS-only (OTA-eligible), merges after slice A (`@/lib/analytics`). Spec `specs/posthog-analytics/spec.md` section 7, events 1 to 6 and 22 to 24. Existing Sentry and Supabase RPC telemetry unchanged.
+
+**Added**
+- `signup_viewed` (`has_invite`) once per signed-out signup view, after the pending invite read, and `signup_submitted` (`method`, `needs_email_confirmation`, `has_invite`) after a successful sign-up (`app/(auth)/signup.tsx`).
+- `signed_in` (`method` email, google or apple; `surface` login or signup) after a successful sign-in only, never on cancel or error (`app/(auth)/login.tsx`, `components/auth/AppleSignInButton.tsx`).
+- `setup_step_viewed` (`step`, `step_index`, `step_count`, `source`) once per step shown, never in Edit Profile (`components/profile-setup/setup-wizard.tsx`).
+- `athlete_activated` (`source`, `free_agent`) via `trackOnce` keyed by the athlete id, right after the verified-active check, only for a first activation (not editing, not already active). `useSetupSubmit` takes an optional `analyticsSource`; invite setup passes `invite_setup` (`lib/profile-setup/use-setup-submit.ts`, `app/invite-setup.tsx`).
+- `push_permission_result` (`granted`) only when the OS prompt was actually shown (iOS while undetermined; Android 13+ while it can ask again; never on Android 12 and below, which has no runtime prompt): `registerForPushNotifications` now reports `prompted` on every result (`lib/notifications/register-push.ts`, `lib/notifications/push-registration-bootstrap.tsx`).
+- `notification_opened` (`type`, `kind`, `outcome` routed or dropped_in_match) at every point a tap id is claimed (including a held tap whose match the athlete opened, and a held timekeep request dropped because a match was entered), so a held or cold-start tap counts once; taps dropped by sign-out are not counted (`lib/notifications/handlers.ts`).
+- `highlight_viewed` (`highlight_id`, `own`, `source`) next to `viewer_opened` for the own viewer, and once per public reel per pager session (visible and playable) with source `public` (`components/highlight-viewer/use-viewer-opened.ts`, new `components/highlight-viewer/use-public-reel-viewed.ts` used by `public-reel-page.tsx`).
+- `invite_shared` (`invite_kind`, `completed`, `activity_type`) after the share sheet resolves (`lib/invites/share-invite.ts`).
+- Tests: `__tests__/screens/auth/auth-analytics.test.tsx`, `__tests__/components/profile-setup/setup-wizard-analytics.test.tsx`, `__tests__/lib/notifications/register-push-prompted.test.ts`, `__tests__/components/highlight-viewer/highlight-viewed-analytics.test.tsx`, `__tests__/lib/invites/share-invite.test.ts`, plus cases in the setup submit, invite setup, push bootstrap and handlers suites.
+
+### Mobile: PostHog events for Arena, match, timekeeper, recording and upload (jits-r75.10.1.3, slice B2)
+
+**Added**
+- Product analytics call sites for events 7 to 21 of `specs/posthog-analytics/spec.md` section 7, all through `@/lib/analytics` (slice A) and fired only after the operation succeeded, never in a state updater or render: `went_live` / `go_live_failed` (explicit taps only, `lib/arena/arena-store.ts` drive loop), `challenge_sent`, `challenge_accepted`, `challenge_declined` (user, busy, entered another match; `lib/arena/use-arena-challenge.ts`), `challenge_prompt_shown` (once per challenge id, `components/arena/challenge-prompt-sheet.tsx`), `match_started` (dual auto-start, lost race to a live match and timekeeper Start as fast paths, plus a wizard step effect when the step leaves the face-off for live or later, so the timer_started path and timekeeper-mode athletes count; a mount straight on live does not), `match_result_recorded`, `match_completed` (an effect on the wizard step becoming `summary`), `match_disputed` (`has_reason` only, from the trimmed reason, never the text), `match_abandoned` (wizard exits, face-off and crew Leave, timekeeper seat and live Leave; closed reason codes; not for a match already cancelled or voided when opened; a weight-dispute no contest, which moves an athlete straight from the face-off to the no-contest summary, sends `match_abandoned` reason `weight_dispute` at `before_start` and neither `match_started` nor `match_completed`), `timekeeper_request_answered`, `recording_started` / `recording_stopped` (real matches only, not practice) and `video_upload_finished` (uploaded; failed but not paused, once per match; abandoned with a closed code: `file_missing`, `expired`, `discarded`).
+- `apps/mobile/lib/match-flow/match-analytics.ts`: the per-match helpers (`trackOnce` keyed `match_started:`, `match_completed:`, `match_abandoned:` plus the match id) and `abandonStage`.
+- Tests: `__tests__/lib/arena/arena-store-analytics.test.ts`, `__tests__/lib/match-flow/match-analytics-events.test.tsx`, plus analytics cases in the existing challenge, prompt, dual and timekeeper start, wizard sync, timekeep sheet, recorder and upload manager suites.
+
+**Changed**
+- `abandonJob` in `lib/video/video-upload-manager.ts` takes a closed abandon code alongside its free-text reason (analytics only; Sentry and console output unchanged).
+
+### Legal and store: product analytics disclosures and crash data linkage (PostHog slice C, jits-r75.10.1.4)
+
+Docs only, no app code. Drafted for owner and legal sign-off before merge (open questions Q3 GeoIP, assumed on; Q4 account deletion deletes the analytics person within 30 days, not yet implemented; sign-off tracked on the bead). Spec `specs/posthog-analytics/spec.md` section 10.
+
+**Changed**
+- `PRIVACY_POLICY.md` and `PRIVACY_POLICY.fr.md` (same meaning in French; Last updated December 9, 2026, effective date unchanged): new "Product usage analytics" item in 3.3 (screen views by type, app lifecycle, sign-up and sign-in steps, notification permission and feature events, match, challenge and highlight IDs, account status and role, device and app information, an approximate location (country, province or state, city and postal-code area) derived from IP with the IP discarded, linked to the athlete ID, no email, name, typed text, session recording or advertising), a sentence in 3.3 that analytics is not advertising analytics, a 3.5 summary row, a 6.7 mention, a "product analytics provider" row in 9.1 (United States), the analytics provider in the short version's US processing list, 1-year event retention and the analytics profile kept until account deletion in 11 and 3.5, deletion of the analytics data within 30 days of account deletion in 12, analytics identifiers, events and IP-derived location in the 16.1 table, and the on-device analytics identifier in 17 (web unaffected).
+- `packages/shared/src/legal/documents.generated.ts`: regenerated by `npm run legal:sync`.
+- `STORE_LISTING.md`: App Store privacy label adds Product Interaction, Other Usage Data, User ID, Device ID and Coarse Location (GeoIP, Q3), all not used for tracking; Play data safety adds App interactions, User IDs, Device or other IDs and Approximate location; dated change note. The stale gym check-in location purposes (iOS precise location row, Android `ACCESS_FINE_LOCATION`, Play precise location) now read same-mat check, nearby athletes and go live.
+
+**Fixed**
+- `STORE_LISTING.md`: Crash data and Performance data (iOS) and Crash logs and Diagnostics (Play) were declared not linked to the user, but Sentry reports carry the user ID, email and username (`apps/mobile/lib/error-tracking/sentry-user-bootstrap.tsx`); now declared linked, matching the privacy policy.
+
+### Mobile: Google Play native fixes (16 KB guard, location service, large screens, system UI)
+
+Native config for the first Google Play release. **Needs a native build (Android and iOS binaries); an OTA cannot carry any of it.** iOS behavior is unchanged apart from expo-system-ui joining the binary.
+
+**Fixed**
+- 16 KB page size guard (Play requirement for targetSdk 35+): expo-image 3.0.x declares `com.github.bumptech.glide:avif-integration:4.16.0`, whose POM asks for `org.aomedia.avif.android:avif:0.11.1.3c786d2` (a 4 KB aligned `libavif_android.so`). A release assemble on 2026-12-17 showed the app is NOT affected today: expo-image's `penfeizhou glide-plugin:3.0.5` requires `avif:1.1.1.14d8e3c4`, Gradle resolves `0.11.1.3c786d2 -> 1.1.1.14d8e3c4`, and every native library in the APK is 16 KB aligned (llvm-readelf LOAD Align 0x4000, `zipalign -c -P 16` passes). New `apps/mobile/plugins/with-android-avif-16kb.js` (+ `.d.ts`) adds a floor in every Gradle project (root `android/build.gradle`): a request for any avif 0.x is resolved as 1.1.1.14d8e3c4. It is a no-op today and stops the 4 KB library from silently returning if a later expo-image or penfeizhou release drops the 1.1.1 dependency (simulated: without the guard that graph resolves to 0.11.1). Excluding `avif-integration` was rejected: libavif would stay (via penfeizhou) and only Glide's static AVIF decoder would go. The app has no AVIF images anyway (Supabase buckets accept only JPEG, PNG and WebP; no image transformations).
+- Location foreground service: new `apps/mobile/plugins/with-android-no-location-service.js` (+ `.d.ts`) removes expo-location's `expo.modules.location.services.LocationTaskService` (`foregroundServiceType="location"`) from the merged manifest with `tools:node="remove"`, so Play does not ask for a foreground service declaration; `app.json` also sets expo-location's `isAndroidForegroundServiceEnabled: false` explicitly (it already defaulted to false), so no `FOREGROUND_SERVICE*` permission is added.
+- Android 16 large screens: new `apps/mobile/plugins/with-android-large-screen-opt-out.js` (+ `.d.ts`) adds `<property android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY" android:value="true"/>` to `<application>`, the documented temporary opt-out that keeps the portrait lock (expo-screen-orientation, landscape only on the live screen) on sw600dp displays under targetSdk 36. It is ignored from targetSdk 37; delete the plugin before that bump.
+- Unused Android permissions: `apps/mobile/app.json` blocks `USE_BIOMETRIC` and `USE_FINGERPRINT`. They came from expo-secure-store's `androidx.biometric` dependency, but the app never passes `requireAuthentication`, so SecureStore never needs them; the Play listing no longer shows them.
+
+**Added**
+- `expo-system-ui` ~6.0.9 (SDK 54 match) in `apps/mobile/package.json`, auto-applied by prebuild: writes `expo_system_ui_user_interface_style` so `userInterfaceStyle: "automatic"` applies on Android under always-on edge-to-edge. `package-lock.json` changed only by the new package entries.
+- Tests: new `apps/mobile/__tests__/plugins/with-android-avif-16kb.test.ts`, `with-android-no-location-service.test.ts`, `with-android-large-screen-opt-out.test.ts` (each change, idempotent on a second run, mod registered, plugin in app.json); `apps/mobile/__tests__/app-json-native.test.ts` asserts the three plugins, `isAndroidForegroundServiceEnabled: false` and the expo-system-ui dependency.
+
+### Mobile: design system conformance fixes (draw deltas, Done, Film tab controls)
+
+Four small fixes that bring the app in line with the ELO RATED Design System (DESIGN.md Color and Open decisions 14 and 18). The draw color follows an owner decision of 2026-12-15: the design system now extends decision 18 to every draw rating delta, including list rows and the match detail result, so a draw's negative delta is amber everywhere while the D outcome letter stays neutral. JS only (OTA-eligible): no native dependency or `app.json` change.
+
+**Fixed**
+- Draw deltas in rows and the match detail result: a draw is not a loss, so wherever the app knows the match was a draw, a negative rating delta is now amber (`attention`) instead of loss red; a positive delta stays Gain Green and a zero stays neutral. Non-draw results are unchanged. `apps/mobile/components/match-card.tsx` (Home and Profile stats rows; the delta gained `testID="match-card-delta"`), `apps/mobile/components/matches/match-feed-meta.tsx` (the Matches feed card; the D letter stays neutral), `apps/mobile/components/ui/elo-system/delta-number.tsx` (new optional `draw` prop) through `apps/mobile/components/profile/history-row-action.tsx` (new optional `outcome` prop, passed from `app/(app)/athlete/[id].tsx`) and the admin `components/admin/no-match-video-row.tsx`, and the match detail headline delta in `apps/mobile/components/match-detail/match-verdict.tsx`.
+- `apps/mobile/components/ui/search-select.tsx`: the picker's visible "Done" label is `text-ink-2` instead of red text (a header action is ink; red text is for negatives). The font and caps style are unchanged; the label gained the `-done-label` testID suffix. Its accessibility label changed from "Close" to "Done", so the accessible name contains the visible label (WCAG 2.5.3 Label in Name); the `-close` testID is unchanged.
+- `apps/mobile/components/film-room/film-room-states.tsx`: the panel's text action (Try again, Show all, Search older matches) is ink (`p.text`) instead of red, keeping its size, weight, caps and hit slop.
+- `apps/mobile/components/film-room/filter-chips.tsx`: the result and opponent filter chips take the kit Chip's selected state (plate-bright fill, hairline-strong edge, ink label; unselected plate fill, hairline-strong edge, ink-2 label) instead of the inverted ink fill. The local 36 pt mono chip is kept (the kit Chip is a 10px DM Sans chip with no fixed height); new exported `filterChipColors(palette, on)`. Accessibility state and hit slop are unchanged.
+- `apps/mobile/__tests__/components/ui/color-semantics-guard.test.ts`: the red allowlist entries for `search-select.tsx` and `film-room-states.tsx` are gone (neither draws red now).
+- Tests: new `apps/mobile/__tests__/components/design-conformance/draw-delta-rows.test.tsx` and `apps/mobile/__tests__/components/film-room/film-room-controls.test.tsx`; a draw delta case in `__tests__/components/matches/match-feed-card.test.tsx`, a Done label and accessible name case in `__tests__/components/ui/search-select.test.tsx`, admin no-match row draw and loss cases in `draw-delta-rows.test.tsx`, and a recent-rows case in `__tests__/screens/athlete-profile.test.tsx` that checks the athlete screen passes the outcome through to `HistoryRowAction`.
+
 ### Mobile: upload reminder push, client side (jits-8pyo, backend jr_be-1m4s)
 
 The backend now reminds an athlete whose recorded match video never reached the server. This is the JS-only client half (OTA-eligible: no native dependency, no `app.json` change, no `expo-localization`). It works against an older backend: every new call is best effort and never fails an upload or a registration.
@@ -91,6 +166,70 @@ In production a reel in the full-screen Stories viewer sometimes showed its post
 **Fixed** (round 9, Release simulator stress run)
 - `apps/mobile/lib/highlight/reel-player-pool.ts`: with visible first, a reel landed on whose load the closed gate had held (a double flick, or a swipe before the previous reel played) now loads the moment it becomes the visible page. `setActive` never re-points a slot whose index is unchanged, so the held load waited for the `NEIGHBOUR_LOAD_DELAY_MS` gate timer and the poster sat for 3.1 to 3.7 s (4 of 214 forward gestures in the stress run).
 - Tests: two round 9 cases in the visible first suite of `apps/mobile/__tests__/lib/highlight/reel-player-pool.test.ts` (landing on a held neighbour before the reel plays, and the double flick N to N+1 to N+2), both failing without the fix.
+
+### Mobile: Android config for Google Play (jits-mafl.1, PR #99)
+
+Native change: ships in the first Android build and the next iOS TestFlight build (dependency, plugin and `app.json` edits), never as an OTA alone. The `platform: "android"` invite value needs jr_be migration `20261015100000` (jr_be-ehe) on prod before an Android build talks to prod.
+
+**Added**
+- `apps/mobile/lib/invites/platform.ts`: `invitePlatform()` attributes invite calls to `android` on Android (`ios` otherwise); sent by `use-claim-runner.ts` (claim and join accept) and `use-invite-attribution.ts` (`record_invite_attribution`, which sent none before).
+- `apps/mobile/plugins/with-write-storage-max-sdk.js`: caps `WRITE_EXTERNAL_STORAGE` at API 32 (`tools:replace`), the only API levels where saving a reel needs it.
+- `apps/mobile/assets/notification-icon.png`: white-on-transparent Android status bar icon, wired through the `expo-notifications` plugin.
+- `app.config.js`: `android.googleServicesFile` from the EAS file env var `GOOGLE_SERVICES_JSON`, else a local gitignored `apps/mobile/google-services.json`; a production Android EAS build with neither fails on purpose.
+- CI bundles the mobile app for Android too (`.github/workflows/ci.yml`).
+
+**Changed**
+- `packages/shared/src/api/invites.ts`: `InvitePlatform` gains `"android"`; `platform` is required on invitee calls.
+- `apps/mobile/app.json`: App Links claim exactly `/c/` and `/athlete` (`/session` dropped, Android half of jits-d3hb); `blockedPermissions` removes the photo, video, audio, external storage read, media location and overlay permissions Play would flag; `expo-media-library` asks for no granular permissions; `expo-secure-store` no longer writes Android backup rules (`configureAndroidBackup: false`).
+- `apps/mobile/plugins/with-android-backup-rules.js`: excludes the `SecureStore` shared preferences from cloud backup, device transfer and full backup, so a restored device never reads values its Keystore key cannot decrypt.
+- `apps/mobile/lib/notifications/register-push.ts`: `ensureAndroidChannel` is exported and called once at startup from `app/_layout.tsx`; Android emulators may register; a failed token fetch reports `token_failed`.
+
+**Fixed**
+- `apps/mobile/lib/supabase/secure-storage.ts`: a SecureStore value that cannot be decrypted on Android (restored backup, lost Keystore key) is purged and reads as signed out instead of wedging the auth gate.
+- `apps/mobile/modules/instagram-reels/android/src/main/java/expo/modules/instagramreels/InstagramReelsModule.kt`: a nested block comment that broke the Android Kotlin build.
+
+**Removed**
+- `expo-video-thumbnails` (no imports). `expo-image-picker` stays (profile photos, system photo picker on Android, no storage permission) and `expo-av` stays while the dev-only audio cue spike imports it (jits-n2im.31).
+
+### Mobile: Android UX fixes (jits-mafl.2, jits-mafl.2.1, jits-3dc2)
+
+JavaScript only (OTA-eligible); it only matters once an Android build exists. Rebased onto development (PR #100). Cancelling Google sign-in (M10) was already silent on development (`lib/auth/auth-context.tsx`, `google-sign-in-result.test.tsx`), so this section carries no Google change. The status bar over media fix (jits-mafl.2.2) edits `app/_layout.tsx` and lands separately.
+
+**Added**
+- `components/ui/use-sheet-back-handler.ts` (`useSheetBackHandler`): while a gorhom sheet this component presented is open, the Android hardware back closes it once (further presses during the close are swallowed, an 800 ms watchdog recovers a close that never reports) and never reaches the screen behind; swallowed while the sheet is busy. Used by `Sheet` / `SheetContent`, `FormSheet`, the notification panel, the pre-share sheet, the drift prompt (back = swipe down: dismissed, still live) and Your numbers; guard tests keep every `BottomSheet` / `BottomSheetModal` on it with `onChange` and `onDismiss` wired.
+- `lib/permissions/permission-request.ts` (`trackPermissionRequest`, `permissionRequestInFlight`, `permissionDialogBackgroundGuard`): the system permission prompt counter. Location, the recorder's camera and microphone (`lib/video/use-video-recorder.ts`), the face-off camera card (`lib/video/capture-permissions.ts`), the timekeeper's post-accept asks (`components/match-flow/crew/use-post-accept-permissions.ts`) and the write-only Photos ask (`lib/highlight-share/save-photos.ts`) are all tracked.
+- `lib/invites/claim-back-guard.ts`: the claim screen (`app/(app)/invite/claim.tsx`) consumes the Android back while the claim is checking, locating, claiming or saving the date of birth.
+- `lib/layout/android-keyboard-height.ts` (`useAndroidKeyboardHeight`).
+- `PRECISE_LOCATION_TITLE_ANDROID` / `PRECISE_LOCATION_COPY_ANDROID` (`packages/shared/src/utils/invite-copy.ts`): the Android path to "Use precise location", shown by the Go Live precise sheet on Android; iOS copy unchanged.
+- Tests: `__tests__/lib/permissions/prompt-sites-tracked.test.ts`, `__tests__/components/highlight-viewer/viewer-improve-sheet-back.test.tsx` and the jits-3dc2 cases in `__tests__/lib/match-flow/use-timekeeper-presence.test.ts`.
+
+**Fixed**
+- Android approximate location can be upgraded: `readLocationOnce` (`lib/invites/location.ts`) asks once for precise location when only approximate is granted and the OS can still ask, only for the Go Live flow (`upgrade: true`). At most one system prompt per call; a hung dialog reads with the approximate grant.
+- Android permission dialogs no longer take a live athlete offline (jits-3dc2): the AppState "background" a runtime permission dialog emits is ignored while a request is in flight by `use-arena-live`, `use-online-presence`, `arena-store`, `use-live-drift-check`, `upload-background-notice` and now the seated timekeeper's beat (`lib/match-flow/use-timekeeper-presence.ts`: no background beat, so the athletes do not see AWAY while the timekeeper answers the camera prompt). Android only; a request stops counting after 30 s; Home pressed with the dialog up replays each owner's background branch 1 s after the dialog settles.
+- A sheet closed by Android back while it is still presenting closes cleanly instead of sticking (jits-mafl.2.1).
+- Keyboard under Android edge-to-edge: Profile setup, Feedback and Delete account use `KeyboardAvoidingView` behavior `height` on Android; `SearchSelect` pads its results list by the Android keyboard height. A guard test keeps every `KeyboardAvoidingView` on an Android behavior.
+
+**Removed**
+- `components/highlight-viewer/use-sheet-back.ts` and its use in the reel viewer's report and improve sheets: it registered a second back handler around `FormSheet` that closed by state, bypassing the sheet's own handler. `FormSheet` owns the back now; `useHighlightRating` drops `closeSheet` and `ContentReportSheet` drops `onBusyChange`, which only that wrapper used.
+
+### Shared, Web, Mobile: minimum age raised to 18
+
+The owner decided on 2026-12-11 that the minimum age is 18, matching TERMS.md 3.1 and PRIVACY_POLICY.md section 19 (both unchanged). Every client age gate and every piece of age copy now reads one shared constant, `MIN_AGE = 18`. JS only (OTA-eligible); no native or backend change. The server's invite claim (`claim_challenge_invite`) still refuses only under 16, so until a jr_be follow-up raises it the client is the stricter check. No forced sign-out or data migration for existing 16 and 17 year old accounts (owner decision pending). Mobile Edit Profile grandfathers them: an existing (non-pending) athlete's stored date of birth, left unchanged, passes the identity step with no under-age error, so they can still edit their name, gender, weight, Instagram and gym; only a new or changed date of birth is checked against 18. New users (setup, pending accounts, invite setup, the claim date of birth step) keep the strict 18 gate.
+
+**Added**
+- `packages/shared/src/utils/age.ts`: `MIN_AGE`, `checkDateOfBirth` and `utcTodayYmd` (moved from `invite-copy.ts`, exported from `@jits/shared/utils` as before), and `minAgeCutoffYmd`, the latest accepted date of birth on the UTC date (29 February becomes the 28th when the cutoff year has no 29th). A 29 February birthday turns 18 on 1 March in a non-leap year, a day stricter than Postgres `date + interval`, so the client never accepts a date the server refuses.
+- `packages/shared/src/utils/age.test.ts`: 17 years 364 days refused, exactly 18 accepted, 16 and 17 refused, leap-day birthdays and the cutoff helper.
+
+**Changed**
+- `packages/shared/src/utils/invite-copy.ts`: `UNDERAGE_COPY` and `DOB_REQUIRED_COPY` say 18, built from `MIN_AGE`.
+- `apps/web/lib/profile-setup/signup-form-validation.ts`: `isAtLeast16` renamed `isAtLeastMinAge` (18); new `MIN_AGE_COPY` ("You must be at least 18 years old."). Used by `/signup` and `apps/web/components/auth/eua-form.tsx`.
+- `apps/web/lib/invites/outcome-copy.ts`: the underage outcome title reads "18 and over".
+- `apps/mobile/lib/profile-setup/validation.ts`: `isAtLeast16` renamed `isAtLeastMinAge` (18). New `isDateOfBirthAccepted(dateOfBirth, storedDob)`: an unchanged `storedDob` passes, anything else must be 18 or older. `isIdentityComplete` takes an optional `storedDob` and uses it, so in Edit Profile a birthdate changed to another under-18 date is refused while the unchanged stored one is grandfathered.
+- `apps/mobile/components/profile-setup/setup-wizard.tsx` and `identity-step.tsx`: the wizard passes the athlete's saved date of birth as `storedDob` only when editing (an existing, non-pending athlete); the identity step forwards it to the gate and the picker.
+- `apps/mobile/components/profile-setup/date-of-birth-picker.tsx`: the picker's latest selectable date is the 18th birthday on the UTC date (`minAgeCutoffYmd`, no longer rolling 29 February over to 1 March); helper and error read "You must be at least 18 to compete." (`MIN_AGE_PICKER_COPY`). New optional `storedDob`: the unchanged stored date shows no under-age error. The maximum date stays the 18 cutoff even in Edit Profile, so no different under-18 date can be picked; a stored date later than the cutoff opens the picker clamped to the cutoff (never handing the native picker a value past its maximum), and that clamped opening date is not committed unless the athlete moves off it (iOS Done without moving, or Android OK on the cutoff, keeps the stored date).
+- `apps/mobile/app/invite-setup.tsx`: uses `isAtLeastMinAge` and the shared `UNDERAGE_COPY` instead of a local 16 copy.
+- `STORE_LISTING.md`: Google Play target audience 18 and over; iOS notes the 18 minimum and flags the App Store Connect age rating for owner review.
+- Tests updated to the 18 boundary on shared, web and mobile, with 17 year old and leap-day cases, plus Edit Profile grandfathering: an unchanged stored under-18 date passes with no error, a change to another under-18 date is refused, a change to 18+ is accepted, new-user setup under 18 is still refused, and the picker's clamped opening date is not committed.
 
 ### Web /gyms: list only gyms with members or sessions (jits-jtqh)
 

@@ -1,7 +1,7 @@
 import Constants from "expo-constants";
 
 type EnvKey = "SUPABASE_URL" | "SUPABASE_ANON_KEY";
-type OptionalEnvKey = "FACEBOOK_APP_ID";
+type OptionalEnvKey = "FACEBOOK_APP_ID" | "POSTHOG_KEY" | "POSTHOG_HOST";
 
 // `process.env` is injected at build time by the Expo/Metro bundler.
 // Avoid pulling in `@types/node` just for this; reach via a structural cast.
@@ -61,6 +61,18 @@ export const env = {
    */
   get facebookAppId(): string | null {
     return readOptionalEnv("FACEBOOK_APP_ID");
+  },
+  /**
+   * PostHog project API key (`phc_...`, public and write-only by design) for
+   * product analytics (specs/posthog-analytics). Optional: null means
+   * analytics stays off (`lib/analytics`).
+   */
+  get posthogKey(): string | null {
+    return readOptionalEnv("POSTHOG_KEY");
+  },
+  /** PostHog ingestion host. Optional: null means the US cloud default. */
+  get posthogHost(): string | null {
+    return readOptionalEnv("POSTHOG_HOST");
   },
 };
 

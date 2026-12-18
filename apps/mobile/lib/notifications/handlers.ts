@@ -86,6 +86,7 @@ import {
   standbyTimekeeperName,
   type SeatEndedReason,
 } from "@/lib/match-flow/timekeeper-notices";
+import { track } from "@/lib/analytics";
 
 let configured = false;
 let responseSubscription: Notifications.EventSubscription | null = null;
@@ -492,6 +493,20 @@ function responseId(response: Notifications.NotificationResponse): string | null
   return typeof id === "string" && id.length > 0 ? id : null;
 }
 
+/**
+ * A tap counted at the point its id is claimed, so a held tap that re-enters
+ * counts once. Taps dropped by a sign-out (`resetNotificationRouterReady`)
+ * are deliberately not counted: they belong to the account that left.
+ */
+function trackOpened(data: unknown, outcome: "routed" | "dropped_in_match"): void {
+  const d = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
+  track("notification_opened", {
+    type: typeof d.type === "string" ? d.type : null,
+    kind: typeof d.kind === "string" ? d.kind : null,
+    outcome,
+  });
+}
+
 function navigate(response: Notifications.NotificationResponse): void {
   const data = response?.notification?.request?.content?.data;
   const target = notificationTarget(data);
@@ -522,6 +537,7 @@ function handleResponse(response: Notifications.NotificationResponse | null): vo
   feedTimekeeperNotice(data);
   if (isInArenaMatch() && dropsDuringMatch(data)) {
     if (id) handledIds.add(id);
+    trackOpened(data, "dropped_in_match");
     return;
   }
   if (isInArenaMatch() && holdsDuringMatch(data)) {
@@ -539,6 +555,7 @@ function handleResponse(response: Notifications.NotificationResponse | null): vo
     return;
   }
   if (id) handledIds.add(id);
+  trackOpened(data, "routed");
   // A timekeeper-mode push opening the match (or the timekeep sheet) already on screen: it is there.
   if (isAboutCurrentMatch(data)) return;
   navigate(response);
@@ -556,10 +573,13 @@ function holdUntilMatchExit(response: Notifications.NotificationResponse): void 
   matchUnsubscribe = subscribeArenaMatch(() => {
     // A held timekeeper-mode tap whose match the athlete opened meanwhile is
     // done: opening it after the exit would show that match a second time.
-    if (heldTap && isAboutCurrentMatch(heldTap.notification?.request?.content?.data)) {
+    const heldData = heldTap?.notification?.request?.content?.data;
+    if (heldTap && isAboutCurrentMatch(heldData)) {
       const id = responseId(heldTap);
       if (id) handledIds.add(id);
       heldTap = null;
+      // The athlete is on the match the tap opens: counted as routed.
+      trackOpened(heldData, "routed");
     }
     if (isInArenaMatch()) return;
     stopWatchingMatch();
@@ -599,6 +619,7 @@ function holdUntilModalCloses(response: Notifications.NotificationResponse): voi
       if (isInArenaMatch()) {
         const id = responseId(held);
         if (id) handledIds.add(id);
+        trackOpened(held.notification?.request?.content?.data, "dropped_in_match");
         return;
       }
       handleResponse(held);

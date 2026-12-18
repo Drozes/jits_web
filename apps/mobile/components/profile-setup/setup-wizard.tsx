@@ -6,6 +6,7 @@ import { useAuth } from "@/lib/auth/hooks";
 import { useSetupSubmit } from "@/lib/profile-setup/use-setup-submit";
 import { gymInstagramField, type GymAccess } from "@/lib/profile-setup/gym-instagram";
 import { formatInstagramHandle, normalizeInstagramHandle } from "@jits/shared/utils";
+import { track } from "@/lib/analytics";
 import type { SetupAthleteRow } from "@/lib/profile-setup/use-setup-data";
 import { usePickedGymHandle, type HandleGym } from "@/lib/profile-setup/use-picked-gym-handle";
 import { IdentityStep } from "./identity-step";
@@ -103,6 +104,26 @@ export function SetupWizard({
     newGym: null,
   });
   const currentIdx = steps.indexOf(currentStep);
+  // Edit Profile only (an existing, non-pending athlete): the saved date of
+  // birth, which passes the 18 gate while unchanged. Athletes who joined
+  // under the old 16 minimum are grandfathered, not locked out of editing.
+  const storedDob = isEditing ? (athlete?.date_of_birth ?? null) : null;
+
+  // One view per step shown (a step revisited with Back counts again). Not
+  // for Edit Profile, which is not part of the activation funnel. The city
+  // and gym picks (location card, gym search, New gym sheet) live inside the
+  // "training" step and send no step view of their own.
+  const lastViewedStep = React.useRef<WizardStep | null>(null);
+  React.useEffect(() => {
+    if (isEditing || lastViewedStep.current === currentStep) return;
+    lastViewedStep.current = currentStep;
+    track("setup_step_viewed", {
+      step: currentStep,
+      step_index: currentIdx,
+      step_count: steps.length,
+      source: "profile_setup",
+    });
+  }, [isEditing, currentStep, currentIdx, steps.length]);
 
   const goNext = React.useCallback(() => {
     if (currentIdx < steps.length - 1) setCurrentStep(steps[currentIdx + 1]);
@@ -194,7 +215,12 @@ export function SetupWizard({
         <TosStep onAccept={acceptTos} onExit={handleExit} />
       )}
       {currentStep === "identity" && (
-        <IdentityStep values={values} onChange={onChange} onNext={goNext} />
+        <IdentityStep
+          values={values}
+          onChange={onChange}
+          onNext={goNext}
+          storedDob={storedDob}
+        />
       )}
       {currentStep === "training" && (
         <TrainingStep

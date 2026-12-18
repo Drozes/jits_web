@@ -6,7 +6,7 @@ Every value below is exact from `apps/mobile/lib/tokens.ts` (the source of truth
 
 ## Themes
 
-- **`dark` (Void) is the default and the first theme.** The app paints dark before first paint (`colorScheme.set("dark")`, `app/_layout.tsx:62`), restores a stored preference, and offers Light, Dark and System in Settings.
+- **`dark` (Void) is the default and the first theme.** The app paints dark before first paint (`colorScheme.set("dark")`, `app/_layout.tsx:64`), restores a stored preference, and offers Light, Dark and System on the Profile tab (the Account section, `components/profile/account-section.tsx`).
 - **`light` (Paddock)** is fully supported with the same token names.
 - In dark, surfaces step **lighter** as they lift; in light they step **darker**. The extreme surface (`plate-bright`) sets the contrast floor for every ink in both themes.
 
@@ -43,7 +43,7 @@ The mobile CSS variables behind the classes are the web names (`--bg-primary`, `
 | `attention` | `#F59E0B` | `#92400E` | `lib/tokens.ts` key `attention`; Tailwind `text-attention`, `border-attention`, `bg-attention` |
 | `attention-rule` | `rgba(245,158,11,0.7)` | `rgba(146,64,14,0.6)` | `lib/tokens.ts` key `attentionRule`; Tailwind `border-attention-rule` |
 
-Amber marks the draw headline (the verdict DRAW and the draw delta; a D letter in a list stays neutral) and pressure score, and the states that are waiting on something: pending, processing, paused, disputed (decided 2026-10-02). The CSS vars are `--attention` and `--attention-rule`, written by `theme-provider.tsx` like the core set; `usePalette().amber` / `.amberRule` and `useAmber()` (`components/match-detail/use-amber.ts`, which returns `text-attention` / `border-attention`) read the same token. Light mode uses amber-800 because amber-500 does not reach 4.5:1 on the light plates. Amber is never decoration: the launch splash's gold cap (`splash-reveal.tsx`, the dark `attention` value) is the one sanctioned exception, a brand moment, and is not to be copied.
+Amber marks the draw headline (the verdict DRAW and the draw delta), a draw's negative rating delta wherever it shows, list rows and match detail included (decided 2026-12-15, extending 2026-10-02; a draw's gain stays `gain-green`, a zero stays neutral and a D letter in a list stays neutral), and pressure score, and the states that are waiting on something: pending, processing, paused, disputed (decided 2026-10-02). The CSS vars are `--attention` and `--attention-rule`, written by `theme-provider.tsx` like the core set; `usePalette().amber` / `.amberRule` and `useAmber()` (`components/match-detail/use-amber.ts`, which returns `text-attention` / `border-attention`) read the same token. Light mode uses amber-800 because amber-500 does not reach 4.5:1 on the light plates. Amber is never decoration: the launch splash's gold cap (`splash-reveal.tsx`, the dark `attention` value) is the one sanctioned exception, a brand moment, and is not to be copied.
 
 ### Heat (Arena only)
 
@@ -114,7 +114,7 @@ Chrome over a camera preview, a video or a photo does not follow the app theme. 
 - Never set text in `signal-red`. Red words use `negative` (losses, errors) or `signal-red-text`.
 - Use `signal-red` as a rule only where it means "act" or "the leader": the active tab edge, the accent Plate rail, the EloTile bar, the countdown drain bar, CountPill, the leader rule.
 - Use `gain-green` only for rating increases, wins and LIVE. A ready check, a confirmed result, an upload that finished and a recording light are not gains: draw them in `ink` with a glyph.
-- Use `attention` for the draw headline (the verdict DRAW on the verdict step and the confirm banner; the draw delta in the rating moment, `DeltaChip`, the `EloTile` draw tone and the stakes strip), pressure, and pending, processing, paused or disputed states; its rules use `attention-rule`. The D outcome letter in lists (`OutcomeTag`, poster cards) stays neutral.
+- Use `attention` for the draw headline (the verdict DRAW on the verdict step and the confirm banner; the draw delta in the rating moment, `DeltaChip`, the `EloTile` draw tone and the stakes strip), for a draw's negative rating delta in every list row and on match detail (MatchCard history rows, the Film feed card's meta row, athlete history rows, admin rows, the match detail result delta; decided 2026-12-15, extending 2026-10-02), pressure, and pending, processing, paused or disputed states; its rules use `attention-rule`. A draw's positive delta stays `gain-green` and a zero stays neutral. The D outcome letter in lists (`OutcomeTag`, poster cards) stays neutral.
 - Edge a focused input in `ink-2` (1px, the same stroke as rest), never red: red edges mean an error (`negative`).
 - Use `heat-orange` and `heat-red` only on the Arena tab icon and the challenge afterglow.
 - Show a selected option with `plate-bright` plus a `hairline-strong` edge and an `ink` check glyph, never a red fill, edge, dot or check: `selectionSurface(selected)` and `SelectCheck` in `components/ui/elo-system/selection.tsx` (shipped in WP2). The Chip and the result OutcomeToggle (compact segmented controls) use the surface step and an `ink` label without the glyph; the match flow uses `usePalette().panel` (the same `plate-bright`) and an `ink` check.
@@ -127,7 +127,7 @@ Chrome over a camera preview, a video or a photo does not follow the app theme. 
 
 ## Known non-tokens in code (not to copy)
 
-- Push notification accent `#ef4444` (Tailwind red-500) in `app.json:119` is not a brand color. The Android channel light in `lib/notifications/register-push.ts` now uses `signal-red` (WP7); the `app.json` value is native config and changes only with the next store build.
+- Push notification accent `#ef4444` (Tailwind red-500) in `app.json:131` is not a brand color. The Android channel light in `lib/notifications/register-push.ts` now uses `signal-red` (WP7); the `app.json` value is native config and changes only with the next store build.
 - The splash files read the dark tokens (`darkTokens`, `onMediaTokens.white`) instead of hard-coding them (WP7). Their gold cap is the dark `attention` value, a sanctioned one-off for the launch moment, not a pattern.
 - `palette.ts` also carries `winRule`, `secondaryBg`, `secondaryBgPressed` and `track` for the match flow; they are JS mirrors, not kit tokens. Its old `selectedBg` (`rgba(230,57,70,0.16)`, a red selection tint) was retired in WP2.
 - Legacy shadcn colors (`primary`, `muted`, `card`, `success` and friends) were removed by WP4 and no longer resolve; see Legacy.
