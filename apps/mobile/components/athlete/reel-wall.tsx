@@ -3,7 +3,7 @@ import { FlatList, Text, useWindowDimensions, View, type ListRenderItem } from "
 import { useFocusEffect, useRouter } from "expo-router";
 import { NavigationContext } from "@react-navigation/native";
 import type { ProfileReel, UseAthleteReelsResult } from "@/lib/athlete/use-athlete-reels";
-import { registerReelRow, type ReelRowHandle } from "@/lib/highlight/reel-row-registry";
+import { getReelRow, registerReelRow, type ReelRowHandle } from "@/lib/highlight/reel-row-registry";
 import { posterRectInCell, type Rect } from "@/lib/highlight/viewer-transition-math";
 import { openReelFromLane } from "@/components/reels/open-reel";
 import { measureInWindowRect, OPEN_MEASURE_TIMEOUT_MS } from "@/components/reels/use-reel-row";
@@ -60,7 +60,8 @@ interface ReelWallProps {
  * no-op). It never lets go on blur: the viewer it opens blurs it. A wall
  * that is not focused never claims from a render (its grid turning on while
  * a pushed profile sits on top must not take that profile's row); its focus
- * claims it.
+ * claims it. A blurred wall that still owns the row swaps in its new handle
+ * when its handle changes, so the viewer on top never loses the row.
  */
 export function ReelWall({ wall, showGrid, header, footer }: ReelWallProps) {
   const router = useRouter();
@@ -103,22 +104,36 @@ export function ReelWall({ wall, showGrid, header, footer }: ReelWallProps) {
     }),
     [posterRect],
   );
+  // The handle this wall last registered, and its unregister (a no-op once
+  // another wall took the row).
+  const held = React.useRef<ReelRowHandle | null>(null);
   const release = React.useRef<(() => void) | null>(null);
+  const dropRow = React.useCallback(() => {
+    release.current?.();
+    release.current = null;
+    held.current = null;
+  }, []);
   const claimRow = React.useCallback(() => {
     if (!showGrid) return;
     release.current?.();
     release.current = registerReelRow("profile", rowHandle);
+    held.current = rowHandle;
   }, [showGrid, rowHandle]);
   // Null outside a navigator (counts as focused). Read inside the effect, not
   // from state, so a claim never runs on a stale focus value.
   const navigation = React.useContext(NavigationContext);
   React.useEffect(() => {
-    if (navigation?.isFocused() ?? true) claimRow();
-    return () => {
-      release.current?.();
-      release.current = null;
-    };
-  }, [claimRow, navigation]);
+    if (!showGrid) {
+      dropRow();
+      return;
+    }
+    // Focused: claim. Blurred (the viewer it opened on top, or a pushed
+    // profile): only swap in the new handle while this wall still owns the
+    // row, so the viewer keeps its row and another owner keeps theirs.
+    const owns = held.current !== null && getReelRow("profile") === held.current;
+    if ((navigation?.isFocused() ?? true) || owns) claimRow();
+  }, [showGrid, claimRow, dropRow, navigation]);
+  React.useEffect(() => dropRow, [dropRow]);
   useFocusEffect(claimRow);
 
   // The latest wall for a tap, so `open` (and the rendered rows) stay put across renders.

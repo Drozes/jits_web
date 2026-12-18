@@ -174,7 +174,7 @@ function initialServerState(athleteId: string | undefined): ServerLayoutState {
  */
 function useServerLayout(
   athleteId: string | undefined,
-  capped: React.RefObject<boolean>,
+  isCapped: () => boolean,
 ): { layout: RankingsLayout | null; resolved: boolean; adoptLatest: () => void } {
   const [state, setState] = React.useState<ServerLayoutState>(() => initialServerState(athleteId));
   // A different athlete on the same mount (an account switch) never keeps
@@ -200,7 +200,7 @@ function useServerLayout(
     freshListeners.add(onFresh);
     if (!memoryFor(athleteId).knownLoaded) {
       void loadPersisted(athleteId).then((persisted) => {
-        if (cancelled || capped.current) return;
+        if (cancelled || isCapped()) return;
         // A fresh server value that landed first wins over the disk.
         setState((s) => (s.athleteId !== athleteId || s.resolved ? s : { athleteId, layout: persisted, resolved: true }));
       });
@@ -209,7 +209,7 @@ function useServerLayout(
       cancelled = true;
       freshListeners.delete(onFresh);
     };
-  }, [athleteId, capped]);
+  }, [athleteId, isCapped]);
 
   // Ask on every focus (the first one included), throttled.
   React.useEffect(() => {
@@ -236,7 +236,7 @@ function useServerLayout(
   return { layout: current.layout, resolved: current.resolved, adoptLatest };
 }
 
-function useAdminOverride(isAdmin: boolean, onServer: () => void, capped: React.RefObject<boolean>) {
+function useAdminOverride(isAdmin: boolean, onServer: () => void, isCapped: () => boolean) {
   const [value, setValue] = React.useState<RankingsLayout | null>(null);
   const [resolved, setResolved] = React.useState(false);
   // Once the admin picks, a storage read that lands later is stale.
@@ -247,14 +247,14 @@ function useAdminOverride(isAdmin: boolean, onServer: () => void, capped: React.
     AsyncStorage.getItem(RANKINGS_LAYOUT_OVERRIDE_KEY)
       .catch(() => null)
       .then((v) => {
-        if (cancelled || chosen.current || capped.current) return;
+        if (cancelled || chosen.current || isCapped()) return;
         setValue(isRankingsLayout(v) ? v : null);
         setResolved(true);
       });
     return () => {
       cancelled = true;
     };
-  }, [isAdmin, capped]);
+  }, [isAdmin, isCapped]);
   const set = React.useCallback(
     (choice: RankingsLayoutChoice) => {
       if (!isAdmin) return;
@@ -289,24 +289,41 @@ function useAdminOverride(isAdmin: boolean, onServer: () => void, capped: React.
  */
 export function useRankingsLayout(athleteId: string | undefined): RankingsLayoutState {
   const isAdmin = useIsAdmin();
-  const capped = React.useRef(false);
-  const [cappedNow, setCappedNow] = React.useState(false);
-  const server = useServerLayout(athleteId, capped);
-  const admin = useAdminOverride(isAdmin, server.adoptLatest, capped);
+  // The cap and the paint latch are kept per athlete: an account switch on
+  // the same mount starts over, so the next athlete waits for their own
+  // stored read (up to the cap) instead of painting classic and then swapping.
+  const athleteRef = React.useRef(athleteId);
+  athleteRef.current = athleteId;
+  // The athlete whose local reads hit the cap (null: none).
+  const cappedFor = React.useRef<string | null>(null);
+  const [cappedForState, setCappedFor] = React.useState<string | null>(null);
+  const isCapped = React.useCallback(() => cappedFor.current !== null && cappedFor.current === athleteRef.current, []);
+  const cappedNow = !!athleteId && cappedForState === athleteId;
+  const server = useServerLayout(athleteId, isCapped);
+  const admin = useAdminOverride(isAdmin, server.adoptLatest, isCapped);
   const localDone = server.resolved && (!isAdmin || admin.resolved);
   React.useEffect(() => {
-    if (!athleteId || localDone || capped.current) return;
+    if (!athleteId || localDone || cappedFor.current === athleteId) return;
     const timer = setTimeout(() => {
-      capped.current = true;
-      setCappedNow(true);
+      cappedFor.current = athleteId;
+      setCappedFor(athleteId);
     }, RANKINGS_LAYOUT_READ_CAP_MS);
     return () => clearTimeout(timer);
   }, [athleteId, localDone]);
-  // Latched: once the list painted, a late admin role (its override read now
-  // pending) or a server refetch must not send it back to the skeleton.
-  const wasResolved = React.useRef(false);
-  const resolved = wasResolved.current || localDone || cappedNow;
-  if (resolved) wasResolved.current = true;
+  // Leaving an athlete forgets their cap (a switch back waits again).
+  React.useEffect(
+    () => () => {
+      cappedFor.current = null;
+      setCappedFor(null);
+    },
+    [athleteId],
+  );
+  // Latched per athlete: once the list painted, a late admin role (its
+  // override read now pending) or a server refetch must not send it back to
+  // the skeleton. A different athlete is not latched.
+  const resolvedFor = React.useRef<string | null>(null);
+  const resolved = (!!athleteId && resolvedFor.current === athleteId) || localDone || cappedNow;
+  if (resolved && athleteId) resolvedFor.current = athleteId;
   const layout = admin.override ?? server.layout ?? DEFAULT_RANKINGS_LAYOUT;
   return { layout, isAdmin, choice: admin.override ?? "server", setChoice: admin.set, resolved };
 }

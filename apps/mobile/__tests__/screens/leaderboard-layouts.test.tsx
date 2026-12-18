@@ -707,6 +707,66 @@ describe("useRankingsLayout persists the server layout per athlete", () => {
     expect(v.queryByText("Loading · Live")).toBeNull();
   });
 
+  it("an athlete change on a mounted list waits for the next athlete's stored layout: skeleton, then their layout, never classic", async () => {
+    mockServer = { ok: true, data: { layout: "b" } };
+    const v = await renderScreen();
+    await waitFor(() => expect(shownLayout(v)).toBe("b"));
+    // Let the first athlete's cap window pass, so a stale cap cannot carry over.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, RANKINGS_LAYOUT_READ_CAP_MS + 50));
+    });
+    await AsyncStorage.setItem(rankingsLayoutServerKey("you"), "c");
+    const getItem = AsyncStorage.getItem as jest.Mock;
+    const real = getItem.getMockImplementation();
+    let release: () => void = () => undefined;
+    getItem.mockImplementation((key: string) => {
+      if (key !== rankingsLayoutServerKey("you")) return real ? real(key) : Promise.resolve(null);
+      return new Promise((resolve) => {
+        release = () => resolve("c");
+      });
+    });
+    try {
+      mockAthleteId = "you";
+      mockHang = true;
+      v.rerender(<LeaderboardScreen />);
+      await act(async () => undefined);
+      // The stored read is pending: the skeleton holds, no classic list.
+      expect(v.getByText("Loading · Live")).toBeTruthy();
+      expect(v.queryByText("Ana Smith")).toBeNull();
+      await act(async () => release());
+      await act(async () => undefined);
+      expect(v.queryByText("Loading · Live")).toBeNull();
+      expect(shownLayout(v)).toBe("c");
+    } finally {
+      if (real) getItem.mockImplementation(real);
+    }
+  });
+
+  it("an athlete change whose stored read hangs paints classic at the next athlete's own cap", async () => {
+    mockServer = { ok: true, data: { layout: "b" } };
+    const v = await renderScreen();
+    await waitFor(() => expect(shownLayout(v)).toBe("b"));
+    const getItem = AsyncStorage.getItem as jest.Mock;
+    const real = getItem.getMockImplementation();
+    getItem.mockImplementation((key: string) =>
+      key === rankingsLayoutServerKey("you") ? new Promise(() => undefined) : real ? real(key) : Promise.resolve(null),
+    );
+    try {
+      mockAthleteId = "you";
+      mockHang = true;
+      v.rerender(<LeaderboardScreen />);
+      await act(async () => undefined);
+      expect(v.getByText("Loading · Live")).toBeTruthy();
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, RANKINGS_LAYOUT_READ_CAP_MS + 50));
+      });
+      expect(v.queryByText("Loading · Live")).toBeNull();
+      expect(shownLayout(v)).toBe("classic");
+    } finally {
+      if (real) getItem.mockImplementation(real);
+    }
+  });
+
   it("a returning athlete draws their own stored layout", async () => {
     mockHang = true;
     await AsyncStorage.setItem(rankingsLayoutServerKey("you"), "a");

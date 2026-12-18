@@ -40,7 +40,7 @@ jest.mock("@/lib/highlight/reel-viewer-session", () => ({
   openReelViewer: (...a: unknown[]) => mockOpen(...a),
 }));
 
-import { FlatList, Text } from "react-native";
+import { Dimensions, FlatList, Text } from "react-native";
 import { NavigationContext } from "@react-navigation/native";
 import { END_REACHED_THRESHOLD, ReelWall, reelCountLabel, REEL_WALL_COPY, wallPosterWidth } from "@/components/athlete/reel-wall";
 import { wallDate } from "@/components/athlete/reel-wall-tile";
@@ -214,6 +214,59 @@ describe("ReelWall", () => {
     second.unmount();
     act(() => getReelRow("profile")!.setHidden("a"));
     expect(first.getByTestId("athlete-reel-a").props.style).toEqual(expect.arrayContaining([{ opacity: 0 }]));
+  });
+
+  it("the viewer open over the wall: a new row handle (a size change) keeps the row with this wall", () => {
+    let focused = true;
+    const nav = { isFocused: () => focused } as unknown as React.ContextType<typeof NavigationContext>;
+    const tree = () => (
+      <NavigationContext.Provider value={nav}>
+        <ReelWall wall={wall([reel("a")])} showGrid header={<Text>Header</Text>} />
+      </NavigationContext.Provider>
+    );
+    const s = render(tree());
+    const before = getReelRow("profile");
+    expect(before).not.toBeNull();
+    // The viewer opens on top: the wall blurs, nothing else claims the row.
+    focused = false;
+    const dims = { window: Dimensions.get("window"), screen: Dimensions.get("screen") };
+    act(() => {
+      Dimensions.set({ ...dims, window: { ...dims.window, height: dims.window.height - 100 } });
+    });
+    s.rerender(tree());
+    const after = getReelRow("profile");
+    expect(after).not.toBeNull();
+    // The new handle is registered (the old one is gone) and it drives this wall's tiles.
+    expect(after).not.toBe(before);
+    act(() => after!.setHidden("a"));
+    expect(s.getByTestId("athlete-reel-a").props.style).toEqual(expect.arrayContaining([{ opacity: 0 }]));
+    act(() => {
+      Dimensions.set(dims);
+    });
+  });
+
+  it("a blurred wall whose handle changes never takes the row from the profile pushed on top", () => {
+    let focusedA = true;
+    const navA = { isFocused: () => focusedA } as unknown as React.ContextType<typeof NavigationContext>;
+    const wallA = () => (
+      <NavigationContext.Provider value={navA}>
+        <ReelWall wall={wall([reel("a")])} showGrid header={<Text>Header</Text>} />
+      </NavigationContext.Provider>
+    );
+    const first = render(wallA());
+    focusedA = false;
+    const second = renderWall(wall([reel("z")]));
+    const dims = { window: Dimensions.get("window"), screen: Dimensions.get("screen") };
+    act(() => {
+      Dimensions.set({ ...dims, window: { ...dims.window, height: dims.window.height - 100 } });
+    });
+    first.rerender(wallA());
+    act(() => getReelRow("profile")!.setHidden("z"));
+    expect(second.getByTestId("athlete-reel-z").props.style).toEqual(expect.arrayContaining([{ opacity: 0 }]));
+    expect(first.getByTestId("athlete-reel-a").props.style).not.toEqual(expect.arrayContaining([{ opacity: 0 }]));
+    act(() => {
+      Dimensions.set(dims);
+    });
   });
 
   it("the pushed profile unmounting first: the first profile's focus still takes the row back", () => {
