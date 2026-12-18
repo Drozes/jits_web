@@ -44,7 +44,17 @@ export type OnboardingGuardTarget = OnboardingScreen | "resolver";
 export type OnboardingGuardState =
   | { status: "loading" }
   | { status: "redirect"; href: string }
-  | { status: "ready"; resolved: ResolvedOnboardingStep; hasInvite: boolean };
+  | {
+      status: "ready";
+      resolved: ResolvedOnboardingStep;
+      hasInvite: boolean;
+      /**
+       * The athlete row was found (after the one retry). When false, Agreement
+       * refreshes the athlete after recording, since `record_legal_acceptance`
+       * creates a missing row server-side (7.2 rule 2; the client never inserts).
+       */
+      hasAthlete: boolean;
+    };
 
 /**
  * Agreement is done when the server says the acceptance is current, or when
@@ -118,7 +128,7 @@ export function useOnboardingGuard(target: OnboardingGuardTarget): OnboardingGua
         hasPendingInvite: pending !== null,
       });
       if (target !== "resolver" && isScreenAllowed(target, resolved)) {
-        return { status: "ready", resolved, hasInvite: pending !== null };
+        return { status: "ready", resolved, hasInvite: pending !== null, hasAthlete: row !== null };
       }
       return { status: "redirect", href: ONBOARDING_STEP_HREF[resolved] };
     };

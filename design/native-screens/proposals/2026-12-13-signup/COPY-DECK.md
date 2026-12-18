@@ -2239,3 +2239,17 @@ _Added with slice S8 (jits-643p.7), after its independent review. These strings 
   - Inline error for a password the server rejects as weak (Supabase `weak_password`).
 - Couldn't save your password. Try again.
   - Inline error when the save request fails (network).
+
+## Addendum: S5 shipped strings (jits-643p.4, Dec 18)
+
+_Hand-written addendum, not produced by `gen_signup.py`: carry it over by hand if the deck is regenerated. Strings the S5 build (Welcome, Email, Agreement) shows that no board draws yet. Typographic apostrophes, as in the code._
+
+- Email (row E), inline negative alert when the address is already registered, followed by the Sign in instead link:
+- There’s already an account with this email.
+- Agreement (G-02), inline error in the pinned bar when the acceptance could not be saved for a reason the server did not explain (offline, timeout, an unexpected reply, or a backend without the consent RPC). A `no_athlete` refusal (the server could not create the missing profile row) shows its own terminal copy instead (below), with the StepBar’s quiet Sign out link still there:
+- We couldn’t save your agreement. Check your connection and try again.
+- Agreement (G-02), inline error in the pinned bar on a `no_athlete` refusal (terminal; the way out is Sign out):
+- We couldn’t set up your profile. Sign out and sign in again.
+- Welcome (G-01), toast when a sign-in or Continue with email throws instead of answering (the app's existing generic string):
+- Something went wrong. Try again.
+- Source: `apps/mobile/lib/onboarding/use-email-signup.ts` (`EMAIL_SIGNUP_COPY.alreadyRegistered`), `apps/mobile/lib/onboarding/use-agreement-accept.ts` (`AGREEMENT_NETWORK_ERROR`), `packages/shared/src/api/onboarding.ts` (`ONBOARDING_HINTS.no_athlete`), `apps/mobile/lib/onboarding/use-welcome-sso.ts` (`WELCOME_GENERIC_ERROR`).

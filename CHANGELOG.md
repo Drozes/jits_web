@@ -60,6 +60,36 @@
 - Save and Back (once the link has signed the user in) clear the stack before going Home. "Send a new link" signs any session out, then pops back to the Forgot password in history, or opens it fresh on an emptied stack (`apps/mobile/lib/auth/reset-exit.ts`).
 - Supabase `same_password` and `weak_password` show friendly copy, and a saved link is forgotten.
 
+### Mobile: signup G·K Welcome, Email and Agreement (S5, jits-643p.4; behind `signup_gk`)
+
+**Added**
+- `apps/mobile/app/onboarding/welcome.tsx` (boards GKT-01, GK-L-01; COPY-DECK G-01): the signed-out front door with the flag on. `components/onboarding/welcome-hero.tsx` (wordmark with the `ThemeSwitch` on the same row, title, lead, three feature rows) and `components/onboarding/welcome-actions.tsx` in the `PinnedCtaBar` (24pt floor): Apple's own button (iOS only, behind `APPLE_SIGN_IN_ENABLED`), "Continue with Google" (secondary, Google mark), "Continue with email" (the one red CTA) and the 44pt "Already have an account? Sign in" line to Login. No challenge-code link. `lib/onboarding/use-welcome-sso.ts` reuses `signInWithApple` and the auth context's `signInWithGoogle`; every tap starts a G·K signup attempt (latch), success tracks `signed_in` with surface `welcome` and goes to the resolver, a cancel is silent and an error toasts.
+- `apps/mobile/app/onboarding/email.tsx` (PM14, Row C copy in the GK-L-10 field shape): Email and Password with a Show/Hide text toggle (`components/onboarding/email-field.tsx`, theme-following `keyboardAppearance`), "At least 8 characters.", a dimmed-but-tappable Continue that marks and focuses the first invalid field. `lib/onboarding/use-email-signup.ts` calls the same `signUp` as the old Signup: a returned session goes straight to the resolver (no "Account created"); no session shows the confirm-email fallback (`components/onboarding/email-confirm-fallback.tsx`, the old screen's copy); "User already registered" shows an inline `negative` alert with "Sign in instead" (`components/onboarding/email-signup-error.tsx`), which opens Login with the email prefilled. Tracks `signup_submitted` on success.
+- `apps/mobile/app/onboarding/agreement.tsx` (GK-02, GK-03; COPY-DECK G-02): step 1 of 4 with no back chevron and a quiet "Sign out" link in the StepBar's leading slot (`components/onboarding/agreement-sign-out.tsx`, PM15), the `ConsentBlock`, and `ConsentVersionLine` above "Agree and continue" in the pinned bar. The CTA is dimmed until both boxes are ticked and answers every unticked tap with the G-03 alert and a focus move. `lib/onboarding/use-agreement-accept.ts` records the acceptance (`recordLegalAcceptance`, the bundle's EN versions, platform, app version, flow `signup_gk`), then sets the push hold (`deferPushUntilFirstMatch`, PM10), tracks `signup_consent_accepted { error_shown }` and goes to the resolver. A refusal fails closed inline with the server's friendly copy (or a connection message for anything unexplained) and the button works again.
+- Tests: `__tests__/app/onboarding-welcome.test.tsx`, `onboarding-email.test.tsx`, `onboarding-agreement.test.tsx`, `__tests__/screens/auth/login-prefill.test.tsx`.
+
+**Changed**
+- `apps/mobile/app/(auth)/login.tsx`: reads an optional `email` search param to prefill the Email field (used by the new Email screen's "Sign in instead"); without it Login is unchanged.
+- `__tests__/app/onboarding-guard.test.tsx`: mocks the safe-area insets, now that the step screens are real.
+- `__tests__/components/ui/color-semantics-guard.test.ts`: allowlists `components/onboarding/email-field.tsx` (the invalid field edge and its error line, a negative).
+
+### Mobile: signup G·K S5 review fixes (jits-643p.4; behind `signup_gk`)
+
+**Changed**
+- `apps/mobile/lib/onboarding/use-agreement-accept.ts`: always calls `recordLegalAcceptance` directly, whatever the guard found; the client never inserts an athlete row (athletes has no client INSERT policy). `record_legal_acceptance` creates a missing row server-side (jr_be S1 amendment), so a `no_athlete` refusal now means that creation failed and shows its own copy (now terminal, see the section above). When the guard had no row (`useOnboardingGuard` ready state carries `hasAthlete`), a successful record refreshes the auth context's athlete before routing to the resolver (a failed refresh is not fatal). `RPC_MISSING` shows the connection message instead of developer copy (the code is kept for logging). Busy is cleared in a `finally`. Spec 7.2 rule 2 and the `resolve-step.ts` header say the same.
+- `apps/mobile/lib/onboarding/use-email-signup.ts`: submit body in try/finally (a throw shows "Something went wrong. Try again." and Continue works again); editing the password clears the error too.
+- `apps/mobile/components/onboarding/welcome-actions.tsx`: "Continue with email" pushes Email once: its guard stays set until Welcome blurs (`useFocusEffect` cleanup), so a second tap during the push transition cannot stack Email twice; a failed latch write toasts "Something went wrong. Try again." and frees the button. It is disabled while an SSO runs; Apple's button dims under a spinner while its sign-in runs.
+- `apps/mobile/lib/onboarding/use-welcome-sso.ts`: the sign-in body is wrapped in try/catch, so anything that throws (the latch write, an SSO call) toasts the generic "Something went wrong. Try again." (`WELCOME_GENERIC_ERROR`) instead of an unhandled rejection.
+- `apps/mobile/app/(auth)/login.tsx`: the `email` prefill is trimmed and capped at 254 characters (`loginEmailPrefill`).
+- `design/native-screens/proposals/2026-12-13-signup/COPY-DECK.md`: S5 addendum with the already-registered and agreement-save strings.
+
+### Mobile: signup G·K S5 terminal no_athlete (jits-643p.4; behind `signup_gk`)
+
+**Changed**
+- `packages/shared/src/api/onboarding.ts`: the `no_athlete` refusal of `record_legal_acceptance` is now terminal copy, "We couldn’t set up your profile. Sign out and sign in again." (the server creates a missing athletes row itself, so this only means creation failed, for example a deleted or dead session). Agreement shows it inline in the pinned bar with the StepBar's quiet Sign out still visible and working.
+- `apps/mobile/components/onboarding/welcome-actions.tsx`: "Continue with email" also catches a throwing `router.push`: the button is freed and the generic toast shows.
+- `specs/signup-gk/spec.md` 7.2 rule 2 and 7.3 (the RPC creates a missing athletes row as `handle_new_user` does; return shape `{accepted_at, terms_version, privacy_version, already_recorded, legacy_ack_written}`), section 11 S1 (the athletes self-heal insert is named as the one exception to "no existing object changes"), and the COPY-DECK S5 addendum match.
+
 ### Mobile: signup G·K wave 1 integration (epic jits-643p: S2, S3, S4)
 
 **Changed**

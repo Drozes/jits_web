@@ -4,8 +4,9 @@
  * flag flip or a second device all resume at the right step. Pure.
  *
  *  1. Not signed in: `welcome`.
- *  2. Athlete row missing (after the loader's one retry): `agreement` (the
- *     Agreement screen inserts the row as the old wizard does).
+ *  2. Athlete row missing (after the loader's one retry): `agreement`.
+ *     `record_legal_acceptance` creates the missing row server-side when
+ *     Agreement records; the client never inserts one.
  *  3. Any status other than pending (active, inactive, anything else): not a
  *     signup. Active: `done` straight after activation in this session.
  *     Otherwise `invite-claim` when an invite is pending (the launch gate's

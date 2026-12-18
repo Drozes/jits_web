@@ -7,7 +7,7 @@
  * Source: apps/mobile/app/onboarding/*, lib/onboarding/use-onboarding-guard.ts
  */
 import * as React from "react";
-import { render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 let mockAuth: Record<string, unknown> = {};
@@ -16,19 +16,25 @@ jest.mock("@/lib/invites/use-pending-invite", () => ({ usePendingInvite: () => (
 const mockReplace = jest.fn();
 jest.mock("expo-router", () => {
   const { View } = jest.requireActual("react-native");
-  return { useRouter: () => ({ replace: mockReplace, push: jest.fn() }), Stack: View };
+  return { useRouter: () => ({ replace: mockReplace, push: jest.fn() }), useFocusEffect: jest.fn(), Stack: View };
 });
 jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
-// The real step screens pin their CTA bar, which reads the window insets (S6).
-jest.mock("@/lib/layout/window-insets", () => ({ useWindowInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
+// The real step screens read the safe-area insets, directly (S5) or through
+// useWindowInsets and the pinned CTA bar (S6/S7); there is no provider here.
+jest.mock("react-native-safe-area-context", () => ({
+  ...jest.requireActual("react-native-safe-area-context"),
+  useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }),
+}));
 const mockTrack = jest.fn();
 jest.mock("@/lib/analytics", () => ({ track: (...a: unknown[]) => mockTrack(...a), trackOnce: jest.fn() }));
 const mockGetPublicFlags = jest.fn();
 const mockGetMyLegalAcceptance = jest.fn();
+const mockRecord = jest.fn();
 jest.mock("@jits/shared/api/onboarding", () => ({
   ...jest.requireActual("@jits/shared/api/onboarding"),
   getPublicFlags: (...a: unknown[]) => mockGetPublicFlags(...a),
   getMyLegalAcceptance: (...a: unknown[]) => mockGetMyLegalAcceptance(...a),
+  recordLegalAcceptance: (...a: unknown[]) => mockRecord(...a),
 }));
 const mockGetCurrentAthleteResult = jest.fn();
 jest.mock("@jits/shared/api/queries", () => ({
@@ -117,6 +123,30 @@ it("a missing athlete row is read once more before resolving to Agreement", asyn
   render(<OnboardingAgreementScreen />);
   await waitFor(() => expect(screen.getByTestId("onboarding-agreement")).toBeTruthy());
   expect(mockGetCurrentAthleteResult).toHaveBeenCalledWith({}, "u1");
+});
+
+it("a row still missing after the retry: Agreement records directly (the server makes the row) and refreshes the athlete", async () => {
+  const refreshAthlete = jest.fn(() => Promise.resolve(true));
+  mockAuth = { ...mockAuth, athlete: null, refreshAthlete };
+  mockRecord.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "stop here" } });
+  render(<OnboardingAgreementScreen />);
+  await waitFor(() => expect(screen.getByTestId("onboarding-agreement")).toBeTruthy());
+  fireEvent.press(screen.getByTestId("consent-terms"));
+  fireEvent.press(screen.getByTestId("consent-waiver"));
+  fireEvent.press(screen.getByTestId("agreement-continue"));
+  await act(async () => {});
+  expect(mockRecord).toHaveBeenCalledTimes(1);
+  // A failed record does not refresh or route.
+  expect(refreshAthlete).not.toHaveBeenCalled();
+  mockRecord.mockResolvedValue({
+    ok: true,
+    data: { acceptedAt: "x", termsVersion: "t", privacyVersion: "p", alreadyRecorded: false, legacyAckWritten: true },
+  });
+  fireEvent.press(screen.getByTestId("agreement-continue"));
+  await act(async () => {});
+  expect(mockRecord).toHaveBeenCalledTimes(2);
+  expect(refreshAthlete).toHaveBeenCalledTimes(1);
+  expect(mockReplace).toHaveBeenCalledWith("/onboarding");
 });
 
 it("signed out: Welcome renders", async () => {

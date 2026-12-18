@@ -134,6 +134,7 @@ const RED_ALLOWED: Allow = {
   "components/match-flow/upload-progress-banner.tsx": { lines: 6, reason: "the upload failed / truncated warnings (negatives)" },
   "components/match-flow/verdict/rating-moment.tsx": { lines: 1, reason: "the tap marks (Adding Flare)" },
   "components/onboarding/consent-row.tsx": { lines: 2, reason: "a missed required box and its row edge (signup G\u00b7K, a negative)" },
+  "components/onboarding/email-field.tsx": { lines: 2, reason: "the invalid field edge and its error line (signup G\u00b7K Email, a negative)" },
   "components/profile-setup/date-of-birth-picker.tsx": { lines: 1, reason: "the picker's Done text action" },
   "components/profile-setup/elo-form-field.tsx": { lines: 2, reason: "the error edge and error text (focus is ink-2 since WP2)" },
   "components/profile-setup/setup-wizard.tsx": { lines: 1, reason: "the save error (a negative)" },

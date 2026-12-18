@@ -83,7 +83,9 @@ export interface BundleLegalVersions {
 /** Spec 7.3: one code per refusal of the onboarding RPCs. */
 export const ONBOARDING_HINTS: Readonly<Record<string, { code: DomainErrorCode; message: string }>> = {
   not_authenticated: { code: "NOT_AUTHORIZED", message: "Sign in again to continue." },
-  no_athlete: { code: "ATHLETE_NOT_FOUND", message: "We couldn't find your profile. Try again." },
+  // Terminal: record_legal_acceptance creates a missing row itself, so this
+  // only means creation failed (a deleted or dead session); retrying cannot help.
+  no_athlete: { code: "ATHLETE_NOT_FOUND", message: "We couldn’t set up your profile. Sign out and sign in again." },
   consent_required: { code: "CONSENT_REQUIRED", message: "Tick both boxes to continue" },
   unknown_legal_version: {
     code: "INVALID_ARGUMENTS",
