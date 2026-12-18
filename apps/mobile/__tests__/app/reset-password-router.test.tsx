@@ -244,6 +244,37 @@ describe("a link opened while another account is signed in (S1)", () => {
   });
 });
 
+describe("a dead link opened while another account is signed in (S1 failure)", () => {
+  it("signs the other account out, shows the expired state, and Back releases the hold so the guard sends to Sign in", async () => {
+    mockAuthApi.exchangeCodeForSession.mockResolvedValueOnce({
+      data: { session: null },
+      error: { message: "Invalid or expired link", code: "otp_expired", status: 403 },
+    } as never);
+    signInAs({ id: "u-other", email: "other@example.com" });
+    const r = renderRouter(tree(), { initialUrl: "/home" });
+    act(() => router.push("/reset-password?code=c-dead"));
+    await flush();
+
+    // The other account is gone (keepRecovery), the link failed, and the
+    // screen still holds: Home underneath did not bounce it to Sign in.
+    expect(mockSignOut).toHaveBeenCalledWith({ keepRecovery: true });
+    expect(mockSnap.user).toBeNull();
+    expect(r.getByText(RESET_COPY.expired)).toBeTruthy();
+    expect(r.getPathname()).toBe("/reset-password");
+    expect(rootNames(r.getRouterState())).toEqual(["(app)", "reset-password"]);
+    expect(mockSnap.recovery).toBe(true);
+
+    // Back, signed out: the screen leaves, its hold goes, and Home's guard
+    // (useRequireAthlete) sends the signed-out athlete to Sign in.
+    expect(r.getByTestId("reset-password-back").props.accessibilityLabel).toBe(RESET_COPY.back);
+    fireEvent.press(r.getByTestId("reset-password-back"));
+    await flush();
+    expect(mockSnap.recovery).toBe(false);
+    await waitFor(() => expect(r.getPathname()).toBe("/login"));
+    expect(r.queryByTestId("home")).toBeNull();
+  });
+});
+
 describe("Send a new link (S3)", () => {
   it("pops back to the Forgot password in history, one (auth) stack", async () => {
     const r = renderRouter(tree(), { initialUrl: "/login" });
@@ -255,15 +286,19 @@ describe("Send a new link (S3)", () => {
     expect(r.getPathname()).toBe("/forgot-password");
     expect(rootNames(r.getRouterState())).toEqual(["(auth)"]);
     expect(childNames(r.getRouterState(), "(auth)")).toEqual(["login", "forgot-password"]);
+    // The reset screen is gone, and its hold with it.
+    expect(mockSnap.recovery).toBe(false);
   });
 
   it("opens Forgot password on a cold start with nothing in history", async () => {
     const r = renderRouter(tree(), { initialUrl: "/reset-password?error=access_denied" });
     await flush();
+    expect(mockSnap.recovery).toBe(true);
     fireEvent.press(r.getByText(RESET_COPY.sendNew));
     await flush();
     expect(r.getPathname()).toBe("/forgot-password");
     expect(rootNames(r.getRouterState())).toEqual(["(auth)"]);
+    expect(mockSnap.recovery).toBe(false);
   });
 
   it("signs the dead recovery session out so Forgot password does not bounce Home", async () => {
@@ -281,6 +316,8 @@ describe("Send a new link (S3)", () => {
     expect(r.getPathname()).toBe("/forgot-password");
     expect(r.queryByTestId("home")).toBeNull();
     expect(rootNames(r.getRouterState())).toEqual(["(auth)"]);
+    // Signed out with keepRecovery, then the screen left: no hold survives it.
+    expect(mockSnap.recovery).toBe(false);
   });
 });
 

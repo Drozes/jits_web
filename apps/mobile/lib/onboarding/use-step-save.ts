@@ -4,6 +4,7 @@ import type { DomainError } from "@jits/shared/api/errors";
 import { supabase } from "@/lib/supabase/client";
 import { useAuth } from "@/lib/auth/hooks";
 import { markJustActivated } from "@/lib/onboarding/session";
+import { isPendingStatus } from "@/lib/onboarding/resolve-step";
 
 export const STEP_SAVE_COPY = {
   generic: "Couldn't save. Check your connection and try again.",
@@ -55,7 +56,8 @@ export function useStepSave(): StepSave {
     };
   }, []);
   const athleteId = athlete?.id ?? null;
-  const wasPending = athlete?.status === "pending";
+  // Same rule as the resolver: a null or missing status counts as pending.
+  const wasPending = isPendingStatus(athlete?.status);
 
   const save = React.useCallback(
     async (fields: AthleteProfileFields) => {

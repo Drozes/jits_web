@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Mobile: signup G·K S10 review follow-ups (epic jits-643p, bead jits-643p.9)
+
+**Changed**
+- `apps/mobile/components/ui/elo-system/theme-switch.tsx` and `apps/mobile/components/profile/account-section.tsx`: `theme_changed` is tracked once the choice is saved (after `setPreference` resolves), not on the tap. `ThemeSwitch`'s `surface` prop is now required (Welcome passes `welcome`); the ThemeSwitch README, `design/system/project/Components.md` and `DESIGN.md` say so.
+- `apps/mobile/lib/onboarding/use-invite-onboarding.ts`: `INVITER_GYM_ATTRIBUTION_CAP_MS` (10 s). Where you train waits at most 10 s, from the first render with the invite loaded and pending, for attribution to start the inviter lookup; past that it shows the standard step. Once the lookup starts, the 3 s wait is unchanged.
+- `apps/mobile/lib/invites/use-invite-attribution.ts`: a rejected `recordInviteAttribution` call still fires `onSettled` (so Where you train shows the standard step at once), and is now reported with `captureException` instead of being rethrown as an unhandled rejection.
+- `packages/shared/src/api/athlete-profile.ts`: `updateMyAthleteProfile` with no profile fields to write does no UPDATE and reads the guard row back.
+- `apps/mobile/lib/onboarding/use-step-save.ts`: the activation fallback uses the resolver's `isPendingStatus`, so a missing or null status counts as pending.
+- `apps/mobile/lib/theme/theme-preference.ts`: the `lifting` comment covers the case with no appearance event (the phone already matches the lifted override).
+- `specs/signup-gk/spec.md` PM10: Finish re-arms the push hold, so the 4-day cap restarts at Finish.
+
+**Added**
+- Tests: `apps/mobile/__tests__/lib/onboarding/settle-within.test.ts` (new), `apps/mobile/__tests__/lib/invites/use-invite-attribution.test.tsx` (new), the attribution cap and rejected-call cases in `use-invite-onboarding.test.tsx`, Dark to Auto on a dark phone and the save-then-track cases in `theme-switch.test.tsx`, the reset password router's S1 failure plus Back case and hold-released assertions on Send a new link, the missing-status activation case in `use-step-save.test.tsx`, and the empty-payload case in `athlete-profile.test.ts`.
+
 ### Mobile: signup G·K S9 invite path (epic jits-643p, bead jits-643p.8)
 
 **Added**

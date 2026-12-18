@@ -46,6 +46,13 @@ export interface InviteOnboarding {
   attributionSettled: boolean;
 }
 
+/**
+ * The longest Where you train waits for attribution to start the inviter
+ * lookup, counted from the first render with the invite loaded and pending.
+ * Once the lookup starts, `INVITER_GYM_WAIT_MS` governs instead.
+ */
+export const INVITER_GYM_ATTRIBUTION_CAP_MS = 10_000;
+
 const InviteOnboardingContext = React.createContext<InviteOnboarding | null>(null);
 
 export function InviteOnboardingProvider({ children }: { children: React.ReactNode }) {
@@ -94,8 +101,11 @@ export function useInviteOnboarding(): InviteOnboarding | null {
  * the standard step. With an invite pending:
  *
  *  - Before the lookup starts (the guard is not ready yet, or attribution is
- *    still running), it waits, with no timer: on a relaunch straight onto
- *    this step, attribution runs first and must not eat the lookup's wait.
+ *    still running), it waits without the lookup's timer: on a relaunch
+ *    straight onto this step, attribution runs first and must not eat the
+ *    lookup's wait. A hung attribution call is capped instead: if the lookup
+ *    has not started `INVITER_GYM_ATTRIBUTION_CAP_MS` after the invite was
+ *    first seen (loaded and pending), the standard step (S10).
  *  - Attribution finished without starting the lookup (a wrong or throttled
  *    code on its way back to code entry, or a failed call): the standard
  *    step at once, there is nothing to wait for.
@@ -118,6 +128,20 @@ export function useTrainInviterGym(): {
       inviter: !abandoned && flow?.pending && flow.home.status === "done" ? flow.home.inviter : null,
     };
   }
+  // The cap on a hung attribution: armed once the invite is loaded and
+  // pending, it decides the standard step only if the lookup never started.
+  const lookupStartedRef = React.useRef(lookupStarted);
+  lookupStartedRef.current = lookupStarted;
+  const capArmed = flow !== null && flow.loaded && flow.pending !== null;
+  React.useEffect(() => {
+    if (!capArmed) return;
+    const timer = setTimeout(() => {
+      if (decided.current || lookupStartedRef.current) return;
+      decided.current = { inviter: null };
+      rerender();
+    }, INVITER_GYM_ATTRIBUTION_CAP_MS);
+    return () => clearTimeout(timer);
+  }, [capArmed]);
   const settle = flow?.home.settle;
   React.useEffect(() => {
     if (!waiting || !lookupStarted || !settle) return;

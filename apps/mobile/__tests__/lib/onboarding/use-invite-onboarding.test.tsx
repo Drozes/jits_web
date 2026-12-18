@@ -33,6 +33,7 @@ jest.mock("@jits/shared/api/gyms", () => ({
 }));
 
 import {
+  INVITER_GYM_ATTRIBUTION_CAP_MS,
   InviteOnboardingProvider,
   useInviteOnboarding,
   useTrainInviterGym,
@@ -248,7 +249,97 @@ describe("useTrainInviterGym", () => {
     }
   });
 
-  it("before a step passes the guard nothing is decided and no timer runs", async () => {
+  it("a rejected attribution call decides the standard step at once", async () => {
+    jest.useFakeTimers();
+    try {
+      let fail!: (e: unknown) => void;
+      mockAttribution.mockReturnValue(new Promise((_, rej) => (fail = rej)));
+      await withPending({ token: TOKEN }, "universal_link");
+      render(
+        <InviteOnboardingProvider>
+          <Step name="train" />
+          <TrainProbe />
+        </InviteOnboardingProvider>,
+      );
+      for (let i = 0; i < 5 && !mockAttribution.mock.calls.length; i++) await act(async () => {});
+      expect(screen.getByTestId("train-probe").props.children).toBe("waiting");
+      // No timer advanced: a thrown call settles attribution, nothing to wait for.
+      await act(async () => fail(new Error("network down")));
+      expect(screen.getByTestId("train-probe").props.children).toBe("standard");
+      expect(mockInviterGym).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("attribution that never answers is capped: the standard step after INVITER_GYM_ATTRIBUTION_CAP_MS, never swapped later", async () => {
+    jest.useFakeTimers();
+    try {
+      let attribute!: (v: unknown) => void;
+      mockAttribution.mockReturnValue(new Promise((r) => (attribute = r)));
+      await withPending({ token: TOKEN }, "universal_link");
+      render(
+        <InviteOnboardingProvider>
+          <Step name="train" />
+          <TrainProbe />
+        </InviteOnboardingProvider>,
+      );
+      for (let i = 0; i < 5 && !mockAttribution.mock.calls.length; i++) await act(async () => {});
+      expect(INVITER_GYM_ATTRIBUTION_CAP_MS).toBe(10_000);
+      await act(async () => {
+        jest.advanceTimersByTime(INVITER_GYM_ATTRIBUTION_CAP_MS - 1);
+      });
+      expect(screen.getByTestId("train-probe").props.children).toBe("waiting");
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(screen.getByTestId("train-probe").props.children).toBe("standard");
+      expect(mockInviterGym).not.toHaveBeenCalled();
+      // A late attribution still starts the lookup, but the step stays decided.
+      await act(async () => attribute({ ok: true, data: { ok: true, result: "attributed" } }));
+      for (let i = 0; i < 5; i++) await act(async () => {});
+      expect(screen.getByTestId("train-probe").props.children).toBe("standard");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("the cap stands down once the lookup starts: the 3 s wait runs from there, past the cap", async () => {
+    jest.useFakeTimers();
+    try {
+      let attribute!: (v: unknown) => void;
+      let resolve!: (v: unknown) => void;
+      mockAttribution.mockReturnValue(new Promise((r) => (attribute = r)));
+      mockInviterGym.mockReturnValue(new Promise((r) => (resolve = r)));
+      await withPending({ token: TOKEN }, "universal_link");
+      render(
+        <InviteOnboardingProvider>
+          <Step name="train" />
+          <TrainProbe />
+        </InviteOnboardingProvider>,
+      );
+      for (let i = 0; i < 5 && !mockAttribution.mock.calls.length; i++) await act(async () => {});
+      // Attribution answers at 9 s; the lookup starts and its own 3 s wait runs to 12 s.
+      await act(async () => {
+        jest.advanceTimersByTime(9_000);
+      });
+      await act(async () => attribute({ ok: true, data: { ok: true, result: "attributed" } }));
+      for (let i = 0; i < 5; i++) await act(async () => {});
+      expect(mockInviterGym).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        jest.advanceTimersByTime(2_000);
+      });
+      // Past the 10 s cap, still waiting on the lookup.
+      expect(screen.getByTestId("train-probe").props.children).toBe("waiting");
+      await act(async () => resolve({ ok: true, data: INVITER }));
+      for (let i = 0; i < 3; i++) await act(async () => {});
+      expect(screen.getByTestId("train-probe").props.children).toBe("Toronto BJJ Academy");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("before a step passes the guard nothing is decided and no lookup wait runs", async () => {
     jest.useFakeTimers();
     try {
       await withPending({ token: TOKEN }, "universal_link");

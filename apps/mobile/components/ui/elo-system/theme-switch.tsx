@@ -17,8 +17,9 @@ import type { AnalyticsEventProps } from "@jits/shared/analytics";
  * overflow visible so iOS keeps touches in the slop band. It writes the one
  * stored preference Profile writes (`elo-rated-theme-preference`) and changes
  * the theme through the root dip. Icon only, so Dynamic Type leaves it alone.
- * A real change tracks `theme_changed` with `surface` (Welcome by default);
- * a tap on the current choice tracks nothing.
+ * A real change tracks `theme_changed` with the required `surface` once the
+ * choice is saved (`setPreference` resolves; it never rejects); a tap on the
+ * current choice tracks nothing.
  */
 export const THEME_SWITCH_OPTIONS: readonly {
   value: ThemePreference;
@@ -42,12 +43,12 @@ export type ThemeSwitchSurface = AnalyticsEventProps<"theme_changed">["surface"]
 export function ThemeSwitch({
   testID = "theme-switch",
   className,
-  surface = "welcome",
+  surface,
 }: {
   testID?: string;
   className?: string;
   /** Where the switch sits, for the `theme_changed` event. */
-  surface?: ThemeSwitchSurface;
+  surface: ThemeSwitchSurface;
 }) {
   const { preference, setPreference } = useThemePreference();
   const tokens = useThemedTokens();
@@ -74,8 +75,7 @@ export function ThemeSwitch({
               onPress={() => {
                 if (checked) return;
                 void haptics.select();
-                void setPreference(value);
-                track("theme_changed", { preference: value, surface });
+                void setPreference(value).then(() => track("theme_changed", { preference: value, surface }));
               }}
               className={cn(
                 "items-center justify-center",

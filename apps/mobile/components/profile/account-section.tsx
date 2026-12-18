@@ -76,8 +76,8 @@ function ThemeSwitcherRow() {
               testID={`theme-option-${value}`}
               onPress={() => {
                 if (active) return;
-                void setPreference(value);
-                track("theme_changed", { preference: value, surface: "profile" });
+                // Tracked once the choice is saved (setPreference never rejects).
+                void setPreference(value).then(() => track("theme_changed", { preference: value, surface: "profile" }));
               }}
               hitSlop={{ top: 10, bottom: 10 }}
               accessibilityRole="radio"

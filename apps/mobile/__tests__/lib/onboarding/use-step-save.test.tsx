@@ -8,7 +8,7 @@
 import { act, renderHook } from "@testing-library/react-native";
 
 const mockRefreshAthlete = jest.fn();
-let mockAthlete: { id: string; status?: string } | null = { id: "a1" };
+let mockAthlete: { id: string; status?: string | null } | null = { id: "a1" };
 jest.mock("@/lib/auth/hooks", () => ({
   useAuth: () => ({ athlete: mockAthlete, refreshAthlete: mockRefreshAthlete }),
 }));
@@ -131,6 +131,17 @@ describe("activation fallback", () => {
     expect(ok).toBe(true);
     expect(markedAtRefresh).toBe(true);
     expect(mockRefreshAthlete).toHaveBeenCalledWith(active);
+  });
+
+  it("an athlete with no status yet counts as pending (the resolver's rule) and is marked on activation", async () => {
+    mockAthlete = { id: "a1" };
+    const active = { ...row, status: "active" };
+    mockUpdate.mockResolvedValue({ ok: true, data: active });
+    const { result } = renderHook(() => useStepSave());
+    await act(async () => {
+      await result.current.save({ current_weight: 165 });
+    });
+    expect(wasJustActivated()).toBe(true);
   });
 
   it("a pending athlete who stays pending is not marked", async () => {

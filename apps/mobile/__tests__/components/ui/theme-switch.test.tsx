@@ -81,7 +81,7 @@ beforeEach(async () => {
 
 describe("ThemeSwitch", () => {
   it("is a radiogroup named Appearance with Auto, Light, Dark in that order", async () => {
-    await mount(<ThemeSwitch />);
+    await mount(<ThemeSwitch surface="welcome" />);
     const group = screen.getByTestId("theme-switch");
     expect(group.props.accessibilityRole).toBe("radiogroup");
     expect(group.props.accessibilityLabel).toBe("Appearance");
@@ -94,7 +94,7 @@ describe("ThemeSwitch", () => {
   });
 
   it("shows Auto when nothing is stored, with checked as the only state", async () => {
-    await mount(<ThemeSwitch />);
+    await mount(<ThemeSwitch surface="welcome" />);
     const auto = screen.getByTestId("theme-switch-system");
     expect(auto.props.accessibilityState).toEqual({ checked: true });
     expect(screen.getByTestId("theme-switch-dark").props.accessibilityState).toEqual({ checked: false });
@@ -103,12 +103,12 @@ describe("ThemeSwitch", () => {
   });
 
   it("shows a stored choice", async () => {
-    await mount(<ThemeSwitch />, "dark");
+    await mount(<ThemeSwitch surface="welcome" />, "dark");
     expect(screen.getByTestId("theme-switch-dark").props.accessibilityState).toEqual({ checked: true });
   });
 
   it("segments are 44 x 32 with hitSlop 6 top and bottom (a 44 x 44 target)", async () => {
-    await mount(<ThemeSwitch />);
+    await mount(<ThemeSwitch surface="welcome" />);
     const seg = screen.getByTestId("theme-switch-light");
     expect(SEGMENT).toEqual({ width: 44, height: 32 });
     expect(seg.props.hitSlop).toEqual({ top: 6, bottom: 6 });
@@ -116,7 +116,7 @@ describe("ThemeSwitch", () => {
   });
 
   it("a tap saves the choice, plays the select haptic and moves the selection", async () => {
-    await mount(<ThemeSwitch />);
+    await mount(<ThemeSwitch surface="welcome" />);
     await act(async () => {
       fireEvent.press(screen.getByTestId("theme-switch-light"));
     });
@@ -129,7 +129,7 @@ describe("ThemeSwitch", () => {
   });
 
   it("a tap on the current choice does nothing", async () => {
-    await mount(<ThemeSwitch />, "light");
+    await mount(<ThemeSwitch surface="welcome" />, "light");
     setScheme.mockClear();
     await act(async () => {
       fireEvent.press(screen.getByTestId("theme-switch-light"));
@@ -139,8 +139,8 @@ describe("ThemeSwitch", () => {
     expect(mockTrack).not.toHaveBeenCalled();
   });
 
-  it("tracks theme_changed once per real change, from Welcome by default", async () => {
-    await mount(<ThemeSwitch />);
+  it("tracks theme_changed once per real change, with the surface it is given", async () => {
+    await mount(<ThemeSwitch surface="welcome" />);
     await act(async () => {
       fireEvent.press(screen.getByTestId("theme-switch-dark"));
     });
@@ -157,6 +157,29 @@ describe("ThemeSwitch", () => {
     expect(mockTrack).toHaveBeenLastCalledWith("theme_changed", { preference: "system", surface: "welcome" });
   });
 
+  it("tracks theme_changed only once the choice is saved", async () => {
+    await mount(<ThemeSwitch surface="welcome" />);
+    let release: (() => void) | undefined;
+    const write = jest.spyOn(AsyncStorage, "setItem").mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    // setItem is the storage mock's own jest.fn: a one-off implementation,
+    // no restore (restoring would strip the mock's storage).
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("theme-switch-light"));
+    });
+    expect(write).toHaveBeenCalledWith(THEME_STORAGE_KEY, "light");
+    expect(mockTrack).not.toHaveBeenCalled();
+    await act(async () => {
+      release!();
+    });
+    expect(mockTrack).toHaveBeenCalledTimes(1);
+    expect(mockTrack).toHaveBeenCalledWith("theme_changed", { preference: "light", surface: "welcome" });
+  });
+
   it("tracks the surface it is given", async () => {
     await mount(<ThemeSwitch surface="profile" />);
     await act(async () => {
@@ -168,7 +191,7 @@ describe("ThemeSwitch", () => {
 
 describe("the dip", () => {
   it("fades to the old void, swaps, then fades out, each over duration.instant", async () => {
-    await mount(<ThemeSwitch />, "light");
+    await mount(<ThemeSwitch surface="welcome" />, "light");
     const veil = screen.getByTestId("theme-dip-veil", { includeHiddenElements: true });
     expect(StyleSheet.flatten(veil.props.style).backgroundColor).not.toBe(darkTokens.bgPrimary);
     mockWithTiming.mockClear();
@@ -189,7 +212,7 @@ describe("the dip", () => {
 
   it("is an instant cut under Reduce Motion, haptic kept", async () => {
     __setReduceMotionForTests(true);
-    await mount(<ThemeSwitch />, "light");
+    await mount(<ThemeSwitch surface="welcome" />, "light");
     mockWithTiming.mockClear();
     await act(async () => {
       fireEvent.press(screen.getByTestId("theme-switch-dark"));
@@ -202,7 +225,7 @@ describe("the dip", () => {
   it("a second tap during the fade in wins: Light then Dark applies Dark, and the dip ends", async () => {
     jest.useFakeTimers();
     try {
-      await mount(<ThemeSwitch />, "dark");
+      await mount(<ThemeSwitch surface="welcome" />, "dark");
       // Hold the fade in open: the swap waits until it completes.
       let fadeInDone: ((finished: boolean) => void) | undefined;
       mockWithTiming.mockClear();
@@ -258,7 +281,7 @@ describe("the dip", () => {
     // Light was on, and the OS reports only the override, so dip.
     jest.useFakeTimers();
     try {
-      await mount(<ThemeSwitch />, "light");
+      await mount(<ThemeSwitch surface="welcome" />, "light");
       mockWithTiming.mockClear();
       await act(async () => {
         fireEvent.press(screen.getByTestId("theme-switch-system"));
@@ -282,7 +305,7 @@ describe("the dip", () => {
     jest.useFakeTimers();
     let appearance: jest.SpyInstance | undefined;
     try {
-      await mount(<ThemeSwitch />, "dark");
+      await mount(<ThemeSwitch surface="welcome" />, "dark");
       notePhoneScheme("dark");
       const os = { phone: "light" as "light" | "dark", override: "dark" as "light" | "dark" | null };
       let pending: string | undefined;
@@ -339,9 +362,64 @@ describe("the dip", () => {
     }
   });
 
+  it("Dark to Auto on a dark phone: no appearance event, the veil lifts in the dark void, a later phone change cuts", async () => {
+    // A device whose phone is already dark: lifting the Dark override does not
+    // change the window's appearance, so no appearance event fires and nothing
+    // re-renders. The swap timeout lifts the veil (still the dark void), and
+    // the lift stays pending until the phone next changes under Auto, which
+    // then renders without a dip and makes the phone readable again.
+    jest.useFakeTimers();
+    let appearance: jest.SpyInstance | undefined;
+    try {
+      await mount(<ThemeSwitch surface="welcome" />, "dark");
+      notePhoneScheme("dark");
+      const os = { phone: "dark" as "light" | "dark", override: "dark" as "light" | "dark" | null };
+      appearance = jest.spyOn(Appearance, "getColorScheme").mockImplementation(() => os.override ?? os.phone);
+      // Native lift with no event: the override goes, NativeWind is not told.
+      setScheme.mockImplementation((value: string) => {
+        os.override = value === "system" ? null : (value as "light" | "dark");
+      });
+
+      mockWithTiming.mockClear();
+      await act(async () => {
+        fireEvent.press(screen.getByTestId("theme-switch-system"));
+      });
+      // Auto from an override always dips: the fade in ran and the swap applied Auto.
+      expect(setScheme).toHaveBeenLastCalledWith("system");
+      expect(mockWithTiming.mock.calls.map(([to]) => to)).toEqual([1]);
+      const veilColor = () =>
+        StyleSheet.flatten(screen.getByTestId("theme-dip-veil", { includeHiddenElements: true }).props.style).backgroundColor;
+      expect(veilColor()).toBe(darkTokens.bgPrimary);
+
+      mockVeilColors.length = 0;
+      act(() => jest.advanceTimersByTime(THEME_DIP_SWAP_TIMEOUT_MS - 1));
+      expect(mockWithTiming.mock.calls.map(([to]) => to)).toEqual([1]);
+      act(() => jest.advanceTimersByTime(1));
+      // The veil lifts via the swap timeout, in the dark void throughout.
+      expect(mockWithTiming.mock.calls.map(([to]) => to)).toEqual([1, 0]);
+      expect(veilColor()).toBe(darkTokens.bgPrimary);
+      expect(mockVeilColors).not.toContain(lightTokens.bgPrimary);
+      // Nothing rendered since the lift, so the phone is not read yet.
+      expect(canPredictScheme("system")).toBe(false);
+
+      // Later the phone goes light under Auto: its appearance event renders
+      // light with no dip, and the phone is readable again.
+      os.phone = "light";
+      act(() => realSetScheme("light"));
+      expect(veilColor()).toBe(lightTokens.bgPrimary);
+      expect(mockWithTiming.mock.calls.map(([to]) => to)).toEqual([1, 0]);
+      expect(canPredictScheme("system")).toBe(true);
+      expect(predictScheme("system")).toBe("light");
+    } finally {
+      setScheme.mockImplementation(realSetScheme);
+      appearance?.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
   it("does not dip when the scheme on screen does not change", async () => {
     // Auto on a light phone, then Light: same scheme, plain swap.
-    await mount(<ThemeSwitch />);
+    await mount(<ThemeSwitch surface="welcome" />);
     mockWithTiming.mockClear();
     await act(async () => {
       fireEvent.press(screen.getByTestId("theme-switch-light"));
@@ -370,6 +448,26 @@ describe("Profile > Account theme row", () => {
     });
     await expect(AsyncStorage.getItem(THEME_STORAGE_KEY)).resolves.toBe("system");
     expect(screen.getByTestId("theme-option-system").props.accessibilityState).toEqual({ checked: true });
+  });
+
+  it("tracks theme_changed from Profile only once the choice is saved", async () => {
+    await mount(<AccountSection />, "dark");
+    let release: (() => void) | undefined;
+    const write = jest.spyOn(AsyncStorage, "setItem").mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("theme-option-light"));
+    });
+    expect(write).toHaveBeenCalledWith(THEME_STORAGE_KEY, "light");
+    expect(mockTrack).not.toHaveBeenCalled();
+    await act(async () => {
+      release!();
+    });
+    expect(mockTrack).toHaveBeenCalledWith("theme_changed", { preference: "light", surface: "profile" });
   });
 
   it("tracks theme_changed from Profile on a real change only", async () => {

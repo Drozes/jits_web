@@ -46,18 +46,20 @@ export function pickAthleteProfileFields(fields: AthleteProfileFields): AthleteP
  * (an activation by `handle_athlete_activation` shows as `status: "active"`).
  * RLS only lets an athlete update their own row. Used by the new signup's
  * step screens (specs/signup-gk section 5, About you and Your game).
+ * An empty payload (nothing allowlisted and defined) writes nothing: the row
+ * is read back instead, so the caller still gets the current guard row and
+ * no `update({})` reaches the server (or fires the UPDATE triggers).
  */
 export async function updateMyAthleteProfile(
   supabase: Client,
   athleteId: string,
   fields: AthleteProfileFields,
 ): Promise<Result<AthleteGuardRow>> {
-  const { data, error } = await supabase
-    .from("athletes")
-    .update(pickAthleteProfileFields(fields))
-    .eq("id", athleteId)
-    .select(ATHLETE_GUARD_SELECT)
-    .single();
+  const payload = pickAthleteProfileFields(fields);
+  const { data, error } =
+    Object.keys(payload).length === 0
+      ? await supabase.from("athletes").select(ATHLETE_GUARD_SELECT).eq("id", athleteId).single()
+      : await supabase.from("athletes").update(payload).eq("id", athleteId).select(ATHLETE_GUARD_SELECT).single();
   if (error) return { ok: false, error: mapPostgrestError(error) };
   return { ok: true, data: data as unknown as AthleteGuardRow };
 }

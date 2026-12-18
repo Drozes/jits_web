@@ -134,7 +134,7 @@ Built for the new signup flow (epic jits-643p, spec `specs/signup-gk/spec.md` se
 | `ConsentBlock` | `components/onboarding/consent-block.tsx` (+ `consent-row.tsx`, `consent-waiver.tsx`, `consent-copy.ts`) | Waiver plate with the Section 5 link, two required boxes (`ink-3` edge, decision 21), missed state in `negative`, focus to the first unticked box; `ConsentVersionLine` for the pinned bar |
 | `PushPrimingCard` | `components/onboarding/push-priming-card.tsx` | `plate` card, 44pt bell box, title header; actions live in the PinnedCtaBar |
 | `PhotoAvatar` | `components/onboarding/photo-avatar.tsx` | 112pt square, initials on `plate-bright` with a camera mark, Google source line (the G keeps Google's colors), ghost Change photo / Remove / Add photo |
-| `ThemeSwitch` | `components/ui/elo-system/theme-switch.tsx` | Built in slice S3: Auto / Light / Dark, 136 x 34, radiogroup "Appearance"; default Auto (decision 20); tracks `theme_changed` (`surface` prop, `welcome` by default) |
+| `ThemeSwitch` | `components/ui/elo-system/theme-switch.tsx` | Built in slice S3: Auto / Light / Dark, 136 x 34, radiogroup "Appearance"; default Auto (decision 20); tracks `theme_changed` (required `surface` prop: `welcome` on Welcome) |
 
 The `components/ui/elo-system/` pieces (`StepBar`, `PinnedCtaBar`, `InsetFormGroup`/`InsetFormRow`, `SegmentedControl`, `GroupErrorLine`, `ThemeSwitch`) are exported from its `index.ts`; the `components/onboarding/` pieces are imported by path.
 

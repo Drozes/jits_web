@@ -43,6 +43,25 @@ describe("updateMyAthleteProfile", () => {
     expect(c.update).toHaveBeenCalledWith({ instagram_handle: null, gender: "F" });
   });
 
+  it("writes nothing for an empty payload and reads the row back instead", async () => {
+    const row = { id: "a1", status: "pending" };
+    const single = vi.fn().mockResolvedValue({ data: row, error: null });
+    const eq = vi.fn(() => ({ single }));
+    const select = vi.fn(() => ({ eq }));
+    const update = vi.fn();
+    const from = vi.fn(() => ({ select, update }));
+    const supabase = { from } as never;
+    const res = await updateMyAthleteProfile(supabase, "a1", {
+      first_name: undefined,
+      primary_gym_id: "g1",
+    } as unknown as AthleteProfileFields);
+    expect(update).not.toHaveBeenCalled();
+    expect(from).toHaveBeenCalledWith("athletes");
+    expect(select).toHaveBeenCalledWith(ATHLETE_GUARD_SELECT);
+    expect(eq).toHaveBeenCalledWith("id", "a1");
+    expect(res).toEqual({ ok: true, data: row });
+  });
+
   it("maps a Postgrest error to a Result error", async () => {
     const c = client({
       data: null,

@@ -56,6 +56,14 @@ let applied: ThemePreference | null = null;
  * device `Appearance.setColorScheme` is async (iOS main queue, Android
  * `runOnUiThread`) and `getColorScheme` keeps reporting the old override
  * until the appearance event, so the OS cannot be read meanwhile.
+ *
+ * No appearance event fires when the phone already shows the lifted
+ * override (Dark lifted on a dark phone): nothing re-renders, the dip's swap
+ * timeout lifts the veil, and `lifting` stays true until the phone next
+ * changes appearance under Auto (that render calls `notePhoneScheme`).
+ * Harmless: meanwhile Auto is already applied, and the only reader that
+ * cares (`canPredictScheme`) makes a later Auto-from-override change dip,
+ * which it always does anyway.
  */
 let lifting = false;
 const listeners = new Set<() => void>();

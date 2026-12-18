@@ -2,6 +2,7 @@ import * as React from "react";
 import { useRouter, type Href } from "expo-router";
 import { recordInviteAttribution } from "@jits/shared/api/invites";
 import { claimFailureView } from "@jits/shared/utils";
+import { captureException } from "@/lib/error-tracking/sentry";
 import { supabase } from "@/lib/supabase/client";
 import { invitePlatform } from "./platform";
 import { clearPendingInvite, deferPushUntilFirstMatch, type PendingInvite } from "./pending-invite";
@@ -20,7 +21,7 @@ interface Options {
   /**
    * Optional: runs once the attribution call has finished, whichever way it
    * went (after `onAttributed` when that ran, or on the wrong-code redirect,
-   * or a throw). The new signup's Where you train uses it to stop waiting for
+   * or a rejected call, which is reported, not rethrown). The new signup's Where you train uses it to stop waiting for
    * an inviter lookup that will never start (S9).
    */
   onSettled?: () => void;
@@ -68,8 +69,11 @@ export function useInviteAttribution({ userId, pending, loaded, onAttributed, on
           firstTouchAt: pending.first_touch_at,
         });
       } catch (e) {
+        // A thrown call (offline, a client bug): settle so no screen waits on
+        // it, and report it rather than leave an unhandled rejection (S10).
         onSettledRef.current?.();
-        throw e;
+        captureException(e, { where: "recordInviteAttribution" });
+        return;
       }
       const r = pending.code && res.ok ? res.data : null;
       const throttled = !!r && !r.ok && r.code === "throttled";

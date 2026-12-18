@@ -14,7 +14,7 @@ ThemeSwitch is the small Auto / Light / Dark control on the Welcome screen, so a
 
 | Prop | Default | Use |
 |---|---|---|
-| `surface` | `"welcome"` | Sent with `theme_changed` (`"welcome"` or `"profile"`) |
+| `surface` | required | Sent with `theme_changed` (`"welcome"` or `"profile"`) |
 | `testID` | `"theme-switch"` | Segments are `${testID}-system`, `-light`, `-dark` |
 | `className` | none | Placement only |
 
@@ -58,7 +58,7 @@ A `radiogroup` labelled "Appearance"; segments are `radio`s with `checked` only 
 
 ## Analytics
 
-A real change tracks `theme_changed { preference, surface }` (spec section 10) right after the choice is applied: `surface` is `welcome` here by default and `profile` from the Profile theme row. A tap on the current segment tracks nothing.
+A real change tracks `theme_changed { preference, surface }` (spec section 10) once the choice is saved (after `setPreference` resolves): `surface` is a required prop, `welcome` on Welcome, and the Profile theme row sends `profile`. A tap on the current segment tracks nothing.
 
 ## Contrast
 
