@@ -83,6 +83,7 @@ function thrown(err: unknown): DomainError {
 /** `get_athlete_relationship` body; null when it is not an object. */
 export function parseRelationship(data: unknown): Relationship | null {
   if (!isObject(data)) return null;
+  // Flag off: always 'none', even for the caller's own id, so callers must not rely on 'self' while disabled.
   if (data.enabled !== true) return { ...RELATIONSHIP_OFF };
   const status = RELATIONSHIP_STATUSES.includes(data.status as RelationshipStatus)
     ? (data.status as RelationshipStatus)
@@ -157,11 +158,15 @@ export async function getFriendRequests(supabase: Client): Promise<Result<Friend
   }
 }
 
+/**
+ * Run a friend mutation. A success body that is not an object, or that
+ * `parse` rejects (returns null), is MALFORMED: never a made-up success.
+ */
 async function mutate<T>(
   supabase: Client,
   fn: string,
   args: Record<string, unknown>,
-  parse: (body: Record<string, unknown>) => T,
+  parse: (body: Record<string, unknown>) => T | null,
 ): Promise<Result<T>> {
   try {
     const { data, error } = await call(supabase, fn, args);
@@ -169,7 +174,8 @@ async function mutate<T>(
       if (isMissingRpcError(error)) return { ok: false, error: { ...DISABLED_ERROR } };
       return { ok: false, error: mapPostgrestError(error, fn) };
     }
-    return { ok: true, data: parse(isObject(data) ? data : {}) };
+    const parsed = isObject(data) ? parse(data) : null;
+    return parsed === null ? { ok: false, error: { ...MALFORMED } } : { ok: true, data: parsed };
   } catch (err) {
     return { ok: false, error: thrown(err) };
   }
@@ -184,21 +190,24 @@ export function sendFriendRequest(
   athleteId: string,
 ): Promise<Result<{ status: "requested" | "friends"; requestId: string | null }>> {
   return mutate(supabase, "send_friend_request", { p_athlete_id: athleteId }, (b) => {
-    const status = b.status === "friends" ? "friends" : "requested";
+    if (b.status !== "requested" && b.status !== "friends") return null;
+    const status: "requested" | "friends" = b.status;
     return { status, requestId: status === "friends" ? null : strOrNull(b.request_id) };
   });
 }
 
 /** Withdraw the caller's open request to the athlete; `false` when there was none. */
 export function cancelFriendRequest(supabase: Client, athleteId: string): Promise<Result<{ cancelled: boolean }>> {
-  return mutate(supabase, "cancel_friend_request", { p_athlete_id: athleteId }, (b) => ({
-    cancelled: b.cancelled === true,
-  }));
+  return mutate(supabase, "cancel_friend_request", { p_athlete_id: athleteId }, (b) =>
+    typeof b.cancelled === "boolean" ? { cancelled: b.cancelled } : null,
+  );
 }
 
 /** Accept the athlete's open request to the caller. */
 export function acceptFriendRequest(supabase: Client, athleteId: string): Promise<Result<{ status: "friends" }>> {
-  return mutate(supabase, "accept_friend_request", { p_athlete_id: athleteId }, () => ({ status: "friends" as const }));
+  return mutate(supabase, "accept_friend_request", { p_athlete_id: athleteId }, (b) =>
+    b.status === "friends" ? { status: "friends" as const } : null,
+  );
 }
 
 /** Decline the athlete's open request (no push, ever); `block` also blocks them. */
@@ -211,7 +220,7 @@ export function declineFriendRequest(
     supabase,
     "decline_friend_request",
     { p_athlete_id: athleteId, ...(opts.block ? { p_block: true } : {}) },
-    (b) => ({ declined: b.declined === true, blocked: b.blocked === true }),
+    (b) => (typeof b.declined === "boolean" ? { declined: b.declined, blocked: b.blocked === true } : null),
   );
 }
 

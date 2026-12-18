@@ -281,9 +281,9 @@ export interface PublicHighlightItem {
    * `profilePhotoUrl` is the raw `profile_photo_url` (storage key or SSO URL);
    * resolve it with `resolveProfilePhotoUrl`. Absent on the wire reads as null.
    */
-  subject: { athleteId: string; displayName: string; instagramHandle: string | null; profilePhotoUrl?: string | null };
+  subject: { athleteId: string; displayName: string; instagramHandle: string | null; profilePhotoUrl: string | null };
   /** The other competitor (in the footage), or null when unknown. */
-  opponent: { athleteId: string; displayName: string; profilePhotoUrl?: string | null } | null;
+  opponent: { athleteId: string; displayName: string; profilePhotoUrl: string | null } | null;
   /** Fusion fields while multi-angle highlights are on, else null. */
   scope: string | null;
   sourceVideoIds: string[] | null;

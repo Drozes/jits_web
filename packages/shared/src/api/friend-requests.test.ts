@@ -77,6 +77,8 @@ describe("parseRelationship", () => {
     const off = { enabled: false, status: "none", requestId: null, canRequest: false };
     expect(parseRelationship({ enabled: false, status: "friends", can_request: true })).toEqual(off);
     expect(parseRelationship({ status: "friends" })).toEqual(off);
+    // Flag off reads 'none' even for the caller's own id (the server still says 'self').
+    expect(parseRelationship({ enabled: false, status: "self" })?.status).toBe("none");
   });
   it("returns null for a non-object", () => {
     expect(parseRelationship(null)).toBeNull();
@@ -181,21 +183,35 @@ describe("mutations", () => {
     const { client } = rpcClient({ data: { status: "friends", request_id: R }, error: null });
     expect(await sendFriendRequest(client, A)).toEqual({ ok: true, data: { status: "friends", requestId: null } });
   });
-  it("sendFriendRequest: an absent body reads as requested with no id", async () => {
-    const { client } = rpcClient({ data: null, error: null });
-    expect(await sendFriendRequest(client, A)).toEqual({ ok: true, data: { status: "requested", requestId: null } });
+  it.each([
+    ["null", null],
+    ["a string", "requested"],
+    ["an array", [{ status: "requested" }]],
+    ["an object without status", { request_id: "r" }],
+    ["an unknown status", { status: "pending", request_id: "r" }],
+  ])("sendFriendRequest: %s body is MALFORMED, never a made-up success", async (_label, data) => {
+    const { client } = rpcClient({ data, error: null });
+    expect(await sendFriendRequest(client, A)).toEqual({ ok: false, error: { code: "UNKNOWN", message: "Unexpected response from the server." } });
   });
   it("cancelFriendRequest maps cancelled, absent is false", async () => {
     const { client, rpc } = rpcClient({ data: { cancelled: true }, error: null });
     expect(await cancelFriendRequest(client, A)).toEqual({ ok: true, data: { cancelled: true } });
     expect(rpc).toHaveBeenCalledWith("cancel_friend_request", { p_athlete_id: A });
-    const { client: c2 } = rpcClient({ data: {}, error: null });
+    const { client: c2 } = rpcClient({ data: { cancelled: false }, error: null });
     expect(await cancelFriendRequest(c2, A)).toEqual({ ok: true, data: { cancelled: false } });
+  });
+  it.each([null, "ok", [], {}, { cancelled: "yes" }])("cancelFriendRequest: body %j is MALFORMED", async (data) => {
+    const { client } = rpcClient({ data, error: null });
+    expect(await cancelFriendRequest(client, A)).toEqual({ ok: false, error: { code: "UNKNOWN", message: "Unexpected response from the server." } });
   });
   it("acceptFriendRequest", async () => {
     const { client, rpc } = rpcClient({ data: { status: "friends" }, error: null });
     expect(await acceptFriendRequest(client, A)).toEqual({ ok: true, data: { status: "friends" } });
     expect(rpc).toHaveBeenCalledWith("accept_friend_request", { p_athlete_id: A });
+  });
+  it.each([null, 42, [], {}, { status: "requested" }])("acceptFriendRequest: body %j is MALFORMED", async (data) => {
+    const { client } = rpcClient({ data, error: null });
+    expect(await acceptFriendRequest(client, A)).toEqual({ ok: false, error: { code: "UNKNOWN", message: "Unexpected response from the server." } });
   });
   it("declineFriendRequest sends p_block only when blocking", async () => {
     const { client, rpc } = rpcClient({ data: { declined: true, blocked: false }, error: null });
@@ -203,8 +219,12 @@ describe("mutations", () => {
     expect(rpc).toHaveBeenLastCalledWith("decline_friend_request", { p_athlete_id: A });
     await declineFriendRequest(client, A, { block: true });
     expect(rpc).toHaveBeenLastCalledWith("decline_friend_request", { p_athlete_id: A, p_block: true });
-    const { client: c2 } = rpcClient({ data: {}, error: null });
+    const { client: c2 } = rpcClient({ data: { declined: false }, error: null });
     expect(await declineFriendRequest(c2, A)).toEqual({ ok: true, data: { declined: false, blocked: false } });
+  });
+  it.each([null, true, [], {}, { blocked: true }])("declineFriendRequest: body %j is MALFORMED", async (data) => {
+    const { client } = rpcClient({ data, error: null });
+    expect(await declineFriendRequest(client, A)).toEqual({ ok: false, error: { code: "UNKNOWN", message: "Unexpected response from the server." } });
   });
   it("a backend without the RPC is FRIEND_REQUESTS_DISABLED", async () => {
     const { client } = rpcClient({ data: null, error: MISSING });
@@ -224,6 +244,8 @@ describe("mutations", () => {
     ["friend_request_cooldown", "FRIEND_REQUEST_COOLDOWN", "You can't send a request right now."],
     ["friend_request_rate_limited", "FRIEND_REQUEST_RATE_LIMITED", "You've sent a lot of requests today. Try again tomorrow."],
     ["friend_request_not_found", "FRIEND_REQUEST_NOT_FOUND", "This request is no longer open."],
+    ["cannot_block_self", "INVALID_ATHLETE", "You can't add yourself."],
+    ["not_authenticated", "UNKNOWN", "Please sign in again."],
     ["athlete_not_found", "ATHLETE_NOT_FOUND", undefined],
   ])("maps hint %s to %s", async (hint, code, message) => {
     const { client } = rpcClient({ data: null, error: pgErr(hint) });
