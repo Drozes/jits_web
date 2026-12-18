@@ -15,7 +15,8 @@ jest.mock("@/components/layout/page-container", () => ({
   PageContainer: ({ children }: { children: React.ReactNode }) => children,
 }));
 const mockSignOut = jest.fn(() => Promise.resolve());
-jest.mock("@/lib/auth/hooks", () => ({ useAuth: () => ({ signOut: mockSignOut }) }));
+// SIGNED_OUT_HREF is the launch gate ("/", pinned in use-require-auth.test.ts).
+jest.mock("@/lib/auth/hooks", () => ({ SIGNED_OUT_HREF: "/", useAuth: () => ({ signOut: mockSignOut }) }));
 jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 const mockToast = { error: jest.fn(), success: jest.fn() };
 jest.mock("@/components/ui/toast", () => ({
@@ -72,12 +73,12 @@ it("needs Continue, then the exact typed word, before deleting", async () => {
   expect(mockDelete).not.toHaveBeenCalled();
 });
 
-it("signs out and returns to login on success", async () => {
+it("signs out and returns to the launch gate (the signed-out front door) on success", async () => {
   mockDelete.mockResolvedValue({ ok: true });
   const s = toConfirm();
   fireEvent.changeText(s.getByTestId("delete-confirm-input"), "DELETE");
   fireEvent.press(s.getByTestId("delete-submit"));
-  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/login"));
+  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/"));
   expect(mockSignOut).toHaveBeenCalled();
   expect(mockToast.success).toHaveBeenCalledWith("Your account was deleted.");
   // The stored last location goes before sign-out (instant go-live 4.1).
@@ -122,7 +123,7 @@ it("treats not_authenticated as terminal: signs out locally with neutral copy", 
   const s = toConfirm();
   fireEvent.changeText(s.getByTestId("delete-confirm-input"), "DELETE");
   fireEvent.press(s.getByTestId("delete-submit"));
-  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/login"));
+  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/"));
   expect(mockSignOut).toHaveBeenCalled();
   expect(mockToast.error).toHaveBeenCalledWith("You're signed out. If your account still exists, sign in to delete it.");
   expect(mockToast.success).not.toHaveBeenCalled();

@@ -5,7 +5,7 @@ import { TestTube2, ShieldCheck } from "lucide-react-native";
 import { AppHeader } from "@/components/layout/app-header";
 import { PageContainer } from "@/components/layout/page-container";
 import { Plate } from "@/components/ui/elo-system";
-import { useAuth, useIsAdmin, useRequireAthlete } from "@/lib/auth/hooks";
+import { SIGNED_OUT_HREF, useAuth, useIsAdmin, useRequireAthlete } from "@/lib/auth/hooks";
 import { isSentryEnabled, showFeedback } from "@/lib/error-tracking/sentry";
 import { cn } from "@/lib/cn";
 import { clearPendingInvite } from "@/lib/invites/pending-invite";
@@ -55,7 +55,8 @@ export default function SettingsScreen() {
           // claim screen's "Not you?" sign-out keeps it.
           await clearPendingInvite();
           await signOut();
-          router.replace("/login");
+          // The launch gate picks the signed-out front door (jits-643p.9).
+          router.replace(SIGNED_OUT_HREF);
         },
       },
     ]);

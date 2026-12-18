@@ -6,7 +6,7 @@ import { PageContainer } from "@/components/layout/page-container";
 import { Plate } from "@/components/ui/elo-system";
 import { Button } from "@/components/ui/elo-system/button";
 import { toast } from "@/components/ui/toast";
-import { useAuth } from "@/lib/auth/hooks";
+import { SIGNED_OUT_HREF, useAuth } from "@/lib/auth/hooks";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 import { typeSize } from "@/lib/typography";
 import { supabase } from "@/lib/supabase/client";
@@ -44,7 +44,8 @@ export default function DeleteAccountScreen() {
       // the account and its response was lost. Either way, sign out locally.
       await signOut();
       toast.error(SIGNED_OUT);
-      router.replace("/login");
+      // The launch gate picks the signed-out front door (jits-643p.9).
+      router.replace(SIGNED_OUT_HREF);
       return;
     }
     if (!result.ok) {
@@ -66,7 +67,7 @@ export default function DeleteAccountScreen() {
     // which records one; nothing is recorded for them again.
     await clearAllPersistedLiveIntents();
     toast.success("Your account was deleted.");
-    router.replace("/login");
+    router.replace(SIGNED_OUT_HREF);
   }, [deleting, typed, signOut, router]);
 
   return (

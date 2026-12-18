@@ -3,12 +3,16 @@
  * state (app/(app)/settings/index.tsx).
  */
 import * as React from "react";
-import { render } from "@testing-library/react-native";
+import { Alert, type AlertButton } from "react-native";
+import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
+
+const mockReplace = jest.fn();
+const mockSignOut = jest.fn(async () => undefined);
 
 jest.mock("expo-router", () => {
   const R = require("react");
   return {
-    useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+    useRouter: () => ({ push: jest.fn(), replace: mockReplace }),
     // Link asChild: hand the href to the child so the test can read it.
     Link: ({ href, children }: { href: string; children: React.ReactElement }) =>
       R.cloneElement(children, { testID: `link-${href}` }),
@@ -35,12 +39,39 @@ jest.mock("@/lib/error-tracking/sentry", () => ({
 
 const mockAthlete = { practice_match_offered_at: "2026-09-26T00:00:00Z" as string | null };
 jest.mock("@/lib/auth/hooks", () => ({
-  useAuth: () => ({ user: { email: "a@b.c" }, signOut: jest.fn() }),
+  SIGNED_OUT_HREF: "/",
+  useAuth: () => ({ user: { email: "a@b.c" }, signOut: mockSignOut }),
   useIsAdmin: () => false,
   useRequireAthlete: () => ({ athlete: mockAthlete }),
 }));
 
+jest.mock("@/lib/video/sign-out-guard", () => ({
+  SIGN_OUT_UPLOAD_TITLE: "Upload in progress",
+  pendingUploadSignOutMessage: async () => null,
+}));
+jest.mock("@/lib/invites/pending-invite", () => ({
+  ...jest.requireActual("@/lib/invites/pending-invite"),
+  clearPendingInvite: jest.fn(async () => undefined),
+}));
+
 import SettingsScreen from "@/app/(app)/settings/index";
+
+describe("Settings sign out (jits-643p.9)", () => {
+  it("signs out, then replaces to the launch gate so the flag-aware front door shows (Welcome or Login)", async () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    const s = render(<SettingsScreen />);
+    fireEvent.press(s.getByLabelText("Sign out"));
+    await waitFor(() => expect(alert).toHaveBeenCalled());
+    const buttons = alert.mock.calls[0][2] as AlertButton[];
+    await act(async () => {
+      await buttons.find((b) => b.style === "destructive")?.onPress?.();
+    });
+    expect(mockSignOut).toHaveBeenCalled();
+    expect(mockReplace).toHaveBeenCalledWith("/");
+    expect(mockReplace).not.toHaveBeenCalledWith("/login");
+    alert.mockRestore();
+  });
+});
 
 describe("Settings practice match row", () => {
   it.each([

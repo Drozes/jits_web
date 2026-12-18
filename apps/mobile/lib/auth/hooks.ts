@@ -36,24 +36,40 @@ export function useRequireAuth() {
 }
 
 /**
- * Mirrors `apps/web/lib/guards.ts#requireAthlete`: redirects to /login if
- * unauthenticated, or /profile-setup if the athlete row is missing or
- * still in the `pending` status (activation incomplete).
+ * Where a signed-out athlete goes from inside the app (Profile sign-out,
+ * account deletion, an expired session): the launch gate, which picks the
+ * signed-out front door. That is Welcome with signup_gk on (owner decision,
+ * jits-643p.9) and Login with it off (or the invite signup when an invite is
+ * still pending, as at a cold launch).
+ */
+export const SIGNED_OUT_HREF = "/" as const;
+
+/** The redirect `useRequireAthlete` makes for this auth state, or null to stay. */
+export function requireAthleteRedirect(state: {
+  user: unknown;
+  athlete: { status: string } | null;
+  isLoading: boolean;
+  recoveryInProgress?: boolean;
+}): typeof SIGNED_OUT_HREF | "/profile-setup" | null {
+  // See useRequireAuth: never redirect under the reset password screen.
+  if (state.isLoading || state.recoveryInProgress) return null;
+  if (!state.user) return SIGNED_OUT_HREF;
+  if (!state.athlete || state.athlete.status === ATHLETE_STATUS.PENDING) return "/profile-setup";
+  return null;
+}
+
+/**
+ * Mirrors `apps/web/lib/guards.ts#requireAthlete`: sends a signed-out user to
+ * the launch gate (`SIGNED_OUT_HREF`), or to /profile-setup if the athlete
+ * row is missing or still in the `pending` status (activation incomplete).
  */
 export function useRequireAthlete() {
   const { user, athlete, isLoading, recoveryInProgress } = useAuth();
   const router = useRouter();
 
   React.useEffect(() => {
-    // See useRequireAuth: never redirect under the reset password screen.
-    if (isLoading || recoveryInProgress) return;
-    if (!user) {
-      router.replace("/login");
-      return;
-    }
-    if (!athlete || athlete.status === ATHLETE_STATUS.PENDING) {
-      router.replace("/profile-setup");
-    }
+    const to = requireAthleteRedirect({ user, athlete, isLoading, recoveryInProgress });
+    if (to) router.replace(to);
   }, [user, athlete, isLoading, recoveryInProgress, router]);
 
   return { user, athlete, isLoading };
