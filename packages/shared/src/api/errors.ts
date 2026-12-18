@@ -494,6 +494,20 @@ const HINT_TO_CODE: Record<string, { code: DomainErrorCode; message: string }> =
       code: "FRIEND_REQUEST_NOT_FOUND",
       message: "This request is no longer open.",
     },
+    // Decline-and-block on yourself (block_athlete's own refusal, reached
+    // through decline_friend_request p_block). The moderation screens keep
+    // their own copy for this hint (moderation-copy.ts reads the raw hint).
+    cannot_block_self: {
+      code: "INVALID_ATHLETE",
+      message: "You can't add yourself.",
+    },
+    // No caller session. There is no dedicated session-expired code; this
+    // follows the repo precedent (mutations.ts GYM_INSTAGRAM_HINT_ERRORS):
+    // UNKNOWN with sign-in-again copy.
+    not_authenticated: {
+      code: "UNKNOWN",
+      message: "Please sign in again.",
+    },
   };
 
 /** Own-property lookup, so a hint like "constructor" never hits the prototype. */
