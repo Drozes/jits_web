@@ -41,6 +41,7 @@ export type Database = {
           created_at: string;
           object_name: string;
         };
+        ComputedFields: never;
         Insert: {
           athlete_id: string;
           bucket_id: string;
@@ -65,6 +66,7 @@ export type Database = {
           target_id: string | null;
           target_type: string | null;
         };
+        ComputedFields: never;
         Insert: {
           action: string;
           actor_athlete_id?: string | null;
@@ -103,6 +105,7 @@ export type Database = {
           title: string;
           updated_at: string;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           created_by?: string | null;
@@ -123,12 +126,41 @@ export type Database = {
         };
         Relationships: [];
       };
+      app_version_policy: {
+        Row: {
+          created_at: string;
+          message: string | null;
+          min_supported_version: string;
+          platform: string;
+          recommended_version: string | null;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          message?: string | null;
+          min_supported_version?: string;
+          platform: string;
+          recommended_version?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          message?: string | null;
+          min_supported_version?: string;
+          platform?: string;
+          recommended_version?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       arena_nearby_cache: {
         Row: {
           athlete_id: string;
           evaluated_at: string;
           result: NonNullable<Json>;
         };
+        ComputedFields: never;
         Insert: {
           athlete_id: string;
           evaluated_at?: string;
@@ -161,6 +193,7 @@ export type Database = {
           style: string;
           video_id: string | null;
         };
+        ComputedFields: never;
         Insert: {
           athlete_id: string;
           created_at?: string;
@@ -206,6 +239,7 @@ export type Database = {
           blocker_id: string;
           created_at: string;
         };
+        ComputedFields: never;
         Insert: {
           blocked_id: string;
           blocker_id: string;
@@ -240,6 +274,7 @@ export type Database = {
           removed_at: string;
           removed_by: string;
         };
+        ComputedFields: never;
         Insert: {
           athlete_a: string;
           athlete_b: string;
@@ -284,6 +319,7 @@ export type Database = {
           invite_id: string | null;
           source: string;
         };
+        ComputedFields: never;
         Insert: {
           athlete_a: string;
           athlete_b: string;
@@ -335,6 +371,7 @@ export type Database = {
           went_live_at: string;
           went_offline_at: string | null;
         };
+        ComputedFields: never;
         Insert: {
           accuracy_m?: number | null;
           athlete_id: string;
@@ -386,6 +423,7 @@ export type Database = {
           platform: string | null;
           source: string | null;
         };
+        ComputedFields: never;
         Insert: {
           accuracy_m?: number | null;
           app_version?: string | null;
@@ -482,6 +520,7 @@ export type Database = {
           status: string;
           timekeeper_credit_opt_out: boolean;
         };
+        ComputedFields: never;
         Insert: {
           activated_at?: string | null;
           ai_processing_consent_at?: string | null;
@@ -577,6 +616,7 @@ export type Database = {
           invitee_id: string;
           position: number;
         };
+        ComputedFields: never;
         Insert: {
           challenge_id: string;
           created_at?: string;
@@ -628,6 +668,7 @@ export type Database = {
           status: string;
           updated_at: string;
         };
+        ComputedFields: never;
         Insert: {
           challenger_id: string;
           challenger_ow_capable?: boolean;
@@ -709,6 +750,7 @@ export type Database = {
           updated_at: string;
           value: NonNullable<Json>;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           description?: string | null;
@@ -740,6 +782,7 @@ export type Database = {
           target_id: string;
           target_type: string;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           details?: string | null;
@@ -799,6 +842,7 @@ export type Database = {
           joined_at: string;
           last_read_at: string;
         };
+        ComputedFields: never;
         Insert: {
           athlete_id: string;
           conversation_id: string;
@@ -835,6 +879,7 @@ export type Database = {
           id: string;
           type: Database["public"]["Enums"]["conversation_type_enum"];
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           gym_id?: string | null;
@@ -867,6 +912,7 @@ export type Database = {
           rating_after: number;
           rating_before: number;
         };
+        ComputedFields: never;
         Insert: {
           athlete_id: string;
           created_at?: string;
@@ -917,6 +963,7 @@ export type Database = {
           key: string;
           updated_at: string;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           description?: string | null;
@@ -939,6 +986,7 @@ export type Database = {
           email: string;
           note: string | null;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           email: string;
@@ -951,6 +999,52 @@ export type Database = {
         };
         Relationships: [];
       };
+      friend_requests: {
+        Row: {
+          created_at: string;
+          expires_at: string;
+          id: string;
+          recipient_id: string;
+          requester_id: string;
+          responded_at: string | null;
+          status: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          expires_at?: string;
+          id?: string;
+          recipient_id: string;
+          requester_id: string;
+          responded_at?: string | null;
+          status: string;
+        };
+        Update: {
+          created_at?: string;
+          expires_at?: string;
+          id?: string;
+          recipient_id?: string;
+          requester_id?: string;
+          responded_at?: string | null;
+          status?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "friend_requests_recipient_id_fkey";
+            columns: ["recipient_id"];
+            isOneToOne: false;
+            referencedRelation: "athletes";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "friend_requests_requester_id_fkey";
+            columns: ["requester_id"];
+            isOneToOne: false;
+            referencedRelation: "athletes";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       gym_city_requests: {
         Row: {
           athlete_id: string | null;
@@ -959,6 +1053,7 @@ export type Database = {
           gym_name: string | null;
           id: number;
         };
+        ComputedFields: never;
         Insert: {
           athlete_id?: string | null;
           city_text: string;
@@ -991,6 +1086,7 @@ export type Database = {
           gym_id: string;
           id: string;
         };
+        ComputedFields: never;
         Insert: {
           athlete_id: string;
           granted_at?: string;
@@ -1042,6 +1138,7 @@ export type Database = {
           undone_by: string | null;
           via: string;
         };
+        ComputedFields: never;
         Insert: {
           actor_athlete_id: string;
           athlete_ids: string[];
@@ -1072,6 +1169,7 @@ export type Database = {
         Row: {
           word: string;
         };
+        ComputedFields: never;
         Insert: {
           word: string;
         };
@@ -1094,6 +1192,7 @@ export type Database = {
           title: string;
           updated_at: string;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           created_by: string;
@@ -1163,6 +1262,7 @@ export type Database = {
           status: string;
           three_alerted_at: string | null;
         };
+        ComputedFields: never;
         Insert: {
           address?: string | null;
           city?: string | null;
@@ -1264,6 +1364,7 @@ export type Database = {
           vessel_id: string | null;
           vessel_stash: Json | null;
         };
+        ComputedFields: never;
         Insert: {
           armed_at?: string | null;
           athlete_id: string;
@@ -1342,6 +1443,7 @@ export type Database = {
           status: string;
           updated_at: string;
         };
+        ComputedFields: never;
         Insert: {
           abort_detail?: string | null;
           abort_reason?: string | null;
@@ -1418,6 +1520,7 @@ export type Database = {
           match_id: string;
           requested_at: string;
         };
+        ComputedFields: never;
         Insert: {
           attempts?: number;
           last_result?: Json | null;
@@ -1448,6 +1551,7 @@ export type Database = {
           inviter_athlete_id_snapshot: string;
           platform: string;
         };
+        ComputedFields: never;
         Insert: {
           attributed_at?: string;
           channel?: string | null;
@@ -1506,6 +1610,7 @@ export type Database = {
           id: number;
           success: boolean;
         };
+        ComputedFields: never;
         Insert: {
           athlete_id: string;
           attempted_at?: string;
@@ -1539,6 +1644,7 @@ export type Database = {
           invite_id: string | null;
           step: string;
         };
+        ComputedFields: never;
         Insert: {
           actor_athlete_id?: string | null;
           created_at?: string;
@@ -1594,6 +1700,7 @@ export type Database = {
           token_hash: string;
           updated_at: string;
         };
+        ComputedFields: never;
         Insert: {
           challenge_id?: string | null;
           claimed_at?: string | null;
@@ -1681,6 +1788,7 @@ export type Database = {
           usage: Json | null;
           version: number;
         };
+        ComputedFields: never;
         Insert: {
           angle_scores?: NonNullable<Json>;
           angles_used?: string[];
@@ -1754,6 +1862,7 @@ export type Database = {
           id: string;
           match_id: string;
         };
+        ComputedFields: never;
         Insert: {
           athlete_id: string;
           auto_confirmed?: boolean;
@@ -1805,6 +1914,7 @@ export type Database = {
           resolved_by: string | null;
           status: string;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           id?: string;
@@ -1870,6 +1980,7 @@ export type Database = {
           no_jiujitsu: boolean;
           updated_at: string;
         };
+        ComputedFields: never;
         Insert: {
           angles_false?: number;
           angles_total?: number;
@@ -1941,6 +2052,7 @@ export type Database = {
           usage: Json | null;
           version: number;
         };
+        ComputedFields: never;
         Insert: {
           angles_used?: string[] | null;
           claimed_at?: string | null;
@@ -2027,6 +2139,7 @@ export type Database = {
           source: string;
           video_id: string | null;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           id?: never;
@@ -2078,6 +2191,7 @@ export type Database = {
           wait_deadline_at: string | null;
           wait_extended: boolean;
         };
+        ComputedFields: never;
         Insert: {
           angles_used?: string[];
           capped_at?: string | null;
@@ -2164,6 +2278,7 @@ export type Database = {
           weight_offset_points: number | null;
           win_probability: number | null;
         };
+        ComputedFields: never;
         Insert: {
           athlete_id: string;
           elo_after?: number | null;
@@ -2261,6 +2376,7 @@ export type Database = {
           lng: number | null;
           recorded_at: string;
         };
+        ComputedFields: never;
         Insert: {
           accuracy_m: number;
           athlete_id: string;
@@ -2323,6 +2439,7 @@ export type Database = {
           reason: string | null;
           verdict: string;
         };
+        ComputedFields: never;
         Insert: {
           accuracy_a_m?: number | null;
           accuracy_b_m?: number | null;
@@ -2365,6 +2482,7 @@ export type Database = {
           match_id: string;
           ready_at: string;
         };
+        ComputedFields: never;
         Insert: {
           athlete_id: string;
           match_id: string;
@@ -2411,6 +2529,7 @@ export type Database = {
           role: string;
           updated_at: string;
         };
+        ComputedFields: never;
         Insert: {
           athlete_id: string;
           declared_at?: string;
@@ -2474,6 +2593,7 @@ export type Database = {
           status: string;
           updated_at: string;
         };
+        ComputedFields: never;
         Insert: {
           angles_seen?: string[];
           attempts?: number;
@@ -2530,6 +2650,7 @@ export type Database = {
           id: number;
           success: boolean;
         };
+        ComputedFields: never;
         Insert: {
           athlete_id: string;
           attempted_at?: string;
@@ -2563,6 +2684,7 @@ export type Database = {
           expires_at: string;
           match_id: string;
         };
+        ComputedFields: never;
         Insert: {
           closed_at?: string | null;
           code: string;
@@ -2624,6 +2746,7 @@ export type Database = {
           swap_used_at: string | null;
           swap_used_by: string | null;
         };
+        ComputedFields: never;
         Insert: {
           decision_deadline_at?: string | null;
           extension_used_at?: string | null;
@@ -2683,6 +2806,7 @@ export type Database = {
           resolved_at: string | null;
           resolved_by: string | null;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           id?: never;
@@ -2734,6 +2858,7 @@ export type Database = {
           seated_at: string;
           timekeeper_id: string;
         };
+        ComputedFields: never;
         Insert: {
           id?: never;
           left_at?: string | null;
@@ -2783,6 +2908,7 @@ export type Database = {
           seen_at: string;
           timekeeper_id: string;
         };
+        ComputedFields: never;
         Insert: {
           backgrounded_at?: string | null;
           camera_ready?: boolean;
@@ -2839,6 +2965,7 @@ export type Database = {
           standby_until: string | null;
           status: string;
         };
+        ComputedFields: never;
         Insert: {
           added_by: string;
           asked_at?: string | null;
@@ -2920,6 +3047,7 @@ export type Database = {
           responded_at: string | null;
           status: string;
         };
+        ComputedFields: never;
         Insert: {
           channel?: string;
           created_at?: string;
@@ -2980,6 +3108,7 @@ export type Database = {
           last_resumed_at: string;
           match_id: string;
         };
+        ComputedFields: never;
         Insert: {
           last_resumed_at: string;
           match_id: string;
@@ -3015,6 +3144,7 @@ export type Database = {
           updated_at: string;
           weight_seen: number | null;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           match_id: string;
@@ -3064,6 +3194,77 @@ export type Database = {
           },
         ];
       };
+      match_upload_reminder_state: {
+        Row: {
+          created_at: string;
+          dismissed_at: string | null;
+          last_bytes_confirmed: number | null;
+          last_sent_at: string | null;
+          match_id: string;
+          next_slot: number;
+          recipient_id: string;
+          recipient_role: string;
+          reminder_case: string | null;
+          reminders_sent: number;
+          stop_reason: string | null;
+          stopped_at: string | null;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          dismissed_at?: string | null;
+          last_bytes_confirmed?: number | null;
+          last_sent_at?: string | null;
+          match_id: string;
+          next_slot?: number;
+          recipient_id: string;
+          recipient_role: string;
+          reminder_case?: string | null;
+          reminders_sent?: number;
+          stop_reason?: string | null;
+          stopped_at?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          created_at?: string;
+          dismissed_at?: string | null;
+          last_bytes_confirmed?: number | null;
+          last_sent_at?: string | null;
+          match_id?: string;
+          next_slot?: number;
+          recipient_id?: string;
+          recipient_role?: string;
+          reminder_case?: string | null;
+          reminders_sent?: number;
+          stop_reason?: string | null;
+          stopped_at?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "match_upload_reminder_state_match_id_fkey";
+            columns: ["match_id"];
+            isOneToOne: false;
+            referencedRelation: "matches";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "match_upload_reminder_state_match_id_fkey";
+            columns: ["match_id"];
+            isOneToOne: false;
+            referencedRelation: "tk_metrics_funnel";
+            referencedColumns: ["match_id"];
+          },
+          {
+            foreignKeyName: "match_upload_reminder_state_recipient_id_fkey";
+            columns: ["recipient_id"];
+            isOneToOne: false;
+            referencedRelation: "athletes";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       match_video_match_verdicts: {
         Row: {
           analysis_id: string | null;
@@ -3077,6 +3278,7 @@ export type Database = {
           storage_path: string | null;
           uploaded_by: string | null;
         };
+        ComputedFields: never;
         Insert: {
           analysis_id?: string | null;
           id?: never;
@@ -3123,6 +3325,7 @@ export type Database = {
           recipient_id: string;
           recipient_role: string;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           highlight_id?: string | null;
@@ -3183,6 +3386,7 @@ export type Database = {
           phase_reason: string | null;
           settled_at: string;
         };
+        ComputedFields: never;
         Insert: {
           match_id: string;
           phase: string;
@@ -3263,6 +3467,7 @@ export type Database = {
           upload_transport: string | null;
           uploaded_by: string;
         };
+        ComputedFields: never;
         Insert: {
           angle_quality?: number | null;
           athlete_left_id?: string | null;
@@ -3422,6 +3627,7 @@ export type Database = {
           weight_seen: number | null;
           withdrawn_at: string | null;
         };
+        ComputedFields: never;
         Insert: {
           checker_id: string;
           created_at?: string;
@@ -3495,6 +3701,7 @@ export type Database = {
           weight_after: number | null;
           weight_before: number | null;
         };
+        ComputedFields: never;
         Insert: {
           answer?: string | null;
           answer_by?: string | null;
@@ -3563,6 +3770,7 @@ export type Database = {
           match_id: string;
           own_weight_only: boolean;
         };
+        ComputedFields: never;
         Insert: {
           countdown_seconds?: number | null;
           created_at?: string;
@@ -3604,6 +3812,7 @@ export type Database = {
           profile_weight: number | null;
           source: string;
         };
+        ComputedFields: never;
         Insert: {
           after_ready?: boolean;
           athlete_id: string;
@@ -3682,6 +3891,7 @@ export type Database = {
           tk_weight_check_required: boolean;
           total_paused_duration: number;
         };
+        ComputedFields: never;
         Insert: {
           cancel_reason?: string | null;
           challenge_id?: string | null;
@@ -3792,6 +4002,7 @@ export type Database = {
           message_type: Database["public"]["Enums"]["message_type_enum"];
           sender_id: string | null;
         };
+        ComputedFields: never;
         Insert: {
           body?: string | null;
           conversation_id: string;
@@ -3833,6 +4044,7 @@ export type Database = {
           enabled_at: string | null;
           id: boolean;
         };
+        ComputedFields: never;
         Insert: {
           disabled_at?: string | null;
           enabled_at?: string | null;
@@ -3850,27 +4062,34 @@ export type Database = {
           athlete_id: string;
           enable_challenges: boolean;
           enable_chat: boolean;
+          enable_friend_requests: boolean;
           enable_friends: boolean;
           enable_matches: boolean;
           enable_timekeeper_first_look: boolean;
+          enable_upload_reminders: boolean;
           updated_at: string;
         };
+        ComputedFields: never;
         Insert: {
           athlete_id: string;
           enable_challenges?: boolean;
           enable_chat?: boolean;
+          enable_friend_requests?: boolean;
           enable_friends?: boolean;
           enable_matches?: boolean;
           enable_timekeeper_first_look?: boolean;
+          enable_upload_reminders?: boolean;
           updated_at?: string;
         };
         Update: {
           athlete_id?: string;
           enable_challenges?: boolean;
           enable_chat?: boolean;
+          enable_friend_requests?: boolean;
           enable_friends?: boolean;
           enable_matches?: boolean;
           enable_timekeeper_first_look?: boolean;
+          enable_upload_reminders?: boolean;
           updated_at?: string;
         };
         Relationships: [
@@ -3896,6 +4115,7 @@ export type Database = {
           status: string;
           ticks: number;
         };
+        ComputedFields: never;
         Insert: {
           armed_total?: number;
           batch: number;
@@ -3935,6 +4155,7 @@ export type Database = {
           updated_at: string;
           video_id: string;
         };
+        ComputedFields: never;
         Insert: {
           attempts?: number;
           claimed_at?: string | null;
@@ -3977,6 +4198,7 @@ export type Database = {
           signed_url: string;
           window_start: string;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           expires_at: string;
@@ -4004,6 +4226,7 @@ export type Database = {
           timezone: string | null;
           token: string;
         };
+        ComputedFields: never;
         Insert: {
           athlete_id: string;
           created_at?: string;
@@ -4044,6 +4267,7 @@ export type Database = {
           model: string;
           params: NonNullable<Json>;
         };
+        ComputedFields: never;
         Insert: {
           activated_at?: string | null;
           id?: number;
@@ -4071,6 +4295,7 @@ export type Database = {
           updated_by: string | null;
           value: NonNullable<Json>;
         };
+        ComputedFields: never;
         Insert: {
           key: string;
           updated_at?: string;
@@ -4104,6 +4329,7 @@ export type Database = {
           status: string;
           weight_confirmed: number | null;
         };
+        ComputedFields: never;
         Insert: {
           athlete_id: string;
           checked_in_at?: string;
@@ -4162,6 +4388,7 @@ export type Database = {
           id: string;
           session_id: string;
         };
+        ComputedFields: never;
         Insert: {
           athlete_id: string;
           created_at?: string;
@@ -4206,6 +4433,7 @@ export type Database = {
           title: string;
           updated_at: string;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           created_by: string;
@@ -4265,6 +4493,7 @@ export type Database = {
           title: string | null;
           updated_at: string;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           created_by: string;
@@ -4321,6 +4550,7 @@ export type Database = {
           recipient_athlete_id: string;
           subject_athlete_id: string;
         };
+        ComputedFields: never;
         Insert: {
           challenge_id?: string | null;
           created_at?: string;
@@ -4393,6 +4623,7 @@ export type Database = {
           id: number;
           removed: number | null;
         };
+        ComputedFields: never;
         Insert: {
           bucket_id: string;
           candidates: number;
@@ -4422,6 +4653,7 @@ export type Database = {
           sort_order: number;
           status: string;
         };
+        ComputedFields: never;
         Insert: {
           category: string;
           code: string;
@@ -4450,6 +4682,7 @@ export type Database = {
           submission_type_id: string;
           winner_id: string;
         };
+        ComputedFields: never;
         Insert: {
           created_at?: string;
           finish_time_seconds: number;
@@ -4522,6 +4755,7 @@ export type Database = {
           timestamp_start: number;
           video_id: string;
         };
+        ComputedFields: never;
         Insert: {
           analysis_id?: string | null;
           athlete_id?: string | null;
@@ -4589,6 +4823,7 @@ export type Database = {
           created_at: string;
           kind: string;
         };
+        ComputedFields: never;
         Insert: {
           athlete_id: string;
           created_at?: string;
@@ -4603,6 +4838,112 @@ export type Database = {
           {
             foreignKeyName: "tk_rpc_throttle_athlete_id_fkey";
             columns: ["athlete_id"];
+            isOneToOne: false;
+            referencedRelation: "athletes";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      upload_reminder_config: {
+        Row: {
+          applied_at: string;
+          cutoff_override: string | null;
+          default_tz: string;
+          id: boolean;
+          live_match_lookback_min: number;
+          max_ambiguous: number;
+          max_per_angle: number;
+          max_per_person_per_day: number;
+          min_gap_per_person_min: number;
+          quiet_end: string | null;
+          quiet_start: string | null;
+          slots: NonNullable<Json>;
+          updated_at: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          applied_at?: string;
+          cutoff_override?: string | null;
+          default_tz?: string;
+          id?: boolean;
+          live_match_lookback_min?: number;
+          max_ambiguous?: number;
+          max_per_angle?: number;
+          max_per_person_per_day?: number;
+          min_gap_per_person_min?: number;
+          quiet_end?: string | null;
+          quiet_start?: string | null;
+          slots?: NonNullable<Json>;
+          updated_at?: string;
+        };
+        Update: {
+          applied_at?: string;
+          cutoff_override?: string | null;
+          default_tz?: string;
+          id?: boolean;
+          live_match_lookback_min?: number;
+          max_ambiguous?: number;
+          max_per_angle?: number;
+          max_per_person_per_day?: number;
+          min_gap_per_person_min?: number;
+          quiet_end?: string | null;
+          quiet_start?: string | null;
+          slots?: NonNullable<Json>;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      upload_reminder_pushes: {
+        Row: {
+          created_at: string;
+          id: string;
+          is_last: boolean;
+          kind: string;
+          match_ids: string[];
+          match_label: string | null;
+          opponent_name: string | null;
+          primary_match_id: string;
+          progress_pct: number | null;
+          recipient_id: string;
+          recipient_role: string;
+          slot_key: string;
+          variant: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          id?: string;
+          is_last?: boolean;
+          kind?: string;
+          match_ids: string[];
+          match_label?: string | null;
+          opponent_name?: string | null;
+          primary_match_id: string;
+          progress_pct?: number | null;
+          recipient_id: string;
+          recipient_role: string;
+          slot_key: string;
+          variant: string;
+        };
+        Update: {
+          created_at?: string;
+          id?: string;
+          is_last?: boolean;
+          kind?: string;
+          match_ids?: string[];
+          match_label?: string | null;
+          opponent_name?: string | null;
+          primary_match_id?: string;
+          progress_pct?: number | null;
+          recipient_id?: string;
+          recipient_role?: string;
+          slot_key?: string;
+          variant?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "upload_reminder_pushes_recipient_id_fkey";
+            columns: ["recipient_id"];
             isOneToOne: false;
             referencedRelation: "athletes";
             referencedColumns: ["id"];
@@ -4632,6 +4973,7 @@ export type Database = {
           tokens_used: number | null;
           video_id: string;
         };
+        ComputedFields: never;
         Insert: {
           analysis_tier?: string;
           athlete_stills?: Json | null;
@@ -4710,6 +5052,7 @@ export type Database = {
           terminal_state: Json | null;
           tokens_used: number | null;
         };
+        ComputedFields: never;
         Insert: {
           analysis_tier?: string;
           athlete_stills?: Json | null;
@@ -4784,6 +5127,7 @@ export type Database = {
           updated_at: string;
           video_id: string;
         };
+        ComputedFields: never;
         Insert: {
           chunks_completed_at?: string | null;
           created_at?: string;
@@ -4854,6 +5198,7 @@ export type Database = {
           version: number | null;
           version_identity_side: string | null;
         };
+        ComputedFields: never;
         Insert: {
           ai_latency_ms?: number | null;
           ai_model?: string | null;
@@ -4943,6 +5288,7 @@ export type Database = {
             updated_at: string;
           } | null;
         };
+        ComputedFields: "_highlight_rebuild_identity_view";
         Insert: {
           highlight_id: string;
           identity_disputed_at?: string | null;
@@ -4977,6 +5323,7 @@ export type Database = {
           skipped_at: string | null;
           updated_at: string;
         };
+        ComputedFields: never;
         Insert: {
           highlight_id: string;
           last_error?: string | null;
@@ -5029,6 +5376,7 @@ export type Database = {
           updated_at: string;
           usage: Json | null;
         };
+        ComputedFields: never;
         Insert: {
           claimed_at?: string | null;
           created_at?: string;
@@ -5097,6 +5445,7 @@ export type Database = {
           seen_at: string | null;
           version: number;
         };
+        ComputedFields: never;
         Insert: {
           athlete_id: string;
           created_at?: string;
@@ -5160,6 +5509,7 @@ export type Database = {
           step: string;
           version: number | null;
         };
+        ComputedFields: never;
         Insert: {
           athlete_id: string;
           created_at?: string;
@@ -5191,6 +5541,43 @@ export type Database = {
             columns: ["highlight_id"];
             isOneToOne: false;
             referencedRelation: "video_highlights";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      video_highlight_views: {
+        Row: {
+          highlight_id: string;
+          seen_at: string;
+          version: number;
+          viewer_athlete_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          highlight_id: string;
+          seen_at?: string;
+          version: number;
+          viewer_athlete_id: string;
+        };
+        Update: {
+          highlight_id?: string;
+          seen_at?: string;
+          version?: number;
+          viewer_athlete_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "video_highlight_views_highlight_id_fkey";
+            columns: ["highlight_id"];
+            isOneToOne: false;
+            referencedRelation: "video_highlights";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "video_highlight_views_viewer_athlete_id_fkey";
+            columns: ["viewer_athlete_id"];
+            isOneToOne: false;
+            referencedRelation: "athletes";
             referencedColumns: ["id"];
           },
         ];
@@ -5275,6 +5662,7 @@ export type Database = {
           } | null;
           _highlight_result_stale: boolean | null;
         };
+        ComputedFields: "_highlight_rebuild_view" | "_highlight_result_stale";
         Insert: {
           athlete_id: string;
           audio_bed_video_id?: string | null;
@@ -5397,6 +5785,7 @@ export type Database = {
           athlete_id: string;
           note: string | null;
         };
+        ComputedFields: never;
         Insert: {
           added_at?: string;
           athlete_id: string;
@@ -5426,6 +5815,7 @@ export type Database = {
           match_id: string | null;
           video_id: string | null;
         };
+        ComputedFields: never;
         Insert: {
           as_timekeeper?: boolean;
           athlete_id: string;
@@ -5460,6 +5850,7 @@ export type Database = {
           signed_at: string;
           waiver_id: string;
         };
+        ComputedFields: never;
         Insert: {
           athlete_id: string;
           id?: string;
@@ -5510,6 +5901,7 @@ export type Database = {
           updated_at: string;
           version: number;
         };
+        ComputedFields: never;
         Insert: {
           body: string;
           created_at?: string;
@@ -5540,12 +5932,12 @@ export type Database = {
         Row: {
           both_ready: boolean | null;
           clock_started: boolean | null;
-          created_at: string | null;
+          created_at: string;
           faceoff_opened: boolean | null;
           film_athlete_angle: boolean | null;
           film_timekeeper_angle: boolean | null;
           first_or_repeat: string | null;
-          match_id: string | null;
+          match_id: string;
           mode: string | null;
           reel_ready: boolean | null;
           reel_shared: boolean | null;
@@ -5554,6 +5946,7 @@ export type Database = {
           tk_not_found: boolean | null;
           winner_reel_shared_24h: boolean | null;
         };
+        ComputedFields: never;
         Relationships: [];
       };
       tk_metrics_guardrails: {
@@ -5565,6 +5958,7 @@ export type Database = {
           mode: string | null;
           numerator: number | null;
         };
+        ComputedFields: never;
         Relationships: [];
       };
     };
@@ -5646,6 +6040,10 @@ export type Database = {
           p_quiet_same_invite?: boolean;
         };
         Returns: string;
+      };
+      _backfill_sso_profile_photos: {
+        Args: Record<PropertyKey, never>;
+        Returns: number;
       };
       _can_read_match_media_object: {
         Args: { p_name: string };
@@ -5744,6 +6142,22 @@ export type Database = {
         Args: { p_expected_pending_since: string; p_plan_id: string };
         Returns: boolean;
       };
+      _friend_request_accept: {
+        Args: { p_me: string; p_request_id: string; p_requester: string };
+        Returns: undefined;
+      };
+      _friend_request_raise_cooldown: {
+        Args: Record<PropertyKey, never>;
+        Returns: undefined;
+      };
+      _friend_request_req: {
+        Args: { p_athlete_id: string; p_request_id: string };
+        Returns: Json;
+      };
+      _friend_requests_expire_pair: {
+        Args: { p_a: string; p_b: string };
+        Returns: undefined;
+      };
       _go_live_location_ok: { Args: { p_athlete: string }; Returns: boolean };
       _go_live_params: {
         Args: Record<PropertyKey, never>;
@@ -5752,6 +6166,16 @@ export type Database = {
           tag_max_age: string;
         }[];
       };
+      _gym_admin_lock: {
+        Args: { p_entry_ids: string[]; p_gym_ids: string[] };
+        Returns: undefined;
+      };
+      _gym_brief: { Args: { p_gym_id: string }; Returns: Json };
+      _gym_chat_add_members: {
+        Args: { p_athlete_ids: string[]; p_gym_id: string };
+        Returns: number;
+      };
+      _gym_clean_name: { Args: { p_name: string }; Returns: string };
       _gym_core_strip: { Args: { p_normalized: string }; Returns: string };
       _gym_fold_text: { Args: { p_text: string }; Returns: string };
       _gym_join_match: {
@@ -5769,6 +6193,19 @@ export type Database = {
         Args: { p_city: string; p_normalized_name: string; p_region: string };
         Returns: string;
       };
+      _gym_merge_entry: {
+        Args: {
+          p_actor_id: string;
+          p_entry_id: string;
+          p_target_id: string;
+          p_via: string;
+        };
+        Returns: {
+          athlete_ids: string[];
+          merge_log_id: number;
+        }[];
+      };
+      _gym_name_problem: { Args: { p_name: string }; Returns: string };
       _gym_name_sane: { Args: { p_name: string }; Returns: boolean };
       _gym_new_entry_problem: {
         Args: { p_city_label: string; p_name: string };
@@ -5837,7 +6274,10 @@ export type Database = {
       };
       _highlight_rebuild_identity_view: {
         Args: {
-          p_i: Database["public"]["Tables"]["video_highlight_identity"]["Row"];
+          p_i: Omit<
+            Database["public"]["Tables"]["video_highlight_identity"]["Row"],
+            Database["public"]["Tables"]["video_highlight_identity"]["ComputedFields"]
+          >;
         };
         Returns: {
           highlight_id: string;
@@ -5858,7 +6298,12 @@ export type Database = {
         Returns: boolean;
       };
       _highlight_rebuild_view: {
-        Args: { p_h: Database["public"]["Tables"]["video_highlights"]["Row"] };
+        Args: {
+          p_h: Omit<
+            Database["public"]["Tables"]["video_highlights"]["Row"],
+            Database["public"]["Tables"]["video_highlights"]["ComputedFields"]
+          >;
+        };
         Returns: {
           athlete_id: string;
           audio_bed_video_id: string | null;
@@ -5914,7 +6359,12 @@ export type Database = {
         Returns: number;
       };
       _highlight_result_stale: {
-        Args: { p_h: Database["public"]["Tables"]["video_highlights"]["Row"] };
+        Args: {
+          p_h: Omit<
+            Database["public"]["Tables"]["video_highlights"]["Row"],
+            Database["public"]["Tables"]["video_highlights"]["ComputedFields"]
+          >;
+        };
         Returns: boolean;
       };
       _highlight_segments_v1_to_v2: {
@@ -6283,14 +6733,24 @@ export type Database = {
       };
       _public_highlight_relation: {
         Args: {
-          p_h: Database["public"]["Tables"]["video_highlights"]["Row"];
+          p_h: Omit<
+            Database["public"]["Tables"]["video_highlights"]["Row"],
+            Database["public"]["Tables"]["video_highlights"]["ComputedFields"]
+          >;
           p_viewer: string;
         };
         Returns: string;
       };
+      _public_highlight_unseen: {
+        Args: { p_highlight_id: string; p_viewer: string };
+        Returns: boolean;
+      };
       _public_highlight_visible: {
         Args: {
-          p_h: Database["public"]["Tables"]["video_highlights"]["Row"];
+          p_h: Omit<
+            Database["public"]["Tables"]["video_highlights"]["Row"],
+            Database["public"]["Tables"]["video_highlights"]["ComputedFields"]
+          >;
           p_viewer: string;
         };
         Returns: boolean;
@@ -6429,8 +6889,14 @@ export type Database = {
         Args: { p_match_id: string };
         Returns: Json;
       };
-      _retire_orphan_unlisted_gyms: { Args: Record<PropertyKey, never>; Returns: number };
-      _revive_retired_unlisted_gyms: { Args: Record<PropertyKey, never>; Returns: number };
+      _retire_orphan_unlisted_gyms: {
+        Args: Record<PropertyKey, never>;
+        Returns: number;
+      };
+      _revive_retired_unlisted_gyms: {
+        Args: Record<PropertyKey, never>;
+        Returns: number;
+      };
       _scrub_highlight_message: {
         Args: { p_max?: number; p_text: string };
         Returns: string;
@@ -6451,11 +6917,16 @@ export type Database = {
         };
         Returns: Json;
       };
+      _set_my_home_gym_lock_caller: {
+        Args: { p_athlete: string };
+        Returns: string;
+      };
       _single_angle_breakdown: { Args: { p_match_id: string }; Returns: Json };
       _slicer_queue_snapshot: {
         Args: Record<PropertyKey, never>;
         Returns: Json;
       };
+      _sso_photo_url: { Args: { p_meta: Json }; Returns: string };
       _start_blocked_reason: {
         Args: {
           p_challenge_id: string;
@@ -6481,6 +6952,10 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: number;
       };
+      _sweep_unlisted_gym_three_alerts: {
+        Args: { p_limit?: number; p_pivot?: string };
+        Returns: Json;
+      };
       _sweep_unlisted_gyms: { Args: Record<PropertyKey, never>; Returns: Json };
       _sync_gym_chat_members: { Args: { p_gym_id: string }; Returns: number };
       _sync_source_rank: { Args: { p_source: string }; Returns: number };
@@ -6488,7 +6963,10 @@ export type Database = {
       _timekeeper_sheet: {
         Args: {
           p_match_id: string;
-          p_row: Database["public"]["Tables"]["match_timekeeper_codes"]["Row"];
+          p_row: Omit<
+            Database["public"]["Tables"]["match_timekeeper_codes"]["Row"],
+            Database["public"]["Tables"]["match_timekeeper_codes"]["ComputedFields"]
+          >;
           p_tk: string;
         };
         Returns: Json;
@@ -6677,6 +7155,72 @@ export type Database = {
         };
         Returns: Json;
       };
+      _unlisted_gym_groups: {
+        Args: { p_gym_id?: string; p_with_athletes?: boolean };
+        Returns: {
+          athlete_count: number;
+          city_label: string;
+          entries: Json;
+          entry_count: number;
+          group_id: string;
+          has_staff_claim: boolean;
+          likely_match: Json;
+          waiting_days: number;
+        }[];
+      };
+      _upload_reminder_angles: {
+        Args: { p_limit?: number; p_now: string };
+        Returns: {
+          bytes_confirmed: number;
+          decision: string;
+          ended_at: string;
+          film_window_until: string;
+          is_last: boolean;
+          match_id: string;
+          next_slot_after: number;
+          progress_pct: number;
+          recipient_id: string;
+          recipient_role: string;
+          reminder_case: string;
+          reminders_sent: number;
+          slot_at: string;
+          slot_index: number;
+          tz: string;
+        }[];
+      };
+      _upload_reminder_config: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      _upload_reminder_plan: {
+        Args: { p_limit?: number; p_now: string };
+        Returns: {
+          angles: Json;
+          is_last: boolean;
+          match_ids: string[];
+          match_label: string;
+          opponent_name: string;
+          primary_match_id: string;
+          progress_pct: number;
+          recipient_id: string;
+          recipient_role: string;
+          slot_key: string;
+          variant: string;
+        }[];
+      };
+      _upload_reminder_slot_at: {
+        Args: { p_end: string; p_slot: Json; p_tz: string };
+        Returns: string;
+      };
+      _upload_reminder_tz: {
+        Args: { p_athlete: string; p_default: string };
+        Returns: string;
+      };
+      _upload_reminder_valid_tz: { Args: { p_tz: string }; Returns: string };
+      _upload_reminders_active: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
+      };
       _valid_invite_token: { Args: { p_token: string }; Returns: boolean };
       _validate_arena_ranges: { Args: { p_merged: Json }; Returns: string };
       _validate_highlight_feedback: {
@@ -6716,6 +7260,7 @@ export type Database = {
         Args: { p_video_id: string };
         Returns: Json;
       };
+      accept_friend_request: { Args: { p_athlete_id: string }; Returns: Json };
       accept_join_invite: {
         Args: { p_gateway?: string; p_platform?: string; p_token: string };
         Returns: Json;
@@ -6728,9 +7273,17 @@ export type Database = {
         Args: { p_athlete_id: string; p_gym_id: string };
         Returns: undefined;
       };
+      admin_detach_athlete: {
+        Args: { p_athlete_id: string; p_gym_id: string };
+        Returns: Json;
+      };
       admin_get_server_setting: { Args: { p_key: string }; Returns: Json };
       admin_get_tk_metrics: {
         Args: { p_days?: number; p_view: string };
+        Returns: Json;
+      };
+      admin_get_unlisted_gym_group: {
+        Args: { p_gym_id: string };
         Returns: Json;
       };
       admin_invite_funnel: {
@@ -6766,6 +7319,24 @@ export type Database = {
           status: string;
           target_id: string;
           target_type: string;
+        }[];
+      };
+      admin_list_gym_merges: {
+        Args: { p_limit?: number };
+        Returns: {
+          actor_athlete_id: string;
+          actor_display_name: string;
+          athlete_count: number;
+          can_undo: boolean;
+          created_at: string;
+          merge_log_id: number;
+          merged_city_label: string;
+          merged_gym_id: string;
+          merged_gym_name: string;
+          target_gym_id: string;
+          target_gym_name: string;
+          undone_at: string;
+          via: string;
         }[];
       };
       admin_list_invite_attributions: {
@@ -6872,11 +7443,50 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: Json;
       };
+      admin_list_unlisted_gym_groups: {
+        Args: { p_limit?: number };
+        Returns: {
+          athlete_count: number;
+          city_label: string;
+          entries: Json;
+          entry_count: number;
+          group_id: string;
+          has_staff_claim: boolean;
+          likely_match: Json;
+          waiting_days: number;
+        }[];
+      };
+      admin_merge_gyms: {
+        Args: { p_entry_ids: string[]; p_target_gym_id: string };
+        Returns: Json;
+      };
+      admin_publish_gym: {
+        Args: {
+          p_city_label: string;
+          p_grant_manager?: boolean;
+          p_gym_id: string;
+          p_instagram?: string;
+          p_merge_entry_ids?: string[];
+          p_name: string;
+        };
+        Returns: Json;
+      };
       admin_remove_gym_manager: {
         Args: { p_athlete_id: string; p_gym_id: string };
         Returns: undefined;
       };
-      admin_renormalize_gyms: { Args: Record<PropertyKey, never>; Returns: number };
+      admin_remove_profile_photo: {
+        Args: { p_athlete_id: string; p_report_id?: string };
+        Returns: Json;
+      };
+      admin_rename_unlisted_gym: {
+        Args: { p_city_label?: string; p_gym_id: string; p_name: string };
+        Returns: Json;
+      };
+      admin_renormalize_gyms: {
+        Args: Record<PropertyKey, never>;
+        Returns: number;
+      };
       admin_replay_ratings: { Args: { p_dry_run?: boolean }; Returns: Json };
       admin_resolve_content_report: {
         Args: { p_note?: string; p_report_id: string; p_status: string };
@@ -6902,6 +7512,15 @@ export type Database = {
           platform_role: Database["public"]["Enums"]["platform_role"];
         }[];
       };
+      admin_set_app_version_policy: {
+        Args: {
+          p_message: string;
+          p_min_supported_version: string;
+          p_platform: string;
+          p_recommended_version: string;
+        };
+        Returns: undefined;
+      };
       admin_set_client_setting: {
         Args: { p_key: string; p_value: Json };
         Returns: Json;
@@ -6925,6 +7544,7 @@ export type Database = {
         Args: { p_key: string; p_value: Json };
         Returns: Json;
       };
+      admin_undo_gym_merge: { Args: { p_merge_log_id: number }; Returns: Json };
       answer_weight_flag: {
         Args: {
           p_match_id: string;
@@ -6934,6 +7554,7 @@ export type Database = {
         Returns: Json;
       };
       app_setting: { Args: { p_name: string }; Returns: string };
+      app_version_cmp: { Args: { a: string; b: string }; Returns: number };
       apply_highlight_regeneration: {
         Args: {
           p_ai_latency_ms: number;
@@ -7000,6 +7621,7 @@ export type Database = {
         Args: { p_file_size_bytes?: number; p_match_id: string };
         Returns: Json;
       };
+      cancel_friend_request: { Args: { p_athlete_id: string }; Returns: Json };
       cancel_session_match: { Args: { p_match_id: string }; Returns: Json };
       cancel_timekeeper_search: { Args: { p_match_id: string }; Returns: Json };
       check_opponent_weight: {
@@ -7142,6 +7764,10 @@ export type Database = {
         Args: { p_decision: string; p_match_id: string };
         Returns: Json;
       };
+      decline_friend_request: {
+        Args: { p_athlete_id: string; p_block?: boolean };
+        Returns: Json;
+      };
       decline_timekeeper_standby: {
         Args: { p_match_id: string };
         Returns: Json;
@@ -7234,6 +7860,19 @@ export type Database = {
         Args: { p_athlete_id: string };
         Returns: Json;
       };
+      get_athlete_public_highlights: {
+        Args: {
+          p_athlete_id: string;
+          p_before?: string;
+          p_before_id?: string;
+          p_limit?: number;
+        };
+        Returns: Json;
+      };
+      get_athlete_relationship: {
+        Args: { p_athlete_id: string };
+        Returns: Json;
+      };
       get_athlete_stats: {
         Args: { p_athlete_id: string };
         Returns: {
@@ -7295,6 +7934,7 @@ export type Database = {
           rating_before: number;
         }[];
       };
+      get_friend_requests: { Args: Record<PropertyKey, never>; Returns: Json };
       get_gym_athlete_detail: {
         Args: { p_athlete_id: string; p_gym_id: string };
         Returns: Json;
@@ -7415,6 +8055,7 @@ export type Database = {
         Returns: Json;
       };
       get_my_invite_stats: { Args: Record<PropertyKey, never>; Returns: Json };
+      get_my_inviter_gym: { Args: Record<PropertyKey, never>; Returns: Json };
       get_my_match_library: {
         Args: { p_before?: string; p_before_id?: string; p_limit?: number };
         Returns: Json;
@@ -7456,6 +8097,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      get_rankings_settings: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
       get_rating_stakes: {
         Args: { p_match_id?: string; p_opponent_id: string };
         Returns: Json;
@@ -7464,11 +8109,15 @@ export type Database = {
         Args: { p_limit?: number };
         Returns: {
           completed_at: string;
+          loser_id: string;
           loser_name: string;
+          loser_photo_url: string;
           match_id: string;
           match_type: string;
           result: string;
+          winner_id: string;
           winner_name: string;
+          winner_photo_url: string;
         }[];
       };
       get_scouting_matchup: { Args: { p_opponent_id: string }; Returns: Json };
@@ -7505,8 +8154,24 @@ export type Database = {
         Args: { p_city: string; p_country: string; p_region: string };
         Returns: string;
       };
-      gym_core_key: { Args: { p_city?: string; p_name: string }; Returns: string };
-      gym_normalizer_version: { Args: Record<PropertyKey, never>; Returns: number };
+      gym_city_suggestions: {
+        Args: { p_limit?: number };
+        Returns: {
+          city: string;
+          city_label: string;
+          country: string;
+          gym_count: number;
+          region: string;
+        }[];
+      };
+      gym_core_key: {
+        Args: { p_city?: string; p_name: string };
+        Returns: string;
+      };
+      gym_normalizer_version: {
+        Args: Record<PropertyKey, never>;
+        Returns: number;
+      };
       highlight_plan_deadline_seconds: {
         Args: Record<PropertyKey, never>;
         Returns: number;
@@ -7529,6 +8194,10 @@ export type Database = {
         Returns: boolean;
       };
       is_founder: { Args: Record<PropertyKey, never>; Returns: boolean };
+      is_friend_requests_enabled: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
+      };
       is_gym_manager: { Args: { p_gym_id: string }; Returns: boolean };
       is_highlight_rendering_enabled: {
         Args: Record<PropertyKey, never>;
@@ -7589,6 +8258,10 @@ export type Database = {
         Args: { p_match_id: string };
         Returns: Json;
       };
+      log_gym_city_unsupported: {
+        Args: { p_city_text: string; p_gym_name?: string };
+        Returns: undefined;
+      };
       log_highlight_share_event: {
         Args: { p_detail?: Json; p_highlight_id: string; p_step: string };
         Returns: undefined;
@@ -7624,10 +8297,6 @@ export type Database = {
         Args: { p_conversation_id: string };
         Returns: Json;
       };
-      mark_match_recording_saved: {
-        Args: { p_duration_ms: number; p_match_id: string; p_size_bytes: number };
-        Returns: Json;
-      };
       mark_highlight_seen: {
         Args: { p_highlight_id: string; p_version: number };
         Returns: undefined;
@@ -7640,12 +8309,24 @@ export type Database = {
         };
         Returns: Json;
       };
+      mark_match_recording_saved: {
+        Args: {
+          p_duration_ms: number;
+          p_match_id: string;
+          p_size_bytes: number;
+        };
+        Returns: Json;
+      };
       mark_practice_match: {
         Args: { p_event: string };
         Returns: {
           practice_match_completed_at: string;
           practice_match_offered_at: string;
         }[];
+      };
+      mark_public_highlight_seen: {
+        Args: { p_highlight_id: string; p_version: number };
+        Returns: undefined;
       };
       mark_timekeeper_request_opened: {
         Args: { p_request_id: string };
@@ -7678,7 +8359,10 @@ export type Database = {
         Args: { p_analysis: Json; p_technique_tags: Json; p_video_id: string };
         Returns: string;
       };
-      normalize_gym_name: { Args: { p_city?: string; p_name: string }; Returns: string };
+      normalize_gym_name: {
+        Args: { p_city?: string; p_name: string };
+        Returns: string;
+      };
       normalize_instagram_handle: { Args: { p: string }; Returns: string };
       notify_chunk_analyze: {
         Args: { p_chunk_id: string };
@@ -7792,6 +8476,7 @@ export type Database = {
         Args: { p_city_label: string; p_name: string };
         Returns: Json;
       };
+      preview_upload_reminders: { Args: { p_now?: string }; Returns: Json };
       prune_cron_job_run_details: {
         Args: { p_keep?: string };
         Returns: number;
@@ -7993,6 +8678,7 @@ export type Database = {
         Args: { p_match_id: string; p_query: string };
         Returns: Json;
       };
+      send_friend_request: { Args: { p_athlete_id: string }; Returns: Json };
       set_active_avatar: { Args: { p_avatar_id: string }; Returns: Json };
       set_athlete_role: {
         Args: {
@@ -8130,6 +8816,17 @@ export type Database = {
         };
         Returns: undefined;
       };
+      set_my_home_gym: {
+        Args: {
+          p_city_label?: string;
+          p_gym_id?: string;
+          p_instagram?: string;
+          p_mode: string;
+          p_name?: string;
+          p_staff_claim?: boolean;
+        };
+        Returns: Json;
+      };
       start_invite_booking: { Args: { p_challenge_id: string }; Returns: Json };
       start_match: { Args: { p_match_id: string }; Returns: Json };
       start_match_from_challenge: {
@@ -8147,6 +8844,10 @@ export type Database = {
       };
       swap_match_timekeeper: { Args: { p_match_id: string }; Returns: Json };
       sweep_match_video_pushes: {
+        Args: { p_limit?: number; p_now?: string };
+        Returns: number;
+      };
+      sweep_upload_reminders: {
         Args: { p_limit?: number; p_now?: string };
         Returns: number;
       };
