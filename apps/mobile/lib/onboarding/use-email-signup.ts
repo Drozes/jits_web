@@ -10,6 +10,8 @@ export const EMAIL_SIGNUP_COPY = {
   passwordHint: "At least 8 characters.",
   alreadyRegistered: "There’s already an account with this email.",
   signInInstead: "Sign in instead",
+  /** A sign-up call that threw instead of answering (never expected). */
+  unexpected: "Something went wrong. Try again.",
 } as const;
 
 /** Supabase's "User already registered" (and the `user_already_exists` wording). */
@@ -49,17 +51,22 @@ export function useEmailSignup(hasInvite: boolean) {
     inFlight.current = true;
     setSubmitting(true);
     setError(null);
-    await startSignupAttempt("gk");
-    const res = await signUp(email.trim(), password);
-    inFlight.current = false;
-    setSubmitting(false);
-    if (res.error) {
-      setError(isAlreadyRegistered(res.error.message) ? { kind: "registered" } : { kind: "other", message: res.error.message });
-      return null;
+    try {
+      await startSignupAttempt("gk");
+      const res = await signUp(email.trim(), password);
+      if (res.error) {
+        setError(isAlreadyRegistered(res.error.message) ? { kind: "registered" } : { kind: "other", message: res.error.message });
+        return null;
+      }
+      track("signup_submitted", { method: "email", needs_email_confirmation: res.needsEmailConfirmation, has_invite: hasInvite });
+      if (res.needsEmailConfirmation) setConfirmSent(true);
+      else router.replace(ONBOARDING_RESOLVER_HREF);
+    } catch {
+      setError({ kind: "other", message: EMAIL_SIGNUP_COPY.unexpected });
+    } finally {
+      inFlight.current = false;
+      setSubmitting(false);
     }
-    track("signup_submitted", { method: "email", needs_email_confirmation: res.needsEmailConfirmation, has_invite: hasInvite });
-    if (res.needsEmailConfirmation) setConfirmSent(true);
-    else router.replace(ONBOARDING_RESOLVER_HREF);
     return null;
   };
 
@@ -70,11 +77,16 @@ export function useEmailSignup(hasInvite: boolean) {
     if (error) setError(null);
   };
 
+  const editPassword = (v: string) => {
+    setPassword(v);
+    if (error) setError(null);
+  };
+
   return {
     email,
     setEmail: editEmail,
     password,
-    setPassword,
+    setPassword: editPassword,
     submitting,
     error,
     confirmSent,

@@ -2218,3 +2218,13 @@ _Row G. Clean Light look (L4) on the Dec 13 flow: consent layout 1, error state,
 - Invite path: welcome banner and Join Sam (new)
 - G-10
 - Reset password (new)
+
+## Addendum: S5 shipped strings (jits-643p.4, Dec 18)
+
+_Hand-written addendum, not produced by `gen_signup.py`: carry it over by hand if the deck is regenerated. Strings the S5 build (Welcome, Email, Agreement) shows that no board draws yet. Typographic apostrophes, as in the code._
+
+- Email (row E), inline negative alert when the address is already registered, followed by the Sign in instead link:
+- There’s already an account with this email.
+- Agreement (G-02), inline error in the pinned bar when the acceptance could not be saved for a reason the server did not explain (offline, timeout, an unexpected reply, a backend without the consent RPC, or a failed profile-row insert):
+- We couldn’t save your agreement. Check your connection and try again.
+- Source: `apps/mobile/lib/onboarding/use-email-signup.ts` (`EMAIL_SIGNUP_COPY.alreadyRegistered`), `apps/mobile/lib/onboarding/use-agreement-accept.ts` (`AGREEMENT_NETWORK_ERROR`).

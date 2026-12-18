@@ -22,7 +22,7 @@ jest.mock("@/components/layout/app-version-label", () => ({ AppVersionLabel: () 
 jest.mock("@/components/auth/AppleSignInButton", () => ({ AppleSignInButton: () => null }));
 jest.mock("@/lib/onboarding/use-signup-flow", () => ({ useRegisterLink: () => jest.fn() }));
 
-import LoginScreen from "@/app/(auth)/login";
+import LoginScreen, { loginEmailPrefill } from "@/app/(auth)/login";
 
 it("prefills the email passed by Sign in instead", () => {
   mockParams = { email: "ana@example.com" };
@@ -39,4 +39,21 @@ it("starts empty without the param (or with a repeated one)", () => {
   mockParams = { email: ["a@example.com", "b@example.com"] };
   render(<LoginScreen />);
   expect(screen.getByTestId("login-email").props.value).toBe("");
+});
+
+it("trims the param and caps it at 254 characters", () => {
+  mockParams = { email: "  ana@example.com \n" };
+  const { unmount } = render(<LoginScreen />);
+  expect(screen.getByTestId("login-email").props.value).toBe("ana@example.com");
+  unmount();
+  mockParams = { email: `${"a".repeat(300)}@example.com` };
+  render(<LoginScreen />);
+  expect(screen.getByTestId("login-email").props.value).toHaveLength(254);
+});
+
+it("loginEmailPrefill: empty for a missing, repeated or blank param", () => {
+  expect(loginEmailPrefill(undefined)).toBe("");
+  expect(loginEmailPrefill(["a@b.co"])).toBe("");
+  expect(loginEmailPrefill("   ")).toBe("");
+  expect(loginEmailPrefill(" a@b.co ")).toBe("a@b.co");
 });

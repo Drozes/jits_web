@@ -18,21 +18,25 @@ jest.mock("react-native-safe-area-context", () => ({
   ...jest.requireActual("react-native-safe-area-context"),
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
+let mockHasAthlete = true;
 jest.mock("@/lib/onboarding/use-onboarding-guard", () => ({
-  useOnboardingGuard: () => ({ status: "ready", resolved: "agreement", hasInvite: false }),
+  useOnboardingGuard: () => ({ status: "ready", resolved: "agreement", hasInvite: false, hasAthlete: mockHasAthlete }),
 }));
 const mockReplace = jest.fn();
 jest.mock("expo-router", () => ({ useRouter: () => ({ replace: mockReplace, push: jest.fn() }) }));
 const mockSignOut = jest.fn(() => Promise.resolve());
-jest.mock("@/lib/auth/hooks", () => ({ useAuth: () => ({ signOut: mockSignOut }) }));
+const mockUser = { id: "0123456789abcdef", email: "ana@example.com", user_metadata: {} };
+jest.mock("@/lib/auth/hooks", () => ({ useAuth: () => ({ signOut: mockSignOut, user: mockUser }) }));
 jest.mock("@/lib/supabase/client", () => ({ supabase: { tag: "client" } }));
 jest.mock("expo-application", () => ({ nativeApplicationVersion: "1.2.0" }));
 const mockTrack = jest.fn();
 jest.mock("@/lib/analytics", () => ({ track: (...a: unknown[]) => mockTrack(...a), trackOnce: jest.fn() }));
 const mockRecord = jest.fn();
+const mockEnsureRow = jest.fn();
 jest.mock("@jits/shared/api/onboarding", () => ({
   ...jest.requireActual("@jits/shared/api/onboarding"),
   recordLegalAcceptance: (...a: unknown[]) => mockRecord(...a),
+  ensureMyAthleteRow: (...a: unknown[]) => mockEnsureRow(...a),
 }));
 const mockDefer = jest.fn(() => Promise.resolve());
 jest.mock("@/lib/invites/pending-invite", () => ({ deferPushUntilFirstMatch: () => mockDefer() }));
@@ -56,7 +60,9 @@ function tickBoth() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockHasAthlete = true;
   mockRecord.mockResolvedValue(OK);
+  mockEnsureRow.mockResolvedValue({ ok: true, data: { created: true } });
   jest.spyOn(global, "requestAnimationFrame").mockImplementation((cb: FrameRequestCallback) => {
     cb(0);
     return 0;
@@ -122,6 +128,8 @@ it("accept records the bundle's versions, then holds push, tracks and goes to th
   expect(mockDefer).toHaveBeenCalledTimes(1);
   expect(mockTrack).toHaveBeenCalledWith("signup_consent_accepted", { error_shown: false });
   expect(mockReplace).toHaveBeenCalledWith("/onboarding");
+  // The guard found the row: no insert.
+  expect(mockEnsureRow).not.toHaveBeenCalled();
   expect(mockDefer.mock.invocationCallOrder[0]).toBeLessThan(mockReplace.mock.invocationCallOrder[0]);
 });
 
@@ -142,7 +150,9 @@ it.each([
     { code: "INVALID_ARGUMENTS", message: "These terms have been updated. Update the app and try again." },
     "These terms have been updated. Update the app and try again.",
   ],
-  [{ code: "ATHLETE_NOT_FOUND", message: "We couldn't find your profile. Try again." }, "We couldn't find your profile. Try again."],
+  [{ code: "NOT_AUTHORIZED", message: "Sign in again to continue." }, "Sign in again to continue."],
+  // An old backend without the RPC: never the developer copy, always the network copy.
+  [{ code: "RPC_MISSING", message: "This needs the latest backend." }, AGREEMENT_NETWORK_ERROR],
   [{ code: "UNKNOWN", message: "TypeError: Network request failed" }, AGREEMENT_NETWORK_ERROR],
   [{ code: "UNKNOWN", message: "Unexpected response from the server." }, AGREEMENT_NETWORK_ERROR],
 ])("a refusal (%o) fails closed with friendly copy and the button works again", async (error, copy) => {
@@ -161,6 +171,111 @@ it.each([
   await flush();
   expect(mockRecord).toHaveBeenCalledTimes(2);
   expect(screen.queryByText(copy)).toBeNull();
+  expect(mockReplace).toHaveBeenCalledWith("/onboarding");
+});
+
+it("RPC_MISSING never shows the developer copy", async () => {
+  mockRecord.mockResolvedValueOnce({ ok: false, error: { code: "RPC_MISSING", message: "This needs the latest backend." } });
+  render(<OnboardingAgreementScreen />);
+  tickBoth();
+  fireEvent.press(screen.getByTestId("agreement-continue"));
+  await flush();
+  expect(screen.queryByText("This needs the latest backend.")).toBeNull();
+  expect(screen.getByText(AGREEMENT_NETWORK_ERROR)).toBeTruthy();
+});
+
+describe("athlete-row insert fallback (spec 7.2 rule 2)", () => {
+  it("no row: inserts it as the old wizard does, then records", async () => {
+    mockHasAthlete = false;
+    render(<OnboardingAgreementScreen />);
+    tickBoth();
+    fireEvent.press(screen.getByTestId("agreement-continue"));
+    await flush();
+    expect(mockEnsureRow).toHaveBeenCalledWith({ tag: "client" }, { authUserId: mockUser.id, displayName: "ana" });
+    expect(mockEnsureRow.mock.invocationCallOrder[0]).toBeLessThan(mockRecord.mock.invocationCallOrder[0]);
+    expect(mockRecord).toHaveBeenCalledTimes(1);
+    expect(mockReplace).toHaveBeenCalledWith("/onboarding");
+  });
+
+  it("a row that already exists (unique-violation race) carries on to record", async () => {
+    mockHasAthlete = false;
+    mockEnsureRow.mockResolvedValueOnce({ ok: true, data: { created: false } });
+    render(<OnboardingAgreementScreen />);
+    tickBoth();
+    fireEvent.press(screen.getByTestId("agreement-continue"));
+    await flush();
+    expect(mockRecord).toHaveBeenCalledTimes(1);
+    expect(mockReplace).toHaveBeenCalledWith("/onboarding");
+  });
+
+  it("an insert failure shows friendly copy, records nothing, and the button works again", async () => {
+    mockHasAthlete = false;
+    mockEnsureRow.mockResolvedValueOnce({
+      ok: false,
+      error: { code: "RLS_VIOLATION", message: "new row violates row-level security policy" },
+    });
+    render(<OnboardingAgreementScreen />);
+    tickBoth();
+    fireEvent.press(screen.getByTestId("agreement-continue"));
+    await flush();
+    expect(screen.getByText(AGREEMENT_NETWORK_ERROR)).toBeTruthy();
+    expect(screen.queryByText(/row-level security/)).toBeNull();
+    expect(mockRecord).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(screen.getByTestId("agreement-continue").props.accessibilityState?.busy).toBe(false);
+    fireEvent.press(screen.getByTestId("agreement-continue"));
+    await flush();
+    expect(mockEnsureRow).toHaveBeenCalledTimes(2);
+    expect(mockReplace).toHaveBeenCalledWith("/onboarding");
+  });
+
+  it("once inserted, a second try does not insert again", async () => {
+    mockHasAthlete = false;
+    mockRecord.mockResolvedValueOnce({ ok: false, error: { code: "UNKNOWN", message: "offline" } });
+    render(<OnboardingAgreementScreen />);
+    tickBoth();
+    fireEvent.press(screen.getByTestId("agreement-continue"));
+    await flush();
+    fireEvent.press(screen.getByTestId("agreement-continue"));
+    await flush();
+    expect(mockEnsureRow).toHaveBeenCalledTimes(1);
+    expect(mockRecord).toHaveBeenCalledTimes(2);
+  });
+
+  it("a no_athlete refusal runs the fallback and records once more", async () => {
+    mockRecord.mockResolvedValueOnce({ ok: false, error: { code: "ATHLETE_NOT_FOUND", message: "We couldn't find your profile. Try again." } });
+    render(<OnboardingAgreementScreen />);
+    tickBoth();
+    fireEvent.press(screen.getByTestId("agreement-continue"));
+    await flush();
+    expect(mockEnsureRow).toHaveBeenCalledTimes(1);
+    expect(mockRecord).toHaveBeenCalledTimes(2);
+    expect(mockReplace).toHaveBeenCalledWith("/onboarding");
+  });
+
+  it("a second no_athlete stays on the screen with its copy (one retry only)", async () => {
+    const noAthlete = { ok: false, error: { code: "ATHLETE_NOT_FOUND", message: "We couldn't find your profile. Try again." } };
+    mockRecord.mockResolvedValueOnce(noAthlete).mockResolvedValueOnce(noAthlete);
+    render(<OnboardingAgreementScreen />);
+    tickBoth();
+    fireEvent.press(screen.getByTestId("agreement-continue"));
+    await flush();
+    expect(mockRecord).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("We couldn't find your profile. Try again.")).toBeTruthy();
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+});
+
+it("busy never sticks, even when a step throws", async () => {
+  mockDefer.mockRejectedValueOnce(new Error("storage full"));
+  render(<OnboardingAgreementScreen />);
+  tickBoth();
+  fireEvent.press(screen.getByTestId("agreement-continue"));
+  await flush();
+  expect(screen.getByText(AGREEMENT_NETWORK_ERROR)).toBeTruthy();
+  expect(screen.getByTestId("agreement-continue").props.accessibilityState?.busy).toBe(false);
+  fireEvent.press(screen.getByTestId("agreement-continue"));
+  await flush();
   expect(mockReplace).toHaveBeenCalledWith("/onboarding");
 });
 

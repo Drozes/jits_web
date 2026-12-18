@@ -157,6 +157,48 @@ it("Continue with email starts a G·K attempt and opens the Email screen", async
   expect(mockPush).toHaveBeenCalledWith("/onboarding/email");
 });
 
+it("a double tap on Continue with email opens the Email screen once", async () => {
+  let release: () => void = () => {};
+  mockStartAttempt.mockReturnValueOnce(new Promise<void>((r) => (release = r)));
+  render(<OnboardingWelcomeScreen />);
+  fireEvent.press(screen.getByTestId("welcome-email"));
+  fireEvent.press(screen.getByTestId("welcome-email"));
+  release();
+  await flush();
+  expect(mockStartAttempt).toHaveBeenCalledTimes(1);
+  expect(mockPush).toHaveBeenCalledTimes(1);
+});
+
+it("while an SSO runs, Continue with email is disabled and Apple shows busy", async () => {
+  let resolve: (v: unknown) => void = () => {};
+  mockAppleSignIn.mockReturnValue(new Promise((r) => (resolve = r)));
+  render(<OnboardingWelcomeScreen />);
+  fireEvent.press(screen.getByTestId("apple-native-button"));
+  await flush();
+  expect(screen.getByTestId("welcome-email").props.accessibilityState?.disabled).toBe(true);
+  expect(screen.getByTestId("welcome-apple").props.accessibilityState?.busy).toBe(true);
+  expect(screen.getByTestId("welcome-apple-spinner")).toBeTruthy();
+  fireEvent.press(screen.getByTestId("welcome-email"));
+  await flush();
+  expect(mockPush).not.toHaveBeenCalled();
+  resolve({ status: "cancelled" });
+  await flush();
+  expect(screen.getByTestId("welcome-email").props.accessibilityState?.disabled).toBe(false);
+  expect(screen.queryByTestId("welcome-apple-spinner")).toBeNull();
+});
+
+it("Google busy disables Continue with email too", async () => {
+  let resolve: (v: unknown) => void = () => {};
+  mockSignInWithGoogle.mockReturnValue(new Promise((r) => (resolve = r)));
+  render(<OnboardingWelcomeScreen />);
+  fireEvent.press(screen.getByTestId("welcome-google"));
+  await flush();
+  expect(screen.getByTestId("welcome-google").props.accessibilityState?.busy).toBe(true);
+  expect(screen.getByTestId("welcome-email").props.accessibilityState?.disabled).toBe(true);
+  resolve({ error: null, cancelled: true });
+  await flush();
+});
+
 it("Sign in opens Login", () => {
   render(<OnboardingWelcomeScreen />);
   fireEvent.press(screen.getByTestId("welcome-sign-in"));

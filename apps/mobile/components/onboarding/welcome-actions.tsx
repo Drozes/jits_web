@@ -1,8 +1,8 @@
 import * as React from "react";
-import { Text, View } from "react-native";
+import { ActivityIndicator, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import * as AppleAuthentication from "expo-apple-authentication";
-import { Button, BUTTON_HEIGHT } from "@/components/ui/elo-system/button";
+import { Button, BUTTON_HEIGHT, DISABLED_OPACITY } from "@/components/ui/elo-system/button";
 import { StatePressable } from "@/components/ui/state-pressable";
 import { GoogleMark } from "@/components/onboarding/google-mark";
 import { useAppleSignInAvailable } from "@/lib/auth/apple";
@@ -18,22 +18,39 @@ import { useResolvedColorScheme } from "@/lib/theme/use-theme";
  * secondary button with its mark, "Continue with email" as the one red CTA,
  * then the 44pt "Already have an account? Sign in" line to Login. No
  * challenge-code link here (owner decision Dec 18: Login only).
+ *
+ * While an SSO sign-in runs, its button shows busy (Apple's own button cannot
+ * draw a spinner, so it dims under one) and "Continue with email" is
+ * disabled; a double tap on "Continue with email" pushes Email once.
  */
 export function WelcomeActions() {
   const router = useRouter();
   const scheme = useResolvedColorScheme();
   const appleAvailable = useAppleSignInAvailable();
   const { busy, signIn } = useWelcomeSso();
+  const emailInFlight = React.useRef(false);
+  const appleBusy = busy === "apple";
 
   const continueWithEmail = async () => {
-    await startSignupAttempt("gk");
-    router.push(ONBOARDING_EMAIL_HREF);
+    if (emailInFlight.current || busy) return;
+    emailInFlight.current = true;
+    try {
+      await startSignupAttempt("gk");
+      router.push(ONBOARDING_EMAIL_HREF);
+    } finally {
+      emailInFlight.current = false;
+    }
   };
 
   return (
     <>
       {APPLE_SIGN_IN_ENABLED && appleAvailable ? (
-        <View testID="welcome-apple">
+        <View
+          testID="welcome-apple"
+          accessibilityState={{ busy: appleBusy }}
+          pointerEvents={appleBusy ? "none" : "auto"}
+          style={appleBusy ? { opacity: DISABLED_OPACITY } : undefined}
+        >
           <AppleAuthentication.AppleAuthenticationButton
             buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
             buttonStyle={
@@ -45,6 +62,11 @@ export function WelcomeActions() {
             style={{ width: "100%", height: BUTTON_HEIGHT }}
             onPress={() => void signIn("apple")}
           />
+          {appleBusy ? (
+            <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
+              <ActivityIndicator testID="welcome-apple-spinner" size="small" />
+            </View>
+          ) : null}
         </View>
       ) : null}
       <Button
@@ -55,7 +77,12 @@ export function WelcomeActions() {
         busy={busy === "google"}
         onPress={() => void signIn("google")}
       />
-      <Button testID="welcome-email" label="Continue with email" onPress={() => void continueWithEmail()} />
+      <Button
+        testID="welcome-email"
+        label="Continue with email"
+        disabled={busy !== null}
+        onPress={() => void continueWithEmail()}
+      />
       <StatePressable
         dim
         testID="welcome-sign-in"

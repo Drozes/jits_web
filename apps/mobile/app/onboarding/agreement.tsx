@@ -29,16 +29,16 @@ export const AGREEMENT_COPY = {
 export default function OnboardingAgreementScreen() {
   const guard = useOnboardingGuard("agreement");
   if (guard.status !== "ready") return <OnboardingLoading />;
-  return <AgreementStep />;
+  return <AgreementStep hasAthlete={guard.hasAthlete} />;
 }
 
-function AgreementStep() {
+function AgreementStep({ hasAthlete }: { hasAthlete: boolean }) {
   const insets = useSafeAreaInsets();
   const [terms, setTerms] = React.useState(false);
   const [waiver, setWaiver] = React.useState(false);
   const [errorAttempt, setErrorAttempt] = React.useState(0);
   const errorShown = React.useRef(false);
-  const { busy, error, accept } = useAgreementAccept();
+  const { busy, error, accept } = useAgreementAccept(hasAthlete);
   const both = terms && waiver;
 
   React.useEffect(() => {

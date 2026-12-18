@@ -19,6 +19,9 @@
  * without the RPC (an old database) is `RPC_MISSING`, so the caller fails
  * closed to the old signup.
  *
+ * `ensureMyAthleteRow(...)`: the Agreement step's athlete-row insert fallback
+ * (spec 7.2 rule 2), for the rare case the signup trigger's row is not visible.
+ *
  * Refusal HINTs of `record_legal_acceptance` (the S1 contract, see
  * `ONBOARDING_HINTS`): `not_authenticated`, `invalid_platform`,
  * `invalid_flow`, `invalid_app_version`, `no_athlete`, `consent_required`,
@@ -26,7 +29,13 @@
  */
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "../types/database";
-import { domainErrorFromHint, type DomainError, type DomainErrorCode, type Result } from "./errors";
+import {
+  domainErrorFromHint,
+  mapPostgrestError,
+  type DomainError,
+  type DomainErrorCode,
+  type Result,
+} from "./errors";
 import { isMissingRpcError } from "./film-room";
 
 type Client = SupabaseClient<Database>;
@@ -248,6 +257,62 @@ export async function getMyLegalAcceptance(supabase: Client): Promise<Result<MyL
     if (error) return { ok: false, error: mapOnboardingRpcError(error) };
     const parsed = parseMyLegalAcceptance(data);
     return parsed ? { ok: true, data: parsed } : { ok: false, error: UNEXPECTED };
+  } catch (err) {
+    return thrown(err);
+  }
+}
+
+/** The auth user fields `athleteFallbackDisplayName` reads (a Supabase `User` fits). */
+export interface FallbackNameUser {
+  id: string;
+  email?: string | null;
+  user_metadata?: Record<string, unknown> | null;
+}
+
+function metaText(meta: Record<string, unknown> | null | undefined, key: string): string | null {
+  const value = meta?.[key];
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
+}
+
+/**
+ * The display name the fallback row carries, in the signup trigger's order
+ * (jr_be `handle_new_user`): metadata display_name, "First Last", the email's
+ * local part, else `Athlete_<first 8 of the id>`. Capped at the column's 100.
+ * It is a derived label: the About step's names replace it.
+ */
+export function athleteFallbackDisplayName(user: FallbackNameUser): string {
+  const meta = user.user_metadata ?? null;
+  const fullName = [metaText(meta, "first_name"), metaText(meta, "last_name")].filter(Boolean).join(" ");
+  const local = (user.email ?? "").split("@")[0]?.trim() ?? "";
+  const name = metaText(meta, "display_name") || fullName || local || `Athlete_${user.id.slice(0, 8)}`;
+  return name.slice(0, 100);
+}
+
+export interface EnsureMyAthleteRowParams {
+  authUserId: string;
+  displayName: string;
+}
+
+/**
+ * Agreement's athlete-row insert fallback (spec 7.2 rule 2): inserts the
+ * signed-in user's row as the old wizard does (`auth_user_id` plus the
+ * required `display_name`; status takes its `pending` default; names, DOB,
+ * gender and weight are filled by the later steps). A unique violation
+ * (23505, `auth_user_id` is unique) means the row already exists, e.g. the
+ * trigger's row became visible meanwhile: that is success with
+ * `created: false`. Never throws.
+ */
+export async function ensureMyAthleteRow(
+  supabase: Client,
+  params: EnsureMyAthleteRowParams,
+): Promise<Result<{ created: boolean }>> {
+  try {
+    const { error } = await supabase
+      .from("athletes")
+      .insert({ auth_user_id: params.authUserId, display_name: params.displayName });
+    if (!error) return { ok: true, data: { created: true } };
+    if (error.code === "23505") return { ok: true, data: { created: false } };
+    return { ok: false, error: mapPostgrestError(error) };
   } catch (err) {
     return thrown(err);
   }

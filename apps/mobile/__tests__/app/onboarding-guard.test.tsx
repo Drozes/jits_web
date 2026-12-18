@@ -7,7 +7,7 @@
  * Source: apps/mobile/app/onboarding/*, lib/onboarding/use-onboarding-guard.ts
  */
 import * as React from "react";
-import { render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 let mockAuth: Record<string, unknown> = {};
@@ -28,10 +28,14 @@ const mockTrack = jest.fn();
 jest.mock("@/lib/analytics", () => ({ track: (...a: unknown[]) => mockTrack(...a), trackOnce: jest.fn() }));
 const mockGetPublicFlags = jest.fn();
 const mockGetMyLegalAcceptance = jest.fn();
+const mockEnsureRow = jest.fn();
+const mockRecord = jest.fn();
 jest.mock("@jits/shared/api/onboarding", () => ({
   ...jest.requireActual("@jits/shared/api/onboarding"),
   getPublicFlags: (...a: unknown[]) => mockGetPublicFlags(...a),
   getMyLegalAcceptance: (...a: unknown[]) => mockGetMyLegalAcceptance(...a),
+  ensureMyAthleteRow: (...a: unknown[]) => mockEnsureRow(...a),
+  recordLegalAcceptance: (...a: unknown[]) => mockRecord(...a),
 }));
 const mockGetCurrentAthleteResult = jest.fn();
 jest.mock("@jits/shared/api/queries", () => ({
@@ -120,6 +124,20 @@ it("a missing athlete row is read once more before resolving to Agreement", asyn
   render(<OnboardingAgreementScreen />);
   await waitFor(() => expect(screen.getByTestId("onboarding-agreement")).toBeTruthy());
   expect(mockGetCurrentAthleteResult).toHaveBeenCalledWith({}, "u1");
+});
+
+it("a row still missing after the retry: Agreement inserts it before recording", async () => {
+  mockAuth = { ...mockAuth, athlete: null };
+  mockEnsureRow.mockResolvedValue({ ok: true, data: { created: true } });
+  mockRecord.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "stop here" } });
+  render(<OnboardingAgreementScreen />);
+  await waitFor(() => expect(screen.getByTestId("onboarding-agreement")).toBeTruthy());
+  fireEvent.press(screen.getByTestId("consent-terms"));
+  fireEvent.press(screen.getByTestId("consent-waiver"));
+  fireEvent.press(screen.getByTestId("agreement-continue"));
+  await act(async () => {});
+  expect(mockEnsureRow).toHaveBeenCalledWith({}, { authUserId: "u1", displayName: "Athlete_u1" });
+  expect(mockRecord).toHaveBeenCalledTimes(1);
 });
 
 it("signed out: Welcome renders", async () => {

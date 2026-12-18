@@ -27,6 +27,14 @@ import { useRegisterLink } from "@/lib/onboarding/use-signup-flow";
  *   - Plate-wrapped email + password form
  *   - Primary CTA (Sign In), secondary register link, tertiary forgot link
  */
+/** The longest email address (RFC 5321); a longer param is cut, not trusted. */
+const MAX_EMAIL_LENGTH = 254;
+
+/** Login's `email` search param as the field's start value: trimmed and capped; "" when absent or repeated. */
+export function loginEmailPrefill(param: unknown): string {
+  return typeof param === "string" ? param.trim().slice(0, MAX_EMAIL_LENGTH) : "";
+}
+
 export default function LoginScreen() {
   const router = useRouter();
   // Register: /signup (flag off) or the new Welcome (flag on), specs/signup-gk 6.2.
@@ -34,7 +42,7 @@ export default function LoginScreen() {
   const { user, isLoading: authLoading, signIn } = useAuth();
   // The new Email screen's "Sign in instead" passes the address it tried.
   const { email: prefillEmail } = useLocalSearchParams<{ email?: string }>();
-  const [email, setEmail] = React.useState(typeof prefillEmail === "string" ? prefillEmail : "");
+  const [email, setEmail] = React.useState(() => loginEmailPrefill(prefillEmail));
   const [password, setPassword] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [googleSubmitting, setGoogleSubmitting] = React.useState(false);

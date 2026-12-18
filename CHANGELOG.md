@@ -15,6 +15,18 @@
 - `__tests__/app/onboarding-guard.test.tsx`: mocks the safe-area insets, now that the step screens are real.
 - `__tests__/components/ui/color-semantics-guard.test.ts`: allowlists `components/onboarding/email-field.tsx` (the invalid field edge and its error line, a negative).
 
+### Mobile: signup G·K S5 review fixes (jits-643p.4; behind `signup_gk`)
+
+**Added**
+- `packages/shared/src/api/onboarding.ts`: `ensureMyAthleteRow(supabase, { authUserId, displayName })`, the Agreement step's athlete-row insert fallback (spec 7.2 rule 2; `auth_user_id` and `display_name`, status takes its `pending` default; a unique violation, 23505, reads as an existing row), and `athleteFallbackDisplayName(user)` (the signup trigger's order: metadata display_name, first and last name, email local part, `Athlete_<id8>`). Tests in `onboarding.test.ts`.
+
+**Changed**
+- `apps/mobile/lib/onboarding/use-agreement-accept.ts`: inserts the athlete row before recording when the guard found none (`useOnboardingGuard` ready state now carries `hasAthlete`), and after a `no_athlete` refusal runs the fallback and records once more. `RPC_MISSING` shows the connection message instead of developer copy (the code is kept for logging). Busy is cleared in a `finally`.
+- `apps/mobile/lib/onboarding/use-email-signup.ts`: submit body in try/finally (a throw shows "Something went wrong. Try again." and Continue works again); editing the password clears the error too.
+- `apps/mobile/components/onboarding/welcome-actions.tsx`: "Continue with email" ignores a double tap and is disabled while an SSO runs; Apple's button dims under a spinner while its sign-in runs.
+- `apps/mobile/app/(auth)/login.tsx`: the `email` prefill is trimmed and capped at 254 characters (`loginEmailPrefill`).
+- `design/native-screens/proposals/2026-12-13-signup/COPY-DECK.md`: S5 addendum with the already-registered and agreement-save strings.
+
 ### Mobile: signup G·K wave 1 integration (epic jits-643p: S2, S3, S4)
 
 **Changed**

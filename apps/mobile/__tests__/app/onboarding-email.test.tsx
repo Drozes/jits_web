@@ -143,6 +143,32 @@ it("another error shows its message inline, without Sign in instead, and clears 
   expect(screen.queryByText("Password is too weak")).toBeNull();
 });
 
+it("an error also clears when the password is edited", async () => {
+  mockSignUp.mockResolvedValue({ error: { message: "User already registered" }, needsEmailConfirmation: false });
+  render(<OnboardingEmailScreen />);
+  fill("ana@example.com", "trainhard8");
+  fireEvent.press(screen.getByTestId("email-continue"));
+  await flush();
+  expect(screen.getByText(EMAIL_SIGNUP_COPY.alreadyRegistered)).toBeTruthy();
+  fireEvent.changeText(screen.getByTestId("password-input"), "trainhard9");
+  expect(screen.queryByText(EMAIL_SIGNUP_COPY.alreadyRegistered)).toBeNull();
+});
+
+it("a sign-up that throws shows friendly copy and Continue works again", async () => {
+  mockSignUp.mockRejectedValueOnce(new Error("TypeError: Network request failed"));
+  render(<OnboardingEmailScreen />);
+  fill("ana@example.com", "trainhard8");
+  fireEvent.press(screen.getByTestId("email-continue"));
+  await flush();
+  expect(screen.getByText(EMAIL_SIGNUP_COPY.unexpected)).toBeTruthy();
+  expect(screen.queryByText(/Network request failed/)).toBeNull();
+  mockSignUp.mockResolvedValueOnce({ error: null, needsEmailConfirmation: false });
+  fireEvent.press(screen.getByTestId("email-continue"));
+  await flush();
+  expect(mockSignUp).toHaveBeenCalledTimes(2);
+  expect(mockReplace).toHaveBeenCalledWith("/onboarding");
+});
+
 it("a second Continue while signing up is ignored", async () => {
   let resolve: (v: unknown) => void = () => {};
   mockSignUp.mockReturnValue(new Promise((r) => (resolve = r)));
