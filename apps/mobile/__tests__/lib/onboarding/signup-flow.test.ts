@@ -46,10 +46,23 @@ it("a signed-out launch clears the latch (the sign-out stand-in)", async () => {
   expect(await AsyncStorage.getItem(SIGNUP_LATCH_KEY)).toBeNull();
 });
 
-it("pending, flag on, legacy latch: stays legacy (PM9)", async () => {
+it("pending, flag on, legacy latch: stays legacy (PM9), and the event says the latch decided", async () => {
   await writeSignupLatch({ flow: "legacy", authUserId: "u1", at: NOW.toISOString() });
   const d = await decideSignupFlow({ flag: ON, audience: "pending", authUserId: "u1", now: NOW });
-  expect(d.flow).toBe("legacy");
+  expect(d).toEqual({ flow: "legacy", source: "latch" });
+  expect(mockTrackOnce).toHaveBeenCalledWith("signup_flow_resolved", "signup_flow_resolved", {
+    flow: "legacy",
+    source: "latch",
+  });
+});
+
+it("a latch that agrees with the flag keeps the flag's source", async () => {
+  await writeSignupLatch({ flow: "gk", authUserId: "u1", at: NOW.toISOString() });
+  const on = await decideSignupFlow({ flag: ON, audience: "pending", authUserId: "u1", now: NOW });
+  expect(on).toEqual({ flow: "gk", source: "remote" });
+  await writeSignupLatch({ flow: "legacy", authUserId: "u1", at: NOW.toISOString() });
+  const off = await decideSignupFlow({ flag: OFF, audience: "pending", authUserId: "u1", now: NOW });
+  expect(off).toEqual({ flow: "legacy", source: "cache" });
 });
 
 it("pending, flag off: legacy whatever the latch, and the legacy latch is bound", async () => {

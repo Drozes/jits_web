@@ -19,7 +19,8 @@ import type { AnalyticsEventProps } from "@jits/shared/analytics";
  * the theme through the root dip. Icon only, so Dynamic Type leaves it alone.
  * A real change tracks `theme_changed` with the required `surface` once the
  * choice is saved (`setPreference` resolves; it never rejects); a tap on the
- * current choice tracks nothing.
+ * current choice, or a quick repeat tap before the selection redraws,
+ * tracks nothing.
  */
 export const THEME_SWITCH_OPTIONS: readonly {
   value: ThemePreference;
@@ -75,7 +76,9 @@ export function ThemeSwitch({
               onPress={() => {
                 if (checked) return;
                 void haptics.select();
-                void setPreference(value).then(() => track("theme_changed", { preference: value, surface }));
+                void setPreference(value).then((changed) => {
+                  if (changed) track("theme_changed", { preference: value, surface });
+                });
               }}
               className={cn(
                 "items-center justify-center",

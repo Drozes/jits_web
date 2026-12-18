@@ -77,7 +77,9 @@ function ThemeSwitcherRow() {
               onPress={() => {
                 if (active) return;
                 // Tracked once the choice is saved (setPreference never rejects).
-                void setPreference(value).then(() => track("theme_changed", { preference: value, surface: "profile" }));
+                void setPreference(value).then((changed) => {
+                  if (changed) track("theme_changed", { preference: value, surface: "profile" });
+                });
               }}
               hitSlop={{ top: 10, bottom: 10 }}
               accessibilityRole="radio"

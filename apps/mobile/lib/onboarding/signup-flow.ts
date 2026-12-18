@@ -10,9 +10,11 @@
  *    on the old flow), and the latch is bound to this auth user.
  *  - Active: no signup; the latch is cleared (activation).
  *
- * `signup_flow_resolved` is sent once per launch for signed-out or pending users.
+ * `signup_flow_resolved` is sent once per launch for signed-out or pending
+ * users, with `source: "latch"` when the latch decided against the flag
+ * (owner decision 2026-12-18, spec section 10).
  */
-import type { SignupFlagSource, SignupFlow } from "@jits/shared/analytics";
+import type { SignupFlow, SignupFlowSource } from "@jits/shared/analytics";
 import { trackOnce } from "@/lib/analytics";
 import { applySignupLatch, clearSignupLatch, readSignupLatch, writeSignupLatch } from "./latch";
 import type { SignupFlagResolution } from "./signup-flow-flag";
@@ -21,7 +23,8 @@ export type SignupAudience = "signed-out" | "pending" | "active";
 
 export interface SignupFlowDecision {
   flow: SignupFlow;
-  source: SignupFlagSource;
+  /** The flag's source, or `"latch"` when the latch overrode the flag. */
+  source: SignupFlowSource;
 }
 
 export function signupAudience(state: { signedIn: boolean; athleteStatus: string | null | undefined }): SignupAudience {
@@ -58,6 +61,8 @@ export async function decideSignupFlow(input: {
     flow = applied.flow;
     if (applied.write) await writeSignupLatch(applied.write);
   }
-  trackOnce("signup_flow_resolved", "signup_flow_resolved", { flow, source: flag.source });
-  return { flow, source: flag.source };
+  const flagFlow: SignupFlow = flag.enabled ? "gk" : "legacy";
+  const source: SignupFlowSource = flow === flagFlow ? flag.source : "latch";
+  trackOnce("signup_flow_resolved", "signup_flow_resolved", { flow, source });
+  return { flow, source };
 }

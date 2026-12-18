@@ -39,6 +39,9 @@ export function useThemedTokens(): ColorTokens {
  * default); `resolved` is the scheme on screen. `setPreference` saves the
  * choice and changes the theme through the root dip (`ThemeChangeContext`,
  * mounted by `ThemeProvider`); a tap on the current choice does nothing.
+ * It resolves `true` once a real change is saved and `false` for a no-op (the
+ * same value again, a quick repeat tap included), so callers track only real
+ * changes.
  */
 export function useThemePreference() {
   const { colorScheme } = useColorScheme();
@@ -47,11 +50,15 @@ export function useThemePreference() {
   const change = React.useContext(ThemeChangeContext);
 
   const setPreference = React.useCallback(
-    async (pref: ThemePreference) => {
-      if (pref === getThemePreference()) return;
-      if (change) return change(pref);
+    async (pref: ThemePreference): Promise<boolean> => {
+      if (pref === getThemePreference()) return false;
+      if (change) {
+        await change(pref);
+        return true;
+      }
       await storeThemePreference(pref);
       applyColorScheme(pref);
+      return true;
     },
     [change],
   );

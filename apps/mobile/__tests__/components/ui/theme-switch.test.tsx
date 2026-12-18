@@ -157,6 +157,17 @@ describe("ThemeSwitch", () => {
     expect(mockTrack).toHaveBeenLastCalledWith("theme_changed", { preference: "system", surface: "welcome" });
   });
 
+  it("a quick repeat tap on the same choice before the redraw tracks once", async () => {
+    await mount(<ThemeSwitch surface="welcome" />);
+    await act(async () => {
+      const dark = screen.getByTestId("theme-switch-dark");
+      fireEvent.press(dark);
+      fireEvent.press(dark);
+    });
+    expect(mockTrack).toHaveBeenCalledTimes(1);
+    expect(mockTrack).toHaveBeenCalledWith("theme_changed", { preference: "dark", surface: "welcome" });
+  });
+
   it("tracks theme_changed only once the choice is saved", async () => {
     await mount(<ThemeSwitch surface="welcome" />);
     let release: (() => void) | undefined;

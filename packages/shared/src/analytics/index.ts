@@ -10,6 +10,7 @@ export {
   type OnboardingStep,
   type SetupStep,
   type SignupFlagSource,
+  type SignupFlowSource,
   type SignupFlow,
   type ThemePreferenceValue,
 } from "./events";

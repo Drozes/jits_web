@@ -28,6 +28,12 @@ export type SetupStep = "tos" | "identity" | "training";
 export type SignupFlow = "legacy" | "gk";
 /** Where the flag value came from (spec 6.1 resolution order). */
 export type SignupFlagSource = "override" | "remote" | "cache" | "default";
+/**
+ * What decided the flow for `signup_flow_resolved`: the flag's source, or
+ * `"latch"` when the signup latch overrode the flag (flag on, an old-flow
+ * signup already in progress kept on the old flow; spec 6.4).
+ */
+export type SignupFlowSource = SignupFlagSource | "latch";
 /** The new flow's screens (spec section 5). */
 export type OnboardingStep = "welcome" | "email" | "agreement" | "about" | "game" | "train" | "done";
 export type ThemePreferenceValue = "system" | "light" | "dark";
@@ -42,7 +48,7 @@ export interface AnalyticsEventMap {
   athlete_activated: { source: "profile_setup" | "invite_setup" | "onboarding"; free_agent: boolean };
   push_permission_result: { granted: boolean };
   // Signup G·K (specs/signup-gk section 10)
-  signup_flow_resolved: { flow: SignupFlow; source: SignupFlagSource };
+  signup_flow_resolved: { flow: SignupFlow; source: SignupFlowSource };
   onboarding_step_viewed: { step: OnboardingStep; step_index: number; has_invite: boolean };
   signup_consent_accepted: { error_shown: boolean };
   push_priming_choice: { choice: "turn_on" | "not_now" };
