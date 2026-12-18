@@ -1,7 +1,7 @@
 import * as React from "react";
 import { ScrollView, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import { OnboardingLoading } from "@/components/onboarding/onboarding-placeholder";
+import { OnboardingLoading } from "@/components/onboarding/onboarding-loading";
 import { TrainCityGroup } from "@/components/onboarding/train-city-group";
 import { TrainGymGroup } from "@/components/onboarding/train-gym-group";
 import { InstagramField } from "@/components/profile-setup/instagram-field";

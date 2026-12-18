@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import { OnboardingLoading } from "@/components/onboarding/onboarding-placeholder";
+import { OnboardingLoading } from "@/components/onboarding/onboarding-loading";
 import { AboutFields } from "@/components/onboarding/about-fields";
 import { PhotoAvatar } from "@/components/onboarding/photo-avatar";
 import { StepScreen } from "@/components/onboarding/step-screen";

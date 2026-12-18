@@ -8,7 +8,7 @@ import { StepBar } from "@/components/ui/elo-system/step-bar";
 import { AgreementSignOut } from "@/components/onboarding/agreement-sign-out";
 import { ConsentBlock } from "@/components/onboarding/consent-block";
 import { ConsentVersionLine } from "@/components/onboarding/consent-waiver";
-import { OnboardingLoading } from "@/components/onboarding/onboarding-placeholder";
+import { OnboardingLoading } from "@/components/onboarding/onboarding-loading";
 import { useAgreementAccept } from "@/lib/onboarding/use-agreement-accept";
 import { useOnboardingGuard } from "@/lib/onboarding/use-onboarding-guard";
 

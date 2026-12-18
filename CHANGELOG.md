@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Mobile: signup G·K S5 integration (epic jits-643p)
+
+**Changed**
+- `apps/mobile/components/onboarding/onboarding-loading.tsx` (new): `OnboardingLoading` moved out of `onboarding-placeholder.tsx`; the resolver and every step screen import it from here.
+- `apps/mobile/app/(auth)/login.tsx`: S5's `email` prefill sits on S8's login, which redirects a signed-in user only through `useSignedInRedirect()`.
+
+**Removed**
+- `apps/mobile/components/onboarding/onboarding-placeholder.tsx` and its `OnboardingPlaceholder`: every step screen (S5 to S7) is real now.
+
 ### Mobile: signup G·K review follow-ups (epic jits-643p)
 
 **Added**

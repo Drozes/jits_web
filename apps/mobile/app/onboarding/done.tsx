@@ -1,7 +1,7 @@
 import * as React from "react";
 import { BackHandler, ScrollView, View } from "react-native";
 import { Stack } from "expo-router";
-import { OnboardingLoading } from "@/components/onboarding/onboarding-placeholder";
+import { OnboardingLoading } from "@/components/onboarding/onboarding-loading";
 import { PUSH_PRIMING_COPY, PushPrimingCard } from "@/components/onboarding/push-priming-card";
 import { StartingNumber } from "@/components/onboarding/starting-number";
 import { Button } from "@/components/ui/elo-system/button";

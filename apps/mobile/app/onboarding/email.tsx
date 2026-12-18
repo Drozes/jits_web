@@ -6,7 +6,7 @@ import { ChevronLeft } from "lucide-react-native";
 import { Button, DISABLED_OPACITY } from "@/components/ui/elo-system/button";
 import { PinnedCtaBar } from "@/components/ui/elo-system/pinned-cta-bar";
 import { StatePressable } from "@/components/ui/state-pressable";
-import { OnboardingLoading } from "@/components/onboarding/onboarding-placeholder";
+import { OnboardingLoading } from "@/components/onboarding/onboarding-loading";
 import { EmailConfirmFallback } from "@/components/onboarding/email-confirm-fallback";
 import { EmailField } from "@/components/onboarding/email-field";
 import { EmailSignupError } from "@/components/onboarding/email-signup-error";

@@ -2,7 +2,7 @@ import * as React from "react";
 import { View } from "react-native";
 import { useRouter } from "expo-router";
 import { formatInstagramHandle, isValidInstagramInput, normalizeInstagramHandle } from "@jits/shared/utils";
-import { OnboardingLoading } from "@/components/onboarding/onboarding-placeholder";
+import { OnboardingLoading } from "@/components/onboarding/onboarding-loading";
 import { StepScreen } from "@/components/onboarding/step-screen";
 import { WeightField } from "@/components/onboarding/weight-field";
 import { InstagramField } from "@/components/profile-setup/instagram-field";

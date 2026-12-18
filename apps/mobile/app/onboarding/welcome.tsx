@@ -2,7 +2,7 @@ import * as React from "react";
 import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PinnedCtaBar } from "@/components/ui/elo-system/pinned-cta-bar";
-import { OnboardingLoading } from "@/components/onboarding/onboarding-placeholder";
+import { OnboardingLoading } from "@/components/onboarding/onboarding-loading";
 import { WelcomeActions } from "@/components/onboarding/welcome-actions";
 import { WelcomeHero } from "@/components/onboarding/welcome-hero";
 import { useOnboardingGuard } from "@/lib/onboarding/use-onboarding-guard";

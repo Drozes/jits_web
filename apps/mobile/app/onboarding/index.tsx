@@ -1,4 +1,4 @@
-import { OnboardingLoading } from "@/components/onboarding/onboarding-placeholder";
+import { OnboardingLoading } from "@/components/onboarding/onboarding-loading";
 import { useOnboardingGuard } from "@/lib/onboarding/use-onboarding-guard";
 
 /**
