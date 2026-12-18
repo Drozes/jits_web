@@ -82,6 +82,7 @@ import { __setAppStackOnTabsForTests } from "@/lib/deep-links/tab-root-route";
 import * as h from "@/lib/notifications/handlers";
 import { dropsDuringMatch, holdsDuringMatch } from "@/lib/notifications/handlers";
 import * as store from "@/lib/video/match-upload-store";
+import { subscribeFriendRequestsChanged } from "@/lib/friends/friend-requests-signal";
 
 let seq = 0;
 function response(data: unknown, identifier = `n-${++seq}`) {
@@ -1306,5 +1307,80 @@ describe("upload reminder pushes (jits-8pyo, jr_be-1m4s)", () => {
     // A paused job is not running: remind.
     store.setMatchUpload(A, { status: "paused" });
     expect((await handler({ request: { content: { data: one() } } })).shouldShowBanner).toBe(true);
+  });
+});
+
+describe("friend request pushes (PFA Track 3, M-3)", () => {
+  const OTHER = "0c1d2e3f-4a5b-4c6d-8e7f-998877665544";
+  const PROFILE = `/athlete/${OTHER}`;
+  /** As jr_be BE-B builds it: type "friend", kind, athlete_id and the profile link. */
+  const friend = (kind: string, extra: Record<string, unknown> = {}) => ({
+    type: "friend",
+    kind,
+    athlete_id: OTHER,
+    profile_href: PROFILE,
+    ...extra,
+  });
+  const foreground = () =>
+    mockSetHandler.mock.calls[mockSetHandler.mock.calls.length - 1][0].handleNotification as (
+      n: unknown,
+    ) => Promise<Record<string, boolean>>;
+  let signals = 0;
+  let unsubscribe: () => void = () => {};
+
+  beforeEach(async () => {
+    signals = 0;
+    unsubscribe = subscribeFriendRequestsChanged(() => {
+      signals += 1;
+    });
+    markNotificationRouterReady();
+    await flush();
+  });
+  afterEach(() => unsubscribe());
+
+  it.each(["friend_request", "friend_accepted"])("%s opens the other athlete's profile via profile_href", (kind) => {
+    expect(notificationTarget(friend(kind))).toBe(PROFILE);
+    expect(h.isFriendRequestNotification(friend(kind))).toBe(true);
+    tap(friend(kind));
+    expect(mockPush).toHaveBeenCalledWith(PROFILE);
+    expect(mockPush).toHaveBeenCalledTimes(1);
+  });
+
+  it("a malformed profile_href goes nowhere", () => {
+    expect(notificationTarget(friend("friend_request", { profile_href: "/athlete/x" }))).toBeNull();
+    expect(notificationTarget(friend("friend_accepted", { profile_href: `https://evil.example${PROFILE}` }))).toBeNull();
+  });
+
+  it("other friend pushes (a friend on the mat) are not friend request pushes", () => {
+    expect(h.isFriendRequestNotification({ type: "friend", arena_href: "/arena?athlete=a1" })).toBe(false);
+    expect(h.isFriendRequestNotification({ type: "invite", kind: "friend_request", profile_href: PROFILE })).toBe(false);
+    expect(h.isFriendRequestNotification(null)).toBe(false);
+  });
+
+  it("arriving in the foreground refreshes the open requests and keeps its banner", async () => {
+    const res = await foreground()({ request: { content: { data: friend("friend_request") } } });
+    expect(signals).toBe(1);
+    expect(res.shouldShowBanner).toBe(true);
+    await foreground()({ request: { content: { data: friend("friend_accepted") } } });
+    expect(signals).toBe(2);
+    await foreground()({ request: { content: { data: HIGHLIGHT_PUSH } } });
+    expect(signals).toBe(2);
+  });
+
+  it("a routed tap refreshes the open requests too", () => {
+    tap(friend("friend_request"));
+    expect(signals).toBe(1);
+  });
+
+  it("tapped during a match it is held, never dropped, and opens after the exit", async () => {
+    const leave = enterMatch();
+    expect(holdsDuringMatch(friend("friend_request"))).toBe(true);
+    expect(dropsDuringMatch(friend("friend_request"))).toBe(false);
+    tap(friend("friend_accepted"), "friend-held");
+    expect(mockPush).not.toHaveBeenCalled();
+    leave();
+    await tick();
+    expect(mockPush).toHaveBeenCalledWith(PROFILE);
+    expect(mockPush).toHaveBeenCalledTimes(1);
   });
 });

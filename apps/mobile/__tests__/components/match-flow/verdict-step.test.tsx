@@ -79,6 +79,19 @@ jest.mock("@jits/shared/api/highlight-share", () => ({
   getHighlightFlags: (...a: unknown[]) => mockGetFlags(...a),
 }));
 
+// The friend prompt (PFA M-3) is covered in friend-prompt.test.tsx; here only
+// what the verdict hands it. Timekeeper mode's own verdict never draws it.
+let mockFriendPromptProps: { eligible: boolean; opponent: { athleteId: string } } | null = null;
+jest.mock("@/components/match-flow/verdict/friend-prompt-row", () => ({
+  FriendPromptRow: (p: { eligible: boolean; opponent: { athleteId: string } }) => {
+    mockFriendPromptProps = p;
+    return null;
+  },
+}));
+jest.mock("@/components/match-flow/verdict/verdict-timekeeper-mode", () => ({
+  VerdictTimekeeperMode: () => null,
+}));
+
 import { Share } from "react-native";
 import { VerdictStep } from "@/components/match-flow/verdict/verdict-step";
 import { __resetHeaderEloForTests, lastVerdictOutcome, wasRatingWatched } from "@/lib/rating/header-elo";
@@ -833,5 +846,35 @@ describe("the header rating's verdict record", () => {
     await flush();
     expect(lastVerdictOutcome("me")).toBeNull();
     expect(wasRatingWatched("me", 1526)).toBe(false);
+  });
+});
+
+describe("the friend prompt (PFA M-3, SHIP-FR-11)", () => {
+  beforeEach(() => {
+    mockFriendPromptProps = null;
+  });
+
+  it("eligible once both athletes confirmed", async () => {
+    renderVerdict({ confirmedAthleteIds: ["me", "opp"], opponent: { athleteId: "opp", displayName: "Mina Park", photoUrl: "p.jpg" } });
+    await flush();
+    expect(mockFriendPromptProps).toMatchObject({ eligible: true, opponent: { athleteId: "opp", displayName: "Mina Park", photoUrl: "p.jpg" } });
+  });
+
+  it.each([[[] as string[]], [["me"]], [["opp"]]])("not eligible while a confirmation is missing (%j)", async (ids) => {
+    renderVerdict({ confirmedAthleteIds: ids });
+    await flush();
+    expect(mockFriendPromptProps?.eligible).toBe(false);
+  });
+
+  it("not eligible on a disputed result", async () => {
+    renderVerdict({ confirmedAthleteIds: ["me", "opp"], matchStatus: "disputed" });
+    await flush();
+    expect(mockFriendPromptProps?.eligible).toBe(false);
+  });
+
+  it("never drawn in timekeeper mode", async () => {
+    renderVerdict({ confirmedAthleteIds: ["me", "opp"], payoffRule: "first_view" });
+    await flush();
+    expect(mockFriendPromptProps).toBeNull();
   });
 });
