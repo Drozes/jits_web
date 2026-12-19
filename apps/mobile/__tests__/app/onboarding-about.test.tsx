@@ -9,7 +9,7 @@
  * components/onboarding/dob-chip.tsx
  */
 import * as React from "react";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 
 let mockAuth: Record<string, unknown> = {};
@@ -34,7 +34,7 @@ jest.mock("@/lib/profile/use-profile-photo-upload", () => ({
 
 import OnboardingAboutScreen from "@/app/onboarding/about";
 import { DOB_CHIP_MAX_FONT_SCALE } from "@/components/onboarding/dob-chip";
-import { DOB_SETTLE_HARD_MS, DOB_SETTLE_QUIET_MS } from "@/lib/onboarding/use-dob-settle";
+import { formatDobLong } from "@/lib/onboarding/dob";
 import { ONBOARDING_TITLE_MAX_FONT_SCALE } from "@/components/onboarding/onboarding-title";
 import { INSET_ROW_LABEL_MAX_FONT_SCALE } from "@/components/ui/elo-system/inset-form-group";
 
@@ -128,81 +128,59 @@ it("picking a date on the iOS sheet fills the chip; Done without moving the whee
   expect(isDisabled()).toBe(false);
 });
 
-it("a fling still spinning at the hard cap never saves the cutoff on a first open, and keeps a held date (jits-643p.16)", () => {
-  jest.useFakeTimers();
-  try {
-    signIn({ first_name: "Ana", last_name: "Silva" });
-    const { unmount } = render(<OnboardingAboutScreen />);
-    fireEvent.press(screen.getByTestId("about-dob"));
-    act(() => jest.advanceTimersByTime(1000)); // presentAfterKeyboard
-    fireEvent(screen.getByTestId("dob-sheet-wheels"), "touchStart");
-    fireEvent(screen.getByTestId("dob-sheet-wheels"), "touchEnd");
-    fireEvent.press(screen.getByTestId("dob-sheet-done"));
-    act(() => jest.advanceTimersByTime(DOB_SETTLE_HARD_MS));
-    expect(screen.getByTestId("about-dob").props.accessibilityLabel).toBe("Date of birth, not set");
-    // The sheet stays open, Done enabled again.
-    expect(screen.getByTestId("dob-sheet-done").props.accessibilityState).toEqual({ busy: false });
-    unmount();
+it("a spin then Done never silently saves an empty value or the cutoff: Done saves what the label shows (jits-643p.12, .19)", () => {
+  signIn({ first_name: "Ana", last_name: "Silva" });
+  const { unmount } = render(<OnboardingAboutScreen />);
+  // First open, a fling still coasting (nothing reported): the label reads
+  // Select date, and Done closes with the chip still unset (never the cutoff).
+  fireEvent.press(screen.getByTestId("about-dob"));
+  expect(screen.getByTestId("dob-sheet-label").props.children).toBe("Select date");
+  fireEvent.press(screen.getByTestId("dob-sheet-done"));
+  expect(screen.queryByTestId("dob-sheet-done")).toBeNull();
+  expect(screen.getByTestId("about-dob").props.accessibilityLabel).toBe("Date of birth, not set");
 
-    signIn({ first_name: "Ana", last_name: "Silva", date_of_birth: "1957-02-19" });
-    render(<OnboardingAboutScreen />);
-    fireEvent.press(screen.getByTestId("about-dob"));
-    act(() => jest.advanceTimersByTime(1000));
-    fireEvent(screen.getByTestId("dob-sheet-wheels"), "touchStart");
-    fireEvent(screen.getByTestId("dob-sheet-wheels"), "touchEnd");
-    fireEvent.press(screen.getByTestId("dob-sheet-done"));
-    act(() => jest.advanceTimersByTime(DOB_SETTLE_HARD_MS));
-    expect(screen.getByTestId("about-dob").props.accessibilityLabel).toBe("Date of birth, Feb 19, 1957");
-  } finally {
-    jest.useRealTimers();
-  }
+  // A wheel came to rest on 2006, then a second fling is still coasting: Done saves 2006, the label's date.
+  fireEvent.press(screen.getByTestId("about-dob"));
+  fireEvent(screen.UNSAFE_getByType(DateTimePicker), "onChange", { type: "set" }, new Date(2006, 11, 19, 12));
+  expect(screen.getByTestId("dob-sheet-label").props.children).toBe(formatDobLong(new Date(2006, 11, 19, 12)));
+  fireEvent.press(screen.getByTestId("dob-sheet-done"));
+  expect(screen.getByTestId("about-dob").props.accessibilityLabel).toBe("Date of birth, Dec 19, 2006");
+  unmount();
+
+  // A later open: Done mid-spin with nothing reported keeps the held date.
+  signIn({ first_name: "Ana", last_name: "Silva", date_of_birth: "1957-02-19" });
+  render(<OnboardingAboutScreen />);
+  fireEvent.press(screen.getByTestId("about-dob"));
+  expect(screen.getByTestId("dob-sheet-label").props.children).toBe(formatDobLong(new Date(1957, 1, 19, 12)));
+  fireEvent.press(screen.getByTestId("dob-sheet-done"));
+  expect(screen.getByTestId("about-dob").props.accessibilityLabel).toBe("Date of birth, Feb 19, 1957");
 });
 
-it("a fling's final row reported after the commit still ends on the chip (jits-643p.19)", () => {
-  jest.useFakeTimers();
-  try {
-    signIn({ first_name: "Ana", last_name: "Silva", date_of_birth: "1956-12-19" });
-    render(<OnboardingAboutScreen />);
-    fireEvent.press(screen.getByTestId("about-dob"));
-    act(() => jest.advanceTimersByTime(1000)); // presentAfterKeyboard
-    // The picker as the open sheet renders it; it stays mounted while the sheet slides out.
-    const pickerOnChange = screen.UNSAFE_getByType(DateTimePicker).props.onChange as (e: unknown, d?: Date) => void;
-    fireEvent(screen.getByTestId("dob-sheet-wheels"), "touchStart");
-    fireEvent(screen.getByTestId("dob-sheet-wheels"), "touchEnd");
-    act(() => jest.advanceTimersByTime(300));
-    fireEvent.press(screen.getByTestId("dob-sheet-done")); // the year still spinning
-    act(() => jest.advanceTimersByTime(2500));
-    act(() => pickerOnChange({ type: "set" }, new Date(2006, 11, 19, 12))); // a row short of the rest
-    act(() => jest.advanceTimersByTime(DOB_SETTLE_QUIET_MS));
-    expect(screen.getByTestId("about-dob").props.accessibilityLabel).toBe("Date of birth, Dec 19, 2006");
-    act(() => pickerOnChange({ type: "set" }, new Date(2007, 11, 19, 12))); // the rest, after the commit
-    expect(screen.getByTestId("about-dob").props.accessibilityLabel).toBe("Date of birth, Dec 19, 2007");
-  } finally {
-    jest.useRealTimers();
-  }
+it("reopening after a commit shows the committed date on the label and the wheels", () => {
+  signIn({ first_name: "Ana", last_name: "Silva" });
+  render(<OnboardingAboutScreen />);
+  fireEvent.press(screen.getByTestId("about-dob"));
+  fireEvent(screen.UNSAFE_getByType(DateTimePicker), "onChange", { type: "set" }, new Date(1994, 2, 14, 12));
+  fireEvent.press(screen.getByTestId("dob-sheet-done"));
+  fireEvent.press(screen.getByTestId("about-dob"));
+  expect(screen.getByTestId("dob-sheet-label").props.children).toBe(formatDobLong(new Date(1994, 2, 14, 12)));
+  expect(screen.UNSAFE_getByType(DateTimePicker).props.value).toEqual(new Date(1994, 2, 14, 12));
 });
 
-it("a stored date past the 18-year cutoff (clamped) behaves like a first open when the settle is abandoned (review S2)", () => {
-  jest.useFakeTimers();
-  try {
-    // An under-18 date saved before the cutoff rule: the wheels open on the
-    // cutoff, which is never kept untouched, so there is no held date to keep.
-    signIn({ first_name: "Ana", last_name: "Silva", date_of_birth: "2015-06-01" });
-    render(<OnboardingAboutScreen />);
-    fireEvent.press(screen.getByTestId("about-dob"));
-    act(() => jest.advanceTimersByTime(1000)); // presentAfterKeyboard
-    fireEvent(screen.getByTestId("dob-sheet-wheels"), "touchStart");
-    fireEvent(screen.getByTestId("dob-sheet-wheels"), "touchEnd");
-    fireEvent.press(screen.getByTestId("dob-sheet-done"));
-    act(() => jest.advanceTimersByTime(DOB_SETTLE_HARD_MS));
-    // The sheet stays open with Done enabled again (it used to close, as for a
-    // held date), and nothing new was saved.
-    expect(screen.getByTestId("dob-sheet-done").props.accessibilityState).toEqual({ busy: false });
-    expect(screen.getByTestId("dob-sheet-wheels").props.pointerEvents).toBe("auto");
-    expect(screen.getByTestId("about-dob").props.accessibilityLabel).toBe("Date of birth, Jun 1, 2015");
-  } finally {
-    jest.useRealTimers();
-  }
+it("a stored date past the 18-year cutoff (clamped) opens like a first open: Done untouched saves nothing, a reported date saves", () => {
+  // An under-18 date saved before the cutoff rule: the wheels open on the
+  // cutoff, which is never kept untouched.
+  signIn({ first_name: "Ana", last_name: "Silva", date_of_birth: "2015-06-01" });
+  render(<OnboardingAboutScreen />);
+  fireEvent.press(screen.getByTestId("about-dob"));
+  expect(screen.getByTestId("dob-sheet-label").props.children).toBe("Select date");
+  fireEvent.press(screen.getByTestId("dob-sheet-done"));
+  expect(screen.getByTestId("about-dob").props.accessibilityLabel).toBe("Date of birth, Jun 1, 2015");
+
+  fireEvent.press(screen.getByTestId("about-dob"));
+  fireEvent(screen.UNSAFE_getByType(DateTimePicker), "onChange", { type: "set" }, new Date(1990, 0, 5, 12));
+  fireEvent.press(screen.getByTestId("dob-sheet-done"));
+  expect(screen.getByTestId("about-dob").props.accessibilityLabel).toBe("Date of birth, Jan 5, 1990");
 });
 
 it("a stored date under 18 shows the age error and blocks Continue", () => {

@@ -35,6 +35,14 @@ export function formatDobShort(value: string | null | undefined): string | null 
   return d ? `${SHORT_MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}` : null;
 }
 
+/**
+ * "March 14, 1994" in the athlete's locale (the iOS date sheet's label,
+ * jits-643p.19): the date Done saves, spelled out above the wheels.
+ */
+export function formatDobLong(date: Date, locale?: string): string {
+  return date.toLocaleDateString(locale, { year: "numeric", month: "long", day: "numeric" });
+}
+
 export interface DobBounds {
   cutoffYmd: string;
   maximumDate: Date;
