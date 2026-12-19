@@ -253,6 +253,8 @@ import DashboardScreen from "@/app/(app)/(tabs)/(home)/index";
 import { duration } from "@/lib/motion";
 import { __setHighlightReadThrottleForTests, resetHighlightStore } from "@/lib/highlight/highlight-store";
 import { __resetSessionPulses } from "@/lib/highlight/reel-lane";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { photoNudgeKey } from "@/lib/profile/use-photo-nudge";
 
 /** A get_my_highlights page as the shared wrapper returns it. */
 function highlightsPage(items: unknown[], over: Record<string, unknown> = {}) {
@@ -340,6 +342,13 @@ beforeEach(() => {
   mockAthlete.id = `a${++athleteSeq}`;
   mockFocusCallbacks.length = 0;
   jest.spyOn(Date, "now").mockImplementation(() => mockNow);
+});
+
+// The one-time photo nudge (PFA M-2) is already spent for every athlete here,
+// so the suites above see Home as before; the nudge suite clears it.
+beforeEach(async () => {
+  mockAthlete.profile_photo_url = null;
+  await AsyncStorage.setItem(photoNudgeKey(mockAthlete.id), "shown");
 });
 
 afterEach(() => {
@@ -1448,5 +1457,112 @@ describe("DashboardScreen timekeeper banners (P-TKS-02 frames 2b to 4)", () => {
     const utils = render(React.createElement(DashboardScreen));
     await utils.findByText(LOADED);
     expect(utils.queryByTestId("home-tk-notice")).toBeNull();
+  });
+});
+
+describe("DashboardScreen photo nudge (PFA M-2, SHIP AV-4-4)", () => {
+  beforeEach(async () => {
+    await AsyncStorage.removeItem(photoNudgeKey(mockAthlete.id));
+  });
+
+  it("shows once after a first ranked match with no photo, as Home's one red CTA, and stores that it showed", async () => {
+    const queries = require("@jits/shared/api/queries") as QueryMocks;
+    queries.getDashboardSummary.mockResolvedValue({
+      ...mockSummary,
+      stats: { wins: 1, losses: 0, draws: 0, win_streak: 1, best_win_streak: 1 },
+    });
+    const utils = render(React.createElement(DashboardScreen));
+    await utils.findByTestId("photo-nudge-card");
+    expect(utils.getByText("Put a face to your rating")).toBeTruthy();
+    expect(utils.getByText("First ranked match")).toBeTruthy();
+    expect(utils.queryByText("Your photo")).toBeNull();
+    expect(redCtas(utils)).toHaveLength(1);
+    await waitFor(async () => expect(await AsyncStorage.getItem(photoNudgeKey(mockAthlete.id))).toBe("shown"));
+    utils.unmount();
+
+    // A later visit (a new mount) never shows it again.
+    const again = render(React.createElement(DashboardScreen));
+    await again.findByText(LOADED);
+    await act(async () => undefined);
+    expect(again.queryByTestId("photo-nudge-card")).toBeNull();
+  });
+
+  it("sits above the Highlights rail, which sits above Recent Activity (SHIP AV-4-4)", async () => {
+    mockGetMyHighlights.mockResolvedValue(
+      highlightsPage([
+        {
+          highlightId: "h1",
+          matchId: "m-h1",
+          matchVideoId: "v-h1",
+          version: 2,
+          durationS: 28.4,
+          posterPath: "h1.jpg",
+          readyAt: "2026-10-06T10:00:00Z",
+          opponentName: "Demo Red",
+          matchType: "ranked",
+          outcome: "win",
+          playedAt: "2026-10-06T09:00:00Z",
+          notifiedAt: null,
+          unseen: false,
+          origin: null,
+        },
+      ]),
+    );
+    const utils = render(React.createElement(DashboardScreen));
+    await utils.findByTestId("reel-tile-ready:h1");
+    await utils.findByTestId("photo-nudge-card");
+    const order = utils.root
+      .findAll(
+        (n: { props: Record<string, unknown> }) =>
+          n.props.testID === "photo-nudge-card" || n.props.testID === "reel-carousel-home" || n.props.children === LOADED,
+      )
+      .map((n: { props: Record<string, unknown> }) =>
+        n.props.testID === "photo-nudge-card" ? "nudge" : n.props.testID === "reel-carousel-home" ? "carousel" : "activity",
+      )
+      .filter((v: string, i: number, a: string[]) => a.indexOf(v) === i);
+    expect(order).toEqual(["nudge", "carousel", "activity"]);
+  });
+
+  it("never claims a first match after several: the eyebrow is neutral", async () => {
+    // mockSummary has 8 ranked matches (5-2-1) and the nudge was never shown.
+    const utils = render(React.createElement(DashboardScreen));
+    await utils.findByTestId("photo-nudge-card");
+    expect(utils.getByText("Your photo")).toBeTruthy();
+    expect(utils.queryByText("First ranked match")).toBeNull();
+    expect(utils.getByText("Put a face to your rating")).toBeTruthy();
+  });
+
+  it("Not now hides it and stores the dismissal", async () => {
+    const utils = render(React.createElement(DashboardScreen));
+    fireEvent.press(await utils.findByTestId("photo-nudge-not-now"));
+    expect(utils.queryByTestId("photo-nudge-card")).toBeNull();
+    await waitFor(async () => expect(await AsyncStorage.getItem(photoNudgeKey(mockAthlete.id))).toBe("dismissed"));
+  });
+
+  it("the X dismisses it too", async () => {
+    const utils = render(React.createElement(DashboardScreen));
+    fireEvent.press(await utils.findByLabelText("Dismiss"));
+    expect(utils.queryByTestId("photo-nudge-card")).toBeNull();
+  });
+
+  it("never shows with a photo, and stays unspent until there is one", async () => {
+    mockAthlete.profile_photo_url = "a1/profile.jpg";
+    const utils = render(React.createElement(DashboardScreen));
+    await utils.findByText(LOADED);
+    await act(async () => undefined);
+    expect(utils.queryByTestId("photo-nudge-card")).toBeNull();
+    expect(await AsyncStorage.getItem(photoNudgeKey(mockAthlete.id))).toBeNull();
+  });
+
+  it("never shows before a first ranked match", async () => {
+    const queries = require("@jits/shared/api/queries") as QueryMocks;
+    queries.getDashboardSummary.mockResolvedValue({
+      ...mockSummary,
+      stats: { wins: 0, losses: 0, draws: 0, win_streak: 0, best_win_streak: 0 },
+    });
+    const utils = render(React.createElement(DashboardScreen));
+    await utils.findByText(LOADED);
+    await act(async () => undefined);
+    expect(utils.queryByTestId("photo-nudge-card")).toBeNull();
   });
 });

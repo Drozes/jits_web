@@ -1,71 +1,29 @@
 import * as React from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  Share,
-  Text,
-  View,
-} from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { ArrowUpRight, BarChart3 } from "lucide-react-native";
+import { ActivityIndicator, ScrollView, Text, View } from "react-native";
+import { useLocalSearchParams } from "expo-router";
 import { CompareStatsModal } from "@/components/compare-stats-modal";
 import { CompetitorHeader } from "@/components/athlete/competitor-header";
-import { HeadToHeadCard } from "@/components/athlete/head-to-head-card";
+import { HeadToHeadTab } from "@/components/athlete/head-to-head-tab";
+import { ProfileTabs, type AthleteProfileTab } from "@/components/athlete/profile-tabs";
+import { ReelWall } from "@/components/athlete/reel-wall";
+import { RelationshipButton } from "@/components/athlete/relationship-button";
 import { AppHeader } from "@/components/layout/app-header";
-import { MetaTag, ParticipantRow } from "@/components/ui/elo-system";
-import { Button } from "@/components/ui/elo-system/button";
-import { HistoryRowAction } from "@/components/profile/history-row-action";
 import { useRequireAthlete } from "@/lib/auth/hooks";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 import { useAthleteProfile } from "@/lib/athlete/use-athlete-profile";
-import { toast } from "@/components/ui";
-import { buildShareUrl, buildShareText, formatRelativeDate } from "@jits/shared/utils";
+import { useAthleteReels } from "@/lib/athlete/use-athlete-reels";
+import { useRelationship } from "@/lib/athlete/use-relationship";
+import { ShareAthleteButton } from "@/components/athlete/share-athlete-button";
 import { supabase } from "@/lib/supabase/client";
 import { getMatchHistory } from "@jits/shared/api/queries";
-import { matchDetailHref } from "@/lib/match-detail/href";
 import type { MatchHistoryRow } from "@jits/shared/types/composites";
 import { useBlockState } from "@/lib/moderation/block-store";
 import { AthleteModerationSheet, type AthleteSheetMode } from "@/components/moderation/athlete-moderation-sheet";
 import { BlockedAthleteState, MoreActionsButton } from "@/components/moderation/blocked-athlete-state";
 
-function ShareButton({
-  athleteId,
-  displayName,
-}: {
-  athleteId: string;
-  displayName: string;
-}) {
-  const tokens = useThemedTokens();
-  async function handleShare() {
-    try {
-      const url = buildShareUrl("athlete", athleteId);
-      const text = buildShareText({ type: "athlete", data: { displayName } });
-      await Share.share({ title: `${displayName} on ELO RATED`, message: `${text}: ${url}`, url });
-    } catch (err) {
-      console.warn("[athlete] share failed", err);
-      toast.error("Could not share");
-    }
-  }
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Share"
-      onPress={handleShare}
-      hitSlop={10}
-      className="w-8 h-8 items-center justify-center rounded-xs active:bg-surface-3"
-    >
-      <View pointerEvents="none">
-        <ArrowUpRight size={18} color={tokens.textSecondary} />
-      </View>
-    </Pressable>
-  );
-}
-
 export default function AthleteProfileScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const tokens = useThemedTokens();
-  const router = useRouter();
   const { athlete, isLoading: authLoading } = useRequireAthlete();
   const { data, isLoading, notFound } = useAthleteProfile(id, athlete?.id);
   const [compareOpen, setCompareOpen] = React.useState(false);
@@ -76,6 +34,15 @@ export default function AthleteProfileScreen() {
   const blockedByMe = !!id && blocks.mine.has(id);
   // Either direction (a deep link to someone who blocked me lands here too).
   const blocked = !!id && !isSelf && blocks.ids.has(id);
+  // PFA M-1: the reel wall and the friend button, never on your own profile
+  // or a blocked one (either direction).
+  const other = !!athlete && !!id && !isSelf && !blocked && blocks.settled;
+  const wall = useAthleteReels(id, athlete?.id, other);
+  const friend = useRelationship(other ? id : null, data?.competitor.display_name || undefined);
+  // Null: the default tab (Highlights whenever the wall shows).
+  const [pickedTab, setPickedTab] = React.useState<AthleteProfileTab | null>(null);
+  const showTabs = wall.phase === "ready";
+  const tab: AthleteProfileTab = showTabs ? (pickedTab ?? "highlights") : "h2h";
 
   const [recent, setRecent] = React.useState<MatchHistoryRow[]>([]);
   React.useEffect(() => {
@@ -133,69 +100,42 @@ export default function AthleteProfileScreen() {
         back
         rightAction={
           <View className="flex-row items-center gap-2">
-            {blocked ? null : <ShareButton athleteId={data.competitor.id} displayName={data.competitor.display_name} />}
+            {blocked ? null : <ShareAthleteButton athleteId={data.competitor.id} displayName={data.competitor.display_name} />}
             {isSelf ? null : <MoreActionsButton onPress={() => setSheetMode("menu")} />}
           </View>
         }
       />
-      <ScrollView
-        contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 24 }}
-      >
-        {/* A block either way hides the profile itself, not just the actions. */}
-        {blocked ? (
+      {/* A block either way hides the profile itself, not just the actions. */}
+      {blocked ? (
+        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32, gap: 24 }}>
           <BlockedAthleteState athlete={{ id: data.competitor.id, name: competitorName }} blockedByMe={blockedByMe} />
-        ) : (
-          <>
-            <CompetitorHeader
-              athlete={data.competitor}
-              gymName={data.competitorGymName}
-              stats={data.compStats}
-            />
-
-            {/* No Challenge button here (jits-qwn5): challenges happen in the
-                Arena, and a disabled "coming soon" CTA read as broken. */}
-            <View className="gap-2">
-              <Button
-                variant="secondary"
-                label="Compare Stats"
-                onPress={() => setCompareOpen(true)}
-                icon={(color) => (
-                  <View pointerEvents="none">
-                    <BarChart3 size={16} color={color} />
-                  </View>
-                )}
+        </ScrollView>
+      ) : (
+        // One virtualized scroll: the header and tabs, then the wall's grid
+        // (Highlights) or Head to head under it.
+        <ReelWall
+          wall={wall}
+          showGrid={tab === "highlights" && showTabs}
+          header={
+            <>
+              <CompetitorHeader athlete={data.competitor} gymName={data.competitorGymName} stats={data.compStats} />
+              <RelationshipButton relationship={friend.relationship} athleteName={competitorName} busy={friend.busy} onAction={friend.act} />
+              {wall.phase === "loading" ? <ActivityIndicator testID="athlete-tabs-loading" color={tokens.textTertiary} /> : null}
+              {showTabs ? <ProfileTabs tab={tab} onChange={setPickedTab} count={wall.total} /> : null}
+            </>
+          }
+          footer={
+            tab === "h2h" && wall.phase !== "loading" ? (
+              <HeadToHeadTab
+                competitorName={data.competitor.display_name}
+                headToHead={data.headToHead}
+                recent={recent}
+                onCompare={() => setCompareOpen(true)}
               />
-            </View>
-
-            <HeadToHeadCard matches={data.headToHead} />
-
-            <View className="gap-3">
-              <MetaTag>
-                {recent.length > 0 ? `Recent vs ${data.competitor.display_name}` : "No Matches Yet"}
-              </MetaTag>
-              {recent.length > 0 ? (
-                <View className="gap-[1px]">
-                  {recent.map((m) => {
-                    const name = m.opponent_display_name ?? data.competitor.display_name;
-                    // These are the VIEWER's own matches (their history filtered to
-                    // this opponent), so the detail screen will let them in.
-                    return (
-                      <ParticipantRow
-                        key={m.match_id}
-                        name={`vs ${name}`}
-                        subtitle={formatRelativeDate(m.completed_at)}
-                        onPress={() => router.push(matchDetailHref(m.match_id))}
-                        accessibilityLabel={`Open match vs ${name}`}
-                        action={<HistoryRowAction eloDelta={m.elo_delta} eloAfter={m.elo_after} outcome={m.athlete_outcome} />}
-                      />
-                    );
-                  })}
-                </View>
-              ) : null}
-            </View>
-          </>
-        )}
-      </ScrollView>
+            ) : null
+          }
+        />
+      )}
 
       {isSelf ? null : (
         <AthleteModerationSheet
@@ -203,6 +143,7 @@ export default function AthleteProfileScreen() {
           onModeChange={setSheetMode}
           athlete={{ id: data.competitor.id, name: competitorName }}
           blockedByMe={blockedByMe}
+          photoReportable={!!data.competitor.profile_photo_url}
         />
       )}
 

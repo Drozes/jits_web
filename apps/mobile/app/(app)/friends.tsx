@@ -1,6 +1,8 @@
 /**
  * Friends (jr_be spec 016, US6): live first, then by name. Remove goes
- * through a confirm sheet. Friendships come from accepted invites only.
+ * through a confirm sheet. Friendships come from accepted invites and, while
+ * `friend_requests_enabled` is on, accepted friend requests (PFA Track 3):
+ * the Requests section sits above the list whenever there is an open one.
  */
 import * as React from "react";
 import { ActivityIndicator, Alert, FlatList, Pressable, Text, View } from "react-native";
@@ -16,12 +18,15 @@ import { useThemedTokens } from "@/lib/theme/use-theme";
 import { useInvitesEnabled } from "@/lib/invites/use-invites-enabled";
 import { notifyFriendsChanged } from "@/lib/invites/use-friend-ids";
 import { useBlockState, withoutBlocked } from "@/lib/moderation/block-store";
+import { useFriendRequests } from "@/lib/friends/use-friend-requests";
+import { RequestsSection } from "@/components/friends/requests-section";
 
 export default function FriendsScreen() {
   const router = useRouter();
   const tokens = useThemedTokens();
   const invitesOn = useInvitesEnabled();
   const { athlete } = useAuth();
+  const requests = useFriendRequests(athlete?.id);
   const [friends, setFriends] = React.useState<FriendCard[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   // A block ends the friendship on the server; hide them before the re-read lands.
@@ -45,13 +50,18 @@ export default function FriendsScreen() {
   // elsewhere); the first focus is the mount, which already reads them.
   const [focusCount, setFocusCount] = React.useState(0);
   const focusedOnceRef = React.useRef(false);
+  const refreshRequests = requests.refresh;
   useFocusEffect(
     React.useCallback(() => {
       void load();
+      if (focusedOnceRef.current) void refreshRequests();
       if (focusedOnceRef.current) setFocusCount((n) => n + 1);
       focusedOnceRef.current = true;
-    }, [load]),
+    }, [load, refreshRequests]),
   );
+  // Requests from blocked athletes never show (a block deletes them server-side).
+  const incoming = React.useMemo(() => withoutBlocked(requests.incoming, (r) => r.athleteId, blockIds), [requests.incoming, blockIds]);
+  const outgoing = React.useMemo(() => withoutBlocked(requests.outgoing, (r) => r.athleteId, blockIds), [requests.outgoing, blockIds]);
 
   const confirmRemove = (f: FriendCard) =>
     Alert.alert(`Remove ${f.display_name}?`, "You won't see when they're on the mat.", [
@@ -87,6 +97,26 @@ export default function FriendsScreen() {
           data={visibleFriends}
           keyExtractor={(f) => f.athlete_id}
           contentContainerStyle={{ padding: 16, gap: 8 }}
+          ListHeaderComponent={
+            // Mounted whenever requests are on: the section draws itself only
+            // while it has rows, but keeps its decline sheet up until it has
+            // closed, even when that decline emptied the list.
+            requests.enabled ? (
+              <RequestsSection
+                incoming={incoming}
+                outgoing={outgoing}
+                onFriendAdded={() => void load()}
+                footer={
+                  <View className="flex-row items-center justify-between">
+                    <Text accessibilityRole="header" className="font-mono text-caption tabular-nums uppercase tracking-caps-l text-ink-3">
+                      Friends
+                    </Text>
+                    <Text className="font-mono text-caption tabular-nums text-ink-3">{visibleFriends.length}</Text>
+                  </View>
+                }
+              />
+            ) : null
+          }
           ListEmptyComponent={
             <Plate className="gap-4">
               <Text className="font-body text-callout text-ink leading-6">

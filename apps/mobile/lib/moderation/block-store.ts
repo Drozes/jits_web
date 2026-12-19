@@ -128,13 +128,13 @@ export function withoutBlocked<T>(items: readonly T[], idOf: (t: T) => string | 
 }
 
 /**
- * Block `athleteId`. On success the athlete joins both sets at once (no wait
- * for the re-read), then both sets are re-read, and the friend list is told
- * (the server removed the friendship).
+ * The server just confirmed I blocked `athleteId` (Block, or Decline and
+ * block on a friend request): they join both sets and my blocked list at
+ * once, so every surface hides them without waiting for (or depending on)
+ * the re-read. A no-op when signed out.
  */
-export async function blockAndRefresh(athleteId: string, displayName: string): Promise<ModerationResult<void>> {
-  const res = await blockAthlete(moderationClient(), athleteId);
-  if (!res.ok) return res;
+export function noteBlocked(athleteId: string, displayName: string): void {
+  if (!state.athleteId) return;
   const ids = new Set(state.ids).add(athleteId);
   const mine = new Set(state.mine).add(athleteId);
   const blockedList = [
@@ -142,6 +142,17 @@ export async function blockAndRefresh(athleteId: string, displayName: string): P
     ...state.blockedList.filter((b) => b.athlete_id !== athleteId),
   ];
   set({ ...state, ids, mine, blockedList });
+}
+
+/**
+ * Block `athleteId`. On success the athlete joins both sets at once (no wait
+ * for the re-read), then both sets are re-read, and the friend list is told
+ * (the server removed the friendship).
+ */
+export async function blockAndRefresh(athleteId: string, displayName: string): Promise<ModerationResult<void>> {
+  const res = await blockAthlete(moderationClient(), athleteId);
+  if (!res.ok) return res;
+  noteBlocked(athleteId, displayName);
   // Required here, not imported: it pulls the client in (see ./client).
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   (require("@/lib/invites/use-friend-ids") as typeof import("@/lib/invites/use-friend-ids")).notifyFriendsChanged();

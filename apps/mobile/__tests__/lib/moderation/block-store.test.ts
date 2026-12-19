@@ -25,6 +25,8 @@ import {
   blockAndRefresh,
   isBlocked,
   loadBlocks,
+  noteBlocked,
+  refreshBlocks,
   unblockAndRefresh,
   useBlockState,
   withoutBlocked,
@@ -121,6 +123,25 @@ describe("block and unblock", () => {
     expect(mockApi.blockAthlete).toHaveBeenCalledWith({}, "new-3");
     expect(isBlocked("new-3")).toBe(true);
     expect(mockNotifyFriendsChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("noteBlocked adds the athlete to both sets and my list at once; a failed re-read keeps it", async () => {
+    await loadBlocks("me");
+    noteBlocked("new-3", "New Three");
+    expect(isBlocked("new-3")).toBe(true);
+    mockApi.getMyBlockIds.mockResolvedValue({ ok: false, error: { hint: "unknown", message: "offline" } });
+    mockApi.getMyBlockedAthletes.mockResolvedValue({ ok: false, error: { hint: "unknown", message: "offline" } });
+    await refreshBlocks();
+    const { result } = renderHook(() => useBlockState());
+    expect(result.current.ids.has("new-3")).toBe(true);
+    expect(result.current.mine.has("new-3")).toBe(true);
+    expect(result.current.blockedList[0]).toMatchObject({ athlete_id: "new-3", display_name: "New Three" });
+  });
+
+  it("noteBlocked is a no-op when signed out", async () => {
+    await loadBlocks(null);
+    noteBlocked("new-3", "New Three");
+    expect(isBlocked("new-3")).toBe(false);
   });
 
   it("a refused block changes nothing", async () => {

@@ -28,6 +28,10 @@ jest.mock("@/lib/theme/use-theme", () => ({
   useThemedTokens: () => ({ accentCta: "#E63946" }),
 }));
 jest.mock("@/components/layout/brand-header", () => ({ BrandHeader: () => null }));
+// Rankings layout (PFA M-2): this suite is about the classic list.
+jest.mock("@/lib/leaderboard/use-rankings-layout", () => ({
+  useRankingsLayout: () => ({ layout: "classic", isAdmin: false, choice: "server", setChoice: () => undefined, resolved: true }),
+}));
 jest.mock("@/lib/auth/hooks", () => ({
   useRequireAthlete: () => ({
     athlete: { id: "me", gender: "M" },

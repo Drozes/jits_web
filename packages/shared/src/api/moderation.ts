@@ -25,8 +25,11 @@ type Client = SupabaseClient<Database>;
 
 export type ModerationResult<T> = { ok: true; data: T } | { ok: false; error: { hint: string; message: string } };
 
-/** What a report can be about (`report_content.p_target_type`). */
-export type ReportTargetType = "athlete" | "match_video" | "highlight";
+/**
+ * What a report can be about (`report_content.p_target_type`). `profile_photo`
+ * (PFA BE-C) reports an athlete's photo; its target id is the athlete id.
+ */
+export type ReportTargetType = "athlete" | "match_video" | "highlight" | "profile_photo";
 
 /** The report reasons, in the order the sheet lists them (`report_content.p_reason`). */
 export const REPORT_REASONS = ["inappropriate", "harassment", "impersonation", "spam", "other"] as const;

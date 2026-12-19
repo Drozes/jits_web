@@ -140,6 +140,12 @@ export type DomainErrorCode =
   | "INVALID_INSTAGRAM_HANDLE"
   | "ADMIN_GYM_ACTION_FAILED"
   | "GYM_CHANGED_RETRY"
+  // Friend requests (PFA contract section 5), mapped by `api/friend-requests.ts`.
+  | "FRIEND_REQUESTS_DISABLED"
+  | "ALREADY_FRIENDS"
+  | "FRIEND_REQUEST_COOLDOWN"
+  | "FRIEND_REQUEST_RATE_LIMITED"
+  | "FRIEND_REQUEST_NOT_FOUND"
   | "RLS_VIOLATION"
   | "RPC_MISSING"
   | "UNKNOWN";
@@ -456,6 +462,44 @@ const HINT_TO_CODE: Record<string, { code: DomainErrorCode; message: string }> =
     highlight_event_limit: {
       code: "HIGHLIGHT_EVENT_REJECTED",
       message: "That event was rejected.",
+    },
+    // Friend requests (PFA contract section 5, jr_be BE-B). The friend flows
+    // raise `friend_request_blocked`, never `blocked`, so the challenge copy
+    // of `blocked` above stays right.
+    friend_requests_disabled: {
+      code: "FRIEND_REQUESTS_DISABLED",
+      message: "Friend requests aren't available yet.",
+    },
+    cannot_friend_self: {
+      code: "INVALID_ATHLETE",
+      message: "You can't add yourself.",
+    },
+    already_friends: {
+      code: "ALREADY_FRIENDS",
+      message: "You're already friends.",
+    },
+    friend_request_blocked: {
+      code: "BLOCKED",
+      message: "You can't add this athlete.",
+    },
+    friend_request_cooldown: {
+      code: "FRIEND_REQUEST_COOLDOWN",
+      message: "You can't send a request right now.",
+    },
+    friend_request_rate_limited: {
+      code: "FRIEND_REQUEST_RATE_LIMITED",
+      message: "You've sent a lot of requests today. Try again tomorrow.",
+    },
+    friend_request_not_found: {
+      code: "FRIEND_REQUEST_NOT_FOUND",
+      message: "This request is no longer open.",
+    },
+    // No caller session. There is no dedicated session-expired code; this
+    // follows the repo precedent (mutations.ts GYM_INSTAGRAM_HINT_ERRORS):
+    // UNKNOWN with sign-in-again copy.
+    not_authenticated: {
+      code: "UNKNOWN",
+      message: "Please sign in again.",
     },
   };
 

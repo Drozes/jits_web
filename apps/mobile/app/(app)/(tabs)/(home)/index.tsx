@@ -30,6 +30,8 @@ import { useMilestoneCelebration } from "@/lib/milestones/use-milestone-celebrat
 import { MilestoneMoment } from "@/components/milestones/milestone-moment";
 import { requestBellRefresh } from "@/lib/highlight/highlight-store";
 import { markNotificationRouterReady } from "@/lib/notifications/handlers";
+import { PhotoNudgeCard } from "@/components/dashboard/photo-nudge-card";
+import { usePhotoNudge } from "@/lib/profile/use-photo-nudge";
 
 /** Cold-start placeholder mirroring RecentActivity. */
 function DashboardSkeleton() {
@@ -106,6 +108,27 @@ export default function DashboardScreen() {
   // athlete who has never played (owner, 2026-10-01). Re-read on every match
   // exit, because this tab stays mounted through a first match.
   const hasEverPlayed = useHasEverPlayed(athlete?.id ?? null, matchExits);
+  // Own reels on the Home carousel carry the athlete's own face (PFA M-2);
+  // memoised by value so the memoised tiles do not redraw on every render.
+  const ownName = athlete?.display_name ?? null;
+  const ownFirst = athlete?.first_name ?? null;
+  const ownLast = athlete?.last_name ?? null;
+  const ownPhoto = athlete?.profile_photo_url ?? null;
+  const ownFace = React.useMemo(
+    () => ({ name: ownName, firstName: ownFirst, lastName: ownLast, photoUrl: ownPhoto }),
+    [ownName, ownFirst, ownLast, ownPhoto],
+  );
+  // The one-time photo nudge (PFA M-2): after a first ranked match, still no
+  // photo, and never beside a card that holds Home's red CTA.
+  const nudgeStats = data?.summary.stats;
+  const nudgeMatches = nudgeStats ? nudgeStats.wins + nudgeStats.losses + nudgeStats.draws : 0;
+  const nudgeEligible =
+    !!athlete &&
+    !athlete.profile_photo_url &&
+    nudgeMatches > 0 &&
+    !activeMatch &&
+    !timekeepingMatch;
+  const photoNudge = usePhotoNudge(athlete?.id, nudgeEligible);
 
   if (!athlete) {
     return (
@@ -141,6 +164,10 @@ export default function DashboardScreen() {
     loserName: a.loser_name,
     result: a.result,
     date: a.completed_at,
+    winnerId: a.winner_id ?? null,
+    loserId: a.loser_id ?? null,
+    winnerPhotoUrl: a.winner_photo_url ?? null,
+    loserPhotoUrl: a.loser_photo_url ?? null,
   }));
 
   return (
@@ -171,6 +198,13 @@ export default function DashboardScreen() {
         <TimekeeperBanners athleteId={athlete.id} refreshKey={matchExits} />
         <HomeResumeCards activeMatch={activeMatch} timekeepingMatch={timekeepingMatch} />
 
+        {/* One-time photo nudge after a first ranked match (PFA M-2). It
+            holds Home's red CTA, so never beside the practice offer, Resume
+            or a timekeeping card. Above the Highlights rail (SHIP AV-4-4). */}
+        {photoNudge.visible && !offerPractice ? (
+          <PhotoNudgeCard athlete={athlete} matchCount={nudgeMatches} onDismiss={photoNudge.dismiss} />
+        ) : null}
+
         {/* The ONE Highlights carousel (spec matches-tab 7, C-HM3): own reels
             plus the public feed (friends' and others' winner reels, reels of
             matches you timed; home feed contract D6) in the same row.
@@ -183,6 +217,7 @@ export default function DashboardScreen() {
               tiles={highlights.tiles}
               pageSource={highlights.pageSource}
               onCtaPress={onHighlightsCta}
+              ownFace={ownFace}
             />
           </MilestoneMoment>
         ) : null}

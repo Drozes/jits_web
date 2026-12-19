@@ -123,6 +123,9 @@ export function NotificationPanel({
       onDismiss={handleClosed}
       backdropComponent={renderBackdrop}
       {...chrome}
+      // Else gorhom makes the whole sheet one "Bottom Sheet" leaf, and
+      // VoiceOver never reaches the rows (friend requests included).
+      accessible={false}
     >
       <View className="border-b border-hairline px-4 pb-3">
         <Text className="font-heading text-callout text-ink uppercase tracking-caps-l">

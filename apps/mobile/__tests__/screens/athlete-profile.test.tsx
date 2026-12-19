@@ -32,9 +32,44 @@ jest.mock("@/components/layout/app-header", () => ({
   AppHeader: ({ rightAction }: { rightAction?: React.ReactNode }) => rightAction ?? null,
 }));
 jest.mock("@/components/moderation/athlete-moderation-sheet", () => ({
-  AthleteModerationSheet: ({ mode }: { mode: string | null }) => {
+  AthleteModerationSheet: ({ mode, photoReportable }: { mode: string | null; photoReportable?: boolean }) => {
     const RN = require("react-native");
-    return mode ? <RN.Text testID="moderation-sheet">{mode}</RN.Text> : null;
+    return mode ? (
+      <RN.Text testID="moderation-sheet" accessibilityHint={photoReportable ? "photo" : "no-photo"}>
+        {mode}
+      </RN.Text>
+    ) : null;
+  },
+}));
+// PFA M-1: the wall and the friend button have their own tests; here they are stubs.
+let mockWallPhase = "off";
+const mockUseAthleteReels = jest.fn();
+jest.mock("@/lib/athlete/use-athlete-reels", () => ({
+  useAthleteReels: (...a: unknown[]) => {
+    mockUseAthleteReels(...a);
+    return { phase: mockWallPhase, total: 7, reels: [], items: [], hasMore: true, loadMore: mockLoadMore, viewerLoadMore: () => undefined, noteViewerOpened: jest.fn() };
+  },
+}));
+const mockLoadMore = jest.fn();
+const mockUseRelationship = jest.fn();
+jest.mock("@/lib/athlete/use-relationship", () => ({
+  useRelationship: (id: string | null) => {
+    mockUseRelationship(id);
+    return { relationship: null, busy: false, act: jest.fn() };
+  },
+}));
+const mockReelWall = jest.fn();
+jest.mock("@/components/athlete/reel-wall", () => ({
+  ReelWall: (props: { showGrid: boolean; header: React.ReactNode; footer?: React.ReactNode }) => {
+    mockReelWall(props);
+    const RN = require("react-native");
+    return (
+      <RN.View testID="profile-list-stub">
+        {props.header}
+        {props.showGrid ? <RN.View testID="reel-wall-stub" /> : null}
+        {props.footer}
+      </RN.View>
+    );
   },
 }));
 jest.mock("@/components/athlete/competitor-header", () => ({ CompetitorHeader: () => null }));
@@ -49,10 +84,11 @@ jest.mock("@/lib/auth/hooks", () => ({
 }));
 
 const STATS = { wins: 1, losses: 0, draws: 0 };
+let mockPhoto: string | null = null;
 jest.mock("@/lib/athlete/use-athlete-profile", () => ({
   useAthleteProfile: () => ({
     data: {
-      competitor: { id: "rival-1", display_name: "Rival", current_elo: 1300, current_weight: 190 },
+      competitor: { id: "rival-1", display_name: "Rival", current_elo: 1300, current_weight: 190, profile_photo_url: mockPhoto },
       competitorGymName: null,
       compStats: STATS,
       myStats: STATS,
@@ -71,6 +107,9 @@ import { __resetBlocksForTests } from "@/lib/moderation/block-store";
 
 beforeEach(() => {
   mockId = "rival-1";
+  mockWallPhase = "off";
+  mockPhoto = null;
+  jest.clearAllMocks();
   __resetBlocksForTests({ athleteId: "me-1", loaded: true, settled: true });
 });
 
@@ -144,5 +183,92 @@ describe("AthleteProfileScreen", () => {
     const loss = String(s.getByText("-9").props.className);
     expect(loss).toMatch(/\btext-negative\b/);
     expect(loss).not.toMatch(/\btext-attention\b/);
+  });
+
+  describe("Highlights | Head to head (PFA M-1)", () => {
+    it("wall ready: the tabs show with Highlights first and selected, the wall shown, Compare Stats on the other tab", async () => {
+      mockWallPhase = "ready";
+      const s = render(<AthleteProfileScreen />);
+      await act(async () => {});
+      expect(s.getByTestId("athlete-tabs")).toBeTruthy();
+      expect(s.getByTestId("athlete-tab-highlights").props.accessibilityState.selected).toBe(true);
+      expect(s.getByTestId("reel-wall-stub")).toBeTruthy();
+      expect(s.queryByText("Compare Stats")).toBeNull();
+      fireEvent.press(s.getByTestId("athlete-tab-h2h"));
+      expect(s.getByText("Compare Stats")).toBeTruthy();
+      expect(s.queryByTestId("reel-wall-stub")).toBeNull();
+      expect(s.getByTestId("athlete-tab-h2h").props.accessibilityState.selected).toBe(true);
+    });
+
+    it.each(["off", "error"])("wall %s (flag off, RPC enabled:false, failed read): no tabs, today's screen", async (phase) => {
+      mockWallPhase = phase;
+      const s = render(<AthleteProfileScreen />);
+      await act(async () => {});
+      expect(s.queryByTestId("athlete-tabs")).toBeNull();
+      expect(s.queryByTestId("reel-wall-stub")).toBeNull();
+      expect(s.getByText("Compare Stats")).toBeTruthy();
+    });
+
+    it("wall loading: a loader, no tabs and no flash of either tab", async () => {
+      mockWallPhase = "loading";
+      const s = render(<AthleteProfileScreen />);
+      await act(async () => {});
+      expect(s.getByTestId("athlete-tabs-loading")).toBeTruthy();
+      expect(s.queryByTestId("athlete-tabs")).toBeNull();
+      expect(s.queryByText("Compare Stats")).toBeNull();
+    });
+
+    it("your own profile: the wall and the friend button are switched off", async () => {
+      mockId = "me-1";
+      render(<AthleteProfileScreen />);
+      await act(async () => {});
+      expect(mockUseAthleteReels).toHaveBeenLastCalledWith("me-1", "me-1", false);
+      expect(mockUseRelationship).toHaveBeenLastCalledWith(null);
+    });
+
+    it("a blocked profile: the wall and the friend button are switched off", async () => {
+      __resetBlocksForTests({ athleteId: "me-1", loaded: true, settled: true, ids: new Set(["rival-1"]) });
+      render(<AthleteProfileScreen />);
+      await act(async () => {});
+      expect(mockUseAthleteReels).toHaveBeenLastCalledWith("rival-1", "me-1", false);
+      expect(mockUseRelationship).toHaveBeenLastCalledWith(null);
+    });
+
+    it("another athlete: the wall and the friend button read for them", async () => {
+      render(<AthleteProfileScreen />);
+      await act(async () => {});
+      expect(mockUseAthleteReels).toHaveBeenLastCalledWith("rival-1", "me-1", true);
+      expect(mockUseRelationship).toHaveBeenLastCalledWith("rival-1");
+    });
+
+    it("one virtualized scroll: the wall's grid only on the Highlights tab, Head to head under the header otherwise", async () => {
+      mockWallPhase = "ready";
+      const s = render(<AthleteProfileScreen />);
+      await act(async () => {});
+      expect(s.getByTestId("profile-list-stub")).toBeTruthy();
+      expect(mockReelWall).toHaveBeenLastCalledWith(expect.objectContaining({ showGrid: true }));
+      fireEvent.press(s.getByTestId("athlete-tab-h2h"));
+      expect(mockReelWall).toHaveBeenLastCalledWith(expect.objectContaining({ showGrid: false }));
+    });
+
+    it("a blocked profile is a plain scroll with the blocked state, no wall", async () => {
+      __resetBlocksForTests({ athleteId: "me-1", loaded: true, settled: true, ids: new Set(["rival-1"]) });
+      const s = render(<AthleteProfileScreen />);
+      await act(async () => {});
+      expect(s.queryByTestId("profile-list-stub")).toBeNull();
+    });
+
+    it("Report photo is offered only when the athlete has a photo", async () => {
+      const s = render(<AthleteProfileScreen />);
+      await act(async () => {});
+      fireEvent.press(s.getByTestId("athlete-more"));
+      expect(s.getByTestId("moderation-sheet").props.accessibilityHint).toBe("no-photo");
+      s.unmount();
+      mockPhoto = "athletes/rival-1/photo.jpg";
+      const t = render(<AthleteProfileScreen />);
+      await act(async () => {});
+      fireEvent.press(t.getByTestId("athlete-more"));
+      expect(t.getByTestId("moderation-sheet").props.accessibilityHint).toBe("photo");
+    });
   });
 });

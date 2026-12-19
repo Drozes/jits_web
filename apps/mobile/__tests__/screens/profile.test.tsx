@@ -181,7 +181,13 @@ describe("Profile cleanup (spec specs/matches-tab/spec.md section 9, AC 5.1 to 5
     expect(utils.queryByText(/No Matches Yet/i)).toBeNull();
     expect(utils.queryByLabelText("Open match vs Demo Red")).toBeNull();
     expect(utils.queryByText(/Film Room/i)).toBeNull();
-    expect(utils.queryByText(/Highlights/i)).toBeNull();
+    // No Highlights text outside the Add a photo card, whose body names highlights (PFA M-2).
+    const card = utils.queryByTestId("add-photo-card");
+    const highlightTexts = utils.queryAllByText(/Highlights/i).filter((n) => {
+      for (let p: typeof n | null = n; p; p = p.parent) if (p === card) return false;
+      return true;
+    });
+    expect(highlightTexts).toHaveLength(0);
     const ids = testIds(utils.UNSAFE_root);
     expect(ids).not.toContain("film-room-preview");
     expect(ids).not.toContain("highlights-row");
@@ -254,5 +260,28 @@ describe("Profile gym status (jits-6mk1.5)", () => {
     expect(mockHeaderProps).toHaveBeenLastCalledWith(
       expect.objectContaining({ gymName: "Ronin BJJ", gymStatus: "unlisted" }),
     );
+  });
+});
+
+describe("Add a photo card (PFA M-2, SHIP AV-4-1)", () => {
+  afterEach(() => {
+    delete (mockMe as { profile_photo_url?: string | null }).profile_photo_url;
+  });
+
+  it("shows below the header, before Share, while there is no photo", () => {
+    const utils = render(<ProfileScreen />);
+    expect(utils.getByText("Add a photo")).toBeTruthy();
+    expect(utils.getByText("Opponents and gym-mates see it on rankings, highlights and the Arena.")).toBeTruthy();
+    const ids = utils.UNSAFE_root
+      .findAll((n: HostNode) => typeof n.type === "string" && typeof n.props.testID === "string")
+      .map((n: HostNode) => n.props.testID as string);
+    expect(ids.indexOf("add-photo-card")).toBeGreaterThan(ids.indexOf("profile-header"));
+    expect(ids.indexOf("add-photo-card")).toBeLessThan(ids.indexOf("share-sheet"));
+  });
+
+  it("is gone once the athlete has a photo", () => {
+    (mockMe as { profile_photo_url?: string | null }).profile_photo_url = "me-1/profile.jpg";
+    const utils = render(<ProfileScreen />);
+    expect(utils.queryByTestId("add-photo-card")).toBeNull();
   });
 });

@@ -16,6 +16,8 @@ export type ReelTileSize = ReelLaneKey;
 export const REEL_TILE_SIZE: Record<ReelTileSize, { width: number; height: number }> = {
   home: { width: 104, height: 185 },
   matches: { width: 96, height: 171 },
+  /** The athlete profile's reel wall (PFA M-1) sizes its own 3-column grid; this is the Home tile until it does. */
+  profile: { width: 104, height: 185 },
 };
 
 /** Ring stroke and the surface gap inside it. */
