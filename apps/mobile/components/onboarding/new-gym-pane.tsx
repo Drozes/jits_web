@@ -1,7 +1,7 @@
 import * as React from "react";
-import { NewGymSheet } from "@/components/profile-setup/new-gym-sheet";
 import type { NewGymDraft, SelectedGym } from "@/components/profile-setup/types";
 import type { SheetSession } from "@/lib/onboarding/use-gym-overlay";
+import { NewGymSheetGk } from "./new-gym-sheet-gk";
 
 interface NewGymPaneInput {
   sheet: SheetSession | null;
@@ -12,10 +12,10 @@ interface NewGymPaneInput {
 }
 
 /**
- * The New gym sheet as the gym search overlay's `pane` (the old flow's
- * pattern: no Modal handoff). Cancel and Android back go back to the search
- * when the sheet came from it, else close the overlay. Fresh `key` per
- * opening, so every session starts clean.
+ * The New gym sheet (the G·K keyboard layout, `NewGymSheetGk`) as the gym
+ * search overlay's `pane` (the old flow's pattern: no Modal handoff). Cancel
+ * and Android back go back to the search when the sheet came from it, else
+ * close the overlay. Fresh `key` per opening, so every session starts clean.
  */
 export function newGymPane({ sheet, city, closeSheet, onUseDraft, onUseExisting }: NewGymPaneInput) {
   if (!sheet) return null;
@@ -23,7 +23,7 @@ export function newGymPane({ sheet, city, closeSheet, onUseDraft, onUseExisting 
   return {
     onBack: cancel,
     content: (
-      <NewGymSheet
+      <NewGymSheetGk
         key={sheet.key}
         typed={sheet.typed}
         stepCity={city}

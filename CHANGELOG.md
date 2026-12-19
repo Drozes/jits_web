@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Mobile: signup G·K New gym sheet with the keyboard up (epic jits-643p, bead jits-643p.9)
+
+**Changed**
+- Where you train's New gym sheet is laid out for the keyboard (owner sim QA): the preview cards ("already listed", "Join them?" and at most 3 "Did you mean?" rows, server order) sit right under Gym name, so matches show above the keyboard while typing; "Use {name}" is pinned in the step screens' bar (`PinnedCtaBar`, riding the keyboard on iOS and Android with the Android lift fix) and the rest of the form scrolls, Cancel included; while "Join them?" shows the bar steps aside as before and a keyboard-high spacer keeps the scroll above the keyboard. Return keys: Gym name's Next opens the City search when City is empty (else goes straight to Gym Instagram), a City picked from there moves on to Gym Instagram once the City search is gone, and Gym Instagram's Done dismisses the keyboard; Gym Instagram scrolls into view when it takes focus. "Use this", "Join them" and "Use {name}" dismiss the keyboard. Copy, validation, the city prefill and every rule are unchanged. New: `apps/mobile/components/onboarding/new-gym-sheet-gk.tsx`, `apps/mobile/lib/onboarding/use-new-gym-keyboard-flow.ts`; `components/onboarding/new-gym-pane.tsx` draws it.
+- `apps/mobile/lib/profile-setup/use-new-gym-sheet.ts` (new): the New gym sheet's state and rules, moved out of `components/profile-setup/new-gym-sheet.tsx` so both layouts share them; the old setup step's sheet renders exactly as before. `components/profile-setup/instagram-field.tsx` takes optional `inputRef` and `inputProps` (return key, submit, focus, blur); unset keeps today's field.
+
+**Added (tests)**
+- `apps/mobile/__tests__/components/onboarding/new-gym-sheet-gk.test.tsx`: card placement and order, the 3-row cap, the pinned bar (and its lift on both platforms), the Join them state, Use this, the return-key chain (City filled or empty, iOS and Android, closed without a pick, a tapped City) and the scroll into view.
+
 ### Mobile: signup G·K sign-out landing and DOB fling fixes (epic jits-643p, beads jits-643p.17, jits-643p.16)
 
 **Fixed**
