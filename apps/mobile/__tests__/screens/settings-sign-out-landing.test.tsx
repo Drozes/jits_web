@@ -48,10 +48,12 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import SettingsScreen from "@/app/(app)/settings/index";
 import * as flag from "@/lib/onboarding/signup-flow-flag";
 import { PENDING_INVITE_KEY, makePendingInvite } from "@/lib/invites/pending-invite";
+import * as landing from "@/lib/auth/signed-out-landing";
 
 beforeEach(async () => {
   jest.clearAllMocks();
   flag.__resetSignupFlagForTests();
+  landing.__resetSignedOutLandingForTests();
   await AsyncStorage.clear();
 });
 afterAll(() => flag.__resetSignupFlagForTests());
@@ -96,4 +98,56 @@ it("this run resolved off, even with a cache that now reads on: Login (the sessi
   await AsyncStorage.setItem(flag.SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: true, at: "2026-12-18T00:00:00Z" }));
   await signOutFromSettings();
   expect(mockReplace).toHaveBeenCalledWith("/login");
+});
+
+// jits-643p.17 review N3: the real screen reads its landing from
+// signedOutHref, once, before the sign-out starts.
+it("the landing comes from signedOutHref, read before the sign-out", async () => {
+  const spy = jest.spyOn(flag, "signedOutHref").mockResolvedValue("/onboarding/welcome");
+  try {
+    await signOutFromSettings();
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(mockSignOut.mock.invocationCallOrder[0]).toBeGreaterThan(spy.mock.invocationCallOrder[0]);
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+    expect(mockReplace).toHaveBeenCalledWith("/onboarding/welcome");
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+// jits-643p.17 review N1: a guard still mounted under Settings replaces to
+// Welcome the moment the session drops; the screen's own replace is skipped,
+// so Welcome mounts once. Login is replaced every time, as before (PM4).
+describe("one Welcome per sign-out (review N1)", () => {
+  function guardFiresDuringSignOut(href: "/onboarding/welcome" | "/login") {
+    const guardRouter = { replace: jest.fn() };
+    const guardMark = landing.signedOutLandingMark();
+    mockSignOut.mockImplementationOnce(async () => {
+      landing.replaceToSignedOutLanding(guardRouter, href, guardMark);
+    });
+    return guardRouter;
+  }
+
+  it("flag known on: the guard's Welcome replace is the only one", async () => {
+    await AsyncStorage.setItem(flag.SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: true, at: "2026-12-18T00:00:00Z" }));
+    const guard = guardFiresDuringSignOut("/onboarding/welcome");
+    await signOutFromSettings();
+    expect(guard.replace).toHaveBeenCalledTimes(1);
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it("flag off: both replace to Login, exactly as before", async () => {
+    await AsyncStorage.setItem(flag.SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: false, at: "2026-12-18T00:00:00Z" }));
+    const guard = guardFiresDuringSignOut("/login");
+    await signOutFromSettings();
+    expect(guard.replace).toHaveBeenCalledWith("/login");
+    expect(mockReplace).toHaveBeenCalledWith("/login");
+  });
+
+  it("a later sign-out (a new mark) is never skipped", async () => {
+    await AsyncStorage.setItem(flag.SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: true, at: "2026-12-18T00:00:00Z" }));
+    landing.replaceToSignedOutLanding({ replace: jest.fn() }, "/onboarding/welcome", landing.signedOutLandingMark());
+    await signOutFromSettings();
+    expect(mockReplace).toHaveBeenCalledWith("/onboarding/welcome");
+  });
 });

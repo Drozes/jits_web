@@ -10,6 +10,7 @@ import { isSentryEnabled, showFeedback } from "@/lib/error-tracking/sentry";
 import { cn } from "@/lib/cn";
 import { clearPendingInvite } from "@/lib/invites/pending-invite";
 import { signedOutHref } from "@/lib/onboarding/signup-flow-flag";
+import { replaceToSignedOutLanding, signedOutLandingMark } from "@/lib/auth/signed-out-landing";
 import { SIGN_OUT_UPLOAD_TITLE, pendingUploadSignOutMessage } from "@/lib/video/sign-out-guard";
 import { legalHref } from "@/lib/legal/legal-copy";
 import { useAiConsent } from "@/lib/moderation/ai-consent";
@@ -54,12 +55,15 @@ export default function SettingsScreen() {
         onPress: async () => {
           // Login, or Welcome only when signup_gk is known on (jits-643p.9).
           // Read alongside the sign-out so it adds no wait; never the network.
+          // The guards under this screen replace to Welcome too the moment
+          // the session drops; only the first replace runs (review N1).
+          const mark = signedOutLandingMark();
           const href = signedOutHref();
           // A deliberate sign-out drops a pending invite (contract 6); the
           // claim screen's "Not you?" sign-out keeps it.
           await clearPendingInvite();
           await signOut();
-          router.replace(await href);
+          replaceToSignedOutLanding(router, await href, mark);
         },
       },
     ]);

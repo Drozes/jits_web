@@ -2,6 +2,7 @@ import * as React from "react";
 import { useRouter } from "expo-router";
 import { ATHLETE_STATUS } from "@jits/shared/constants";
 import { knownSignedOutHref, signedOutHref } from "@/lib/onboarding/signup-flow-flag";
+import { replaceToSignedOutLanding, signedOutLandingMark } from "./signed-out-landing";
 import { AuthContext, type AuthState } from "./auth-context";
 
 /**
@@ -46,14 +47,23 @@ export function useRequireAuth() {
  * Never "/" for the signed-out case (jits-643p.17): this runs inside `(app)`
  * (every tab root, Settings), where expo-router resolves "/" to the Home tab,
  * not the launch gate, so a Profile sign-out would loop on an empty Home.
+ *
+ * A replace to Welcome that this sign-out already issued (by the screen that
+ * signed out, or by another guard still mounted) is skipped
+ * (`replaceToSignedOutLanding`, jits-643p.17 review N1), so Welcome mounts
+ * once. Login is replaced as before.
  */
 export function useRequireAthlete() {
   const { user, athlete, isLoading, recoveryInProgress } = useAuth();
   const router = useRouter();
+  // Landings issued after this guard last saw a session belong to that
+  // sign-out; a newer guard (a signed-out deep link) never defers to them.
+  const landingMark = React.useRef(signedOutLandingMark());
 
   React.useEffect(() => {
     // See useRequireAuth: never redirect under the reset password screen.
     if (isLoading || recoveryInProgress) return;
+    if (user) landingMark.current = signedOutLandingMark();
     if (!user) {
       // Synchronous when the answer needs no I/O (an override, the flag this
       // run already resolved, or the cache primed at app start, which covers
@@ -62,12 +72,12 @@ export function useRequireAthlete() {
       // unmount) cancels it.
       const known = knownSignedOutHref();
       if (known) {
-        router.replace(known);
+        replaceToSignedOutLanding(router, known, landingMark.current);
         return;
       }
       let cancelled = false;
       void signedOutHref().then((href) => {
-        if (!cancelled) router.replace(href);
+        if (!cancelled) replaceToSignedOutLanding(router, href, landingMark.current);
       });
       return () => {
         cancelled = true;

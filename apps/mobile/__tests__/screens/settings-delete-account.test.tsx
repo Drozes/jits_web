@@ -3,7 +3,7 @@
  * failure copy, and sign-out + return to login on success.
  */
 import * as React from "react";
-import { fireEvent, render, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 
 const mockReplace = jest.fn();
 const mockBack = jest.fn();
@@ -55,8 +55,12 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import DeleteAccountScreen from "@/app/(app)/settings/delete-account";
 import * as flag from "@/lib/onboarding/signup-flow-flag";
 import * as invites from "@/lib/invites/pending-invite";
+import * as landing from "@/lib/auth/signed-out-landing";
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  landing.__resetSignedOutLandingForTests();
+});
 
 function toConfirm() {
   const s = render(<DeleteAccountScreen />);
@@ -223,5 +227,42 @@ describe("delete-account landing and the signup_gk flag", () => {
     await flag.refreshSignupFlag({ ...flag.defaultSignupFlagDeps, override: null, fetchRemote: async () => true });
     await deleteWith({ ok: true });
     expect(mockReplace).toHaveBeenCalledWith("/onboarding/welcome");
+  });
+
+  // jits-643p.17 review N3: the real screen reads its landing from
+  // signedOutHref (once per delete, before the delete), on both terminal paths.
+  it.each([
+    ["a success", { ok: true } as const],
+    ["not_authenticated", { ok: false, code: "not_authenticated" } as const],
+  ])("%s: the landing comes from signedOutHref", async (_n, result) => {
+    const spy = jest.spyOn(flag, "signedOutHref").mockResolvedValue("/login");
+    try {
+      await deleteWith(result);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(mockDelete.mock.invocationCallOrder[0]).toBeGreaterThan(spy.mock.invocationCallOrder[0]);
+      expect(mockReplace).toHaveBeenCalledTimes(1);
+      expect(mockReplace).toHaveBeenCalledWith("/login");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  // jits-643p.17 review N1: the tab guard beneath already replaced to Welcome
+  // when the session dropped, so the screen's own replace is skipped.
+  it("flag known on: a Welcome replace the guard already issued for this sign-out is not repeated", async () => {
+    await AsyncStorage.setItem(flag.SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: true, at: "2026-12-18T00:00:00Z" }));
+    const guardRouter = { replace: jest.fn() };
+    const guardMark = landing.signedOutLandingMark();
+    mockSignOut.mockImplementationOnce(async () => {
+      landing.replaceToSignedOutLanding(guardRouter, "/onboarding/welcome", guardMark);
+    });
+    mockDelete.mockResolvedValue({ ok: true });
+    const s = toConfirm();
+    fireEvent.changeText(s.getByTestId("delete-confirm-input"), "DELETE");
+    fireEvent.press(s.getByTestId("delete-submit"));
+    await waitFor(() => expect(mockToast.success).toHaveBeenCalled());
+    await act(async () => {});
+    expect(guardRouter.replace).toHaveBeenCalledTimes(1);
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 });

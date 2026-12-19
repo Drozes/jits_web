@@ -21,7 +21,8 @@ import { useAuth } from "@/lib/auth/hooks";
 import { usePendingInvite } from "@/lib/invites/use-pending-invite";
 import { useClaimRunner } from "@/lib/invites/use-claim-runner";
 import { useClaimBackGuard } from "@/lib/invites/claim-back-guard";
-import { claimSetupRoute } from "@/lib/invites/launch-route";
+import { ONBOARDING_WELCOME_HREF, claimSetupRoute } from "@/lib/invites/launch-route";
+import { replaceToSignedOutLanding, signedOutLandingMark } from "@/lib/auth/signed-out-landing";
 import { clearPendingInvite } from "@/lib/invites/pending-invite";
 import { isNewAccountForInvite } from "@/lib/invites/claim-flow";
 import { ARENA_HREF, arenaMatchHref } from "@/lib/arena/constants";
@@ -54,15 +55,22 @@ export default function InviteClaimScreen() {
     if (loaded && pending && state.phase === "idle" && (!needsConfirm || confirmed)) void run();
   }, [loaded, pending, state.phase, run, needsConfirm, confirmed]);
 
-  // "Not you?": sign out but keep the pending invite (Welcome shows its
-  // banner). Lands where every in-app sign-out does (`signedOutHref`: Welcome
-  // when signup_gk is known on, else Login), never "/": from inside (app) "/"
-  // is the Home tab, not the launch gate (jits-643p.17). The tab guard under
-  // this screen replaces to the same href, so their order never matters.
+  // "Not you?": sign out but keep the pending invite.
+  //  - signup_gk known on: Welcome (its banner shows the kept invite), never
+  //    "/", which from inside (app) is the Home tab, not the launch gate
+  //    (jits-643p.17). The tab guard under this screen replaces to Welcome
+  //    too; only the first replace runs (review N1).
+  //  - off or unknown (`signedOutHref` says Login): exactly the navigation
+  //    from before signup G·K, `router.replace("/")` (PM4). By then the tab
+  //    guard has replaced to /login, so "/" resolves to the launch gate there,
+  //    which sends the kept invite to /signup with its banner (review S1).
   const notMe = async () => {
+    const mark = signedOutLandingMark();
     const href = signedOutHref();
     await signOut();
-    router.replace(await href);
+    const landing = await href;
+    if (landing === ONBOARDING_WELCOME_HREF) replaceToSignedOutLanding(router, landing, mark);
+    else router.replace("/");
   };
 
   // "Not now": this account does not want the invite. Drop it, or every cold

@@ -17,6 +17,7 @@ import { releaseAllCapturePreps } from "@/lib/video/capture-prep";
 import { stripCaptureGeoCells } from "@/lib/video/upload-persistence";
 import { clearAllPersistedLiveIntents } from "@/lib/arena/live-intent-persist";
 import { signedOutHref } from "@/lib/onboarding/signup-flow-flag";
+import { replaceToSignedOutLanding, signedOutLandingMark } from "@/lib/auth/signed-out-landing";
 
 const FAILED = "We couldn't delete your account. Check your connection and try again.";
 const MATCH_LIVE = "Finish your match first. You can delete your account once it ends.";
@@ -40,7 +41,9 @@ export default function DeleteAccountScreen() {
     if (deleting || !isDeleteConfirmed(typed)) return;
     setDeleting(true);
     // Where sign-out lands: Login, or Welcome only when signup_gk is known on
-    // (jits-643p.9). Read alongside the delete so it adds no wait.
+    // (jits-643p.9). Read alongside the delete so it adds no wait. The tab
+    // guards beneath replace to Welcome too; only the first runs (review N1).
+    const mark = signedOutLandingMark();
     const href = signedOutHref();
     const result = await deleteAccount(supabase);
     if (!result.ok && result.code === "not_authenticated") {
@@ -48,7 +51,7 @@ export default function DeleteAccountScreen() {
       // the account and its response was lost. Either way, sign out locally.
       await signOut();
       toast.error(SIGNED_OUT);
-      router.replace(await href);
+      replaceToSignedOutLanding(router, await href, mark);
       return;
     }
     if (!result.ok) {
@@ -70,7 +73,7 @@ export default function DeleteAccountScreen() {
     // which records one; nothing is recorded for them again.
     await clearAllPersistedLiveIntents();
     toast.success("Your account was deleted.");
-    router.replace(await href);
+    replaceToSignedOutLanding(router, await href, mark);
   }, [deleting, typed, signOut, router]);
 
   return (

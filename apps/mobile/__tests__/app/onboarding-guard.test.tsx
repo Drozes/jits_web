@@ -59,6 +59,7 @@ import OnboardingAgreementScreen from "@/app/onboarding/agreement";
 import OnboardingGameScreen from "@/app/onboarding/game";
 import OnboardingWelcomeScreen from "@/app/onboarding/welcome";
 import { __resetSignupFlagForTests } from "@/lib/onboarding/signup-flow-flag";
+import { STEP_VIEW_DEDUPE_MS, __resetStepViewDedupeForTests } from "@/lib/onboarding/use-onboarding-guard";
 import { InviteOnboardingProvider } from "@/lib/onboarding/use-invite-onboarding";
 import { BUNDLE_LEGAL_VERSIONS } from "@/lib/onboarding/legal-versions";
 import { PRIVACY_EN, TERMS_EN } from "@jits/shared/legal";
@@ -89,6 +90,7 @@ beforeEach(async () => {
   mockAttribution.mockResolvedValue({ ok: true, data: { ok: true, result: "attributed" } });
   mockInviterGym.mockResolvedValue({ ok: true, data: null });
   __resetSignupFlagForTests();
+  __resetStepViewDedupeForTests();
   await AsyncStorage.clear();
   mockGetPublicFlags.mockResolvedValue({ ok: true, data: { signup_gk: true } });
   mockGetMyLegalAcceptance.mockResolvedValue(acceptance());
@@ -120,6 +122,53 @@ it("the allowed step renders and tracks onboarding_step_viewed once", async () =
   expect(mockReplace).not.toHaveBeenCalled();
   expect(mockTrack).toHaveBeenCalledTimes(1);
   expect(mockTrack).toHaveBeenCalledWith("onboarding_step_viewed", { step: "game", step_index: 3, has_invite: false });
+});
+
+describe("onboarding_step_viewed: one per visit (jits-643p.17 review N1)", () => {
+  const welcomeViews = () => mockTrack.mock.calls.filter(([e, p]) => e === "onboarding_step_viewed" && p.step === "welcome");
+  beforeEach(() => {
+    mockAuth = { user: null, athlete: null, isLoading: false, refreshAthlete: jest.fn() };
+  });
+
+  it("Welcome replaced by Welcome (two replaces for one sign-out) tracks one view", async () => {
+    const first = render(<OnboardingWelcomeScreen />);
+    await waitFor(() => expect(screen.getByTestId("onboarding-welcome")).toBeTruthy());
+    expect(welcomeViews()).toHaveLength(1);
+    first.unmount(); // the second replace swaps in a fresh Welcome
+    render(<OnboardingWelcomeScreen />);
+    await waitFor(() => expect(screen.getByTestId("onboarding-welcome")).toBeTruthy());
+    expect(welcomeViews()).toHaveLength(1);
+  });
+
+  it("a later visit (past the window) tracks again", async () => {
+    const now = jest.spyOn(Date, "now");
+    try {
+      now.mockReturnValue(1_000_000);
+      const first = render(<OnboardingWelcomeScreen />);
+      await waitFor(() => expect(screen.getByTestId("onboarding-welcome")).toBeTruthy());
+      first.unmount();
+      now.mockReturnValue(1_000_000 + STEP_VIEW_DEDUPE_MS);
+      render(<OnboardingWelcomeScreen />);
+      await waitFor(() => expect(screen.getByTestId("onboarding-welcome")).toBeTruthy());
+      expect(welcomeViews()).toHaveLength(2);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it("another step in between is a new visit to Welcome", async () => {
+    const first = render(<OnboardingWelcomeScreen />);
+    await waitFor(() => expect(screen.getByTestId("onboarding-welcome")).toBeTruthy());
+    first.unmount();
+    mockAuth = { user: { id: "u1" }, athlete: pendingWithName, isLoading: false, refreshAthlete: jest.fn() };
+    const game = render(<OnboardingGameScreen />);
+    await waitFor(() => expect(screen.getByTestId("onboarding-game")).toBeTruthy());
+    game.unmount();
+    mockAuth = { user: null, athlete: null, isLoading: false, refreshAthlete: jest.fn() };
+    render(<OnboardingWelcomeScreen />);
+    await waitFor(() => expect(screen.getByTestId("onboarding-welcome")).toBeTruthy());
+    expect(welcomeViews()).toHaveLength(2);
+  });
 });
 
 it("an earlier step stays reachable (back chevron)", async () => {

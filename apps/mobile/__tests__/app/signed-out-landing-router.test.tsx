@@ -12,17 +12,26 @@
  *
  * Now a signed-out landing never uses "/": Welcome (`/onboarding/welcome`)
  * when the flow is known on, Login ("/login", unchanged) when it is off or
- * unknown. The invite claim's "Not you?" reads the same href.
+ * unknown. The invite claim's "Not you?" goes to Welcome when the flow is
+ * known on; off or unknown it runs exactly its pre-G·K `router.replace("/")`
+ * (PM4, review S1): by then the tab guard beneath has replaced to /login, so
+ * "/" is the launch gate, which sends the kept invite to /signup.
+ *
+ * One sign-out mounts Welcome once (review N1): the tab guard beneath a
+ * pushed screen and the screen itself both replace there, and the second
+ * replace is skipped (`lib/auth/signed-out-landing.ts`).
  *
  * Real: expo-router, `useRequireAthlete` (and the AuthContext consumer side),
  * `signedOutHref` / `knownSignedOutHref` with the AsyncStorage cache primed as
- * the root layout does, `AgreementSignOut`, the Forgot password screen,
- * `launchRoute` (inside the gate stub).
+ * the root layout does, the signed-out landing latch, the invite claim screen
+ * (its claim runner stubbed idle), `AgreementSignOut`, the Forgot password
+ * screen, `launchRoute` (inside the gate stub), the pending invite store.
  * Stubbed: the AuthProvider (a tiny store feeding the real AuthContext), the
- * tab screens, Settings, Delete account and the claim screen (each running the
- * exact navigation its source runs: see the Source list), Welcome, Login.
+ * tab screens, Settings and Delete account (each running the exact navigation
+ * its source runs: see the Source list), Welcome (it counts its mounts), Login.
  *
  * Source: lib/onboarding/signup-flow-flag.ts, lib/auth/hooks.ts,
+ * lib/auth/signed-out-landing.ts,
  * app/(app)/settings/index.tsx, app/(app)/settings/delete-account.tsx,
  * app/(app)/invite/claim.tsx, components/onboarding/agreement-sign-out.tsx,
  * app/(auth)/forgot-password.tsx
@@ -56,12 +65,35 @@ jest.mock("@/components/layout/app-header", () => {
 jest.mock("@/lib/supabase/client", () => ({
   supabase: { auth: { getSession: jest.fn(async () => ({ data: { session: null }, error: null })) } },
 }));
+// The real claim screen, its claim runner held idle (awaiting "Signed in as"
+// confirmation): this suite is about where "Not you?" lands, not the claim.
+jest.mock("@/lib/invites/use-claim-runner", () => ({
+  useClaimRunner: () => ({
+    state: { phase: "idle" },
+    run: jest.fn(async () => undefined),
+    locationDenied: false,
+    submitDob: jest.fn(),
+    dobError: null,
+  }),
+}));
+jest.mock("@/lib/arena/match-location-flag", () => ({
+  useMatchLocationRequired: () => false,
+  readMatchLocationRequired: () => Promise.resolve(false),
+  markMatchLocationRequired: jest.fn(),
+}));
 
 import { AuthContext, type AuthState } from "@/lib/auth/auth-context";
 import { useAuth, useRequireAthlete } from "@/lib/auth/hooks";
 import { AgreementSignOut } from "@/components/onboarding/agreement-sign-out";
 import ForgotPasswordScreen from "@/app/(auth)/forgot-password";
 import { launchRoute } from "@/lib/onboarding/routes";
+import InviteClaimScreen from "@/app/(app)/invite/claim";
+import {
+  __resetSignedOutLandingForTests,
+  replaceToSignedOutLanding,
+  signedOutLandingMark,
+} from "@/lib/auth/signed-out-landing";
+import { PENDING_INVITE_KEY, makePendingInvite } from "@/lib/invites/pending-invite";
 import {
   SIGNUP_GK_CACHE_KEY,
   __resetSignupFlagForTests,
@@ -73,8 +105,16 @@ import type { PendingInvite } from "@/lib/invites/pending-invite";
 
 // ---- the auth store behind the real AuthContext ----
 
-type AuthSnap = { user: { id: string } | null; athlete: { id: string; status: string } | null };
-const ACTIVE: AuthSnap = { user: { id: "u1" }, athlete: { id: "a1", status: "active" } };
+type AuthSnap = {
+  user: { id: string; created_at?: string } | null;
+  athlete: { id: string; status: string; display_name?: string } | null;
+};
+// An account older than any invite captured in a test: the claim asks
+// "Signed in as" before it runs (AC3.3), which is where "Not you?" lives.
+const ACTIVE: AuthSnap = {
+  user: { id: "u1", created_at: "2026-01-01T00:00:00Z" },
+  athlete: { id: "a1", status: "active", display_name: "Sam K" },
+};
 let mockSnap: AuthSnap = ACTIVE;
 const listeners = new Set<() => void>();
 const subscribe = (l: () => void) => {
@@ -97,6 +137,7 @@ function RootLayout() {
         isLoading: false,
         recoveryInProgress: false,
         signOut: mockSignOut,
+        refreshAthleteSoft: async () => undefined,
         resetPassword: async () => ({ error: null }),
       }) as unknown as AuthState,
     [snap],
@@ -155,9 +196,10 @@ function SettingsStub() {
   useRequireAthlete();
   const r = useRouter();
   const onSignOut = async () => {
+    const mark = signedOutLandingMark();
     const href = signedOutHref();
     await mockSignOut();
-    r.replace(await href);
+    replaceToSignedOutLanding(r, await href, mark);
   };
   return (
     <>
@@ -170,9 +212,10 @@ function SettingsStub() {
 function DeleteStub() {
   const r = useRouter();
   const onDelete = async () => {
+    const mark = signedOutLandingMark();
     const href = signedOutHref();
     await mockSignOut();
-    r.replace(await href);
+    replaceToSignedOutLanding(r, await href, mark);
   };
   return (
     <>
@@ -181,20 +224,22 @@ function DeleteStub() {
     </>
   );
 }
-/** The invite claim's "Not you?": sign out keeping the invite, then the read href. */
-function ClaimStub() {
-  const r = useRouter();
-  const notMe = async () => {
-    const href = signedOutHref();
-    await mockSignOut();
-    r.replace(await href);
-  };
+/** The real claim screen, tagged so `shown()` can see it. */
+function ClaimScreen() {
   return (
     <>
       {label("claim")}
-      <Pressable testID="sign-out" onPress={() => void notMe()} />
+      <InviteClaimScreen />
     </>
   );
+}
+let welcomeMounts = 0;
+/** Welcome, counting mounts: one sign-out must mount it once (review N1). */
+function WelcomeStub() {
+  React.useEffect(() => {
+    welcomeMounts += 1;
+  }, []);
+  return label("welcome");
 }
 function AgreementStub() {
   return (
@@ -215,7 +260,7 @@ function tree() {
     "(auth)/signup": () => label("signup"),
     "(auth)/forgot-password": ForgotPasswordScreen,
     "onboarding/_layout": stack,
-    "onboarding/welcome": () => label("welcome"),
+    "onboarding/welcome": WelcomeStub,
     "onboarding/agreement": AgreementStub,
     "(app)/_layout": { default: stack, unstable_settings: { initialRouteName: "(tabs)" } },
     "(app)/(tabs)/_layout": () => <Tabs screenOptions={{ headerShown: false }} />,
@@ -228,7 +273,7 @@ function tree() {
     "(app)/settings/_layout": stack,
     "(app)/settings/index": SettingsStub,
     "(app)/settings/delete-account": DeleteStub,
-    "(app)/invite/claim": ClaimStub,
+    "(app)/invite/claim": ClaimScreen,
   };
 }
 
@@ -256,7 +301,16 @@ beforeEach(async () => {
   flowOn = false;
   pendingInvite = null;
   gateMounts.length = 0;
+  welcomeMounts = 0;
+  __resetSignedOutLandingForTests();
 });
+
+/** A link captured now: the claim, the gate stub and Welcome all see it. */
+async function keepPendingInvite() {
+  const invite = makePendingInvite({ token: "Ab3_dE-fGhIjKlMnOpQrSt" }, "universal_link");
+  await AsyncStorage.setItem(PENDING_INVITE_KEY, JSON.stringify(invite));
+  pendingInvite = invite;
+}
 
 describe('the root cause: "/" from inside (app) is the Home tab, not the launch gate', () => {
   it.each(["/profile", "/settings", "/settings/delete-account", "/invite/claim"])("from %s", async (start) => {
@@ -299,6 +353,10 @@ describe.each([
     expect(r.getPathname()).toBe(pathname);
     expect(r.getSegments()).not.toContain("(app)");
     expect(r.queryByTestId("home")).toBeNull();
+    await flush();
+    // One sign-out, one Welcome (review N1): the guard beneath and the
+    // screen both replace there, and only the first runs.
+    expect(welcomeMounts).toBe(enabled ? 1 : 0);
   });
 
   it(`an expired session on the Home tab lands on ${landing}`, async () => {
@@ -322,17 +380,50 @@ describe.each([
     expect(r.getPathname()).toBe(pathname);
   });
 
-  it(`the invite claim's Not you? lands on ${landing}, as the Home guard beneath it does`, async () => {
-    // The kept invite would send the launch gate to the invite signup with
-    // the flag off; the tab guard under the claim says Login. Both now read
-    // the same href, so whichever lands last, the athlete sees one screen.
-    pendingInvite = { token: "t", code: null } as unknown as PendingInvite;
+});
+
+describe("the invite claim's Not you? (the real screen)", () => {
+  async function notMe() {
+    await keepPendingInvite();
     const r = renderRouter(tree(), { initialUrl: "/invite/claim" });
+    await waitFor(() => expect(r.queryByTestId("claim-confirm")).not.toBeNull());
+    fireEvent.press(r.getByText("Sign out"));
+    return r;
+  }
+
+  it("flag known on: Welcome, once, keeping the invite", async () => {
+    await primeFlag(true);
+    const r = await notMe();
+    await waitFor(() => expect(shown(r)).toEqual(["welcome"]));
     await flush();
-    fireEvent.press(r.getByTestId("sign-out"));
-    await waitFor(() => expect(shown(r)).toEqual([landing]));
-    expect(r.getPathname()).toBe(pathname);
+    expect(r.getPathname()).toBe("/onboarding/welcome");
     expect(r.getSegments()).not.toContain("(app)");
+    expect(welcomeMounts).toBe(1);
+    expect(gateMounts).toEqual([]);
+    expect(await AsyncStorage.getItem(PENDING_INVITE_KEY)).not.toBeNull();
+  });
+
+  // "unknown" is an empty cache read at app start (the root layout primes it
+  // before any screen can offer Not you?), so both guard and claim know Login.
+  it.each([
+    ["known off", false],
+    ["unknown (empty cache, primed at app start)", null],
+  ] as const)("flag %s: exactly as before signup G·K, the gate sends the kept invite to /signup (PM4, review S1)", async (_n, enabled) => {
+    if (enabled !== null) await primeFlag(enabled);
+    else {
+      primeSignupFlagCache({ ...defaultSignupFlagDeps, override: null });
+      await flush();
+    }
+    const r = await notMe();
+    // The Home guard beneath replaces to /login; the claim's own "/" then
+    // runs from /login, where it is the launch gate, not the Home tab.
+    await waitFor(() => expect(shown(r)).toEqual(["signup"]));
+    await flush();
+    expect(r.getPathname()).toBe("/signup");
+    expect(r.getSegments()).not.toContain("(app)");
+    expect(gateMounts).toEqual(["gate"]);
+    expect(welcomeMounts).toBe(0);
+    expect(await AsyncStorage.getItem(PENDING_INVITE_KEY)).not.toBeNull();
   });
 });
 

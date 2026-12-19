@@ -14,7 +14,10 @@
  *
  * The resolver and Welcome refetch the flag (6.1); other steps reuse this
  * run's resolution. `onboarding_step_viewed` is tracked here once per mount of
- * an allowed step screen, so step screens must not track it again.
+ * an allowed step screen, so step screens must not track it again, and never
+ * twice for one visit: a mount that replaces a mount of the same step within
+ * `STEP_VIEW_DEDUPE_MS` (two replaces to Welcome for one sign-out, review N1)
+ * is the same visit and is not tracked again.
  */
 import * as React from "react";
 import { useRouter } from "expo-router";
@@ -41,6 +44,25 @@ import { currentSignupFlag, refreshSignupFlag } from "./signup-flow-flag";
 import { useInviteOnboarding } from "./use-invite-onboarding";
 
 export type OnboardingGuardTarget = OnboardingScreen | "resolver";
+
+/**
+ * A step mounted again this soon after the same step's view was tracked, with
+ * that earlier mount gone (replaced), is the same visit. No athlete leaves a
+ * step and comes back to it within this window; a doubled `router.replace`
+ * to one route always lands inside it.
+ */
+export const STEP_VIEW_DEDUPE_MS = 2000;
+
+/** The last tracked step view: its step, when, and whether its screen is still mounted. */
+let lastStepView: { step: OnboardingScreen; at: number; live: boolean } | null = null;
+
+function isRepeatView(step: OnboardingScreen, now: number): boolean {
+  return lastStepView !== null && lastStepView.step === step && !lastStepView.live && now - lastStepView.at < STEP_VIEW_DEDUPE_MS;
+}
+
+export function __resetStepViewDedupeForTests(): void {
+  lastStepView = null;
+}
 
 export type OnboardingGuardState =
   | { status: "loading" }
@@ -92,10 +114,15 @@ export function useOnboardingGuard(target: OnboardingGuardTarget): OnboardingGua
   const tracked = React.useRef(false);
   const mounted = React.useRef(true);
 
+  // The view this mount tracked (or inherited as a repeat), so its unmount can
+  // mark it no longer live.
+  const myView = React.useRef<NonNullable<typeof lastStepView> | null>(null);
+
   React.useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      if (myView.current) myView.current.live = false;
     };
   }, []);
 
@@ -167,6 +194,12 @@ export function useOnboardingGuard(target: OnboardingGuardTarget): OnboardingGua
     if (state.status === "ready" && ATTRIBUTION_STEPS.has(target)) markFlowReady?.();
     if (state.status === "ready" && target !== "resolver" && !tracked.current) {
       tracked.current = true;
+      const now = Date.now();
+      const repeat = isRepeatView(target, now);
+      // A repeat keeps the first view's time, so a chain of replaces stays one visit.
+      myView.current = { step: target, at: repeat && lastStepView ? lastStepView.at : now, live: true };
+      lastStepView = myView.current;
+      if (repeat) return;
       track("onboarding_step_viewed", {
         step: target,
         step_index: ONBOARDING_STEP_INDEX[target],
