@@ -29,7 +29,9 @@ export interface DobSheetProps {
  * system dialog instead (see `DobChip`). Done commits the date the wheels
  * show or are settling on (`useDobSettle`): while a wheel still spins it
  * waits, busy, for the settle, and never commits a date the athlete did not
- * see settle (jits-643p.16), and the wheels take no new touch meanwhile
+ * see settle (jits-643p.16; a report that arrives after the commit, while
+ * the sheet slides out, commits again, jits-643p.19), and the wheels take no
+ * new touch meanwhile
  * (`pointerEvents="none"`), so a new drag cannot race the commit. The picker
  * is fed the date the sheet opened with, never each change it reports (see
  * `useDobSettle`).

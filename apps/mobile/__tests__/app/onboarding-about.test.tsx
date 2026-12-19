@@ -34,7 +34,7 @@ jest.mock("@/lib/profile/use-profile-photo-upload", () => ({
 
 import OnboardingAboutScreen from "@/app/onboarding/about";
 import { DOB_CHIP_MAX_FONT_SCALE } from "@/components/onboarding/dob-chip";
-import { DOB_SETTLE_HARD_MS } from "@/lib/onboarding/use-dob-settle";
+import { DOB_SETTLE_HARD_MS, DOB_SETTLE_QUIET_MS } from "@/lib/onboarding/use-dob-settle";
 import { ONBOARDING_TITLE_MAX_FONT_SCALE } from "@/components/onboarding/onboarding-title";
 import { INSET_ROW_LABEL_MAX_FONT_SCALE } from "@/components/ui/elo-system/inset-form-group";
 
@@ -153,6 +153,30 @@ it("a fling still spinning at the hard cap never saves the cutoff on a first ope
     fireEvent.press(screen.getByTestId("dob-sheet-done"));
     act(() => jest.advanceTimersByTime(DOB_SETTLE_HARD_MS));
     expect(screen.getByTestId("about-dob").props.accessibilityLabel).toBe("Date of birth, Feb 19, 1957");
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("a fling's final row reported after the commit still ends on the chip (jits-643p.19)", () => {
+  jest.useFakeTimers();
+  try {
+    signIn({ first_name: "Ana", last_name: "Silva", date_of_birth: "1956-12-19" });
+    render(<OnboardingAboutScreen />);
+    fireEvent.press(screen.getByTestId("about-dob"));
+    act(() => jest.advanceTimersByTime(1000)); // presentAfterKeyboard
+    // The picker as the open sheet renders it; it stays mounted while the sheet slides out.
+    const pickerOnChange = screen.UNSAFE_getByType(DateTimePicker).props.onChange as (e: unknown, d?: Date) => void;
+    fireEvent(screen.getByTestId("dob-sheet-wheels"), "touchStart");
+    fireEvent(screen.getByTestId("dob-sheet-wheels"), "touchEnd");
+    act(() => jest.advanceTimersByTime(300));
+    fireEvent.press(screen.getByTestId("dob-sheet-done")); // the year still spinning
+    act(() => jest.advanceTimersByTime(2500));
+    act(() => pickerOnChange({ type: "set" }, new Date(2006, 11, 19, 12))); // a row short of the rest
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_QUIET_MS));
+    expect(screen.getByTestId("about-dob").props.accessibilityLabel).toBe("Date of birth, Dec 19, 2006");
+    act(() => pickerOnChange({ type: "set" }, new Date(2007, 11, 19, 12))); // the rest, after the commit
+    expect(screen.getByTestId("about-dob").props.accessibilityLabel).toBe("Date of birth, Dec 19, 2007");
   } finally {
     jest.useRealTimers();
   }

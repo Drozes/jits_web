@@ -70,6 +70,18 @@ import { AccessibilityInfo } from "react-native";
  *    date the wheels show, with `touched` only if a change was reported this
  *    open, so the chip's own rule keeps an untouched default from being saved.
  *
+ * After a commit, a later report still counts (jits-643p.19). iOS can report
+ * a hard fling's rest in two steps: a row short of the final one first, then
+ * the final row once the wheel has crept onto it. A Done that commits on the
+ * first report would save the year before the one the wheel shows. So the
+ * hook keeps listening once it has committed, for as long as the picker is
+ * mounted (the sheet's slide-out included): a report that differs from the
+ * committed date commits again, through the same `onDone`, so the chip
+ * always ends on the date the wheels rest on. Only a close without Done
+ * (`cancel`) or the next open stops it. The quiet window is long enough
+ * (`DOB_SETTLE_QUIET_MS`) that the second report usually lands before the
+ * first commit; the late commit covers the rest.
+ *
  * The picker's `value` is the date the sheet opened with (`value` below), and
  * never each reported change: the Fabric view sets `picker.date` whenever the
  * `date` prop changes, so echoing a change back as the prop could snap a
@@ -82,9 +94,17 @@ import { AccessibilityInfo } from "react-native";
  * until the hard cap when the next touch follows it within that cap; a second touch on a wheel still spinning (two touches,
  * one change) makes Done wait until the hard cap, then commit the newest
  * report; a settle reported within `DOB_SETTLE_MIN_SPIN_MS` of the lift makes
- * Done wait until the first cap.
+ * Done wait until the first cap; a final row reported only after the sheet
+ * has finished closing (the picker gone) is lost, and a rest iOS never
+ * reports at all cannot be seen from JS (jits-643p.19: the real-device AB-05
+ * check decides whether either happens).
  */
-export const DOB_SETTLE_QUIET_MS = 250;
+/**
+ * Quiet after the newest report before a waiting Done commits. 400 ms, not
+ * 250: a hard fling can report a row short of its rest and the final row a
+ * moment later (jits-643p.19); a report after the commit still corrects it.
+ */
+export const DOB_SETTLE_QUIET_MS = 400;
 export const DOB_SETTLE_MAX_MS = 2000;
 /** Past this, counted from the last lift, Done stops waiting for a wheel that has reported nothing. */
 export const DOB_SETTLE_HARD_MS = 5000;
@@ -119,6 +139,8 @@ export function useDobSettle({
   const fingerDown = React.useRef(false);
   const liftedAt = React.useRef(0);
   const waiting = React.useRef(false);
+  // The date this open committed, while later reports may still correct it.
+  const committed = React.useRef<Date | null>(null);
   const quiet = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const cap = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const onDoneRef = React.useRef(onDone);
@@ -147,6 +169,7 @@ export function useDobSettle({
     clearTimers();
     waiting.current = false;
     if (!visible) return;
+    committed.current = null;
     latest.current = initial;
     changed.current = false;
     reportedSinceTouch.current = true;
@@ -162,6 +185,7 @@ export function useDobSettle({
     clearTimers();
     waiting.current = false;
     setSettling(false);
+    committed.current = latest.current;
     onDoneRef.current(latest.current, changed.current);
   }, [clearTimers]);
 
@@ -197,6 +221,16 @@ export function useDobSettle({
       unsettled.current = Math.max(0, unsettled.current - 1);
       // Kept in the ref only: never fed back to the picker as `value`.
       if (date) latest.current = date;
+      // Done already committed: the wheels moved on after it (a fling's
+      // final row reported after the commit, jits-643p.19), so the date
+      // they now rest on is the one to keep.
+      if (committed.current && !waiting.current) {
+        if (date && date.getTime() !== committed.current.getTime()) {
+          committed.current = date;
+          onDoneRef.current(date, true);
+        }
+        return;
+      }
       if (!waiting.current) return;
       if (quiet.current) clearTimeout(quiet.current);
       quiet.current = null;
@@ -289,6 +323,7 @@ export function useDobSettle({
   const cancel = React.useCallback(() => {
     clearTimers();
     waiting.current = false;
+    committed.current = null;
     setSettling(false);
   }, [clearTimers]);
 

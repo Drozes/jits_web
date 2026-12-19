@@ -120,6 +120,32 @@ describe("the touch count after the hard cap (review S3)", () => {
   });
 });
 
+describe("a report after the commit (jits-643p.19)", () => {
+  it("a hard-cap commit is corrected by the final row reported after it", () => {
+    const { onDone, tap, report, done, wait } = setup();
+    tap(); // two touches, one change: only the hard cap commits
+    tap();
+    report(settled);
+    done();
+    wait(DOB_SETTLE_HARD_MS);
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenLastCalledWith(settled, true);
+    report(later); // the wheels came to rest one row on, after the commit
+    expect(onDone).toHaveBeenCalledTimes(2);
+    expect(onDone).toHaveBeenLastCalledWith(later, true);
+  });
+
+  it("a cancel (a close without Done) stops the correction", () => {
+    const { onDone, h, report, done } = setup();
+    report(settled);
+    done(); // commits at once (untouched wheels, a change reported)
+    expect(onDone).toHaveBeenCalledTimes(1);
+    act(() => h().cancel());
+    report(later);
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the first-open abandon is announced (review N4)", () => {
   it("first open: VoiceOver hears that the date was not saved", () => {
     const { onDone, onClose, tap, done, wait } = setup(false);

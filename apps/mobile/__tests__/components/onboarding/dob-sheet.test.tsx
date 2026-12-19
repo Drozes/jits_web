@@ -541,3 +541,127 @@ describe("a wheel still spinning at the first cap (jits-643p.16)", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 });
+
+// jits-643p.19 (QA, iOS 26.3 sim, 1 in 10 hard flings): the year wheel crept
+// from 2006 onto 2007 at the end of a fling and rested on 2007, but the
+// sheet committed 2006. The commit came one quiet window after the wheel's
+// last movement, so the report that armed it said 2006: iOS reported the row
+// short of the rest, and the final row either came after the commit (the
+// hook used to drop every report once it had committed) or too late for the
+// quiet window. Now the quiet window is longer, and a report after the commit
+// (while the picker is still mounted, the slide-out included) commits again.
+describe("a fling's final row reported after a row short of it (jits-643p.19)", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  const held = new Date(1956, 11, 19, 12);
+  const rowShort = new Date(2006, 11, 19, 12);
+  const rest = new Date(2007, 11, 19, 12);
+  const wheels = () => screen.getByTestId("dob-sheet-wheels");
+  const doneBtn = () => screen.getByTestId("dob-sheet-done");
+
+  /** A later open on `held`; the parent closes the sheet on Done, as DobChip does. */
+  function flungSheet() {
+    const onClose = jest.fn();
+    const props = { initial: held, bounds, hasDate: true, onClose };
+    let rerender: (el: React.ReactElement) => void = () => {};
+    const onDone = jest.fn(() => rerender(<DobSheet visible={false} {...props} onDone={onDone} />));
+    ({ rerender } = render(<DobSheet visible {...props} onDone={onDone} />));
+    fireEvent(wheels(), "touchStart");
+    fireEvent(wheels(), "touchEnd");
+    act(() => jest.advanceTimersByTime(300));
+    fireEvent.press(doneBtn()); // Done 0.3 s after the lift, the year still spinning
+    expect(doneBtn().props.accessibilityState).toEqual({ busy: true });
+    return { onDone, onClose, props, rerender: (el: React.ReactElement) => rerender(el) };
+  }
+  /** The picker's onChange as the sheet last rendered it (still mounted while the sheet slides out). */
+  const report = (d: Date) => act(() => mockPickerOnChange?.({ type: "set" }, d));
+
+  it("the final row a moment after the row short of it (past the old 250 ms window) commits only the final row", () => {
+    const { onDone } = flungSheet();
+    act(() => jest.advanceTimersByTime(2500)); // the spin
+    report(rowShort);
+    act(() => jest.advanceTimersByTime(300)); // the creep onto the next row
+    expect(onDone).not.toHaveBeenCalled();
+    report(rest);
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_QUIET_MS));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith(rest, true);
+  });
+
+  it("the final row reported after the commit, while the sheet slides out, commits again", () => {
+    const { onDone } = flungSheet();
+    act(() => jest.advanceTimersByTime(2500));
+    report(rowShort);
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_QUIET_MS));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenLastCalledWith(rowShort, true);
+    // The sheet is closing (visible false), the picker still mounted.
+    act(() => jest.advanceTimersByTime(150));
+    report(rest);
+    expect(onDone).toHaveBeenCalledTimes(2);
+    expect(onDone).toHaveBeenLastCalledWith(rest, true);
+  });
+
+  it("a late report of the date already committed commits nothing more", () => {
+    const { onDone } = flungSheet();
+    act(() => jest.advanceTimersByTime(2500));
+    report(rest);
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_QUIET_MS));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    report(new Date(rest));
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_HARD_MS));
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("an at-once Done is corrected the same way by a later report", () => {
+    const onDone = jest.fn();
+    render(<DobSheet visible initial={held} bounds={bounds} hasDate onDone={onDone} onClose={jest.fn()} />);
+    fireEvent(wheels(), "touchStart");
+    fireEvent(wheels(), "touchEnd");
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_MIN_SPIN_MS));
+    report(rowShort);
+    fireEvent.press(doneBtn()); // settled per the count, past the minimum spin: commits at once
+    expect(onDone).toHaveBeenCalledWith(rowShort, true);
+    report(rest);
+    expect(onDone).toHaveBeenCalledTimes(2);
+    expect(onDone).toHaveBeenLastCalledWith(rest, true);
+  });
+
+  it("a close without Done never commits a late report", () => {
+    const onDone = jest.fn();
+    const onClose = jest.fn();
+    render(<DobSheet visible initial={held} bounds={bounds} hasDate onDone={onDone} onClose={onClose} />);
+    fireEvent(wheels(), "touchStart");
+    fireEvent(wheels(), "touchEnd");
+    fireEvent.press(screen.getByTestId("dob-sheet-backdrop"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    report(rest);
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_HARD_MS));
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("a wait given up at the hard cap (held date kept) never commits a later report", () => {
+    const { onDone, onClose } = flungSheet();
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_HARD_MS));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    report(rest);
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_QUIET_MS));
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("the next open forgets the last commit: a report there waits for Done", () => {
+    const { onDone, props, rerender } = flungSheet();
+    act(() => jest.advanceTimersByTime(2500));
+    report(rest);
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_QUIET_MS));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    rerender(<DobSheet visible {...props} initial={new Date(rest)} onDone={onDone} />);
+    report(rowShort);
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_HARD_MS));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    fireEvent.press(doneBtn());
+    expect(onDone).toHaveBeenCalledTimes(2);
+    expect(onDone).toHaveBeenLastCalledWith(rowShort, true);
+  });
+});
