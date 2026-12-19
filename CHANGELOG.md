@@ -9,6 +9,9 @@
 - New `apps/mobile/lib/onboarding/use-dob-draft.ts` holds the sheet's draft (the opening `value`, the newest report, the label).
 - Tests: `__tests__/components/onboarding/dob-sheet.test.tsx` rewritten (label follows each report, Done commits the label's date synchronously with no timer, mid-spin Done saves the label, first open saves nothing, reopen shows the committed date, announcements); `__tests__/app/onboarding-about.test.tsx` replaces the timer cases (a spin then Done never saves an empty value or the cutoff, clamped date, reopen); `formatDobLong` in `__tests__/lib/onboarding/about-profile.test.ts`. Runbook AB-05, AB-05b and AB-05c now check the label against the wheels at rest, Done mid-spin saving the label, and no wait; AB-05d is gone.
 
+**Fixed**
+- Review fix (S1) on jits-643p.19: a wheel coming to rest while the sheet slides out no longer changes the label or makes VoiceOver announce a date that was never saved. `useDobDraft` (`apps/mobile/lib/onboarding/use-dob-draft.ts`) ignores reports while the sheet is closing or closed: `markClosing`, called by Done and by every close path in `apps/mobile/components/onboarding/dob-sheet.tsx` (backdrop, Android back, accessibility escape), stops listening at once, and the next open listens again. New `__tests__/components/onboarding/dob-sheet-slide-out.test.tsx` uses a Modal mock that keeps the wheels mounted while hidden, as iOS does. N3: `__tests__/lib/onboarding/about-profile.test.ts` checks that `formatDobLong` and `toYmd` agree on the calendar day for a local-midnight date.
+
 **Removed**
 - `apps/mobile/lib/onboarding/use-dob-settle.ts` and `__tests__/lib/onboarding/use-dob-settle.test.ts`: the settle waits, timers, touch counters, the late commit after Done, `DOB_SETTLE_QUIET_MS`, `DOB_SETTLE_MAX_MS`, `DOB_SETTLE_HARD_MS`, `DOB_SETTLE_MIN_SPIN_MS` and `DOB_NOT_SAVED_ANNOUNCEMENT`. The sheet's wheels lose their touch handlers and `pointerEvents` gating, and Done its `busy` state.
 

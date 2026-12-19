@@ -37,21 +37,28 @@ export const DOB_LABEL_MAX_FONT_SCALE = 1.6;
  * (jits-643p.19 redesign): the date the wheels last reported sits above them
  * as large text, and Done commits exactly that date and closes at once, even
  * while a wheel still coasts (see `useDobDraft`).
+ * Done and every close path stop listening to the wheels at once, because the
+ * Modal keeps them mounted through its slide-out.
  */
 export function DobSheet({ visible, initial, bounds, hasDate, onDone, onClose }: DobSheetProps) {
   const tokens = useThemedTokens();
   const insets = useWindowInsets();
   const animationType = useModalAnimation("slide");
-  const { value, label, onChange, draft } = useDobDraft({ visible, initial, hasDate });
+  const { value, label, onChange, draft, markClosing } = useDobDraft({ visible, initial, hasDate });
   const done = () => {
+    markClosing();
     const { date, touched } = draft();
     onDone(date, touched);
   };
+  const close = () => {
+    markClosing();
+    onClose();
+  };
 
   return (
-    <Modal visible={visible} transparent animationType={animationType} onRequestClose={onClose} statusBarTranslucent>
-      <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: ON_MEDIA.scrim }} onAccessibilityEscape={onClose}>
-        <Pressable testID="dob-sheet-backdrop" accessibilityRole="button" accessibilityLabel="Close date picker" onPress={onClose} style={{ flex: 1 }} />
+    <Modal visible={visible} transparent animationType={animationType} onRequestClose={close} statusBarTranslucent>
+      <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: ON_MEDIA.scrim }} onAccessibilityEscape={close}>
+        <Pressable testID="dob-sheet-backdrop" accessibilityRole="button" accessibilityLabel="Close date picker" onPress={close} style={{ flex: 1 }} />
         <View
           testID="dob-sheet"
           style={{

@@ -28,6 +28,11 @@ import { formatDobLong } from "@/lib/onboarding/dob";
  * - Each open starts afresh from `initial` (the committed date on reopen).
  * - VoiceOver hears each new date once, queued behind the wheel's own
  *   announcement (no repeat for a report of the same date).
+ * - Reports are ignored once the sheet is closing (`markClosing`, called by
+ *   Done and every close path) or closed, until the next open. The iOS Modal
+ *   keeps the wheels mounted through its slide-out, so a wheel coming to rest
+ *   after Done would otherwise change the label and announce a date that was
+ *   never saved.
  */
 export function useDobDraft({ visible, initial, hasDate }: { visible: boolean; initial: Date; hasDate: boolean }) {
   const [value, setValue] = React.useState(initial);
@@ -35,6 +40,8 @@ export function useDobDraft({ visible, initial, hasDate }: { visible: boolean; i
   // Mirrors `picked` for Done, so a tap can never read a render older than the newest report.
   const pickedRef = React.useRef<Date | null>(null);
   const announced = React.useRef<string | null>(null);
+  // False while the sheet is closing or closed: reports then change nothing.
+  const open = React.useRef(visible);
 
   // Reset on each open, during render, so the first frame of an open never
   // shows the previous open's date (`initial` is a fresh Date per render).
@@ -47,13 +54,19 @@ export function useDobDraft({ visible, initial, hasDate }: { visible: boolean; i
     }
   }
   React.useEffect(() => {
+    open.current = visible;
     if (!visible) return;
     pickedRef.current = null;
     announced.current = null;
   }, [visible]);
 
+  /** Done and every close path call this first: later reports (the slide-out) are ignored. */
+  const markClosing = React.useCallback(() => {
+    open.current = false;
+  }, []);
+
   const onChange = React.useCallback((date: Date | undefined) => {
-    if (!date) return;
+    if (!date || !open.current) return;
     pickedRef.current = date;
     setPicked(date);
     const text = formatDobLong(date);
@@ -69,5 +82,5 @@ export function useDobDraft({ visible, initial, hasDate }: { visible: boolean; i
   }, [value]);
 
   const shown = picked ?? (hasDate ? value : null);
-  return { value, label: shown ? formatDobLong(shown) : null, onChange, draft };
+  return { value, label: shown ? formatDobLong(shown) : null, onChange, draft, markClosing };
 }
