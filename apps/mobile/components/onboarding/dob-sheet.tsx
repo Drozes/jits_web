@@ -12,6 +12,7 @@ import type { DobBounds } from "@/lib/onboarding/dob";
 import { useDobDraft } from "@/lib/onboarding/use-dob-draft";
 
 export interface DobSheetProps {
+  /** The parent must set this false after onDone or onClose: the sheet stops listening to the wheels until it opens again. */
   visible: boolean;
   /** The date the wheels open on. */
   initial: Date;

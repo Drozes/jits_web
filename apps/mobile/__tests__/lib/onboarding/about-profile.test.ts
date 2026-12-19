@@ -76,6 +76,8 @@ describe("date chip helpers", () => {
       [new Date(1994, 2, 14), "March 14, 1994", "1994-03-14"],
       [new Date(1999, 11, 31), "December 31, 1999", "1999-12-31"],
       [new Date(2000, 0, 1), "January 1, 2000", "2000-01-01"],
+      // Late evening: in the pinned TZ (UTC-5) this is already the next day in UTC.
+      [new Date(1994, 2, 14, 23, 30), "March 14, 1994", "1994-03-14"],
     ];
     for (const [date, long, ymd] of cases) {
       expect(formatDobLong(date, "en-US")).toBe(long);
