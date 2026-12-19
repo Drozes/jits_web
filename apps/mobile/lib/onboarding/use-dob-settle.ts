@@ -1,4 +1,5 @@
 import * as React from "react";
+import { AccessibilityInfo } from "react-native";
 
 /**
  * Done on the iOS date-of-birth sheet commits the date the wheels show or are
@@ -56,7 +57,14 @@ import * as React from "react";
  *    With none, it never commits the stale date: the sheet gives up the wait
  *    (`abandon`). When the chip already holds a date (`hasDate`), the sheet
  *    closes and keeps it; on a first open (no date yet) the sheet stays open
- *    with Done enabled again and the chip unset, so the athlete can retry.
+ *    with Done enabled again and the chip unset, so the athlete can retry,
+ *    and VoiceOver hears `DOB_NOT_SAVED_ANNOUNCEMENT` (the busy Done going
+ *    idle is otherwise silent; jits-643p.16 review N4).
+ *  - Whenever the hard cap decides (a commit or `abandon`), the touches so far
+ *    count as resolved (`unsettled` back to 0), and a touch that starts more
+ *    than `DOB_SETTLE_HARD_MS` after the last lift starts the count afresh: a
+ *    tap that moved nothing, long ago, never makes a later spin wait for the
+ *    hard cap (jits-643p.16 review S3).
  *  - Done tapped once the last lift is older than `DOB_SETTLE_HARD_MS` with
  *    nothing reported since the touch (a tap that moved nothing) commits the
  *    date the wheels show, with `touched` only if a change was reported this
@@ -71,7 +79,7 @@ import * as React from "react";
  *
  * Limits, accepted: a fling still turning past the hard cap is given up on
  * (the chip keeps what it had); a tap that moved nothing makes Done wait
- * until the hard cap; a second touch on a wheel still spinning (two touches,
+ * until the hard cap when the next touch follows it within that cap; a second touch on a wheel still spinning (two touches,
  * one change) makes Done wait until the hard cap, then commit the newest
  * report; a settle reported within `DOB_SETTLE_MIN_SPIN_MS` of the lift makes
  * Done wait until the first cap.
@@ -82,6 +90,8 @@ export const DOB_SETTLE_MAX_MS = 2000;
 export const DOB_SETTLE_HARD_MS = 5000;
 /** A change reported sooner than this after the last finger lift never opens the quiet window. */
 export const DOB_SETTLE_MIN_SPIN_MS = 700;
+/** Read by VoiceOver when a first open's wait is given up and the sheet stays open. */
+export const DOB_NOT_SAVED_ANNOUNCEMENT = "Date not saved. Pick your date of birth, then tap Done.";
 
 export function useDobSettle({
   visible,
@@ -157,18 +167,27 @@ export function useDobSettle({
 
   // The hard cap with nothing reported since the last touch: never commit
   // the stale date. A held date stays and the sheet closes; on a first open
-  // the sheet stays up with Done enabled again (jits-643p.16).
+  // the sheet stays up with Done enabled again (jits-643p.16) and says so.
+  // Either way the touches so far count as resolved (review S3), so a retry
+  // is never held to the hard cap by a touch that will never report.
   const abandon = React.useCallback(() => {
     clearTimers();
     waiting.current = false;
+    unsettled.current = 0;
     setSettling(false);
     if (hasDateRef.current) onCloseRef.current();
+    else AccessibilityInfo.announceForAccessibility(DOB_NOT_SAVED_ANNOUNCEMENT);
   }, [clearTimers]);
 
-  // The hard cap: commit only a date reported since the last touch.
+  // The hard cap: commit only a date reported since the last touch. A commit
+  // here also treats the touches so far as resolved (review S3).
   const hardCap = React.useCallback(() => {
-    if (reportedSinceTouch.current) commit();
-    else abandon();
+    if (!reportedSinceTouch.current) {
+      abandon();
+      return;
+    }
+    unsettled.current = 0;
+    commit();
   }, [commit, abandon]);
 
   const onChange = React.useCallback(
@@ -193,6 +212,9 @@ export function useDobSettle({
   const touchHandlers = React.useMemo(
     () => ({
       onTouchStart: () => {
+        // A touch more than the hard cap after the last lift: whatever the
+        // earlier touches were (a tap that moved nothing), they are over.
+        if (liftedAt.current !== 0 && Date.now() - liftedAt.current > DOB_SETTLE_HARD_MS) unsettled.current = 0;
         reportedSinceTouch.current = false;
         fingerDown.current = true;
         unsettled.current += 1;
@@ -231,7 +253,9 @@ export function useDobSettle({
     if (hardWait <= 0) {
       // Quiet for longer than any spin: what the wheels show is settled
       // (a tap that moved nothing commits the date with `touched` false
-      // unless an earlier change was reported).
+      // unless an earlier change was reported). The hard cap decides, so the
+      // touches so far count as resolved (review S3).
+      unsettled.current = 0;
       commit();
       return;
     }

@@ -78,8 +78,11 @@ export function DobChip({ value, onChange, testID }: DobChipProps) {
           </Text>
         </View>
       </StatePressable>
+      {/* A stored date past the 18-year cutoff opens clamped to the cutoff and
+        is never kept by Done untouched, so the sheet treats it as a first
+        open: an abandoned settle keeps the sheet up (jits-643p.16 review S2). */}
       {Platform.OS === "ios" ? (
-        <DobSheet visible={iosOpen} initial={opening.date} bounds={bounds} hasDate={value !== ""} onDone={done} onClose={() => setIosOpen(false)} />
+        <DobSheet visible={iosOpen} initial={opening.date} bounds={bounds} hasDate={value !== "" && !opening.clamped} onDone={done} onClose={() => setIosOpen(false)} />
       ) : null}
     </>
   );

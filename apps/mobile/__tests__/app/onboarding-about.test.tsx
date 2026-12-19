@@ -158,6 +158,29 @@ it("a fling still spinning at the hard cap never saves the cutoff on a first ope
   }
 });
 
+it("a stored date past the 18-year cutoff (clamped) behaves like a first open when the settle is abandoned (review S2)", () => {
+  jest.useFakeTimers();
+  try {
+    // An under-18 date saved before the cutoff rule: the wheels open on the
+    // cutoff, which is never kept untouched, so there is no held date to keep.
+    signIn({ first_name: "Ana", last_name: "Silva", date_of_birth: "2015-06-01" });
+    render(<OnboardingAboutScreen />);
+    fireEvent.press(screen.getByTestId("about-dob"));
+    act(() => jest.advanceTimersByTime(1000)); // presentAfterKeyboard
+    fireEvent(screen.getByTestId("dob-sheet-wheels"), "touchStart");
+    fireEvent(screen.getByTestId("dob-sheet-wheels"), "touchEnd");
+    fireEvent.press(screen.getByTestId("dob-sheet-done"));
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_HARD_MS));
+    // The sheet stays open with Done enabled again (it used to close, as for a
+    // held date), and nothing new was saved.
+    expect(screen.getByTestId("dob-sheet-done").props.accessibilityState).toEqual({ busy: false });
+    expect(screen.getByTestId("dob-sheet-wheels").props.pointerEvents).toBe("auto");
+    expect(screen.getByTestId("about-dob").props.accessibilityLabel).toBe("Date of birth, Jun 1, 2015");
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it("a stored date under 18 shows the age error and blocks Continue", () => {
   signIn({ first_name: "Ana", last_name: "Silva", date_of_birth: "2010-01-01" });
   render(<OnboardingAboutScreen />);
