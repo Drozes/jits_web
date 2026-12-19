@@ -10,7 +10,7 @@ import {
   isAboutValid,
   profilePhotoSource,
 } from "@/lib/onboarding/about-profile";
-import { dobBounds, dobOpening, formatDobShort, fromYmd, toYmd } from "@/lib/onboarding/dob";
+import { dobBounds, dobOpening, formatDobLong, formatDobShort, fromYmd, toYmd } from "@/lib/onboarding/dob";
 
 describe("deriveSsoName", () => {
   it("prefers Google's given and family names", () => {
@@ -65,6 +65,23 @@ describe("date chip helpers", () => {
     expect(formatDobShort("1996-03-14")).toBe("Mar 14, 1996");
     expect(formatDobShort("")).toBeNull();
     expect(formatDobShort("14/03/1996")).toBeNull();
+  });
+  it("spells out the sheet's label in the given locale (jits-643p.19)", () => {
+    expect(formatDobLong(new Date(1994, 2, 14, 12), "en-US")).toBe("March 14, 1994");
+    expect(formatDobLong(new Date(1994, 2, 14, 12), "fr-CA")).toBe("14 mars 1994");
+  });
+  it("the label and the saved value agree on the calendar day for a local-midnight date (jits-643p.19)", () => {
+    // The spinner can report midnight, the edge where a UTC formatter would slip a day.
+    const cases: [Date, string, string][] = [
+      [new Date(1994, 2, 14), "March 14, 1994", "1994-03-14"],
+      [new Date(1999, 11, 31), "December 31, 1999", "1999-12-31"],
+      [new Date(2000, 0, 1), "January 1, 2000", "2000-01-01"],
+    ];
+    for (const [date, long, ymd] of cases) {
+      expect(formatDobLong(date, "en-US")).toBe(long);
+      expect(toYmd(date)).toBe(ymd);
+      expect(formatDobLong(fromYmd(toYmd(date))!, "en-US")).toBe(formatDobLong(date, "en-US"));
+    }
   });
   it("round-trips a local date", () => {
     expect(toYmd(fromYmd("1996-03-14")!)).toBe("1996-03-14");
