@@ -15,7 +15,9 @@ export interface DobSheetProps {
   /** The date the wheels open on. */
   initial: Date;
   bounds: DobBounds;
-  /** Done: the date shown and whether the athlete moved the wheels. */
+  /** The chip already holds a date (false on a first open; see `useDobSettle`). */
+  hasDate: boolean;
+  /** Done: the date shown and whether the wheels reported a change this open. */
   onDone: (date: Date, touched: boolean) => void;
   onClose: () => void;
 }
@@ -26,16 +28,17 @@ export interface DobSheetProps {
  * that picker is a full-width field and stays untouched. Android uses the
  * system dialog instead (see `DobChip`). Done commits the date the wheels
  * show or are settling on (`useDobSettle`): while a wheel still spins it
- * waits, busy, for the settle, and the wheels take no new touch meanwhile
+ * waits, busy, for the settle, and never commits a date the athlete did not
+ * see settle (jits-643p.16), and the wheels take no new touch meanwhile
  * (`pointerEvents="none"`), so a new drag cannot race the commit. The picker
  * is fed the date the sheet opened with, never each change it reports (see
  * `useDobSettle`).
  */
-export function DobSheet({ visible, initial, bounds, onDone, onClose }: DobSheetProps) {
+export function DobSheet({ visible, initial, bounds, hasDate, onDone, onClose }: DobSheetProps) {
   const tokens = useThemedTokens();
   const insets = useWindowInsets();
   const animationType = useModalAnimation("slide");
-  const { value, settling, onChange, touchHandlers, done, cancel } = useDobSettle({ visible, initial, onDone });
+  const { value, settling, onChange, touchHandlers, done, cancel } = useDobSettle({ visible, initial, hasDate, onDone, onClose });
   // A close drops a pending Done synchronously, before the parent hides us.
   const close = React.useCallback(() => {
     cancel();

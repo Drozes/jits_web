@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Mobile: signup G·K sign-out landing and DOB fling fixes (epic jits-643p, beads jits-643p.17, jits-643p.16)
+
+**Fixed**
+- In-app sign-out with `signup_gk` on no longer sticks on an empty Home ("Could not load dashboard"). The landing was `"/"`, which expo-router resolves to the Home tab (`app/(app)/(tabs)/(home)/index.tsx`) from inside `(app)` (route sorting prefers the current groups), not the launch gate, and Home's own guard then replaced to `"/"` again. `signedOutHref()` / `knownSignedOutHref()` (`apps/mobile/lib/onboarding/signup-flow-flag.ts`) now return `/onboarding/welcome` when the flag is known on (`/login` otherwise, unchanged); this covers Profile sign-out and an expired session (`useRequireAthlete`), Settings sign-out, both account deletion paths and Forgot password's back. Agreement's Sign out (`components/onboarding/agreement-sign-out.tsx`) and the invite claim's "Not you?" (`app/(app)/invite/claim.tsx`, which now uses `signedOutHref()` and keeps the pending invite) never use `"/"` either. New `__tests__/app/signed-out-landing-router.test.tsx` runs every caller on the real router (`renderRouter`) from inside the tabs, with the flag known on and off (jits-643p.17).
+- `apps/mobile/lib/onboarding/use-dob-settle.ts`: Done never commits a date the athlete did not see settle. When the 2 s cap fires while a touched wheel has reported nothing since its touch (or the touch count says one still spins), Done keeps waiting for the settle, up to `DOB_SETTLE_HARD_MS` (5 s) after the lift. With nothing reported by then, a first open (the chip has no date, new `hasDate` prop on `DobSheet`) saves nothing and keeps the sheet open with Done enabled again; a later open closes and keeps the held date. Done's `touched` now means the wheels reported a change this open, never a bare touch, so the 18-year cutoff the sheet opens on is never saved as the athlete's pick (jits-643p.16). Tests in `__tests__/components/onboarding/dob-sheet.test.tsx` and `__tests__/app/onboarding-about.test.tsx`; runbook AB-05 and AB-05c and spec 6.2 updated.
+
 ### Mobile: signup G·K last QA fixes (epic jits-643p, beads jits-643p.9, jits-643p.13, jits-643p.14, jits-643p.15)
 
 **Added**

@@ -9,7 +9,7 @@
  * components/onboarding/dob-chip.tsx
  */
 import * as React from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 
 let mockAuth: Record<string, unknown> = {};
@@ -34,6 +34,7 @@ jest.mock("@/lib/profile/use-profile-photo-upload", () => ({
 
 import OnboardingAboutScreen from "@/app/onboarding/about";
 import { DOB_CHIP_MAX_FONT_SCALE } from "@/components/onboarding/dob-chip";
+import { DOB_SETTLE_HARD_MS } from "@/lib/onboarding/use-dob-settle";
 import { ONBOARDING_TITLE_MAX_FONT_SCALE } from "@/components/onboarding/onboarding-title";
 import { INSET_ROW_LABEL_MAX_FONT_SCALE } from "@/components/ui/elo-system/inset-form-group";
 
@@ -125,6 +126,36 @@ it("picking a date on the iOS sheet fills the chip; Done without moving the whee
   fireEvent.press(screen.getByTestId("dob-sheet-done"));
   await waitFor(() => expect(screen.getByTestId("about-dob").props.accessibilityLabel).toBe("Date of birth, Mar 14, 1996"));
   expect(isDisabled()).toBe(false);
+});
+
+it("a fling still spinning at the hard cap never saves the cutoff on a first open, and keeps a held date (jits-643p.16)", () => {
+  jest.useFakeTimers();
+  try {
+    signIn({ first_name: "Ana", last_name: "Silva" });
+    const { unmount } = render(<OnboardingAboutScreen />);
+    fireEvent.press(screen.getByTestId("about-dob"));
+    act(() => jest.advanceTimersByTime(1000)); // presentAfterKeyboard
+    fireEvent(screen.getByTestId("dob-sheet-wheels"), "touchStart");
+    fireEvent(screen.getByTestId("dob-sheet-wheels"), "touchEnd");
+    fireEvent.press(screen.getByTestId("dob-sheet-done"));
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_HARD_MS));
+    expect(screen.getByTestId("about-dob").props.accessibilityLabel).toBe("Date of birth, not set");
+    // The sheet stays open, Done enabled again.
+    expect(screen.getByTestId("dob-sheet-done").props.accessibilityState).toEqual({ busy: false });
+    unmount();
+
+    signIn({ first_name: "Ana", last_name: "Silva", date_of_birth: "1957-02-19" });
+    render(<OnboardingAboutScreen />);
+    fireEvent.press(screen.getByTestId("about-dob"));
+    act(() => jest.advanceTimersByTime(1000));
+    fireEvent(screen.getByTestId("dob-sheet-wheels"), "touchStart");
+    fireEvent(screen.getByTestId("dob-sheet-wheels"), "touchEnd");
+    fireEvent.press(screen.getByTestId("dob-sheet-done"));
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_HARD_MS));
+    expect(screen.getByTestId("about-dob").props.accessibilityLabel).toBe("Date of birth, Feb 19, 1957");
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 it("a stored date under 18 shows the age error and blocks Continue", () => {

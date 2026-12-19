@@ -7,7 +7,9 @@
  * the touch/settle count is only a hint (a change within
  * DOB_SETTLE_MIN_SPIN_MS of the lift never opens the quiet window), the
  * picker is fed only the opening date (never its own changes back), and the
- * wheels take no touch while Done waits.
+ * wheels take no touch while Done waits. A wheel that has reported nothing
+ * since its touch is never committed at the first cap: Done waits up to
+ * DOB_SETTLE_HARD_MS, then gives up without saving (jits-643p.16).
  *
  * Source: apps/mobile/components/onboarding/dob-sheet.tsx,
  * apps/mobile/lib/onboarding/use-dob-settle.ts
@@ -32,7 +34,12 @@ jest.mock("@/lib/layout/window-insets", () => ({ useWindowInsets: () => ({ top: 
 
 import { DobSheet } from "@/components/onboarding/dob-sheet";
 import { dobBounds } from "@/lib/onboarding/dob";
-import { DOB_SETTLE_MAX_MS, DOB_SETTLE_MIN_SPIN_MS, DOB_SETTLE_QUIET_MS } from "@/lib/onboarding/use-dob-settle";
+import {
+  DOB_SETTLE_HARD_MS,
+  DOB_SETTLE_MAX_MS,
+  DOB_SETTLE_MIN_SPIN_MS,
+  DOB_SETTLE_QUIET_MS,
+} from "@/lib/onboarding/use-dob-settle";
 
 const bounds = dobBounds(new Date(2026, 11, 18, 12));
 const opening = new Date(2008, 11, 18, 12);
@@ -45,7 +52,7 @@ beforeEach(() => {
 
 it("reopening shows the opening date on its first frame and forgets the last open's touch", () => {
   const onDone = jest.fn();
-  const props = { initial: opening, bounds, onDone, onClose: jest.fn() };
+  const props = { initial: opening, bounds, hasDate: false, onDone, onClose: jest.fn() };
   const { rerender } = render(<DobSheet visible {...props} />);
   act(() => mockPickerOnChange?.({ type: "set" }, moved));
   rerender(<DobSheet visible {...props} />);
@@ -66,7 +73,7 @@ it("reopening shows the opening date on its first frame and forgets the last ope
 it("the picker keeps the opening date while changes arrive; Done commits the newest change", () => {
   const onDone = jest.fn();
   const later = new Date(1990, 5, 2, 12);
-  render(<DobSheet visible initial={opening} bounds={bounds} onDone={onDone} onClose={jest.fn()} />);
+  render(<DobSheet visible initial={opening} bounds={bounds} hasDate={false} onDone={onDone} onClose={jest.fn()} />);
   act(() => mockPickerOnChange?.({ type: "set" }, moved));
   act(() => mockPickerOnChange?.({ type: "set" }, later));
   expect(mockPickerValues.length).toBeGreaterThan(0);
@@ -77,7 +84,7 @@ it("the picker keeps the opening date while changes arrive; Done commits the new
 
 it("reopening after a commit shows the committed date", () => {
   const onDone = jest.fn();
-  const props = { bounds, onDone, onClose: jest.fn() };
+  const props = { bounds, hasDate: false, onDone, onClose: jest.fn() };
   const { rerender } = render(<DobSheet visible initial={opening} {...props} />);
   act(() => mockPickerOnChange?.({ type: "set" }, moved));
   fireEvent.press(screen.getByTestId("dob-sheet-done"));
@@ -93,7 +100,7 @@ it("reopening after a commit shows the committed date", () => {
 
 it("Done after moving the wheels reports the moved date as touched", () => {
   const onDone = jest.fn();
-  render(<DobSheet visible initial={opening} bounds={bounds} onDone={onDone} onClose={jest.fn()} />);
+  render(<DobSheet visible initial={opening} bounds={bounds} hasDate={false} onDone={onDone} onClose={jest.fn()} />);
   act(() => mockPickerOnChange?.({ type: "set" }, moved));
   fireEvent.press(screen.getByTestId("dob-sheet-done"));
   expect(onDone).toHaveBeenCalledWith(moved, true);
@@ -105,7 +112,7 @@ describe("Done while a wheel is still settling (jits-643p.12)", () => {
 
   const later = new Date(1990, 5, 2, 12);
   const open = (onDone: jest.Mock) =>
-    render(<DobSheet visible initial={opening} bounds={bounds} onDone={onDone} onClose={jest.fn()} />);
+    render(<DobSheet visible initial={opening} bounds={bounds} hasDate={false} onDone={onDone} onClose={jest.fn()} />);
   const wheels = () => screen.getByTestId("dob-sheet-wheels");
 
   it("waits for the spin to settle and commits the settled date", () => {
@@ -128,7 +135,7 @@ describe("Done while a wheel is still settling (jits-643p.12)", () => {
     expect(onDone).toHaveBeenCalledWith(later, true);
   });
 
-  it("first open: a touch with no settle reported still commits a date at the cap, never nothing", () => {
+  it("first open: a touch with no settle reported never commits the opening date at the first cap", () => {
     const onDone = jest.fn();
     open(onDone);
     fireEvent(wheels(), "touchStart");
@@ -136,8 +143,8 @@ describe("Done while a wheel is still settling (jits-643p.12)", () => {
     fireEvent.press(screen.getByTestId("dob-sheet-done"));
     fireEvent.press(screen.getByTestId("dob-sheet-done"));
     act(() => jest.advanceTimersByTime(DOB_SETTLE_MAX_MS));
-    expect(onDone).toHaveBeenCalledTimes(1);
-    expect(onDone).toHaveBeenCalledWith(opening, true);
+    expect(onDone).not.toHaveBeenCalled();
+    expect(screen.getByTestId("dob-sheet-done").props.accessibilityState).toEqual({ busy: true });
   });
 
   it("commits at once when the last touch has settled and the lift is past the minimum spin", () => {
@@ -201,14 +208,26 @@ describe("Done while a wheel is still settling (jits-643p.12)", () => {
     });
   });
 
-  it("commits at once when the last lift is older than the cap", () => {
+  it("commits at once when the last lift is older than the cap and the touch has reported", () => {
     const onDone = jest.fn();
     open(onDone);
     fireEvent(wheels(), "touchStart");
     fireEvent(wheels(), "touchEnd");
+    act(() => mockPickerOnChange?.({ type: "set" }, moved));
     act(() => jest.advanceTimersByTime(DOB_SETTLE_MAX_MS));
     fireEvent.press(screen.getByTestId("dob-sheet-done"));
-    expect(onDone).toHaveBeenCalledWith(opening, true);
+    expect(onDone).toHaveBeenCalledWith(moved, true);
+  });
+
+  it("a lift older than the hard cap with nothing reported (a tap that moved nothing) commits untouched", () => {
+    const onDone = jest.fn();
+    open(onDone);
+    fireEvent(wheels(), "touchStart");
+    fireEvent(wheels(), "touchEnd");
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_HARD_MS));
+    fireEvent.press(screen.getByTestId("dob-sheet-done"));
+    // `touched` false: the chip's rule never saves an untouched default.
+    expect(onDone).toHaveBeenCalledWith(opening, false);
   });
 
   it("a slow drag held past the cap, then a quick Done, still waits for the settle (cap counts from the lift)", () => {
@@ -271,7 +290,9 @@ describe("Done while a wheel is still settling (jits-643p.12)", () => {
     fireEvent(wheels(), "touchEnd");
     fireEvent.press(screen.getByTestId("dob-sheet-done"));
     expect(wheels().props.pointerEvents).toBe("none");
-    act(() => jest.advanceTimersByTime(DOB_SETTLE_MAX_MS));
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_MIN_SPIN_MS));
+    act(() => mockPickerOnChange?.({ type: "set" }, moved));
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_QUIET_MS));
     expect(onDone).toHaveBeenCalledTimes(1);
     expect(wheels().props.pointerEvents).toBe("auto");
   });
@@ -314,7 +335,7 @@ describe("Done while a wheel is still settling (jits-643p.12)", () => {
       expect(onDone).toHaveBeenCalledWith(later, true);
     });
 
-    it("the cap still commits the newest reported date when the second wheel never reports", () => {
+    it("the first cap keeps waiting while the count says the second wheel spins; the year landing later commits it", () => {
       const onDone = jest.fn();
       open(onDone);
       flick();
@@ -322,6 +343,24 @@ describe("Done while a wheel is still settling (jits-643p.12)", () => {
       act(() => mockPickerOnChange?.({ type: "set" }, moved));
       fireEvent.press(screen.getByTestId("dob-sheet-done"));
       act(() => jest.advanceTimersByTime(DOB_SETTLE_MAX_MS));
+      expect(onDone).not.toHaveBeenCalled();
+      act(() => jest.advanceTimersByTime(1500)); // a hard fling lands at 3.5 s
+      act(() => mockPickerOnChange?.({ type: "set" }, later));
+      act(() => jest.advanceTimersByTime(DOB_SETTLE_QUIET_MS));
+      expect(onDone).toHaveBeenCalledTimes(1);
+      expect(onDone).toHaveBeenCalledWith(later, true);
+    });
+
+    it("the hard cap commits the newest reported date when the second wheel never reports (the count is a hint)", () => {
+      const onDone = jest.fn();
+      open(onDone);
+      flick();
+      flick();
+      act(() => mockPickerOnChange?.({ type: "set" }, moved));
+      fireEvent.press(screen.getByTestId("dob-sheet-done"));
+      act(() => jest.advanceTimersByTime(DOB_SETTLE_HARD_MS - 1));
+      expect(onDone).not.toHaveBeenCalled();
+      act(() => jest.advanceTimersByTime(1));
       expect(onDone).toHaveBeenCalledTimes(1);
       expect(onDone).toHaveBeenCalledWith(moved, true);
     });
@@ -341,12 +380,12 @@ describe("Done while a wheel is still settling (jits-643p.12)", () => {
 
   it("closing while settling drops the pending commit", () => {
     const onDone = jest.fn();
-    const props = { initial: opening, bounds, onDone, onClose: jest.fn() };
+    const props = { initial: opening, bounds, hasDate: false, onDone, onClose: jest.fn() };
     const { rerender } = render(<DobSheet visible {...props} />);
     fireEvent(wheels(), "touchStart");
     fireEvent.press(screen.getByTestId("dob-sheet-done"));
     rerender(<DobSheet visible={false} {...props} />);
-    act(() => jest.advanceTimersByTime(DOB_SETTLE_MAX_MS * 2));
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_HARD_MS * 2));
     expect(onDone).not.toHaveBeenCalled();
   });
 });
@@ -363,7 +402,7 @@ describe("closing while Done waits", () => {
   function waitingSheet() {
     const onDone = jest.fn();
     const onClose = jest.fn();
-    render(<DobSheet visible initial={opening} bounds={bounds} onDone={onDone} onClose={onClose} />);
+    render(<DobSheet visible initial={opening} bounds={bounds} hasDate={false} onDone={onDone} onClose={onClose} />);
     fireEvent(wheels(), "touchStart");
     fireEvent(wheels(), "touchEnd");
     fireEvent.press(screen.getByTestId("dob-sheet-done"));
@@ -388,15 +427,117 @@ describe("closing while Done waits", () => {
     const modal = screen.UNSAFE_root.findAll((n: { props: { onRequestClose?: unknown } }) => typeof n.props.onRequestClose === "function")[0];
     act(() => modal.props.onRequestClose());
     expect(onClose).toHaveBeenCalledTimes(1);
-    act(() => jest.advanceTimersByTime(DOB_SETTLE_MAX_MS));
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_HARD_MS));
     expect(onDone).not.toHaveBeenCalled();
   });
 
   it("Done still works after a cancelled wait", () => {
     const { onDone } = waitingSheet();
     fireEvent.press(screen.getByTestId("dob-sheet-backdrop"));
-    act(() => jest.advanceTimersByTime(DOB_SETTLE_MAX_MS));
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_HARD_MS));
     fireEvent.press(screen.getByTestId("dob-sheet-done"));
     expect(onDone).toHaveBeenCalledTimes(1);
+  });
+});
+
+// jits-643p.16 (QA, iOS 26.3 sim): a hard fling spins 2.5 to 4 s and iOS
+// reports nothing until the wheels stop, so the first cap used to commit the
+// date from before the spin (on a first open, the 18-year cutoff as a pick).
+describe("a wheel still spinning at the first cap (jits-643p.16)", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  const settled = new Date(1971, 4, 9, 12);
+  const wheels = () => screen.getByTestId("dob-sheet-wheels");
+  const doneBtn = () => screen.getByTestId("dob-sheet-done");
+
+  function flungSheet(hasDate: boolean) {
+    const onDone = jest.fn();
+    const onClose = jest.fn();
+    render(<DobSheet visible initial={opening} bounds={bounds} hasDate={hasDate} onDone={onDone} onClose={onClose} />);
+    fireEvent(wheels(), "touchStart");
+    fireEvent(wheels(), "touchEnd");
+    fireEvent.press(doneBtn()); // Done at once, the year still spinning
+    return { onDone, onClose };
+  }
+
+  it("keeps waiting past the first cap and commits the date the wheels settle on", () => {
+    const { onDone, onClose } = flungSheet(false);
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_MAX_MS));
+    expect(onDone).not.toHaveBeenCalled();
+    expect(doneBtn().props.accessibilityState).toEqual({ busy: true });
+    act(() => jest.advanceTimersByTime(1500));
+    act(() => mockPickerOnChange?.({ type: "set" }, settled));
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_QUIET_MS));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith(settled, true);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("a settle right at the hard cap's edge still lands (it is reported, never the stale date)", () => {
+    const { onDone } = flungSheet(false);
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_HARD_MS - 1));
+    act(() => mockPickerOnChange?.({ type: "set" }, settled));
+    act(() => jest.advanceTimersByTime(1));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith(settled, true);
+  });
+
+  it("first open: nothing reported by the hard cap saves nothing, keeps the sheet open and enables Done again", () => {
+    const { onDone, onClose } = flungSheet(false);
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_HARD_MS - 1));
+    expect(doneBtn().props.accessibilityState).toEqual({ busy: true });
+    act(() => jest.advanceTimersByTime(1));
+    expect(onDone).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(doneBtn().props.accessibilityState).toEqual({ busy: false });
+    expect(wheels().props.pointerEvents).toBe("auto");
+    // Nothing fires later either.
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_HARD_MS * 2));
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("first open, retry: the late settle then Done commits the settled date", () => {
+    const { onDone } = flungSheet(false);
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_HARD_MS));
+    act(() => mockPickerOnChange?.({ type: "set" }, settled)); // the wheel stops at 6 s
+    fireEvent.press(doneBtn());
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith(settled, true);
+  });
+
+  it("first open, retry with still nothing reported: Done passes untouched, so the chip saves no default", () => {
+    const { onDone } = flungSheet(false);
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_HARD_MS));
+    fireEvent.press(doneBtn());
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledWith(opening, false);
+  });
+
+  it("a later open: nothing reported by the hard cap keeps the held date and closes", () => {
+    const { onDone, onClose } = flungSheet(true);
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_HARD_MS));
+    expect(onDone).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("an earlier settled change, then a second fling still spinning: the first cap never commits the earlier date", () => {
+    const onDone = jest.fn();
+    const onClose = jest.fn();
+    render(<DobSheet visible initial={opening} bounds={bounds} hasDate onDone={onDone} onClose={onClose} />);
+    fireEvent(wheels(), "touchStart"); // the month, flicked to January
+    fireEvent(wheels(), "touchEnd");
+    act(() => mockPickerOnChange?.({ type: "set" }, moved));
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_MIN_SPIN_MS));
+    fireEvent(wheels(), "touchStart"); // then the year, flung
+    fireEvent(wheels(), "touchEnd");
+    fireEvent.press(doneBtn());
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_MAX_MS));
+    expect(onDone).not.toHaveBeenCalled();
+    act(() => jest.advanceTimersByTime(1000));
+    act(() => mockPickerOnChange?.({ type: "set" }, settled));
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_QUIET_MS));
+    expect(onDone).toHaveBeenCalledWith(settled, true);
+    expect(onClose).not.toHaveBeenCalled();
   });
 });

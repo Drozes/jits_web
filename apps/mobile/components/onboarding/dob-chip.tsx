@@ -79,7 +79,7 @@ export function DobChip({ value, onChange, testID }: DobChipProps) {
         </View>
       </StatePressable>
       {Platform.OS === "ios" ? (
-        <DobSheet visible={iosOpen} initial={opening.date} bounds={bounds} onDone={done} onClose={() => setIosOpen(false)} />
+        <DobSheet visible={iosOpen} initial={opening.date} bounds={bounds} hasDate={value !== ""} onDone={done} onClose={() => setIosOpen(false)} />
       ) : null}
     </>
   );

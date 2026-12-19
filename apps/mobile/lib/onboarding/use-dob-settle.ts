@@ -16,9 +16,14 @@ import * as React from "react";
  * never proof that the wheels stopped.
  *
  * How it decides:
- *  - Any touch on the wheels marks the value as the athlete's own pick at once
- *    (`touched`), so once the wheels have moved Done never commits an empty
- *    value, even if the settle never arrives.
+ *  - Only a reported change makes the value the athlete's own pick (`changed`,
+ *    the `touched` Done passes on). A touch alone never does: a wheel still
+ *    spinning has reported nothing, and the date it would commit is the one
+ *    from before the spin (on a first open, the 18-year cutoff the sheet
+ *    opens on; jits-643p.16).
+ *  - `reportedSinceTouch` says whether a change has come in since the last
+ *    touch began. While it is false, a touched wheel may still be spinning,
+ *    so the date in hand was not seen to settle.
  *  - `unsettled` counts touches not yet matched by a reported change (the
  *    hint). Two wheels flung one after the other are two touches, so the
  *    month settling alone does not read as settled while the year still
@@ -38,9 +43,24 @@ import * as React from "react";
  *    more likely one wheel (or a clamped day) landing while another still
  *    spins than the end of the spin, and trusting the count there is what
  *    would commit a half-spun year.
- *  - Otherwise the cap decides: `DOB_SETTLE_MAX_MS`, counted from the last
- *    finger lift (or from Done while a finger is still down), commits the
- *    newest date reported so far, so Done never hangs the sheet.
+ *  - Otherwise the caps decide, both counted from the last finger lift (or
+ *    from Done while a finger is still down). At `DOB_SETTLE_MAX_MS` Done
+ *    commits the newest date reported, but only when the hint reads settled
+ *    and a change came in since the last touch. If a touched wheel has
+ *    reported nothing yet (or the count says one still spins), it keeps
+ *    waiting for the settle, which commits through the quiet window as above
+ *    (jits-643p.16: a hard fling spins for 2.5 to 4 s on iOS, and iOS reports
+ *    nothing until the wheels stop).
+ *  - At `DOB_SETTLE_HARD_MS` it stops waiting. With a change reported since
+ *    the last touch it commits the newest one (the count is only a hint).
+ *    With none, it never commits the stale date: the sheet gives up the wait
+ *    (`abandon`). When the chip already holds a date (`hasDate`), the sheet
+ *    closes and keeps it; on a first open (no date yet) the sheet stays open
+ *    with Done enabled again and the chip unset, so the athlete can retry.
+ *  - Done tapped once the last lift is older than `DOB_SETTLE_HARD_MS` with
+ *    nothing reported since the touch (a tap that moved nothing) commits the
+ *    date the wheels show, with `touched` only if a change was reported this
+ *    open, so the chip's own rule keeps an untouched default from being saved.
  *
  * The picker's `value` is the date the sheet opened with (`value` below), and
  * never each reported change: the Fabric view sets `picker.date` whenever the
@@ -49,30 +69,42 @@ import * as React from "react";
  * report lives in `latest` only, which is what Done commits; the chip shows
  * the committed date, and the next open starts from it.
  *
- * Limits, accepted: a fling still turning past the cap commits the date
- * reported before it; a tap that moved nothing, a second touch on a wheel
- * still spinning (two touches, one change), or a settle reported within
- * `DOB_SETTLE_MIN_SPIN_MS` of the lift makes Done wait until the cap.
+ * Limits, accepted: a fling still turning past the hard cap is given up on
+ * (the chip keeps what it had); a tap that moved nothing makes Done wait
+ * until the hard cap; a second touch on a wheel still spinning (two touches,
+ * one change) makes Done wait until the hard cap, then commit the newest
+ * report; a settle reported within `DOB_SETTLE_MIN_SPIN_MS` of the lift makes
+ * Done wait until the first cap.
  */
 export const DOB_SETTLE_QUIET_MS = 250;
 export const DOB_SETTLE_MAX_MS = 2000;
+/** Past this, counted from the last lift, Done stops waiting for a wheel that has reported nothing. */
+export const DOB_SETTLE_HARD_MS = 5000;
 /** A change reported sooner than this after the last finger lift never opens the quiet window. */
 export const DOB_SETTLE_MIN_SPIN_MS = 700;
 
 export function useDobSettle({
   visible,
   initial,
+  hasDate,
   onDone,
+  onClose,
 }: {
   visible: boolean;
   initial: Date;
+  /** The chip already holds a committed date (false on a first open). */
+  hasDate: boolean;
+  /** `touched`: the wheels reported a change during this open. */
   onDone: (date: Date, touched: boolean) => void;
+  /** Closes the sheet without a commit (a wait given up while the chip holds a date). */
+  onClose: () => void;
 }) {
   // The date the wheels open on, fixed for the open (see "The picker's value").
   const [value, setValue] = React.useState(initial);
   const [settling, setSettling] = React.useState(false);
   const latest = React.useRef(initial);
-  const touched = React.useRef(false);
+  const changed = React.useRef(false);
+  const reportedSinceTouch = React.useRef(true);
   const unsettled = React.useRef(0);
   const fingerDown = React.useRef(false);
   const liftedAt = React.useRef(0);
@@ -81,6 +113,10 @@ export function useDobSettle({
   const cap = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const onDoneRef = React.useRef(onDone);
   onDoneRef.current = onDone;
+  const onCloseRef = React.useRef(onClose);
+  onCloseRef.current = onClose;
+  const hasDateRef = React.useRef(hasDate);
+  hasDateRef.current = hasDate;
 
   const clearTimers = React.useCallback(() => {
     if (quiet.current) clearTimeout(quiet.current);
@@ -102,7 +138,8 @@ export function useDobSettle({
     waiting.current = false;
     if (!visible) return;
     latest.current = initial;
-    touched.current = false;
+    changed.current = false;
+    reportedSinceTouch.current = true;
     unsettled.current = 0;
     fingerDown.current = false;
     liftedAt.current = 0;
@@ -115,12 +152,29 @@ export function useDobSettle({
     clearTimers();
     waiting.current = false;
     setSettling(false);
-    onDoneRef.current(latest.current, touched.current);
+    onDoneRef.current(latest.current, changed.current);
   }, [clearTimers]);
+
+  // The hard cap with nothing reported since the last touch: never commit
+  // the stale date. A held date stays and the sheet closes; on a first open
+  // the sheet stays up with Done enabled again (jits-643p.16).
+  const abandon = React.useCallback(() => {
+    clearTimers();
+    waiting.current = false;
+    setSettling(false);
+    if (hasDateRef.current) onCloseRef.current();
+  }, [clearTimers]);
+
+  // The hard cap: commit only a date reported since the last touch.
+  const hardCap = React.useCallback(() => {
+    if (reportedSinceTouch.current) commit();
+    else abandon();
+  }, [commit, abandon]);
 
   const onChange = React.useCallback(
     (date: Date | undefined) => {
-      touched.current = true;
+      changed.current = true;
+      reportedSinceTouch.current = true;
       unsettled.current = Math.max(0, unsettled.current - 1);
       // Kept in the ref only: never fed back to the picker as `value`.
       if (date) latest.current = date;
@@ -139,7 +193,7 @@ export function useDobSettle({
   const touchHandlers = React.useMemo(
     () => ({
       onTouchStart: () => {
-        touched.current = true;
+        reportedSinceTouch.current = false;
         fingerDown.current = true;
         unsettled.current += 1;
         if (quiet.current) clearTimeout(quiet.current);
@@ -170,19 +224,37 @@ export function useDobSettle({
     }
     const from = fingerDown.current ? now : liftedAt.current;
     const wait = from + DOB_SETTLE_MAX_MS - now;
-    if (wait <= 0) {
+    const hardWait = from + DOB_SETTLE_HARD_MS - now;
+    // A wheel may still be spinning: a touched wheel has reported nothing
+    // since its touch, or the count says one has not settled.
+    const stale = () => !reportedSinceTouch.current || unsettled.current > 0;
+    if (hardWait <= 0) {
+      // Quiet for longer than any spin: what the wheels show is settled
+      // (a tap that moved nothing commits the date with `touched` false
+      // unless an earlier change was reported).
+      commit();
+      return;
+    }
+    if (wait <= 0 && !stale()) {
       commit();
       return;
     }
     waiting.current = true;
     setSettling(true);
-    cap.current = setTimeout(commit, wait);
+    // The first cap commits only a date seen to settle; else wait for the
+    // settle (onChange's quiet window) up to the hard cap.
+    const softCap = () => {
+      if (!stale()) commit();
+      else cap.current = setTimeout(hardCap, Math.max(0, from + DOB_SETTLE_HARD_MS - Date.now()));
+    };
+    if (wait <= 0) cap.current = setTimeout(hardCap, hardWait);
+    else cap.current = setTimeout(softCap, wait);
     // Settled per the hint but within the minimum spin of the lift: the quiet
     // window opens once the lift is DOB_SETTLE_MIN_SPIN_MS old, so a wheel
     // still turning gets that long to report (any change in between cancels
     // it, leaving the cap, as in onChange).
     if (hintSettled) quiet.current = setTimeout(commit, DOB_SETTLE_MIN_SPIN_MS - sinceLift + DOB_SETTLE_QUIET_MS);
-  }, [commit]);
+  }, [commit, hardCap]);
 
   /**
    * The sheet closed without Done (backdrop, Android back, accessibility
