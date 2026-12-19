@@ -13,9 +13,13 @@
  * Now a signed-out landing never uses "/": Welcome (`/onboarding/welcome`)
  * when the flow is known on, Login ("/login", unchanged) when it is off or
  * unknown. The invite claim's "Not you?" goes to Welcome when the flow is
- * known on; off or unknown it runs exactly its pre-G·K `router.replace("/")`
- * (PM4, review S1): by then the tab guard beneath has replaced to /login, so
- * "/" is the launch gate, which sends the kept invite to /signup.
+ * known on (decided synchronously before the sign-out); in every other case
+ * it runs exactly its pre-G·K `await signOut(); router.replace("/")` (PM4,
+ * review S1), and where that lands is up to the existing guards, as before
+ * signup G·K. This suite pins one outcome of that, in this harness only: its
+ * auth mock notifies listeners synchronously inside `signOut()`, so the tab
+ * guard beneath has replaced to /login before the claim's "/" runs, and "/"
+ * is then the launch gate. A real sign-out may order these differently.
  *
  * One sign-out mounts Welcome once (review N1): the tab guard beneath a
  * pushed screen and the screen itself both replace there, and the second
@@ -403,20 +407,23 @@ describe("the invite claim's Not you? (the real screen)", () => {
     expect(await AsyncStorage.getItem(PENDING_INVITE_KEY)).not.toBeNull();
   });
 
-  // "unknown" is an empty cache read at app start (the root layout primes it
-  // before any screen can offer Not you?), so both guard and claim know Login.
+  // Not known on: the claim runs exactly its pre-G·K code (PM4, review S1);
+  // the landing is the existing guards' business. "Empty cache" is an empty
+  // read primed at app start, so the guard knows Login synchronously.
   it.each([
     ["known off", false],
-    ["unknown (empty cache, primed at app start)", null],
-  ] as const)("flag %s: exactly as before signup G·K, the gate sends the kept invite to /signup (PM4, review S1)", async (_n, enabled) => {
+    ["empty cache, primed at app start", null],
+  ] as const)("flag %s: the pre-G·K replace(\"/\"); with this harness's synchronous auth notify the guard reaches /login first, so the gate sends the kept invite to /signup", async (_n, enabled) => {
     if (enabled !== null) await primeFlag(enabled);
     else {
       primeSignupFlagCache({ ...defaultSignupFlagDeps, override: null });
       await flush();
     }
     const r = await notMe();
-    // The Home guard beneath replaces to /login; the claim's own "/" then
-    // runs from /login, where it is the launch gate, not the Home tab.
+    // Harness ordering, not a product promise: the auth mock notifies inside
+    // signOut(), so the Home guard beneath replaces to /login before signOut()
+    // resolves; the claim's own "/" then runs from /login, where it is the
+    // launch gate, not the Home tab.
     await waitFor(() => expect(shown(r)).toEqual(["signup"]));
     await flush();
     expect(r.getPathname()).toBe("/signup");

@@ -2,7 +2,8 @@
  * The invitee's claim screen (jr_be spec 016, AC3.3 and contract 7): a link
  * opened on an account older than the capture waits for "Signed in as" to be
  * confirmed, "Not you?" signs out keeping the pending invite (Welcome when
- * signup_gk is known on; else exactly the old `router.replace("/")`, PM4),
+ * signup_gk is known on before the sign-out; else exactly the old
+ * `await signOut(); router.replace("/")`, PM4, never waiting on a cache read),
  * a new account runs at once, a wrong code goes back to
  * code entry, and a booked claim with location off says so.
  *
@@ -12,7 +13,12 @@ import * as React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { PENDING_INVITE_KEY, makePendingInvite } from "@/lib/invites/pending-invite";
-import { SIGNUP_GK_CACHE_KEY } from "@/lib/onboarding/signup-flow-flag";
+import {
+  SIGNUP_GK_CACHE_KEY,
+  __resetSignupFlagForTests,
+  defaultSignupFlagDeps,
+  primeSignupFlagCache,
+} from "@/lib/onboarding/signup-flow-flag";
 
 const mockReplace = jest.fn();
 // match_location_required: on (these suites were written for it) unless a test turns it off.
@@ -84,6 +90,7 @@ async function withPending(input: { token?: string; code?: string }, gateway: "u
 beforeEach(async () => {
   jest.clearAllMocks();
   await AsyncStorage.clear();
+  __resetSignupFlagForTests();
   mockAuth.user.created_at = "2026-01-01T00:00:00Z";
   mockLocationRequired = true;
   mockLastFlag = null;
@@ -101,18 +108,29 @@ it("an existing account must confirm before anything is claimed", async () => {
   expect(mockReading).not.toHaveBeenCalled();
 });
 
+/** The cache as the root layout primes it at app start; `null` leaves it empty. */
+async function primeFlag(cached: boolean | null) {
+  if (cached !== null) {
+    await AsyncStorage.setItem(SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: cached, at: "2026-12-18T00:00:00Z" }));
+  }
+  primeSignupFlagCache({ ...defaultSignupFlagDeps, override: null });
+  await act(async () => {});
+}
+
 it.each([
-  // Off or unknown: the pre-G·K navigation, byte for byte (review S1, PM4).
-  // The tab guard under the claim has replaced to /login by then, so "/" is
-  // the launch gate there, which sends the kept invite to /signup (the router
-  // test in __tests__/app/signed-out-landing-router.test.tsx runs that path).
-  ["unknown (empty cache)", null, "/"],
+  // Not known on: the pre-G·K code, byte for byte (review S1, PM4). Where "/"
+  // then lands is up to the existing guards, exactly as before signup G·K.
+  ["never primed (unknown)", undefined, "/"],
+  ["primed empty", null, "/"],
   ["known off", false, "/"],
   // On: Welcome, never "/" (from inside (app) it is the Home tab, jits-643p.17).
   ["known on", true, "/onboarding/welcome"],
 ] as const)("'Not you?' signs out, keeps the pending invite and lands per signup_gk (%s)", async (_n, cached, href) => {
-  if (cached !== null) {
-    await AsyncStorage.setItem(SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: cached, at: "2026-12-18T00:00:00Z" }));
+  if (cached === undefined) {
+    // A cache that says on but was never primed is not known: still "/".
+    await AsyncStorage.setItem(SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: true, at: "2026-12-18T00:00:00Z" }));
+  } else {
+    await primeFlag(cached);
   }
   await withPending({ token: TOKEN }, "universal_link");
   render(<InviteClaimScreen />);
@@ -124,6 +142,55 @@ it.each([
   expect(await AsyncStorage.getItem(PENDING_INVITE_KEY)).not.toBeNull();
   expect(mockClaim).not.toHaveBeenCalled();
   expect(mockJoin).not.toHaveBeenCalled();
+});
+
+it("'Not you?' with the flag unknown and a slow cache read: replace(\"/\") right after signOut, never waiting on the cache", async () => {
+  // The app-start prime is still in flight: its cache read (which would say
+  // on) has not settled, so the flag is unknown when "Not you?" is pressed.
+  let settleCache: (() => void) | null = null;
+  // The AsyncStorage jest mock's getItem is already a jest.fn: keep its own
+  // implementation and put it back afterwards (mockRestore would wipe it).
+  const getItem = AsyncStorage.getItem as jest.Mock;
+  const realGetItem = getItem.getMockImplementation() as (key: string) => Promise<string | null>;
+  getItem.mockImplementation((key: string) => {
+    if (key !== SIGNUP_GK_CACHE_KEY) return realGetItem(key);
+    return new Promise((resolve) => {
+      settleCache = () => resolve(JSON.stringify({ enabled: true, at: "2026-12-18T00:00:00Z" }));
+    });
+  });
+  try {
+    primeSignupFlagCache({ ...defaultSignupFlagDeps, override: null });
+    await withPending({ token: TOKEN }, "universal_link");
+    render(<InviteClaimScreen />);
+    await screen.findByTestId("claim-confirm");
+    const cacheReadsBefore = getItem.mock.calls.filter(([k]) => k === SIGNUP_GK_CACHE_KEY).length;
+
+    let finishSignOut: () => void = () => undefined;
+    mockSignOut.mockImplementationOnce(() => new Promise<void>((resolve) => (finishSignOut = resolve)));
+    fireEvent.press(screen.getByText("Sign out"));
+    expect(mockSignOut).toHaveBeenCalledTimes(1);
+    expect(mockReplace).not.toHaveBeenCalled();
+
+    // signOut settles; the replace follows with no further wait, while the
+    // cache read is still pending.
+    await act(async () => {
+      finishSignOut();
+    });
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+    expect(mockReplace).toHaveBeenCalledWith("/");
+    expect(settleCache).not.toBeNull();
+    // "Not you?" read nothing from the cache itself.
+    expect(getItem.mock.calls.filter(([k]) => k === SIGNUP_GK_CACHE_KEY).length).toBe(cacheReadsBefore);
+
+    // The late cache answer changes nothing.
+    await act(async () => {
+      settleCache?.();
+    });
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+    expect(mockReplace).not.toHaveBeenCalledWith("/onboarding/welcome");
+  } finally {
+    getItem.mockImplementation(realGetItem);
+  }
 });
 
 it("'Not now' drops the pending invite and goes to the Arena without claiming", async () => {

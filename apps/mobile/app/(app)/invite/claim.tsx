@@ -28,7 +28,7 @@ import { isNewAccountForInvite } from "@/lib/invites/claim-flow";
 import { ARENA_HREF, arenaMatchHref } from "@/lib/arena/constants";
 import { isInArenaMatch } from "@/lib/arena/arena-store";
 import { readMatchLocationRequired } from "@/lib/arena/match-location-flag";
-import { getLastSignupFlag, signedOutHref } from "@/lib/onboarding/signup-flow-flag";
+import { getLastSignupFlag, knownSignedOutHref } from "@/lib/onboarding/signup-flow-flag";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 
 export default function InviteClaimScreen() {
@@ -55,22 +55,29 @@ export default function InviteClaimScreen() {
     if (loaded && pending && state.phase === "idle" && (!needsConfirm || confirmed)) void run();
   }, [loaded, pending, state.phase, run, needsConfirm, confirmed]);
 
-  // "Not you?": sign out but keep the pending invite.
-  //  - signup_gk known on: Welcome (its banner shows the kept invite), never
-  //    "/", which from inside (app) is the Home tab, not the launch gate
-  //    (jits-643p.17). The tab guard under this screen replaces to Welcome
-  //    too; only the first replace runs (review N1).
-  //  - off or unknown (`signedOutHref` says Login): exactly the navigation
-  //    from before signup G·K, `router.replace("/")` (PM4). By then the tab
-  //    guard has replaced to /login, so "/" resolves to the launch gate there,
-  //    which sends the kept invite to /signup with its banner (review S1).
+  // "Not you?": sign out but keep the pending invite. The landing is decided
+  // before the sign-out, synchronously, the way `useRequireAthlete` splits the
+  // known and unknown cases:
+  //  - signup_gk known on (`knownSignedOutHref()` says Welcome): Welcome (its
+  //    banner shows the kept invite), never "/", which from inside (app) is
+  //    the Home tab, not the launch gate (jits-643p.17). The tab guard under
+  //    this screen replaces to Welcome too; only the first replace runs
+  //    (review N1).
+  //  - every other case (known off, or unknown: no override, no resolution
+  //    this run and the app-start cache prime not settled): exactly the code
+  //    from before signup G·K, `await signOut(); router.replace("/")`, with no
+  //    extra await (PM4). Where that lands is up to the existing guards, as it
+  //    always was; nothing here waits on a cache read.
   const notMe = async () => {
-    const mark = signedOutLandingMark();
-    const href = signedOutHref();
+    const known = knownSignedOutHref();
+    if (known === ONBOARDING_WELCOME_HREF) {
+      const mark = signedOutLandingMark();
+      await signOut();
+      replaceToSignedOutLanding(router, known, mark);
+      return;
+    }
     await signOut();
-    const landing = await href;
-    if (landing === ONBOARDING_WELCOME_HREF) replaceToSignedOutLanding(router, landing, mark);
-    else router.replace("/");
+    router.replace("/");
   };
 
   // "Not now": this account does not want the invite. Drop it, or every cold
