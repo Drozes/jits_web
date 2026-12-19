@@ -26,10 +26,13 @@ export interface WeightFieldProps {
   onChange: (entry: WeightEntry) => void;
   /**
    * Bumped by a Continue tap while the weight is missing or out of range:
-   * from the first one the range error shows (empty field included) and each
-   * one focuses the field (owner decision 2026-12-18, the Agreement pattern).
+   * from the first one the range error shows (empty field included; owner
+   * decision 2026-12-18, the Agreement pattern). The screen moves focus
+   * itself (through `inputRef`), to the first invalid field on Your game.
    */
   errorAttempt?: number;
+  /** The weight input, for the screen that focuses it after a Continue tap. */
+  inputRef?: React.Ref<TextInput>;
 }
 
 /**
@@ -41,21 +44,16 @@ export interface WeightFieldProps {
  * unit switch), never while the athlete is still typing, or after a Continue
  * tap with the weight missing or out of range (`errorAttempt`).
  */
-export function WeightField({ entry, onChange, errorAttempt = 0 }: WeightFieldProps) {
+export function WeightField({ entry, onChange, errorAttempt = 0, inputRef }: WeightFieldProps) {
   const [touched, setTouched] = React.useState(false);
-  const input = React.useRef<TextInput>(null);
   const outOfRange = weightToSaveLbs(entry) == null;
   const invalid = outOfRange && (errorAttempt > 0 || (touched && entry.text.trim() !== ""));
-
-  React.useEffect(() => {
-    if (errorAttempt > 0) input.current?.focus();
-  }, [errorAttempt]);
   return (
     <EloField label="Weight" helper={WEIGHT_HELPER} error={invalid ? WEIGHT_RANGE_ERROR[entry.unit] : null}>
       <View className="flex-row items-center gap-2">
         <View className="flex-1 justify-center">
           <EloTextInput
-            ref={input}
+            ref={inputRef}
             testID="game-weight"
             accessibilityLabel={`Weight in ${UNIT_NAME[entry.unit]}`}
             value={entry.text}

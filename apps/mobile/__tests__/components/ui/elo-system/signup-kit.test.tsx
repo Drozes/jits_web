@@ -289,6 +289,17 @@ describe("SegmentedControl", () => {
     const u = render(<SegmentedControl testID="sc" label="Gender" options={OPTIONS} value={null} onChange={jest.fn()} invalid />);
     expect(u.getByTestId("sc-male").props.className).toMatch(/\bborder-negative\b/);
   });
+
+  it("accessibilityHint is read on every segment; firstOptionRef is the first segment (a focus target)", () => {
+    const ref = React.createRef<React.ElementRef<typeof Pressable>>();
+    const u = render(
+      <SegmentedControl testID="sc" label="Gender" options={OPTIONS} value={null} onChange={jest.fn()} accessibilityHint="Required. Pick one" firstOptionRef={ref} />,
+    );
+    for (const o of OPTIONS) expect(u.getByTestId(`sc-${o.value}`).props.accessibilityHint).toBe("Required. Pick one");
+    expect((ref.current as unknown as { props: { testID: string } }).props.testID).toBe(`sc-${OPTIONS[0].value}`);
+    u.rerender(<SegmentedControl testID="sc" label="Gender" options={OPTIONS} value={null} onChange={jest.fn()} />);
+    expect(u.getByTestId(`sc-${OPTIONS[0].value}`).props.accessibilityHint).toBeUndefined();
+  });
 });
 
 describe("GroupErrorLine", () => {

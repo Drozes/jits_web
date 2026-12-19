@@ -231,9 +231,9 @@ Welcome "What's your number?" with Continue with Apple (iOS), Continue with Goog
 |---|---|---|---|
 | GA-01 | SIM EMU | Your game: no field autofocused. Pick Female, weight 165 lbs, an Instagram handle, Continue. | Where you train. DB: gender, current_weight 165, instagram_handle. |
 | GA-02 | SIM | Weight 49 and 401 lbs; switch to kg and enter 22.6 and 181.5. Also 49.96 lbs (rounds to 50.0 but is out of range unrounded). | "Enter a weight between 50 and 400 lbs." / "Enter a weight between 22.7 and 181.4 kg."; no save. |
-| GA-02b | SIM EMU | Pick a gender, leave the weight empty (then out of range), tap Continue. | Continue looks dimmed but answers the tap: the range error shows under Weight (empty field included) and the weight field takes focus (keyboard up), on every tap; nothing is saved. A missing gender with a valid weight still disables Continue. |
+| GA-02b | SIM EMU | Pick a gender, leave the weight empty (then out of range), tap Continue. | Continue looks dimmed but answers the tap: the range error shows under Weight (empty field included) and the weight field takes focus (keyboard up), on every tap; nothing is saved. Then with no gender picked (weight valid, then weight empty too): Continue still answers the tap, "Pick one to continue" shows under Gender (with the range error too when the weight is empty), the keyboard drops, and with VoiceOver / TalkBack on, focus lands on Male and reads "Required. Pick one to continue". Picking a gender clears it. Nothing is saved. |
 | GA-03 | SIM | Enter 165 lbs, toggle to kg and back. | 74.8 kg, then exactly 165 lbs again (no drift). Saving in kg stores pounds (75 kg saves about 165.3). |
-| GA-04 | SIM | Instagram "not valid!". | The shared client rule's copy under the field, "Use up to 30 letters, numbers, periods or underscores." (`INSTAGRAM_HANDLE_ERROR`, the same rule and copy as the old wizard), and Continue disabled; no save. |
+| GA-04 | SIM | Instagram "not valid!". | The shared client rule's copy under the field, "Use up to 30 letters, numbers, periods or underscores." (`INSTAGRAM_HANDLE_ERROR`, the same rule and copy as the old wizard), and Continue dimmed: a tap focuses the Instagram field; no save. |
 | GA-05 | SIM EMU | Focus the weight field. | Decimal pad; the pinned Continue visible above it; mono font on the value. |
 
 ### 4.6 Where you train (4 of 4) and You're in

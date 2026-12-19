@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Text, View } from "react-native";
+import { Text, View, type View as RNView } from "react-native";
 import { StatePressable } from "@/components/ui/state-pressable";
 import { SelectCheck, selectionSurface } from "@/components/ui/elo-system/selection";
 import { haptics } from "@/lib/motion";
@@ -21,6 +21,14 @@ export interface SegmentedControlProps<T extends string> {
   label: string;
   /** Draws every segment's edge in `negative` (a missing required choice). */
   invalid?: boolean;
+  /**
+   * Read on every segment after its label (a missing required choice:
+   * "Required. Pick one to continue"), for a screen that moves screen reader
+   * focus to the group instead of announcing its error line.
+   */
+  accessibilityHint?: string;
+  /** The first segment, for a screen that moves screen reader focus to the group. */
+  firstOptionRef?: React.Ref<RNView>;
   testID?: string;
 }
 
@@ -30,20 +38,23 @@ export interface SegmentedControlProps<T extends string> {
  * `hairline-strong` edge, an ink check on the selected one (decision 9,
  * never red). VoiceOver: a radiogroup of radios with `checked`.
  */
-export function SegmentedControl<T extends string>({ options, value, onChange, label, invalid, testID }: SegmentedControlProps<T>) {
+export function SegmentedControl<T extends string>(props: SegmentedControlProps<T>) {
+  const { options, value, onChange, label, invalid, accessibilityHint, firstOptionRef, testID } = props;
   const tokens = useThemedTokens();
   return (
     <View testID={testID} accessibilityRole="radiogroup" accessibilityLabel={label} className="flex-row gap-2">
-      {options.map((o) => {
+      {options.map((o, i) => {
         const on = o.value === value;
         return (
           <StatePressable
             key={o.value}
+            ref={i === 0 ? firstOptionRef : undefined}
             dim
             testID={testID ? `${testID}-${o.value}` : undefined}
             accessibilityRole="radio"
             accessibilityLabel={o.label}
             accessibilityState={{ checked: on }}
+            accessibilityHint={accessibilityHint}
             onPress={() => {
               if (on) return;
               haptics.select();

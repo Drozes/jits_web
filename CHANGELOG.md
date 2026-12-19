@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Mobile: signup G·K Your game, a missing gender answers the tap (epic jits-643p, bead jits-643p.9)
+
+**Changed**
+- `apps/mobile/app/onboarding/game.tsx`: Continue on Your game is never disabled now (owner decision 2026-12-18), only dimmed while the gender is missing, the weight is missing or out of range, or the Instagram handle is invalid. A tap saves nothing, shows every applicable error at once ("Pick one to continue" under Gender in a `GroupErrorLine`, with negative segment edges, and the weight range error), and moves focus to the first invalid control in screen order: Gender (keyboard dismissed, screen reader focus to the first segment, whose hint reads "Required. Pick one to continue"; the line is neither announced on iOS nor a live region on Android, as on Agreement), else Weight, else Instagram. The gender error clears once a gender is picked. An invalid Instagram handle used to disable Continue; it now follows the same pattern (its error already shows while typing; the tap focuses the field).
+- `apps/mobile/components/onboarding/weight-field.tsx`: no longer focuses itself on `errorAttempt`; it takes `inputRef` and the screen moves focus to the first invalid field.
+- `apps/mobile/components/ui/elo-system/segmented-control.tsx`: optional `accessibilityHint` (read on every segment) and `firstOptionRef` (the first segment, a screen reader focus target).
+- `specs/signup-gk/spec.md` row 3 and `tools/qa/signup-gk/RUNBOOK.md` GA-02b and GA-04 describe the new behaviour.
+
+**Added (tests)**
+- `apps/mobile/__tests__/app/onboarding-game.test.tsx`: gender missing alone, gender and weight both missing (both errors, focus to gender, then to weight once a gender is picked), the error clearing on a pick, focus and hint on iOS and Android with no iOS announcement and no Android live region, the Instagram tap focusing its field, and no save while invalid. `__tests__/components/ui/elo-system/signup-kit.test.tsx`: the SegmentedControl hint and first-segment ref.
+
 ### Mobile: signup G·K New gym sheet with the keyboard up (epic jits-643p, bead jits-643p.9)
 
 **Changed**
