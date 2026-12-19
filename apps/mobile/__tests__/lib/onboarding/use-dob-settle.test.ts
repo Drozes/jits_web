@@ -135,6 +135,20 @@ describe("a report after the commit (jits-643p.19)", () => {
     expect(onDone).toHaveBeenLastCalledWith(later, true);
   });
 
+  it("a touch after the commit stops the correction (review of jits-643p.19)", () => {
+    const { onDone, h, report, done, wait } = setup();
+    report(settled);
+    done(); // commits at once (untouched wheels, a change reported)
+    expect(onDone).toHaveBeenCalledTimes(1);
+    act(() => h().touchHandlers.onTouchStart()); // a new drag after Done
+    report(later);
+    act(() => h().touchHandlers.onTouchEnd());
+    report(later);
+    wait(DOB_SETTLE_HARD_MS);
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenLastCalledWith(settled, true);
+  });
+
   it("a cancel (a close without Done) stops the correction", () => {
     const { onDone, h, report, done } = setup();
     report(settled);

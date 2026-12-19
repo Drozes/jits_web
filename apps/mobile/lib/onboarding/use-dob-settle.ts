@@ -78,9 +78,13 @@ import { AccessibilityInfo } from "react-native";
  * mounted (the sheet's slide-out included): a report that differs from the
  * committed date commits again, through the same `onDone`, so the chip
  * always ends on the date the wheels rest on. Only a close without Done
- * (`cancel`) or the next open stops it. The quiet window is long enough
- * (`DOB_SETTLE_QUIET_MS`) that the second report usually lands before the
- * first commit; the late commit covers the rest.
+ * (`cancel`), a new touch on the wheels, or the next open stops it. A touch
+ * after the commit is a new gesture, not the fling settling: the sheet makes
+ * the closing wheels inert (`pointerEvents="none"` once not `visible`), and
+ * should a touch still land, it ends the correction, so a report that
+ * follows a new touch is never saved (jits-643p.19 review). The quiet window
+ * is long enough (`DOB_SETTLE_QUIET_MS`) that the second report usually
+ * lands before the first commit; the late commit covers the rest.
  *
  * The picker's `value` is the date the sheet opened with (`value` below), and
  * never each reported change: the Fabric view sets `picker.date` whenever the
@@ -246,6 +250,9 @@ export function useDobSettle({
   const touchHandlers = React.useMemo(
     () => ({
       onTouchStart: () => {
+        // A new gesture after Done committed: later reports belong to it, not
+        // to the fling's rest, so the late commit stops (jits-643p.19 review).
+        committed.current = null;
         // A touch more than the hard cap after the last lift: whatever the
         // earlier touches were (a tap that moved nothing), they are over.
         if (liftedAt.current !== 0 && Date.now() - liftedAt.current > DOB_SETTLE_HARD_MS) unsettled.current = 0;

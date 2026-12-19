@@ -30,6 +30,17 @@ jest.mock("@react-native-community/datetimepicker", () => {
     },
   };
 });
+// As React Native's own Modal mock (nothing rendered while not visible),
+// except that a test can keep the content mounted after `visible` goes false,
+// as the native Modal does while the sheet slides out.
+let mockModalSlidingOut = false;
+jest.mock("react-native/Libraries/Modal/Modal", () => {
+  const { View } = jest.requireActual("react-native");
+  return {
+    __esModule: true,
+    default: (props: { visible?: boolean }) => (props.visible === false && !mockModalSlidingOut ? null : <View {...props} />),
+  };
+});
 jest.mock("@/lib/layout/window-insets", () => ({ useWindowInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
 
 import { DobSheet } from "@/components/onboarding/dob-sheet";
@@ -48,6 +59,7 @@ const moved = new Date(1996, 2, 14, 12);
 beforeEach(() => {
   mockPickerValues.length = 0;
   mockPickerOnChange = null;
+  mockModalSlidingOut = false;
 });
 
 it("reopening shows the opening date on its first frame and forgets the last open's touch", () => {
@@ -601,6 +613,36 @@ describe("a fling's final row reported after a row short of it (jits-643p.19)", 
     report(rest);
     expect(onDone).toHaveBeenCalledTimes(2);
     expect(onDone).toHaveBeenLastCalledWith(rest, true);
+  });
+
+  // Review of jits-643p.19: the late commit must not save a new gesture. The
+  // closing sheet's wheels take no touch, and a touch that still lands ends
+  // the correction, so the report that follows it is never saved.
+  it("the closing sheet's wheels take no touch", () => {
+    mockModalSlidingOut = true;
+    const { onDone } = flungSheet();
+    act(() => jest.advanceTimersByTime(2500));
+    report(rowShort);
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_QUIET_MS));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(wheels().props.pointerEvents).toBe("none");
+  });
+
+  it("a touch after Done is not committed", () => {
+    mockModalSlidingOut = true;
+    const { onDone } = flungSheet();
+    act(() => jest.advanceTimersByTime(2500));
+    report(rest);
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_QUIET_MS));
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenLastCalledWith(rest, true);
+    // A stray drag lands while the sheet slides out and moves the year.
+    fireEvent(wheels(), "touchStart");
+    fireEvent(wheels(), "touchEnd");
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_MIN_SPIN_MS));
+    report(rowShort);
+    act(() => jest.advanceTimersByTime(DOB_SETTLE_HARD_MS));
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 
   it("a late report of the date already committed commits nothing more", () => {

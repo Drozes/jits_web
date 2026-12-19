@@ -30,11 +30,12 @@ export interface DobSheetProps {
  * show or are settling on (`useDobSettle`): while a wheel still spins it
  * waits, busy, for the settle, and never commits a date the athlete did not
  * see settle (jits-643p.16; a report that arrives after the commit, while
- * the sheet slides out, commits again, jits-643p.19), and the wheels take no
- * new touch meanwhile
- * (`pointerEvents="none"`), so a new drag cannot race the commit. The picker
- * is fed the date the sheet opened with, never each change it reports (see
- * `useDobSettle`).
+ * the sheet slides out, commits again, jits-643p.19). The wheels take no new
+ * touch while Done waits or while the sheet slides out (`pointerEvents="none"`
+ * while `settling` or not `visible`), so a new drag can neither race the
+ * commit nor be saved by the late commit after it (jits-643p.19 review). The
+ * picker is fed the date the sheet opened with, never each change it reports
+ * (see `useDobSettle`).
  */
 export function DobSheet({ visible, initial, bounds, hasDate, onDone, onClose }: DobSheetProps) {
   const tokens = useThemedTokens();
@@ -74,7 +75,7 @@ export function DobSheet({ visible, initial, bounds, hasDate, onDone, onClose }:
               <Text className={`font-heading text-callout uppercase tracking-caps-l ${settling ? "text-ink-3" : "text-ink"}`}>Done</Text>
             </PressableScale>
           </View>
-          <View testID="dob-sheet-wheels" pointerEvents={settling ? "none" : "auto"} {...touchHandlers}>
+          <View testID="dob-sheet-wheels" pointerEvents={settling || !visible ? "none" : "auto"} {...touchHandlers}>
             <DateTimePicker
               value={value}
               mode="date"
