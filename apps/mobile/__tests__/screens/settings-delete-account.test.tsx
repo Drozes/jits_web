@@ -212,16 +212,16 @@ describe("delete-account landing and the signup_gk flag", () => {
   it.each([
     ["a success", { ok: true } as const],
     ["not_authenticated", { ok: false, code: "not_authenticated" } as const],
-  ])("flag known on (cache): %s lands on the launch gate", async (_n, result) => {
+  ])("flag known on (cache): %s lands on Welcome (jits-643p.17)", async (_n, result) => {
     await AsyncStorage.setItem(flag.SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: true, at: "2026-12-18T00:00:00Z" }));
     await deleteWith(result);
-    expect(mockReplace).toHaveBeenCalledWith("/");
+    expect(mockReplace).toHaveBeenCalledWith("/onboarding/welcome");
     expect(mockReplace).not.toHaveBeenCalledWith("/login");
   });
 
-  it("flag known on (this run's resolution): lands on the launch gate", async () => {
+  it("flag known on (this run's resolution): lands on Welcome", async () => {
     await flag.refreshSignupFlag({ ...flag.defaultSignupFlagDeps, override: null, fetchRemote: async () => true });
     await deleteWith({ ok: true });
-    expect(mockReplace).toHaveBeenCalledWith("/");
+    expect(mockReplace).toHaveBeenCalledWith("/onboarding/welcome");
   });
 });

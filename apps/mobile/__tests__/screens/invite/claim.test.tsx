@@ -1,8 +1,8 @@
 /**
  * The invitee's claim screen (jr_be spec 016, AC3.3 and contract 7): a link
  * opened on an account older than the capture waits for "Signed in as" to be
- * confirmed, "Not you?" signs out keeping the pending invite and goes back to
- * the launch router, a new account runs at once, a wrong code goes back to
+ * confirmed, "Not you?" signs out keeping the pending invite and lands where
+ * every in-app sign-out does (Welcome or Login), a new account runs at once, a wrong code goes back to
  * code entry, and a booked claim with location off says so.
  *
  * Source: apps/mobile/app/(app)/invite/claim.tsx
@@ -11,6 +11,7 @@ import * as React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { PENDING_INVITE_KEY, makePendingInvite } from "@/lib/invites/pending-invite";
+import { SIGNUP_GK_CACHE_KEY } from "@/lib/onboarding/signup-flow-flag";
 
 const mockReplace = jest.fn();
 // match_location_required: on (these suites were written for it) unless a test turns it off.
@@ -99,12 +100,21 @@ it("an existing account must confirm before anything is claimed", async () => {
   expect(mockReading).not.toHaveBeenCalled();
 });
 
-it("'Not you?' signs out, keeps the pending invite and returns to the launch router", async () => {
+it.each([
+  ["unknown (empty cache)", null, "/login"],
+  ["known off", false, "/login"],
+  ["known on", true, "/onboarding/welcome"],
+] as const)("'Not you?' signs out, keeps the pending invite and lands like every sign-out (signup_gk %s)", async (_n, cached, href) => {
+  if (cached !== null) {
+    await AsyncStorage.setItem(SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: cached, at: "2026-12-18T00:00:00Z" }));
+  }
   await withPending({ token: TOKEN }, "universal_link");
   render(<InviteClaimScreen />);
   await screen.findByTestId("claim-confirm");
   fireEvent.press(screen.getByText("Sign out"));
-  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/"));
+  // Never "/": from inside (app) it is the Home tab, not the gate (jits-643p.17).
+  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith(href));
+  expect(mockReplace).not.toHaveBeenCalledWith("/");
   expect(mockSignOut).toHaveBeenCalled();
   expect(await AsyncStorage.getItem(PENDING_INVITE_KEY)).not.toBeNull();
   expect(mockClaim).not.toHaveBeenCalled();

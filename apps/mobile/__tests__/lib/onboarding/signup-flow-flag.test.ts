@@ -438,12 +438,12 @@ describe("refreshSignupFlag / currentSignupFlag", () => {
   });
 });
 
-// Where an in-app sign-out lands (jits-643p.9, spec 6.2): "/" only when the
+// Where an in-app sign-out lands (jits-643p.9, spec 6.2): "/onboarding/welcome" only when the
 // new flow is known on, "/login" (today's route) in every other case, and
 // never a network call.
 describe("signedOutHref / knownSignedOutHref", () => {
   it.each([
-    [true, "/"],
+    [true, "/onboarding/welcome"],
     [false, "/login"],
   ] as const)("an override of %s decides at once, without a cache read", async (override, href) => {
     const d = deps({ override, readCache: jest.fn(async () => !override) });
@@ -454,7 +454,7 @@ describe("signedOutHref / knownSignedOutHref", () => {
   });
 
   it.each([
-    [true, "/"],
+    [true, "/onboarding/welcome"],
     [false, "/login"],
   ] as const)("this run's resolution (%s) decides at once, whatever the cache says", async (enabled, href) => {
     await refreshSignupFlag(deps({ fetchRemote: jest.fn(async () => enabled) }));
@@ -465,7 +465,7 @@ describe("signedOutHref / knownSignedOutHref", () => {
   });
 
   const cacheCases: [string, () => Promise<boolean | null>, string][] = [
-    ["cached on", async () => true, "/"],
+    ["cached on", async () => true, "/onboarding/welcome"],
     ["cached off", async () => false, "/login"],
     ["empty cache", async () => null, "/login"],
     ["a failing cache read", () => Promise.reject(new Error("io")), "/login"],
@@ -503,7 +503,7 @@ describe("signedOutHref / knownSignedOutHref", () => {
 
   it("the default deps read the AsyncStorage cache", async () => {
     await AsyncStorage.setItem(SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: true, at: "2026-12-18T00:00:00Z" }));
-    await expect(signedOutHref({ ...defaultSignupFlagDeps, override: null })).resolves.toBe("/");
+    await expect(signedOutHref({ ...defaultSignupFlagDeps, override: null })).resolves.toBe("/onboarding/welcome");
     await AsyncStorage.setItem(SIGNUP_GK_CACHE_KEY, "corrupt");
     await expect(signedOutHref({ ...defaultSignupFlagDeps, override: null })).resolves.toBe("/login");
     expect(mockGetPublicFlags).not.toHaveBeenCalled();
@@ -517,7 +517,7 @@ describe("primeSignupFlagCache", () => {
   const flush = () => new Promise((r) => setTimeout(r, 0));
 
   it.each([
-    ["cached on", async () => true, "/"],
+    ["cached on", async () => true, "/onboarding/welcome"],
     ["cached off", async () => false, "/login"],
     ["empty cache", async () => null, "/login"],
     ["a failing cache read", () => Promise.reject(new Error("io")), "/login"],
@@ -550,7 +550,7 @@ describe("primeSignupFlagCache", () => {
     const hanging = deps({ readCache: jest.fn(() => new Promise<boolean | null>(() => undefined)) });
     primeSignupFlagCache(hanging);
     expect(knownSignedOutHref(hanging)).toBeNull();
-    await expect(signedOutHref(deps({ readCache: jest.fn(async () => true) }))).resolves.toBe("/");
+    await expect(signedOutHref(deps({ readCache: jest.fn(async () => true) }))).resolves.toBe("/onboarding/welcome");
   });
 
   it("runs once: later calls read nothing", async () => {
@@ -563,7 +563,7 @@ describe("primeSignupFlagCache", () => {
     await flush();
     expect(d.readCache).toHaveBeenCalledTimes(1);
     expect(later.readCache).not.toHaveBeenCalled();
-    expect(knownSignedOutHref(d)).toBe("/");
+    expect(knownSignedOutHref(d)).toBe("/onboarding/welcome");
   });
 
   it("an override skips the read, and still wins over a primed value", async () => {
@@ -573,13 +573,13 @@ describe("primeSignupFlagCache", () => {
     expect(withOverride.readCache).not.toHaveBeenCalled();
     primeSignupFlagCache(deps({ readCache: jest.fn(async () => true) }));
     await flush();
-    expect(knownSignedOutHref(deps())).toBe("/");
+    expect(knownSignedOutHref(deps())).toBe("/onboarding/welcome");
     expect(knownSignedOutHref(deps({ override: false }))).toBe("/login");
   });
 
   it.each([
     [true, "/login"],
-    [false, "/"],
+    [false, "/onboarding/welcome"],
   ] as const)("a primed cache of %s never overrides this run's resolution, before or after it", async (cached, href) => {
     primeSignupFlagCache(deps({ readCache: jest.fn(async () => cached) }));
     await flush();
@@ -606,7 +606,7 @@ describe("primeSignupFlagCache", () => {
     await AsyncStorage.setItem(SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: true, at: "2026-12-18T00:00:00Z" }));
     primeSignupFlagCache({ ...defaultSignupFlagDeps, override: null });
     await flush();
-    expect(knownSignedOutHref({ override: null })).toBe("/");
+    expect(knownSignedOutHref({ override: null })).toBe("/onboarding/welcome");
     expect(mockGetPublicFlags).not.toHaveBeenCalled();
   });
 });

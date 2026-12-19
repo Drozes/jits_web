@@ -1,7 +1,8 @@
 /**
  * useRequireAthlete's signed-out redirect (Profile sign-out, an expired
  * session): Login, exactly as before signup G·K, unless signup_gk is known
- * on, when it is the launch gate (Welcome); jits-643p.9, spec 6.2. A pending
+ * on, when it is Welcome ("/onboarding/welcome"; never "/", which inside
+ * (app) is the Home tab, jits-643p.17); jits-643p.9, spec 6.2. A pending
  * invite never sends an expired session to the invite signup with the flag
  * off, and nothing waits on the network.
  *
@@ -83,23 +84,23 @@ describe("signed out (an expired session, Profile sign-out)", () => {
     expect(mockReplace).toHaveBeenCalledWith("/login");
   });
 
-  it("flag known on (cache): the launch gate", async () => {
+  it("flag known on (cache): Welcome", async () => {
     await AsyncStorage.setItem(flag.SIGNUP_GK_CACHE_KEY, CACHE(true));
     renderHook(() => useRequireAthlete());
-    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/"));
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/onboarding/welcome"));
     expect(mockReplace).not.toHaveBeenCalledWith("/login");
   });
 
-  it("flag known on (this run's resolution): the launch gate at once", async () => {
+  it("flag known on (this run's resolution): Welcome at once", async () => {
     await flag.refreshSignupFlag({ ...flag.defaultSignupFlagDeps, override: null, fetchRemote: async () => true });
     renderHook(() => useRequireAthlete());
-    expect(mockReplace).toHaveBeenCalledWith("/");
+    expect(mockReplace).toHaveBeenCalledWith("/onboarding/welcome");
   });
 
   // Review S1: an active athlete's launch never resolves the flag; the cache
   // primed at app start answers their sign-out with no storage read.
   it.each([
-    [true, "/"],
+    [true, "/onboarding/welcome"],
     [false, "/login"],
   ] as const)("primed cache %s at app start: lands at once, with no storage read at sign-out", async (enabled, href) => {
     await AsyncStorage.setItem(flag.SIGNUP_GK_CACHE_KEY, CACHE(enabled));

@@ -27,7 +27,7 @@ import { isNewAccountForInvite } from "@/lib/invites/claim-flow";
 import { ARENA_HREF, arenaMatchHref } from "@/lib/arena/constants";
 import { isInArenaMatch } from "@/lib/arena/arena-store";
 import { readMatchLocationRequired } from "@/lib/arena/match-location-flag";
-import { getLastSignupFlag } from "@/lib/onboarding/signup-flow-flag";
+import { getLastSignupFlag, signedOutHref } from "@/lib/onboarding/signup-flow-flag";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 
 export default function InviteClaimScreen() {
@@ -54,11 +54,15 @@ export default function InviteClaimScreen() {
     if (loaded && pending && state.phase === "idle" && (!needsConfirm || confirmed)) void run();
   }, [loaded, pending, state.phase, run, needsConfirm, confirmed]);
 
-  // "Not you?": sign out but keep the pending invite, then let the launch
-  // router send the right person to signup with the banner.
+  // "Not you?": sign out but keep the pending invite (Welcome shows its
+  // banner). Lands where every in-app sign-out does (`signedOutHref`: Welcome
+  // when signup_gk is known on, else Login), never "/": from inside (app) "/"
+  // is the Home tab, not the launch gate (jits-643p.17). The tab guard under
+  // this screen replaces to the same href, so their order never matters.
   const notMe = async () => {
+    const href = signedOutHref();
     await signOut();
-    router.replace("/");
+    router.replace(await href);
   };
 
   // "Not now": this account does not want the invite. Drop it, or every cold

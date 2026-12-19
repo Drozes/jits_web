@@ -306,7 +306,7 @@ describe("missing athlete row: the server makes it (spec 7.2 rule 2)", () => {
     await flush();
     expect(mockSignOut).toHaveBeenCalledTimes(1);
     expect(mockSignOut).toHaveBeenCalledWith();
-    expect(mockReplace).toHaveBeenCalledWith("/");
+    expect(mockReplace).toHaveBeenCalledWith("/onboarding/welcome");
   });
 
   it("RPC_MISSING keeps the network copy", async () => {
@@ -347,12 +347,12 @@ it("a second tap while recording is ignored", async () => {
   await flush();
 });
 
-it("Sign out signs out and goes back to the launch route", async () => {
+it("Sign out signs out and lands on Welcome (never the ambiguous \"/\", jits-643p.17)", async () => {
   render(<OnboardingAgreementScreen />);
   fireEvent.press(screen.getByLabelText("Sign out"));
   await flush();
   expect(mockSignOut).toHaveBeenCalledTimes(1);
-  expect(mockReplace).toHaveBeenCalledWith("/");
+  expect(mockReplace).toHaveBeenCalledWith("/onboarding/welcome");
 });
 
 describe("invite banner (jits-643p.8 S9, spec 5.2)", () => {

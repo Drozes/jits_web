@@ -24,6 +24,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { SignupFlagSource } from "@jits/shared/analytics";
 import { SIGNUP_GK_DEFAULT, SIGNUP_GK_OVERRIDE } from "@/lib/env";
+import { ONBOARDING_WELCOME_HREF } from "@/lib/invites/launch-route";
 
 export const SIGNUP_GK_FLAG_KEY = "signup_gk" as const;
 export const SIGNUP_GK_CACHE_KEY = "elorated.signup-gk.flag.v1";
@@ -223,8 +224,17 @@ export function currentSignupFlag(deps: SignupFlagDeps = defaultSignupFlagDeps):
 /**
  * Where an in-app sign-out lands (Settings sign-out, account deletion, an
  * expired session under `useRequireAthlete`, Forgot password's back with no
- * history): "/" (the launch gate, which shows Welcome) only when the new flow
- * is known to be on, else "/login" exactly as before signup G·K (PM4).
+ * history): Welcome (`/onboarding/welcome`) only when the new flow is known to
+ * be on, else "/login" exactly as before signup G·K (PM4).
+ *
+ * Never "/" (jits-643p.17): "/" matches both the launch gate (`app/index.tsx`)
+ * and the Home tab (`app/(app)/(tabs)/(home)/index.tsx`), and expo-router
+ * breaks that tie by the current route's groups, so from any screen inside
+ * `(app)` (the tabs, Settings, Delete account) "/" opens the Home tab, not the
+ * gate; Home's own guard then replaces to "/" again and the athlete is stuck
+ * on an empty Home. Welcome is what the gate would show a signed-out user
+ * with the flow on (table 6.2, invite or not), and its own guard re-resolves
+ * the flag, so going there directly loses nothing.
  *
  * Known on means the override says true, or (with no override) this run's
  * resolution says true, or (with no resolution this run) the cache says true:
@@ -234,7 +244,7 @@ export function currentSignupFlag(deps: SignupFlagDeps = defaultSignupFlagDeps):
  * pending invite never sends a signed-out athlete to the invite signup and
  * nothing waits on the network.
  */
-export type SignedOutHref = "/" | "/login";
+export type SignedOutHref = typeof ONBOARDING_WELCOME_HREF | "/login";
 
 /**
  * The cache as `primeSignupFlagCache` read it at app start: `undefined` until
@@ -277,9 +287,9 @@ export function primeSignupFlagCache(deps: SignupFlagDeps = defaultSignupFlagDep
  * cache primed at app start), else null.
  */
 export function knownSignedOutHref(deps: Pick<SignupFlagDeps, "override"> = defaultSignupFlagDeps): SignedOutHref | null {
-  if (deps.override !== null) return deps.override ? "/" : "/login";
-  if (last) return last.enabled ? "/" : "/login";
-  if (primedCache !== undefined) return primedCache === true ? "/" : "/login";
+  if (deps.override !== null) return deps.override ? ONBOARDING_WELCOME_HREF : "/login";
+  if (last) return last.enabled ? ONBOARDING_WELCOME_HREF : "/login";
+  if (primedCache !== undefined) return primedCache === true ? ONBOARDING_WELCOME_HREF : "/login";
   return null;
 }
 
@@ -291,7 +301,7 @@ export async function signedOutHref(deps: SignupFlagDeps = defaultSignupFlagDeps
   const known = knownSignedOutHref(deps);
   if (known) return known;
   const cached = await readCacheBounded(deps);
-  return cached === true ? "/" : "/login";
+  return cached === true ? ONBOARDING_WELCOME_HREF : "/login";
 }
 
 export function __resetSignupFlagForTests(): void {

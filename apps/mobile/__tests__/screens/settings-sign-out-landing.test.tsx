@@ -1,8 +1,9 @@
 /**
  * Settings sign-out lands on Login, exactly as before signup G·K, unless the
- * new flow is known to be on, when it lands on the launch gate (Welcome);
- * jits-643p.9, spec 6.2. A pending invite never sends it to the invite signup
- * (the sign-out drops the invite anyway, contract 6).
+ * new flow is known to be on, when it lands on Welcome (/onboarding/welcome,
+ * never the ambiguous "/", jits-643p.17); jits-643p.9, spec 6.2. A pending
+ * invite never sends it to the invite signup (the sign-out drops the invite
+ * anyway, contract 6).
  *
  * Source: app/(app)/settings/index.tsx, lib/onboarding/signup-flow-flag.ts
  */
@@ -83,10 +84,10 @@ it("flag unknown (no resolution, empty cache): Login", async () => {
   expect(mockReplace).toHaveBeenCalledWith("/login");
 });
 
-it("flag known on (cache): the launch gate", async () => {
+it("flag known on (cache): Welcome, never the ambiguous \"/\" (jits-643p.17)", async () => {
   await AsyncStorage.setItem(flag.SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: true, at: "2026-12-18T00:00:00Z" }));
   await signOutFromSettings();
-  expect(mockReplace).toHaveBeenCalledWith("/");
+  expect(mockReplace).toHaveBeenCalledWith("/onboarding/welcome");
   expect(mockReplace).not.toHaveBeenCalledWith("/login");
 });
 

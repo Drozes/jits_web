@@ -38,10 +38,14 @@ export function useRequireAuth() {
 
 /**
  * Mirrors `apps/web/lib/guards.ts#requireAthlete`: redirects a signed-out user
- * to Login (or to the launch gate, which shows Welcome, only when signup_gk is
- * known to be on: `signedOutHref`, jits-643p.9), or to /profile-setup if the
+ * to Login (or to Welcome, `/onboarding/welcome`, only when signup_gk is known
+ * to be on: `signedOutHref`, jits-643p.9), or to /profile-setup if the
  * athlete row is missing or still in the `pending` status (activation
  * incomplete).
+ *
+ * Never "/" for the signed-out case (jits-643p.17): this runs inside `(app)`
+ * (every tab root, Settings), where expo-router resolves "/" to the Home tab,
+ * not the launch gate, so a Profile sign-out would loop on an empty Home.
  */
 export function useRequireAthlete() {
   const { user, athlete, isLoading, recoveryInProgress } = useAuth();

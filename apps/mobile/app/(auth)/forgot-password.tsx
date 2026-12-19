@@ -33,7 +33,7 @@ export default function ForgotPasswordScreen() {
   useSignedInRedirect();
 
   // Back with no history (a cold link, a reset stack, jits-643p.13): Login,
-  // or the launch gate (Welcome) only when signup_gk is known on. Computed on
+  // or Welcome only when signup_gk is known on (jits-643p.17). Computed on
   // mount; "/login" until then, as before signup G·K.
   const [backFallback, setBackFallback] = React.useState<SignedOutHref>(() => knownSignedOutHref() ?? "/login");
   React.useEffect(() => {

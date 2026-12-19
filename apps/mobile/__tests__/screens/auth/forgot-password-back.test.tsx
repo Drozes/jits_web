@@ -2,8 +2,9 @@
  * Forgot password's back chevron always works (jits-643p.13): with history it
  * pops; opened with none (a cold link, or after the reset flow cleared the
  * stack) it replaces to Login, exactly as the rest of the signed-out app does
- * with signup_gk off, or to "/" (the launch gate, Welcome) only when the flag
- * is known on (jits-643p.9). Computed on mount, "/login" until then.
+ * with signup_gk off, or to Welcome ("/onboarding/welcome") only when the
+ * flag is known on (jits-643p.9; never "/", jits-643p.17). Computed on mount,
+ * "/login" until then.
  *
  * Source: app/(auth)/forgot-password.tsx, components/layout/app-header.tsx,
  * lib/onboarding/signup-flow-flag.ts
@@ -64,20 +65,20 @@ it("flag unknown, no history, pressed before anything settles: Login", () => {
   expect(mockReplace).toHaveBeenCalledWith("/login");
 });
 
-it("flag known on (cache), no history: back replaces to the launch gate", async () => {
+it("flag known on (cache), no history: back replaces to Welcome", async () => {
   mockCanGoBack = false;
   await AsyncStorage.setItem(flag.SIGNUP_GK_CACHE_KEY, CACHE(true));
   await renderSettled();
   fireEvent.press(screen.getByLabelText("Go back"));
-  expect(mockReplace).toHaveBeenCalledWith("/");
+  expect(mockReplace).toHaveBeenCalledWith("/onboarding/welcome");
 });
 
-it("flag known on (this run's resolution), no history: the launch gate from the first frame", async () => {
+it("flag known on (this run's resolution), no history: Welcome from the first frame", async () => {
   mockCanGoBack = false;
   await flag.refreshSignupFlag({ ...flag.defaultSignupFlagDeps, override: null, fetchRemote: async () => true });
   render(<ForgotPasswordScreen />);
   fireEvent.press(screen.getByLabelText("Go back"));
-  expect(mockReplace).toHaveBeenCalledWith("/");
+  expect(mockReplace).toHaveBeenCalledWith("/onboarding/welcome");
 });
 
 it("with history, back pops as before", async () => {
