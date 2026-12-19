@@ -43,8 +43,9 @@ type Chain = "idle" | "city" | "focus";
  *   (City is a search overlay, not a text field), else goes straight to Gym
  *   Instagram; a City picked from that Next moves on to Gym Instagram once
  *   the City overlay is gone (iOS: its `onDismiss`, with the overlay hook's
- *   fallback; Android: after the close settles). City closed without a pick
- *   stops the chain. Gym Instagram's Done dismisses the keyboard.
+ *   fallback; Android: after the close settles). City closed without a pick,
+ *   or opened again by hand before that move, stops the chain. Gym
+ *   Instagram's Done dismisses the keyboard.
  * - Reveal: the scroll view shrinks above the pinned bar (which rides the
  *   keyboard), and RN does not scroll a focused field into view there, so
  *   Gym Instagram is scrolled into view when it gains focus and again when
@@ -76,23 +77,31 @@ export function useNewGymKeyboardFlow(cityLabel: string) {
     if (chain.current === "city") chain.current = "focus";
   };
   const onCityOpenChange = (open: boolean) => {
-    if (!open && chain.current === "city") chain.current = "idle";
+    // Closed without a pick, or opened again by hand (a tap on City while the
+    // last pick's move to Gym Instagram is still waiting): the chain ends.
+    if (open || chain.current === "city") chain.current = "idle";
     setCityOpen(open);
   };
+  const fallbackTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearFallback = React.useCallback(() => {
+    if (fallbackTimer.current) clearTimeout(fallbackTimer.current);
+    fallbackTimer.current = null;
+  }, []);
   const afterCityGone = React.useCallback(() => {
+    clearFallback();
     if (chain.current !== "focus") return;
     chain.current = "idle";
     instagramRef.current?.focus();
-  }, []);
+  }, [clearFallback]);
   React.useEffect(() => {
     if (cityOpen || chain.current !== "focus") return;
     if (Platform.OS === "ios") {
-      const fallback = setTimeout(afterCityGone, CITY_DISMISS_FALLBACK_MS);
-      return () => clearTimeout(fallback);
+      fallbackTimer.current = setTimeout(afterCityGone, CITY_DISMISS_FALLBACK_MS);
+      return clearFallback;
     }
     const task = InteractionManager.runAfterInteractions(afterCityGone);
     return () => task.cancel();
-  }, [cityOpen, afterCityGone]);
+  }, [cityOpen, afterCityGone, clearFallback]);
 
   return {
     scrollRef,

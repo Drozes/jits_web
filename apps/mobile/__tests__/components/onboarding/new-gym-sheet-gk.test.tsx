@@ -46,6 +46,7 @@ jest.mock("@/lib/supabase/client", () => ({
 
 import { GK_DID_YOU_MEAN_MAX, NewGymSheetGk } from "@/components/onboarding/new-gym-sheet-gk";
 import { revealOffset, REVEAL_GAP } from "@/lib/onboarding/use-new-gym-keyboard-flow";
+import { CITY_DISMISS_FALLBACK_MS } from "@/lib/onboarding/use-gym-overlay";
 import { GYM_COPY } from "@/lib/profile-setup/gym-copy";
 
 const TORONTO = "Toronto, ON, Canada";
@@ -87,6 +88,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   Object.defineProperty(Platform, "OS", { value: ORIGINAL_OS, configurable: true });
+  jest.useRealTimers();
   jest.restoreAllMocks();
 });
 
@@ -267,22 +269,41 @@ describe("return keys", () => {
     },
   );
 
-  it("City closed without a pick: the chain stops (no jump to Gym Instagram)", async () => {
-    Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
+  /** iOS: the City overlay's Modal finished dismissing. */
+  const cityDismissed = () => {
+    const modal = screen.UNSAFE_getAllByType(require("react-native").Modal).find((m) => m.props.onDismiss);
+    act(() => modal?.props.onDismiss());
+  };
+  /** Lets the Android close settle (InteractionManager), or iOS run its dismiss. */
+  const settle = async (os: string) => {
+    if (os === "ios") cityDismissed();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+  };
+  /** Next from Gym name with City empty, then a pick of Toronto in the search. */
+  async function chainAndPick() {
+    fireEvent(screen.getByTestId("new-gym-name"), "submitEditing");
+    await waitFor(() => expect(screen.getByTestId("new-gym-city-search")).toBeTruthy());
+    fireEvent.changeText(screen.getByTestId("new-gym-city-search"), "toronto");
+    await waitFor(() => expect(screen.getByTestId(`new-gym-city-option-${TORONTO}`)).toBeTruthy());
+    fireEvent.press(screen.getByTestId(`new-gym-city-option-${TORONTO}`));
+  }
+
+  it.each(["ios", "android"])("%s: City closed without a pick: the chain stops (no jump to Gym Instagram)", async (os) => {
+    Object.defineProperty(Platform, "OS", { value: os, configurable: true });
     const focus = jest.spyOn(TextInput.prototype, "focus");
     renderSheet("");
     fireEvent(screen.getByTestId("new-gym-name"), "submitEditing");
     await waitFor(() => expect(screen.getByTestId("new-gym-city-search")).toBeTruthy());
     focus.mockClear();
     fireEvent.press(screen.getByTestId("new-gym-city-close"));
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 20));
-    });
+    await settle(os);
     expect(focused(focus)).toEqual([]);
   });
 
-  it("a City picked by tapping the field (not from Next) does not move focus", async () => {
-    Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
+  it.each(["ios", "android"])("%s: a City picked by tapping the field (not from Next) does not move focus", async (os) => {
+    Object.defineProperty(Platform, "OS", { value: os, configurable: true });
     const focus = jest.spyOn(TextInput.prototype, "focus");
     renderSheet("");
     fireEvent.press(screen.getByTestId("new-gym-city"));
@@ -291,10 +312,58 @@ describe("return keys", () => {
     await waitFor(() => expect(screen.getByTestId(`new-gym-city-option-${TORONTO}`)).toBeTruthy());
     focus.mockClear();
     fireEvent.press(screen.getByTestId(`new-gym-city-option-${TORONTO}`));
+    await settle(os);
+    expect(focused(focus)).toEqual([]);
+  });
+
+  it("ios: City reopened by hand before the pick's move lands, then closed without a pick: no jump to Gym Instagram", async () => {
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+    const focus = jest.spyOn(TextInput.prototype, "focus");
+    renderSheet("");
+    await chainAndPick();
+    // The overlay has not finished dismissing yet; the athlete taps City again.
+    fireEvent.press(screen.getByTestId("new-gym-city"));
+    await waitFor(() => expect(screen.getByTestId("new-gym-city-search")).toBeTruthy());
+    fireEvent.press(screen.getByTestId("new-gym-city-close"));
+    focus.mockClear();
+    cityDismissed();
     await act(async () => {
-      await new Promise((r) => setTimeout(r, 20));
+      await new Promise((r) => setTimeout(r, CITY_DISMISS_FALLBACK_MS + 50));
     });
     expect(focused(focus)).toEqual([]);
+  });
+
+  it("ios: with no onDismiss, the fallback moves on to Gym Instagram after CITY_DISMISS_FALLBACK_MS", async () => {
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+    jest.useFakeTimers();
+    const focus = jest.spyOn(TextInput.prototype, "focus");
+    renderSheet("");
+    await chainAndPick();
+    focus.mockClear();
+    act(() => jest.advanceTimersByTime(CITY_DISMISS_FALLBACK_MS - 1));
+    expect(focused(focus)).toEqual([]);
+    act(() => jest.advanceTimersByTime(1));
+    expect(focused(focus)).toEqual(["new-gym-instagram"]);
+  });
+
+  it("ios: onDismiss moves focus once and clears the fallback timer", async () => {
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+    jest.useFakeTimers();
+    const focus = jest.spyOn(TextInput.prototype, "focus");
+    renderSheet("");
+    const set = jest.spyOn(global, "setTimeout");
+    await chainAndPick();
+    const fallbacks = set.mock.calls
+      .map((c, i) => (c[1] === CITY_DISMISS_FALLBACK_MS ? set.mock.results[i].value : null))
+      .filter(Boolean);
+    expect(fallbacks).toHaveLength(1);
+    const clear = jest.spyOn(global, "clearTimeout");
+    focus.mockClear();
+    cityDismissed();
+    expect(focused(focus)).toEqual(["new-gym-instagram"]);
+    expect(clear).toHaveBeenCalledWith(fallbacks[0]);
+    act(() => jest.advanceTimersByTime(CITY_DISMISS_FALLBACK_MS * 2));
+    expect(focused(focus)).toEqual(["new-gym-instagram"]);
   });
 
   it("Gym Instagram's Done dismisses the keyboard", async () => {
@@ -316,6 +385,28 @@ describe("return keys", () => {
     act(() => node?.props.onLayout({ nativeEvent: { layout: { y: 420, height: 80 } } }));
     fireEvent(screen.getByTestId("new-gym-instagram"), "focus");
     expect(scrollTo).toHaveBeenCalledWith({ y: 420 + 80 + REVEAL_GAP - 300, animated: true });
+  });
+
+  it("the keyboard shrinking the scroll view while Gym Instagram has focus scrolls it back into view", async () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, "scrollTo");
+    renderSheet();
+    await cityPrefilled();
+    const scroll = screen.getByTestId("new-gym-scroll");
+    fireEvent(scroll, "layout", { nativeEvent: { layout: { height: 700 } } });
+    let node = screen.getByTestId("new-gym-instagram").parent;
+    while (node && !node.props.onLayout) node = node.parent;
+    act(() => node?.props.onLayout({ nativeEvent: { layout: { y: 420, height: 80 } } }));
+    fireEvent(screen.getByTestId("new-gym-instagram"), "focus");
+    // In view at full height: no scroll yet.
+    expect(scrollTo).not.toHaveBeenCalled();
+    // The keyboard arrives and the scroll view shrinks above the bar.
+    fireEvent(scroll, "layout", { nativeEvent: { layout: { height: 300 } } });
+    expect(scrollTo).toHaveBeenCalledWith({ y: 420 + 80 + REVEAL_GAP - 300, animated: true });
+    // Once it has lost focus, a height change leaves the scroll alone.
+    scrollTo.mockClear();
+    fireEvent(screen.getByTestId("new-gym-instagram"), "blur");
+    fireEvent(scroll, "layout", { nativeEvent: { layout: { height: 250 } } });
+    expect(scrollTo).not.toHaveBeenCalled();
   });
 });
 
