@@ -35,9 +35,11 @@ jest.mock("@jits/shared/api/highlight-share", () => ({
 import {
   __setPublicReadThrottleForTests,
   fetchPublicPage,
+  isPublicSeenLocally,
   markPublicSeenLocally,
   PUBLIC_RESIGN_AFTER_MS,
   PUBLIC_SIGN_TTL_S,
+  subscribePublicSeen,
   usePublicReelLane,
 } from "@/lib/highlight/use-public-reel-lane";
 import { notifyHighlightsChanged, resetHighlightStore } from "@/lib/highlight/highlight-store";
@@ -393,5 +395,30 @@ describe("usePublicReelLane: seen state for public reels (specs/matches-tab 8.9,
     const { result } = renderHook(() => useLane("ath-1", "others"));
     await settle();
     expect(result.current.items[0].unseen).toBe(true);
+  });
+});
+
+describe("local seen read and subscribe (PFA M-1: the athlete profile wall)", () => {
+  it("isPublicSeenLocally reads the session's seen set per render", () => {
+    expect(isPublicSeenLocally("w1", 1)).toBe(false);
+    markPublicSeenLocally("w1", 1);
+    expect(isPublicSeenLocally("w1", 1)).toBe(true);
+    expect(isPublicSeenLocally("w1", 2)).toBe(false);
+    expect(isPublicSeenLocally("w1", null)).toBe(false);
+  });
+
+  it("subscribers hear a NEW local mark and sign-out, not a repeat; unsubscribe stops it", () => {
+    const heard = jest.fn();
+    const off = subscribePublicSeen(heard);
+    markPublicSeenLocally("w2", 1);
+    expect(heard).toHaveBeenCalledTimes(1);
+    markPublicSeenLocally("w2", 1);
+    expect(heard).toHaveBeenCalledTimes(1);
+    resetHighlightStore();
+    expect(heard).toHaveBeenCalledTimes(2);
+    expect(isPublicSeenLocally("w2", 1)).toBe(false);
+    off();
+    markPublicSeenLocally("w3", 1);
+    expect(heard).toHaveBeenCalledTimes(2);
   });
 });

@@ -285,3 +285,40 @@ describe("tile sizes", () => {
     }
   });
 });
+
+describe("Home faces (PFA M-2, SHIP AV-6-1)", () => {
+  const me = { name: "Alex Stone", firstName: "Alex", lastName: "Stone", photoUrl: null };
+
+  it("a faced tile draws the subject's 48px face over the poster and moves the duration chip right", () => {
+    const tile: ReelTileModel = {
+      kind: "ready",
+      key: "h1",
+      item: reelItem("h1", { isOwn: false, source: "friend", opponentName: "Dana Okafor", subjectPhotoUrl: null }),
+    };
+    const v = renderTile(tile, { faced: true, ownFace: me });
+    const face = v.getByTestId("reel-tile-face-plate", hidden);
+    expect(face.props.style).toEqual(expect.objectContaining({ width: 48, height: 48 }));
+    expect(v.getByText("D·O", hidden)).toBeTruthy();
+    expect(v.getByTestId("reel-duration-chip").props.style).toEqual(expect.objectContaining({ right: 5 }));
+  });
+
+  it("an own tile on a faced lane draws the viewer's own face", () => {
+    const v = renderTile({ kind: "ready", key: "h2", item: reelItem("h2") }, { faced: true, ownFace: me });
+    expect(v.getByText("A·S", hidden)).toBeTruthy();
+  });
+
+  it("an unfaced lane (Film) draws no face and keeps the chip left", () => {
+    const v = renderTile({ kind: "ready", key: "h3", item: reelItem("h3") }, { ownFace: me });
+    expect(v.queryByTestId("reel-tile-face-plate", hidden)).toBeNull();
+    expect(v.getByTestId("reel-duration-chip").props.style).toEqual(expect.objectContaining({ left: 5 }));
+  });
+
+  it("the face never changes the tile's label (it is decorative)", () => {
+    const item = reelItem("h4");
+    const plain = renderTile({ kind: "ready", key: "h4", item });
+    const label = plain.getByRole("button").props.accessibilityLabel;
+    plain.unmount();
+    const faced = renderTile({ kind: "ready", key: "h4", item }, { faced: true, ownFace: me });
+    expect(faced.getByRole("button").props.accessibilityLabel).toBe(label);
+  });
+});

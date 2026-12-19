@@ -108,8 +108,14 @@ export interface RawPublicHighlightItem {
   played_at: string;
   match_type: string;
   outcome: string;
-  subject: { athlete_id: string; display_name: string | null; instagram_handle: string | null };
-  opponent: { athlete_id: string; display_name: string | null } | null;
+  /** `profile_photo_url` is the raw column value (PFA BE-A); absent on an older backend. */
+  subject: {
+    athlete_id: string;
+    display_name: string | null;
+    instagram_handle: string | null;
+    profile_photo_url?: string | null;
+  };
+  opponent: { athlete_id: string; display_name: string | null; profile_photo_url?: string | null } | null;
   scope: string | null;
   source_video_ids: string[] | null;
   audio_mode: string | null;
@@ -271,9 +277,13 @@ export interface PublicHighlightItem {
   playedAt: string;
   matchType: HighlightMatchType;
   /** The reel's athlete: the match winner (or either athlete on a match you timed). */
-  subject: { athleteId: string; displayName: string; instagramHandle: string | null };
+  /**
+   * `profilePhotoUrl` is the raw `profile_photo_url` (storage key or SSO URL);
+   * resolve it with `resolveProfilePhotoUrl`. Absent on the wire reads as null.
+   */
+  subject: { athleteId: string; displayName: string; instagramHandle: string | null; profilePhotoUrl: string | null };
   /** The other competitor (in the footage), or null when unknown. */
-  opponent: { athleteId: string; displayName: string } | null;
+  opponent: { athleteId: string; displayName: string; profilePhotoUrl: string | null } | null;
   /** Fusion fields while multi-angle highlights are on, else null. */
   scope: string | null;
   sourceVideoIds: string[] | null;
@@ -571,8 +581,16 @@ export function toPublicHighlightItem(raw: unknown): PublicHighlightItem | null 
       athleteId: subjectId,
       displayName: strOrNull(subject.display_name) ?? "",
       instagramHandle: strOrNull(subject.instagram_handle),
+      profilePhotoUrl: strOrNull(subject.profile_photo_url),
     },
-    opponent: opponent && opponentId ? { athleteId: opponentId, displayName: strOrNull(opponent.display_name) ?? "" } : null,
+    opponent:
+      opponent && opponentId
+        ? {
+            athleteId: opponentId,
+            displayName: strOrNull(opponent.display_name) ?? "",
+            profilePhotoUrl: strOrNull(opponent.profile_photo_url),
+          }
+        : null,
     scope: strOrNull(raw.scope),
     sourceVideoIds: sourceIds,
     audioMode: strOrNull(raw.audio_mode),
@@ -624,6 +642,81 @@ export async function getPublicHighlights(
     };
   } catch (err) {
     return { ok: false, error: unexpected("getPublicHighlights", err) };
+  }
+}
+
+/** An athlete profile's reel wall (`get_athlete_public_highlights`, PFA BE-A). */
+export interface AthletePublicHighlights {
+  /** False while the public flags are off, and on a backend without the RPC. */
+  enabled: boolean;
+  /** Every deduped visible reel of this athlete for the caller, on every page. */
+  total: number;
+  items: PublicHighlightItem[];
+  /** Keyset cursor, verbatim from the server; null on the last page. */
+  nextBefore: string | null;
+  nextBeforeId: string | null;
+}
+
+export interface GetAthletePublicHighlightsOptions {
+  limit?: number;
+  before?: string | null;
+  beforeId?: string | null;
+}
+
+const ATHLETE_PUBLIC_DISABLED: AthletePublicHighlights = {
+  enabled: false,
+  total: 0,
+  items: [],
+  nextBefore: null,
+  nextBeforeId: null,
+};
+
+/** Parse the RPC body; null when it is not an object (MALFORMED). */
+export function toAthletePublicHighlights(data: unknown): AthletePublicHighlights | null {
+  if (!isObject(data)) return null;
+  if (data.enabled !== true) return { ...ATHLETE_PUBLIC_DISABLED };
+  const items = Array.isArray(data.items)
+    ? data.items.map(toPublicHighlightItem).filter((i): i is PublicHighlightItem => i !== null)
+    : [];
+  const nextBefore = strOrNull(data.next_before);
+  return {
+    enabled: true,
+    total: Math.max(0, Math.trunc(num(data.total, items.length))),
+    items,
+    nextBefore,
+    nextBeforeId: nextBefore ? strOrNull(data.next_before_id) : null,
+  };
+}
+
+/**
+ * One athlete's public reels for the caller, newest first
+ * (`get_athlete_public_highlights`): the Home rule exactly (so never the
+ * caller's own matches), deduped per match, paged by the same keyset as
+ * Home. A missing, hidden or blocked athlete is an empty list, never an
+ * error; a backend without the RPC reads as disabled with `ok: true`.
+ */
+export async function getAthletePublicHighlights(
+  supabase: Client,
+  athleteId: string,
+  opts: GetAthletePublicHighlightsOptions = {},
+): Promise<Result<AthletePublicHighlights>> {
+  try {
+    const args = {
+      p_athlete_id: athleteId,
+      ...(opts.limit !== undefined ? { p_limit: opts.limit } : {}),
+      ...(opts.before ? { p_before: opts.before } : {}),
+      ...(opts.beforeId ? { p_before_id: opts.beforeId } : {}),
+    };
+    const { data, error } = await supabase.rpc("get_athlete_public_highlights", args);
+    if (error) {
+      if (isMissingRpcError(error)) return { ok: true, data: { ...ATHLETE_PUBLIC_DISABLED } };
+      return { ok: false, error: mapPostgrestError(error, "highlight_athlete_public_highlights") };
+    }
+    const parsed = toAthletePublicHighlights(data);
+    if (!parsed) return { ok: false, error: MALFORMED };
+    return { ok: true, data: parsed };
+  } catch (err) {
+    return { ok: false, error: unexpected("getAthletePublicHighlights", err) };
   }
 }
 

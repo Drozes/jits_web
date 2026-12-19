@@ -77,7 +77,6 @@ describe("legacy shadcn layer is retired (WP4)", () => {
       "components/ui/card.tsx",
       "components/ui/input.tsx",
       "components/ui/label.tsx",
-      "components/ui/avatar.tsx",
       "components/ui/separator.tsx",
       "components/ui/tabs.tsx",
       "components/ui/select.tsx",
@@ -86,6 +85,13 @@ describe("legacy shadcn layer is retired (WP4)", () => {
     ]) {
       expect(fs.existsSync(path.join(ROOT, gone))).toBe(false);
     }
+  });
+
+  it("components/ui/avatar.tsx is the PFA square Avatar, never the shadcn compound one", () => {
+    // PFA W0 reuses the path for the brand Avatar (CONTRACT section 1 names it).
+    const src = fs.readFileSync(path.join(ROOT, "components/ui/avatar.tsx"), "utf8");
+    expect(src).toContain("export const AVATAR_SIZES");
+    expect(src).not.toMatch(/AvatarContext|AvatarImage|AvatarFallback/);
   });
 
   it("finds source to scan (the scan is not vacuous)", () => {

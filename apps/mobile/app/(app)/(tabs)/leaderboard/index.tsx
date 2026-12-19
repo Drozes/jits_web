@@ -11,13 +11,27 @@ import {
   GenderFilterRow,
   type GenderFilter,
 } from "@/components/leaderboard/gender-filter-row";
-import { FightersList } from "@/components/leaderboard/fighters-list";
+import { LayoutClassic } from "@/components/leaderboard/layout-classic";
+import { LayoutA } from "@/components/leaderboard/layout-a";
+import { LayoutB } from "@/components/leaderboard/layout-b";
+import { LayoutC } from "@/components/leaderboard/layout-c";
+import { AdminLayoutSwitcher } from "@/components/leaderboard/admin-layout-switcher";
+import { useRankingsLayout } from "@/lib/leaderboard/use-rankings-layout";
+import type { RankingsLayout } from "@jits/shared/api/rankings-settings";
 import { GymsList } from "@/components/leaderboard/gyms-list";
 import { useFirstLoadEntering } from "@/lib/motion";
 import { useRankClimb } from "@/lib/leaderboard/use-rank-climb";
 import { useBlockState, withoutBlocked } from "@/lib/moderation/block-store";
 
 type TabValue = "fighters" | "gyms";
+
+/** The fighters list per Rankings layout (PFA M-2); `classic` is today's list. */
+const FIGHTER_LAYOUTS: Record<RankingsLayout, typeof LayoutClassic> = {
+  classic: LayoutClassic,
+  a: LayoutA,
+  b: LayoutB,
+  c: LayoutC,
+};
 
 /**
  * List-body placeholder shown until BOTH the athletes SELECT and the stats RPC
@@ -73,6 +87,8 @@ export default function LeaderboardScreen() {
   // A climb is detected and used up only while the fighters list is on
   // screen, so it is never spent while nobody can see it.
   const isFocused = useIsFocused();
+  // Admin override, else the server's layout, else classic (PFA M-2).
+  const rankingsLayout = useRankingsLayout(athlete?.id);
   const rankClimb = useRankClimb(
     athlete?.id,
     currentUserAthlete?.rank ?? null,
@@ -91,8 +107,12 @@ export default function LeaderboardScreen() {
 
   // Hold the list on the skeleton until the last-seen rank is read (capped at
   // RANK_READ_TIMEOUT_MS, 300ms), so a climb starts from the old order
-  // instead of jumping new, old, new.
-  const listLoading = isLoading || !rankClimb.ready;
+  // instead of jumping new, old, new; and until the LOCAL layout reads land
+  // (capped at 300ms too), so a stored layout paints directly with no classic
+  // flash. Nothing waits on the network: a new server layout is asked for on
+  // focus and foreground (throttled) and applied to the list when it lands.
+  const listLoading = isLoading || !rankClimb.ready || !rankingsLayout.resolved;
+  const Fighters = FIGHTER_LAYOUTS[rankingsLayout.layout];
 
   const countLabel = listLoading
     ? "Loading · Live"
@@ -116,6 +136,9 @@ export default function LeaderboardScreen() {
         {tab === "fighters" ? (
           <GenderFilterRow current={genderFilter} onSelect={setGenderFilter} />
         ) : null}
+        {tab === "fighters" && rankingsLayout.isAdmin ? (
+          <AdminLayoutSwitcher choice={rankingsLayout.choice} onChange={rankingsLayout.setChoice} />
+        ) : null}
       </View>
 
       <View className="px-4 pt-3 pb-2">
@@ -125,7 +148,7 @@ export default function LeaderboardScreen() {
       {listLoading ? (
         <RankingsSkeleton />
       ) : tab === "fighters" ? (
-        <FightersList
+        <Fighters
           athletes={filteredAthletes}
           isRefreshing={isRefreshing}
           onRefresh={refresh}

@@ -9,6 +9,7 @@ import { useProfilePhotoUpload } from "@/lib/profile/use-profile-photo-upload";
 import { usePullToRefresh, useRefetchOnRefocus } from "@/lib/cache/use-refocus-refetch";
 import { useMatchExitCount } from "@/lib/arena/arena-store";
 import { ProfileHeader } from "@/components/profile/profile-header";
+import { AddPhotoCard } from "@/components/profile/add-photo-card";
 import { ProfileQuickStats } from "@/components/profile/profile-quick-stats";
 import { AccountSection } from "@/components/profile/account-section";
 import { ShareProfileSheet } from "@/components/share-profile-sheet";
@@ -139,6 +140,11 @@ export default function ProfileScreen() {
               gymStatus={gymStatus}
               photo={{ onPress: photo.changePhoto, busy: photo.busy }}
             />
+
+            {/* PFA M-2: no photo yet, so ask for one (SHIP AV-4-1). */}
+            {!athlete.profile_photo_url ? (
+              <AddPhotoCard onAdd={() => void photo.pickAndUpload()} busy={photo.busy} />
+            ) : null}
 
             <ShareProfileButton athlete={shareAthlete} />
             <ProfileInviteActions />

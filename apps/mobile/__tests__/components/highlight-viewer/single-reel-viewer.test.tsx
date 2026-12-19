@@ -1160,7 +1160,9 @@ describe("single-reel public fallback (PA-11)", () => {
     expect(utils.getByTestId("viewer-public-page")).toBeTruthy();
     expect(mockSign).toHaveBeenCalledWith({}, expect.objectContaining({ storagePath: "m9/w/highlights/4.mp4", version: 4 }), 900);
     // Meta: subject name (no tag on anyone else's reel), the date line, the handle.
-    expect(utils.getByTestId("viewer-subject")).toHaveTextContent("Dana Okafor");
+    // The 28px face leads the line (PFA M-2): its initials, then the name.
+    expect(utils.getByTestId("viewer-subject")).toHaveTextContent("D·ODana Okafor");
+    expect(utils.getByTestId("viewer-subject-face")).toBeTruthy();
     expect(utils.queryByTestId("viewer-subject-tag")).toBeNull();
     expect(utils.getByTestId("viewer-meta")).toHaveTextContent("OCT 22 · 0:28");
     expect(utils.getByTestId("viewer-instagram-handle")).toHaveTextContent("@dana.bjj");
@@ -1183,7 +1185,7 @@ describe("single-reel public fallback (PA-11)", () => {
     // The reel plays: its first frame counts it as watched, through the public path only.
     await firstFrame(utils);
     expect(mockMarkPublicSeen).toHaveBeenCalledWith({}, "h1", 4);
-    expect(utils.getByTestId("viewer-subject")).toHaveTextContent("Sam LeeYOU TIMED");
+    expect(utils.getByTestId("viewer-subject")).toHaveTextContent("S·LSam LeeYOU TIMED");
     expect(utils.getByTestId("viewer-subject").props.accessibilityLabel).toBe("Sam Lee, from a match you timed");
     for (const id of ["viewer-share", "viewer-save", "viewer-improve"]) expect(utils.queryByTestId(id)).toBeNull();
     expect(utils.getByTestId("viewer-report")).toBeTruthy();

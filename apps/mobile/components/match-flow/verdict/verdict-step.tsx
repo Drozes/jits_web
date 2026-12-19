@@ -38,6 +38,7 @@ import { noteRatingWatched, noteVerdictOutcome } from "@/lib/rating/header-elo";
 import type { MatchAthleteView } from "@/lib/match-flow/match-roles";
 import { TIMEKEEPER_COPY } from "@/lib/match-flow/timekeeper-copy";
 import { VerdictTimekeeperMode } from "./verdict-timekeeper-mode";
+import { FriendPromptRow } from "./friend-prompt-row";
 
 /** While the opponent's confirmation is missing, re-read the match this often. */
 export const VERDICT_DISPUTE_POLL_MS = 15_000;
@@ -45,7 +46,7 @@ export const VERDICT_DISPUTE_POLL_MS = 15_000;
 export const VERDICT_DISPUTE_POLL_LIMIT = 40;
 
 export type VerdictAthlete = Pick<MatchAthleteView, "athleteId" | "displayName"> &
-  Partial<Pick<MatchAthleteView, "eloBefore" | "eloAfter" | "eloDelta" | "currentElo" | "weightDivisionGap">>;
+  Partial<Pick<MatchAthleteView, "eloBefore" | "eloAfter" | "eloDelta" | "currentElo" | "weightDivisionGap" | "photoUrl">>;
 
 interface VerdictStepProps {
   matchId: string;
@@ -110,6 +111,10 @@ export function VerdictStep(props: VerdictStepProps) {
   const opponentConfirmed = confirmedAthleteIds.includes(opponent.athleteId);
   const disputed = matchStatus === "disputed" || disputedHere;
   const awaitingOpponent = !disputed && matchStatus === "completed" && !opponentConfirmed;
+  // The friend prompt's match side (PFA Track 3): both confirmed, no dispute,
+  // not timekeeper mode. Timekeeper mode returns its own verdict below and
+  // never draws the row, but the gate still states it explicitly.
+  const bothConfirmed = opponentConfirmed && confirmedAthleteIds.includes(me.athleteId);
 
   useStepMatchSync({
     matchId,
@@ -385,6 +390,13 @@ export function VerdictStep(props: VerdictStepProps) {
             />
           ) : null}
         </View>
+
+        <FriendPromptRow
+          opponent={{ athleteId: opponent.athleteId, displayName: opponent.displayName, photoUrl: opponent.photoUrl ?? null }}
+          bothConfirmed={bothConfirmed}
+          disputed={disputed}
+          timekeeperMode={timekeeperMode}
+        />
       </View>
     </View>
   );

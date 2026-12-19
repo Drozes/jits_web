@@ -14,6 +14,11 @@ import {
   type NotificationPrefs,
 } from "@jits/shared/api/mutations";
 import { getFriendsNotificationsEnabled, setFriendsNotificationsEnabled } from "@jits/shared/api/friends";
+import {
+  getFriendRequestNotificationsEnabled,
+  setFriendRequestNotificationsEnabled,
+} from "@jits/shared/api/friend-requests";
+import { useFriendRequests } from "@/lib/friends/use-friend-requests";
 
 const TOGGLES: {
   key: keyof NotificationPrefs;
@@ -38,6 +43,10 @@ export default function NotificationsScreen() {
   const [prefs, setPrefs] = React.useState<NotificationPrefs | null>(null);
   // "Friends on the mat" (jr_be spec 016): invite_joined and friend_live.
   const [friendsOn, setFriendsOn] = React.useState(true);
+  // "Friend requests" (PFA Track 3): friend_request and friend_accepted.
+  // Hidden while `friend_requests_enabled` is off (the requests read says so).
+  const friendRequests = useFriendRequests(athlete?.id);
+  const [requestsOn, setRequestsOn] = React.useState(true);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -46,6 +55,9 @@ export default function NotificationsScreen() {
     });
     void getFriendsNotificationsEnabled(supabase).then((on) => {
       if (!cancelled) setFriendsOn(on);
+    });
+    void getFriendRequestNotificationsEnabled(supabase).then((on) => {
+      if (!cancelled) setRequestsOn(on);
     });
     return () => {
       cancelled = true;
@@ -80,6 +92,17 @@ export default function NotificationsScreen() {
     }
   }, [athlete, friendsOn]);
 
+  const toggleRequests = React.useCallback(async () => {
+    if (!athlete) return;
+    const prev = requestsOn;
+    setRequestsOn(!prev);
+    const res = await setFriendRequestNotificationsEnabled(supabase, athlete.id, !prev);
+    if (!res.ok) {
+      setRequestsOn(prev);
+      toast.error("Could not save notification settings. Please try again.");
+    }
+  }, [athlete, requestsOn]);
+
   return (
     <>
       <AppHeader title="Notifications" back />
@@ -109,6 +132,17 @@ export default function NotificationsScreen() {
               value={friendsOn}
               onToggle={() => void toggleFriends()}
             />
+            {friendRequests.enabled ? (
+              <>
+                <View className="h-px bg-hairline-faint" />
+                <ToggleRow
+                  label="FRIEND REQUESTS"
+                  description="Someone asks to be friends, or accepts your request"
+                  value={requestsOn}
+                  onToggle={() => void toggleRequests()}
+                />
+              </>
+            ) : null}
           </Plate>
         ) : (
           <View className="items-center py-16">

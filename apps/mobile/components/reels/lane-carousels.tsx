@@ -6,6 +6,7 @@ import { buildLaneTiles, REEL_LANE_COPY, type ReelTileModel } from "@/lib/highli
 import type { UseReelLaneResult } from "@/lib/highlight/use-reel-lane";
 import { logHighlightEvent } from "@/lib/highlight/highlight-event";
 import { ReelCarousel } from "./reel-carousel";
+import type { TileFace } from "./reel-tile-face";
 import { laneLoadMore, openReelFromLane, type LanePageSource } from "./open-reel";
 
 /**
@@ -57,14 +58,26 @@ export function HomeHighlightsCarousel({
   tiles,
   pageSource,
   onCtaPress,
+  ownFace,
 }: {
   tiles: ReelTileModel[];
   /** The lane's loaded items and cursor, so the swipe viewer can page past the tiles. */
   pageSource: LanePageSource;
   onCtaPress?: (tile: Extract<ReelTileModel, { kind: "cta" }>) => void;
+  /** The viewer's own face, drawn on own reels (stable identity: memoise it). */
+  ownFace?: TileFace | null;
 }) {
   const open = useOpenFromLane(pageSource);
-  return <ReelCarousel title={REEL_LANE_COPY.title.home} laneKey="home" tiles={tiles} onOpenReel={open} onCtaPress={onCtaPress} />;
+  return (
+    <ReelCarousel
+      title={REEL_LANE_COPY.title.home}
+      laneKey="home"
+      tiles={tiles}
+      onOpenReel={open}
+      onCtaPress={onCtaPress}
+      ownFace={ownFace}
+    />
+  );
 }
 
 /**

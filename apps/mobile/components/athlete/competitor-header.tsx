@@ -1,8 +1,6 @@
 import { Text, View } from "react-native";
-import { Image } from "expo-image";
 import { Mono } from "@/components/ui/elo-system";
-import { buildPhotoUrl } from "@/lib/photo-url";
-import { getInitials } from "@jits/shared/utils";
+import { Avatar } from "@/components/ui/avatar";
 import type { Athlete } from "@jits/shared/types/athlete";
 import type { AthleteStatsRpc } from "@jits/shared/api/queries";
 
@@ -20,7 +18,6 @@ interface CompetitorHeaderProps {
  * Athlete type and shows rank when supplied.
  */
 export function CompetitorHeader({ athlete, gymName, stats, rank }: CompetitorHeaderProps) {
-  const photoUri = buildPhotoUrl(athlete.profile_photo_url);
   const metaParts = [
     gymName ?? null,
     athlete.current_weight != null ? `${athlete.current_weight} lbs` : null,
@@ -35,19 +32,8 @@ export function CompetitorHeader({ athlete, gymName, stats, rank }: CompetitorHe
 
   return (
     <View className="items-center gap-3">
-      <View className="h-20 w-20 rounded-md bg-surface-3 border border-hairline items-center justify-center overflow-hidden">
-        {photoUri ? (
-          <Image
-            source={{ uri: photoUri }}
-            style={{ width: "100%", height: "100%" }}
-            contentFit="cover"
-          />
-        ) : (
-          <Text className="font-mono-bold tabular-nums text-headline text-ink tracking-caps">
-            {getInitials(athlete.display_name ?? "")}
-          </Text>
-        )}
-      </View>
+      {/* The name is read right below: the avatar is decorative. */}
+      <Avatar size={80} name={athlete.display_name} firstName={athlete.first_name} lastName={athlete.last_name} photoUrl={athlete.profile_photo_url} decorative testID="competitor-avatar" />
 
       <View className="items-center gap-1">
         <Text className="font-heading text-headline text-ink" numberOfLines={1}>
