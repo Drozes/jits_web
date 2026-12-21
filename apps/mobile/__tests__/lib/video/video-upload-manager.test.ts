@@ -64,14 +64,16 @@ jest.mock("@jits/shared/utils", () => ({
 
 // ---- NetInfo ----
 
-type NetListener = (state: { isConnected: boolean | null }) => void;
+type NetListener = (state: { isConnected: boolean | null; type?: string }) => void;
 const mockNetListeners: NetListener[] = [];
 const mockNetConnected = { current: true };
+/** The network type `NetInfo.fetch()` reports (null: none, as before jits-oibe.3). */
+const mockNetType: { current: string | null } = { current: null };
 
 jest.mock("@react-native-community/netinfo", () => ({
   __esModule: true,
   default: {
-    fetch: async () => ({ isConnected: mockNetConnected.current }),
+    fetch: async () => ({ isConnected: mockNetConnected.current, ...(mockNetType.current ? { type: mockNetType.current } : {}) }),
     addEventListener: (cb: NetListener) => {
       mockNetListeners.push(cb);
       return () => {
@@ -96,6 +98,7 @@ const mockAbandonRow = jest.fn();
 const mockReadKey = jest.fn();
 const mockMarkRecordingSaved = jest.fn(async (_p: unknown): Promise<"ok" | "missing" | "failed"> => "ok");
 const mockDismissUploadReminder = jest.fn(async (_m: unknown): Promise<"ok" | "missing" | "failed"> => "ok");
+const mockRefreshUploadSession = jest.fn(async (): Promise<boolean> => true);
 let mockKeySeq = 0;
 
 // The transport is doubled; the retry CLASSIFIER is not (see the
@@ -114,7 +117,21 @@ jest.mock("@/lib/video/upload-recording", () => ({
   markRecordingSaved: (p: unknown) => mockMarkRecordingSaved(p),
   dismissUploadReminder: (m: unknown) => mockDismissUploadReminder(m),
   buildVideoPath: (matchId: string, athleteId: string, ext = "mp4") => `${matchId}/${athleteId}/rekey-${++mockKeySeq}.${ext}`,
+  refreshUploadSession: () => mockRefreshUploadSession(),
+  SUPABASE_TUS_CHUNK_SIZE: 6 * 1024 * 1024,
 }));
+
+// ---- server upload settings (jits-oibe.3) ----
+//
+// The RPC is doubled; the settings module itself is REAL, so parse, clamp,
+// cache and the fallback to today's values are exercised end to end. By
+// default the server is "missing" (an older backend), which must mean
+// exactly today's behaviour.
+const mockGetUploadSettings = jest.fn(async (_c: unknown): Promise<{ ok: boolean; data?: unknown }> => ({ ok: false }));
+jest.mock("@jits/shared/api/upload-settings", () => ({
+  getUploadSettings: (c: unknown) => mockGetUploadSettings(c),
+}));
+jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 
 // ---- the local clip ----
 
@@ -141,6 +158,50 @@ jest.mock("@/lib/analytics", () => ({
     mockTrack(...a);
   },
 }));
+// The server-side upload event log (jits-oibe.2) is observed here: its own
+// suite covers buffering and sending; this one pins the hook points. Each
+// hook is a spy that, while `mockEventLogReal.on` is set, also calls the REAL
+// module (the supersede test below runs the real event log end to end).
+const mockEventLogReal = { on: false };
+const mockEventLog = {
+  uploadRunStarted: jest.fn(),
+  uploadAttemptStarted: jest.fn(),
+  uploadProgress: jest.fn(),
+  uploadStalled: jest.fn(),
+  uploadAttemptFailed: jest.fn(),
+  uploadAttemptSucceeded: jest.fn(),
+  uploadParked: jest.fn(),
+  uploadRunEnded: jest.fn(),
+  uploadTransportChanged: jest.fn(),
+};
+jest.mock("@/lib/video/upload-event-log", () => {
+  // Deferred: the factory runs before the const above is initialised.
+  const names = [
+    "uploadRunStarted",
+    "uploadAttemptStarted",
+    "uploadProgress",
+    "uploadStalled",
+    "uploadAttemptFailed",
+    "uploadAttemptSucceeded",
+    "uploadParked",
+    "uploadRunEnded",
+    "uploadTransportChanged",
+  ] as const;
+  const actual = jest.requireActual("@/lib/video/upload-event-log") as Record<string, (...a: unknown[]) => unknown>;
+  return {
+    ...actual,
+    ...Object.fromEntries(
+      names.map((n) => [
+        n,
+        (...a: unknown[]) => {
+          (mockEventLog[n] as jest.Mock)(...a);
+          if (mockEventLogReal.on) return actual[n](...a);
+          return undefined;
+        },
+      ]),
+    ),
+  };
+});
 jest.mock("@/lib/error-tracking/sentry", () => ({
   captureException: (...a: unknown[]) => mockCaptureException(...a),
   addBreadcrumb: (...a: unknown[]) => mockAddBreadcrumb(...a),
@@ -183,6 +244,15 @@ import { __resetUploadTelemetry } from "@/lib/video/upload-telemetry";
 import { __resetAiConsentForTests } from "@/lib/moderation/ai-consent";
 import { __resetReminderDismissalsForTests, wasReminderDismissedHere } from "@/lib/video/reminder-dismissals";
 import { dismissMatchUploadReminder } from "@/lib/video/upload-control";
+import {
+  FAST_RECOVERY_SETTINGS,
+  TODAY_UPLOAD_SETTINGS,
+  UPLOAD_SETTINGS_KEY,
+  __resetUploadSettingsForTests,
+  __setUploadSettingsForTests,
+  currentUploadSettings,
+} from "@/lib/video/upload-settings";
+import { __peekUploadEventsForTests, __resetUploadEventLogForTests } from "@/lib/video/upload-event-log";
 
 const SIZE = 600_000_000;
 
@@ -233,6 +303,10 @@ beforeEach(() => {
   mockStore.clear();
   mockNetListeners.length = 0;
   mockNetConnected.current = true;
+  mockNetType.current = null;
+  mockRefreshUploadSession.mockResolvedValue(true);
+  mockGetUploadSettings.mockResolvedValue({ ok: false });
+  __resetUploadSettingsForTests();
   mockBackoffDelayMs.mockReturnValue(0);
   mockRetainRecording.mockImplementation((uri: string) => uri);
   mockGetRecordingSize.mockResolvedValue(SIZE);
@@ -1147,6 +1221,705 @@ describe("a stalled transfer", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// jits-oibe.3: faster recovery (two-phase stall, budgets, network restart,
+// server settings)
+// ---------------------------------------------------------------------------
+
+const CHUNK = 6 * 1024 * 1024;
+
+interface TransferOpts {
+  uploadUrl?: string | null;
+  directStorageHost?: boolean;
+  onAbortHandle?: (a: () => void) => void;
+  onProgress?: (sent: number, total: number) => void;
+  onChunkComplete?: (accepted: number, total: number) => void;
+  onUploadUrl?: (u: string) => void;
+}
+
+/** Every transfer hangs until aborted (rejects "Upload aborted") or finished by the test. */
+function heldTransfers(): { opts: TransferOpts; finish: () => void }[] {
+  const calls: { opts: TransferOpts; finish: () => void }[] = [];
+  mockUploadFileResumable.mockImplementation(
+    (opts: TransferOpts) =>
+      new Promise<void>((res, rej) => {
+        opts.onAbortHandle?.(() => rej(new Error("Upload aborted")));
+        calls.push({ opts, finish: () => res() });
+      }),
+  );
+  return calls;
+}
+
+/** Advance fake time in watchdog-sized steps, draining microtasks between. */
+async function advance(ms: number, step = 1_000): Promise<void> {
+  for (let done = 0; done < ms; done += step) {
+    jest.advanceTimersByTime(Math.min(step, ms - done));
+    await microtasks();
+  }
+}
+
+describe("two-phase stall watchdog (jits-oibe.3)", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    __setUploadSettingsForTests(FAST_RECOVERY_SETTINGS);
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("aborts a chunk body that stops sending after stall_timeout_ms", async () => {
+    const calls = heldTransfers();
+    void startMatchVideoUpload(START);
+    await microtasks();
+    calls[0].opts.onProgress?.(0, SIZE);
+    calls[0].opts.onProgress?.(1_000_000, SIZE);
+
+    await advance(FAST_RECOVERY_SETTINGS.stallTimeoutMs - 1_000);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(1);
+    await advance(FAST_RECOVERY_SETTINGS.stallCheckIntervalMs + 1_000);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives a fully sent chunk ack_timeout_ms for the server's reply", async () => {
+    const calls = heldTransfers();
+    void startMatchVideoUpload(START);
+    await microtasks();
+    calls[0].opts.onProgress?.(0, SIZE);
+    calls[0].opts.onProgress?.(CHUNK, SIZE);
+
+    // Well past the 45 s send stall: still waiting on the server, not stalled.
+    await advance(FAST_RECOVERY_SETTINGS.stallTimeoutMs + 20_000);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(1);
+    await advance(FAST_RECOVERY_SETTINGS.ackTimeoutMs - FAST_RECOVERY_SETTINGS.stallTimeoutMs);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(2);
+  });
+
+  it("never waits less than twice the measured time per chunk on a slow link", async () => {
+    const calls = heldTransfers();
+    void startMatchVideoUpload(START);
+    await microtasks();
+    const t = calls[0].opts;
+    t.onProgress?.(0, SIZE);
+    // One chunk takes 100 s: a progress event every 5 s, then the confirm.
+    for (let s = 5; s <= 100; s += 5) {
+      await advance(5_000);
+      t.onProgress?.(Math.round((CHUNK * s) / 100), SIZE);
+    }
+    t.onChunkComplete?.(CHUNK, SIZE);
+    // The next chunk is fully sent at once, then the server goes quiet.
+    t.onProgress?.(CHUNK, SIZE);
+    t.onProgress?.(2 * CHUNK, SIZE);
+
+    // ack_timeout_ms (90 s) has passed, but the floor is 2 x 100 s.
+    await advance(150_000);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(1);
+    await advance(60_000);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the measured pace for the retry of the same upload", async () => {
+    const calls = heldTransfers();
+    void startMatchVideoUpload(START);
+    await microtasks();
+    const first = calls[0].opts;
+    first.onProgress?.(0, SIZE);
+    for (let s = 5; s <= 100; s += 5) {
+      await advance(5_000);
+      first.onProgress?.(Math.round((CHUNK * s) / 100), SIZE);
+    }
+    first.onChunkComplete?.(CHUNK, SIZE);
+    first.onProgress?.(CHUNK, SIZE);
+    first.onProgress?.(2 * CHUNK, SIZE);
+    // The first attempt dies waiting on the server (past its 200 s floor).
+    await advance(210_000, 5_000);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(2);
+
+    // The retry resumes from the confirmed offset and inherits the pace.
+    const second = calls[1].opts;
+    second.onProgress?.(CHUNK, SIZE);
+    second.onProgress?.(2 * CHUNK, SIZE);
+    await advance(150_000, 5_000);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(2);
+    await advance(60_000, 5_000);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("retry budgets per failure class (jits-oibe.3)", () => {
+  beforeEach(() => {
+    __setUploadSettingsForTests(FAST_RECOVERY_SETTINGS);
+  });
+
+  it("gives network drops their own, larger budget", async () => {
+    mockUploadFileResumable.mockRejectedValue(new Error("Network request failed"));
+    const outcome = await startMatchVideoUpload(START);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(FAST_RECOVERY_SETTINGS.transientRetryBudget);
+    expect(outcome).toMatchObject({ ok: false, willRetryLater: true });
+    expect(getMatchUpload("M1")).toMatchObject({ status: "paused", errorClass: "offline" });
+  });
+
+  it("keeps the hard budget at fast_retry_attempts for server errors", async () => {
+    mockUploadFileResumable.mockRejectedValue(httpError(503));
+    await startMatchVideoUpload(START);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(FAST_RECOVERY_SETTINGS.fastRetryAttempts);
+    expect(getMatchUpload("M1")).toMatchObject({ status: "paused", errorClass: "server" });
+  });
+
+  it("does not let network drops eat the hard budget (or the reverse)", async () => {
+    for (let i = 0; i < 5; i++) mockUploadFileResumable.mockRejectedValueOnce(httpError(503));
+    for (let i = 0; i < 10; i++) mockUploadFileResumable.mockRejectedValueOnce(new Error("Network request failed"));
+    mockUploadFileResumable.mockResolvedValueOnce(undefined);
+    const outcome = await startMatchVideoUpload(START);
+    expect(outcome).toEqual({ ok: true, videoId: "VID-1" });
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(16);
+  });
+
+  it("counts a storage lock (423 or a lock message) and a timeout as transient", async () => {
+    for (let i = 0; i < 4; i++) mockUploadFileResumable.mockRejectedValueOnce(httpError(423));
+    for (let i = 0; i < 4; i++) mockUploadFileResumable.mockRejectedValueOnce(httpError(500, "response text: failed to acquire lock"));
+    for (let i = 0; i < 4; i++) mockUploadFileResumable.mockRejectedValueOnce(httpError(504));
+    mockUploadFileResumable.mockResolvedValueOnce(undefined);
+    const outcome = await startMatchVideoUpload(START);
+    // Twelve failures, more than the hard budget of six: all transient.
+    expect(outcome).toEqual({ ok: true, videoId: "VID-1" });
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(13);
+  });
+
+  it("backs off on the class's own count, capped at fast_retry_max_delay_ms", async () => {
+    mockUploadFileResumable
+      .mockRejectedValueOnce(httpError(503))
+      .mockRejectedValueOnce(new Error("Network request failed"))
+      .mockRejectedValueOnce(httpError(503))
+      .mockResolvedValueOnce(undefined);
+    await startMatchVideoUpload(START);
+    const window = { baseMs: UPLOAD_BACKOFF.baseMs, maxMs: FAST_RECOVERY_SETTINGS.fastRetryMaxDelayMs };
+    expect(mockBackoffDelayMs.mock.calls).toEqual([
+      [1, window],
+      [1, window],
+      [2, window],
+    ]);
+  });
+
+  it("still stops at once on a failure waiting cannot fix", async () => {
+    mockUploadFileResumable.mockRejectedValue(httpError(403, "row-level security"));
+    await startMatchVideoUpload(START);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(1);
+    expect(getMatchUpload("M1")).toMatchObject({ status: "error", errorClass: "not_allowed" });
+  });
+
+  it("treats 'Not signed in' as final, not as a network drop", async () => {
+    mockUploadFileResumable.mockRejectedValue(new Error("Not signed in"));
+    await startMatchVideoUpload(START);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("401 refreshes the session (jits-oibe.3)", () => {
+  beforeEach(() => {
+    __setUploadSettingsForTests(FAST_RECOVERY_SETTINGS);
+  });
+
+  it("refreshes and retries at once, without spending budget or backing off", async () => {
+    mockUploadFileResumable.mockRejectedValueOnce(httpError(401)).mockResolvedValueOnce(undefined);
+    const outcome = await startMatchVideoUpload(START);
+    expect(outcome).toEqual({ ok: true, videoId: "VID-1" });
+    expect(mockRefreshUploadSession).toHaveBeenCalledTimes(1);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(2);
+    expect(mockBackoffDelayMs).not.toHaveBeenCalled();
+  });
+
+  it("charges one hard unit per later 401, so a token that never refreshes still parks", async () => {
+    mockUploadFileResumable.mockRejectedValue(httpError(401));
+    await startMatchVideoUpload(START);
+    // One free retry, then one budget unit per attempt.
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(1 + FAST_RECOVERY_SETTINGS.fastRetryAttempts);
+    expect(mockRefreshUploadSession).toHaveBeenCalledTimes(1 + FAST_RECOVERY_SETTINGS.fastRetryAttempts);
+    expect(getMatchUpload("M1")).toMatchObject({ status: "paused", errorClass: "auth" });
+  });
+});
+
+describe("offset conflicts resume from the server's offset (jits-oibe.3)", () => {
+  beforeEach(() => {
+    __setUploadSettingsForTests(FAST_RECOVERY_SETTINGS);
+  });
+
+  it("keeps the tus URL on 409 / 412 so the next attempt HEADs and resumes", async () => {
+    mockUploadFileResumable
+      .mockImplementationOnce(async (opts: TransferOpts) => {
+        opts.onUploadUrl?.("https://up/abc");
+        throw httpError(409);
+      })
+      .mockRejectedValueOnce(httpError(412))
+      .mockResolvedValueOnce(undefined);
+    const outcome = await startMatchVideoUpload(START);
+    expect(outcome.ok).toBe(true);
+    const urls = mockUploadFileResumable.mock.calls.map((c) => (c[0] as TransferOpts).uploadUrl);
+    expect(urls).toEqual([null, "https://up/abc", "https://up/abc"]);
+    // An immediate retry: nothing to wait out.
+    expect(mockBackoffDelayMs).not.toHaveBeenCalled();
+  });
+
+  it("drops the URL for a fresh upload after three conflicts in a row", async () => {
+    mockUploadFileResumable
+      .mockImplementationOnce(async (opts: TransferOpts) => {
+        opts.onUploadUrl?.("https://up/abc");
+        throw httpError(409);
+      })
+      .mockRejectedValueOnce(httpError(409))
+      .mockRejectedValueOnce(httpError(409))
+      .mockResolvedValueOnce(undefined);
+    await startMatchVideoUpload(START);
+    const urls = mockUploadFileResumable.mock.calls.map((c) => (c[0] as TransferOpts).uploadUrl);
+    expect(urls).toEqual([null, "https://up/abc", "https://up/abc", null]);
+  });
+
+  it("with today's settings a 409 also keeps the URL (the resume is the fix)", async () => {
+    __setUploadSettingsForTests(null);
+    mockUploadFileResumable
+      .mockImplementationOnce(async (opts: TransferOpts) => {
+        opts.onUploadUrl?.("https://up/abc");
+        throw httpError(409);
+      })
+      .mockResolvedValueOnce(undefined);
+    await startMatchVideoUpload(START);
+    expect((mockUploadFileResumable.mock.calls[1][0] as TransferOpts).uploadUrl).toBe("https://up/abc");
+  });
+});
+
+describe("parked retry backoff from settings (jits-oibe.3)", () => {
+  afterEach(() => {
+    setAppState("active");
+    jest.useRealTimers();
+  });
+
+  it("retries a parked job after 30 s, doubling to a 120 s cap", async () => {
+    jest.useFakeTimers();
+    setAppState("active");
+    __setUploadSettingsForTests(FAST_RECOVERY_SETTINGS);
+    mockUploadFileResumable.mockRejectedValue(httpError(503));
+    const perRun = FAST_RECOVERY_SETTINGS.fastRetryAttempts;
+
+    void startMatchVideoUpload(START);
+    await advance(10, 1);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(perRun);
+    expect(getMatchUpload("M1")?.status).toBe("paused");
+
+    let expected = perRun;
+    for (const delay of [30_000, 60_000, 120_000, 120_000]) {
+      await advance(delay - 10, 1_000);
+      expect(mockUploadFileResumable).toHaveBeenCalledTimes(expected);
+      await advance(20, 10);
+      expected += perRun;
+      expect(mockUploadFileResumable).toHaveBeenCalledTimes(expected);
+    }
+  });
+
+  it("keeps today's 120 s first step when the server has not spoken", () => {
+    expect(currentUploadSettings().parkedRetryInitialMs).toBe(FOREGROUND_RETRY_BASE_MS);
+    expect(currentUploadSettings().parkedRetryMaxMs).toBe(FOREGROUND_RETRY_MAX_MS);
+  });
+});
+
+describe("network change restarts a quiet attempt (jits-oibe.3)", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    mockNetType.current = "wifi";
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  async function boot(): Promise<{ opts: TransferOpts; finish: () => void }[]> {
+    ensureUploadListeners();
+    await microtasks();
+    const calls = heldTransfers();
+    void startMatchVideoUpload(START);
+    await microtasks();
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(1);
+    return calls;
+  }
+
+  it("restarts at once (after the debounce) on wifi -> cellular, without backoff", async () => {
+    __setUploadSettingsForTests(FAST_RECOVERY_SETTINGS);
+    const calls = await boot();
+    calls[0].opts.onProgress?.(0, SIZE);
+    await advance(5_000);
+    mockNetListeners[0]({ isConnected: true, type: "cellular" });
+    await advance(1_900, 100);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(1);
+    await advance(200, 100);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(2);
+    expect(mockBackoffDelayMs).not.toHaveBeenCalled();
+  });
+
+  it("restarts on a reconnect too", async () => {
+    __setUploadSettingsForTests(FAST_RECOVERY_SETTINGS);
+    await boot();
+    await advance(5_000);
+    mockNetListeners[0]({ isConnected: false, type: "none" });
+    mockNetListeners[0]({ isConnected: true, type: "wifi" });
+    await advance(2_100, 100);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(2);
+  });
+
+  it("debounces a flapping radio into one restart", async () => {
+    __setUploadSettingsForTests(FAST_RECOVERY_SETTINGS);
+    await boot();
+    await advance(5_000);
+    mockNetListeners[0]({ isConnected: true, type: "cellular" });
+    await advance(1_000, 100);
+    mockNetListeners[0]({ isConnected: true, type: "wifi" });
+    await advance(1_500, 100);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(1);
+    await advance(1_000, 100);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves an attempt alone whose bytes moved in the last few seconds", async () => {
+    __setUploadSettingsForTests(FAST_RECOVERY_SETTINGS);
+    const calls = await boot();
+    calls[0].opts.onProgress?.(0, SIZE);
+    await advance(1_000);
+    calls[0].opts.onProgress?.(500_000, SIZE);
+    mockNetListeners[0]({ isConnected: true, type: "cellular" });
+    await advance(1_000, 100);
+    calls[0].opts.onProgress?.(900_000, SIZE);
+    await advance(1_500, 100);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing on a type change while restart_on_network_type_change is off (today)", async () => {
+    await boot();
+    await advance(5_000);
+    mockNetListeners[0]({ isConnected: true, type: "cellular" });
+    await advance(10_000);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** A message exactly as tus-js-client 4's DetailedError builds it. */
+function tusError(status: number, summary: string, body = ""): Error {
+  return httpError(
+    status,
+    `${summary}, originated from request (method: PATCH, url: https://ref.supabase.co/storage/v1/upload/resumable/abc,` +
+      ` response code: ${status}, response text: ${body}, request id: n/a)`,
+  );
+}
+
+describe("review fixes (jits-oibe.3)", () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("three 2xx replies without an offset in a row keep the tus URL and the bytes", async () => {
+    __setUploadSettingsForTests(FAST_RECOVERY_SETTINGS);
+    const missingOffset = () => tusError(204, "tus: invalid or missing offset value");
+    let jobAtLastAttempt: PendingUploadJob | null = null;
+    mockUploadFileResumable
+      .mockImplementationOnce(async (opts: TransferOpts) => {
+        opts.onUploadUrl?.("https://up/abc");
+        opts.onProgress?.(0, SIZE);
+        opts.onChunkComplete?.(CHUNK, SIZE);
+        throw missingOffset();
+      })
+      .mockRejectedValueOnce(missingOffset())
+      .mockRejectedValueOnce(missingOffset())
+      .mockImplementationOnce(async () => {
+        jobAtLastAttempt = await loadUploadJob("M1");
+      });
+    const outcome = await startMatchVideoUpload(START);
+    expect(outcome).toEqual({ ok: true, videoId: "VID-1" });
+    const urls = mockUploadFileResumable.mock.calls.map((c) => (c[0] as TransferOpts).uploadUrl);
+    expect(urls).toEqual([null, "https://up/abc", "https://up/abc", "https://up/abc"]);
+    expect(jobAtLastAttempt).toMatchObject({ uploadUrl: "https://up/abc", bytesUploaded: CHUNK });
+  });
+
+  it("a 2xx without an offset between two 409s breaks the conflict streak", async () => {
+    __setUploadSettingsForTests(FAST_RECOVERY_SETTINGS);
+    mockUploadFileResumable
+      .mockImplementationOnce(async (opts: TransferOpts) => {
+        opts.onUploadUrl?.("https://up/abc");
+        throw httpError(409);
+      })
+      .mockRejectedValueOnce(httpError(409))
+      .mockRejectedValueOnce(tusError(204, "tus: invalid or missing offset value"))
+      .mockRejectedValueOnce(httpError(409))
+      .mockResolvedValueOnce(undefined);
+    await startMatchVideoUpload(START);
+    const urls = mockUploadFileResumable.mock.calls.map((c) => (c[0] as TransferOpts).uploadUrl);
+    expect(urls.every((u, i) => (i === 0 ? u === null : u === "https://up/abc"))).toBe(true);
+  });
+
+  it("a 5xx whose body mentions the offset is a hard failure that keeps the URL", async () => {
+    __setUploadSettingsForTests(FAST_RECOVERY_SETTINGS);
+    mockUploadFileResumable
+      .mockImplementationOnce(async (opts: TransferOpts) => {
+        opts.onUploadUrl?.("https://up/abc");
+        throw tusError(500, "tus: unexpected response while uploading chunk", "invalid offset");
+      })
+      .mockRejectedValueOnce(tusError(500, "tus: unexpected response while uploading chunk", "invalid offset"))
+      .mockRejectedValueOnce(tusError(500, "tus: unexpected response while uploading chunk", "invalid offset"))
+      .mockResolvedValueOnce(undefined);
+    await startMatchVideoUpload(START);
+    const urls = mockUploadFileResumable.mock.calls.map((c) => (c[0] as TransferOpts).uploadUrl);
+    expect(urls).toEqual([null, "https://up/abc", "https://up/abc", "https://up/abc"]);
+    // Hard, so it backs off (a conflict retries at once).
+    expect(mockBackoffDelayMs).toHaveBeenCalledTimes(3);
+  });
+
+  it("the sending phase gets no slow-link floor: a dead body is caught at stall_timeout_ms", async () => {
+    jest.useFakeTimers();
+    __setUploadSettingsForTests(FAST_RECOVERY_SETTINGS);
+    const calls = heldTransfers();
+    void startMatchVideoUpload(START);
+    await microtasks();
+    const t = calls[0].opts;
+    t.onProgress?.(0, SIZE);
+    // One 100 s chunk: the ack floor is now 200 s, the send limit stays 45 s.
+    for (let s = 5; s <= 100; s += 5) {
+      await advance(5_000);
+      t.onProgress?.(Math.round((CHUNK * s) / 100), SIZE);
+    }
+    t.onChunkComplete?.(CHUNK, SIZE);
+    t.onProgress?.(CHUNK + 1_000, SIZE);
+    await advance(FAST_RECOVERY_SETTINGS.stallTimeoutMs - 1_000);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(1);
+    await advance(FAST_RECOVERY_SETTINGS.stallCheckIntervalMs + 1_000);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(2);
+  });
+
+  it("a network type change forgets the measured pace (ack limit back to ack_timeout_ms)", async () => {
+    jest.useFakeTimers();
+    mockNetType.current = "wifi";
+    // Restart off, so only the pace reset is under test.
+    __setUploadSettingsForTests({ ...FAST_RECOVERY_SETTINGS, restartOnNetworkTypeChange: false });
+    ensureUploadListeners();
+    await microtasks();
+    const calls = heldTransfers();
+    void startMatchVideoUpload(START);
+    await microtasks();
+    const t = calls[0].opts;
+    t.onProgress?.(0, SIZE);
+    for (let s = 5; s <= 100; s += 5) {
+      await advance(5_000);
+      t.onProgress?.(Math.round((CHUNK * s) / 100), SIZE);
+    }
+    t.onChunkComplete?.(CHUNK, SIZE);
+    mockNetListeners[0]({ isConnected: true, type: "cellular" });
+    t.onProgress?.(CHUNK, SIZE);
+    t.onProgress?.(2 * CHUNK, SIZE);
+    // Without the reset the floor (2 x 100 s) would hold this until 200 s.
+    await advance(FAST_RECOVERY_SETTINGS.ackTimeoutMs - 1_000);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(1);
+    await advance(FAST_RECOVERY_SETTINGS.stallCheckIntervalMs + 1_000);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(2);
+  });
+
+  it("a stall that fires before the abort handle exists aborts the attempt the moment it registers", async () => {
+    jest.useFakeTimers();
+    __setUploadSettingsForTests(FAST_RECOVERY_SETTINGS);
+    const aborted = jest.fn();
+    let registerLater: (() => void) | null = null;
+    mockUploadFileResumable
+      .mockImplementationOnce(
+        (opts: TransferOpts) =>
+          new Promise<void>((_res, rej) => {
+            // Still resolving the session: the handle only arrives later.
+            registerLater = () =>
+              opts.onAbortHandle?.(() => {
+                aborted();
+                rej(new Error("Upload aborted"));
+              });
+          }),
+      )
+      .mockResolvedValueOnce(undefined);
+    const running = startMatchVideoUpload(START);
+    await microtasks();
+    await advance(FAST_RECOVERY_SETTINGS.stallTimeoutMs + FAST_RECOVERY_SETTINGS.stallCheckIntervalMs);
+    // The watchdog has fired (and stopped); nothing could be aborted yet.
+    expect(aborted).not.toHaveBeenCalled();
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(1);
+    registerLater!();
+    expect(aborted).toHaveBeenCalledTimes(1);
+    await advance(10, 1);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(2);
+    await advance(10, 1);
+    await expect(running).resolves.toEqual({ ok: true, videoId: "VID-1" });
+  });
+
+  it("a network restart does not wake a runner that is not asleep (its next backoff still runs)", async () => {
+    jest.useFakeTimers();
+    mockNetType.current = "wifi";
+    __setUploadSettingsForTests(FAST_RECOVERY_SETTINGS);
+    ensureUploadListeners();
+    await microtasks();
+    let fail: (() => void) | null = null;
+    mockUploadFileResumable
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_res, rej) => {
+            // No abort handle yet (still resolving the session).
+            fail = () => rej(httpError(503));
+          }),
+      )
+      .mockResolvedValueOnce(undefined);
+    mockBackoffDelayMs.mockReturnValue(10_000);
+    void startMatchVideoUpload(START);
+    await microtasks();
+    mockNetListeners[0]({ isConnected: true, type: "cellular" });
+    await advance(2_500, 100);
+    fail!();
+    await advance(5_000);
+    // The 10 s backoff was not skipped by a stale wake.
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(1);
+    await advance(6_000);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(2);
+  });
+
+  it("a network restart leaves alone an attempt that started after the change", async () => {
+    jest.useFakeTimers();
+    mockNetType.current = "wifi";
+    __setUploadSettingsForTests(FAST_RECOVERY_SETTINGS);
+    ensureUploadListeners();
+    await microtasks();
+    const drops: (() => void)[] = [];
+    mockUploadFileResumable.mockImplementation(
+      (opts: TransferOpts) =>
+        new Promise<void>((_res, rej) => {
+          opts.onAbortHandle?.(() => rej(new Error("Upload aborted")));
+          drops.push(() => rej(new Error("Network request failed")));
+        }),
+    );
+    void startMatchVideoUpload(START);
+    await microtasks();
+    await advance(5_000);
+    mockNetListeners[0]({ isConnected: true, type: "cellular" });
+    await advance(500, 100);
+    // The old-route attempt drops on its own; the retry opens on the new
+    // route and is still in its HEAD when the debounce fires.
+    drops[0]();
+    await advance(100, 100);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(2);
+    await advance(3_000, 100);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(2);
+  });
+
+  it("a network restart still restarts an attempt opened before the change", async () => {
+    jest.useFakeTimers();
+    mockNetType.current = "wifi";
+    __setUploadSettingsForTests(FAST_RECOVERY_SETTINGS);
+    ensureUploadListeners();
+    await microtasks();
+    heldTransfers();
+    void startMatchVideoUpload(START);
+    await microtasks();
+    // Still in its HEAD (no progress yet), opened on the old route.
+    await advance(1_000, 100);
+    mockNetListeners[0]({ isConnected: true, type: "cellular" });
+    await advance(2_100, 100);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(2);
+  });
+
+  it("'Not signed in' while offline is a network pause, not a sign-in problem", async () => {
+    __setUploadSettingsForTests(FAST_RECOVERY_SETTINGS);
+    ensureUploadListeners();
+    await microtasks();
+    mockNetListeners[0]({ isConnected: false, type: "none" });
+    mockUploadFileResumable.mockRejectedValue(new Error("Not signed in"));
+    const outcome = await startMatchVideoUpload(START);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(FAST_RECOVERY_SETTINGS.transientRetryBudget);
+    expect(outcome).toMatchObject({ ok: false, willRetryLater: true });
+    expect(getMatchUpload("M1")).toMatchObject({
+      status: "paused",
+      errorClass: "offline",
+      error: describeUploadFailure("offline").message,
+    });
+  });
+
+  it("'Not signed in' while online parks at once with the sign-in copy (no retry loop)", async () => {
+    __setUploadSettingsForTests(FAST_RECOVERY_SETTINGS);
+    mockUploadFileResumable.mockRejectedValue(new Error("Not signed in"));
+    const outcome = await startMatchVideoUpload(START);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(1);
+    expect(outcome).toMatchObject({ ok: false, willRetryLater: true });
+    expect(getMatchUpload("M1")).toMatchObject({
+      status: "paused",
+      errorClass: "auth",
+      error: "Your sign-in is refreshing. Trying again shortly.",
+    });
+  });
+});
+
+describe("server upload settings (jits-oibe.3)", () => {
+  it("falls back to TODAY's values when get_upload_settings is missing", async () => {
+    ensureUploadListeners();
+    await flush();
+    expect(mockGetUploadSettings).toHaveBeenCalledTimes(1);
+    expect(currentUploadSettings()).toEqual(TODAY_UPLOAD_SETTINGS);
+  });
+
+  it("applies the served values on manager start, clamped, and caches them", async () => {
+    mockGetUploadSettings.mockResolvedValue({
+      ok: true,
+      data: { stall_timeout_ms: 45_000, transient_retry_budget: 20, stall_check_interval_ms: 1, is_staff: false },
+    });
+    ensureUploadListeners();
+    await flush();
+    expect(currentUploadSettings()).toMatchObject({ stallTimeoutMs: 45_000, transientRetryBudget: 20, stallCheckIntervalMs: 1_000 });
+    expect(JSON.parse(mockStore.get(UPLOAD_SETTINGS_KEY) ?? "null")).toMatchObject({ value: { stall_timeout_ms: 45_000 } });
+  });
+
+  it("an offline launch runs on the cached settings", async () => {
+    mockStore.set(UPLOAD_SETTINGS_KEY, JSON.stringify({ fetchedAt: Date.now(), value: { transient_retry_budget: 9 } }));
+    mockUploadFileResumable.mockRejectedValue(new Error("Network request failed"));
+    await startMatchVideoUpload(START);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(9);
+  });
+
+  it("re-reads the settings on foreground", async () => {
+    const addSpy = jest.spyOn(AppState, "addEventListener");
+    ensureUploadListeners();
+    await flush();
+    expect(mockGetUploadSettings).toHaveBeenCalledTimes(1);
+    // The failed first read may retry once the short retry window has passed.
+    const realNow = Date.now;
+    const later = realNow() + 2 * 60_000;
+    const nowSpy = jest.spyOn(Date, "now").mockImplementation(() => later);
+    (addSpy.mock.calls[0][1] as (s: string) => void)("active");
+    await flush();
+    nowSpy.mockRestore();
+    expect(mockGetUploadSettings).toHaveBeenCalledTimes(2);
+    addSpy.mockRestore();
+  });
+
+  it("drives the stall timeout of the next attempt", async () => {
+    jest.useFakeTimers();
+    try {
+      mockGetUploadSettings.mockResolvedValue({ ok: true, data: { stall_timeout_ms: 30_000, stall_check_interval_ms: 1_000 } });
+      ensureUploadListeners();
+      await microtasks();
+      await microtasks();
+      expect(currentUploadSettings().stallTimeoutMs).toBe(30_000);
+      heldTransfers();
+      void startMatchVideoUpload(START);
+      await microtasks();
+      await advance(31_000);
+      expect(mockUploadFileResumable).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("passes tus_direct_storage_host through to the transfer", async () => {
+    __setUploadSettingsForTests({ ...TODAY_UPLOAD_SETTINGS, tusDirectStorageHost: true });
+    await startMatchVideoUpload(START);
+    expect((mockUploadFileResumable.mock.calls[0][0] as TransferOpts).directStorageHost).toBe(true);
+    __setUploadSettingsForTests(null);
+    await startMatchVideoUpload({ ...START, matchId: "M2", storagePath: "M2/A1/1.mp4" });
+    expect((mockUploadFileResumable.mock.calls[1][0] as TransferOpts).directStorageHost).toBe(false);
   });
 });
 
@@ -2320,25 +3093,64 @@ describe("upload heartbeat (jits-n2im.11)", () => {
     jest.useRealTimers();
   });
 
-  it("touches at most once per 30 s while bytes move", async () => {
+  it("touches at most once per 30 s while bytes move, with CONFIRMED bytes (jits-oibe.3)", async () => {
+    mockFinalizeRow.mockResolvedValue({ outcome: "landed", status: "ready" });
+    let now = 1_000_000;
+    const nowSpy = jest.spyOn(Date, "now").mockImplementation(() => now);
+    mockUploadFileResumable.mockImplementation(
+      async (opts: { onProgress?: (a: number, b: number) => void; onChunkComplete?: (a: number, b: number) => void }) => {
+        // 90 s of transfer, a SENT progress event every second, and the
+        // server confirming 10 000 bytes every 10 s. Sent runs ahead.
+        for (let s = 0; s <= 90; s++) {
+          now = 1_000_000 + s * 1000;
+          opts.onProgress?.(s * 1000, SIZE);
+          if (s > 0 && s % 10 === 0) opts.onChunkComplete?.(s * 1000 - 5_000, SIZE);
+        }
+      },
+    );
+    await startMatchVideoUpload(START);
+    nowSpy.mockRestore();
+    // t = 0, 30, 60, 90 s, each carrying what the server had confirmed by
+    // then (the progress event at t = 30 s fires before that second's
+    // confirm, so it reports the t = 20 s offset), never the sent count.
+    expect(mockTouchRow).toHaveBeenCalledTimes(4);
+    expect(mockTouchRow.mock.calls.map((c) => (c[0] as { bytesConfirmed: number }).bytesConfirmed)).toEqual([
+      0, 15_000, 45_000, 75_000,
+    ]);
+    expect(mockTouchRow.mock.calls[0][0]).toEqual({ videoId: "VID-1", bytesConfirmed: 0, bytesTotal: SIZE });
+  });
+
+  it("never reports sent-but-unconfirmed bytes, while still touching on a slow chunk", async () => {
     mockFinalizeRow.mockResolvedValue({ outcome: "landed", status: "ready" });
     let now = 1_000_000;
     const nowSpy = jest.spyOn(Date, "now").mockImplementation(() => now);
     mockUploadFileResumable.mockImplementation(async (opts: { onProgress?: (a: number, b: number) => void }) => {
-      // 90 s of transfer, a progress event every second.
-      for (let s = 0; s <= 90; s++) {
+      // Resumed at 12 MiB; one slow chunk is sent over 60 s and never confirmed.
+      for (let s = 0; s <= 60; s++) {
         now = 1_000_000 + s * 1000;
-        opts.onProgress?.(s * 1000, SIZE);
+        opts.onProgress?.(12_582_912 + s * 100_000, SIZE);
       }
     });
     await startMatchVideoUpload(START);
     nowSpy.mockRestore();
-    // t = 0, 30, 60, 90 s.
-    expect(mockTouchRow).toHaveBeenCalledTimes(4);
     expect(mockTouchRow.mock.calls.map((c) => (c[0] as { bytesConfirmed: number }).bytesConfirmed)).toEqual([
-      0, 30_000, 60_000, 90_000,
+      12_582_912, 12_582_912, 12_582_912,
     ]);
-    expect(mockTouchRow.mock.calls[0][0]).toEqual({ videoId: "VID-1", bytesConfirmed: 0, bytesTotal: SIZE });
+  });
+
+  it("persists the confirmed offset, not the sent one", async () => {
+    mockUploadFileResumable.mockImplementation(
+      async (opts: { onProgress?: (a: number, b: number) => void; onChunkComplete?: (a: number, b: number) => void }) => {
+        opts.onProgress?.(0, SIZE);
+        opts.onProgress?.(6_000_000, SIZE);
+        opts.onChunkComplete?.(6_291_456, SIZE);
+        opts.onProgress?.(9_000_000, SIZE);
+        throw new Error("Network request failed");
+      },
+    );
+    await startMatchVideoUpload(START);
+    const job = await loadUploadJob("M1");
+    expect(job?.bytesUploaded).toBe(6_291_456);
   });
 
   it("touches once more when the upload pauses, with the persisted offset", async () => {
@@ -3030,5 +3842,336 @@ describe("pending reminder dismisses (jits-8pyo review fix 1)", () => {
     await resumeMatchVideoUploads();
     await flush();
     expect(mockDismissUploadReminder).toHaveBeenCalledWith("M1");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// jits-oibe.2: the server-side upload event log hooks and PostHog started/stalled
+// ---------------------------------------------------------------------------
+
+describe("upload event log hooks (jits-oibe.2)", () => {
+  beforeEach(() => mockFinalizeRow.mockResolvedValue({ outcome: "landed", status: "ready" }));
+  const tracked = (name: string) => mockTrack.mock.calls.filter(([e]) => e === name).map(([, p]) => p);
+
+  it("a clean upload: run started, attempt started with the reserved id, progress, succeeded, run ended", async () => {
+    mockUploadFileResumable.mockImplementation(async (opts: { onProgress?: (a: number, b: number) => void }) => {
+      opts.onProgress?.(SIZE / 2, SIZE);
+    });
+    await expect(startMatchVideoUpload(START)).resolves.toEqual({ ok: true, videoId: "VID-1" });
+    expect(mockEventLog.uploadRunStarted).toHaveBeenCalledWith({
+      matchId: "M1",
+      token: expect.any(Number),
+      videoId: null,
+      offsetBytes: 0,
+      totalBytes: SIZE,
+      trigger: "start",
+    });
+    const token = mockEventLog.uploadRunStarted.mock.calls[0][0].token;
+    expect(mockEventLog.uploadAttemptStarted).toHaveBeenCalledWith({
+      matchId: "M1",
+      token,
+      videoId: "VID-1",
+      offsetBytes: 0,
+      totalBytes: SIZE,
+      attempt: 1,
+    });
+    expect(mockEventLog.uploadProgress).toHaveBeenCalledWith("M1", token, SIZE / 2, SIZE);
+    expect(mockEventLog.uploadAttemptSucceeded).toHaveBeenCalledWith("M1", token);
+    expect(mockEventLog.uploadRunEnded).toHaveBeenCalledWith("M1", token);
+    expect(mockEventLog.uploadParked).not.toHaveBeenCalled();
+    expect(tracked("video_upload_started")).toEqual([{ match_id: "M1", trigger: "start" }]);
+  });
+
+  it("a failed attempt carries the HTTP status and the class code, never the message", async () => {
+    mockUploadFileResumable.mockRejectedValueOnce(httpError(503, "upstream https://x.example/secret")).mockResolvedValueOnce(undefined);
+    await startMatchVideoUpload(START);
+    expect(mockEventLog.uploadAttemptFailed).toHaveBeenCalledTimes(1);
+    const arg = mockEventLog.uploadAttemptFailed.mock.calls[0][0];
+    expect(arg).toMatchObject({ matchId: "M1", token: expect.any(Number), httpStatus: 503, retryable: true, attempt: 1 });
+    expect(typeof arg.errorCode).toBe("string");
+    expect(arg.errorCode).not.toContain("http");
+    expect(mockEventLog.uploadAttemptStarted).toHaveBeenCalledTimes(2);
+  });
+
+  it("a park is logged with the reserved id, the class and the phase", async () => {
+    mockUploadFileResumable.mockRejectedValue(httpError(403));
+    await startMatchVideoUpload(START);
+    expect(mockEventLog.uploadParked).toHaveBeenCalledTimes(1);
+    expect(mockEventLog.uploadParked.mock.calls[0][0]).toMatchObject({
+      matchId: "M1",
+      token: mockEventLog.uploadRunStarted.mock.calls[0][0].token,
+      videoId: "VID-1",
+      httpStatus: 403,
+      phase: "bytes",
+      totalBytes: SIZE,
+    });
+  });
+
+  it("a resume of a reserved job is logged as resumed with its id", async () => {
+    seedJob({ protocol: 2, videoId: "VID-9", bytesUploaded: 1000 });
+    await resumeMatchVideoUploads();
+    await flush();
+    expect(mockEventLog.uploadRunStarted).toHaveBeenCalledWith({
+      matchId: "M1",
+      token: expect.any(Number),
+      videoId: "VID-9",
+      offsetBytes: 1000,
+      totalBytes: SIZE,
+      trigger: "resume",
+    });
+    expect(tracked("video_upload_started")).toEqual([{ match_id: "M1", trigger: "resume" }]);
+  });
+
+  it("the stall watchdog logs stalled and sends video_upload_stalled", async () => {
+    jest.useFakeTimers();
+    try {
+      mockUploadFileResumable
+        .mockImplementationOnce(
+          (opts: { onAbortHandle?: (a: () => void) => void }) =>
+            new Promise<void>((_res, rej) => {
+              opts.onAbortHandle?.(() => rej(new Error("Upload aborted")));
+            }),
+        )
+        .mockResolvedValueOnce(undefined);
+      const running = startMatchVideoUpload(START);
+      await microtasks();
+      jest.advanceTimersByTime(UPLOAD_STALL_TIMEOUT_MS + STALL_CHECK_INTERVAL_MS);
+      await microtasks();
+      jest.advanceTimersByTime(1);
+      await microtasks();
+      jest.advanceTimersByTime(1);
+      await microtasks();
+      await expect(running).resolves.toEqual({ ok: true, videoId: "VID-1" });
+      expect(mockEventLog.uploadStalled).toHaveBeenCalledWith({
+        matchId: "M1",
+        token: mockEventLog.uploadRunStarted.mock.calls[0][0].token,
+        idleMs: UPLOAD_STALL_TIMEOUT_MS,
+        attempt: 1,
+        // jits-oibe.3: the two-phase watchdog says which phase went quiet.
+        phase: "sending",
+        limitMs: UPLOAD_STALL_TIMEOUT_MS,
+      });
+      expect(tracked("video_upload_stalled")).toEqual([{ match_id: "M1", attempt: 1 }]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("a sign-out ends the run in the event log", async () => {
+    let release: () => void = () => undefined;
+    mockUploadFileResumable.mockImplementationOnce(
+      (opts: { onAbortHandle?: (a: () => void) => void }) =>
+        new Promise<void>((_res, rej) => {
+          release = () => rej(new Error("Upload aborted"));
+          opts.onAbortHandle?.(release);
+        }),
+    );
+    const running = startMatchVideoUpload(START);
+    await flush();
+    stopMatchVideoUploadsForSignOut();
+    await running;
+    expect(mockEventLog.uploadRunEnded).toHaveBeenCalledWith("M1", mockEventLog.uploadRunStarted.mock.calls[0][0].token);
+  });
+
+  const SECOND = { ...START, fileUri: "file://cache/clip2.mp4", storagePath: "M1/A1/1700000009999.mp4" };
+
+  it("a superseded stall watchdog still aborts its own transfer but logs and tracks nothing", async () => {
+    jest.useFakeTimers();
+    try {
+      // Gen 1 hangs; its abort is counted, not acted on, so it is still hung when its watchdog fires.
+      const gen1Abort = jest.fn();
+      let failGen1: (e: Error) => void = () => undefined;
+      mockUploadFileResumable
+        .mockImplementationOnce(
+          (opts: { onAbortHandle?: (a: () => void) => void }) =>
+            new Promise<void>((_res, rej) => {
+              failGen1 = rej;
+              opts.onAbortHandle?.(gen1Abort);
+            }),
+        )
+        .mockResolvedValueOnce(undefined);
+      const firstRun = startMatchVideoUpload(START);
+      await microtasks();
+      const secondRun = startMatchVideoUpload(SECOND);
+      await microtasks();
+      await expect(secondRun).resolves.toEqual({ ok: true, videoId: "VID-1" });
+      // The supersede itself aborted gen 1 once.
+      expect(gen1Abort).toHaveBeenCalledTimes(1);
+
+      jest.advanceTimersByTime(UPLOAD_STALL_TIMEOUT_MS + STALL_CHECK_INTERVAL_MS);
+      await microtasks();
+      // The watchdog's abort is unconditional ...
+      expect(gen1Abort).toHaveBeenCalledTimes(2);
+      // ... but a runner that no longer owns the match records nothing.
+      expect(mockEventLog.uploadStalled).not.toHaveBeenCalled();
+      expect(tracked("video_upload_stalled")).toEqual([]);
+
+      failGen1(new Error("Upload aborted"));
+      await microtasks();
+      await firstRun;
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// jits-oibe.3 x jits-oibe.2: the faster-recovery paths keep the event log right
+// ---------------------------------------------------------------------------
+
+/** Every value `UploadErrorClass` can take: `error_code` must stay in this closed set. */
+const UPLOAD_ERROR_CLASSES = new Set([
+  "offline", "server", "auth", "not_allowed", "too_large", "limit", "disabled",
+  "not_in_cohort", "reslice_limit", "file_missing", "save_failed", "needs_consent", "unknown",
+]);
+
+describe("event log details from the recovery paths (jits-oibe.3)", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    __setUploadSettingsForTests(FAST_RECOVERY_SETTINGS);
+    mockFinalizeRow.mockResolvedValue({ outcome: "landed", status: "ready" });
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("an ack-phase stall is logged with phase awaiting_ack and its limit", async () => {
+    const calls = heldTransfers();
+    void startMatchVideoUpload(START);
+    await microtasks();
+    calls[0].opts.onProgress?.(0, SIZE);
+    calls[0].opts.onProgress?.(CHUNK, SIZE);
+    await advance(FAST_RECOVERY_SETTINGS.ackTimeoutMs + FAST_RECOVERY_SETTINGS.stallCheckIntervalMs);
+    expect(mockEventLog.uploadStalled).toHaveBeenCalledTimes(1);
+    const arg = mockEventLog.uploadStalled.mock.calls[0][0];
+    expect(arg).toMatchObject({ matchId: "M1", attempt: 1, phase: "awaiting_ack", limitMs: FAST_RECOVERY_SETTINGS.ackTimeoutMs });
+    expect(arg.idleMs).toBeGreaterThanOrEqual(FAST_RECOVERY_SETTINGS.ackTimeoutMs);
+    // The aborted attempt is a transient failure with a closed-set code.
+    const failed = mockEventLog.uploadAttemptFailed.mock.calls[0][0];
+    expect(failed).toMatchObject({ attempt: 1, attemptClass: "transient", retryable: true, networkRestart: false });
+    expect(UPLOAD_ERROR_CLASSES.has(failed.errorCode)).toBe(true);
+  });
+
+  it("a network restart is flagged on the attempt it aborted", async () => {
+    mockNetType.current = "wifi";
+    ensureUploadListeners();
+    await microtasks();
+    const calls = heldTransfers();
+    void startMatchVideoUpload(START);
+    await microtasks();
+    calls[0].opts.onProgress?.(0, SIZE);
+    await advance(5_000);
+    mockNetListeners[0]({ isConnected: true, type: "cellular" });
+    await advance(2_100, 100);
+    expect(mockUploadFileResumable).toHaveBeenCalledTimes(2);
+    expect(mockEventLog.uploadAttemptFailed).toHaveBeenCalledTimes(1);
+    const failed = mockEventLog.uploadAttemptFailed.mock.calls[0][0];
+    expect(failed).toMatchObject({ attempt: 1, attemptClass: "transient", networkRestart: true, httpStatus: null });
+    expect(UPLOAD_ERROR_CLASSES.has(failed.errorCode)).toBe(true);
+    expect(mockEventLog.uploadAttemptStarted).toHaveBeenCalledTimes(2);
+  });
+
+  it("a 401 is logged as an auth attempt with its status, and a 409 as a conflict", async () => {
+    jest.useRealTimers();
+    mockUploadFileResumable
+      .mockRejectedValueOnce(httpError(401, "token expired"))
+      .mockRejectedValueOnce(httpError(409, "offset mismatch"))
+      .mockResolvedValueOnce(undefined);
+    await expect(startMatchVideoUpload(START)).resolves.toEqual({ ok: true, videoId: "VID-1" });
+    const failures = mockEventLog.uploadAttemptFailed.mock.calls.map(([a]) => a);
+    expect(failures).toHaveLength(2);
+    expect(failures[0]).toMatchObject({ httpStatus: 401, attemptClass: "auth", errorCode: "auth", attempt: 1 });
+    expect(failures[1]).toMatchObject({ httpStatus: 409, attemptClass: "conflict", attempt: 2 });
+    for (const f of failures) {
+      expect(UPLOAD_ERROR_CLASSES.has(f.errorCode)).toBe(true);
+      expect(f.errorCode).not.toContain("expired");
+      expect(f.errorCode).not.toContain("offset");
+    }
+  });
+
+  it("progress offsets are server-confirmed bytes, not sent bytes", async () => {
+    const calls = heldTransfers();
+    void startMatchVideoUpload(START);
+    await microtasks();
+    const t = calls[0].opts;
+    t.onProgress?.(0, SIZE);
+    t.onProgress?.(CHUNK, SIZE);
+    const token = mockEventLog.uploadRunStarted.mock.calls[0][0].token;
+    // Sent a whole chunk, none of it confirmed yet: the log still says 0.
+    expect(mockEventLog.uploadProgress.mock.calls.map(([, , b]) => b)).toEqual([0, 0]);
+    t.onChunkComplete?.(CHUNK, SIZE);
+    expect(mockEventLog.uploadProgress).toHaveBeenLastCalledWith("M1", token, CHUNK, SIZE);
+    t.onProgress?.(CHUNK + 1_000, SIZE);
+    expect(mockEventLog.uploadProgress).toHaveBeenLastCalledWith("M1", token, CHUNK, SIZE);
+  });
+});
+
+describe("the REAL event log across a supersede (jits-oibe.2)", () => {
+  beforeEach(() => {
+    __resetUploadEventLogForTests();
+    mockEventLogReal.on = true;
+    mockFinalizeRow.mockResolvedValue({ outcome: "landed", status: "ready" });
+  });
+  afterEach(() => {
+    mockEventLogReal.on = false;
+    __resetUploadEventLogForTests();
+    jest.restoreAllMocks();
+  });
+
+  it("gen 1's superseded drop never ends gen 2's run: gen 2's progress and attempt_succeeded are still recorded", async () => {
+    const SECOND = { ...START, fileUri: "file://cache/clip2.mp4", storagePath: "M1/A1/1700000009999.mp4" };
+    // Each recording reserves its own row, so the two runs are told apart by video id.
+    mockReserveRow
+      .mockImplementationOnce(async (p: { storagePath: string }) => ({
+        id: "VID-A", status: "uploading", storagePath: p.storagePath, failureCode: null, resumed: false, outcome: "reserved", previousStoragePath: null,
+      }))
+      .mockImplementationOnce(async (p: { storagePath: string }) => ({
+        id: "VID-B", status: "uploading", storagePath: p.storagePath, failureCode: null, resumed: false, outcome: "reserved", previousStoragePath: null,
+      }));
+    // Gen 1's transfer registers no abort (the getSession window), so it
+    // outlives the supersede and only fails once gen 2 is mid-transfer.
+    let failGen1: (e: Error) => void = () => undefined;
+    let gen2: { onProgress?: (a: number, b: number) => void } | null = null;
+    let finishGen2: () => void = () => undefined;
+    mockUploadFileResumable
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_res, rej) => {
+            failGen1 = rej;
+          }),
+      )
+      .mockImplementationOnce(
+        (opts: { onProgress?: (a: number, b: number) => void; onAbortHandle?: (a: () => void) => void }) =>
+          new Promise<void>((res) => {
+            gen2 = opts;
+            finishGen2 = res;
+          }),
+      );
+
+    const firstRun = startMatchVideoUpload(START);
+    await flush();
+    const secondRun = startMatchVideoUpload(SECOND);
+    await flush();
+    expect(gen2).not.toBeNull();
+
+    // Gen 1 wakes AFTER gen 2 opened its run, and drops as superseded.
+    failGen1(new Error("Network request failed"));
+    await firstRun;
+    await flush();
+    const dropped = mockEventLog.uploadRunEnded.mock.calls.find(([, t]) => t === mockEventLog.uploadRunStarted.mock.calls[0][0].token);
+    expect(dropped).toBeDefined();
+
+    // Past the progress throttle, then the last byte lands.
+    const later = Date.now() + 31_000;
+    jest.spyOn(Date, "now").mockReturnValue(later);
+    (gen2 as { onProgress?: (a: number, b: number) => void } | null)?.onProgress?.(SIZE / 2, SIZE);
+    finishGen2();
+    await expect(secondRun).resolves.toEqual({ ok: true, videoId: "VID-B" });
+
+    const events = __peekUploadEventsForTests();
+    const gen2Events = events.filter((e) => e.video_id === "VID-B").map((e) => e.event);
+    expect(gen2Events).toEqual(["attempt_started", "progress", "attempt_succeeded"]);
+    // Gen 1 recorded its attempt and nothing after it lost the match.
+    expect(events.filter((e) => e.video_id === "VID-A").map((e) => e.event)).toEqual(["attempt_started"]);
   });
 });
