@@ -4,6 +4,7 @@ import {
   canUploadMatchVideo,
   dismissMatchUploadReminder,
   finalizeMatchVideoUpload,
+  logUploadEvents,
   markMatchRecordingSaved,
   reserveMatchVideoUpload,
   setMatchRecordingIntent,
@@ -561,5 +562,47 @@ describe("upload reminder RPCs (jits-8pyo, jr_be-1m4s)", () => {
     expect((await dismissMatchUploadReminder(sb, "M")).ok).toBe(false);
     const thrower = { rpc: vi.fn().mockRejectedValue(new Error("offline")) } as never;
     expect((await dismissMatchUploadReminder(thrower, "M")).ok).toBe(false);
+  });
+});
+
+describe("logUploadEvents (jits-oibe.2)", () => {
+  const ev = (n: number) => ({
+    video_id: "V",
+    attempt_id: "A",
+    event: "progress" as const,
+    occurred_at: new Date(n).toISOString(),
+    offset_bytes: n,
+  });
+
+  it("sends the batch as p_events, at most 50 per call", async () => {
+    const { sb, rpc } = client([]);
+    const events = Array.from({ length: 60 }, (_, i) => ev(i));
+    await expect(logUploadEvents(sb, events)).resolves.toBe("ok");
+    expect(rpc).toHaveBeenCalledTimes(1);
+    const [fn, args] = rpc.mock.calls[0] as [string, { p_events: unknown[] }];
+    expect(fn).toBe("log_upload_events");
+    expect(args.p_events).toHaveLength(50);
+    expect(args.p_events[0]).toEqual(events[0]);
+  });
+
+  it("does not call for an empty batch", async () => {
+    const { sb, rpc } = client([]);
+    await expect(logUploadEvents(sb, [])).resolves.toBe("ok");
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["PGRST202", { data: null, status: 404, error: { code: "PGRST202", message: "no fn", details: "", hint: "" } }, "missing"],
+    ["42883", { data: null, status: 400, error: { code: "42883", message: "no fn", details: "", hint: "" } }, "missing"],
+    ["a network failure (status 0)", { data: null, status: 0, error: { code: "", message: "TypeError: Network request failed", details: "", hint: "" } }, "network"],
+    ["a refusal", { data: null, status: 400, error: { code: "22023", message: "bad", details: "", hint: "" } }, "rejected"],
+  ])("maps %s", async (_label, answer, outcome) => {
+    const { sb } = client([], answer as never);
+    await expect(logUploadEvents(sb, [ev(1)])).resolves.toBe(outcome);
+  });
+
+  it("never throws, even when the client does", async () => {
+    const sb = { rpc: () => { throw new Error("boom"); } } as never;
+    await expect(logUploadEvents(sb, [ev(1)])).resolves.toBe("rejected");
   });
 });

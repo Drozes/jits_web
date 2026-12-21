@@ -141,6 +141,34 @@ jest.mock("@/lib/analytics", () => ({
     mockTrack(...a);
   },
 }));
+// The server-side upload event log (jits-oibe.2) is doubled here: its own
+// suite covers buffering and sending; this one pins the hook points.
+const mockEventLog = {
+  uploadRunStarted: jest.fn(),
+  uploadAttemptStarted: jest.fn(),
+  uploadProgress: jest.fn(),
+  uploadStalled: jest.fn(),
+  uploadAttemptFailed: jest.fn(),
+  uploadAttemptSucceeded: jest.fn(),
+  uploadParked: jest.fn(),
+  uploadRunEnded: jest.fn(),
+};
+jest.mock("@/lib/video/upload-event-log", () => {
+  // Deferred: the factory runs before the const above is initialised.
+  const names = [
+    "uploadRunStarted",
+    "uploadAttemptStarted",
+    "uploadProgress",
+    "uploadStalled",
+    "uploadAttemptFailed",
+    "uploadAttemptSucceeded",
+    "uploadParked",
+    "uploadRunEnded",
+  ] as const;
+  return Object.fromEntries(
+    names.map((n) => [n, (...a: unknown[]) => (mockEventLog[n] as jest.Mock)(...a)]),
+  );
+});
 jest.mock("@/lib/error-tracking/sentry", () => ({
   captureException: (...a: unknown[]) => mockCaptureException(...a),
   addBreadcrumb: (...a: unknown[]) => mockAddBreadcrumb(...a),
@@ -3030,5 +3058,121 @@ describe("pending reminder dismisses (jits-8pyo review fix 1)", () => {
     await resumeMatchVideoUploads();
     await flush();
     expect(mockDismissUploadReminder).toHaveBeenCalledWith("M1");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// jits-oibe.2: the server-side upload event log hooks and PostHog started/stalled
+// ---------------------------------------------------------------------------
+
+describe("upload event log hooks (jits-oibe.2)", () => {
+  beforeEach(() => mockFinalizeRow.mockResolvedValue({ outcome: "landed", status: "ready" }));
+  const tracked = (name: string) => mockTrack.mock.calls.filter(([e]) => e === name).map(([, p]) => p);
+
+  it("a clean upload: run started, attempt started with the reserved id, progress, succeeded, run ended", async () => {
+    mockUploadFileResumable.mockImplementation(async (opts: { onProgress?: (a: number, b: number) => void }) => {
+      opts.onProgress?.(SIZE / 2, SIZE);
+    });
+    await expect(startMatchVideoUpload(START)).resolves.toEqual({ ok: true, videoId: "VID-1" });
+    expect(mockEventLog.uploadRunStarted).toHaveBeenCalledWith({
+      matchId: "M1",
+      videoId: null,
+      offsetBytes: 0,
+      totalBytes: SIZE,
+      trigger: "start",
+    });
+    expect(mockEventLog.uploadAttemptStarted).toHaveBeenCalledWith({
+      matchId: "M1",
+      videoId: "VID-1",
+      offsetBytes: 0,
+      totalBytes: SIZE,
+      attempt: 1,
+    });
+    expect(mockEventLog.uploadProgress).toHaveBeenCalledWith("M1", SIZE / 2, SIZE);
+    expect(mockEventLog.uploadAttemptSucceeded).toHaveBeenCalledWith("M1");
+    expect(mockEventLog.uploadRunEnded).toHaveBeenCalledWith("M1");
+    expect(mockEventLog.uploadParked).not.toHaveBeenCalled();
+    expect(tracked("video_upload_started")).toEqual([{ match_id: "M1", trigger: "start" }]);
+  });
+
+  it("a failed attempt carries the HTTP status and the class code, never the message", async () => {
+    mockUploadFileResumable.mockRejectedValueOnce(httpError(503, "upstream https://x.example/secret")).mockResolvedValueOnce(undefined);
+    await startMatchVideoUpload(START);
+    expect(mockEventLog.uploadAttemptFailed).toHaveBeenCalledTimes(1);
+    const arg = mockEventLog.uploadAttemptFailed.mock.calls[0][0];
+    expect(arg).toMatchObject({ matchId: "M1", httpStatus: 503, retryable: true, attempt: 1 });
+    expect(typeof arg.errorCode).toBe("string");
+    expect(arg.errorCode).not.toContain("http");
+    expect(mockEventLog.uploadAttemptStarted).toHaveBeenCalledTimes(2);
+  });
+
+  it("a park is logged with the reserved id, the class and the phase", async () => {
+    mockUploadFileResumable.mockRejectedValue(httpError(403));
+    await startMatchVideoUpload(START);
+    expect(mockEventLog.uploadParked).toHaveBeenCalledTimes(1);
+    expect(mockEventLog.uploadParked.mock.calls[0][0]).toMatchObject({
+      matchId: "M1",
+      videoId: "VID-1",
+      httpStatus: 403,
+      phase: "bytes",
+      totalBytes: SIZE,
+    });
+  });
+
+  it("a resume of a reserved job is logged as resumed with its id", async () => {
+    seedJob({ protocol: 2, videoId: "VID-9", bytesUploaded: 1000 });
+    await resumeMatchVideoUploads();
+    await flush();
+    expect(mockEventLog.uploadRunStarted).toHaveBeenCalledWith({
+      matchId: "M1",
+      videoId: "VID-9",
+      offsetBytes: 1000,
+      totalBytes: SIZE,
+      trigger: "resume",
+    });
+    expect(tracked("video_upload_started")).toEqual([{ match_id: "M1", trigger: "resume" }]);
+  });
+
+  it("the stall watchdog logs stalled and sends video_upload_stalled", async () => {
+    jest.useFakeTimers();
+    try {
+      mockUploadFileResumable
+        .mockImplementationOnce(
+          (opts: { onAbortHandle?: (a: () => void) => void }) =>
+            new Promise<void>((_res, rej) => {
+              opts.onAbortHandle?.(() => rej(new Error("Upload aborted")));
+            }),
+        )
+        .mockResolvedValueOnce(undefined);
+      const running = startMatchVideoUpload(START);
+      await microtasks();
+      jest.advanceTimersByTime(UPLOAD_STALL_TIMEOUT_MS + STALL_CHECK_INTERVAL_MS);
+      await microtasks();
+      jest.advanceTimersByTime(1);
+      await microtasks();
+      jest.advanceTimersByTime(1);
+      await microtasks();
+      await expect(running).resolves.toEqual({ ok: true, videoId: "VID-1" });
+      expect(mockEventLog.uploadStalled).toHaveBeenCalledWith({ matchId: "M1", idleMs: UPLOAD_STALL_TIMEOUT_MS, attempt: 1 });
+      expect(tracked("video_upload_stalled")).toEqual([{ match_id: "M1", attempt: 1 }]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("a sign-out ends the run in the event log", async () => {
+    let release: () => void = () => undefined;
+    mockUploadFileResumable.mockImplementationOnce(
+      (opts: { onAbortHandle?: (a: () => void) => void }) =>
+        new Promise<void>((_res, rej) => {
+          release = () => rej(new Error("Upload aborted"));
+          opts.onAbortHandle?.(release);
+        }),
+    );
+    const running = startMatchVideoUpload(START);
+    await flush();
+    stopMatchVideoUploadsForSignOut();
+    await running;
+    expect(mockEventLog.uploadRunEnded).toHaveBeenCalledWith("M1");
   });
 });

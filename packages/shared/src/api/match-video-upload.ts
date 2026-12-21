@@ -575,3 +575,84 @@ export async function dismissMatchUploadReminder(supabase: Client, matchId: stri
     return { ok: false, error: unexpected(err) };
   }
 }
+
+/**
+ * Upload telemetry (jits-oibe.2, jr_be slice 1A `log_upload_events`). One
+ * row per event in the attempt's timeline, so an upload that stalls and
+ * never finishes still leaves a trace on the server. Ids, offsets, the
+ * device model id, OS and app version only: never a name, a URL or free
+ * text.
+ */
+export type UploadEventName =
+  | "attempt_started"
+  | "progress"
+  | "stalled"
+  | "network_changed"
+  | "parked"
+  | "resumed"
+  | "transport_switched"
+  | "attempt_failed"
+  | "attempt_succeeded"
+  | "app_state_changed";
+
+export interface UploadEventRecord {
+  video_id: string;
+  /** A uuid made on the phone, one per byte attempt. */
+  attempt_id: string;
+  event: UploadEventName;
+  /** ISO 8601. */
+  occurred_at: string;
+  offset_bytes?: number | null;
+  total_bytes?: number | null;
+  transport?: MatchVideoUploadTransport | null;
+  app_state?: string | null;
+  network_type?: string | null;
+  http_status?: number | null;
+  /** A closed-set code, at most 64 characters. */
+  error_code?: string | null;
+  /** The model id, e.g. `iPhone15,2`. */
+  device_class?: string | null;
+  /** e.g. `ios 18.2`. */
+  os?: string | null;
+  /** The binary version plus build and update id. */
+  app_version?: string | null;
+  /** A small object of extra codes and numbers. */
+  detail?: Record<string, string | number | boolean | null> | null;
+}
+
+/** The most events one `log_upload_events` call takes (the contract's cap). */
+export const UPLOAD_EVENTS_MAX_PER_CALL = 50;
+
+/**
+ * What a `log_upload_events` call came to: `ok` taken; `missing` a backend
+ * without the function (PGRST202 / 42883 / 404); `network` no answer at all
+ * (offline, a dropped socket: postgrest-js reports status 0), worth sending
+ * again; `rejected` any other answer, not worth sending again.
+ */
+export type LogUploadEventsOutcome = "ok" | "missing" | "network" | "rejected";
+
+type UntypedRpc = (
+  fn: string,
+  args: Record<string, unknown>,
+) => PromiseLike<{ error: PostgrestError | null; status?: number }>;
+
+/**
+ * Send a batch of upload events. Never throws. The function is not in the
+ * generated types until jr_be 1A lands (then `npm run db:types` and drop
+ * the cast).
+ */
+export async function logUploadEvents(supabase: Client, events: UploadEventRecord[]): Promise<LogUploadEventsOutcome> {
+  if (events.length === 0) return "ok";
+  try {
+    const rpc = (supabase.rpc as unknown as UntypedRpc).bind(supabase);
+    const { error, status } = await rpc("log_upload_events", { p_events: events.slice(0, UPLOAD_EVENTS_MAX_PER_CALL) });
+    if (!error) return "ok";
+    if (error.code === "PGRST202" || error.code === "42883" || status === 404) return "missing";
+    if (status === 0) return "network";
+    return "rejected";
+  } catch {
+    // Not an answer and not a dropped socket (postgrest-js reports those as
+    // status 0): a bug. Sending it again would only repeat it.
+    return "rejected";
+  }
+}

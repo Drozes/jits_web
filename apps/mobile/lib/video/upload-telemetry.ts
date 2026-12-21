@@ -5,6 +5,7 @@ import { httpClassOf, type UploadErrorClass } from "./upload-errors";
 import { captureNetworkClassOf, type CaptureBitrateDecision, type CaptureGeoCell } from "./capture-bitrate";
 import { recordThroughputSample, throughputHistoryGeneration, throughputSampleFromRun } from "./capture-bitrate-history";
 import type { PersistedCaptureBitrate } from "./upload-persistence";
+import { uploadRunEnded } from "./upload-event-log";
 
 /**
  * Match-video upload telemetry (jits-n2im.7).
@@ -283,6 +284,8 @@ export async function trackUploaded(info: {
   /** The face-off's coarse cell (E13): only for the throughput sample, never in the event. */
   captureGeoCell?: CaptureGeoCell | null;
 }): Promise<void> {
+  // The server-side event log's run ends here too (jits-oibe.2).
+  uploadRunEnded(info.matchId);
   const done = finish(info.matchId);
   let networkType: string | null = null;
   let cellularGeneration: string | null = null;
@@ -352,6 +355,8 @@ export async function trackUploaded(info: {
 
 /** A run that was superseded, stopped by sign-out, or abandoned: forget it quietly. */
 export function trackRunDropped(matchId: string, why: string): void {
+  // Every drop path ends the server-side event log's run too (jits-oibe.2).
+  uploadRunEnded(matchId);
   if (!runs.has(matchId)) return;
   runs.delete(matchId);
   crumb(`upload run dropped (${why})`, { matchId });

@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Mobile and shared: upload telemetry (jits-oibe.2, upload reliability slice 1B)
+
+The video upload path now records what happens to each byte attempt and sends it to the backend's `log_upload_events` RPC (jr_be slice 1A), so stalls, network flips and backgrounding can be seen per upload. Telemetry never touches the upload: every hook is synchronous, fire-and-forget and swallows its own errors. JS only, OTA-eligible.
+
+**Added**
+- `apps/mobile/lib/video/upload-event-log.ts`: the upload event log. Events `resumed`, `attempt_started`, `progress` (at most one per attempt per 30 s), `stalled`, `attempt_failed` (HTTP status and class code, never a message), `attempt_succeeded`, `parked`, plus `app_state_changed` and `network_changed` while an upload is open. Only for an upload whose `match_videos` row is already reserved (legacy jobs and pre-reservation steps record nothing). Buffered in memory and in AsyncStorage (`upload-events.buffer.v1`, at most 200, oldest dropped), sent in batches of at most 50 at 20 buffered, every 30 s while uploading, on background, foreground, reconnect and sign-in, and only under the athlete who recorded them. No answer keeps the batch; a refusal drops it; a backend without the RPC drops it and waits 30 minutes. `detail` is always flat (snake_case keys of at most 32 chars, scalar values, strings cut to 128) and the short fields are cut to the server's limits.
+- `packages/shared/src/api/match-video-upload.ts`: `logUploadEvents()` and the `UploadEventRecord` type (never throws; outcome `ok | missing | network | rejected`).
+- PostHog `video_upload_started` (`trigger: start | resume | retry`) and `video_upload_stalled` (`attempt`), `packages/shared/src/analytics/events.ts`, spec `specs/posthog-analytics/spec.md` rows 25 and 26.
+- Tests: `apps/mobile/__tests__/lib/video/upload-event-log.test.ts`, hook tests in `video-upload-manager.test.ts` and `video-upload-bootstrap.test.tsx`, `logUploadEvents` in `match-video-upload.test.ts`.
+
+**Changed**
+- `apps/mobile/lib/video/video-upload-manager.ts`, `upload-telemetry.ts`, `video-upload-bootstrap.tsx`: one-line hooks into the event log (no change to retry, stall or park behaviour).
+
 ### Mobile and shared: profiles, faces and friend requests (PFA Tracks 1 to 3: W0, M-1, M-2, M-3)
 
 Athlete profiles get a public reel wall and a friend button (Track 1), faces appear across Home, the viewer, Recent activity and Rankings with a server-picked Rankings layout (Track 2), and friend requests arrive on the Friends screen, the bell, push and the verdict (Track 3). Backend: jr_be PFA migrations (BE-A public reels per athlete, BE-B friend requests, BE-C photo reports and rankings settings); `packages/shared/src/types/database.ts` is regenerated against them. JS only, OTA-eligible. Track 3 is dark until `friend_requests_enabled` is on: every friend request read returns `enabled:false` and the UI hides, and a backend without the RPCs reads the same.

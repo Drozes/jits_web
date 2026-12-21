@@ -7,8 +7,8 @@ import {
 } from "../index";
 
 describe("analytics event catalog", () => {
-  it("has the 24 first-ship events (spec section 7)", () => {
-    expect(ANALYTICS_EVENT_NAMES).toHaveLength(24);
+  it("has the 24 first-ship events plus the 2 upload reliability events (spec section 7)", () => {
+    expect(ANALYTICS_EVENT_NAMES).toHaveLength(26);
   });
 
   it("names are snake_case with at least two words", () => {

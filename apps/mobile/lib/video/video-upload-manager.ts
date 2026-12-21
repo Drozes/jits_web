@@ -68,6 +68,9 @@ import {
   trackRunStart,
   trackUploaded,
 } from "./upload-telemetry";
+// Server-side upload event log (jits-oibe.2). Every call is synchronous, fire
+// and forget and never throws; kept to one line per hook point.
+import * as uploadEvents from "./upload-event-log";
 import { aiConsentGivenAtMs, hasAnyAiConsentFor, isAiConsentKnownFor } from "@/lib/moderation/ai-consent";
 import { track, trackOnce } from "@/lib/analytics";
 
@@ -546,10 +549,13 @@ async function uploadBytes(
     }
 
     let lastPersistedAt = 0;
+    uploadEvents.uploadAttemptStarted({ matchId: current.matchId, videoId: current.videoId ?? null, offsetBytes: current.bytesUploaded, totalBytes: current.fileSizeBytes, attempt });
     const stall = startStallWatchdog(() => {
       console.warn(
         `[video] upload for ${current.matchId} made no progress for ${UPLOAD_STALL_TIMEOUT_MS}ms; aborting the attempt`,
       );
+      uploadEvents.uploadStalled({ matchId: current.matchId, idleMs: UPLOAD_STALL_TIMEOUT_MS, attempt });
+      track("video_upload_stalled", { match_id: current.matchId, attempt });
       handle.abort?.();
     });
     try {
@@ -578,6 +584,7 @@ async function uploadBytes(
           if (!isCurrent()) return;
           setMatchUpload(current.matchId, { progress: ratio(sent, total) });
           heartbeat(current, sent, false);
+          uploadEvents.uploadProgress(current.matchId, sent, total);
           const now = Date.now();
           if (now - lastPersistedAt >= PROGRESS_PERSIST_INTERVAL_MS) {
             lastPersistedAt = now;
@@ -604,6 +611,7 @@ async function uploadBytes(
         if (!isReserved(current)) await discardSupersededObject(current.matchId, current.storagePath);
         return superseded();
       }
+      uploadEvents.uploadAttemptSucceeded(current.matchId);
 
       // Bytes are in the bucket. `attempt` resets because the row write has
       // its own budget, and the phase flip is what stops any later resume
@@ -639,6 +647,7 @@ async function uploadBytes(
         klass: lastClass,
         raw: lastError,
       });
+      uploadEvents.uploadAttemptFailed({ matchId: current.matchId, httpStatus: klass.status, errorCode: lastClass, retryable: klass.retryable, attempt });
 
       const patch: JobPatch = { attempt, lastError, errorClass: lastClass };
       if (klass.resetUploadUrl) {
@@ -1164,6 +1173,7 @@ async function park(
     errorClass: klass,
   });
   trackParked({ matchId: job.matchId, disposition: copy.disposition, klass, status, phase, raw });
+  uploadEvents.uploadParked({ matchId: job.matchId, videoId: (saved ?? job).videoId ?? null, offsetBytes: (saved ?? job).bytesUploaded, totalBytes: job.fileSizeBytes, errorCode: klass, httpStatus: status, phase, disposition: copy.disposition });
   // Product analytics: a failure that needs the athlete only (a pause retries on its own), and once per
   // match: Try again can fail the same way again.
   if (failed) trackOnce(`video_upload_finished:${job.matchId}:failed`, "video_upload_finished", { match_id: job.matchId, outcome: "failed", error_class: klass });
@@ -1205,6 +1215,8 @@ async function runJob(
     resumed: trigger !== "start",
     trigger,
   });
+  uploadEvents.uploadRunStarted({ matchId: job.matchId, videoId: job.videoId ?? null, offsetBytes: job.bytesUploaded, totalBytes: job.fileSizeBytes, trigger });
+  track("video_upload_started", { match_id: job.matchId, trigger });
   setMatchUpload(job.matchId, {
     status: "uploading",
     storagePath: job.storagePath,
