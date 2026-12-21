@@ -22,12 +22,15 @@ jest.mock("@/lib/updates/app-version", () => ({
 }));
 
 import {
+  UPLOAD_EVENT_AUTH_RETRIES,
   UPLOAD_EVENT_BUFFER_MAX,
   UPLOAD_EVENT_FLUSH_AT,
   UPLOAD_EVENT_FLUSH_INTERVAL_MS,
+  UPLOAD_EVENT_FLUSH_WATCHDOG_MS,
   UPLOAD_EVENT_PERSIST_DEBOUNCE_MS,
   UPLOAD_EVENT_PROGRESS_INTERVAL_MS,
   UPLOAD_EVENT_RPC_MISSING_BACKOFF_MS,
+  UPLOAD_EVENT_RUN_IDLE_MS,
   UPLOAD_EVENT_STORAGE_KEY,
   __peekUploadEventsForTests,
   __resetUploadEventLogForTests,
@@ -43,13 +46,19 @@ import {
   uploadRunEnded,
   uploadRunStarted,
   uploadStalled,
+  uploadTransportChanged,
 } from "@/lib/video/upload-event-log";
+import { LOG_UPLOAD_EVENTS_TIMEOUT_MS } from "@jits/shared/api/match-video-upload";
 
 const SIZE = 600_000_000;
 const OK = { data: null, error: null, status: 204 };
 const NETWORK = { data: null, error: { code: "", message: "TypeError: Network request failed", details: "", hint: "" }, status: 0 };
 const MISSING = { data: null, error: { code: "PGRST202", message: "no fn", details: "", hint: "" }, status: 404 };
 const REJECTED = { data: null, error: { code: "22023", message: "bad", details: "", hint: "" }, status: 400 };
+const SERVER_ERROR = { data: null, error: { code: "XX000", message: "boom", details: "", hint: "" }, status: 500 };
+const RATE_LIMITED = { data: null, error: { code: "", message: "slow down", details: "", hint: "" }, status: 429 };
+const UNAUTHORIZED = { data: null, error: { code: "PGRST301", message: "JWT expired", details: "", hint: "" }, status: 401 };
+const RLS_REFUSED = { data: null, error: { code: "42501", message: "denied", details: "", hint: "" }, status: 403 };
 
 type AppListener = (s: string) => void;
 let appListener: AppListener | null = null;
@@ -69,8 +78,11 @@ async function settle(ms = 0): Promise<void> {
   await jest.advanceTimersByTimeAsync(0);
 }
 
-function startAttempt(matchId = "M1", videoId: string | null = "V1", attempt = 1): void {
-  uploadAttemptStarted({ matchId, videoId, offsetBytes: 0, totalBytes: SIZE, attempt });
+/** The runner generation the manager passes as the run token. */
+const T = 1;
+
+function startAttempt(matchId = "M1", videoId: string | null = "V1", attempt = 1, token = T): void {
+  uploadAttemptStarted({ matchId, token, videoId, offsetBytes: 0, totalBytes: SIZE, attempt });
 }
 
 beforeEach(async () => {
@@ -101,7 +113,7 @@ afterEach(() => {
 describe("buffering", () => {
   it("records an attempt's events with ids, offsets and the device facts only", () => {
     startAttempt();
-    uploadAttemptFailed({ matchId: "M1", httpStatus: 503, errorCode: "server", retryable: true, attempt: 1 });
+    uploadAttemptFailed({ matchId: "M1", token: T, httpStatus: 503, errorCode: "server", retryable: true, attempt: 1 });
     const [started, failed] = __peekUploadEventsForTests();
     expect(started).toMatchObject({
       video_id: "V1",
@@ -120,7 +132,7 @@ describe("buffering", () => {
   });
 
   it("a resume shares its id with the first attempt; later attempts get their own", () => {
-    uploadRunStarted({ matchId: "M1", videoId: "V1", offsetBytes: 10, totalBytes: SIZE, trigger: "resume" });
+    uploadRunStarted({ matchId: "M1", token: T, videoId: "V1", offsetBytes: 10, totalBytes: SIZE, trigger: "resume" });
     startAttempt("M1", "V1", 1);
     startAttempt("M1", "V1", 2);
     const events = __peekUploadEventsForTests();
@@ -133,23 +145,24 @@ describe("buffering", () => {
   });
 
   it("a fresh start records no resumed event", () => {
-    uploadRunStarted({ matchId: "M1", videoId: null, offsetBytes: 0, totalBytes: SIZE, trigger: "start" });
+    uploadRunStarted({ matchId: "M1", token: T, videoId: null, offsetBytes: 0, totalBytes: SIZE, trigger: "start" });
     expect(__peekUploadEventsForTests()).toEqual([]);
   });
 
   it("records nothing without a video id (a legacy job before its row exists)", () => {
     startAttempt("M1", null);
-    uploadStalled({ matchId: "M1", idleMs: 120_000, attempt: 1 });
+    uploadStalled({ matchId: "M1", token: T, idleMs: 120_000, attempt: 1 });
     expect(__peekUploadEventsForTests()).toEqual([]);
   });
 
   it("stalled, succeeded and parked carry their codes; parked ends the run", () => {
     startAttempt();
-    uploadProgress("M1", 1234, SIZE);
-    uploadStalled({ matchId: "M1", idleMs: 120_000, attempt: 1 });
-    uploadAttemptSucceeded("M1");
+    uploadProgress("M1", T, 1234, SIZE);
+    uploadStalled({ matchId: "M1", token: T, idleMs: 120_000, attempt: 1 });
+    uploadAttemptSucceeded("M1", T);
     uploadParked({
       matchId: "M1",
+      token: T,
       videoId: "V1",
       offsetBytes: SIZE,
       totalBytes: SIZE,
@@ -165,14 +178,14 @@ describe("buffering", () => {
     expect(events[3].error_code).toHaveLength(64);
     expect(events[3].detail).toEqual({ phase: "row", disposition: "paused" });
     // The run is over: a stall for it now records nothing.
-    uploadStalled({ matchId: "M1", idleMs: 1, attempt: 1 });
+    uploadStalled({ matchId: "M1", token: T, idleMs: 1, attempt: 1 });
     expect(__peekUploadEventsForTests()).toHaveLength(4);
   });
 
   it("caps the buffer, dropping the oldest", () => {
     startAttempt();
     for (let i = 0; i < UPLOAD_EVENT_BUFFER_MAX + 50; i++) {
-      uploadAttemptFailed({ matchId: "M1", httpStatus: i, errorCode: "server", retryable: true, attempt: i });
+      uploadAttemptFailed({ matchId: "M1", token: T, httpStatus: i, errorCode: "server", retryable: true, attempt: i });
     }
     const events = __peekUploadEventsForTests();
     expect(events).toHaveLength(UPLOAD_EVENT_BUFFER_MAX);
@@ -184,14 +197,14 @@ describe("buffering", () => {
 describe("progress throttle", () => {
   it("at most one progress event per attempt per window", async () => {
     startAttempt();
-    uploadProgress("M1", 1, SIZE);
+    uploadProgress("M1", T, 1, SIZE);
     jest.setSystemTime(Date.now() + UPLOAD_EVENT_PROGRESS_INTERVAL_MS - 1);
-    uploadProgress("M1", 2, SIZE);
+    uploadProgress("M1", T, 2, SIZE);
     jest.setSystemTime(Date.now() + 1);
-    uploadProgress("M1", 3, SIZE);
-    uploadProgress("M1", 4, SIZE);
+    uploadProgress("M1", T, 3, SIZE);
+    uploadProgress("M1", T, 4, SIZE);
     jest.setSystemTime(Date.now() + UPLOAD_EVENT_PROGRESS_INTERVAL_MS);
-    uploadProgress("M1", 5, SIZE);
+    uploadProgress("M1", T, 5, SIZE);
     const progress = __peekUploadEventsForTests().filter((e) => e.event === "progress");
     expect(progress.map((e) => e.offset_bytes)).toEqual([3, 5]);
   });
@@ -201,7 +214,7 @@ describe("progress throttle", () => {
     jest.setSystemTime(Date.now() + UPLOAD_EVENT_PROGRESS_INTERVAL_MS - 10);
     startAttempt("M1", "V1", 2);
     jest.setSystemTime(Date.now() + 20);
-    uploadProgress("M1", 7, SIZE);
+    uploadProgress("M1", T, 7, SIZE);
     expect(__peekUploadEventsForTests().filter((e) => e.event === "progress")).toEqual([]);
   });
 });
@@ -227,11 +240,11 @@ describe("flush triggers", () => {
     mockRpc.mockClear();
     startAttempt();
     for (let i = 0; i < UPLOAD_EVENT_FLUSH_AT - 2; i++) {
-      uploadAttemptFailed({ matchId: "M1", httpStatus: 500, errorCode: "server", retryable: true, attempt: i });
+      uploadAttemptFailed({ matchId: "M1", token: T, httpStatus: 500, errorCode: "server", retryable: true, attempt: i });
     }
     await settle();
     expect(mockRpc).not.toHaveBeenCalled();
-    uploadAttemptFailed({ matchId: "M1", httpStatus: 500, errorCode: "server", retryable: true, attempt: 99 });
+    uploadAttemptFailed({ matchId: "M1", token: T, httpStatus: 500, errorCode: "server", retryable: true, attempt: 99 });
     await settle();
     expect(sentBatches()).toHaveLength(1);
     expect(sentBatches()[0]).toHaveLength(UPLOAD_EVENT_FLUSH_AT);
@@ -242,10 +255,10 @@ describe("flush triggers", () => {
     startAttempt();
     await settle();
     mockRpc.mockClear();
-    uploadStalled({ matchId: "M1", idleMs: 1, attempt: 1 });
+    uploadStalled({ matchId: "M1", token: T, idleMs: 1, attempt: 1 });
     await settle(UPLOAD_EVENT_FLUSH_INTERVAL_MS);
     expect(sentEvents().map((e) => e.event)).toEqual(["stalled"]);
-    uploadRunEnded("M1");
+    uploadRunEnded("M1", T);
     await settle();
     mockRpc.mockClear();
     await settle(UPLOAD_EVENT_FLUSH_INTERVAL_MS * 3);
@@ -310,7 +323,7 @@ describe("persistence", () => {
     mockRpc.mockResolvedValue(NETWORK);
     await settle();
     startAttempt();
-    uploadStalled({ matchId: "M1", idleMs: 120_000, attempt: 1 });
+    uploadStalled({ matchId: "M1", token: T, idleMs: 120_000, attempt: 1 });
     await settle(UPLOAD_EVENT_PERSIST_DEBOUNCE_MS);
     expect(await AsyncStorage.getItem(UPLOAD_EVENT_STORAGE_KEY)).not.toBeNull();
 
@@ -375,20 +388,78 @@ describe("failures are swallowed", () => {
     expect(__peekUploadEventsForTests()).toHaveLength(0);
   });
 
-  it("a backend without the function drops the batch and backs off", async () => {
+  it("a backend without the function keeps the batch and backs off for 30 minutes", async () => {
     setUploadEventAccount("A1");
     mockRpc.mockResolvedValue(MISSING);
     startAttempt();
     await settle();
-    expect(__peekUploadEventsForTests()).toHaveLength(0);
+    // Kept, not dropped: the function may be deployed before the backoff ends.
+    expect(__peekUploadEventsForTests().map((e) => e.event)).toEqual(["attempt_started"]);
     mockRpc.mockClear();
-    uploadStalled({ matchId: "M1", idleMs: 1, attempt: 1 });
+    uploadStalled({ matchId: "M1", token: T, idleMs: 1, attempt: 1 });
     await flushUploadEvents();
     expect(mockRpc).not.toHaveBeenCalled();
     jest.setSystemTime(Date.now() + UPLOAD_EVENT_RPC_MISSING_BACKOFF_MS + 1);
     mockRpc.mockResolvedValue(OK);
     await flushUploadEvents();
-    expect(sentEvents().map((e) => e.event)).toEqual(["stalled"]);
+    expect(sentEvents().map((e) => e.event)).toEqual(["attempt_started", "stalled"]);
+    expect(__peekUploadEventsForTests()).toEqual([]);
+  });
+
+  it("what is kept while the function is missing stays bounded by the buffer cap", async () => {
+    setUploadEventAccount("A1");
+    mockRpc.mockResolvedValue(MISSING);
+    startAttempt();
+    await settle();
+    for (let i = 0; i < UPLOAD_EVENT_BUFFER_MAX + 30; i++) {
+      uploadAttemptFailed({ matchId: "M1", token: T, httpStatus: 500, errorCode: "server", retryable: true, attempt: i });
+    }
+    await settle();
+    expect(__peekUploadEventsForTests()).toHaveLength(UPLOAD_EVENT_BUFFER_MAX);
+  });
+
+  it.each([
+    ["a server error (500)", SERVER_ERROR],
+    ["a rate limit (429)", RATE_LIMITED],
+  ])("%s keeps the batch for the next flush", async (_label, answer) => {
+    setUploadEventAccount("A1");
+    mockRpc.mockResolvedValue(answer);
+    startAttempt();
+    await settle();
+    expect(__peekUploadEventsForTests()).toHaveLength(1);
+    mockRpc.mockResolvedValue(OK);
+    await flushUploadEvents();
+    expect(__peekUploadEventsForTests()).toHaveLength(0);
+    expect(sentBatches()).toHaveLength(2);
+  });
+
+  it.each([
+    ["an expired session (401)", UNAUTHORIZED],
+    ["an RLS refusal (42501)", RLS_REFUSED],
+  ])("%s keeps the batch for 3 flushes in all, then drops it", async (_label, answer) => {
+    setUploadEventAccount("A1");
+    mockRpc.mockResolvedValue(answer);
+    startAttempt();
+    await settle();
+    expect(sentBatches()).toHaveLength(1);
+    expect(__peekUploadEventsForTests()).toHaveLength(1);
+    await flushUploadEvents();
+    expect(sentBatches()).toHaveLength(2);
+    expect(__peekUploadEventsForTests()).toHaveLength(1);
+    await flushUploadEvents();
+    expect(sentBatches()).toHaveLength(UPLOAD_EVENT_AUTH_RETRIES);
+    expect(__peekUploadEventsForTests()).toHaveLength(0);
+  });
+
+  it("a refreshed token in time sends the kept batch", async () => {
+    setUploadEventAccount("A1");
+    mockRpc.mockResolvedValue(UNAUTHORIZED);
+    startAttempt();
+    await settle();
+    mockRpc.mockResolvedValue(OK);
+    await flushUploadEvents();
+    expect(sentBatches().map((b) => b.length)).toEqual([1, 1]);
+    expect(__peekUploadEventsForTests()).toEqual([]);
   });
 
   it("a throwing RPC and a failing disk never reach an upload path call", async () => {
@@ -399,15 +470,16 @@ describe("failures are swallowed", () => {
     jest.spyOn(AsyncStorage, "setItem").mockRejectedValue(new Error("disk full"));
     jest.spyOn(AsyncStorage, "getItem").mockRejectedValue(new Error("disk gone"));
     const calls = [
-      () => uploadRunStarted({ matchId: "M1", videoId: "V1", offsetBytes: 0, totalBytes: SIZE, trigger: "retry" }),
+      () => uploadRunStarted({ matchId: "M1", token: T, videoId: "V1", offsetBytes: 0, totalBytes: SIZE, trigger: "retry" }),
       () => startAttempt(),
-      () => uploadProgress("M1", 5, SIZE),
-      () => uploadStalled({ matchId: "M1", idleMs: 1, attempt: 1 }),
-      () => uploadAttemptFailed({ matchId: "M1", httpStatus: 500, errorCode: "server", retryable: true, attempt: 1 }),
-      () => uploadAttemptSucceeded("M1"),
+      () => uploadProgress("M1", T, 5, SIZE),
+      () => uploadStalled({ matchId: "M1", token: T, idleMs: 1, attempt: 1 }),
+      () => uploadAttemptFailed({ matchId: "M1", token: T, httpStatus: 500, errorCode: "server", retryable: true, attempt: 1 }),
+      () => uploadAttemptSucceeded("M1", T),
       () =>
         uploadParked({
           matchId: "M1",
+          token: T,
           videoId: "V1",
           offsetBytes: 0,
           totalBytes: SIZE,
@@ -416,7 +488,7 @@ describe("failures are swallowed", () => {
           phase: "bytes",
           disposition: "paused",
         }),
-      () => uploadRunEnded("M1"),
+      () => uploadRunEnded("M1", T),
     ];
     for (const call of calls) {
       // Synchronous, nothing returned (nothing for the upload path to await).
@@ -431,10 +503,10 @@ describe("failures are swallowed", () => {
 
   it("an unknown match is a no-op", () => {
     expect(() => {
-      uploadProgress("nope", 1, 2);
-      uploadAttemptFailed({ matchId: "nope", httpStatus: null, errorCode: "x", retryable: false, attempt: 1 });
-      uploadAttemptSucceeded("nope");
-      uploadRunEnded("nope");
+      uploadProgress("nope", T, 1, 2);
+      uploadAttemptFailed({ matchId: "nope", token: T, httpStatus: null, errorCode: "x", retryable: false, attempt: 1 });
+      uploadAttemptSucceeded("nope", T);
+      uploadRunEnded("nope", T);
     }).not.toThrow();
     expect(__peekUploadEventsForTests()).toEqual([]);
   });
@@ -444,17 +516,18 @@ describe("the server's event shape (jr_be slice 1A clamps)", () => {
   it("every recorded detail is flat: snake_case keys of at most 32 chars, scalar values", () => {
     bindUploadEventLog();
     netListener?.({ type: "wifi", isConnected: true, isInternetReachable: true });
-    uploadRunStarted({ matchId: "M1", videoId: "V1", offsetBytes: 0, totalBytes: SIZE, trigger: "resume" });
+    uploadRunStarted({ matchId: "M1", token: T, videoId: "V1", offsetBytes: 0, totalBytes: SIZE, trigger: "resume" });
     startAttempt();
     jest.setSystemTime(Date.now() + UPLOAD_EVENT_PROGRESS_INTERVAL_MS);
-    uploadProgress("M1", 1, SIZE);
-    uploadStalled({ matchId: "M1", idleMs: 1, attempt: 1 });
-    uploadAttemptFailed({ matchId: "M1", httpStatus: 500, errorCode: "server", retryable: true, attempt: 1 });
+    uploadProgress("M1", T, 1, SIZE);
+    uploadStalled({ matchId: "M1", token: T, idleMs: 1, attempt: 1 });
+    uploadAttemptFailed({ matchId: "M1", token: T, httpStatus: 500, errorCode: "server", retryable: true, attempt: 1 });
     appListener?.("background");
     netListener?.({ type: "cellular", isConnected: true, isInternetReachable: true });
-    uploadAttemptSucceeded("M1");
+    uploadAttemptSucceeded("M1", T);
     uploadParked({
       matchId: "M1",
+      token: T,
       videoId: "V1",
       offsetBytes: 0,
       totalBytes: SIZE,
@@ -507,9 +580,10 @@ describe("the server's event shape (jr_be slice 1A clamps)", () => {
   });
 
   it("events wait for the reserved row: none before the run has a video id", () => {
-    uploadRunStarted({ matchId: "M1", videoId: null, offsetBytes: 0, totalBytes: SIZE, trigger: "retry" });
+    uploadRunStarted({ matchId: "M1", token: T, videoId: null, offsetBytes: 0, totalBytes: SIZE, trigger: "retry" });
     uploadParked({
       matchId: "M1",
+      token: T,
       videoId: null,
       offsetBytes: 0,
       totalBytes: SIZE,
@@ -519,5 +593,158 @@ describe("the server's event shape (jr_be slice 1A clamps)", () => {
       disposition: "failed",
     });
     expect(__peekUploadEventsForTests()).toEqual([]);
+  });
+});
+
+describe("run tokens: a superseded runner never touches the newer run", () => {
+  const GEN1 = 1;
+  const GEN2 = 2;
+
+  it("a superseded drop (older token) does not end the newer run", () => {
+    uploadRunStarted({ matchId: "M1", token: GEN1, videoId: "V1", offsetBytes: 0, totalBytes: SIZE, trigger: "start" });
+    startAttempt("M1", "V1", 1, GEN1);
+    // A newer recording on the same match: gen 2 opens its own run.
+    uploadRunStarted({ matchId: "M1", token: GEN2, videoId: "V2", offsetBytes: 0, totalBytes: SIZE, trigger: "start" });
+    // Gen 1 wakes and drops as superseded.
+    uploadRunEnded("M1", GEN1);
+    startAttempt("M1", "V2", 1, GEN2);
+    uploadAttemptSucceeded("M1", GEN2);
+    expect(__peekUploadEventsForTests().map((e) => [e.video_id, e.event])).toEqual([
+      ["V1", "attempt_started"],
+      ["V2", "attempt_started"],
+      ["V2", "attempt_succeeded"],
+    ]);
+  });
+
+  it("an older runner's late hooks record nothing on the newer run", () => {
+    uploadRunStarted({ matchId: "M1", token: GEN2, videoId: "V2", offsetBytes: 0, totalBytes: SIZE, trigger: "start" });
+    jest.setSystemTime(Date.now() + UPLOAD_EVENT_PROGRESS_INTERVAL_MS);
+    startAttempt("M1", "V1", 1, GEN1);
+    uploadProgress("M1", GEN1, 5, SIZE);
+    uploadStalled({ matchId: "M1", token: GEN1, idleMs: 1, attempt: 1 });
+    uploadAttemptFailed({ matchId: "M1", token: GEN1, httpStatus: 500, errorCode: "server", retryable: true, attempt: 1 });
+    uploadAttemptSucceeded("M1", GEN1);
+    uploadTransportChanged("M1", GEN1, "background");
+    uploadParked({
+      matchId: "M1",
+      token: GEN1,
+      videoId: "V1",
+      offsetBytes: 0,
+      totalBytes: SIZE,
+      errorCode: "server",
+      httpStatus: 500,
+      phase: "bytes",
+      disposition: "paused",
+    });
+    // A late run start from the older runner does not replace the newer one either.
+    uploadRunStarted({ matchId: "M1", token: GEN1, videoId: "V1", offsetBytes: 0, totalBytes: SIZE, trigger: "resume" });
+    expect(__peekUploadEventsForTests()).toEqual([]);
+    // Gen 2's run is still open and records.
+    startAttempt("M1", "V2", 1, GEN2);
+    expect(__peekUploadEventsForTests().map((e) => [e.video_id, e.event])).toEqual([["V2", "attempt_started"]]);
+  });
+
+  it("the matching token ends the run; null ends whatever the match has", () => {
+    startAttempt("M1", "V1", 1, GEN2);
+    uploadRunEnded("M1", GEN2);
+    uploadStalled({ matchId: "M1", token: GEN2, idleMs: 1, attempt: 1 });
+    startAttempt("M2", "V2", 1, 7);
+    uploadRunEnded("M2", null);
+    uploadStalled({ matchId: "M2", token: 7, idleMs: 1, attempt: 1 });
+    expect(__peekUploadEventsForTests().map((e) => e.event)).toEqual(["attempt_started", "attempt_started"]);
+  });
+});
+
+describe("transport changes (for slice 4C)", () => {
+  it("records transport_switched with the transport it left; later events carry the new one", () => {
+    startAttempt();
+    uploadTransportChanged("M1", T, "background");
+    uploadTransportChanged("M1", T, "background"); // unchanged: nothing
+    uploadStalled({ matchId: "M1", token: T, idleMs: 1, attempt: 1 });
+    const events = __peekUploadEventsForTests();
+    expect(events.map((e) => [e.event, e.transport])).toEqual([
+      ["attempt_started", "tus"],
+      ["transport_switched", "background"],
+      ["stalled", "background"],
+    ]);
+    expect(events[1].detail).toEqual({ from: "tus" });
+  });
+
+  it("a new run starts on tus again", () => {
+    startAttempt();
+    uploadTransportChanged("M1", T, "background");
+    uploadRunEnded("M1", T);
+    startAttempt("M1", "V1", 1, T + 1);
+    expect(__peekUploadEventsForTests().at(-1)?.transport).toBe("tus");
+  });
+});
+
+describe("a hung send never freezes delivery", () => {
+  it("a never-resolving rpc times out, and a later flush still sends the batch", async () => {
+    setUploadEventAccount("A1");
+    await settle();
+    mockRpc.mockReset().mockImplementation(() => new Promise(() => undefined));
+    startAttempt();
+    const hung = flushUploadEvents();
+    await settle();
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+    // The send's own timeout (shared `logUploadEvents`) settles it.
+    await settle(LOG_UPLOAD_EVENTS_TIMEOUT_MS);
+    await hung;
+    // The timed-out batch went back in the buffer.
+    expect(__peekUploadEventsForTests().map((e) => e.event)).toEqual(["attempt_started"]);
+    mockRpc.mockReset().mockResolvedValue(OK);
+    await flushUploadEvents();
+    expect(sentEvents().map((e) => e.event)).toEqual(["attempt_started"]);
+    expect(__peekUploadEventsForTests()).toEqual([]);
+  });
+
+  it("the watchdog gives up on a flush stuck past 30 s; its late answer is ignored", async () => {
+    setUploadEventAccount("A1");
+    await settle();
+    let answerFirst: (v: unknown) => void = () => undefined;
+    mockRpc.mockReset().mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          answerFirst = resolve;
+        }),
+    );
+    startAttempt();
+    void flushUploadEvents();
+    await settle();
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+    // Still in flight: a flush now stands down.
+    await flushUploadEvents();
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+    // The clock moves past the watchdog without the send's own timer firing
+    // (a suspended JS thread, a timer that never ran).
+    jest.setSystemTime(Date.now() + UPLOAD_EVENT_FLUSH_WATCHDOG_MS + 1);
+    mockRpc.mockResolvedValue(OK);
+    await flushUploadEvents();
+    expect(mockRpc).toHaveBeenCalledTimes(2);
+    expect(sentBatches()[1].map((e) => e.event)).toEqual(["attempt_started"]);
+    expect(__peekUploadEventsForTests()).toEqual([]);
+    // The stuck send finally answers "no answer": nothing is requeued twice.
+    answerFirst(NETWORK);
+    await settle();
+    expect(__peekUploadEventsForTests()).toEqual([]);
+    // And delivery carries on.
+    uploadStalled({ matchId: "M1", token: T, idleMs: 1, attempt: 1 });
+    await flushUploadEvents();
+    expect(sentEvents().map((e) => e.event)).toEqual(["attempt_started", "attempt_started", "stalled"]);
+  });
+});
+
+describe("the interval", () => {
+  it("prunes runs whose end was missed, and stops once none is open", async () => {
+    setUploadEventAccount("A1");
+    startAttempt();
+    await settle();
+    mockRpc.mockClear();
+    // The run's end is never reported; past the idle window the tick forgets it.
+    await settle(UPLOAD_EVENT_RUN_IDLE_MS + UPLOAD_EVENT_FLUSH_INTERVAL_MS);
+    uploadStalled({ matchId: "M1", token: T, idleMs: 1, attempt: 1 });
+    expect(__peekUploadEventsForTests()).toEqual([]);
+    expect(jest.getTimerCount()).toBe(0);
   });
 });

@@ -624,35 +624,83 @@ export interface UploadEventRecord {
 export const UPLOAD_EVENTS_MAX_PER_CALL = 50;
 
 /**
- * What a `log_upload_events` call came to: `ok` taken; `missing` a backend
- * without the function (PGRST202 / 42883 / 404); `network` no answer at all
- * (offline, a dropped socket: postgrest-js reports status 0), worth sending
- * again; `rejected` any other answer, not worth sending again.
+ * What a `log_upload_events` call came to:
+ *   - `ok` taken;
+ *   - `missing` a backend without the function (PGRST202 / 42883 / 404);
+ *   - `network` worth sending again: no answer at all (offline, a dropped
+ *     socket or our own timeout: postgrest-js reports those as status 0), a
+ *     server error (5xx) or a rate limit (429);
+ *   - `unauthorized` the session was refused (401, or 42501): worth a few
+ *     more tries, since the token may have been mid-refresh;
+ *   - `rejected` any other answer (a 4xx such as 22023 validation), not worth
+ *     sending again.
  */
-export type LogUploadEventsOutcome = "ok" | "missing" | "network" | "rejected";
+export type LogUploadEventsOutcome = "ok" | "missing" | "network" | "unauthorized" | "rejected";
 
-type UntypedRpc = (
-  fn: string,
-  args: Record<string, unknown>,
-) => PromiseLike<{ error: PostgrestError | null; status?: number }>;
+/** A `log_upload_events` call that has not answered in this long is given up on (and counted as `network`). */
+export const LOG_UPLOAD_EVENTS_TIMEOUT_MS = 15_000;
+
+type RpcAnswer = { error: PostgrestError | null; status?: number };
+/** The rpc builder as far as this call needs it: awaitable, and abortable when the client supports it. */
+type RpcBuilder = PromiseLike<RpcAnswer> & { abortSignal?: (signal: AbortSignal) => PromiseLike<RpcAnswer> };
+type UntypedRpc = (fn: string, args: Record<string, unknown>) => RpcBuilder;
+
+function outcomeOf({ error, status }: RpcAnswer): LogUploadEventsOutcome {
+  if (!error) return "ok";
+  if (error.code === "PGRST202" || error.code === "42883" || status === 404) return "missing";
+  if (status === 0) return "network";
+  if (status != null && (status === 429 || status >= 500)) return "network";
+  if (status === 401 || error.code === "42501") return "unauthorized";
+  return "rejected";
+}
+
+function isAbort(err: unknown): boolean {
+  const e = err as { name?: unknown; code?: unknown } | null;
+  return e?.name === "AbortError" || e?.code === "ABORT_ERR";
+}
 
 /**
- * Send a batch of upload events. Never throws. The function is not in the
- * generated types until jr_be 1A lands (then `npm run db:types` and drop
- * the cast).
+ * Send a batch of upload events. Never throws, and always settles within
+ * `timeoutMs`: the request is aborted then (`.abortSignal`), and a call that
+ * still has not settled (an auth refresh that never returns, a client
+ * without abort support) is answered `network` all the same. The function
+ * is not in the generated types until jr_be 1A lands (then `npm run
+ * db:types` and drop the cast).
  */
-export async function logUploadEvents(supabase: Client, events: UploadEventRecord[]): Promise<LogUploadEventsOutcome> {
+export async function logUploadEvents(
+  supabase: Client,
+  events: UploadEventRecord[],
+  opts: { timeoutMs?: number } = {},
+): Promise<LogUploadEventsOutcome> {
   if (events.length === 0) return "ok";
+  const timeoutMs = opts.timeoutMs ?? LOG_UPLOAD_EVENTS_TIMEOUT_MS;
+  let timer: ReturnType<typeof setTimeout> | null = null;
   try {
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
     const rpc = (supabase.rpc as unknown as UntypedRpc).bind(supabase);
-    const { error, status } = await rpc("log_upload_events", { p_events: events.slice(0, UPLOAD_EVENTS_MAX_PER_CALL) });
-    if (!error) return "ok";
-    if (error.code === "PGRST202" || error.code === "42883" || status === 404) return "missing";
-    if (status === 0) return "network";
-    return "rejected";
-  } catch {
+    const builder = rpc("log_upload_events", { p_events: events.slice(0, UPLOAD_EVENTS_MAX_PER_CALL) });
+    const request: PromiseLike<RpcAnswer> =
+      controller && typeof builder?.abortSignal === "function" ? builder.abortSignal(controller.signal) : builder;
+    const timedOut = new Promise<"timeout">((resolve) => {
+      timer = setTimeout(() => {
+        try {
+          controller?.abort();
+        } catch {
+          /* nothing to abort */
+        }
+        resolve("timeout");
+      }, timeoutMs);
+    });
+    const answer = await Promise.race([Promise.resolve(request), timedOut]);
+    if (answer === "timeout") return "network";
+    return outcomeOf(answer);
+  } catch (err) {
+    // An abort that surfaced as a throw is our own timeout: send again.
+    if (isAbort(err)) return "network";
     // Not an answer and not a dropped socket (postgrest-js reports those as
     // status 0): a bug. Sending it again would only repeat it.
     return "rejected";
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }

@@ -141,8 +141,11 @@ jest.mock("@/lib/analytics", () => ({
     mockTrack(...a);
   },
 }));
-// The server-side upload event log (jits-oibe.2) is doubled here: its own
-// suite covers buffering and sending; this one pins the hook points.
+// The server-side upload event log (jits-oibe.2) is observed here: its own
+// suite covers buffering and sending; this one pins the hook points. Each
+// hook is a spy that, while `mockEventLogReal.on` is set, also calls the REAL
+// module (the supersede test below runs the real event log end to end).
+const mockEventLogReal = { on: false };
 const mockEventLog = {
   uploadRunStarted: jest.fn(),
   uploadAttemptStarted: jest.fn(),
@@ -152,6 +155,7 @@ const mockEventLog = {
   uploadAttemptSucceeded: jest.fn(),
   uploadParked: jest.fn(),
   uploadRunEnded: jest.fn(),
+  uploadTransportChanged: jest.fn(),
 };
 jest.mock("@/lib/video/upload-event-log", () => {
   // Deferred: the factory runs before the const above is initialised.
@@ -164,10 +168,22 @@ jest.mock("@/lib/video/upload-event-log", () => {
     "uploadAttemptSucceeded",
     "uploadParked",
     "uploadRunEnded",
+    "uploadTransportChanged",
   ] as const;
-  return Object.fromEntries(
-    names.map((n) => [n, (...a: unknown[]) => (mockEventLog[n] as jest.Mock)(...a)]),
-  );
+  const actual = jest.requireActual("@/lib/video/upload-event-log") as Record<string, (...a: unknown[]) => unknown>;
+  return {
+    ...actual,
+    ...Object.fromEntries(
+      names.map((n) => [
+        n,
+        (...a: unknown[]) => {
+          (mockEventLog[n] as jest.Mock)(...a);
+          if (mockEventLogReal.on) return actual[n](...a);
+          return undefined;
+        },
+      ]),
+    ),
+  };
 });
 jest.mock("@/lib/error-tracking/sentry", () => ({
   captureException: (...a: unknown[]) => mockCaptureException(...a),
@@ -211,6 +227,7 @@ import { __resetUploadTelemetry } from "@/lib/video/upload-telemetry";
 import { __resetAiConsentForTests } from "@/lib/moderation/ai-consent";
 import { __resetReminderDismissalsForTests, wasReminderDismissedHere } from "@/lib/video/reminder-dismissals";
 import { dismissMatchUploadReminder } from "@/lib/video/upload-control";
+import { __peekUploadEventsForTests, __resetUploadEventLogForTests } from "@/lib/video/upload-event-log";
 
 const SIZE = 600_000_000;
 
@@ -3076,21 +3093,24 @@ describe("upload event log hooks (jits-oibe.2)", () => {
     await expect(startMatchVideoUpload(START)).resolves.toEqual({ ok: true, videoId: "VID-1" });
     expect(mockEventLog.uploadRunStarted).toHaveBeenCalledWith({
       matchId: "M1",
+      token: expect.any(Number),
       videoId: null,
       offsetBytes: 0,
       totalBytes: SIZE,
       trigger: "start",
     });
+    const token = mockEventLog.uploadRunStarted.mock.calls[0][0].token;
     expect(mockEventLog.uploadAttemptStarted).toHaveBeenCalledWith({
       matchId: "M1",
+      token,
       videoId: "VID-1",
       offsetBytes: 0,
       totalBytes: SIZE,
       attempt: 1,
     });
-    expect(mockEventLog.uploadProgress).toHaveBeenCalledWith("M1", SIZE / 2, SIZE);
-    expect(mockEventLog.uploadAttemptSucceeded).toHaveBeenCalledWith("M1");
-    expect(mockEventLog.uploadRunEnded).toHaveBeenCalledWith("M1");
+    expect(mockEventLog.uploadProgress).toHaveBeenCalledWith("M1", token, SIZE / 2, SIZE);
+    expect(mockEventLog.uploadAttemptSucceeded).toHaveBeenCalledWith("M1", token);
+    expect(mockEventLog.uploadRunEnded).toHaveBeenCalledWith("M1", token);
     expect(mockEventLog.uploadParked).not.toHaveBeenCalled();
     expect(tracked("video_upload_started")).toEqual([{ match_id: "M1", trigger: "start" }]);
   });
@@ -3100,7 +3120,7 @@ describe("upload event log hooks (jits-oibe.2)", () => {
     await startMatchVideoUpload(START);
     expect(mockEventLog.uploadAttemptFailed).toHaveBeenCalledTimes(1);
     const arg = mockEventLog.uploadAttemptFailed.mock.calls[0][0];
-    expect(arg).toMatchObject({ matchId: "M1", httpStatus: 503, retryable: true, attempt: 1 });
+    expect(arg).toMatchObject({ matchId: "M1", token: expect.any(Number), httpStatus: 503, retryable: true, attempt: 1 });
     expect(typeof arg.errorCode).toBe("string");
     expect(arg.errorCode).not.toContain("http");
     expect(mockEventLog.uploadAttemptStarted).toHaveBeenCalledTimes(2);
@@ -3112,6 +3132,7 @@ describe("upload event log hooks (jits-oibe.2)", () => {
     expect(mockEventLog.uploadParked).toHaveBeenCalledTimes(1);
     expect(mockEventLog.uploadParked.mock.calls[0][0]).toMatchObject({
       matchId: "M1",
+      token: mockEventLog.uploadRunStarted.mock.calls[0][0].token,
       videoId: "VID-1",
       httpStatus: 403,
       phase: "bytes",
@@ -3125,6 +3146,7 @@ describe("upload event log hooks (jits-oibe.2)", () => {
     await flush();
     expect(mockEventLog.uploadRunStarted).toHaveBeenCalledWith({
       matchId: "M1",
+      token: expect.any(Number),
       videoId: "VID-9",
       offsetBytes: 1000,
       totalBytes: SIZE,
@@ -3153,7 +3175,12 @@ describe("upload event log hooks (jits-oibe.2)", () => {
       jest.advanceTimersByTime(1);
       await microtasks();
       await expect(running).resolves.toEqual({ ok: true, videoId: "VID-1" });
-      expect(mockEventLog.uploadStalled).toHaveBeenCalledWith({ matchId: "M1", idleMs: UPLOAD_STALL_TIMEOUT_MS, attempt: 1 });
+      expect(mockEventLog.uploadStalled).toHaveBeenCalledWith({
+        matchId: "M1",
+        token: mockEventLog.uploadRunStarted.mock.calls[0][0].token,
+        idleMs: UPLOAD_STALL_TIMEOUT_MS,
+        attempt: 1,
+      });
       expect(tracked("video_upload_stalled")).toEqual([{ match_id: "M1", attempt: 1 }]);
     } finally {
       jest.useRealTimers();
@@ -3173,6 +3200,117 @@ describe("upload event log hooks (jits-oibe.2)", () => {
     await flush();
     stopMatchVideoUploadsForSignOut();
     await running;
-    expect(mockEventLog.uploadRunEnded).toHaveBeenCalledWith("M1");
+    expect(mockEventLog.uploadRunEnded).toHaveBeenCalledWith("M1", mockEventLog.uploadRunStarted.mock.calls[0][0].token);
+  });
+
+  const SECOND = { ...START, fileUri: "file://cache/clip2.mp4", storagePath: "M1/A1/1700000009999.mp4" };
+
+  it("a superseded stall watchdog still aborts its own transfer but logs and tracks nothing", async () => {
+    jest.useFakeTimers();
+    try {
+      // Gen 1 hangs; its abort is counted, not acted on, so it is still hung when its watchdog fires.
+      const gen1Abort = jest.fn();
+      let failGen1: (e: Error) => void = () => undefined;
+      mockUploadFileResumable
+        .mockImplementationOnce(
+          (opts: { onAbortHandle?: (a: () => void) => void }) =>
+            new Promise<void>((_res, rej) => {
+              failGen1 = rej;
+              opts.onAbortHandle?.(gen1Abort);
+            }),
+        )
+        .mockResolvedValueOnce(undefined);
+      const firstRun = startMatchVideoUpload(START);
+      await microtasks();
+      const secondRun = startMatchVideoUpload(SECOND);
+      await microtasks();
+      await expect(secondRun).resolves.toEqual({ ok: true, videoId: "VID-1" });
+      // The supersede itself aborted gen 1 once.
+      expect(gen1Abort).toHaveBeenCalledTimes(1);
+
+      jest.advanceTimersByTime(UPLOAD_STALL_TIMEOUT_MS + STALL_CHECK_INTERVAL_MS);
+      await microtasks();
+      // The watchdog's abort is unconditional ...
+      expect(gen1Abort).toHaveBeenCalledTimes(2);
+      // ... but a runner that no longer owns the match records nothing.
+      expect(mockEventLog.uploadStalled).not.toHaveBeenCalled();
+      expect(tracked("video_upload_stalled")).toEqual([]);
+
+      failGen1(new Error("Upload aborted"));
+      await microtasks();
+      await firstRun;
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+describe("the REAL event log across a supersede (jits-oibe.2)", () => {
+  beforeEach(() => {
+    __resetUploadEventLogForTests();
+    mockEventLogReal.on = true;
+    mockFinalizeRow.mockResolvedValue({ outcome: "landed", status: "ready" });
+  });
+  afterEach(() => {
+    mockEventLogReal.on = false;
+    __resetUploadEventLogForTests();
+    jest.restoreAllMocks();
+  });
+
+  it("gen 1's superseded drop never ends gen 2's run: gen 2's progress and attempt_succeeded are still recorded", async () => {
+    const SECOND = { ...START, fileUri: "file://cache/clip2.mp4", storagePath: "M1/A1/1700000009999.mp4" };
+    // Each recording reserves its own row, so the two runs are told apart by video id.
+    mockReserveRow
+      .mockImplementationOnce(async (p: { storagePath: string }) => ({
+        id: "VID-A", status: "uploading", storagePath: p.storagePath, failureCode: null, resumed: false, outcome: "reserved", previousStoragePath: null,
+      }))
+      .mockImplementationOnce(async (p: { storagePath: string }) => ({
+        id: "VID-B", status: "uploading", storagePath: p.storagePath, failureCode: null, resumed: false, outcome: "reserved", previousStoragePath: null,
+      }));
+    // Gen 1's transfer registers no abort (the getSession window), so it
+    // outlives the supersede and only fails once gen 2 is mid-transfer.
+    let failGen1: (e: Error) => void = () => undefined;
+    let gen2: { onProgress?: (a: number, b: number) => void } | null = null;
+    let finishGen2: () => void = () => undefined;
+    mockUploadFileResumable
+      .mockImplementationOnce(
+        () =>
+          new Promise<void>((_res, rej) => {
+            failGen1 = rej;
+          }),
+      )
+      .mockImplementationOnce(
+        (opts: { onProgress?: (a: number, b: number) => void; onAbortHandle?: (a: () => void) => void }) =>
+          new Promise<void>((res) => {
+            gen2 = opts;
+            finishGen2 = res;
+          }),
+      );
+
+    const firstRun = startMatchVideoUpload(START);
+    await flush();
+    const secondRun = startMatchVideoUpload(SECOND);
+    await flush();
+    expect(gen2).not.toBeNull();
+
+    // Gen 1 wakes AFTER gen 2 opened its run, and drops as superseded.
+    failGen1(new Error("Network request failed"));
+    await firstRun;
+    await flush();
+    const dropped = mockEventLog.uploadRunEnded.mock.calls.find(([, t]) => t === mockEventLog.uploadRunStarted.mock.calls[0][0].token);
+    expect(dropped).toBeDefined();
+
+    // Past the progress throttle, then the last byte lands.
+    const later = Date.now() + 31_000;
+    jest.spyOn(Date, "now").mockReturnValue(later);
+    (gen2 as { onProgress?: (a: number, b: number) => void } | null)?.onProgress?.(SIZE / 2, SIZE);
+    finishGen2();
+    await expect(secondRun).resolves.toEqual({ ok: true, videoId: "VID-B" });
+
+    const events = __peekUploadEventsForTests();
+    const gen2Events = events.filter((e) => e.video_id === "VID-B").map((e) => e.event);
+    expect(gen2Events).toEqual(["attempt_started", "progress", "attempt_succeeded"]);
+    // Gen 1 recorded its attempt and nothing after it lost the match.
+    expect(events.filter((e) => e.video_id === "VID-A").map((e) => e.event)).toEqual(["attempt_started"]);
   });
 });

@@ -5,7 +5,7 @@ import { httpClassOf, type UploadErrorClass } from "./upload-errors";
 import { captureNetworkClassOf, type CaptureBitrateDecision, type CaptureGeoCell } from "./capture-bitrate";
 import { recordThroughputSample, throughputHistoryGeneration, throughputSampleFromRun } from "./capture-bitrate-history";
 import type { PersistedCaptureBitrate } from "./upload-persistence";
-import { uploadRunEnded } from "./upload-event-log";
+import { uploadRunEnded, type UploadRunToken } from "./upload-event-log";
 
 /**
  * Match-video upload telemetry (jits-n2im.7).
@@ -283,9 +283,14 @@ export async function trackUploaded(info: {
   captureBitrate?: PersistedCaptureBitrate | null;
   /** The face-off's coarse cell (E13): only for the throughput sample, never in the event. */
   captureGeoCell?: CaptureGeoCell | null;
+  /**
+   * The runner's generation, so the server-side event log ends only this
+   * run (jits-oibe.2). Left out, it ends whatever run the match has.
+   */
+  runToken?: UploadRunToken | null;
 }): Promise<void> {
   // The server-side event log's run ends here too (jits-oibe.2).
-  uploadRunEnded(info.matchId);
+  uploadRunEnded(info.matchId, info.runToken ?? null);
   const done = finish(info.matchId);
   let networkType: string | null = null;
   let cellularGeneration: string | null = null;
@@ -353,10 +358,15 @@ export async function trackUploaded(info: {
   }
 }
 
-/** A run that was superseded, stopped by sign-out, or abandoned: forget it quietly. */
-export function trackRunDropped(matchId: string, why: string): void {
-  // Every drop path ends the server-side event log's run too (jits-oibe.2).
-  uploadRunEnded(matchId);
+/**
+ * A run that was superseded, stopped by sign-out, or abandoned: forget it
+ * quietly. `runToken` is the dropping runner's generation (null: no runner,
+ * e.g. an expiry sweep or a Discard).
+ */
+export function trackRunDropped(matchId: string, why: string, runToken: UploadRunToken | null): void {
+  // The server-side event log's run ends too, but only the dropping runner's
+  // own: a superseded runner must never end the newer runner's run (jits-oibe.2).
+  uploadRunEnded(matchId, runToken);
   if (!runs.has(matchId)) return;
   runs.delete(matchId);
   crumb(`upload run dropped (${why})`, { matchId });

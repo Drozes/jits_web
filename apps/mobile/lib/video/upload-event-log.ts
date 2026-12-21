@@ -32,9 +32,17 @@ import type { Database } from "@jits/shared/types/database";
  *   - the buffer is persisted (debounced, and at once on background), so
  *     events recorded just before iOS suspends the app are sent on the next
  *     launch or foreground;
- *   - a batch the server answered with an error, or a backend without the
- *     function, is dropped; only a batch that got no answer at all (offline)
- *     is kept for the next flush;
+ *   - a send never holds delivery up: the call times out at 15 s (shared
+ *     `logUploadEvents`), and a flush still marked in flight after
+ *     UPLOAD_EVENT_FLUSH_WATCHDOG_MS is given up on and its batch requeued;
+ *   - a batch that got no answer, a 5xx or a 429 is kept for the next flush;
+ *     a refused session (401 / 42501) is kept for UPLOAD_EVENT_AUTH_RETRIES
+ *     flushes (the token may have been mid-refresh); a backend without the
+ *     function keeps it too (bounded by the buffer cap) and pauses sends for
+ *     30 minutes; only a validation refusal (4xx such as 22023) drops it;
+ *   - runs are scoped by a token (the manager's runner generation): a
+ *     superseded runner's late call never touches, and never ends, the
+ *     newer runner's run;
  *   - each event is kept with the athlete who recorded it and only sent
  *     under that athlete's session (another account on the phone keeps
  *     them for when the first signs back in).
@@ -57,6 +65,10 @@ export const UPLOAD_EVENT_PERSIST_DEBOUNCE_MS = 2_000;
 export const UPLOAD_EVENT_RPC_MISSING_BACKOFF_MS = 30 * 60_000;
 /** An open run with no event for this long is forgotten (a missed end). */
 export const UPLOAD_EVENT_RUN_IDLE_MS = 15 * 60_000;
+/** A flush still in flight after this long is given up on (its batch goes back in the buffer). */
+export const UPLOAD_EVENT_FLUSH_WATCHDOG_MS = 30_000;
+/** A batch whose session was refused (401 / 42501) is tried this many flushes in all, then dropped. */
+export const UPLOAD_EVENT_AUTH_RETRIES = 3;
 /** Most runs tracked at once. */
 export const UPLOAD_EVENT_RUNS_MAX = 8;
 /** AsyncStorage key for the buffer. Exported for the tests. */
@@ -76,9 +88,18 @@ interface Entry {
   /** The athlete signed in when it was recorded (never sent). */
   owner: string | null;
   e: UploadEventRecord;
+  /** Flushes whose session the server refused so far (never sent). */
+  authFails?: number;
 }
 
+/**
+ * Identifies one run of one match: the upload manager's runner generation.
+ * A newer recording on the same match has a larger token.
+ */
+export type UploadRunToken = number;
+
 interface RunCtx {
+  token: UploadRunToken;
   videoId: string | null;
   attemptId: string;
   offset: number | null;
@@ -93,6 +114,10 @@ interface RunCtx {
 let buffer: Entry[] = [];
 let inFlight: Entry[] = [];
 let flushing = false;
+/** When the in-flight flush started (the watchdog's clock). */
+let flushStartedAt = 0;
+/** Bumped per flush and when the watchdog gives one up: a stale send's answer is ignored. */
+let flushSeq = 0;
 let account: string | null = null;
 let loaded = false;
 let loading: Promise<void> | null = null;
@@ -300,7 +325,11 @@ function ensureLoaded(): Promise<void> {
       const raw = await AsyncStorage.getItem(UPLOAD_EVENT_STORAGE_KEY);
       const parsed: unknown = raw ? JSON.parse(raw) : [];
       if (Array.isArray(parsed)) {
-        stored = parsed.filter(isEntry).map((x) => ({ owner: typeof x.owner === "string" ? x.owner : null, e: x.e }));
+        stored = parsed.filter(isEntry).map((x) => ({
+          owner: typeof x.owner === "string" ? x.owner : null,
+          e: x.e,
+          ...(typeof x.authFails === "number" && x.authFails > 0 ? { authFails: x.authFails } : {}),
+        }));
       }
     } catch {
       stored = [];
@@ -325,7 +354,11 @@ function flushSoon(): void {
 
 function startInterval(): void {
   if (intervalTimer) return;
-  intervalTimer = setInterval(() => void flushUploadEvents(), UPLOAD_EVENT_FLUSH_INTERVAL_MS);
+  intervalTimer = setInterval(() => {
+    // Forget runs whose end was missed; the last one gone stops this interval.
+    guard(() => pruneRuns(Date.now()));
+    void flushUploadEvents();
+  }, UPLOAD_EVENT_FLUSH_INTERVAL_MS);
 }
 
 function stopInterval(): void {
@@ -338,14 +371,29 @@ function sendable(entry: Entry): boolean {
   return entry.owner == null || entry.owner === account;
 }
 
+/** The watchdog: a send that never settled is given up on, and its batch goes back in front. */
+function releaseStuckFlush(): void {
+  buffer = [...inFlight, ...buffer];
+  inFlight = [];
+  flushing = false;
+  flushSeq += 1; // its answer, if it ever comes, is ignored
+  trim();
+  schedulePersist();
+}
+
 /**
  * Send what the signed-in athlete has buffered, one batch at a time. Never
  * throws and never rejects. Exported for the bootstrap and the tests; the
  * upload path never awaits it.
  */
 export async function flushUploadEvents(): Promise<void> {
+  let seq = -1;
   try {
-    if (flushing || !account) return;
+    if (flushing) {
+      if (Date.now() - flushStartedAt < UPLOAD_EVENT_FLUSH_WATCHDOG_MS) return;
+      releaseStuckFlush();
+    }
+    if (!account) return;
     if (Date.now() < rpcMissingUntil) return;
     await ensureLoaded();
     if (flushing || !account) return;
@@ -359,27 +407,48 @@ export async function flushUploadEvents(): Promise<void> {
     buffer = rest;
     inFlight = batch;
     flushing = true;
+    flushStartedAt = Date.now();
+    seq = ++flushSeq;
     let outcome: LogUploadEventsOutcome = "rejected";
     try {
       const client = getClient();
       outcome = client ? await logUploadEvents(client, batch.map((x) => x.e)) : "network";
     } catch {
       outcome = "rejected";
-    } finally {
-      flushing = false;
-      inFlight = [];
     }
+    // The watchdog gave up on this send and requeued its batch: whatever it
+    // came to, the batch is already back in the buffer (at least once).
+    if (seq !== flushSeq) return;
+    flushing = false;
+    inFlight = [];
     if (outcome === "network") {
-      // No answer: put them back in front, still bounded.
+      // No answer, a 5xx or a 429: put them back in front, still bounded.
       buffer = [...batch, ...buffer];
       trim();
     } else if (outcome === "missing") {
+      // A backend without the function yet: keep them for when it has it.
+      buffer = [...batch, ...buffer];
+      trim();
       rpcMissingUntil = Date.now() + UPLOAD_EVENT_RPC_MISSING_BACKOFF_MS;
+    } else if (outcome === "unauthorized") {
+      // The token may have been mid-refresh: a few more flushes, then drop.
+      const kept: Entry[] = [];
+      for (const entry of batch) {
+        const authFails = (entry.authFails ?? 0) + 1;
+        if (authFails < UPLOAD_EVENT_AUTH_RETRIES) kept.push({ ...entry, authFails });
+      }
+      buffer = [...kept, ...buffer];
+      trim();
     }
     schedulePersist();
     if (outcome === "ok" && buffer.some(sendable)) flushSoon();
   } catch {
-    flushing = false;
+    // Only this flush's own state; anything else stuck is the watchdog's.
+    if (seq !== -1 && seq === flushSeq) {
+      if (inFlight.length > 0) buffer = [...inFlight, ...buffer];
+      inFlight = [];
+      flushing = false;
+    }
   }
 }
 
@@ -387,9 +456,16 @@ export async function flushUploadEvents(): Promise<void> {
 // runs
 // ---------------------------------------------------------------------------
 
-function openRun(matchId: string, videoId: string | null, offset: number | null, total: number | null): RunCtx {
+function openRun(
+  matchId: string,
+  token: UploadRunToken,
+  videoId: string | null,
+  offset: number | null,
+  total: number | null,
+): RunCtx {
   const now = Date.now();
   const ctx: RunCtx = {
+    token,
     videoId,
     attemptId: newId(),
     offset,
@@ -406,8 +482,37 @@ function openRun(matchId: string, videoId: string | null, offset: number | null,
   return ctx;
 }
 
-function closeRun(matchId: string): void {
-  if (!runs.delete(matchId)) return;
+/** The open run of `matchId` if it is `token`'s; null for any other runner (a superseded one). */
+function ctxFor(matchId: string, token: UploadRunToken): RunCtx | null {
+  const ctx = runs.get(matchId);
+  return ctx && ctx.token === token ? ctx : null;
+}
+
+/**
+ * `token`'s run, opened if the match has none (or only an older runner's).
+ * Null when a newer runner owns the match: a superseded call records nothing.
+ */
+function ctxOrOpen(
+  matchId: string,
+  token: UploadRunToken,
+  videoId: string | null,
+  offset: number | null,
+  total: number | null,
+): RunCtx | null {
+  const ctx = runs.get(matchId);
+  if (ctx) {
+    if (ctx.token === token) return ctx;
+    if (token < ctx.token) return null;
+  }
+  return openRun(matchId, token, videoId, offset, total);
+}
+
+/** Ends `token`'s run (any run of the match when `token` is null). Never a newer runner's. */
+function closeRun(matchId: string, token: UploadRunToken | null): void {
+  const ctx = runs.get(matchId);
+  if (!ctx) return;
+  if (token != null && ctx.token !== token) return;
+  runs.delete(matchId);
   if (runs.size === 0) {
     stopInterval();
     flushSoon();
@@ -416,17 +521,21 @@ function closeRun(matchId: string): void {
 
 /**
  * A run started (fresh recording, automatic resume, manual retry). A resume
- * or retry is the `resumed` event; its id is the first attempt's id.
+ * or retry is the `resumed` event; its id is the first attempt's id. `token`
+ * is the runner's generation: every later hook for this run passes it.
  */
 export function uploadRunStarted(info: {
   matchId: string;
+  token: UploadRunToken;
   videoId: string | null;
   offsetBytes: number;
   totalBytes: number;
   trigger: "start" | "resume" | "retry";
 }): void {
   guard(() => {
-    const ctx = openRun(info.matchId, info.videoId, info.offsetBytes, info.totalBytes);
+    const existing = runs.get(info.matchId);
+    if (existing && existing.token > info.token) return; // a newer runner already owns the match
+    const ctx = openRun(info.matchId, info.token, info.videoId, info.offsetBytes, info.totalBytes);
     if (info.trigger !== "start") record(ctx, "resumed", { detail: { trigger: info.trigger } });
   });
 }
@@ -434,15 +543,17 @@ export function uploadRunStarted(info: {
 /** A byte attempt is about to start (one `uploadFileResumable` call). */
 export function uploadAttemptStarted(info: {
   matchId: string;
+  token: UploadRunToken;
   videoId: string | null;
   offsetBytes: number;
   totalBytes: number;
   attempt: number;
 }): void {
   guard(() => {
-    let ctx = runs.get(info.matchId);
-    if (!ctx) ctx = openRun(info.matchId, info.videoId, info.offsetBytes, info.totalBytes);
-    else if (ctx.attemptIdUsed) ctx.attemptId = newId();
+    const had = ctxFor(info.matchId, info.token);
+    const ctx = had ?? ctxOrOpen(info.matchId, info.token, info.videoId, info.offsetBytes, info.totalBytes);
+    if (!ctx) return;
+    if (had && ctx.attemptIdUsed) ctx.attemptId = newId();
     ctx.attemptIdUsed = true;
     ctx.videoId = info.videoId ?? ctx.videoId;
     ctx.offset = info.offsetBytes;
@@ -453,9 +564,9 @@ export function uploadAttemptStarted(info: {
 }
 
 /** Server-confirmed bytes moved. The hot path: a map read and a clock read unless a window has passed. */
-export function uploadProgress(matchId: string, sentBytes: number, totalBytes: number): void {
+export function uploadProgress(matchId: string, token: UploadRunToken, sentBytes: number, totalBytes: number): void {
   guard(() => {
-    const ctx = runs.get(matchId);
+    const ctx = ctxFor(matchId, token);
     if (!ctx) return;
     ctx.offset = sentBytes;
     ctx.total = totalBytes;
@@ -467,9 +578,9 @@ export function uploadProgress(matchId: string, sentBytes: number, totalBytes: n
 }
 
 /** The stall watchdog fired: no progress for `idleMs`; the attempt is being aborted. */
-export function uploadStalled(info: { matchId: string; idleMs: number; attempt: number }): void {
+export function uploadStalled(info: { matchId: string; token: UploadRunToken; idleMs: number; attempt: number }): void {
   guard(() => {
-    const ctx = runs.get(info.matchId);
+    const ctx = ctxFor(info.matchId, info.token);
     if (!ctx) return;
     record(ctx, "stalled", { detail: { idle_ms: info.idleMs, attempt: info.attempt } });
   });
@@ -478,13 +589,14 @@ export function uploadStalled(info: { matchId: string; idleMs: number; attempt: 
 /** A byte attempt failed. `errorCode` is a closed-set class, never message text. */
 export function uploadAttemptFailed(info: {
   matchId: string;
+  token: UploadRunToken;
   httpStatus: number | null;
   errorCode: string;
   retryable: boolean;
   attempt: number;
 }): void {
   guard(() => {
-    const ctx = runs.get(info.matchId);
+    const ctx = ctxFor(info.matchId, info.token);
     if (!ctx) return;
     record(ctx, "attempt_failed", {
       http_status: info.httpStatus,
@@ -495,18 +607,34 @@ export function uploadAttemptFailed(info: {
 }
 
 /** Every byte is in the bucket. */
-export function uploadAttemptSucceeded(matchId: string): void {
+export function uploadAttemptSucceeded(matchId: string, token: UploadRunToken): void {
   guard(() => {
-    const ctx = runs.get(matchId);
+    const ctx = ctxFor(matchId, token);
     if (!ctx) return;
     if (ctx.total != null) ctx.offset = ctx.total;
     record(ctx, "attempt_succeeded");
   });
 }
 
+/**
+ * The run's byte transport changed (for example tus in the foreground to a
+ * background transfer, slice 4C). Records `transport_switched` with the
+ * transport it left; later events carry the new one. No-op when unchanged.
+ */
+export function uploadTransportChanged(matchId: string, token: UploadRunToken, transport: MatchVideoUploadTransport): void {
+  guard(() => {
+    const ctx = ctxFor(matchId, token);
+    if (!ctx || ctx.transport === transport) return;
+    const from = ctx.transport;
+    ctx.transport = transport;
+    record(ctx, "transport_switched", { detail: { from } });
+  });
+}
+
 /** The run parked (paused, retries itself; or failed, needs the athlete). Ends the run. */
 export function uploadParked(info: {
   matchId: string;
+  token: UploadRunToken;
   videoId: string | null;
   offsetBytes: number;
   totalBytes: number;
@@ -516,7 +644,8 @@ export function uploadParked(info: {
   disposition: "paused" | "failed";
 }): void {
   guard(() => {
-    const ctx = runs.get(info.matchId) ?? openRun(info.matchId, info.videoId, info.offsetBytes, info.totalBytes);
+    const ctx = ctxOrOpen(info.matchId, info.token, info.videoId, info.offsetBytes, info.totalBytes);
+    if (!ctx) return;
     ctx.videoId = ctx.videoId ?? info.videoId;
     ctx.offset = info.offsetBytes;
     ctx.total = info.totalBytes;
@@ -525,13 +654,18 @@ export function uploadParked(info: {
       error_code: clip(info.errorCode),
       detail: { phase: info.phase, disposition: info.disposition },
     });
-    closeRun(info.matchId);
+    closeRun(info.matchId, info.token);
   });
 }
 
-/** The run ended without a `parked` event (landed, superseded, dropped, signed out). */
-export function uploadRunEnded(matchId: string): void {
-  guard(() => closeRun(matchId));
+/**
+ * The run ended without a `parked` event (landed, superseded, dropped,
+ * signed out). Only `token`'s own run ends: a superseded runner's drop never
+ * closes the newer runner's run. `null` ends whatever run the match has (a
+ * drop with no runner, such as an expiry sweep or a Discard).
+ */
+export function uploadRunEnded(matchId: string, token: UploadRunToken | null): void {
+  guard(() => closeRun(matchId, token));
 }
 
 // ---------------------------------------------------------------------------
@@ -652,6 +786,8 @@ export function __resetUploadEventLogForTests(): void {
   buffer = [];
   inFlight = [];
   flushing = false;
+  flushStartedAt = 0;
+  flushSeq = 0;
   account = null;
   loaded = false;
   loading = null;
