@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Tools: PostHog business dashboards as code (bead jits-37xe)
+
+**Added**
+- `tools/posthog-dashboards/`: five PostHog dashboards defined in code (`lib/definitions.mjs`: 1. Company pulse, 2. Signup and activation, 3. Arena and matches, 4. Film and highlights, 5. Retention and growth; 50 insights, each with a plain-language title and description) and a CLI, `npm run posthog-dashboards` (`index.mjs`). `plan` (default) is read-only and works with no credentials, printing every payload; `apply` creates or updates only items carrying a `Managed in code: <id>` description marker, never duplicates and never deletes; `auth` (owner only, hidden prompt) stores the personal API key and project id in the macOS Keychain (`elo-posthog-personal-key`, `elo-posthog-project-id`) after checking them against PostHog, and `auth --check` verifies them. Env `POSTHOG_PERSONAL_API_KEY` / `POSTHOG_PROJECT_ID` and `--project <id>` also work. Minimal key scopes: dashboard write, insight write, project read.
+- Every insight uses the current query format (`InsightVizNode` around Trends, Funnels, Retention, Stickiness or Lifecycle queries, `lib/query.mjs`) and carries one internal-traffic filter (`lib/filters.mjs`: production channel only, no admin or founder accounts, no bots); `--include-internal` builds a separate unfiltered copy of the five dashboards. Match and reel counts use distinct `match_id` / `highlight_id`, voided matches are reported apart from match health, and challenger and accepter funnels are separate (spec 8.1).
+- `lib/validate.mjs` and `lib/catalog.mjs` check before every run that each event exists in `AnalyticsEventMap` (parsed from `packages/shared/src/analytics/events.ts`), the SDK lifecycle set, or a short pending list (`onboarding_step_completed`, `onboarding_step_error`), and that every filtered or broken-down property is one that event sends.
+- Tests: `tools/posthog-dashboards/tests/` (`npm run posthog-dashboards:test`, `node --test`, a fake PostHog API, no network or real Keychain): payload shapes, the event catalog, the filter on every insight, plan and apply idempotency, hand-added tiles kept, orphans reported not deleted, retries, the CLI, `auth`, and the key never reaching output, argv or URLs.
+- Docs: `tools/posthog-dashboards/README.md` (usage, owner setup, safety rules) and `docs/analytics/dashboards-guide.md` (for Mattie and Thomas: per dashboard the question, how a consumer-app business uses it, what good looks like, the decisions it drives and the caveats, with the data start dates 2026-12-18 and 2026-12-21).
+- Root `package.json` scripts `posthog-dashboards` and `posthog-dashboards:test`.
+- Online `plan` and `apply` print the target project's name and id (`GET /api/projects/:id/`) before reading or writing anything, and stop if PostHog returns another project. The Arena challenger and accepter funnels count only `match_started` / `match_completed` sent as `role` challenger or opponent. `lib/validate.mjs` fails a retention insight whose description does not match its week-by-week (`cumulative: false`) mode. The README documents why the person `is_not` filters keep anonymous (pre-identify) events, checked in PostHog's HogQL source, and the two deliberate stand-ins (no first-ever step option on the aha funnel; a 30-minute window for re-engagement).
+
 ### Mobile: signup analytics, flow attribution and step completion (epic jits-643p, bead jits-643p.24)
 
 **Added**

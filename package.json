@@ -20,6 +20,8 @@
     "match-loop:typecheck": "tsc -p tools/match-loop",
     "trello-sync": "node tools/trello-sync/trello-sync.mjs",
     "trello-sync:test": "node --test tools/trello-sync/tests/",
+    "posthog-dashboards": "node tools/posthog-dashboards/index.mjs",
+    "posthog-dashboards:test": "node --test tools/posthog-dashboards/tests/",
     "match-loop:test": "tsx --test tools/match-loop/tests/*.test.ts"
   },
   "overrides": {
