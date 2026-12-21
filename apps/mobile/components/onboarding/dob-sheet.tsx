@@ -25,8 +25,11 @@ export interface DobSheetProps {
 }
 
 /**
- * Dynamic Type cap on the sheet's date label: at 1.6x the longest English
- * date still fits one line on a 390pt sheet; past that it shrinks to fit.
+ * Dynamic Type cap on the sheet's date label. The longest English date
+ * ("September 30, 1999") fits one line at 1x; larger text wraps at the space
+ * after the month, and at the 1.6x cap the longest month still fits its line.
+ * It never shrinks: `adjustsFontSizeToFit` with the headline's fixed line
+ * height can collapse to 4pt on iOS (see `dobChipTextWidth`).
  */
 export const DOB_LABEL_MAX_FONT_SCALE = 1.6;
 
@@ -77,8 +80,6 @@ export function DobSheet({ visible, initial, bounds, hasDate, onDone, onClose }:
               testID="dob-sheet-label"
               size="headline"
               weight="bold"
-              numberOfLines={1}
-              adjustsFontSizeToFit
               maxFontSizeMultiplier={DOB_LABEL_MAX_FONT_SCALE}
               accessibilityLabel={`Date of birth, ${label ?? "not set"}`}
               className={label ? "flex-1 text-ink" : "flex-1 text-ink-3"}

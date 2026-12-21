@@ -70,6 +70,14 @@ describe("the label above the wheels", () => {
     expect(label().props.maxFontSizeMultiplier).toBe(DOB_LABEL_MAX_FONT_SCALE);
   });
 
+  it("never shrinks: no font-fit props, it wraps at large text instead (iOS can collapse a fitted line to 4pt)", () => {
+    renderSheet({ hasDate: true });
+    expect(DOB_LABEL_MAX_FONT_SCALE).toBe(1.6);
+    expect(label().props.adjustsFontSizeToFit).toBeUndefined();
+    expect(label().props.minimumFontScale).toBeUndefined();
+    expect(label().props.numberOfLines).toBeUndefined();
+  });
+
   it("a first open with nothing reported reads Select date (Done would save nothing)", () => {
     renderSheet({ hasDate: false });
     expect(labelText()).toBe("Select date");

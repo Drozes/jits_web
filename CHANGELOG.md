@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Mobile: signup G·K date of birth chip at callout size (epic jits-643p, bead jits-643p.19)
+
+**Fixed**
+- `apps/mobile/components/onboarding/dob-chip.tsx`: on iOS the About you chip drew "Select date" tiny, low and left inside its box. Cause: `adjustsFontSizeToFit` on a content-sized one-line Text. iOS fits the text again at draw time against the final rounded frame, and with callout's fixed 18pt line height a smaller font never gets shorter, so a sub-point shortfall fails every size and the text falls to the 4pt floor, under a baseline offset computed for 14pt. The chip no longer shrinks: it is callout (14pt) mono, centred, with one stable minimum width (`dobChipTextWidth`, 12 mono cells at the system text scale) for "Select date" and any short date. Its Dynamic Type cap drops from 2x to 1.6x (`DOB_CHIP_MAX_FONT_SCALE`), where the chip (185pt) still fits the 201pt value column on a 375pt phone.
+- `apps/mobile/components/onboarding/dob-sheet.tsx`: the sheet's date label had the same risk (`adjustsFontSizeToFit` with the headline's fixed line height). It no longer shrinks; at large text it wraps after the month. The 1.6x cap stays.
+- Tests: `apps/mobile/__tests__/app/onboarding-about.test.tsx` (chip text has no font-fit props, uses `text-callout` and `text-center`, keeps one width for placeholder and date, the 1.6x cap fits a 375pt phone) and `__tests__/components/onboarding/dob-sheet.test.tsx` (label has no font-fit props or line limit).
+
 ### Mobile: signup G·K Your game, a missing gender answers the tap (epic jits-643p, bead jits-643p.9)
 
 **Changed**
