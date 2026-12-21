@@ -3,7 +3,7 @@ import { useRouter } from "expo-router";
 import { ATHLETE_STATUS } from "@jits/shared/constants";
 import { ATHLETE_GUARD_SELECT, type AthleteGuardRow } from "@jits/shared/api/queries";
 import { setGymInstagramHandle } from "@jits/shared/api/mutations";
-import { formatInstagramHandle, normalizeInstagramHandle } from "@jits/shared/utils";
+import { normalizeInstagramHandle } from "@jits/shared/utils";
 import { supabase } from "@/lib/supabase/client";
 import { useAuth } from "@/lib/auth/hooks";
 import { toast } from "@/components/ui/toast";
@@ -14,8 +14,14 @@ import {
   NEW_GYM_OPTION,
   type WizardValues,
 } from "../../components/profile-setup/types";
-import { planGymInstagramWrite, type GymInstagramField } from "./gym-instagram";
-import { GYM_COPY, youJoined } from "./gym-copy";
+import {
+  gymInstagramWriteNotice,
+  joinedToast,
+  planGymInstagramWrite,
+  type GymInstagramField,
+  type GymInstagramNotice,
+} from "./gym-instagram";
+import { GYM_COPY } from "./gym-copy";
 
 /** What `submit` resolved with: `code` is the gym error's code on a refusal. */
 export type SetupSubmitOutcome = { ok: true } | { ok: false; code?: string };
@@ -93,7 +99,9 @@ interface UseSetupSubmitArgs {
  *      sets its Instagram handle via `set_gym_instagram_handle` AFTER step 3;
  *      a member never writes it (`planGymInstagramWrite`, jits-643p.9). A
  *      failure or `applied: false` is non-blocking and reported with the
- *      final toast. A new gym's handle went in step 3.
+ *      final toast ("Gym Instagram not saved", jits-643p.21). A new gym's
+ *      handle went in step 3; when that draft joined someone else's gym the
+ *      handle was dropped, and the You joined toast says so.
  *   5. Records the waiver acknowledgement, verifies the trigger flipped status
  *      to `active`, then calls `refreshAthlete()` before routing.
  * A second tap while a submit runs is ignored.
@@ -242,28 +250,16 @@ export function useSetupSubmit({
         gymErrorShown.current = true;
         return { ok: false, code: gymRes.error.code };
       }
-      const joinedName = gymRes.data.outcome === "joined" ? (gymRes.data.gym?.name ?? null) : null;
+      // GS-23, plus a line when a New gym draft's typed handle was dropped
+      // on the join (jits-643p.21).
+      const { outcome, gym } = gymRes.data;
+      const joined = outcome === "joined" && gym?.name ? joinedToast(gym.name, gymInput, outcome) : null;
 
       // Only after the gym is set (see step 4). Surfaced with the final
       // toast: back-to-back toasts replace each other.
-      let gymNotice: { type: "error" | "info"; text1: string; description: string } | null = null;
+      let gymNotice: GymInstagramNotice | null = null;
       const gymWrite = planGymInstagramWrite(values, gymInstagramFor(values.gymId));
-      if (gymWrite) {
-        const res = await setGymInstagramHandle(supabase, gymWrite);
-        if (!res.ok) {
-          gymNotice = {
-            type: "error",
-            text1: "Profile saved, gym Instagram not saved",
-            description: res.error.message,
-          };
-        } else if (!res.data.applied && res.data.instagramHandle) {
-          gymNotice = {
-            type: "info",
-            text1: "Gym Instagram already set",
-            description: `Your gym is tagged as ${formatInstagramHandle(res.data.instagramHandle)}.`,
-          };
-        }
-      }
+      if (gymWrite) gymNotice = gymInstagramWriteNotice(await setGymInstagramHandle(supabase, gymWrite));
 
       // Read the full guard row, so it can stand in for the auth athlete if
       // the context refresh below fails.
@@ -290,9 +286,9 @@ export function useSetupSubmit({
 
       if (gymNotice?.type === "error") {
         toast.error(gymNotice);
-      } else if (joinedName) {
+      } else if (joined) {
         // GS-23 wins over the generic notices (one toast shows at a time).
-        toast.success(youJoined(joinedName));
+        toast.success(joined);
       } else if (isEditing) {
         toast.success(
           gymNotice

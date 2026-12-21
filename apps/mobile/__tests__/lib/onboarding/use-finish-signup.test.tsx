@@ -235,6 +235,96 @@ it("a member never writes the Gym Instagram, even for a gym with none (jits-643p
   expect(mockReplace).toHaveBeenCalledWith("/onboarding/done");
 });
 
+describe("a typed gym Instagram the server did not store is said, not dropped (jits-643p.21)", () => {
+  const RONIN = { id: "g9", name: "Ronin BJJ", status: "unlisted", city_label: CITY };
+  const NOT_SAVED = "Gym Instagram not saved. Only a gym manager can set it.";
+
+  it("a New gym draft with a handle that joins someone else's gym: You joined, plus the not-saved line", async () => {
+    mockSetMyHomeGym.mockResolvedValue({ ok: true, data: { outcome: "joined", gym: RONIN } });
+    const { result } = setup();
+    await act(async () => {
+      await result.current.finish(unlisted);
+    });
+    expect(mockSetMyHomeGym).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ instagram: "roninbjj" }));
+    expect(mockToast.success).toHaveBeenCalledTimes(1);
+    expect(mockToast.success).toHaveBeenCalledWith({ text1: "You joined Ronin BJJ.", description: NOT_SAVED });
+    expect(mockToast.info).not.toHaveBeenCalled();
+    expect(mockReplace).toHaveBeenCalledWith("/onboarding/done");
+  });
+
+  it("a New gym draft with no handle that joins: the plain You joined", async () => {
+    mockSetMyHomeGym.mockResolvedValue({ ok: true, data: { outcome: "joined", gym: RONIN } });
+    const { result } = setup();
+    await act(async () => {
+      await result.current.finish({ ...unlisted, newGym: { ...DRAFT, instagram: "" } });
+    });
+    expect(mockToast.success).toHaveBeenCalledWith("You joined Ronin BJJ.");
+    expect(mockToast.info).not.toHaveBeenCalled();
+  });
+
+  it("a New gym the athlete created keeps its handle: no notice", async () => {
+    mockSetMyHomeGym.mockResolvedValue({ ok: true, data: { outcome: "created", gym: RONIN } });
+    const { result } = setup();
+    await act(async () => {
+      await result.current.finish(unlisted);
+    });
+    expect(mockToast.success).not.toHaveBeenCalled();
+    expect(mockToast.info).not.toHaveBeenCalled();
+    expect(mockToast.error).not.toHaveBeenCalled();
+    expect(mockReplace).toHaveBeenCalledWith("/onboarding/done");
+  });
+
+  it("a typed handle the RPC answers applied:false for (gym with none): Gym Instagram not saved", async () => {
+    mockSetMyHomeGym.mockResolvedValue({ ok: true, data: { outcome: "set", gym: { ...RONIN, id: "g1" } } });
+    mockSetGymInstagramHandle.mockResolvedValue({
+      ok: true,
+      data: { gymId: "g1", applied: false, instagramHandle: null },
+    });
+    const field = gymInstagramField("g1", GYM, { managedGymIds: ["g1"], isAdmin: false });
+    const { result } = setup(field);
+    await act(async () => {
+      await result.current.finish({ ...existing, gymInstagram: "@ronin" });
+    });
+    expect(mockSetGymInstagramHandle).toHaveBeenCalledWith(expect.anything(), { gymId: "g1", handle: "ronin" });
+    expect(mockToast.info).toHaveBeenCalledWith({
+      type: "info",
+      text1: "Gym Instagram not saved",
+      description: "Only a gym manager can set it.",
+    });
+  });
+
+  it("applied:false on a gym that has a handle: not saved, and names the stored handle", async () => {
+    mockSetMyHomeGym.mockResolvedValue({ ok: true, data: { outcome: "set", gym: { ...RONIN, id: "g1" } } });
+    mockSetGymInstagramHandle.mockResolvedValue({
+      ok: true,
+      data: { gymId: "g1", applied: false, instagramHandle: "ronin_hq" },
+    });
+    const field = gymInstagramField("g1", { ...GYM, instagramHandle: "ronin_old" }, { managedGymIds: [], isAdmin: true });
+    const { result } = setup(field);
+    await act(async () => {
+      await result.current.finish({ ...existing, gym: { ...GYM, instagramHandle: "ronin_old" }, gymInstagram: "@ronin" });
+    });
+    expect(mockToast.info).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text1: "Gym Instagram not saved",
+        description: "Only a gym manager can set it. Your gym is tagged as @ronin_hq.",
+      }),
+    );
+  });
+
+  it("a saved manager write shows nothing", async () => {
+    mockSetMyHomeGym.mockResolvedValue({ ok: true, data: { outcome: "set", gym: { ...RONIN, id: "g1" } } });
+    mockSetGymInstagramHandle.mockResolvedValue({ ok: true, data: { gymId: "g1", applied: true, instagramHandle: "ronin" } });
+    const field = gymInstagramField("g1", GYM, { managedGymIds: ["g1"], isAdmin: false });
+    const { result } = setup(field);
+    await act(async () => {
+      await result.current.finish({ ...existing, gymInstagram: "@ronin" });
+    });
+    expect(mockToast.info).not.toHaveBeenCalled();
+    expect(mockToast.success).not.toHaveBeenCalled();
+  });
+});
+
 describe("push hold", () => {
   it("re-arms the hold before the activating gym write, so the OS prompt waits past You're in", async () => {
     expect(await isPushDeferred()).toBe(false);

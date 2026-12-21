@@ -8,9 +8,10 @@
  * into setup (as Edit Profile).
  *
  * jits-02vo.5: the athletes write (current_weight, instagram_handle) and the
- * gym (set_my_home_gym) land BEFORE set_gym_instagram_handle, because a
- * member may only fill the handle of their own primary gym. applied=false is
- * not an error.
+ * gym (set_my_home_gym) land BEFORE set_gym_instagram_handle. applied=false is
+ * not an error, but the typed handle was not stored, so the toast says so
+ * (jits-643p.21; since jr_be 20261220100000 only a brand-new gym's creator,
+ * its managers and platform admins set a gym's handle).
  */
 import { act, renderHook } from "@testing-library/react-native";
 
@@ -211,7 +212,7 @@ describe("useSetupSubmit Instagram handles (jits-02vo.5)", () => {
     expect(mockToast.error).not.toHaveBeenCalled();
   });
 
-  it("treats applied=false as success: shows the existing handle, still routes on", async () => {
+  it("treats applied=false as success: says the handle was not saved, names the existing one, still routes on", async () => {
     mockRpcResult = {
       data: { gym_id: "g1", instagram_handle: "existing", applied: false },
       error: null,
@@ -224,7 +225,10 @@ describe("useSetupSubmit Instagram handles (jits-02vo.5)", () => {
     expect(result.current.error).toBeNull();
     expect(mockToast.error).not.toHaveBeenCalled();
     expect(mockToast.info).toHaveBeenCalledWith(
-      expect.objectContaining({ description: "Your gym is tagged as @existing." }),
+      expect.objectContaining({
+        text1: "Gym Instagram not saved",
+        description: "Only a gym manager can set it. Your gym is tagged as @existing.",
+      }),
     );
     expect(mockReplace).toHaveBeenCalledWith("/");
   });
@@ -241,9 +245,26 @@ describe("useSetupSubmit Instagram handles (jits-02vo.5)", () => {
 
     expect(mockToast.success).toHaveBeenCalledWith({
       text1: "Profile updated successfully",
-      description: "Your gym is tagged as @existing.",
+      description: "Only a gym manager can set it. Your gym is tagged as @existing.",
     });
     expect(mockReplace).toHaveBeenCalledWith("/(app)/profile");
+  });
+
+  it("applied=false on a gym with no handle: Gym Instagram not saved (jits-643p.21)", async () => {
+    mockRpcResult = {
+      data: { gym_id: "g1", instagram_handle: null, applied: false },
+      error: null,
+    };
+    const { result } = renderSubmit(false);
+    await act(async () => {
+      await result.current.submit(VALUES);
+    });
+    expect(mockToast.info).toHaveBeenCalledWith({
+      type: "info",
+      text1: "Gym Instagram not saved",
+      description: "Only a gym manager can set it.",
+    });
+    expect(mockReplace).toHaveBeenCalledWith("/");
   });
 
   it("does not block the saved profile when the gym RPC fails", async () => {
@@ -349,19 +370,46 @@ describe("useSetupSubmit set_my_home_gym (jits-6mk1.3)", () => {
     expect(mockReplace).toHaveBeenCalledWith("/");
   });
 
-  it("shows GS-23 on a joined outcome", async () => {
-    mockHomeGym = [
-      {
-        data: { outcome: "joined", gym: { id: "u9", name: "Ronin BJJ", city_label: "Toronto, ON, Canada", status: "unlisted" } },
-        error: null,
-      },
-    ];
+  const JOINED: RpcRes = {
+    data: { outcome: "joined", gym: { id: "u9", name: "Ronin BJJ", city_label: "Toronto, ON, Canada", status: "unlisted" } },
+    error: null,
+  };
+
+  it("shows GS-23 on a joined outcome, plus the not-saved line for the typed handle (jits-643p.21)", async () => {
+    mockHomeGym = [JOINED];
     const { result } = renderSubmit(false, NEW_GYM_FIELD);
     await act(async () => {
       await result.current.submit(NEW_VALUES);
     });
-    expect(mockToast.success).toHaveBeenCalledWith("You joined Ronin BJJ.");
+    expect(mockToast.success).toHaveBeenCalledTimes(1);
+    expect(mockToast.success).toHaveBeenCalledWith({
+      text1: "You joined Ronin BJJ.",
+      description: "Gym Instagram not saved. Only a gym manager can set it.",
+    });
+    expect(mockToast.info).not.toHaveBeenCalled();
     expect(mockReplace).toHaveBeenCalledWith("/");
+  });
+
+  it("shows the plain GS-23 on a joined outcome with no handle typed", async () => {
+    mockHomeGym = [JOINED];
+    const { result } = renderSubmit(false, NEW_GYM_FIELD);
+    await act(async () => {
+      await result.current.submit({ ...NEW_VALUES, newGym: { ...NEW_DRAFT, instagram: " " } });
+    });
+    expect(mockToast.success).toHaveBeenCalledWith("You joined Ronin BJJ.");
+  });
+
+  it("Edit Profile: a joined New gym draft with a handle says so too", async () => {
+    mockHomeGym = [JOINED];
+    const { result } = renderSubmit(true, NEW_GYM_FIELD);
+    await act(async () => {
+      await result.current.submit(NEW_VALUES);
+    });
+    expect(mockToast.success).toHaveBeenCalledWith({
+      text1: "You joined Ronin BJJ.",
+      description: "Gym Instagram not saved. Only a gym manager can set it.",
+    });
+    expect(mockReplace).toHaveBeenCalledWith("/(app)/profile");
   });
 
   it("sends free agent as mode free_agent", async () => {

@@ -1,4 +1,8 @@
-import { normalizeInstagramHandle } from "@jits/shared/utils";
+import type { Result } from "@jits/shared/api/errors";
+import type { SetMyHomeGymInput, SetMyHomeGymOutcome } from "@jits/shared/api/gyms";
+import type { GymInstagramHandleResult } from "@jits/shared/api/mutations";
+import { formatInstagramHandle, normalizeInstagramHandle } from "@jits/shared/utils";
+import { GYM_COPY, youJoined } from "./gym-copy";
 import { FREE_AGENT_OPTION, NEW_GYM_OPTION, type SelectedGym, type WizardValues } from "../../components/profile-setup/types";
 
 /** Who may change a gym's handle: its managers, and platform admins. */
@@ -61,4 +65,42 @@ export function planGymInstagramWrite(
   const next = normalizeInstagramHandle(values.gymInstagram);
   if (next === field.storedHandle) return null;
   return { gymId: values.gymId, handle: next ?? "" };
+}
+
+/** The final toast's gym Instagram part (one toast shows at a time). */
+export interface GymInstagramNotice {
+  type: "error" | "info";
+  text1: string;
+  description: string;
+}
+
+/**
+ * The notice for a planned `set_gym_instagram_handle` write, or null when it
+ * was saved. `applied: false` means the server did not treat the caller as a
+ * manager (jr_be 20261220100000: a member's call is a silent no-op), so the
+ * handle the athlete typed was not stored: say so (jits-643p.21), and name the
+ * gym's stored handle when it has one.
+ */
+export function gymInstagramWriteNotice(res: Result<GymInstagramHandleResult>): GymInstagramNotice | null {
+  if (!res.ok) return { type: "error", text1: "Profile saved, gym Instagram not saved", description: res.error.message };
+  if (res.data.applied) return null;
+  const stored = res.data.instagramHandle;
+  const tagged = stored ? ` Your gym is tagged as ${formatInstagramHandle(stored)}.` : "";
+  return { type: "info", text1: GYM_COPY.instagramNotSaved, description: `${GYM_COPY.instagramManagerOnly}${tagged}` };
+}
+
+/**
+ * GS-23 for a `set_my_home_gym` join. A New gym draft can land on someone
+ * else's unlisted gym (outcome `joined`); a joiner never sets its handle
+ * (only the entry's creator, whose retry reports `created`), so a handle typed
+ * in the New gym sheet was dropped and the toast says so (jits-643p.21). No
+ * handle typed: the plain GS-23 string, as before.
+ */
+export function joinedToast(
+  name: string,
+  input: SetMyHomeGymInput,
+  outcome: SetMyHomeGymOutcome,
+): string | { text1: string; description: string } {
+  const dropped = outcome === "joined" && input.mode === "new" && !!input.instagram;
+  return dropped ? { text1: youJoined(name), description: GYM_COPY.joinedInstagramNotSaved } : youJoined(name);
 }
