@@ -56,6 +56,16 @@ export const GYM_COPY = {
   gymSaveFailed: "Couldn't save your gym. Check your connection and try again.",
   /** A screen with no gym field (invite setup): gym wording would confuse. */
   saveFailedNeutral: "Couldn't save. Try again.",
+  /**
+   * A typed gym Instagram the server did not store (jits-643p.21, jr_be
+   * 20261220100000: only a brand-new gym's creator, its managers and platform
+   * admins set it). Same voice as the read-only field's "Only a gym manager
+   * can change it."
+   */
+  instagramNotSaved: "Gym Instagram not saved",
+  instagramManagerOnly: "Only a gym manager can set it.",
+  /** Under GS-23 when the New gym sheet's handle was dropped on a join. */
+  joinedInstagramNotSaved: "Gym Instagram not saved. Only a gym manager can set it.",
 } as const;
 
 /** GS-4: `In your city · {City, Region}` (just `In your city` without a city). */

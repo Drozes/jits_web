@@ -17,6 +17,20 @@
 **Added (tests)**
 - `apps/mobile/__tests__/lib/analytics/client.test.ts`: analytics enabled with a real-looking key, `__DEV__` false and the `staging` label; the super-property lifetime cases, including a decision that resolves after an existing athlete's identify (ignored), a persisted value removed on an active identify, and pending identifies requested between a sign-out reset request and its run (kept). `__tests__/lib/analytics/identity.test.tsx`: the Agreement Sign out resets an identified pending athlete and clears the flow, and keeps an anonymous one. New `__tests__/lib/onboarding/step-analytics.test.ts`; step events in `use-step-save`, `use-finish-signup` and `onboarding-game` tests; consent event order in `onboarding-agreement`; `flow` props in `auth-analytics`, `google-sign-in-button`, `onboarding-welcome` and `onboarding-email`; the super-property in `signup-flow`. `__tests__/support/posthog-mock.ts` gains `unregister`.
 
+### Mobile: say when a typed gym Instagram was not saved (epic jits-643p, bead jits-643p.21)
+
+**Fixed**
+- A New gym draft with an Instagram handle that lands on someone else's unlisted gym (`set_my_home_gym` outcome `joined`; since jr_be `20261220100000` a joiner never sets the handle) no longer drops it silently: the You joined toast (GS-23) now reads "You joined {gym}." with "Gym Instagram not saved. Only a gym manager can set it." No line when no handle was typed, or when the athlete created the gym (outcome `created`, the handle is stored).
+- A `set_gym_instagram_handle` reply of `applied: false` for a typed handle now shows "Gym Instagram not saved" / "Only a gym manager can set it." (plus "Your gym is tagged as @x." when the gym has one), replacing the old "Gym Instagram already set" and the silent case for a gym with no handle.
+- In Edit Profile the same notice folds into "Profile updated successfully" with the description "Gym Instagram not saved. Only a gym manager can set it." (plus the tagged line), so the manager-only line keeps its subject (review should-fix). Copy listed as GS-28 to GS-30 in the gym-signup spec 9.1 and in `specs/signup-gk/spec.md`; the `GymInstagramHandleResult.applied` doc comment in `packages/shared/src/api/mutations.ts` now states the managers-only rule.
+- Both flows: Where you train (`lib/onboarding/use-finish-signup.ts`) and the old wizard, invite setup and Edit Profile (`lib/profile-setup/use-setup-submit.ts`; the platform-wide gym rule is the approved PM4 exception, no old screen file edited). New helpers `gymInstagramWriteNotice` and `joinedToast` in `lib/profile-setup/gym-instagram.ts`; copy in `lib/profile-setup/gym-copy.ts` (`instagramNotSaved`, `instagramManagerOnly`, `joinedInstagramNotSaved`).
+- Doc comments in `lib/onboarding/use-train-data.ts` and `lib/profile-setup/use-setup-data.ts` describe the managers-only fallback.
+
+**Added (tests)**
+- `apps/mobile/__tests__/lib/onboarding/use-train-data.test.tsx` (new): founder and admin count as admins, member does not, managed gyms read, a failed `getManagedGyms` falls back to none and keeps the City suggestions.
+- `__tests__/lib/onboarding/use-finish-signup.test.tsx` and `__tests__/lib/profile-setup/use-setup-submit.test.ts`: joined with a typed handle shows the line, joined without one and a created gym do not, `applied: false` with a typed handle shows the notice (with and without a stored handle), Edit Profile joined, a manager clearing a stored handle (`applied: true`) shows no notice.
+- `tools/qa/signup-gk/RUNBOOK.md`: TR-04c2 (a second member joins the TR-04c gym with a typed handle).
+
 ### Mobile: signup G·K Welcome layout W10 "One line" (epic jits-643p, bead jits-643p.9)
 
 **Changed**
