@@ -80,12 +80,16 @@ jest.mock("tus-js-client/lib.es5/browser/index.js", () => ({
 }));
 
 const mockGetSession = jest.fn();
+const mockRefreshSession = jest.fn();
 const mockRemove = jest.fn();
 const mockStorageFrom = jest.fn((..._args: unknown[]) => ({ remove: mockRemove }));
 
 jest.mock("@/lib/supabase/client", () => ({
   supabase: {
-    auth: { getSession: (...args: unknown[]) => mockGetSession(...args) },
+    auth: {
+      getSession: (...args: unknown[]) => mockGetSession(...args),
+      refreshSession: (...args: unknown[]) => mockRefreshSession(...args),
+    },
     storage: { from: (...args: unknown[]) => mockStorageFrom(...args) },
   },
 }));
@@ -147,11 +151,14 @@ import {
   classifyUploadError,
   getRecordingSize,
   matchVideoGateFor,
+  refreshUploadSession,
   removeUploadedObject,
   statusOfUploadError,
+  tusEndpointFor,
   uploadFileResumable,
   writeMatchVideoRow,
 } from "@/lib/video/upload-recording";
+import { ExpoFileSource } from "@/lib/video/tus-rn-shims";
 
 const BASE = {
   fileUri: "file://clip.mp4",
@@ -263,6 +270,31 @@ describe("uploadFileResumable", () => {
     expect(seen).toEqual([[6 * 1024 * 1024, 12_345]]);
   });
 
+  it("forwards server-CONFIRMED bytes separately from sent progress (jits-oibe.3)", async () => {
+    const sent: number[] = [];
+    const confirmed: Array<[number, number]> = [];
+    mockOnStart.current = (u) => {
+      (u.options.onProgress as (a: number, b: number) => void)(4_000, 12_345);
+      // tus: onChunkComplete(chunkSize, bytesAccepted, bytesTotal).
+      (u.options.onChunkComplete as (c: number, a: number, b: number) => void)(6_000, 6_000, 12_345);
+      (u.options.onSuccess as () => void)();
+    };
+    await uploadFileResumable({ ...BASE, onProgress: (a) => sent.push(a), onChunkComplete: (a, b) => confirmed.push([a, b]) });
+    expect(sent).toEqual([4_000]);
+    expect(confirmed).toEqual([[6_000, 12_345]]);
+  });
+
+  it("uses the direct storage host only when asked (jits-oibe.3)", async () => {
+    mockOnStart.current = (u) => (u.options.onSuccess as () => void)();
+    await uploadFileResumable({ ...BASE, directStorageHost: false });
+    await uploadFileResumable({ ...BASE, directStorageHost: true });
+    // The test env URL is not a hosted <20-char ref>.supabase.co, so it stays on the gateway.
+    expect(mockUploads.map((u) => u.options.endpoint)).toEqual([
+      "https://example.supabase.co/storage/v1/upload/resumable",
+      "https://example.supabase.co/storage/v1/upload/resumable",
+    ]);
+  });
+
   it("rejects with the tus error so the caller can classify it", async () => {
     mockOnStart.current = (u) => (u.options.onError as (e: Error) => void)(httpError(503));
     await expect(uploadFileResumable(BASE)).rejects.toThrow("boom");
@@ -286,6 +318,54 @@ describe("uploadFileResumable", () => {
     // `abort(false)` rather than `abort(true)`: terminating would delete
     // real bytes the next attempt could have resumed from.
     expect(mockUploads[0].abort).toHaveBeenCalledWith(false);
+  });
+
+  it("an abort before (or between) requests stops every later request", async () => {
+    // tus's own abort() only stops an open request, and start() clears its
+    // aborted flag once the file is open: without this guard an abort that
+    // lands while the session is resolving (stall watchdog) or between
+    // requests lets the upload run on with nobody driving it.
+    let abort: (() => void) | null = null;
+    const settled = uploadFileResumable({
+      ...BASE,
+      onAbortHandle: (a) => {
+        abort = a;
+        // Synchronously, before start(): the earliest an abort can land.
+        a();
+      },
+    });
+    await expect(settled).rejects.toThrow(/aborted/i);
+    expect(abort).not.toBeNull();
+    const beforeRequest = mockUploads[0].options.onBeforeRequest as () => void;
+    expect(() => beforeRequest()).toThrow(/aborted/i);
+  });
+
+  it("lets every request through while not aborted", async () => {
+    mockOnStart.current = (u) => {
+      (u.options.onBeforeRequest as () => void)();
+      (u.options.onSuccess as () => void)();
+    };
+    await expect(uploadFileResumable(BASE)).resolves.toBeUndefined();
+  });
+
+  it("closes a file source that opens only after an abort settled the call", async () => {
+    // start() opens the file asynchronously; an abort can settle the call
+    // first, after its own close already ran, so the late source is closed
+    // as it opens instead of leaking a native handle.
+    const closeSpy = jest.spyOn(ExpoFileSource.prototype, "close").mockImplementation(() => undefined);
+    try {
+      let abort: (() => void) | null = null;
+      mockOnStart.current = () => abort?.();
+      await expect(uploadFileResumable({ ...BASE, onAbortHandle: (a) => (abort = a) })).rejects.toThrow(/aborted/i);
+      expect(closeSpy).not.toHaveBeenCalled();
+      const reader = mockUploads[0].options.fileReader as {
+        openFile: (input: unknown, chunk: number) => Promise<unknown>;
+      };
+      await reader.openFile({ uri: "file://clip.mp4", size: 10 }, 1);
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      closeSpy.mockRestore();
+    }
   });
 
   it("closes the file source even when the upload fails", async () => {
@@ -329,6 +409,49 @@ describe("uploadFileResumable", () => {
     expect((mockUploads[1].options.headers as Record<string, string>).authorization).toBe(
       "Bearer fresher",
     );
+  });
+});
+
+describe("tusEndpointFor (jits-oibe.3)", () => {
+  const REF = "abcdefghijklmnopqrst";
+  it("defaults to the API gateway", () => {
+    expect(tusEndpointFor(`https://${REF}.supabase.co`, false)).toBe(`https://${REF}.supabase.co/storage/v1/upload/resumable`);
+    expect(tusEndpointFor(`https://${REF}.supabase.co/`, false)).toBe(`https://${REF}.supabase.co/storage/v1/upload/resumable`);
+  });
+
+  it("derives the direct storage host from a hosted project URL", () => {
+    expect(tusEndpointFor(`https://${REF}.supabase.co`, true)).toBe(
+      `https://${REF}.storage.supabase.co/storage/v1/upload/resumable`,
+    );
+    expect(tusEndpointFor(`https://${REF}.supabase.co/`, true)).toBe(
+      `https://${REF}.storage.supabase.co/storage/v1/upload/resumable`,
+    );
+  });
+
+  it.each([
+    "http://127.0.0.1:54321",
+    "https://api.elorated.com",
+    `http://${REF}.supabase.co`,
+    `https://${REF}.supabase.co.evil.com`,
+    `https://${REF}.supabase.co/rest`,
+    "https://short.supabase.co",
+    `https://${REF.toUpperCase()}.supabase.co`,
+  ])("keeps the gateway for anything that is not a plain hosted URL: %s", (url) => {
+    expect(tusEndpointFor(url, true)).toBe(`${url.replace(/\/+$/, "")}/storage/v1/upload/resumable`);
+  });
+});
+
+describe("refreshUploadSession (jits-oibe.3)", () => {
+  it("is true when a fresh session comes back", async () => {
+    mockRefreshSession.mockResolvedValue({ data: { session: { access_token: "new" } }, error: null });
+    await expect(refreshUploadSession()).resolves.toBe(true);
+  });
+
+  it("is false on an error or no session, and never throws", async () => {
+    mockRefreshSession.mockResolvedValueOnce({ data: { session: null }, error: { message: "invalid refresh token" } });
+    await expect(refreshUploadSession()).resolves.toBe(false);
+    mockRefreshSession.mockRejectedValueOnce(new Error("offline"));
+    await expect(refreshUploadSession()).resolves.toBe(false);
   });
 });
 

@@ -2,7 +2,7 @@ import { markDiscardedHere } from "./discard-markers";
 import { loadReminderDismissals, markReminderDismissedHere } from "./reminder-dismissals";
 import { AppState, type AppStateStatus } from "react-native";
 import NetInfo from "@react-native-community/netinfo";
-import { backoffDelayMs, classifyUploadError } from "@jits/shared/utils";
+import { backoffDelayMs } from "@jits/shared/utils";
 import { captureException } from "@/lib/error-tracking/sentry";
 import {
   abandonMatchVideoRow,
@@ -15,6 +15,8 @@ import {
   readMatchVideoKey,
   removeUploadedObject,
   reserveMatchVideoRow,
+  refreshUploadSession,
+  SUPABASE_TUS_CHUNK_SIZE,
   touchMatchVideoRow,
   uploadFileResumable,
   writeMatchVideoRow,
@@ -61,6 +63,14 @@ import {
   type UploadErrorClass,
 } from "./upload-errors";
 import { registerUploadControl, type ReminderDismissResult } from "./upload-control";
+import { currentUploadSettings, hydrateUploadSettings, refreshUploadSettings } from "./upload-settings";
+import {
+  classifyByteAttempt,
+  createStallTracker,
+  MAX_CONSECUTIVE_CONFLICTS,
+  type ByteAttemptClass,
+  type StallTracker,
+} from "./upload-recovery";
 import {
   trackAttemptFailed,
   trackParked,
@@ -119,8 +129,13 @@ import { track, trackOnce } from "@/lib/analytics";
  * A job persisted by the wave 1 build (protocol 1) finishes the old way.
  */
 
-/** Attempts at the byte upload before the job is parked for a later resume. */
+/**
+ * Attempts at the byte upload before the job is parked for a later resume.
+ * The built-in value of `fast_retry_attempts` (and `transient_retry_budget`);
+ * the live values come from `upload-settings.ts` (jits-oibe.3).
+ */
 export const UPLOAD_MAX_ATTEMPTS = 6;
+/** In-run backoff. `maxMs` is the built-in `fast_retry_max_delay_ms`. */
 export const UPLOAD_BACKOFF = { baseMs: 2_000, maxMs: 120_000 } as const;
 /** Attempts at the `match_videos` row within one run. */
 export const ROW_MAX_ATTEMPTS = 5;
@@ -147,6 +162,18 @@ export const PROGRESS_PERSIST_INTERVAL_MS = 5_000;
 export const UPLOAD_STALL_TIMEOUT_MS = 120_000;
 /** How often the stall detector re-checks. */
 export const STALL_CHECK_INTERVAL_MS = 15_000;
+// The two above (and the foreground retry pair below) are the BUILT-IN
+// values only: the live ones are `stall_timeout_ms`, `stall_check_interval_ms`,
+// `ack_timeout_ms`, `parked_retry_initial_ms` and `parked_retry_max_ms` from
+// `upload-settings.ts`, which fall back to exactly these (jits-oibe.3).
+/**
+ * A network change (wifi <-> cellular, or back online) restarts a quiet
+ * attempt after this debounce, so a flapping radio restarts it once.
+ * Behind `restart_on_network_type_change`.
+ */
+export const NETWORK_RESTART_DEBOUNCE_MS = 2_000;
+/** An attempt whose bytes moved this recently is left alone by a network restart. */
+export const NETWORK_RESTART_QUIET_MS = 4_000;
 /**
  * Foreground retry timer for a PAUSED job (jits-n2im.3). Without it a job
  * that parks while the app sits in the foreground on a steady connection
@@ -216,6 +243,14 @@ interface RunnerHandle {
    * simply lost and the upload waits out the full backoff anyway.
    */
   wakeRequested: boolean;
+  /** Wall-clock of the last sent-byte progress of the attempt in flight (0: none yet). */
+  lastBytesAt: number;
+  /** Wall-clock the attempt in flight started (0: none yet). */
+  attemptStartedAt: number;
+  /** The stall tracker of the attempt in flight, so a network change can reset its pace. */
+  tracker: StallTracker | null;
+  /** The in-flight attempt was aborted by a network restart: retry at once. */
+  restartRequested: boolean;
   promise: Promise<UploadOutcome>;
 }
 
@@ -224,6 +259,12 @@ let generationCounter = 0;
 let listenersBound = false;
 let unbindListeners: (() => void) | null = null;
 let lastKnownConnected = true;
+/** Last connected network type NetInfo reported ("wifi", "cellular", ...). */
+let lastKnownNetType: string | null = null;
+/** Debounce for the network-change restart. */
+let networkRestartTimer: ReturnType<typeof setTimeout> | null = null;
+/** Wall-clock of the latest network change or reconnect (0: none yet). */
+let networkChangedAt = 0;
 
 /**
  * The athlete whose jobs may run (jits-n2im.6). Set by the bootstrap from
@@ -248,6 +289,12 @@ const abandonClaims = new Set<string>();
 
 /** Last heartbeat per reserved row id, so resumed attempts share the throttle. */
 const lastHeartbeatAt = new Map<string, number>();
+
+/**
+ * Measured wall-clock per full tus chunk, per match, kept across attempts so
+ * the stall floor of a slow link survives a retry (jits-oibe.3).
+ */
+const chunkPaceMs = new Map<string, number>();
 
 /** True for a job on the reserve-before-bytes lifecycle (protocol 2). */
 function isReserved(job: PendingUploadJob): boolean {
@@ -366,23 +413,28 @@ function requestWake(handle: RunnerHandle): void {
  * Ticks off wall-clock rather than a single `setTimeout` so a process that
  * was SUSPENDED mid-upload notices the stall on its very first tick after
  * the app comes back, instead of waiting out a timer that never ran.
+ *
+ * Two phases (jits-oibe.3, `createStallTracker`): while a chunk body is being
+ * sent, `stall_timeout_ms` without a progress event is a stall; once the
+ * chunk is fully sent, the server gets `ack_timeout_ms` to store it and
+ * answer, never less than twice the measured time per chunk (capped).
+ *
+ * It fires once. The caller must make that one firing count even when the
+ * attempt has no abort handle yet (still resolving its session): see
+ * `stallFlagged` in `uploadBytes`.
  */
-function startStallWatchdog(onStall: () => void): {
-  ping: () => void;
-  stop: () => void;
-} {
-  let lastActivityAt = Date.now();
+function startStallWatchdog(
+  tracker: StallTracker,
+  checkIntervalMs: number,
+  onStall: (detail: ReturnType<StallTracker["describe"]>) => void,
+): { stop: () => void } {
   const timer = setInterval(() => {
-    if (Date.now() - lastActivityAt < UPLOAD_STALL_TIMEOUT_MS) return;
+    const now = Date.now();
+    if (!tracker.isStalled(now)) return;
     clearInterval(timer);
-    onStall();
-  }, STALL_CHECK_INTERVAL_MS);
-  return {
-    ping: () => {
-      lastActivityAt = Date.now();
-    },
-    stop: () => clearInterval(timer),
-  };
+    onStall(tracker.describe(now));
+  }, checkIntervalMs);
+  return { stop: () => clearInterval(timer) };
 }
 
 /**
@@ -412,6 +464,10 @@ function claimRunner(matchId: string, storagePath: string | null): RunnerHandle 
     abort: null,
     wakeFn: null,
     wakeRequested: false,
+    lastBytesAt: 0,
+    attemptStartedAt: 0,
+    tracker: null,
+    restartRequested: false,
     promise: Promise.resolve({ ok: false, error: "not started", willRetryLater: false }),
   };
   runners.set(matchId, handle);
@@ -523,8 +579,24 @@ async function uploadBytes(
     superseded: true,
   });
 
-  for (let attempt = current.attempt + 1; attempt <= UPLOAD_MAX_ATTEMPTS; attempt++) {
+  // Hydrated once per process (a cached promise after the first call), so an
+  // offline launch still runs on the last settings the server served.
+  await hydrateUploadSettings();
+  if (!isCurrent()) return superseded();
+
+  // Three budgets per run (jits-oibe.3). `attempt` stays the total attempt
+  // index for logs, telemetry and the persisted job.
+  let attempt = current.attempt;
+  let hardUsed = current.attempt;
+  let transientUsed = 0;
+  let authRetried = false;
+  let conflictStreak = 0;
+
+  for (;;) {
+    attempt += 1;
     if (!isCurrent()) return superseded();
+    // Read per attempt: a refresh that lands mid-run applies from the next one.
+    const settings = currentUploadSettings();
 
     // The clip can vanish between attempts (cache purge, user clearing
     // storage). There is nothing to upload and nothing to wait for.
@@ -549,14 +621,39 @@ async function uploadBytes(
     }
 
     let lastPersistedAt = 0;
+    // SENT bytes drive the bar and the stall tracker; CONFIRMED bytes (the
+    // server's offset after each chunk) are what is persisted and reported.
+    // The first progress event of an attempt is the server offset it resumes
+    // from, so `confirmed` starts there.
+    let confirmed: number | null = null;
+    let lastSent = -1;
+    handle.lastBytesAt = 0;
+    handle.attemptStartedAt = Date.now();
+    handle.restartRequested = false;
+    const tracker = createStallTracker({
+      stallTimeoutMs: settings.stallTimeoutMs,
+      ackTimeoutMs: settings.ackTimeoutMs,
+      chunkSize: SUPABASE_TUS_CHUNK_SIZE,
+      totalBytes: current.fileSizeBytes,
+      msPerChunk: chunkPaceMs.get(current.matchId) ?? null,
+      now: handle.attemptStartedAt,
+    });
+    handle.tracker = tracker;
     uploadEvents.uploadAttemptStarted({ matchId: current.matchId, token: handle.generation, videoId: current.videoId ?? null, offsetBytes: current.bytesUploaded, totalBytes: current.fileSizeBytes, attempt });
-    const stall = startStallWatchdog(() => {
+    // The watchdog fires once. If that happens while the attempt is still
+    // resolving its session (no abort handle yet), the abort is owed and is
+    // paid the moment the handle registers; otherwise the attempt would run
+    // on with no watchdog at all.
+    let stallFlagged = false;
+    const stall = startStallWatchdog(tracker, settings.stallCheckIntervalMs, (detail) => {
       console.warn(
-        `[video] upload for ${current.matchId} made no progress for ${UPLOAD_STALL_TIMEOUT_MS}ms; aborting the attempt`,
+        `[video] upload for ${current.matchId} quiet for ${detail.quietMs}ms while ${detail.phase}` +
+          ` (limit ${detail.limitMs}ms); aborting the attempt`,
       );
+      stallFlagged = true;
       // Telemetry only for the runner that still owns the match; the abort is unconditional.
       if (isCurrent()) {
-        uploadEvents.uploadStalled({ matchId: current.matchId, token: handle.generation, idleMs: UPLOAD_STALL_TIMEOUT_MS, attempt });
+        uploadEvents.uploadStalled({ matchId: current.matchId, token: handle.generation, idleMs: detail.quietMs, attempt, phase: detail.phase, limitMs: detail.limitMs });
         track("video_upload_stalled", { match_id: current.matchId, attempt });
       }
       handle.abort?.();
@@ -568,11 +665,13 @@ async function uploadBytes(
         storagePath: current.storagePath,
         ext: current.ext,
         uploadUrl: current.uploadUrl,
+        directStorageHost: settings.tusDirectStorageHost,
         onAbortHandle: (abort) => {
           handle.abort = abort;
+          if (stallFlagged) abort();
         },
         onUploadUrl: (url) => {
-          stall.ping();
+          tracker.ping(Date.now());
           // GUARDED, like every other write. A superseded runner's creation
           // POST landing late would otherwise stamp its own tus URL onto the
           // NEW clip's job, and the next resume would PATCH the new clip's
@@ -583,15 +682,34 @@ async function uploadBytes(
           void patchUploadJob(current.matchId, { uploadUrl: url });
         },
         onProgress: (sent, total) => {
-          stall.ping();
+          const now = Date.now();
+          tracker.onSent(sent, now);
+          if (sent !== lastSent) {
+            lastSent = sent;
+            handle.lastBytesAt = now;
+          }
+          if (confirmed == null) confirmed = sent;
           if (!isCurrent()) return;
           setMatchUpload(current.matchId, { progress: ratio(sent, total) });
-          heartbeat(current, sent, false);
-          uploadEvents.uploadProgress(current.matchId, handle.generation, sent, total);
+          // A heartbeat carries CONFIRMED bytes, but still fires from sent
+          // progress so a slow chunk keeps the row alive between confirms.
+          heartbeat(current, confirmed, false);
+          // The event log's offset is CONFIRMED bytes too; its own throttle keeps this cheap.
+          uploadEvents.uploadProgress(current.matchId, handle.generation, confirmed, total);
+        },
+        onChunkComplete: (accepted) => {
           const now = Date.now();
+          tracker.onConfirmed(accepted, now);
+          const pace = tracker.msPerChunk();
+          if (pace != null) chunkPaceMs.set(current.matchId, pace);
+          confirmed = accepted;
+          if (!isCurrent()) return;
+          heartbeat(current, accepted, false);
+          uploadEvents.uploadProgress(current.matchId, handle.generation, accepted, current.fileSizeBytes);
           if (now - lastPersistedAt >= PROGRESS_PERSIST_INTERVAL_MS) {
             lastPersistedAt = now;
-            void patchUploadJob(current.matchId, { bytesUploaded: sent });
+            current = { ...current, bytesUploaded: accepted };
+            void patchUploadJob(current.matchId, { bytesUploaded: accepted });
           }
         },
       });
@@ -616,6 +734,7 @@ async function uploadBytes(
       }
       uploadEvents.uploadAttemptSucceeded(current.matchId, handle.generation);
 
+      chunkPaceMs.delete(current.matchId);
       // Bytes are in the bucket. `attempt` resets because the row write has
       // its own budget, and the phase flip is what stops any later resume
       // from re-uploading a complete object.
@@ -632,37 +751,105 @@ async function uploadBytes(
       handle.abort = null;
       if (!isCurrent()) return superseded();
 
-      const klass = classifyUploadError(err);
+      const restarted = handle.restartRequested;
+      handle.restartRequested = false;
+      let kind: ByteAttemptClass = classifyByteAttempt(err);
       lastError = messageOf(err);
-      lastRetryable = klass.retryable;
-      lastStatus = klass.status;
       lastClass = classifyByteFailure(err);
+      if (kind.kind === "fatal" && lastClass === "auth" && !lastKnownConnected) {
+        // "Not signed in" while offline is an expired token that could not
+        // refresh without a network, not a signed-out athlete: a network
+        // pause (transient budget, the "No connection" copy), not a
+        // sign-in problem.
+        kind = { ...kind, kind: "transient" };
+        lastClass = "offline";
+      }
+      lastRetryable = kind.kind !== "fatal";
+      lastStatus = kind.status;
+
+      // Which budget pays for this failure, and how long to wait.
+      let budgetLeft = true;
+      let delayMs = 0;
+      let resetUploadUrl = kind.resetUploadUrl;
+      const backoff = (n: number) => backoffDelayMs(n, { baseMs: UPLOAD_BACKOFF.baseMs, maxMs: settings.fastRetryMaxDelayMs });
+      if (kind.kind === "conflict") {
+        conflictStreak += 1;
+      } else {
+        conflictStreak = 0;
+      }
+      switch (kind.kind) {
+        case "auth": {
+          // An expired token. Refresh and go again at once; only a second 401
+          // in the same run costs budget (one unit, never more per attempt).
+          await refreshUploadSession();
+          if (!isCurrent()) return superseded();
+          if (authRetried) {
+            hardUsed += 1;
+            budgetLeft = hardUsed < settings.fastRetryAttempts;
+            delayMs = backoff(hardUsed);
+          }
+          authRetried = true;
+          break;
+        }
+        case "conflict": {
+          // The server's offset disagrees with ours. Keep the URL: the next
+          // attempt HEADs the real offset and resumes from it. Only a conflict
+          // that keeps coming back drops the URL for a fresh upload.
+          transientUsed += 1;
+          budgetLeft = transientUsed < settings.transientRetryBudget;
+          if (conflictStreak >= MAX_CONSECUTIVE_CONFLICTS) {
+            resetUploadUrl = true;
+            conflictStreak = 0;
+            delayMs = backoff(transientUsed);
+          }
+          break;
+        }
+        case "transient": {
+          transientUsed += 1;
+          budgetLeft = transientUsed < settings.transientRetryBudget;
+          // A network restart already waited out its debounce: go now.
+          delayMs = restarted ? 0 : backoff(transientUsed);
+          break;
+        }
+        case "hard": {
+          hardUsed += 1;
+          budgetLeft = hardUsed < settings.fastRetryAttempts;
+          delayMs = backoff(hardUsed);
+          break;
+        }
+        case "fatal":
+          budgetLeft = false;
+          break;
+      }
+
       console.warn(
-        `[video] upload attempt ${attempt}/${UPLOAD_MAX_ATTEMPTS} for ${current.matchId} failed` +
-          `${klass.status ? ` (HTTP ${klass.status})` : ""}: ${lastError}`,
+        `[video] upload attempt ${attempt} (${kind.kind}; hard ${hardUsed}/${settings.fastRetryAttempts},` +
+          ` transient ${transientUsed}/${settings.transientRetryBudget}) for ${current.matchId} failed` +
+          `${kind.status ? ` (HTTP ${kind.status})` : ""}: ${lastError}`,
       );
       trackAttemptFailed({
         matchId: current.matchId,
         phase: "bytes",
         attempt,
         offset: current.bytesUploaded,
-        status: klass.status,
+        status: kind.status,
         klass: lastClass,
         raw: lastError,
       });
-      uploadEvents.uploadAttemptFailed({ matchId: current.matchId, token: handle.generation, httpStatus: klass.status, errorCode: lastClass, retryable: klass.retryable, attempt });
+      uploadEvents.uploadAttemptFailed({ matchId: current.matchId, token: handle.generation, httpStatus: kind.status, errorCode: lastClass, retryable: lastRetryable, attempt, attemptClass: kind.kind, networkRestart: restarted });
 
       const patch: JobPatch = { attempt, lastError, errorClass: lastClass };
-      if (klass.resetUploadUrl) {
+      if (resetUploadUrl) {
         patch.uploadUrl = null;
         patch.bytesUploaded = 0;
       }
       current = (await patchUploadJob(current.matchId, patch)) ?? { ...current, ...patch };
 
-      if (!klass.retryable || attempt >= UPLOAD_MAX_ATTEMPTS) break;
-      await backoffSleep(handle, backoffDelayMs(attempt, UPLOAD_BACKOFF));
+      if (!lastRetryable || !budgetLeft) break;
+      if (delayMs > 0) await backoffSleep(handle, delayMs);
     } finally {
       stall.stop();
+      handle.tracker = null;
     }
   }
 
@@ -1122,7 +1309,10 @@ function scheduleForegroundRetry(matchId: string): void {
   if (AppState.currentState !== "active") return;
   const prev = retryTimers.get(matchId);
   if (prev?.timer) clearTimeout(prev.timer);
-  const delayMs = prev ? Math.min(prev.delayMs * 2, FOREGROUND_RETRY_MAX_MS) : FOREGROUND_RETRY_BASE_MS;
+  // `parked_retry_initial_ms` doubling to `parked_retry_max_ms` (built in:
+  // FOREGROUND_RETRY_BASE_MS to FOREGROUND_RETRY_MAX_MS).
+  const { parkedRetryInitialMs, parkedRetryMaxMs } = currentUploadSettings();
+  const delayMs = prev ? Math.min(prev.delayMs * 2, parkedRetryMaxMs) : parkedRetryInitialMs;
   const timer = setTimeout(() => {
     const entry = retryTimers.get(matchId);
     // Keep the delay (the next park doubles it) but drop the fired handle.
@@ -1912,6 +2102,45 @@ export async function hasPendingVideoUploads(): Promise<boolean> {
   );
 }
 
+/** A NetInfo type worth comparing ("wifi", "cellular", ...), or null for none / unknown. */
+function usableNetType(type: unknown): string | null {
+  if (typeof type !== "string" || type === "none" || type === "unknown") return null;
+  return type;
+}
+
+/**
+ * After a network change (wifi <-> cellular, or back online), restart every
+ * attempt still bound to the old route (jits-oibe.3). An in-flight PATCH on
+ * the old interface usually hangs until the stall watchdog fires; aborting
+ * it right away resumes on the new one from the server's offset, losing at
+ * most the chunk in flight. Debounced so a flapping radio restarts once.
+ * Left alone: an attempt that started at or after the latest change (it was
+ * opened on the new route, typically the one a reconnect wake just started,
+ * still in its HEAD or creation POST), and an attempt whose bytes moved in
+ * the last NETWORK_RESTART_QUIET_MS (clearly on a working route). A runner
+ * asleep in its backoff is woken; one between attempts is not (a wake it
+ * does not consume would skip its NEXT backoff), and its next attempt opens
+ * on the new route anyway. Behind `restart_on_network_type_change`.
+ */
+function scheduleNetworkRestart(): void {
+  if (networkRestartTimer) clearTimeout(networkRestartTimer);
+  networkRestartTimer = setTimeout(() => {
+    networkRestartTimer = null;
+    const now = Date.now();
+    for (const [matchId, handle] of runners) {
+      if (!handle.abort) {
+        if (handle.wakeFn) requestWake(handle);
+        continue;
+      }
+      if (handle.attemptStartedAt >= networkChangedAt) continue;
+      if (handle.lastBytesAt > 0 && now - handle.lastBytesAt < NETWORK_RESTART_QUIET_MS) continue;
+      console.warn(`[video] network changed; restarting the upload attempt for ${matchId}`);
+      handle.restartRequested = true;
+      handle.abort();
+    }
+  }, NETWORK_RESTART_DEBOUNCE_MS);
+}
+
 /**
  * Bind the resume triggers. Idempotent, and safe to call from a component
  * effect. Returns an unsubscribe for symmetry, though in practice these
@@ -1929,6 +2158,8 @@ export function ensureUploadListeners(): () => void {
       return;
     }
     if (next !== "active") return;
+    // Re-read the server's recovery settings (throttled; never blocks).
+    void refreshUploadSettings();
     // iOS suspends an upload the moment the app leaves the foreground and
     // kills it if it stays away (the app declares no background transfer
     // mode). Coming back is therefore the single most likely moment for a
@@ -1937,19 +2168,37 @@ export function ensureUploadListeners(): () => void {
     void resumeMatchVideoUploads();
   });
 
+  // Manager start: the persisted last good settings, then the server's.
+  void hydrateUploadSettings().then(() => refreshUploadSettings());
+
   NetInfo.fetch()
     .then((state) => {
       lastKnownConnected = state.isConnected ?? true;
+      if (lastKnownConnected) lastKnownNetType = usableNetType(state.type) ?? lastKnownNetType;
     })
     .catch(() => undefined);
 
   const netSub = NetInfo.addEventListener((state) => {
     const connected = state.isConnected ?? true;
     const reconnected = !lastKnownConnected && connected;
+    const type = connected ? usableNetType(state.type) : null;
+    const typeChanged = type != null && lastKnownNetType != null && type !== lastKnownNetType;
     lastKnownConnected = connected;
-    if (!reconnected) return;
-    wakeMatchVideoUploads();
-    void resumeMatchVideoUploads();
+    if (type != null) lastKnownNetType = type;
+    if (reconnected || typeChanged) networkChangedAt = Date.now();
+    if (typeChanged) {
+      // A pace measured on the old network says nothing about the new one:
+      // forget it, for the next attempt and for the one in flight.
+      chunkPaceMs.clear();
+      for (const handle of runners.values()) handle.tracker?.resetPace();
+    }
+    if (reconnected) {
+      wakeMatchVideoUploads();
+      void resumeMatchVideoUploads();
+    }
+    if ((reconnected || typeChanged) && currentUploadSettings().restartOnNetworkTypeChange) {
+      scheduleNetworkRestart();
+    }
   });
 
   unbindListeners = () => {
@@ -1977,6 +2226,11 @@ export function __resetVideoUploadManager(): void {
   dismissesInFlight.clear();
   generationCounter = 0;
   lastKnownConnected = true;
+  lastKnownNetType = null;
+  if (networkRestartTimer) clearTimeout(networkRestartTimer);
+  networkRestartTimer = null;
+  networkChangedAt = 0;
+  chunkPaceMs.clear();
   owner = null;
   clearAllRetryTimers();
   abandonClaims.clear();

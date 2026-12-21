@@ -182,6 +182,19 @@ describe("buffering", () => {
     expect(__peekUploadEventsForTests()).toHaveLength(4);
   });
 
+  it("stalled carries the watchdog phase and limit; attempt_failed the recovery class and a network restart (jits-oibe.3)", () => {
+    startAttempt();
+    uploadStalled({ matchId: "M1", token: T, idleMs: 91_000, attempt: 1, phase: "awaiting_ack", limitMs: 90_000 });
+    uploadAttemptFailed({ matchId: "M1", token: T, httpStatus: null, errorCode: "server", retryable: true, attempt: 1, attemptClass: "transient", networkRestart: true });
+    uploadAttemptFailed({ matchId: "M1", token: T, httpStatus: 401, errorCode: "auth", retryable: true, attempt: 2, attemptClass: "auth", networkRestart: false });
+    const [, stalled, restarted, auth] = __peekUploadEventsForTests();
+    expect(stalled.detail).toEqual({ idle_ms: 91_000, attempt: 1, phase: "awaiting_ack", limit_ms: 90_000 });
+    expect(restarted.detail).toEqual({ attempt: 1, retryable: true, attempt_class: "transient", network_restart: true });
+    // No restart: the key is left out, not written false.
+    expect(auth.detail).toEqual({ attempt: 2, retryable: true, attempt_class: "auth" });
+    expect(auth).toMatchObject({ http_status: 401, error_code: "auth" });
+  });
+
   it("caps the buffer, dropping the oldest", () => {
     startAttempt();
     for (let i = 0; i < UPLOAD_EVENT_BUFFER_MAX + 50; i++) {

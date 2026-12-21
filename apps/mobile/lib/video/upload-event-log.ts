@@ -577,16 +577,36 @@ export function uploadProgress(matchId: string, token: UploadRunToken, sentBytes
   });
 }
 
-/** The stall watchdog fired: no progress for `idleMs`; the attempt is being aborted. */
-export function uploadStalled(info: { matchId: string; token: UploadRunToken; idleMs: number; attempt: number }): void {
+/**
+ * The stall watchdog fired: quiet for `idleMs`; the attempt is being aborted.
+ * `phase` and `limitMs` come from the two-phase watchdog (jits-oibe.3):
+ * `sending` (no body bytes moving) or `awaiting_ack` (the body is out, the
+ * server has not confirmed the chunk), and the limit that phase had.
+ */
+export function uploadStalled(info: {
+  matchId: string;
+  token: UploadRunToken;
+  idleMs: number;
+  attempt: number;
+  phase?: "sending" | "awaiting_ack";
+  limitMs?: number;
+}): void {
   guard(() => {
     const ctx = ctxFor(info.matchId, info.token);
     if (!ctx) return;
-    record(ctx, "stalled", { detail: { idle_ms: info.idleMs, attempt: info.attempt } });
+    const detail: Record<string, DetailValue> = { idle_ms: info.idleMs, attempt: info.attempt };
+    if (info.phase) detail.phase = info.phase;
+    if (info.limitMs != null) detail.limit_ms = info.limitMs;
+    record(ctx, "stalled", { detail });
   });
 }
 
-/** A byte attempt failed. `errorCode` is a closed-set class, never message text. */
+/**
+ * A byte attempt failed. `errorCode` is a closed-set class, never message
+ * text. `attemptClass` is the recovery budget that paid for it (closed set:
+ * transient, auth, conflict, hard, fatal; jits-oibe.3) and `networkRestart`
+ * is set when the manager aborted the attempt itself on a network change.
+ */
 export function uploadAttemptFailed(info: {
   matchId: string;
   token: UploadRunToken;
@@ -594,14 +614,19 @@ export function uploadAttemptFailed(info: {
   errorCode: string;
   retryable: boolean;
   attempt: number;
+  attemptClass?: "transient" | "auth" | "conflict" | "hard" | "fatal";
+  networkRestart?: boolean;
 }): void {
   guard(() => {
     const ctx = ctxFor(info.matchId, info.token);
     if (!ctx) return;
+    const detail: Record<string, DetailValue> = { attempt: info.attempt, retryable: info.retryable };
+    if (info.attemptClass) detail.attempt_class = info.attemptClass;
+    if (info.networkRestart) detail.network_restart = true;
     record(ctx, "attempt_failed", {
       http_status: info.httpStatus,
       error_code: clip(info.errorCode),
-      detail: { attempt: info.attempt, retryable: info.retryable },
+      detail,
     });
   });
 }
