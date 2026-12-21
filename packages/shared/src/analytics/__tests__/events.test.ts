@@ -7,8 +7,8 @@ import {
 } from "../index";
 
 describe("analytics event catalog", () => {
-  it("has the 24 first-ship events (spec section 7) plus the 5 Signup G·K events", () => {
-    expect(ANALYTICS_EVENT_NAMES).toHaveLength(29);
+  it("has the 24 first-ship events (spec section 7) plus the 5 Signup G·K events and the 2 upload reliability events", () => {
+    expect(ANALYTICS_EVENT_NAMES).toHaveLength(31);
   });
 
   it("carries the Signup G·K events (specs/signup-gk section 10)", () => {
