@@ -20,19 +20,26 @@ import {
   clearLabLog,
   formatLabLogLine,
   readLabLog,
+  readLabLogForShare,
   type LabLogEntry,
 } from "./lab-log";
-import { generateTestFile, pickLabVideo, type LabFile } from "./lab-files";
+import { deleteLabFiles, generateTestFile, pickLabVideo, type LabFile } from "./lab-files";
 import {
-  LAB_UPLOAD_HEADERS,
   createLabSignedUpload,
   findLabHostMatchId,
+  labUploadHeaders,
   loadLabAttempts,
   removeLabObjects,
   saveLabAttempts,
+  trimLabAttempts,
   type LabAttempt,
 } from "./lab-storage";
-import { nextProgressSample, type LabProgressSample } from "./lab-format";
+import {
+  nextProgressSample,
+  shouldLogProgress,
+  type LabLoggedProgress,
+  type LabProgressSample,
+} from "./lab-format";
 
 /**
  * State and actions of the staff-only background upload lab (bead
@@ -45,6 +52,19 @@ import { nextProgressSample, type LabProgressSample } from "./lab-format";
  */
 
 const LOG_TAIL = 400;
+
+/**
+ * Lab tasks still in flight in the shared native session, read fresh from
+ * the session rather than from screen state: a lab id the session still
+ * lists that has no stored completion yet. Such a task can still land its
+ * object in the bucket and still reads its file from disk, so neither may be
+ * deleted under it. A task the session no longer lists has nothing to send.
+ */
+async function readLabInFlightIds(): Promise<Set<string>> {
+  const [all, done] = await Promise.all([getNativeBackgroundUploads(), peekFinishedNativeBackgroundUploads()]);
+  const finished = new Set(done.map((c) => c.id));
+  return new Set(all.map((u) => u.id).filter((id) => isLabUploadId(id) && !finished.has(id)));
+}
 
 export interface LabGenerating {
   sizeMb: number;
@@ -67,6 +87,8 @@ export interface BgUploadLab {
   log: LabLogEntry[];
   busy: string | null;
   error: string | null;
+  /** The outcome of the last delete (objects or local files), for the screen. */
+  notice: string | null;
   pickVideo: () => Promise<void>;
   generate: (sizeMb: number) => Promise<void>;
   startTransport: () => Promise<void>;
@@ -74,6 +96,7 @@ export interface BgUploadLab {
   cancel: (id: string) => Promise<void>;
   acknowledgeFinished: () => Promise<void>;
   deleteTestObjects: () => Promise<void>;
+  deleteLocalFiles: () => Promise<void>;
   shareLogText: () => Promise<void>;
   clearLog: () => void;
 }
@@ -99,10 +122,17 @@ export function useBgUploadLab(athleteId: string | null): BgUploadLab {
   const [log, setLog] = React.useState<LabLogEntry[]>(() => (available ? readLabLog(LOG_TAIL) : []));
   const [busy, setBusy] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [notice, setNotice] = React.useState<string | null>(null);
   const mounted = React.useRef(true);
   const hostMatch = React.useRef<string | null>(null);
+  /** The attempts as last saved: the source of truth that `attempts` mirrors. */
+  const attemptsRef = React.useRef<LabAttempt[]>(attempts);
+  /** Set synchronously when an action starts, so a double tap runs it once. */
+  const running = React.useRef<string | null>(null);
 
   const progressRef = React.useRef<Record<string, LabProgressSample>>({});
+  /** The last progress written to the disk log, per task (thinning). */
+  const loggedProgress = React.useRef<Record<string, LabLoggedProgress>>({});
 
   /** Append to the disk log first, then show it. Nothing is written when the module is absent. */
   const write = React.useCallback(
@@ -116,13 +146,21 @@ export function useBgUploadLab(athleteId: string | null): BgUploadLab {
     [available],
   );
 
-  const updateAttempts = React.useCallback((next: (prev: LabAttempt[]) => LabAttempt[]) => {
-    setAttempts((prev) => {
-      const value = next(prev);
-      saveLabAttempts(value);
-      return value;
-    });
-  }, []);
+  /** Change the attempts: ref first, then the disk, then the screen. A disk failure is logged, not thrown. */
+  const updateAttempts = React.useCallback(
+    (next: (prev: LabAttempt[]) => LabAttempt[]) => {
+      const value = trimLabAttempts(next(attemptsRef.current));
+      attemptsRef.current = value;
+      try {
+        saveLabAttempts(value);
+      } catch (err) {
+        write("error", { op: "save-attempts", message: message(err) });
+        if (mounted.current) setError(`Saving attempts failed: ${message(err)}`);
+      }
+      if (mounted.current) setAttempts(value);
+    },
+    [write],
+  );
 
   const refresh = React.useCallback(async () => {
     if (!available) return;
@@ -155,9 +193,13 @@ export function useBgUploadLab(athleteId: string | null): BgUploadLab {
     });
     const onProgress = addNativeBackgroundUploadProgressListener((p) => {
       if (!isLabUploadId(p.id)) return;
-      const sample = nextProgressSample(progressRef.current[p.id], p.bytesSent, p.bytesTotal, Date.now());
+      const now = Date.now();
+      const sample = nextProgressSample(progressRef.current[p.id], p.bytesSent, p.bytesTotal, now);
       progressRef.current = { ...progressRef.current, [p.id]: sample };
-      write("progress", { id: p.id, bytesSent: p.bytesSent, bytesTotal: p.bytesTotal, rateBps: sample.rateBps });
+      if (shouldLogProgress(loggedProgress.current[p.id], p.bytesSent, p.bytesTotal, now)) {
+        loggedProgress.current[p.id] = { bytesSent: p.bytesSent, at: now };
+        write("progress", { id: p.id, bytesSent: p.bytesSent, bytesTotal: p.bytesTotal, rateBps: sample.rateBps });
+      }
       setProgress(progressRef.current);
     });
     const onComplete = addNativeBackgroundUploadCompletionListener((c) => {
@@ -178,6 +220,9 @@ export function useBgUploadLab(athleteId: string | null): BgUploadLab {
 
   const run = React.useCallback(
     async (label: string, body: () => Promise<void>) => {
+      // Claimed before the first await: a second tap in the same frame is ignored.
+      if (running.current !== null) return;
+      running.current = label;
       setBusy(label);
       setError(null);
       try {
@@ -186,6 +231,7 @@ export function useBgUploadLab(athleteId: string | null): BgUploadLab {
         write("error", { op: label, message: message(err) });
         if (mounted.current) setError(message(err));
       } finally {
+        running.current = null;
         if (mounted.current) setBusy(null);
       }
     },
@@ -236,7 +282,7 @@ export function useBgUploadLab(athleteId: string | null): BgUploadLab {
         ]);
         await startNativeBackgroundUpload(id, file.uri, signed.signedUrl, {
           httpMethod: "PUT",
-          headers: { ...LAB_UPLOAD_HEADERS },
+          headers: labUploadHeaders(file.name),
           allowsCellularAccess: !wifiOnly,
         });
         write("started", { id });
@@ -267,15 +313,57 @@ export function useBgUploadLab(athleteId: string | null): BgUploadLab {
     [run, finished, write, refresh],
   );
 
+  /**
+   * Delete the bucket objects of undeleted attempts. A task still in flight
+   * is cancelled and skipped (its PUT could land after a delete), and an
+   * attempt is marked deleted only when the server reports its key removed.
+   */
   const deleteTestObjects = React.useCallback(
     () =>
       run("delete", async () => {
-        const paths = attempts.filter((a) => !a.deleted).map((a) => a.path);
-        const removed = await removeLabObjects(supabase, paths);
-        write("delete", { requested: paths, removed });
-        updateAttempts((prev) => prev.map((a) => (paths.includes(a.path) ? { ...a, deleted: true } : a)));
+        if (!athleteId) throw new Error("No athlete signed in.");
+        const inFlight = await readLabInFlightIds();
+        const pending = attemptsRef.current.filter((a) => !a.deleted);
+        const busyIds = pending.filter((a) => inFlight.has(a.id)).map((a) => a.id);
+        for (const id of busyIds) {
+          const found = await cancelNativeBackgroundUpload(id);
+          write("cancel", { id, found, reason: "delete" });
+        }
+        const paths = pending.filter((a) => !inFlight.has(a.id)).map((a) => a.path);
+        const { removed, refused } = await removeLabObjects(supabase, paths, athleteId);
+        const gone = new Set(removed);
+        const missing = paths.filter((path) => !gone.has(path) && !refused.includes(path));
+        write("delete", { requested: paths, removed, refused, missing, cancelled: busyIds });
+        updateAttempts((prev) => prev.map((a) => (gone.has(a.path) ? { ...a, deleted: true } : a)));
+        const parts = [`Removed ${removed.length}.`];
+        if (missing.length > 0) parts.push(`${missing.length} not found on the server (never landed, or not yours).`);
+        if (refused.length > 0) parts.push(`${refused.length} refused: not a lab key in your folder.`);
+        if (busyIds.length > 0) {
+          parts.push(`${busyIds.length} still uploading: cancelled, delete again once it shows in Finished.`);
+        }
+        if (mounted.current) setNotice(parts.join(" "));
+        await refresh();
       }),
-    [run, attempts, write, updateAttempts],
+    [run, athleteId, write, updateAttempts, refresh],
+  );
+
+  /** Delete every picked copy and generated test file, refused while a lab upload still reads one. */
+  const deleteLocalFiles = React.useCallback(
+    () =>
+      run("delete-files", async () => {
+        const inFlight = await readLabInFlightIds();
+        if (inFlight.size > 0) {
+          const names = [...inFlight].map((id) => attemptsRef.current.find((a) => a.id === id)?.fileName ?? id);
+          write("delete-files", { refused: true, inFlight: [...inFlight] });
+          throw new Error(`Upload in flight (${names.join(", ")}): cancel it or wait for it to finish.`);
+        }
+        const removed = deleteLabFiles();
+        write("delete-files", { removed });
+        if (!mounted.current) return;
+        setFile(null);
+        setNotice(`Deleted ${removed} local test file${removed === 1 ? "" : "s"}.`);
+      }),
+    [run, write],
   );
 
   // Text only, through the system sheet (it has Copy). Never a file: the share
@@ -283,7 +371,7 @@ export function useBgUploadLab(athleteId: string | null): BgUploadLab {
   const shareLogText = React.useCallback(
     () =>
       run("share", async () => {
-        await Share.share({ message: readLabLog(LOG_TAIL).map(formatLabLogLine).join("\n") || "(empty log)" });
+        await Share.share({ message: readLabLogForShare().map(formatLabLogLine).join("\n") || "(empty log)" });
       }),
     [run],
   );
@@ -309,6 +397,7 @@ export function useBgUploadLab(athleteId: string | null): BgUploadLab {
     log,
     busy,
     error,
+    notice,
     pickVideo,
     generate,
     startTransport,
@@ -316,6 +405,7 @@ export function useBgUploadLab(athleteId: string | null): BgUploadLab {
     cancel,
     acknowledgeFinished,
     deleteTestObjects,
+    deleteLocalFiles,
     shareLogText,
     clearLog,
   };

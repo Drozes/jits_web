@@ -5,7 +5,7 @@
  * "Not available on this build" and touches nothing.
  */
 import * as React from "react";
-import { render } from "@testing-library/react-native";
+import { fireEvent, render } from "@testing-library/react-native";
 
 let mockIsAdmin = true;
 let mockIsLoading = false;
@@ -68,6 +68,8 @@ jest.mock("@/lib/video/bg-upload-lab/lab-storage", () => ({
 
 import BgUploadLabRoute from "@/app/(app)/settings/bg-upload-lab";
 import SettingsScreen from "@/app/(app)/settings/index";
+import { FileSection } from "@/components/settings/bg-upload-lab/lab-sections";
+import type { BgUploadLab } from "@/lib/video/bg-upload-lab/use-bg-upload-lab";
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -115,5 +117,18 @@ describe("Settings entry row", () => {
     const s = render(<SettingsScreen />);
     expect(s.queryByText("BG UPLOAD LAB")).toBeNull();
     expect(s.queryByTestId("link-/settings/bg-upload-lab")).toBeNull();
+  });
+});
+
+describe("file section", () => {
+  it("offers Delete local test files, wired to the hook, and disables it while busy", () => {
+    const deleteLocalFiles = jest.fn().mockResolvedValue(undefined);
+    const lab = { file: null, generating: null, busy: null, deleteLocalFiles } as unknown as BgUploadLab;
+    const r = render(<FileSection lab={lab} />);
+    fireEvent.press(r.getByTestId("lab-delete-files"));
+    expect(deleteLocalFiles).toHaveBeenCalledTimes(1);
+    r.rerender(<FileSection lab={{ ...lab, busy: "start" } as BgUploadLab} />);
+    fireEvent.press(r.getByTestId("lab-delete-files"));
+    expect(deleteLocalFiles).toHaveBeenCalledTimes(1);
   });
 });

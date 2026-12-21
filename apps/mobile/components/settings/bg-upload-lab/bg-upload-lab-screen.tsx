@@ -27,6 +27,11 @@ export function BgUploadLabScreen({ athleteId }: { athleteId: string | null }) {
                 <LabLine>{lab.error}</LabLine>
               </LabSection>
             ) : null}
+            {lab.notice ? (
+              <LabSection title="Last delete" testID="lab-notice">
+                <LabLine>{lab.notice}</LabLine>
+              </LabSection>
+            ) : null}
             <FileSection lab={lab} />
             <TransportSection lab={lab} />
             <SessionSection lab={lab} />

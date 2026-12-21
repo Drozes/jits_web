@@ -50,3 +50,18 @@ export function newLabUploadId(now: number = Date.now(), random: () => number = 
 export function labObjectPath(matchId: string, athleteId: string, now: number = Date.now()): string {
   return `${matchId}/${athleteId}/${LAB_OBJECT_PREFIX}${now}.mp4`;
 }
+
+/**
+ * True only for a key the lab itself could have written for this athlete:
+ * exactly `<match>/<athleteId>/lab-bgupload-...`. The bucket's DELETE policy
+ * lets an athlete remove ANY object in their own folder, real match footage
+ * included, so every delete the lab sends is filtered through this first.
+ */
+export function isOwnLabObjectPath(path: string, athleteId: string): boolean {
+  if (!athleteId) return false;
+  const parts = path.split("/");
+  if (parts.length !== 3) return false;
+  const [match, owner, name] = parts;
+  if (!match || match === "." || match === "..") return false;
+  return owner === athleteId && name.startsWith(LAB_OBJECT_PREFIX) && name.length > LAB_OBJECT_PREFIX.length;
+}

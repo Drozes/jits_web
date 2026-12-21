@@ -115,6 +115,34 @@ export function readLabLog(limit = 400): LabLogEntry[] {
   }
 }
 
+function readLogFile(name: string): LabLogEntry[] {
+  const file = new File(labDir(), name);
+  return file.exists ? parseLabLog(file.textSync()) : [];
+}
+
+/** How many progress entries the shared log keeps (all other entries are kept). */
+export const LAB_SHARE_PROGRESS_TAIL = 200;
+
+/**
+ * What "Share or copy log" sends: EVERY non-progress entry of the rotated
+ * and the current file (open, appstate, start, complete, error, ...), plus
+ * the newest `progressTail` progress entries, oldest first. Progress is the
+ * only kind that piles up; the rest is the story of the run.
+ */
+export function readLabLogForShare(progressTail: number = LAB_SHARE_PROGRESS_TAIL): LabLogEntry[] {
+  let all: LabLogEntry[];
+  try {
+    all = [...readLogFile(LAB_LOG_PREV_FILE_NAME), ...readLogFile(LAB_LOG_FILE_NAME)];
+  } catch {
+    return [];
+  }
+  // Stable: entries of the same millisecond keep their file order.
+  const ordered = all.map((entry, i) => ({ entry, i })).sort((a, b) => a.entry.t - b.entry.t || a.i - b.i);
+  const progressIndexes = ordered.filter(({ entry }) => entry.kind === "progress").map(({ i }) => i);
+  const keptProgress = new Set(progressIndexes.slice(Math.max(0, progressIndexes.length - progressTail)));
+  return ordered.filter(({ entry, i }) => entry.kind !== "progress" || keptProgress.has(i)).map(({ entry }) => entry);
+}
+
 /** Delete the current log (and the rotated one). */
 export function clearLabLog(): void {
   for (const name of [LAB_LOG_FILE_NAME, LAB_LOG_PREV_FILE_NAME]) {

@@ -31,6 +31,12 @@ export function FileSection({ lab }: { lab: BgUploadLab }) {
           </View>
         ))}
       </LabRow>
+      <LabButton
+        label="Delete local test files"
+        onPress={() => void lab.deleteLocalFiles()}
+        disabled={busy}
+        testID="lab-delete-files"
+      />
     </LabSection>
   );
 }
