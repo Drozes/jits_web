@@ -14,7 +14,7 @@ import { onHighlightStoreReset } from "./reset-registry";
  *   `reel-types.ts`). Building, ghost, CTA and "See all" tiles are not reels:
  *   leave them out, and pass `startIndex` as the tapped reel's index in
  *   `items` (not its tile position).
- * - `lane`: `"home"` or `"matches"`; it is also the telemetry `source`.
+ * - `lane`: `"home"`, `"matches"` or `"profile"`; it is also the telemetry `source`.
  * - `loadMore` (optional): resolves the lane's NEXT page (the B1 cursor lives
  *   in the caller's lane hook); `[]` means the lane is exhausted. Reels
  *   already in the pager are dropped, so overlap is harmless.
@@ -87,10 +87,10 @@ export function openReelViewer(args: OpenReelViewerArgs): string | null {
 
 export function parseReelLane(raw: string | string[] | undefined): ReelLaneKey | null {
   const value = Array.isArray(raw) ? raw[0] : raw;
-  return value === "home" || value === "matches" ? value : null;
+  return value === "home" || value === "matches" || value === "profile" ? value : null;
 }
 
-/** The funnel `source` of a lane (`home` and `matches` are both `HIGHLIGHT_SHARE_SOURCES`). */
+/** The funnel `source` of a lane (`home`, `matches` and `profile` are all `HIGHLIGHT_SHARE_SOURCES`). */
 export function laneSource(lane: ReelLaneKey): HighlightShareSourceTag {
   return lane;
 }

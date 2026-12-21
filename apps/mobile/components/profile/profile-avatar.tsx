@@ -1,7 +1,6 @@
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
-import { Image } from "expo-image";
+import { ActivityIndicator, Pressable, View } from "react-native";
 import { Camera } from "lucide-react-native";
-import { getInitials } from "@jits/shared/utils";
+import { Avatar } from "@/components/ui/avatar";
 import { athletePhotoSource } from "@/lib/athlete-photo";
 import { ON_MEDIA } from "@/lib/theme/palette";
 import { useThemedTokens } from "@/lib/theme/use-theme";
@@ -17,31 +16,29 @@ interface ProfileAvatarProps {
 }
 
 /**
- * The 80x80 profile plate (4px radius, hairline border, no shadow): the photo,
- * or mono initials. When editable, a 2px-radius camera mark sits on the
- * bottom-right corner and the plate is a button labelled "Change profile photo".
+ * The 80x80 profile face: the one square `Avatar` at 80 (PFA M-2, sheet
+ * SHIP AV-1-1: 2px corners, hairline-strong edge, photo or "F·L" initials).
+ * When editable, a 2px-radius camera mark sits on the bottom-right corner and
+ * the face is a button labelled "Change profile photo" (the button names it,
+ * so the face itself is decorative there).
  */
 export function ProfileAvatar({ displayName, profilePhotoUrl, onPress, busy, testID }: ProfileAvatarProps) {
   const tokens = useThemedTokens();
-  const photoSrc = athletePhotoSource(profilePhotoUrl);
-  const initials = getInitials(displayName ?? "");
+  const hasPhoto = !!athletePhotoSource(profilePhotoUrl);
 
   const plate = (
-    <View className="h-20 w-20 rounded-md bg-surface-3 border border-hairline items-center justify-center overflow-hidden">
-      {photoSrc ? (
-        <Image
-          source={photoSrc}
-          style={{ width: "100%", height: "100%" }}
-          contentFit="cover"
-          transition={150}
-        />
-      ) : (
-        <Text className="font-mono-bold tabular-nums text-headline text-ink tracking-caps">{initials}</Text>
-      )}
+    <View style={{ width: 80, height: 80 }}>
+      <Avatar
+        size={80}
+        name={displayName}
+        photoUrl={profilePhotoUrl}
+        decorative={!!onPress}
+        testID={testID ? `${testID}-face` : undefined}
+      />
       {busy ? (
         <View
           testID={testID ? `${testID}-busy` : undefined}
-          className="absolute inset-0 items-center justify-center"
+          className="absolute inset-0 items-center justify-center rounded-xs overflow-hidden"
           style={{ backgroundColor: ON_MEDIA.scrim }}
         >
           <ActivityIndicator color={ON_MEDIA.text} />
@@ -58,7 +55,7 @@ export function ProfileAvatar({ displayName, profilePhotoUrl, onPress, busy, tes
       onPress={onPress}
       disabled={busy}
       accessibilityRole="button"
-      accessibilityLabel={photoSrc ? "Change profile photo" : "Add profile photo"}
+      accessibilityLabel={hasPhoto ? "Change profile photo" : "Add profile photo"}
       accessibilityState={{ busy: !!busy, disabled: !!busy }}
       hitSlop={6}
       className="active:opacity-80"

@@ -13,3 +13,5 @@ export * from "./match-video-status";
 export * from "./athlete-weight";
 export * from "./match-weights";
 export * from "./match-weight-checks";
+export * from "./friend-requests";
+export * from "./rankings-settings";

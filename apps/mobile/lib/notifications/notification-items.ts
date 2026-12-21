@@ -1,6 +1,7 @@
 import type { NotificationItem } from "@jits/shared/types/notification";
 import type { MyHighlightItem } from "@jits/shared/api/highlight-share";
 import type { PendingChallenge } from "@jits/shared/hooks/use-pending-challenges";
+import type { FriendRequest } from "@jits/shared/api/friend-requests";
 import { ARENA_CHALLENGE_FRESH_MS } from "@jits/shared/constants";
 import { bellBody, bellTitle, highlightHref } from "@/lib/highlight/discovery";
 import { ARENA_HREF } from "@/lib/arena/constants";
@@ -22,6 +23,33 @@ export interface HighlightNotificationItem {
   unread: boolean;
 }
 
+/** The athlete a bell row is about: drawn as a 40px face (PFA M-3, board SHIP-FR-08). */
+export interface BellAthlete {
+  id: string;
+  name: string;
+  firstName: string | null;
+  lastName: string | null;
+  /** Raw `profile_photo_url`; the Avatar resolves it. */
+  photoUrl: string | null;
+}
+
+/**
+ * An open incoming friend request (PFA Track 3), built from
+ * `getFriendRequests().incoming`. Mobile only, like the reel row. Unread
+ * while open: it waits on the athlete. Tapping it opens the requester's
+ * profile, where Accept and Decline live.
+ */
+export interface FriendRequestNotificationItem {
+  type: "friend_request";
+  id: string;
+  title: string;
+  body: string;
+  route: string;
+  createdAt: string;
+  unread: boolean;
+  athlete: BellAthlete;
+}
+
 /**
  * A history or pending-challenge row. `unread` is set only on a FRESH pending
  * challenge (one the badge counts), so the panel can show which rows the
@@ -30,10 +58,44 @@ export interface HighlightNotificationItem {
 export type FeedNotificationItem = NotificationItem & { unread?: boolean };
 
 /** Everything the mobile bell lists. */
-export type BellItem = FeedNotificationItem | HighlightNotificationItem;
+export type BellItem = FeedNotificationItem | HighlightNotificationItem | FriendRequestNotificationItem;
 
 export function isHighlightItem(item: BellItem): item is HighlightNotificationItem {
   return item.type === "highlight_ready";
+}
+
+export function isFriendRequestItem(item: BellItem): item is FriendRequestNotificationItem {
+  return item.type === "friend_request";
+}
+
+/** The athlete a row is about, for its face; null for rows about no one athlete. */
+export function bellItemAthlete(item: BellItem): BellAthlete | null {
+  return "athlete" in item && item.athlete ? item.athlete : null;
+}
+
+/** "1612 ELO · Northside BJJ" (the gym only when known). */
+function friendRequestBody(r: Pick<FriendRequest, "currentElo" | "gymName">): string {
+  return r.gymName ? `${r.currentElo} ELO · ${r.gymName}` : `${r.currentElo} ELO`;
+}
+
+/** Bell rows for the open incoming friend requests (empty while the flag is off). */
+export function toFriendRequestBellItems(incoming: FriendRequest[]): FriendRequestNotificationItem[] {
+  return incoming.map((r) => ({
+    type: "friend_request" as const,
+    id: `friend-request-${r.requestId}`,
+    title: `${r.displayName || "Someone"} wants to be friends`,
+    body: friendRequestBody(r),
+    route: `/athlete/${encodeURIComponent(r.athleteId)}`,
+    createdAt: r.createdAt,
+    unread: true,
+    athlete: {
+      id: r.athleteId,
+      name: r.displayName,
+      firstName: r.firstName,
+      lastName: r.lastName,
+      photoUrl: r.profilePhotoUrl,
+    },
+  }));
 }
 
 /** Bell rows for the reels the athlete was notified about (a ledger row exists). */
@@ -59,8 +121,9 @@ export function toHighlightNotificationItems(items: MyHighlightItem[]): Highligh
 export function mergeBellItems(
   base: FeedNotificationItem[],
   highlights: HighlightNotificationItem[],
+  friendRequests: FriendRequestNotificationItem[] = [],
 ): BellItem[] {
-  return [...base, ...highlights].sort(
+  return [...base, ...highlights, ...friendRequests].sort(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
   );
 }
@@ -188,7 +251,8 @@ export function pendingChallengeToBellItem(
 
 /**
  * The bell panel's two lists. `feed` is the history (challenges answered,
- * match results), ready reels and the FRESH pending challenges, newest first.
+ * match results), ready reels, open incoming friend requests and the FRESH
+ * pending challenges, newest first.
  * `missed` holds the pending challenges past the freshness window (or
  * dismissed on this device, see `splitPendingByFreshness`), newest first. History's own pending rows are dropped: the realtime pending list is
  * the source of truth for what is still waiting.
@@ -207,19 +271,22 @@ export function buildBellLists(
   pending: PendingChallenge[],
   now: number,
   isDismissed?: (challengeId: string) => boolean,
+  friendRequests: FriendRequestNotificationItem[] = [],
 ): { feed: BellItem[]; missed: BellItem[] } {
   const { fresh, missed } = splitPendingByFreshness(pending, now, isDismissed);
   const answered = history.filter((i) => i.type !== "challenge_received");
   const feed = mergeBellItems(
     [...answered, ...fresh.map((c) => pendingChallengeToBellItem(c, true))],
     highlights,
+    friendRequests,
   );
   return { feed, missed: mergeBellItems(missed.map((c) => pendingChallengeToBellItem(c)), []) };
 }
 
 /**
  * Where tapping a bell row goes, or null for a row that is not tappable.
- * Ready reels open the viewer, challenge rows (fresh and Missed alike, spec
+ * Ready reels open the viewer, friend requests the requester's profile,
+ * challenge rows (fresh and Missed alike, spec
  * 4.5 / AC-H15) the Arena, match results the match detail screen (from
  * `matchId`). Only highlight rows carry a `route`; the shared feed type
  * dropped it because it used to carry the retired `/session/<id>` path
@@ -235,7 +302,7 @@ export function buildBellLists(
  * a tab-root href never stacks a second Arena.
  */
 export function bellItemRoute(item: BellItem): string | null {
-  if (isHighlightItem(item)) return item.route;
+  if (isHighlightItem(item) || isFriendRequestItem(item)) return item.route;
   switch (item.type) {
     case "challenge_received":
       return item.unread && item.challengeId

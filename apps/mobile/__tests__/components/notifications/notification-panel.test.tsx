@@ -151,6 +151,34 @@ describe("NotificationPanel sections and rows (jits-dq85.8)", () => {
   });
 });
 
+describe("NotificationPanel accessibility (PFA C10)", () => {
+  const now = new Date().toISOString();
+  const friend: BellItem = {
+    type: "friend_request",
+    id: "friend-request-r1",
+    title: "Owen Ortiz wants to be friends",
+    body: "1500 ELO · Northside BJJ",
+    route: "/athlete/owen",
+    createdAt: now,
+    unread: true,
+    athlete: { id: "owen", name: "Owen Ortiz", firstName: "Owen", lastName: "Ortiz", photoUrl: null },
+  };
+
+  it("the sheet is not one accessibility leaf, so VoiceOver reaches the rows", () => {
+    render(<NotificationPanel open onOpenChange={jest.fn()} items={[friend]} />);
+    expect(mockSheetProps.accessible).toBe(false);
+  });
+
+  it("a friend request row is a labelled button that opens the request", () => {
+    const onItemPress = jest.fn();
+    const u = render(<NotificationPanel open onOpenChange={jest.fn()} items={[friend]} onItemPress={onItemPress} />);
+    const row = u.getByRole("button", { name: "Owen Ortiz wants to be friends, 1500 ELO · Northside BJJ" });
+    expect(row.props.accessibilityValue?.text).toBe("new");
+    fireEvent.press(row);
+    expect(onItemPress).toHaveBeenCalledWith(friend);
+  });
+});
+
 describe("NotificationPanel Android back mid-present (jits-mafl.2.1)", () => {
   type BackListener = () => boolean | null | undefined;
   let listeners: BackListener[] = [];

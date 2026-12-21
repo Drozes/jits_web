@@ -24,8 +24,11 @@ export interface ReelPlayback {
   readyAt: string;
 }
 
-/** Which surface opened the viewer; drives the lane token and telemetry `source`. */
-export type ReelLaneKey = "home" | "matches";
+/**
+ * Which surface opened the viewer; drives the lane token and telemetry `source`.
+ * `profile` is an athlete profile's reel wall (PFA Track 1, `get_athlete_public_highlights`).
+ */
+export type ReelLaneKey = "home" | "matches" | "profile";
 
 export interface ReelItem {
   highlightId: string;
@@ -75,6 +78,14 @@ export interface ReelItem {
    * no detail read (a public feed item); own pages take it from `get_highlight_detail`.
    */
   playedAt?: string | null;
+  /**
+   * The subject's raw `profile_photo_url` column value (a storage key or an
+   * SSO URL), as the server sent it; the client resolves it through
+   * `resolveProfilePhotoUrl`. Null or absent shows initials.
+   */
+  subjectPhotoUrl?: string | null;
+  /** The opponent's raw `profile_photo_url`, same rules as `subjectPhotoUrl`. Never set on an own item. */
+  opponentPhotoUrl?: string | null;
 }
 
 /** Maps the caller's own highlight row (get_my_highlights) to a lane item. */
@@ -126,6 +137,8 @@ export function publicReelItem(item: PublicHighlightItem, posterUrl: string | nu
     subjectInstagramHandle: item.subject.instagramHandle,
     subjectAthleteId: item.subject.athleteId,
     opponentAthleteId: item.opponent?.athleteId ?? null,
+    subjectPhotoUrl: item.subject.profilePhotoUrl ?? null,
+    opponentPhotoUrl: item.opponent?.profilePhotoUrl ?? null,
     playback: {
       storagePath: item.storagePath,
       posterPath: item.posterPath,

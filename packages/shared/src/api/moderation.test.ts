@@ -89,6 +89,18 @@ describe("moderation RPC wrappers (jr_be-m2s)", () => {
     });
   });
 
+  it("report: a profile photo (PFA) targets the athlete id", async () => {
+    const m = client({ data: "r-2", error: null });
+    await expect(
+      reportContent(m.c, { targetType: "profile_photo", targetId: "a-1", reason: "inappropriate" }),
+    ).resolves.toEqual({ ok: true, data: "r-2" });
+    expect(m.rpc).toHaveBeenCalledWith("report_content", {
+      p_target_type: "profile_photo",
+      p_target_id: "a-1",
+      p_reason: "inappropriate",
+    });
+  });
+
   it("consent: records the shown version and returns the stored time", async () => {
     const m = client({ data: "2026-10-14T12:00:00Z", error: null });
     await expect(recordAiProcessingConsent(m.c)).resolves.toEqual({ ok: true, data: "2026-10-14T12:00:00Z" });

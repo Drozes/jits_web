@@ -1,4 +1,5 @@
 import * as tracking from "@/lib/error-tracking/sentry";
+import type { ReelLaneKey } from "@/lib/highlight/reel-types";
 import type { ReelUnplayableReason } from "../reel-binding";
 
 /**
@@ -16,7 +17,7 @@ export const VIEWER_ERROR_SKIP_EVENT = "reels.viewer_error_skip";
  * only then strips the athlete's email and username (the prefix is listed
  * in `TELEMETRY_TAG_PREFIXES` by jits-19w7.2).
  */
-export function logViewerErrorSkip(tags: { lane: "home" | "matches" | "single"; kind: "own" | "public"; reason: ReelUnplayableReason }): void {
+export function logViewerErrorSkip(tags: { lane: ReelLaneKey | "single"; kind: "own" | "public"; reason: ReelUnplayableReason }): void {
   try {
     tracking.captureMessage(VIEWER_ERROR_SKIP_EVENT, {
       level: "info",

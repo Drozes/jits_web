@@ -444,3 +444,36 @@ describe("timekeeper mode R2: the match INSERT trigger's busy hints (jr_be 024 3
     expect(domainErrorFromHint("athlete_in_timekeeper_match").code).toBe("ATHLETE_IN_TIMEKEEPER_MATCH");
   });
 });
+
+describe("friend request hints (PFA contract section 5)", () => {
+  const pg = (hint: string) => ({ code: "P0001", message: "db", details: "", hint }) as never;
+  it.each([
+    ["friend_requests_disabled", "FRIEND_REQUESTS_DISABLED"],
+    ["cannot_friend_self", "INVALID_ATHLETE"],
+    ["already_friends", "ALREADY_FRIENDS"],
+    ["friend_request_blocked", "BLOCKED"],
+    ["friend_request_cooldown", "FRIEND_REQUEST_COOLDOWN"],
+    ["friend_request_rate_limited", "FRIEND_REQUEST_RATE_LIMITED"],
+    ["friend_request_not_found", "FRIEND_REQUEST_NOT_FOUND"],
+  ])("%s maps to %s", (hint, code) => {
+    const err = mapPostgrestError(pg(hint));
+    expect(err.code).toBe(code);
+    expect(domainErrorFromHint(hint).code).toBe(code);
+  });
+  it("cannot_block_self keeps its pre-PFA global reading (the friend copy is local to friend-requests.ts)", () => {
+    const err = mapPostgrestError(pg("cannot_block_self"));
+    expect(err).toMatchObject({ code: "UNKNOWN", message: "db" });
+    expect(err.message).not.toBe("You can't add yourself.");
+    expect(domainErrorFromHint("cannot_block_self", "raw text")).toEqual({ code: "UNKNOWN", message: "raw text" });
+  });
+  it("not_authenticated is UNKNOWN with sign-in-again copy (repo precedent, no session-expired code)", () => {
+    const err = mapPostgrestError(pg("not_authenticated"));
+    expect(err).toMatchObject({ code: "UNKNOWN", message: "Please sign in again." });
+    expect(err.raw).toBeDefined();
+    expect(domainErrorFromHint("not_authenticated")).toEqual({ code: "UNKNOWN", message: "Please sign in again." });
+  });
+  it("the challenge `blocked` hint keeps its challenge copy", () => {
+    expect(mapPostgrestError(pg("blocked")).message).toBe("You can't challenge this athlete.");
+    expect(mapPostgrestError(pg("friend_request_blocked")).message).toBe("You can't add this athlete.");
+  });
+});

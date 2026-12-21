@@ -87,6 +87,7 @@ import {
   type SeatEndedReason,
 } from "@/lib/match-flow/timekeeper-notices";
 import { track } from "@/lib/analytics";
+import { notifyFriendRequestsChanged } from "@/lib/friends/friend-requests-signal";
 
 let configured = false;
 let responseSubscription: Notifications.EventSubscription | null = null;
@@ -156,6 +157,15 @@ function adminHref(v: unknown): string | null {
  * `data.route` (T15).
  */
 export const GYM_PUSH_TYPE = "gym";
+
+/**
+ * Friend request pushes (PFA Track 3, jr_be BE-B): `data = { type: "friend",
+ * kind: "friend_request" | "friend_accepted", athlete_id, profile_href }`,
+ * the other athlete's profile on `profile_href`, so they open through
+ * `inviteHref` like the invite pushes (shipped builds route them already).
+ */
+export const FRIEND_PUSH_TYPE = "friend";
+const FRIEND_PUSH_KINDS = new Set(["friend_request", "friend_accepted"]);
 
 /**
  * Timekeeper-mode pushes (spec 8): the asked person's TK-N1 carries
@@ -257,6 +267,27 @@ export function isAdminReviewNotification(data: unknown): boolean {
  */
 export function isGymNotification(data: unknown): boolean {
   return ((data ?? {}) as NotificationData).type === GYM_PUSH_TYPE;
+}
+
+/**
+ * A `friend_request` or `friend_accepted` push. It re-reads the open friend
+ * requests (bell, Friends screen) when it arrives in the foreground or is
+ * tapped, and, like a gym push, it waits for the exit during a match (a
+ * profile is never worth pushing over a live match).
+ */
+export function isFriendRequestNotification(data: unknown): boolean {
+  const d = (data ?? {}) as NotificationData;
+  return d.type === FRIEND_PUSH_TYPE && typeof d.kind === "string" && FRIEND_PUSH_KINDS.has(d.kind);
+}
+
+/** Tell the friend request store a friend push arrived; never breaks the caller. */
+function refreshFriendRequestsFor(data: unknown): void {
+  if (!isFriendRequestNotification(data)) return;
+  try {
+    notifyFriendRequestsChanged();
+  } catch {
+    // A refresh is never worth breaking the notification over.
+  }
 }
 
 /**
@@ -446,7 +477,8 @@ export function isHighlightNotification(data: unknown): boolean {
  * A tap that waits for the match to end: a highlight or a match video push
  * (film ready, no film), an upload reminder (jr_be-1m4s), an admin's push (TK-N12 timekeeper review, a 24
  * hour target, or an unlisted gym alert), an unlisted gym push (published,
- * merged, detached; jits-6mk1.5), or a timekeeper-mode push about another match (see
+ * merged, detached; jits-6mk1.5), a friend request push (sent or accepted;
+ * PFA Track 3), or a timekeeper-mode push about another match (see
  * `isOtherMatchTimekeeperNotification`): never worth pushing a page over a
  * live match. One held slot keeps the latest such tap. The asked person's
  * `timekeep_href` is NOT held: its request lapses in 2 minutes, so it opens
@@ -462,6 +494,7 @@ export function holdsDuringMatch(data: unknown): boolean {
     isUploadReminderNotification(data) ||
     isAdminReviewNotification(data) ||
     isGymNotification(data) ||
+    isFriendRequestNotification(data) ||
     isOtherMatchTimekeeperNotification(data)
   );
 }
@@ -556,6 +589,8 @@ function handleResponse(response: Notifications.NotificationResponse | null): vo
   }
   if (id) handledIds.add(id);
   trackOpened(data, "routed");
+  // A tap from the background never passed the foreground handler.
+  refreshFriendRequestsFor(data);
   // A timekeeper-mode push opening the match (or the timekeep sheet) already on screen: it is there.
   if (isAboutCurrentMatch(data)) return;
   navigate(response);
@@ -643,6 +678,7 @@ export function setupNotificationHandlers(): void {
       } catch {
         // A banner is never worth breaking the notification over.
       }
+      refreshFriendRequestsFor(data);
       // An upload reminder is quiet during a match, and when every match it
       // names is already uploading on this phone.
       const quiet =
