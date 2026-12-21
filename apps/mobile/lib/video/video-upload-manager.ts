@@ -78,6 +78,9 @@ import {
   trackRunStart,
   trackUploaded,
 } from "./upload-telemetry";
+// Server-side upload event log (jits-oibe.2). Every call is synchronous, fire
+// and forget and never throws; kept to one line per hook point.
+import * as uploadEvents from "./upload-event-log";
 import { aiConsentGivenAtMs, hasAnyAiConsentFor, isAiConsentKnownFor } from "@/lib/moderation/ai-consent";
 import { track, trackOnce } from "@/lib/analytics";
 
@@ -636,6 +639,7 @@ async function uploadBytes(
       now: handle.attemptStartedAt,
     });
     handle.tracker = tracker;
+    uploadEvents.uploadAttemptStarted({ matchId: current.matchId, token: handle.generation, videoId: current.videoId ?? null, offsetBytes: current.bytesUploaded, totalBytes: current.fileSizeBytes, attempt });
     // The watchdog fires once. If that happens while the attempt is still
     // resolving its session (no abort handle yet), the abort is owed and is
     // paid the moment the handle registers; otherwise the attempt would run
@@ -647,6 +651,11 @@ async function uploadBytes(
           ` (limit ${detail.limitMs}ms); aborting the attempt`,
       );
       stallFlagged = true;
+      // Telemetry only for the runner that still owns the match; the abort is unconditional.
+      if (isCurrent()) {
+        uploadEvents.uploadStalled({ matchId: current.matchId, token: handle.generation, idleMs: detail.quietMs, attempt, phase: detail.phase, limitMs: detail.limitMs });
+        track("video_upload_stalled", { match_id: current.matchId, attempt });
+      }
       handle.abort?.();
     });
     try {
@@ -685,6 +694,8 @@ async function uploadBytes(
           // A heartbeat carries CONFIRMED bytes, but still fires from sent
           // progress so a slow chunk keeps the row alive between confirms.
           heartbeat(current, confirmed, false);
+          // The event log's offset is CONFIRMED bytes too; its own throttle keeps this cheap.
+          uploadEvents.uploadProgress(current.matchId, handle.generation, confirmed, total);
         },
         onChunkComplete: (accepted) => {
           const now = Date.now();
@@ -694,6 +705,7 @@ async function uploadBytes(
           confirmed = accepted;
           if (!isCurrent()) return;
           heartbeat(current, accepted, false);
+          uploadEvents.uploadProgress(current.matchId, handle.generation, accepted, current.fileSizeBytes);
           if (now - lastPersistedAt >= PROGRESS_PERSIST_INTERVAL_MS) {
             lastPersistedAt = now;
             current = { ...current, bytesUploaded: accepted };
@@ -720,6 +732,7 @@ async function uploadBytes(
         if (!isReserved(current)) await discardSupersededObject(current.matchId, current.storagePath);
         return superseded();
       }
+      uploadEvents.uploadAttemptSucceeded(current.matchId, handle.generation);
 
       chunkPaceMs.delete(current.matchId);
       // Bytes are in the bucket. `attempt` resets because the row write has
@@ -823,6 +836,7 @@ async function uploadBytes(
         klass: lastClass,
         raw: lastError,
       });
+      uploadEvents.uploadAttemptFailed({ matchId: current.matchId, token: handle.generation, httpStatus: kind.status, errorCode: lastClass, retryable: lastRetryable, attempt, attemptClass: kind.kind, networkRestart: restarted });
 
       const patch: JobPatch = { attempt, lastError, errorClass: lastClass };
       if (resetUploadUrl) {
@@ -1162,9 +1176,14 @@ type UploadAbandonCode = "file_missing" | "expired" | "discarded";
  * with no `match_videos` row, which is exactly the orphan the BE's sweep
  * would otherwise have to clean up.
  */
-async function abandonJob(job: PendingUploadJob, reason: string, code: UploadAbandonCode): Promise<void> {
+async function abandonJob(
+  job: PendingUploadJob,
+  reason: string,
+  code: UploadAbandonCode,
+  runToken: number | null,
+): Promise<void> {
   console.warn(`[video] abandoning upload for ${job.matchId} (${reason})`);
-  trackRunDropped(job.matchId, "abandoned");
+  trackRunDropped(job.matchId, "abandoned", runToken);
   track("video_upload_finished", { match_id: job.matchId, outcome: "abandoned", error_class: code });
   captureException(new Error(`Match-video upload abandoned: ${reason}`), {
     matchId: job.matchId,
@@ -1318,11 +1337,12 @@ const RETRY_FAILED_AGAIN_CLASSES: ReadonlySet<UploadErrorClass> = new Set<Upload
 async function park(
   job: PendingUploadJob,
   failure: { klass: UploadErrorClass; status: number | null; raw: string | null },
-  isCurrent: () => boolean,
+  slot: { isCurrent: () => boolean; token: number },
   trigger: RunTrigger,
   phase: "reserve" | "bytes" | "row" = job.phase,
 ): Promise<UploadOutcome> {
   const { klass, status, raw } = failure;
+  const { isCurrent, token } = slot;
   const copy = describeUploadFailure(klass);
   const failed = copy.disposition === "failed";
   // The run can lose its slot (sign-out, a newer recording) before or
@@ -1331,7 +1351,7 @@ async function park(
   // the slot now (sign-out wiped the store for the next account), so a
   // stale run must not write them.
   const stale = (): UploadOutcome => {
-    trackRunDropped(job.matchId, "lost its slot while parking");
+    trackRunDropped(job.matchId, "lost its slot while parking", token);
     return { ok: false, error: copy.message, willRetryLater: false };
   };
   if (!isCurrent()) return stale();
@@ -1352,6 +1372,7 @@ async function park(
     errorClass: klass,
   });
   trackParked({ matchId: job.matchId, disposition: copy.disposition, klass, status, phase, raw });
+  uploadEvents.uploadParked({ matchId: job.matchId, token, videoId: (saved ?? job).videoId ?? null, offsetBytes: (saved ?? job).bytesUploaded, totalBytes: job.fileSizeBytes, errorCode: klass, httpStatus: status, phase, disposition: copy.disposition });
   // Product analytics: a failure that needs the athlete only (a pause retries on its own), and once per
   // match: Try again can fail the same way again.
   if (failed) trackOnce(`video_upload_finished:${job.matchId}:failed`, "video_upload_finished", { match_id: job.matchId, outcome: "failed", error_class: klass });
@@ -1366,10 +1387,10 @@ async function park(
  * The athlete deleted the reserved video (minor 6): the row is never revived,
  * the clip is released, and nothing reaches the server.
  */
-async function dropDeletedJob(job: PendingUploadJob): Promise<UploadOutcome> {
+async function dropDeletedJob(job: PendingUploadJob, runToken: number): Promise<UploadOutcome> {
   console.warn(`[video] ${job.matchId}: the reserved video was deleted; dropping the upload`);
   captureException(new Error("Match-video upload dropped: its row was deleted"), { matchId: job.matchId });
-  trackRunDropped(job.matchId, "row deleted");
+  trackRunDropped(job.matchId, "row deleted", runToken);
   await removeUploadJob(job.matchId);
   releaseRecording(job.fileUri);
   clearRetryTimer(job.matchId);
@@ -1383,6 +1404,8 @@ async function runJob(
   trigger: RunTrigger,
 ): Promise<UploadOutcome> {
   const isCurrent = () => runners.get(job.matchId)?.generation === handle.generation;
+  // What `park` needs to tell this runner from a newer one (the event log's run token).
+  const slot = { isCurrent, token: handle.generation };
   handle.storagePath = job.storagePath;
 
   trackRunStart({
@@ -1393,6 +1416,8 @@ async function runJob(
     resumed: trigger !== "start",
     trigger,
   });
+  uploadEvents.uploadRunStarted({ matchId: job.matchId, token: handle.generation, videoId: job.videoId ?? null, offsetBytes: job.bytesUploaded, totalBytes: job.fileSizeBytes, trigger });
+  track("video_upload_started", { match_id: job.matchId, trigger });
   setMatchUpload(job.matchId, {
     status: "uploading",
     storagePath: job.storagePath,
@@ -1417,14 +1442,14 @@ async function runJob(
       const reserved = await reserveRow(current, handle, isCurrent);
       if (!reserved.ok) {
         if (reserved.superseded || !isCurrent()) {
-          trackRunDropped(current.matchId, "superseded");
+          trackRunDropped(current.matchId, "superseded", handle.generation);
           return { ok: false, error: reserved.error, willRetryLater: false };
         }
-        if (reserved.dropped) return dropDeletedJob(current);
+        if (reserved.dropped) return dropDeletedJob(current, handle.generation);
         // Nothing was sent: no object, no row. The job parks like any other
         // failure (a gate, the network) and the clip stays on the phone.
         const latest = (await loadUploadJob(current.matchId)) ?? current;
-        return park(latest, { klass: reserved.klass, status: null, raw: reserved.error }, isCurrent, trigger, "reserve");
+        return park(latest, { klass: reserved.klass, status: null, raw: reserved.error }, slot, trigger, "reserve");
       }
       current = reserved.job;
       if (isCurrent()) {
@@ -1439,13 +1464,13 @@ async function runJob(
       const bytes = await uploadBytes(current, handle, isCurrent);
       if (!bytes.ok) {
         if (bytes.superseded || !isCurrent()) {
-          trackRunDropped(current.matchId, "superseded");
+          trackRunDropped(current.matchId, "superseded", handle.generation);
           return { ok: false, error: bytes.error, willRetryLater: false };
         }
         if (bytes.fileMissing) {
           // The ONLY terminal case that also drops the job. There is no clip
           // left to keep and no object in the bucket, so nothing to park.
-          await abandonJob(current, `the recording file is gone: ${bytes.error}`, "file_missing");
+          await abandonJob(current, `the recording file is gone: ${bytes.error}`, "file_missing", handle.generation);
           const copy = describeUploadFailure("file_missing");
           // Same guard as `park`: a run that lost its slot during the abandon
           // must not write the store the new owner (or nobody) now holds.
@@ -1462,7 +1487,7 @@ async function runJob(
         // FAILED (jits-n2im.3/.5): kept on disk, no automatic retries, and
         // the athlete gets Retry. The retention window, not one response,
         // decides to give up.
-        return park(current, { klass: bytes.klass, status: bytes.status, raw: bytes.error }, isCurrent, trigger);
+        return park(current, { klass: bytes.klass, status: bytes.status, raw: bytes.error }, slot, trigger);
       }
       current = bytes.job;
     }
@@ -1474,10 +1499,10 @@ async function runJob(
         // M1: never delete here. The row is (or may be) live on this key
         // until the newer recording's reservation re-paths it, which then
         // deletes this key itself (`previousStoragePath`).
-        trackRunDropped(current.matchId, "superseded");
+        trackRunDropped(current.matchId, "superseded", handle.generation);
         return { ok: false, error: "Superseded by a newer recording", willRetryLater: false };
       }
-      if (!landed.ok && landed.dropped) return dropDeletedJob(current);
+      if (!landed.ok && landed.dropped) return dropDeletedJob(current, handle.generation);
       if (landed.ok) {
         videoId = landed.videoId;
         break;
@@ -1490,7 +1515,7 @@ async function runJob(
           matchId: current.matchId,
           storagePath: current.storagePath,
         });
-        trackRunDropped(current.matchId, "row moved to another recording");
+        trackRunDropped(current.matchId, "row moved to another recording", handle.generation);
         await removeUploadedObject(current.storagePath);
         await removeUploadJob(current.matchId);
         releaseRecording(current.fileUri);
@@ -1510,7 +1535,7 @@ async function runJob(
         void removeUploadedObject(orphan);
         continue;
       }
-      return park(current, { klass: landed.klass, status: null, raw: landed.error }, isCurrent, trigger);
+      return park(current, { klass: landed.klass, status: null, raw: landed.error }, slot, trigger);
     }
 
     const row = await writeRow(current, handle, isCurrent);
@@ -1523,10 +1548,10 @@ async function runJob(
       // leaked object is the recoverable failure. Only a write that did NOT
       // land leaves an object nothing references.
       if (!row.ok) await discardSupersededObject(current.matchId, current.storagePath);
-      trackRunDropped(current.matchId, "superseded");
+      trackRunDropped(current.matchId, "superseded", handle.generation);
       return { ok: false, error: "Superseded by a newer recording", willRetryLater: false };
     }
-    if (!row.ok) return park(current, { klass: row.klass, status: null, raw: row.error }, isCurrent, trigger);
+    if (!row.ok) return park(current, { klass: row.klass, status: null, raw: row.error }, slot, trigger);
     videoId = row.videoId;
     break;
   }
@@ -1548,6 +1573,7 @@ async function runJob(
     createdAt: current.createdAt,
     captureBitrate: current.captureBitrate ?? null,
     captureGeoCell: current.captureGeoCell ?? null,
+    runToken: handle.generation,
   });
   track("video_upload_finished", { match_id: current.matchId, outcome: "uploaded", error_class: null });
   return { ok: true, videoId };
@@ -1573,7 +1599,7 @@ function attachRun(
       const message = messageOf(err);
       console.warn(`[video] upload runner crashed for ${matchId}: ${message}`);
       captureException(err, { matchId });
-      trackRunDropped(matchId, "crashed");
+      trackRunDropped(matchId, "crashed", handle.generation);
       const copy = describeUploadFailure("unknown");
       if (runners.get(matchId)?.generation === handle.generation) {
         setMatchUpload(matchId, { status: "paused", error: copy.message, errorClass: "unknown" });
@@ -1653,7 +1679,7 @@ async function expireJob(job: PendingUploadJob, ownJob: boolean): Promise<void> 
   if (abandonClaims.has(claim)) return;
   abandonClaims.add(claim);
   if (ownJob) {
-    await abandonJob(job, "job older than the retention window", "expired");
+    await abandonJob(job, "job older than the retention window", "expired", null);
     return;
   }
   console.warn(`[video] dropping another athlete's expired upload for ${job.matchId}`);
@@ -2020,7 +2046,7 @@ export async function discardMatchVideoUpload(matchId: string): Promise<boolean>
   // (jits-8pyo). With a row, the server already knows the upload ended.
   // An unanswered dismiss is kept and retried on the resume sweep.
   if (!job.videoId && owner && job.uploaderAthleteId === owner) void queueReminderDismiss(owner, matchId);
-  await abandonJob(job, "discarded by the athlete", "discarded");
+  await abandonJob(job, "discarded by the athlete", "discarded", null);
   return true;
 }
 
@@ -2035,7 +2061,7 @@ export function stopMatchVideoUploadsForSignOut(): void {
   for (const [matchId, handle] of runners) {
     handle.abort?.();
     requestWake(handle);
-    trackRunDropped(matchId, "signed out");
+    trackRunDropped(matchId, "signed out", handle.generation);
   }
   const hadRunners = runners.size > 0;
   // Clearing the map makes every loop's `isCurrent()` false, so each one

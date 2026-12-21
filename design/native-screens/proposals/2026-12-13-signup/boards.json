@@ -1,0 +1,506 @@
+[
+  {
+    "id": "P-SU-R0-01-Signup",
+    "file": "P-SU-R0-01-Signup.dc.html",
+    "title": "Proposed (Dec 13): Today 1: Signup, Step 1 of 2 / Account (from app/(auth)/signup.tsx)",
+    "row": "R0",
+    "w": 390,
+    "h": 1138
+  },
+  {
+    "id": "P-SU-R0-02-Account-Created",
+    "file": "P-SU-R0-02-Account-Created.dc.html",
+    "title": "Proposed (Dec 13): Today 2: Account created, back to Sign in (mailer_autoconfirm is on in prod)",
+    "row": "R0",
+    "w": 390,
+    "h": 1084
+  },
+  {
+    "id": "P-SU-R0-03-Terms",
+    "file": "P-SU-R0-03-Terms.dc.html",
+    "title": "Proposed (Dec 13): Today 3: Setup Step 1 of 3, Terms of Service (full height, I Acknowledge below the fold)",
+    "row": "R0",
+    "w": 390,
+    "h": 1308
+  },
+  {
+    "id": "P-SU-R0-04-Who-Are-You",
+    "file": "P-SU-R0-04-Who-Are-You.dc.html",
+    "title": "Proposed (Dec 13): Today 4: Setup Step 2 of 3, Who Are You (full height, autofocus, Continue near y 1020)",
+    "row": "R0",
+    "w": 390,
+    "h": 1543
+  },
+  {
+    "id": "P-SU-R0-05-Where-You-Train",
+    "file": "P-SU-R0-05-Where-You-Train.dc.html",
+    "title": "Proposed (Dec 13): Today 5: Setup Step 3 of 3, Where You Train (location card, city first, Get Started)",
+    "row": "R0",
+    "w": 390,
+    "h": 1304
+  },
+  {
+    "id": "P-SU-R0-06-Invite-Your-Profile",
+    "file": "P-SU-R0-06-Invite-Your-Profile.dc.html",
+    "title": "Proposed (Dec 13): Today 6: Invite path, one long Your Profile page (waiver unchecked, Get Started still enabled)",
+    "row": "R0",
+    "w": 390,
+    "h": 2133
+  },
+  {
+    "id": "P-SU-A-01-Account",
+    "file": "P-SU-A-01-Account.dc.html",
+    "title": "Proposed (Dec 13): Row A 1: Account, SSO first, pinned Continue, Step 1 of 4",
+    "row": "A",
+    "w": 390,
+    "h": 1056
+  },
+  {
+    "id": "P-SU-A-02-Agreement",
+    "file": "P-SU-A-02-Agreement.dc.html",
+    "title": "Proposed (Dec 13): Row A 2: Agreement, plain-language waiver card, two checkboxes, Agree and continue",
+    "row": "A",
+    "w": 390,
+    "h": 1126
+  },
+  {
+    "id": "P-SU-A-03-You",
+    "file": "P-SU-A-03-You.dc.html",
+    "title": "Proposed (Dec 13): Row A 3: You, the same fields, no autofocus, pinned Continue, 18+",
+    "row": "A",
+    "w": 390,
+    "h": 1056
+  },
+  {
+    "id": "P-SU-A-04-You-Keyboard",
+    "file": "P-SU-A-04-You-Keyboard.dc.html",
+    "title": "Proposed (Dec 13): Row A 4: You with the keyboard up, Continue rides above it",
+    "row": "A",
+    "w": 390,
+    "h": 1056
+  },
+  {
+    "id": "P-SU-A-05-Gym",
+    "file": "P-SU-A-05-Gym.dc.html",
+    "title": "Proposed (Dec 13): Row A 5: Where you train, location used, Get Started pinned",
+    "row": "A",
+    "w": 390,
+    "h": 1076
+  },
+  {
+    "id": "P-SU-B-01-Account",
+    "file": "P-SU-B-01-Account.dc.html",
+    "title": "Proposed (Dec 13): Row B 1: Account with consent above the pinned Continue (one box, visible waiver line)",
+    "row": "B",
+    "w": 390,
+    "h": 1236
+  },
+  {
+    "id": "P-SU-B-02-Account-Error",
+    "file": "P-SU-B-02-Account-Error.dc.html",
+    "title": "Proposed (Dec 13): Row B 2: Continue tapped without the tick: the box row shakes, turns attention, says Tick the box to continue",
+    "row": "B",
+    "w": 390,
+    "h": 1116
+  },
+  {
+    "id": "P-SU-B-03-Account-Keyboard",
+    "file": "P-SU-B-03-Account-Keyboard.dc.html",
+    "title": "Proposed (Dec 13): Row B 3: Account with the keyboard up (scrolled), Continue rides the keyboard",
+    "row": "B",
+    "w": 390,
+    "h": 1076
+  },
+  {
+    "id": "P-SU-B-04-You",
+    "file": "P-SU-B-04-You.dc.html",
+    "title": "Proposed (Dec 13): Row B 4: You (first name, last name, date of birth only), 18+",
+    "row": "B",
+    "w": 390,
+    "h": 1056
+  },
+  {
+    "id": "P-SU-B-05-Your-Game",
+    "file": "P-SU-B-05-Your-Game.dc.html",
+    "title": "Proposed (Dec 13): Row B 5: Your game (gender, weight with lbs/kg, optional Instagram)",
+    "row": "B",
+    "w": 390,
+    "h": 1076
+  },
+  {
+    "id": "P-SU-B-06-Where-You-Train",
+    "file": "P-SU-B-06-Where-You-Train.dc.html",
+    "title": "Proposed (Dec 13): Row B 6: Where you train, location card first, then Get Started",
+    "row": "B",
+    "w": 390,
+    "h": 1146
+  },
+  {
+    "id": "P-SU-C-01-Welcome",
+    "file": "P-SU-C-01-Welcome.dc.html",
+    "title": "Proposed (Dec 13): Row C 1: Welcome, What's your number?, Apple, Google or email",
+    "row": "C",
+    "w": 390,
+    "h": 1056
+  },
+  {
+    "id": "P-SU-C-02-Email",
+    "file": "P-SU-C-02-Email.dc.html",
+    "title": "Proposed (Dec 13): Row C 2: Email and password with the keyboard up",
+    "row": "C",
+    "w": 390,
+    "h": 1006
+  },
+  {
+    "id": "P-SU-C-03-Agreement",
+    "file": "P-SU-C-03-Agreement.dc.html",
+    "title": "Proposed (Dec 13): Row C 3: Agreement (consent layout 1, two boxes), big type",
+    "row": "C",
+    "w": 390,
+    "h": 1076
+  },
+  {
+    "id": "P-SU-C-04-Name",
+    "file": "P-SU-C-04-Name.dc.html",
+    "title": "Proposed (Dec 13): Row C 4: Name with the keyboard up",
+    "row": "C",
+    "w": 390,
+    "h": 1006
+  },
+  {
+    "id": "P-SU-C-05-Birthday",
+    "file": "P-SU-C-05-Birthday.dc.html",
+    "title": "Proposed (Dec 13): Row C 5: Birthday, inline wheel, 18+",
+    "row": "C",
+    "w": 390,
+    "h": 1056
+  },
+  {
+    "id": "P-SU-C-06-Division",
+    "file": "P-SU-C-06-Division.dc.html",
+    "title": "Proposed (Dec 13): Row C 6: Gender and weight (lbs/kg)",
+    "row": "C",
+    "w": 390,
+    "h": 1056
+  },
+  {
+    "id": "P-SU-C-07-Location",
+    "file": "P-SU-C-07-Location.dc.html",
+    "title": "Proposed (Dec 13): Row C 7: Where you train, location ask first",
+    "row": "C",
+    "w": 390,
+    "h": 1056
+  },
+  {
+    "id": "P-SU-C-08-Gym",
+    "file": "P-SU-C-08-Gym.dc.html",
+    "title": "Proposed (Dec 13): Row C 8: Pick your gym from gyms near Toronto, ON",
+    "row": "C",
+    "w": 390,
+    "h": 1076
+  },
+  {
+    "id": "P-SU-C-09-Youre-In",
+    "file": "P-SU-C-09-Youre-In.dc.html",
+    "title": "Proposed (Dec 13): Row C 9: You're in, push priming before the iOS prompt (Turn on / Not now)",
+    "row": "C",
+    "w": 390,
+    "h": 1056
+  },
+  {
+    "id": "P-SU-D-01-Signup",
+    "file": "P-SU-D-01-Signup.dc.html",
+    "title": "Proposed (Dec 13): Row D 1: Invite signup, banner names the challenge, Step 1 of 4",
+    "row": "D",
+    "w": 390,
+    "h": 1076
+  },
+  {
+    "id": "P-SU-D-02-Agreement-Error",
+    "file": "P-SU-D-02-Agreement-Error.dc.html",
+    "title": "Proposed (Dec 13): Row D 2: Same consent screen, Agree tapped with the waiver box empty",
+    "row": "D",
+    "w": 390,
+    "h": 1146
+  },
+  {
+    "id": "P-SU-D-03-You-Keyboard",
+    "file": "P-SU-D-03-You-Keyboard.dc.html",
+    "title": "Proposed (Dec 13): Row D 3: A short You screen with the number pad up on weight",
+    "row": "D",
+    "w": 390,
+    "h": 1056
+  },
+  {
+    "id": "P-SU-D-04-Gym",
+    "file": "P-SU-D-04-Gym.dc.html",
+    "title": "Proposed (Dec 13): Row D 4: Join Sam at Toronto BJJ Academy, preselected",
+    "row": "D",
+    "w": 390,
+    "h": 1106
+  },
+  {
+    "id": "P-SU-D-05-Challenge",
+    "file": "P-SU-D-05-Challenge.dc.html",
+    "title": "Proposed (Dec 13): Row D 5: You're in, Sam's challenge next, push priming in context",
+    "row": "D",
+    "w": 390,
+    "h": 1106
+  },
+  {
+    "id": "P-SU-E-01-Layout1-Two-Boxes",
+    "file": "P-SU-E-01-Layout1-Two-Boxes.dc.html",
+    "title": "Proposed (Dec 13): Row E 1: Consent layout 1, two unchecked boxes (High)",
+    "row": "E",
+    "w": 390,
+    "h": 1040
+  },
+  {
+    "id": "P-SU-E-02-Layout2-One-Box-Waiver",
+    "file": "P-SU-E-02-Layout2-One-Box-Waiver.dc.html",
+    "title": "Proposed (Dec 13): Row E 2: Consent layout 2, one box under an always-visible waiver line (Good)",
+    "row": "E",
+    "w": 390,
+    "h": 1010
+  },
+  {
+    "id": "P-SU-E-03-Layout3-Account-Line",
+    "file": "P-SU-E-03-Layout3-Account-Line.dc.html",
+    "title": "Proposed (Dec 13): Row E 3: Consent layout 3, moment 1: a by-continuing line on the account screen (Depends)",
+    "row": "E",
+    "w": 390,
+    "h": 1150
+  },
+  {
+    "id": "P-SU-E-04-Layout3-Match-Sheet",
+    "file": "P-SU-E-04-Layout3-Match-Sheet.dc.html",
+    "title": "Proposed (Dec 13): Row E 4: Consent layout 3, moment 2: the waiver sheet before the first match",
+    "row": "E",
+    "w": 390,
+    "h": 1110
+  },
+  {
+    "id": "P-SU-E-05-Layout4-Links-Only",
+    "file": "P-SU-E-05-Layout4-Links-Only.dc.html",
+    "title": "Proposed (Dec 13): Row E 5: Consent layout 4, one box with links only (Weak for the waiver)",
+    "row": "E",
+    "w": 390,
+    "h": 1040
+  },
+  {
+    "id": "P-SU-E-06-Layout5-No-Box",
+    "file": "P-SU-E-06-Layout5-No-Box.dc.html",
+    "title": "Proposed (Dec 13): Row E 6: Consent layout 5, no box at all (Not recommended)",
+    "row": "E",
+    "w": 390,
+    "h": 1010
+  },
+  {
+    "id": "P-SU-F-01-Google-You",
+    "file": "P-SU-F-01-Google-You.dc.html",
+    "title": "Proposed (Dec 13): Row F 1: Google signup, You step (Step 2 of 4): the Google photo preset, Change photo and Remove",
+    "row": "F",
+    "w": 390,
+    "h": 1286
+  },
+  {
+    "id": "P-SU-F-02-Add-Photo",
+    "file": "P-SU-F-02-Add-Photo.dc.html",
+    "title": "Proposed (Dec 13): Row F 2: Apple or email signup, same step: initials with the camera mark, Add photo, optional",
+    "row": "F",
+    "w": 390,
+    "h": 1156
+  },
+  {
+    "id": "P-SU-F-03-Photo-Sheet",
+    "file": "P-SU-F-03-Photo-Sheet.dc.html",
+    "title": "Proposed (Dec 13): Row F 3: The photo sheet: Profile photo, Choose from library, Take a photo (proposed), Remove photo",
+    "row": "F",
+    "w": 390,
+    "h": 1196
+  },
+  {
+    "id": "P-SU-F-04-Uploading-Done",
+    "file": "P-SU-F-04-Uploading-Done.dc.html",
+    "title": "Proposed (Dec 13): Row F 4: Uploading (spinner over the photo, Uploading...), then the toast Photo updated",
+    "row": "F",
+    "w": 804,
+    "h": 1162
+  },
+  {
+    "id": "P-SU-F-05-Errors",
+    "file": "P-SU-F-05-Errors.dc.html",
+    "title": "Proposed (Dec 13): Row F 5: Errors: the 5 MB message under the avatar, and the Allow photo access system alert",
+    "row": "F",
+    "w": 804,
+    "h": 1092
+  },
+  {
+    "id": "P-SU-F-06-RowC-Add-Your-Photo",
+    "file": "P-SU-F-06-RowC-Add-Your-Photo.dc.html",
+    "title": "Proposed (Dec 13): Row F 6: Row C variant, one screen: Add your photo (Choose photo, Skip for now); Google preset (Looks good, Change photo)",
+    "row": "F",
+    "w": 804,
+    "h": 1102
+  },
+  {
+    "id": "P-SU-F-07-Invite-You",
+    "file": "P-SU-F-07-Invite-You.dc.html",
+    "title": "Proposed (Dec 13): Row F 7: Invite path, Row D's You step with the photo on top (Google preset)",
+    "row": "F",
+    "w": 390,
+    "h": 1116
+  },
+  {
+    "id": "P-SU-R0-00-Today",
+    "file": "P-SU-R0-00-Today.dc.html",
+    "title": "Proposed (Dec 13): Row 0. Today (reference): the shipped signup drawn from origin/development, fold at 844, problem pins",
+    "row": "R0",
+    "w": 640,
+    "h": 1147
+  },
+  {
+    "id": "P-SU-A-00-Option",
+    "file": "P-SU-A-00-Option.dc.html",
+    "title": "Proposed (Dec 13): Row A. Tidy (lowest change): same steps and order, pinned CTAs, a real consent screen, one counter",
+    "row": "A",
+    "w": 640,
+    "h": 1319
+  },
+  {
+    "id": "P-SU-B-00-Option",
+    "file": "P-SU-B-00-Option.dc.html",
+    "title": "Proposed (Dec 13): Row B. Consent on the account screen (fewest screens): Account carries consent, then You, Your game, Where you train",
+    "row": "B",
+    "w": 640,
+    "h": 1462
+  },
+  {
+    "id": "P-SU-C-00-Option",
+    "file": "P-SU-C-00-Option.dc.html",
+    "title": "Proposed (Dec 13): Row C. One thing per screen (most polished): big type, segmented bar, push priming",
+    "row": "C",
+    "w": 640,
+    "h": 1471
+  },
+  {
+    "id": "P-SU-D-00-Option",
+    "file": "P-SU-D-00-Option.dc.html",
+    "title": "Proposed (Dec 13): Row D. Invite path redesign: the same 4 steps and consent screen as the normal path",
+    "row": "D",
+    "w": 640,
+    "h": 1507
+  },
+  {
+    "id": "P-SU-E-00-Option",
+    "file": "P-SU-E-00-Option.dc.html",
+    "title": "Proposed (Dec 13): Row E. Consent variants side by side: five layouts with legal safety and friction",
+    "row": "E",
+    "w": 640,
+    "h": 1131
+  },
+  {
+    "id": "P-SU-F-00-Option",
+    "file": "P-SU-F-00-Option.dc.html",
+    "title": "Proposed (Dec 13): Row F. Profile photo in signup: the Google photo preset, one tap for everyone else (on Row B's steps)",
+    "row": "F",
+    "w": 640,
+    "h": 1368
+  },
+  {
+    "id": "P-SU-00-Map",
+    "file": "P-SU-00-Map.dc.html",
+    "title": "Proposed (Dec 13): Signup map: problems by option, recommendation, open questions (Dec 13)",
+    "row": "MAP",
+    "w": 1440,
+    "h": 1829
+  },
+  {
+    "id": "P-SU-G-01-Welcome",
+    "file": "P-SU-G-01-Welcome.dc.html",
+    "title": "Proposed (Dec 13): Row G 1: Welcome in Clean Light: What's your number?, Apple, Google, Continue with email (from L4-01)",
+    "row": "G",
+    "w": 390,
+    "h": 1126
+  },
+  {
+    "id": "P-SU-G-02-Agreement",
+    "file": "P-SU-G-02-Agreement.dc.html",
+    "title": "Proposed (Dec 13): Row G 2: One quick agreement, consent layout 1: waiver line, two unticked boxes, Agree and continue (from L4-02)",
+    "row": "G",
+    "w": 390,
+    "h": 1196
+  },
+  {
+    "id": "P-SU-G-03-Agreement-Error",
+    "file": "P-SU-G-03-Agreement-Error.dc.html",
+    "title": "Proposed (Dec 13): Row G 3: Agree and continue tapped without both ticks: attention edge on the waiver box, Tick both boxes to continue (new)",
+    "row": "G",
+    "w": 390,
+    "h": 1246
+  },
+  {
+    "id": "P-SU-G-04-You-Google",
+    "file": "P-SU-G-04-You-Google.dc.html",
+    "title": "Proposed (Dec 13): Row G 4: About you, Google signup: the Google photo preset, Change photo, Remove (from L4-03)",
+    "row": "G",
+    "w": 390,
+    "h": 1316
+  },
+  {
+    "id": "P-SU-G-05-You-Add-Photo",
+    "file": "P-SU-G-05-You-Add-Photo.dc.html",
+    "title": "Proposed (Dec 13): Row G 5: About you, Apple or email signup: initials AM, Add photo, optional, Continue enabled (new)",
+    "row": "G",
+    "w": 390,
+    "h": 1176
+  },
+  {
+    "id": "P-SU-G-06-Your-Game-Keyboard",
+    "file": "P-SU-G-06-Your-Game-Keyboard.dc.html",
+    "title": "Proposed (Dec 13): Row G 6: Your game with the number pad up on weight, Continue rides above it (from L4-04)",
+    "row": "G",
+    "w": 390,
+    "h": 1126
+  },
+  {
+    "id": "P-SU-G-07-Where-You-Train",
+    "file": "P-SU-G-07-Where-You-Train.dc.html",
+    "title": "Proposed (Dec 13): Row G 7: Where do you train?: Use my location, Toronto, ON, Toronto BJJ Academy picked, Free agent (from L4-05)",
+    "row": "G",
+    "w": 390,
+    "h": 1176
+  },
+  {
+    "id": "P-SU-G-08-Youre-In",
+    "file": "P-SU-G-08-Youre-In.dc.html",
+    "title": "Proposed (Dec 13): Row G 8: You're in, starting number 1500, push priming before the iOS prompt (from L4-06)",
+    "row": "G",
+    "w": 390,
+    "h": 1126
+  },
+  {
+    "id": "P-SU-G-09-Invite",
+    "file": "P-SU-G-09-Invite.dc.html",
+    "title": "Proposed (Dec 13): Row G 9: Invite path: the Welcome with Your training partner challenged you, and Join Sam at Toronto BJJ Academy preselected (new)",
+    "row": "G",
+    "w": 804,
+    "h": 1202
+  },
+  {
+    "id": "P-SU-G-10-Reset-Password",
+    "file": "P-SU-G-10-Reset-Password.dc.html",
+    "title": "Proposed (Dec 13): Row G 10: Reset password: Choose a new password, show toggle, At least 8 characters, Save password (new)",
+    "row": "G",
+    "w": 390,
+    "h": 1286
+  },
+  {
+    "id": "P-SU-G-00-Option",
+    "file": "P-SU-G-00-Option.dc.html",
+    "title": "Proposed (Dec 13): Row G. Clean Light look (L4) on the Dec 13 flow: consent layout 1, error state, photo, invite path, reset password",
+    "row": "G",
+    "w": 640,
+    "h": 1853
+  }
+]

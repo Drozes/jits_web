@@ -1,0 +1,64 @@
+{
+  "looks": [
+    "L5 Belt Up",
+    "L6 Corner Coach"
+  ],
+  "files": {
+    "L5-00-Cover.dc.html": {
+      "w": 640,
+      "h": 1484
+    },
+    "L5-01-Welcome.dc.html": {
+      "w": 390,
+      "h": 844
+    },
+    "L5-02-Agreement.dc.html": {
+      "w": 390,
+      "h": 844
+    },
+    "L5-03-You.dc.html": {
+      "w": 390,
+      "h": 844
+    },
+    "L5-04-Your-Game.dc.html": {
+      "w": 390,
+      "h": 844
+    },
+    "L5-05-Gym.dc.html": {
+      "w": 390,
+      "h": 844
+    },
+    "L5-06-Youre-In.dc.html": {
+      "w": 390,
+      "h": 844
+    },
+    "L6-00-Cover.dc.html": {
+      "w": 640,
+      "h": 1612
+    },
+    "L6-01-Welcome.dc.html": {
+      "w": 390,
+      "h": 844
+    },
+    "L6-02-Agreement.dc.html": {
+      "w": 390,
+      "h": 844
+    },
+    "L6-03-You.dc.html": {
+      "w": 390,
+      "h": 844
+    },
+    "L6-04-Your-Game.dc.html": {
+      "w": 390,
+      "h": 844
+    },
+    "L6-05-Gym.dc.html": {
+      "w": 390,
+      "h": 844
+    },
+    "L6-06-Youre-In.dc.html": {
+      "w": 390,
+      "h": 844
+    }
+  }
+}

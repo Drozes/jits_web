@@ -1531,10 +1531,12 @@ const GYM_INSTAGRAM_HINT_ERRORS: Record<string, { code: DomainErrorCode; message
 };
 
 /**
- * Set (or, for a manager/admin, change or clear) a gym's Instagram handle via
- * the `set_gym_instagram_handle` SECURITY DEFINER RPC. A member of the gym
- * (athletes.primary_gym_id) may only fill a blank handle, so save the
- * athlete's primary_gym_id BEFORE calling this. Pass "" to clear.
+ * Set, change or clear a gym's Instagram handle via the
+ * `set_gym_instagram_handle` SECURITY DEFINER RPC. Only the gym's managers
+ * and platform admins may write it (owner decision 2026-12-21, jits-643p.9);
+ * a plain member cannot, and the apps never offer it to one. A brand-new
+ * gym's handle is set by its creator through `set_my_home_gym` instead.
+ * Pass "" to clear.
  */
 export async function setGymInstagramHandle(
   supabase: Client,

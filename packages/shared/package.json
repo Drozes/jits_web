@@ -36,6 +36,8 @@
     "./api/rankings-settings": "./src/api/rankings-settings.ts",
     "./api/gyms": "./src/api/gyms.ts",
     "./api/profile-photo": "./src/api/profile-photo.ts",
+    "./api/onboarding": "./src/api/onboarding.ts",
+    "./api/athlete-profile": "./src/api/athlete-profile.ts",
     "./constants": "./src/constants.ts",
     "./constants/highlights": "./src/constants/highlights.ts",
     "./constants/go-live": "./src/constants/go-live.ts",

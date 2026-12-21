@@ -18,6 +18,8 @@ const mockSetUploadOwner = jest.fn();
 const mockStopUploads = jest.fn();
 const mockBindKeepAwake = jest.fn();
 const mockBindNotice = jest.fn();
+const mockBindEventLog = jest.fn();
+const mockSetEventAccount = jest.fn();
 const mockStatus = { current: "active" as string };
 const mockAuth = { current: { athlete: null } as { athlete: { id: string } | null } };
 
@@ -44,6 +46,11 @@ jest.mock("@/lib/video/upload-keep-awake", () => ({
 
 jest.mock("@/lib/video/upload-background-notice", () => ({
   bindUploadBackgroundNotice: () => mockBindNotice(),
+}));
+
+jest.mock("@/lib/video/upload-event-log", () => ({
+  bindUploadEventLog: () => mockBindEventLog(),
+  setUploadEventAccount: (id: string | null) => mockSetEventAccount(id),
 }));
 
 jest.mock("@/lib/auth/hooks", () => ({
@@ -165,5 +172,18 @@ describe("upload scope and app-wide bindings (jits-n2im.1, .6)", () => {
     view.rerender(<VideoUploadBootstrap />);
     expect(mockBindKeepAwake).toHaveBeenCalledTimes(1);
     expect(mockBindNotice).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("upload event log (jits-oibe.2)", () => {
+  it("binds once per launch and scopes sends to the signed-in athlete", () => {
+    mockAuth.current = { athlete: { id: "a1" } };
+    const view = render(<VideoUploadBootstrap />);
+    expect(mockBindEventLog).toHaveBeenCalledTimes(1);
+    expect(mockSetEventAccount).toHaveBeenLastCalledWith("a1");
+    mockAuth.current = { athlete: null };
+    view.rerender(<VideoUploadBootstrap />);
+    expect(mockSetEventAccount).toHaveBeenLastCalledWith(null);
+    expect(mockBindEventLog).toHaveBeenCalledTimes(1);
   });
 });

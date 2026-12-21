@@ -24,16 +24,35 @@ export type MatchMode = "self_run" | "timekeeper";
 export type MatchViewerRole = "challenger" | "opponent" | "timekeeper";
 export type AuthMethod = "email" | "google" | "apple";
 export type SetupStep = "tos" | "identity" | "training";
+/** Which signup the `signup_gk` flag chose (specs/signup-gk section 6). */
+export type SignupFlow = "legacy" | "gk";
+/** Where the flag value came from (spec 6.1 resolution order). */
+export type SignupFlagSource = "override" | "remote" | "cache" | "default";
+/**
+ * What decided the flow for `signup_flow_resolved`: the flag's source, or
+ * `"latch"` when the signup latch overrode the flag (flag on, an old-flow
+ * signup already in progress kept on the old flow; spec 6.4).
+ */
+export type SignupFlowSource = SignupFlagSource | "latch";
+/** The new flow's screens (spec section 5). */
+export type OnboardingStep = "welcome" | "email" | "agreement" | "about" | "game" | "train" | "done";
+export type ThemePreferenceValue = "system" | "light" | "dark";
 
 /** Every event the apps may send, with its exact property shape. */
 export interface AnalyticsEventMap {
   // Activation ladder
   signup_viewed: { has_invite: boolean };
   signup_submitted: { method: "email"; needs_email_confirmation: boolean; has_invite: boolean };
-  signed_in: { method: AuthMethod; surface: "login" | "signup" };
+  signed_in: { method: AuthMethod; surface: "login" | "signup" | "welcome" };
   setup_step_viewed: { step: SetupStep; step_index: number; step_count: number; source: "profile_setup" };
-  athlete_activated: { source: "profile_setup" | "invite_setup"; free_agent: boolean };
+  athlete_activated: { source: "profile_setup" | "invite_setup" | "onboarding"; free_agent: boolean };
   push_permission_result: { granted: boolean };
+  // Signup G·K (specs/signup-gk section 10)
+  signup_flow_resolved: { flow: SignupFlow; source: SignupFlowSource };
+  onboarding_step_viewed: { step: OnboardingStep; step_index: number; has_invite: boolean };
+  signup_consent_accepted: { error_shown: boolean };
+  push_priming_choice: { choice: "turn_on" | "not_now" };
+  theme_changed: { preference: ThemePreferenceValue; surface: "welcome" | "profile" };
   // Arena
   went_live: { attempt: "tap" };
   go_live_failed: { reason: "error" | "ignored" };
@@ -63,6 +82,10 @@ export interface AnalyticsEventMap {
   // Video
   recording_started: { match_id: string };
   recording_stopped: { match_id: string; duration_s: number; truncated: boolean };
+  /** A run started: a fresh recording, an automatic resume, or the athlete's Try again (jits-oibe.2). */
+  video_upload_started: { match_id: string; trigger: "start" | "resume" | "retry" };
+  /** The stall watchdog aborted a byte attempt that made no progress (jits-oibe.2). */
+  video_upload_stalled: { match_id: string; attempt: number };
   video_upload_finished: {
     match_id: string;
     outcome: "uploaded" | "failed" | "abandoned";
@@ -89,6 +112,11 @@ const EVENT_NAME_SET: Record<AnalyticsEventName, true> = {
   setup_step_viewed: true,
   athlete_activated: true,
   push_permission_result: true,
+  signup_flow_resolved: true,
+  onboarding_step_viewed: true,
+  signup_consent_accepted: true,
+  push_priming_choice: true,
+  theme_changed: true,
   went_live: true,
   go_live_failed: true,
   challenge_sent: true,
@@ -103,6 +131,8 @@ const EVENT_NAME_SET: Record<AnalyticsEventName, true> = {
   timekeeper_request_answered: true,
   recording_started: true,
   recording_stopped: true,
+  video_upload_started: true,
+  video_upload_stalled: true,
   video_upload_finished: true,
   highlight_viewed: true,
   notification_opened: true,

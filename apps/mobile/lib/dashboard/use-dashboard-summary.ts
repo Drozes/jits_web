@@ -35,8 +35,18 @@ export function useDashboardSummary(athleteId: string | undefined, options: UseD
     [athleteId],
   );
 
+  // No athlete id means signed out (or not signed in yet): the read that
+  // follows a sign-out fails for want of a session while Home is still
+  // mounted under another screen (the invite claim's "Not you?",
+  // jits-643p.18), and that failure is no news to anyone. A read that
+  // started for a signed-in athlete is dropped on sign-out anyway (the key
+  // changes and `useCachedResource` cancels it), so a signed-in athlete's
+  // real failures still toast. Read through a ref, never a dependency: a
+  // sign-in must not replay the signed-out error it replaces.
+  const signedIn = React.useRef(false);
+  signedIn.current = athleteId !== undefined && athleteId !== "";
   React.useEffect(() => {
-    if (error && !quiet) toast.error("Could not load dashboard");
+    if (error && !quiet && signedIn.current) toast.error("Could not load dashboard");
   }, [error, quiet]);
 
   return { data, isLoading, isValidating, error, refresh };

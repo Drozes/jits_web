@@ -25,3 +25,10 @@ export { RollingNumber, usePlayOnce, ROLL_MS } from "./rolling-number";
 export { DeltaChip, formatDeltaChip, spokenDelta } from "./delta-chip";
 export { Button, DISABLED_OPACITY, BUTTON_RADIUS, BUTTON_HEIGHT, BUTTON_MAX_FONT_SCALE, type ButtonProps, type ButtonVariant } from "./button";
 export { SELECTED_SURFACE, UNSELECTED_SURFACE, selectionSurface, SelectCheck } from "./selection";
+// Signup G·K kit (specs/signup-gk section 9; mobile only, no web twin).
+export { StepBar, STEP_BAR_MAX_FONT_SCALE, type StepBarProps } from "./step-bar";
+export { PinnedCtaBar, PINNED_BAR_KEYBOARD_GAP, PINNED_BAR_MIN_BOTTOM, type PinnedCtaBarProps } from "./pinned-cta-bar";
+export { InsetFormGroup, InsetFormRow, type InsetFormGroupProps, type InsetFormRowProps } from "./inset-form-group";
+export { SegmentedControl, type SegmentedControlProps, type SegmentedOption } from "./segmented-control";
+export { GroupErrorLine, type GroupErrorLineProps } from "./group-error-line";
+export { ThemeSwitch, THEME_SWITCH_OPTIONS, type ThemeSwitchSurface } from "./theme-switch";
