@@ -1,9 +1,11 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   abandonMatchVideoUpload,
   canUploadMatchVideo,
   dismissMatchUploadReminder,
   finalizeMatchVideoUpload,
+  LOG_UPLOAD_EVENTS_TIMEOUT_MS,
+  logUploadEvents,
   markMatchRecordingSaved,
   reserveMatchVideoUpload,
   setMatchRecordingIntent,
@@ -561,5 +563,105 @@ describe("upload reminder RPCs (jits-8pyo, jr_be-1m4s)", () => {
     expect((await dismissMatchUploadReminder(sb, "M")).ok).toBe(false);
     const thrower = { rpc: vi.fn().mockRejectedValue(new Error("offline")) } as never;
     expect((await dismissMatchUploadReminder(thrower, "M")).ok).toBe(false);
+  });
+});
+
+describe("logUploadEvents (jits-oibe.2)", () => {
+  const ev = (n: number) => ({
+    video_id: "V",
+    attempt_id: "A",
+    event: "progress" as const,
+    occurred_at: new Date(n).toISOString(),
+    offset_bytes: n,
+  });
+
+  it("sends the batch as p_events, at most 50 per call", async () => {
+    const { sb, rpc } = client([]);
+    const events = Array.from({ length: 60 }, (_, i) => ev(i));
+    await expect(logUploadEvents(sb, events)).resolves.toBe("ok");
+    expect(rpc).toHaveBeenCalledTimes(1);
+    const [fn, args] = rpc.mock.calls[0] as [string, { p_events: unknown[] }];
+    expect(fn).toBe("log_upload_events");
+    expect(args.p_events).toHaveLength(50);
+    expect(args.p_events[0]).toEqual(events[0]);
+  });
+
+  it("does not call for an empty batch", async () => {
+    const { sb, rpc } = client([]);
+    await expect(logUploadEvents(sb, [])).resolves.toBe("ok");
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["PGRST202", { data: null, status: 404, error: { code: "PGRST202", message: "no fn", details: "", hint: "" } }, "missing"],
+    ["42883", { data: null, status: 400, error: { code: "42883", message: "no fn", details: "", hint: "" } }, "missing"],
+    ["a network failure (status 0)", { data: null, status: 0, error: { code: "", message: "TypeError: Network request failed", details: "", hint: "" } }, "network"],
+    ["a refusal", { data: null, status: 400, error: { code: "22023", message: "bad", details: "", hint: "" } }, "rejected"],
+    ["a server error (500)", { data: null, status: 500, error: { code: "XX000", message: "boom", details: "", hint: "" } }, "network"],
+    ["a bad gateway (502)", { data: null, status: 502, error: { code: "", message: "gw", details: "", hint: "" } }, "network"],
+    ["a schema cache reload (503)", { data: null, status: 503, error: { code: "PGRST002", message: "cache", details: "", hint: "" } }, "network"],
+    ["a rate limit (429)", { data: null, status: 429, error: { code: "", message: "slow", details: "", hint: "" } }, "network"],
+    ["an expired session (401)", { data: null, status: 401, error: { code: "PGRST301", message: "jwt", details: "", hint: "" } }, "unauthorized"],
+    ["an RLS refusal (42501)", { data: null, status: 403, error: { code: "42501", message: "rls", details: "", hint: "" } }, "unauthorized"],
+    ["another 4xx (403)", { data: null, status: 403, error: { code: "", message: "no", details: "", hint: "" } }, "rejected"],
+  ])("maps %s", async (_label, answer, outcome) => {
+    const { sb } = client([], answer as never);
+    await expect(logUploadEvents(sb, [ev(1)])).resolves.toBe(outcome);
+  });
+
+  it("never throws, even when the client does", async () => {
+    const sb = { rpc: () => { throw new Error("boom"); } } as never;
+    await expect(logUploadEvents(sb, [ev(1)])).resolves.toBe("rejected");
+  });
+
+  describe("the timeout (a hung call never freezes delivery)", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("aborts the request through the rpc builder's abortSignal and answers network", async () => {
+      vi.useFakeTimers();
+      let seen: AbortSignal | null = null;
+      const builder = {
+        abortSignal(signal: AbortSignal) {
+          seen = signal;
+          // postgrest-js answers an aborted fetch with status 0.
+          return new Promise((resolve) => {
+            signal.addEventListener("abort", () =>
+              resolve({ data: null, status: 0, error: { code: "", message: "AbortError: aborted", details: "", hint: "" } }),
+            );
+          });
+        },
+        then: () => new Promise(() => undefined),
+      };
+      const sb = { rpc: vi.fn(() => builder) } as never;
+      const out = logUploadEvents(sb, [ev(1)], { timeoutMs: 15_000 });
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect((seen as AbortSignal | null)?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect((seen as AbortSignal | null)?.aborted).toBe(true);
+      await expect(out).resolves.toBe("network");
+    });
+
+    it("a call that never settles at all (no abort support) still answers network in time", async () => {
+      vi.useFakeTimers();
+      const sb = { rpc: vi.fn(() => new Promise(() => undefined)) } as never;
+      const out = logUploadEvents(sb, [ev(1)]);
+      await vi.advanceTimersByTimeAsync(LOG_UPLOAD_EVENTS_TIMEOUT_MS);
+      await expect(out).resolves.toBe("network");
+    });
+
+    it("an abort that surfaces as a thrown AbortError is network, not a bug", async () => {
+      const abortError = Object.assign(new Error("aborted"), { name: "AbortError" });
+      const sb = { rpc: vi.fn(() => Promise.reject(abortError)) } as never;
+      await expect(logUploadEvents(sb, [ev(1)])).resolves.toBe("network");
+    });
+
+    it("a prompt answer clears the timer", async () => {
+      vi.useFakeTimers();
+      const { sb } = client([]);
+      await expect(logUploadEvents(sb, [ev(1)])).resolves.toBe("ok");
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 });
