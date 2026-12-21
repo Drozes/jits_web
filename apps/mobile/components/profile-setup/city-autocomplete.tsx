@@ -46,6 +46,8 @@ interface CityAutocompleteProps {
   hint?: string | null;
   /** The search overlay finished dismissing (SearchSelect `onDismiss`, iOS only). */
   onDismiss?: () => void;
+  /** Dynamic Type cap on the closed field (SearchSelect `triggerMaxFontSizeMultiplier`). */
+  triggerMaxFontSizeMultiplier?: number;
 }
 
 const LIMIT = 30;
@@ -72,6 +74,7 @@ export function CityAutocomplete({
   onOpenChange,
   hint,
   onDismiss,
+  triggerMaxFontSizeMultiplier,
 }: CityAutocompleteProps) {
   const [dataset, setDataset] = React.useState<CityDataset | null>(null);
   const [query, setQuery] = React.useState("");
@@ -153,6 +156,7 @@ export function CityAutocomplete({
       onOpenChange={onOpenChange}
       hint={hint}
       onDismiss={onDismiss}
+      triggerMaxFontSizeMultiplier={triggerMaxFontSizeMultiplier}
     />
   );
 }

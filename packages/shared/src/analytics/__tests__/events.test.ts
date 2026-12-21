@@ -7,8 +7,24 @@ import {
 } from "../index";
 
 describe("analytics event catalog", () => {
-  it("has the 24 first-ship events (spec section 7)", () => {
-    expect(ANALYTICS_EVENT_NAMES).toHaveLength(24);
+  it("has the 24 first-ship events (spec section 7) plus the 5 Signup G·K events", () => {
+    expect(ANALYTICS_EVENT_NAMES).toHaveLength(29);
+  });
+
+  it("carries the Signup G·K events (specs/signup-gk section 10)", () => {
+    for (const name of [
+      "signup_flow_resolved",
+      "onboarding_step_viewed",
+      "signup_consent_accepted",
+      "push_priming_choice",
+      "theme_changed",
+    ]) {
+      expect(ANALYTICS_EVENT_NAMES).toContain(name);
+    }
+    expectTypeOf<AnalyticsEventMap["athlete_activated"]["source"]>().toEqualTypeOf<
+      "profile_setup" | "invite_setup" | "onboarding"
+    >();
+    expectTypeOf<AnalyticsEventMap["signed_in"]["surface"]>().toEqualTypeOf<"login" | "signup" | "welcome">();
   });
 
   it("names are snake_case with at least two words", () => {

@@ -89,7 +89,7 @@ jest.mock("@/components/ui/toast", () => ({
 
 import { ATHLETE_GUARD_SELECT } from "@jits/shared/api/queries";
 import { useSetupSubmit } from "@/lib/profile-setup/use-setup-submit";
-import type { GymInstagramField } from "@/lib/profile-setup/gym-instagram";
+import { gymInstagramField, type GymInstagramField } from "@/lib/profile-setup/gym-instagram";
 import type { WizardValues } from "@/components/profile-setup/types";
 
 const VALUES: WizardValues = {
@@ -110,16 +110,17 @@ const SET_G1: RpcRes = {
 };
 const homeGymCalls = () => mockCalls.filter((c) => c.startsWith("rpc:set_my_home_gym"));
 
-const MEMBER_BLANK_GYM: GymInstagramField = {
+// Only a manager or admin ever writes an existing gym's handle (jits-643p.9).
+const MANAGER_BLANK_GYM: GymInstagramField = {
   visible: true,
   readOnly: false,
   storedHandle: null,
-  canManage: false,
+  canManage: true,
 };
 
 function renderSubmit(
   isEditing: boolean,
-  field: GymInstagramField = MEMBER_BLANK_GYM,
+  field: GymInstagramField = MANAGER_BLANK_GYM,
   athleteId: string | null = "me-1",
   hasGymField?: boolean,
   analyticsSource?: "profile_setup" | "invite_setup",
@@ -262,8 +263,37 @@ describe("useSetupSubmit Instagram handles (jits-02vo.5)", () => {
     expect(mockReplace).toHaveBeenCalledWith("/(app)/profile");
   });
 
+  it("a member never calls the RPC: not for a gym with a handle, not for one without (jits-643p.9)", async () => {
+    const member = { managedGymIds: [], isAdmin: false };
+    for (const gym of [{ id: "g1", instagramHandle: "atos" }, { id: "g1", instagramHandle: null }]) {
+      const { result } = renderSubmit(true, gymInstagramField("g1", gym, member));
+      await act(async () => {
+        await result.current.submit({ ...VALUES, gymInstagram: "@somethingelse" });
+      });
+    }
+    expect(homeGymCalls()).toHaveLength(2);
+    expect(mockCalls.some((c) => c.startsWith("rpc:set_gym_instagram_handle"))).toBe(false);
+  });
+
+  it("an admin sets, changes and clears an existing gym's handle", async () => {
+    const admin = { managedGymIds: [], isAdmin: true };
+    const blank = gymInstagramField("g1", { id: "g1", instagramHandle: null }, admin);
+    const stored = gymInstagramField("g1", { id: "g1", instagramHandle: "atos" }, admin);
+    for (const [field, typed] of [[blank, "@AtosAustin"], [stored, "@ronin"], [stored, ""]] as const) {
+      const { result } = renderSubmit(true, field);
+      await act(async () => {
+        await result.current.submit({ ...VALUES, gymInstagram: typed });
+      });
+    }
+    expect(mockCalls.filter((c) => c.startsWith("rpc:set_gym_instagram_handle"))).toEqual([
+      `rpc:set_gym_instagram_handle:${JSON.stringify({ p_gym_id: "g1", p_handle: "atosaustin" })}`,
+      `rpc:set_gym_instagram_handle:${JSON.stringify({ p_gym_id: "g1", p_handle: "ronin" })}`,
+      `rpc:set_gym_instagram_handle:${JSON.stringify({ p_gym_id: "g1", p_handle: "" })}`,
+    ]);
+  });
+
   it("skips the RPC for a read-only gym handle and for free agents", async () => {
-    const readOnly = { ...MEMBER_BLANK_GYM, readOnly: true, storedHandle: "atos" };
+    const readOnly = { ...MANAGER_BLANK_GYM, readOnly: true, canManage: false, storedHandle: "atos" };
     const first = renderSubmit(true, readOnly);
     await act(async () => {
       await first.result.current.submit(VALUES);
@@ -411,7 +441,7 @@ describe("useSetupSubmit set_my_home_gym (jits-6mk1.3)", () => {
 
   it("a retry after a refusal updates the inserted row instead of inserting again", async () => {
     mockHomeGym = [hintError("rate_limited"), SET_G1];
-    const { result } = renderSubmit(false, MEMBER_BLANK_GYM, null);
+    const { result } = renderSubmit(false, MANAGER_BLANK_GYM, null);
     await act(async () => {
       await result.current.submit(VALUES);
     });
@@ -523,7 +553,7 @@ describe("athlete_activated (PostHog, spec posthog-analytics row 5)", () => {
   });
 
   it("keys on the inserted row for a brand-new signup", async () => {
-    const { result } = renderSubmit(false, MEMBER_BLANK_GYM, null);
+    const { result } = renderSubmit(false, MANAGER_BLANK_GYM, null);
     await act(async () => {
       await result.current.submit(VALUES);
     });

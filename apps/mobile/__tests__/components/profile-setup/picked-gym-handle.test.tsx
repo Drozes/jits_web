@@ -4,6 +4,8 @@
  * inviter's gym (`get_my_inviter_gym`'s `_gym_brief`) carries no handle, so
  * the wizard reads it by id (`gyms.select('instagram_handle').eq('id')`),
  * one single-row read per gym, and shows it as a pick with a handle would.
+ * Since jits-643p.9 only a manager or admin edits it: a member sees a stored
+ * handle read-only and no field at all when the gym has none.
  */
 import * as React from "react";
 import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
@@ -207,15 +209,26 @@ describe("picked gym Instagram handle (jits-jtqh)", () => {
     expect(mockSubmitOpts?.gymInstagramFor("u7")).toMatchObject({ readOnly: true, storedHandle: "lotus.club" });
   });
 
-  it("an inviter gym with no stored handle stays blank and editable", async () => {
+  it("an inviter gym with no stored handle hides the field from a member (jits-643p.9)", async () => {
     mockHandles.u7 = null;
     const s = await renderTraining();
     await pick(s, "setup-gym-pinned-inviter:u7");
 
     expect(mockGymReads).toEqual([["gyms", "instagram_handle", "id", "u7"]]);
+    expect(s.queryByTestId("setup-gym-instagram")).toBeNull();
+    expect(mockSubmitOpts?.gymInstagramFor("u7")).toMatchObject({ visible: false, canManage: false });
+  });
+
+  it("an inviter gym with no stored handle is blank and editable for its manager", async () => {
+    mockHandles.u7 = null;
+    const s = await renderTraining({ isAdmin: false, managedGymIds: ["u7"] });
+    await pick(s, "setup-gym-pinned-inviter:u7");
+
     expect(s.getByTestId("setup-gym-instagram").props.value).toBe("");
     expect(s.getByTestId("setup-gym-instagram").props.editable).toBe(true);
-    expect(mockSubmitOpts?.gymInstagramFor("u7")).toMatchObject({ readOnly: false, storedHandle: null });
+    expect(mockSubmitOpts?.gymInstagramFor("u7")).toMatchObject({ visible: true, readOnly: false, storedHandle: null });
+    fireEvent.changeText(s.getByTestId("setup-gym-instagram"), "@Lotus.Club");
+    expect(plannedWrite(s, "u7")).toEqual({ gymId: "u7", handle: "lotus.club" });
   });
 
   it("a manager of the inviter gym can change the looked-up handle", async () => {
@@ -257,8 +270,7 @@ describe("picked gym Instagram handle (jits-jtqh)", () => {
     await pick(s, "setup-gym-option-g1");
 
     expect(mockGymReads).toEqual([]);
-    expect(s.getByTestId("setup-gym-instagram").props.value).toBe("");
-    expect(s.getByTestId("setup-gym-instagram").props.editable).toBe(true);
+    expect(s.queryByTestId("setup-gym-instagram")).toBeNull();
   });
 
   it("a late read for an earlier pick never overwrites the gym picked after it", async () => {
@@ -288,15 +300,17 @@ describe("picked gym Instagram handle (jits-jtqh)", () => {
     errors.mockRestore();
   });
 
-  it("a submit before the read returns writes nothing", async () => {
+  it("a member sees no field while the read is in flight, then the stored handle read-only; never a write", async () => {
     mockHandles.u7 = "lotus.club";
     const release = gate("u7");
     const s = await renderTraining();
     await pick(s, "setup-gym-pinned-inviter:u7");
 
-    expect(s.getByTestId("setup-gym-instagram").props.value).toBe("");
-    expect(plannedWrite(s, "u7")).toBeNull();
+    expect(s.queryByTestId("setup-gym-instagram")).toBeNull();
+    expect(planGymInstagramWrite({ gymId: "u7", gymInstagram: "@my.club" }, mockSubmitOpts?.gymInstagramFor("u7") as GymInstagramField)).toBeNull();
     await release();
+    expect(s.getByTestId("setup-gym-instagram").props.value).toBe("@lotus.club");
+    expect(s.getByTestId("setup-gym-instagram").props.editable).toBe(false);
     expect(plannedWrite(s, "u7")).toBeNull();
   });
 
@@ -312,19 +326,6 @@ describe("picked gym Instagram handle (jits-jtqh)", () => {
     expect(s.getByTestId("setup-gym-instagram").props.editable).toBe(true);
     expect(mockSubmitOpts?.gymInstagramFor("u7")).toMatchObject({ readOnly: false, storedHandle: "lotus.club" });
     expect(plannedWrite(s, "u7")).toEqual({ gymId: "u7", handle: "my.club" });
-  });
-
-  it("a member's text typed before the read returns gives way to the stored handle", async () => {
-    mockHandles.u7 = "lotus.club";
-    const release = gate("u7");
-    const s = await renderTraining();
-    await pick(s, "setup-gym-pinned-inviter:u7");
-    fireEvent.changeText(s.getByTestId("setup-gym-instagram"), "@my.club");
-    await release();
-
-    expect(s.getByTestId("setup-gym-instagram").props.value).toBe("@lotus.club");
-    expect(s.getByTestId("setup-gym-instagram").props.editable).toBe(false);
-    expect(plannedWrite(s, "u7")).toBeNull();
   });
 
   it("Edit Profile whose current gym read failed reads the handle by id and shows it read-only", async () => {
@@ -349,14 +350,38 @@ describe("picked gym Instagram handle (jits-jtqh)", () => {
     });
 
     expect(mockGymReads).toEqual([]);
+    expect(s.queryByTestId("setup-gym-instagram")).toBeNull();
+  });
+
+  it("Edit Profile: a manager of a gym with no handle sees it blank and editable", async () => {
+    const s = await renderTraining({ isAdmin: false, managedGymIds: ["u7"] }, {
+      athlete: { ...ATHLETE, primary_gym_id: "u7" as never, status: "active" },
+      currentGym: { id: "u7", name: "Lotus Club", cityLabel: null, listed: true, instagramHandle: null },
+    });
+
     expect(s.getByTestId("setup-gym-instagram").props.value).toBe("");
     expect(s.getByTestId("setup-gym-instagram").props.editable).toBe(true);
+  });
+
+  it("Edit Profile: an admin changes and clears the stored handle", async () => {
+    const s = await renderTraining({ isAdmin: true, managedGymIds: [] }, {
+      athlete: { ...ATHLETE, primary_gym_id: "u7" as never, status: "active" },
+      currentGym: { id: "u7", name: "Lotus Club", cityLabel: null, listed: true, instagramHandle: "lotus.club" },
+    });
+
+    expect(s.getByTestId("setup-gym-instagram").props.value).toBe("@lotus.club");
+    expect(s.getByTestId("setup-gym-instagram").props.editable).toBe(true);
+    expect(plannedWrite(s, "u7")).toBeNull();
+    fireEvent.changeText(s.getByTestId("setup-gym-instagram"), "@lotus.hq");
+    expect(plannedWrite(s, "u7")).toEqual({ gymId: "u7", handle: "lotus.hq" });
+    fireEvent.changeText(s.getByTestId("setup-gym-instagram"), "");
+    expect(plannedWrite(s, "u7")).toEqual({ gymId: "u7", handle: "" });
   });
 
   it("a failed read is retried on the next pick of that gym", async () => {
     const s = await renderTraining();
     await pick(s, "setup-gym-pinned-inviter:u7");
-    expect(s.getByTestId("setup-gym-instagram").props.value).toBe("");
+    expect(s.queryByTestId("setup-gym-instagram")).toBeNull();
     await pick(s, "setup-gym-pinned-free_agent");
 
     mockHandles.u7 = "lotus.club";
@@ -365,13 +390,17 @@ describe("picked gym Instagram handle (jits-jtqh)", () => {
     expect(mockGymReads).toHaveLength(2);
   });
 
-  it("a failed read leaves the field blank and editable", async () => {
+  it("a failed read hides the field from a member, and leaves it blank and editable for a manager", async () => {
     // No row for u7: the read returns null (as on an error).
-    const s = await renderTraining();
-    await pick(s, "setup-gym-pinned-inviter:u7");
-
+    const member = await renderTraining();
+    await pick(member, "setup-gym-pinned-inviter:u7");
     expect(mockGymReads).toHaveLength(1);
-    expect(s.getByTestId("setup-gym-instagram").props.value).toBe("");
-    expect(s.getByTestId("setup-gym-instagram").props.editable).toBe(true);
+    expect(member.queryByTestId("setup-gym-instagram")).toBeNull();
+    member.unmount();
+
+    const manager = await renderTraining({ isAdmin: false, managedGymIds: ["u7"] });
+    await pick(manager, "setup-gym-pinned-inviter:u7");
+    expect(manager.getByTestId("setup-gym-instagram").props.value).toBe("");
+    expect(manager.getByTestId("setup-gym-instagram").props.editable).toBe(true);
   });
 });

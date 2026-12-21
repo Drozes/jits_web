@@ -21,18 +21,21 @@ import { useAuth } from "@/lib/auth/hooks";
 import { usePendingInvite } from "@/lib/invites/use-pending-invite";
 import { useClaimRunner } from "@/lib/invites/use-claim-runner";
 import { useClaimBackGuard } from "@/lib/invites/claim-back-guard";
-import { INVITE_SETUP_HREF } from "@/lib/invites/launch-route";
+import { ONBOARDING_WELCOME_HREF, claimSetupRoute } from "@/lib/invites/launch-route";
+import { replaceToSignedOutLanding, signedOutLandingMark } from "@/lib/auth/signed-out-landing";
 import { clearPendingInvite } from "@/lib/invites/pending-invite";
 import { isNewAccountForInvite } from "@/lib/invites/claim-flow";
 import { ARENA_HREF, arenaMatchHref } from "@/lib/arena/constants";
 import { isInArenaMatch } from "@/lib/arena/arena-store";
 import { readMatchLocationRequired } from "@/lib/arena/match-location-flag";
+import { getLastSignupFlag, knownSignedOutHref } from "@/lib/onboarding/signup-flow-flag";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 
 export default function InviteClaimScreen() {
   const router = useRouter();
   const tokens = useThemedTokens();
   const { user, athlete, signOut, refreshAthleteSoft } = useAuth();
+  const signedIn = Boolean(user);
   const { pending, loaded } = usePendingInvite();
   const newAccount = pending ? isNewAccountForInvite(user?.created_at, pending.first_touch_at) : false;
   const { state, run, locationDenied, submitDob, dobError } = useClaimRunner(pending, athlete?.status, {
@@ -52,9 +55,27 @@ export default function InviteClaimScreen() {
     if (loaded && pending && state.phase === "idle" && (!needsConfirm || confirmed)) void run();
   }, [loaded, pending, state.phase, run, needsConfirm, confirmed]);
 
-  // "Not you?": sign out but keep the pending invite, then let the launch
-  // router send the right person to signup with the banner.
+  // "Not you?": sign out but keep the pending invite. The landing is decided
+  // before the sign-out, synchronously, the way `useRequireAthlete` splits the
+  // known and unknown cases:
+  //  - signup_gk known on (`knownSignedOutHref()` says Welcome): Welcome (its
+  //    banner shows the kept invite), never "/", which from inside (app) is
+  //    the Home tab, not the launch gate (jits-643p.17). The tab guard under
+  //    this screen replaces to Welcome too; only the first replace runs
+  //    (review N1).
+  //  - every other case (known off, or unknown: no override, no resolution
+  //    this run and the app-start cache prime not settled): exactly the code
+  //    from before signup G·K, `await signOut(); router.replace("/")`, with no
+  //    extra await (PM4). Where that lands is up to the existing guards, as it
+  //    always was; nothing here waits on a cache read.
   const notMe = async () => {
+    const known = knownSignedOutHref();
+    if (known === ONBOARDING_WELCOME_HREF) {
+      const mark = signedOutLandingMark();
+      await signOut();
+      replaceToSignedOutLanding(router, known, mark);
+      return;
+    }
     await signOut();
     router.replace("/");
   };
@@ -77,7 +98,9 @@ export default function InviteClaimScreen() {
     if (step.type === "go_match" && !isInArenaMatch()) {
       router.replace(arenaMatchHref(step.matchId) as Href);
     } else if (step.type === "setup") {
-      router.replace(INVITE_SETUP_HREF);
+      // Not active yet: the old invite setup while `signup_gk` is off or
+      // unresolved (as before), the new flow while it is on (specs/signup-gk PM4).
+      router.replace(claimSetupRoute({ signedIn, flow: getLastSignupFlag()?.enabled ? "gk" : null }));
     } else if (step.type === "message" && !step.terminal && pending?.code) {
       // A wrong code or a throttle belongs on the code entry screen.
       const until = step.retryAfterS ? Date.now() + step.retryAfterS * 1000 : null;
@@ -88,7 +111,7 @@ export default function InviteClaimScreen() {
         } as Href),
       );
     }
-  }, [step, router, pending?.code]);
+  }, [step, router, pending?.code, signedIn]);
 
   if (loaded && !pending && !step) return <Redirect href="/" />;
 

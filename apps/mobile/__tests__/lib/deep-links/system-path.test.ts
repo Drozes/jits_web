@@ -2,8 +2,9 @@
  * Incoming system URL rewriting (app/+native-intent.tsx).
  *
  * expo-router routes every link itself; this hook may only rewrite the URLs it
- * cannot route (removed session/gym routes, reset-password) and must hand
- * every other URL back byte for byte, or expo-router routes something else.
+ * cannot route as they come (removed session/gym routes, the reset-password
+ * recovery link) and must hand every other URL back byte for byte, or
+ * expo-router routes something else.
  *
  * Source: apps/mobile/lib/deep-links/system-path.ts, app/+native-intent.tsx
  */
@@ -65,19 +66,35 @@ describe("resolveSystemPath", () => {
   });
 
   it.each([
-    ["elorated://reset-password", "/login"],
-    ["elorated://reset-password/", "/login"],
-    ["elorated://reset-password?code=abc-123", "/login?code=abc-123"],
+    ["elorated://reset-password", "/reset-password"],
+    ["elorated://reset-password/", "/reset-password"],
+    ["elorated://reset-password?code=abc-123", "/reset-password?code=abc-123"],
     [
       "elorated://reset-password#access_token=t.o.k&refresh_token=r&type=recovery",
-      "/login#access_token=t.o.k&refresh_token=r&type=recovery",
+      "/reset-password#access_token=t.o.k&refresh_token=r&type=recovery",
+    ],
+    [
+      "elorated://reset-password#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid",
+      "/reset-password#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid",
     ],
     [
       "https://elorated.com/reset-password?code=a%2Bb#type=recovery",
-      "/login?code=a%2Bb#type=recovery",
+      "/reset-password?code=a%2Bb#type=recovery",
     ],
-  ])("routes %s to login with its params untouched", (url, expected) => {
+    ["exp://192.168.1.2:8081/--/reset-password?token_hash=h&type=recovery", "/reset-password?token_hash=h&type=recovery"],
+  ])("routes %s to the reset password screen with its params untouched", (url, expected) => {
     expect(resolveSystemPath(url)).toBe(expected);
+  });
+
+  it.each(["elorated://reset-password-old", "/reset-password/extra", "elorated://login?next=reset-password"])(
+    "leaves %s (not the recovery link) unchanged",
+    (url) => {
+      expect(resolveSystemPath(url)).toBe(url);
+    },
+  );
+
+  it("never sends a recovery link to Sign in", () => {
+    expect(resolveSystemPath("elorated://reset-password#access_token=a&refresh_token=b")).not.toMatch(/^\/login/);
   });
 });
 
