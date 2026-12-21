@@ -7,8 +7,8 @@ import {
 } from "../index";
 
 describe("analytics event catalog", () => {
-  it("has the 24 first-ship events (spec section 7) plus the 5 Signup G·K events", () => {
-    expect(ANALYTICS_EVENT_NAMES).toHaveLength(29);
+  it("has the 24 first-ship events (spec section 7) plus the 7 Signup G·K events", () => {
+    expect(ANALYTICS_EVENT_NAMES).toHaveLength(31);
   });
 
   it("carries the Signup G·K events (specs/signup-gk section 10)", () => {
@@ -16,6 +16,8 @@ describe("analytics event catalog", () => {
       "signup_flow_resolved",
       "onboarding_step_viewed",
       "signup_consent_accepted",
+      "onboarding_step_completed",
+      "onboarding_step_error",
       "push_priming_choice",
       "theme_changed",
     ]) {
@@ -25,6 +27,19 @@ describe("analytics event catalog", () => {
       "profile_setup" | "invite_setup" | "onboarding"
     >();
     expectTypeOf<AnalyticsEventMap["signed_in"]["surface"]>().toEqualTypeOf<"login" | "signup" | "welcome">();
+    expectTypeOf<AnalyticsEventMap["signed_in"]["flow"]>().toEqualTypeOf<"legacy" | "gk" | null>();
+    expectTypeOf<AnalyticsEventMap["signup_submitted"]["flow"]>().toEqualTypeOf<"legacy" | "gk">();
+  });
+
+  it("step completion and errors carry only a step and a closed kind (jits-643p.24)", () => {
+    expectTypeOf<AnalyticsEventMap["onboarding_step_completed"]>().toEqualTypeOf<{
+      step: "about" | "game" | "train";
+      step_index: number;
+    }>();
+    expectTypeOf<AnalyticsEventMap["onboarding_step_error"]>().toEqualTypeOf<{
+      step: "about" | "game" | "train";
+      kind: "validation" | "network" | "server" | "activation";
+    }>();
   });
 
   it("names are snake_case with at least two words", () => {

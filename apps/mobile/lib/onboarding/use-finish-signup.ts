@@ -16,6 +16,7 @@ import { homeGymErrorMessage, homeGymInput, type SetupSubmitOutcome } from "@/li
 import { supabase } from "@/lib/supabase/client";
 import { ONBOARDING_STEP_HREF } from "./routes";
 import { markJustActivated } from "./session";
+import { stepErrorKind, trackStepCompleted, trackStepError } from "./step-analytics";
 import { settleWithin } from "./settle-within";
 
 /** What "Where you train" holds: City and the home gym choice. */
@@ -58,7 +59,10 @@ async function writeGymInstagram(values: TrainValues, field: GymInstagramField):
  * lets a free agent finish with no city, which is then left unset. On
  * success it marks this session "just activated" BEFORE refreshing the auth
  * athlete, so You're in's guard resolves to Done, and replaces to
- * `/onboarding/done`.
+ * `/onboarding/done`. Tracks `onboarding_step_completed` (train) on success
+ * and one `onboarding_step_error` (train, a closed kind) per failed Finish
+ * (jits-643p.24); the gym Instagram write never blocks Finish and is not a
+ * step error.
  */
 export function useFinishSignup(gymInstagram: GymInstagramField, opts: { cityOptional?: boolean } = {}) {
   const { cityOptional = false } = opts;
@@ -76,6 +80,7 @@ export function useFinishSignup(gymInstagram: GymInstagramField, opts: { cityOpt
     const city = values.city.trim();
     if (!user || !athlete?.id || !gymInput || (!city && !cityOptional)) {
       setError(gymInput ? FINISH_COPY.saveFailed : FINISH_COPY.pickGym);
+      trackStepError("train", !gymInput || (!city && !cityOptional) ? "validation" : "server");
       return { ok: false };
     }
     const wasActive = athlete.status === ATHLETE_STATUS.ACTIVE;
@@ -87,6 +92,7 @@ export function useFinishSignup(gymInstagram: GymInstagramField, opts: { cityOpt
       : { error: null };
     if (saveError) {
       setError(FINISH_COPY.saveFailed);
+      trackStepError("train", stepErrorKind({ raw: saveError }));
       return { ok: false };
     }
     // The gym write activates the athlete: hold the OS push prompt for
@@ -96,6 +102,7 @@ export function useFinishSignup(gymInstagram: GymInstagramField, opts: { cityOpt
     if (!gymRes.ok) {
       setError(homeGymErrorMessage(gymRes.error));
       gymErrorShown.current = true;
+      trackStepError("train", stepErrorKind(gymRes.error));
       return { ok: false, code: gymRes.error.code };
     }
     const joined = gymRes.data.outcome === "joined" ? (gymRes.data.gym?.name ?? null) : null;
@@ -106,6 +113,7 @@ export function useFinishSignup(gymInstagram: GymInstagramField, opts: { cityOpt
     const updated = read.ok ? read.data : null;
     if (!updated || updated.status !== ATHLETE_STATUS.ACTIVE) {
       setError(FINISH_COPY.activationFailed);
+      trackStepError("train", read.ok ? "activation" : stepErrorKind(read.error));
       return { ok: false };
     }
     if (!wasActive) {
@@ -115,6 +123,7 @@ export function useFinishSignup(gymInstagram: GymInstagramField, opts: { cityOpt
       });
     }
     markJustActivated();
+    trackStepCompleted("train");
     await refreshAthlete(updated);
     if (notice?.type === "error") toast.error(notice);
     else if (joined) toast.success(youJoined(joined));
@@ -134,6 +143,7 @@ export function useFinishSignup(gymInstagram: GymInstagramField, opts: { cityOpt
       return await run(values);
     } catch {
       setError(FINISH_COPY.saveFailed);
+      trackStepError("train", "network");
       return { ok: false };
     } finally {
       inFlight.current = false;

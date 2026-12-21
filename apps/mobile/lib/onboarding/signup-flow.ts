@@ -12,10 +12,14 @@
  *
  * `signup_flow_resolved` is sent once per launch for signed-out or pending
  * users, with `source: "latch"` when the latch decided against the flag
- * (owner decision 2026-12-18, spec section 10).
+ * (owner decision 2026-12-18, spec section 10). Every decision for those
+ * users also sets the `signup_flow` super property to the final flow (after
+ * the latch), so every later event says which signup the person is on
+ * (jits-643p.24; lifetime rules in lib/analytics/client.ts). An active
+ * athlete's decision sets nothing: they are not signing up.
  */
 import type { SignupFlow, SignupFlowSource } from "@jits/shared/analytics";
-import { trackOnce } from "@/lib/analytics";
+import { setSignupFlowProperty, trackOnce } from "@/lib/analytics";
 import { applySignupLatch, clearSignupLatch, readSignupLatch, writeSignupLatch } from "./latch";
 import type { SignupFlagResolution } from "./signup-flow-flag";
 
@@ -63,6 +67,7 @@ export async function decideSignupFlow(input: {
   }
   const flagFlow: SignupFlow = flag.enabled ? "gk" : "legacy";
   const source: SignupFlowSource = flow === flagFlow ? flag.source : "latch";
+  setSignupFlowProperty(flow);
   trackOnce("signup_flow_resolved", "signup_flow_resolved", { flow, source });
   return { flow, source };
 }

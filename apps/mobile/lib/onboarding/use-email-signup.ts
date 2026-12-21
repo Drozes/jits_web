@@ -58,7 +58,12 @@ export function useEmailSignup(hasInvite: boolean) {
         setError(isAlreadyRegistered(res.error.message) ? { kind: "registered" } : { kind: "other", message: res.error.message });
         return null;
       }
-      track("signup_submitted", { method: "email", needs_email_confirmation: res.needsEmailConfirmation, has_invite: hasInvite });
+      track("signup_submitted", {
+        method: "email",
+        needs_email_confirmation: res.needsEmailConfirmation,
+        has_invite: hasInvite,
+        flow: "gk",
+      });
       if (res.needsEmailConfirmation) setConfirmSent(true);
       else router.replace(ONBOARDING_RESOLVER_HREF);
     } catch {

@@ -70,7 +70,12 @@ jest.mock("@/lib/env", () => {
   return env;
 });
 const mockTrack = jest.fn();
-jest.mock("@/lib/analytics", () => ({ track: (...a: unknown[]) => mockTrack(...a), trackOnce: jest.fn() }));
+jest.mock("@/lib/analytics", () => ({
+  track: (...a: unknown[]) => mockTrack(...a),
+  trackOnce: jest.fn(),
+  setSignupFlowProperty: jest.fn(),
+  getSignupFlowProperty: jest.fn(() => null),
+}));
 const mockToastError = jest.fn();
 jest.mock("@/components/ui", () => ({ toast: { error: (...a: unknown[]) => mockToastError(...a) } }));
 const mockStartAttempt = jest.fn((..._a: unknown[]) => Promise.resolve());
@@ -257,7 +262,7 @@ it("Apple success starts a G·K attempt, tracks signed_in (welcome) and goes to 
   fireEvent.press(screen.getByTestId("apple-native-button"));
   await flush();
   expect(mockStartAttempt).toHaveBeenCalledWith("gk");
-  expect(mockTrack).toHaveBeenCalledWith("signed_in", { method: "apple", surface: "welcome" });
+  expect(mockTrack).toHaveBeenCalledWith("signed_in", { method: "apple", surface: "welcome", flow: "gk" });
   expect(mockReplace).toHaveBeenCalledWith("/onboarding");
 });
 
@@ -268,7 +273,7 @@ it("Google success tracks signed_in (welcome) and goes to the resolver", async (
   await flush();
   expect(mockStartAttempt).toHaveBeenCalledWith("gk");
   expect(mockSignInWithGoogle).toHaveBeenCalledTimes(1);
-  expect(mockTrack).toHaveBeenCalledWith("signed_in", { method: "google", surface: "welcome" });
+  expect(mockTrack).toHaveBeenCalledWith("signed_in", { method: "google", surface: "welcome", flow: "gk" });
   expect(mockReplace).toHaveBeenCalledWith("/onboarding");
 });
 

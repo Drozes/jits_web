@@ -81,6 +81,7 @@ export default function SignupScreen() {
       method: "email",
       needs_email_confirmation: needsEmailConfirmation,
       has_invite: invitePath,
+      flow: "legacy",
     });
     setNeedsConfirmation(needsEmailConfirmation);
     toast.success(

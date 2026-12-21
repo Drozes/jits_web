@@ -15,11 +15,18 @@ jest.mock("@/lib/auth/hooks", () => ({ useAuth: () => ({ signInWithGoogle: mockG
 const mockToastError = jest.fn();
 jest.mock("@/components/ui", () => ({ toast: { error: (...a: unknown[]) => mockToastError(...a) } }));
 const mockTrack = jest.fn();
-jest.mock("@/lib/analytics", () => ({ track: (...a: unknown[]) => mockTrack(...a) }));
+let mockFlow: "gk" | "legacy" | null = null;
+jest.mock("@/lib/analytics", () => ({
+  track: (...a: unknown[]) => mockTrack(...a),
+  getSignupFlowProperty: () => mockFlow,
+}));
 
 import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockFlow = null;
+});
 
 async function press() {
   await act(async () => {
@@ -70,11 +77,18 @@ describe("GoogleSignInButton", () => {
     expect(mockTrack).not.toHaveBeenCalled();
     mockGoogle.mockResolvedValueOnce({ error: null });
     await press();
-    expect(mockTrack.mock.calls).toEqual([["signed_in", { method: "google", surface: "signup" }]]);
+    // The old signup screen is the legacy flow, whatever this run decided.
+    expect(mockTrack.mock.calls).toEqual([["signed_in", { method: "google", surface: "signup", flow: "legacy" }]]);
     mockTrack.mockClear();
     rerender(<GoogleSignInButton testID="signup-google" surface="login" />);
     mockGoogle.mockResolvedValueOnce({ error: null });
     await press();
-    expect(mockTrack.mock.calls).toEqual([["signed_in", { method: "google", surface: "login" }]]);
+    expect(mockTrack.mock.calls).toEqual([["signed_in", { method: "google", surface: "login", flow: null }]]);
+    // Login carries the flow this run decided (jits-643p.24).
+    mockTrack.mockClear();
+    mockFlow = "gk";
+    mockGoogle.mockResolvedValueOnce({ error: null });
+    await press();
+    expect(mockTrack.mock.calls).toEqual([["signed_in", { method: "google", surface: "login", flow: "gk" }]]);
   });
 });

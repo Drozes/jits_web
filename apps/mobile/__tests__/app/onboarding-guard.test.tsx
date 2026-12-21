@@ -38,7 +38,12 @@ jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }),
 }));
 const mockTrack = jest.fn();
-jest.mock("@/lib/analytics", () => ({ track: (...a: unknown[]) => mockTrack(...a), trackOnce: jest.fn() }));
+jest.mock("@/lib/analytics", () => ({
+  track: (...a: unknown[]) => mockTrack(...a),
+  trackOnce: jest.fn(),
+  setSignupFlowProperty: jest.fn(),
+  getSignupFlowProperty: jest.fn(() => null),
+}));
 const mockGetPublicFlags = jest.fn();
 const mockGetMyLegalAcceptance = jest.fn();
 const mockRecord = jest.fn();

@@ -1,10 +1,12 @@
 import * as React from "react";
 import { updateMyAthleteProfile, type AthleteProfileFields } from "@jits/shared/api/athlete-profile";
 import type { DomainError } from "@jits/shared/api/errors";
+import type { OnboardingSaveStep } from "@jits/shared/analytics";
 import { supabase } from "@/lib/supabase/client";
 import { useAuth } from "@/lib/auth/hooks";
 import { markJustActivated } from "@/lib/onboarding/session";
 import { isPendingStatus } from "@/lib/onboarding/resolve-step";
+import { stepErrorKind, trackStepCompleted, trackStepError } from "@/lib/onboarding/step-analytics";
 
 export const STEP_SAVE_COPY = {
   generic: "Couldn't save. Check your connection and try again.",
@@ -42,8 +44,11 @@ export interface StepSave {
  * (never `status`: activation is the server trigger's job) and keeps no
  * step-specific logic, so any step that saves athlete columns can use it.
  * Steps that call an RPC instead (Train's home gym) keep their own hook.
+ * With `step`, it also tracks `onboarding_step_completed` when a save
+ * resolves true and `onboarding_step_error` (a closed kind only) when it
+ * fails (jits-643p.24). A double tap that writes nothing tracks nothing.
  */
-export function useStepSave(): StepSave {
+export function useStepSave(step?: OnboardingSaveStep): StepSave {
   const { athlete, refreshAthlete } = useAuth();
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -68,11 +73,13 @@ export function useStepSave(): StepSave {
       try {
         if (!athleteId) {
           setError(STEP_SAVE_COPY.generic);
+          if (step) trackStepError(step, "server");
           return false;
         }
         const res = await updateMyAthleteProfile(supabase, athleteId, fields);
         if (!res.ok) {
           if (mounted.current) setError(stepSaveErrorMessage(res.error));
+          if (step) trackStepError(step, stepErrorKind(res.error));
           return false;
         }
         // Fallback only: no column here can activate on its own, but an athlete
@@ -80,16 +87,18 @@ export function useStepSave(): StepSave {
         // write. Mark before the refresh so the guard sees it on re-render.
         if (wasPending && res.data.status === "active") markJustActivated();
         await refreshAthlete(res.data);
+        if (step) trackStepCompleted(step);
         return true;
       } catch {
         if (mounted.current) setError(STEP_SAVE_COPY.generic);
+        if (step) trackStepError(step, "network");
         return false;
       } finally {
         inFlight.current = false;
         if (mounted.current) setSaving(false);
       }
     },
-    [athleteId, wasPending, refreshAthlete],
+    [athleteId, wasPending, refreshAthlete, step],
   );
 
   const clearError = React.useCallback(() => setError(null), []);

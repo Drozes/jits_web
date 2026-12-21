@@ -49,7 +49,7 @@ export function useWelcomeSso() {
           toast.error(outcome.message);
           return;
         }
-        track("signed_in", { method, surface: "welcome" });
+        track("signed_in", { method, surface: "welcome", flow: "gk" });
         router.replace(ONBOARDING_RESOLVER_HREF);
       } catch {
         // Anything that throws (the latch write, an SSO call, routing): a

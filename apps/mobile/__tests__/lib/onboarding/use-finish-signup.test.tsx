@@ -5,7 +5,9 @@
  * guard row, tracks athlete_activated with source "onboarding", marks the
  * session "just activated" BEFORE refreshing the auth athlete, and replaces
  * to You're in. Before the activating gym write it re-arms the push hold,
- * bounded so a failed or hung storage write never blocks Finish.
+ * bounded so a failed or hung storage write never blocks Finish. Tracks
+ * `onboarding_step_completed` (train) on success and one closed-kind
+ * `onboarding_step_error` per failed Finish (jits-643p.24).
  *
  * Source: apps/mobile/lib/onboarding/use-finish-signup.ts
  */
@@ -42,7 +44,11 @@ jest.mock("@jits/shared/api/mutations", () => ({
   setGymInstagramHandle: (...a: unknown[]) => mockSetGymInstagramHandle(...a),
 }));
 const mockTrackOnce = jest.fn();
-jest.mock("@/lib/analytics", () => ({ track: jest.fn(), trackOnce: (...a: unknown[]) => mockTrackOnce(...a) }));
+const mockTrack = jest.fn();
+jest.mock("@/lib/analytics", () => ({
+  track: (...a: unknown[]) => mockTrack(...a),
+  trackOnce: (...a: unknown[]) => mockTrackOnce(...a),
+}));
 const mockMarkedAtRefresh: boolean[] = [];
 const mockRefreshAthlete = jest.fn();
 let mockAthlete: Record<string, unknown> | null = null;
@@ -321,5 +327,52 @@ describe("clearGymError", () => {
     });
     act(() => result.current.clearGymError());
     expect(result.current.error).toBe(FINISH_COPY.activationFailed);
+  });
+});
+
+describe("step events (jits-643p.24)", () => {
+  const stepCalls = () => mockTrack.mock.calls.filter((c) => String(c[0]).startsWith("onboarding_step_"));
+
+  async function finishWith(values: TrainValues) {
+    const { result } = setup();
+    await act(async () => {
+      await result.current.finish(values);
+    });
+  }
+
+  it("a Finish that activates tracks onboarding_step_completed for train", async () => {
+    await finishWith(freeAgent);
+    expect(stepCalls()).toEqual([["onboarding_step_completed", { step: "train", step_index: 4 }]]);
+  });
+
+  it("a gym refusal is a validation error, with no code or message sent", async () => {
+    mockSetMyHomeGym.mockResolvedValue({
+      ok: false,
+      error: { code: "GYM_EXISTS", message: "That gym is already listed.", hint: "gym_exists" },
+    });
+    await finishWith(unlisted);
+    expect(stepCalls()).toEqual([["onboarding_step_error", { step: "train", kind: "validation" }]]);
+  });
+
+  it("a row still pending after the gym write is an activation error", async () => {
+    mockGetCurrentAthleteResult.mockResolvedValue({ ok: true, data: { ...ACTIVE_ROW, status: "pending" } });
+    await finishWith(freeAgent);
+    expect(stepCalls()).toEqual([["onboarding_step_error", { step: "train", kind: "activation" }]]);
+  });
+
+  it("a failed verify read keeps the read's kind", async () => {
+    mockGetCurrentAthleteResult.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "x" } });
+    await finishWith(freeAgent);
+    expect(stepCalls()).toEqual([["onboarding_step_error", { step: "train", kind: "server" }]]);
+  });
+
+  it("a failed athlete write is a server error; a missing gym choice is validation", async () => {
+    mockUpdateError = { code: "500", message: "boom" };
+    await finishWith(freeAgent);
+    expect(stepCalls()).toEqual([["onboarding_step_error", { step: "train", kind: "server" }]]);
+    mockTrack.mockClear();
+    mockUpdateError = null;
+    await finishWith({ ...freeAgent, gymId: "" });
+    expect(stepCalls()).toEqual([["onboarding_step_error", { step: "train", kind: "validation" }]]);
   });
 });

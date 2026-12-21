@@ -16,6 +16,7 @@ export type MockPostHogClient = {
   identify: jest.Mock;
   reset: jest.Mock;
   register: jest.Mock;
+  unregister: jest.Mock;
   flush: jest.Mock;
   getDistinctId: () => string;
   getAnonymousId: () => string;
@@ -51,6 +52,7 @@ export function posthogModule() {
       this.distinctId = this.anonymousId;
     });
     this.register = jest.fn(() => Promise.resolve());
+    this.unregister = jest.fn(() => Promise.resolve());
     this.flush = jest.fn(() => Promise.resolve());
     this.getDistinctId = () => this.distinctId;
     this.getAnonymousId = () => this.anonymousId;

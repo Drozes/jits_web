@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Mobile: signup analytics, flow attribution and step completion (epic jits-643p, bead jits-643p.24)
+
+**Added**
+- `signup_flow` PostHog super-property (`"gk"` or `"legacy"`): `apps/mobile/lib/onboarding/signup-flow.ts` registers the final flow (after the latch, so a latched legacy signup with the flag on reads `"legacy"`) through the new `setSignupFlowProperty` / `getSignupFlowProperty` in `apps/mobile/lib/analytics/client.ts`. Ordered on the identity chain; kept through identify and the shared-device reset; cleared by a sign-out reset (a newer decision queued after it survives) and when an athlete never seen pending this run signs in. An anonymous sign-out (Agreement before the record) keeps it. Semantics in `specs/signup-gk/spec.md` section 10.
+- `onboarding_step_completed { step, step_index }` and `onboarding_step_error { step, kind }` (`kind`: `validation`, `network`, `server`, `activation`) for About you, Your game and Where you train, typed in `packages/shared/src/analytics/events.ts` (`OnboardingSaveStep`, `OnboardingStepErrorKind`). New file `apps/mobile/lib/onboarding/step-analytics.ts` maps a failure to its kind and sends only the step and kind. `useStepSave` takes an optional step (`app/onboarding/about.tsx`, `app/onboarding/game.tsx`); `lib/onboarding/use-finish-signup.ts` tracks Train.
+- `flow` on `signup_submitted` (`"gk"` from the Email screen, `"legacy"` from `app/(auth)/signup.tsx`) and on `signed_in` (`"gk"` on Welcome, `"legacy"` on the old signup screen, the decided flow or null on Login).
+
+**Changed**
+- `apps/mobile/lib/onboarding/use-agreement-accept.ts`: `signup_consent_accepted` is sent right after the record RPC succeeds, before the auth refresh and the push hold, and the push hold write is best effort and bounded with `settleWithin`, so a failed storage write no longer shows an error after consent was saved (Train re-arms the hold before activation).
+- With the flag off nothing else changes: events gain `signup_flow = "legacy"` and the `flow` props.
+- `specs/posthog-analytics/spec.md` (6.3, section 7 rows 2 and 3, 8.1, 9) documents the property, the props and the volume (about 4 events per signup).
+
+**Added (tests)**
+- `apps/mobile/__tests__/lib/analytics/client.test.ts`: analytics enabled with a real-looking key, `__DEV__` false and the `staging` label; the super-property lifetime cases. `__tests__/lib/analytics/identity.test.tsx`: the Agreement Sign out resets an identified pending athlete and clears the flow, and keeps an anonymous one. New `__tests__/lib/onboarding/step-analytics.test.ts`; step events in `use-step-save`, `use-finish-signup` and `onboarding-game` tests; consent event order in `onboarding-agreement`; `flow` props in `auth-analytics`, `google-sign-in-button`, `onboarding-welcome` and `onboarding-email`; the super-property in `signup-flow`. `__tests__/support/posthog-mock.ts` gains `unregister`.
+
 ### Mobile: signup G·K Welcome layout W10 "One line" (epic jits-643p, bead jits-643p.9)
 
 **Changed**
