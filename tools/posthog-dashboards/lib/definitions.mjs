@@ -264,7 +264,7 @@ const arena = {
       id: "arena.challenger-loop",
       name: "Challenger side: challenge sent to match completed",
       description:
-        "Of athletes who sent a challenge, the share whose match started and then finished, within a day. Only matches they were in as the challenger count, so a match they were challenged into or timekept does not. Kept separate from the accepter side because each side sends different events. A big drop at 'Match started' means challenges are ignored or declined.",
+        "Of athletes who sent a challenge, the share whose match started and then finished, within a day. Only matches where they were the challenger count, not ones they were challenged into or timekept. Kept apart from the accepter side, which sends different events. A big drop at 'Match started' means challenges are ignored or declined.",
       query: funnel({
         steps: [
           ev("challenge_sent", { label: "Sent a challenge" }),
@@ -447,7 +447,7 @@ const growth = {
       id: "growth.retention-matches",
       name: "Retention: new athletes who come back to compete",
       description:
-        "Each row is the athletes who activated in one week; each column is the share who completed a match in that particular week after activating (week 1, week 2...), so someone who competed in week 2 but not week 3 counts in the first and not the second. Read down a column to see whether newer groups retain better. For a sports app, 20% or more completing a match in week 4 itself is strong.",
+        "Each row is the athletes who activated in one week; each column is the share who completed a match in that particular week after activating (week 1, week 2...). Read down a column to see whether newer groups retain better. For a sports app, 20% or more completing a match in week 4 itself is strong.",
       query: retention({ start: "athlete_activated", returning: "match_completed" }),
     },
     {

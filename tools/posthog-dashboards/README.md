@@ -25,7 +25,7 @@ Every command takes `--project <id>` to override the project id.
 - **apply** needs credentials. It prints the target project's name and id before any write, runs the same plan and sends only the creates and updates. Running it twice in a row makes no writes the second time.
 - Exit codes: 0 ok, 1 error (including invalid definitions or a PostHog error), 2 usage error.
 
-Before anything is printed or sent, `lib/validate.mjs` checks every definition: unique ids, a name and a long enough description, no em dashes, a supported query kind, only events that exist in the app's event map (or the SDK lifecycle set, or the short list of pending events in `lib/catalog.mjs`), only properties those events send, and the internal filter on every insight. A failing check stops the run.
+Before anything is printed or sent, `lib/validate.mjs` checks every definition: unique ids, a name and a long enough description, no em dashes, a supported query kind, only events that exist in the app's event map (or the SDK lifecycle set, or the short list of pending events in `lib/catalog.mjs`), only properties those events send, the internal filter on every insight, and PostHog's 400-character limit on every name and description as stored (the "Managed in code" marker and any `.all` suffix included; PostHog rejects a longer insight description with 400 `max_length`). A failing check stops the run before anything is read or sent.
 
 ## Owner setup (once)
 

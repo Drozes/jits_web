@@ -44,7 +44,7 @@ async function targetProject(client, projectId) {
   return `${project.name || "(unnamed)"} (id ${project.id})`;
 }
 
-/** Run the CLI; `deps` lets tests inject fetch, env, keychain and output. Returns the exit code. */
+/** Run the CLI; `deps` lets tests inject fetch, env, keychain, output and the definitions. Returns the exit code. */
 export async function main(argv, deps = {}) {
   const out = deps.stdout ?? ((s) => process.stdout.write(s + "\n"));
   const err = deps.stderr ?? ((s) => process.stderr.write(s + "\n"));
@@ -72,8 +72,9 @@ export async function main(argv, deps = {}) {
     if (values.check) throw new UsageError("--check only goes with auth");
 
     const includeInternal = !!values["include-internal"];
-    const desired = buildDesired(DASHBOARDS, { includeInternal });
-    const problems = validate(DASHBOARDS, desired, deps.catalog ?? loadCatalog(), { includeInternal });
+    const dashboards = deps.dashboards ?? DASHBOARDS;
+    const desired = buildDesired(dashboards, { includeInternal });
+    const problems = validate(dashboards, desired, deps.catalog ?? loadCatalog(), { includeInternal });
     if (problems.length) {
       err(`The definitions are invalid; nothing was read or sent:\n  ${problems.join("\n  ")}`);
       return 1;

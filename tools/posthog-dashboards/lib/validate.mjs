@@ -7,6 +7,22 @@ import { hasInternalFilter } from "./filters.mjs";
 import { QUERY_KINDS } from "./query.mjs";
 
 const ID_RE = /^[a-z0-9]+(\.[a-z0-9-]+)+$/;
+
+// PostHog stores insight and dashboard names, and insight descriptions, in 400-character
+// columns and answers a longer value with 400 "max_length". Dashboard descriptions are not
+// documented as capped, so the same limit is applied to be safe. The check runs on the
+// payloads, so it counts the "Managed in code: <id>" marker and any ".all" suffix.
+export const POSTHOG_MAX_LENGTH = Object.freeze({ name: 400, description: 400 });
+
+/** Problems when a payload's name or description is longer than PostHog accepts. */
+export function lengthProblems(where, payload) {
+  const problems = [];
+  for (const [field, max] of Object.entries(POSTHOG_MAX_LENGTH)) {
+    const len = String(payload?.[field] ?? "").length;
+    if (len > max) problems.push(`${where}: ${field} is ${len} characters as stored (marker included); PostHog allows ${max}`);
+  }
+  return problems;
+}
 const DASHES_RE = /[\u2014\u2015]/;
 
 /** Every EventsNode in a query (series, funnel steps, inside GroupNodes). */
@@ -112,7 +128,9 @@ export function validate(dashboards, desired, catalog, { includeInternal = false
   }
 
   for (const d of desired) {
+    problems.push(...lengthProblems(`payload ${d.id}`, d.payload));
     for (const i of d.insights) {
+      problems.push(...lengthProblems(`payload ${i.id}`, i.payload));
       const viz = i.payload.query;
       if (viz.kind !== "InsightVizNode" || !QUERY_KINDS.includes(viz.source?.kind)) problems.push(`payload ${i.id}: not an InsightVizNode with a supported source`);
       if (!includeInternal && !hasInternalFilter(viz.source?.properties)) problems.push(`payload ${i.id}: internal filter missing`);

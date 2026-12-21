@@ -144,7 +144,7 @@ This guide explains the five PostHog dashboards: what question each one answers,
 
 | Chart | What it shows | What good looks like |
 | --- | --- | --- |
-| Retention: new athletes who come back to compete | Of each week's new athletes, the share who completed a match in that particular week (week 1, week 2...), not "that week or later". | For a sports app, 20% or more completing a match in week 4 itself is strong. |
+| Retention: new athletes who come back to compete | Of each week's new athletes, the share who completed a match in that particular week (week 1, week 2...), not "that week or later": someone who competed in week 2 but not week 3 counts in the week 2 column and not the week 3 one. Read down a column to see whether newer groups retain better. | For a sports app, 20% or more completing a match in week 4 itself is strong. |
 | Retention: new athletes who come back to the app | The same grid counting an app open in that particular week. | Always higher; the gap is people who look but do not compete. |
 | Aha moment: activated to first match within 14 days | Of new athletes, the share who completed a ranked match within 14 days. | High. If low, help new athletes find their first opponent. |
 | Growth accounting: new, returning, resurrecting, dormant | Each week's active people split by where they came from; dormant is shown below zero. | New plus resurrecting outweighing dormant. |

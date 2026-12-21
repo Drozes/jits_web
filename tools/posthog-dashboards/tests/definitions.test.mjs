@@ -10,7 +10,7 @@ import { DASHBOARDS } from "../lib/definitions.mjs";
 import { hasInternalFilter, internalFilter } from "../lib/filters.mjs";
 import { QUERY_KINDS, retention } from "../lib/query.mjs";
 import { buildDesired, markerOf } from "../lib/sync.mjs";
-import { eventNodes, eventsOf, RETENTION_WORDING, retentionWordingProblems, validate } from "../lib/validate.mjs";
+import { eventNodes, eventsOf, lengthProblems, POSTHOG_MAX_LENGTH, RETENTION_WORDING, retentionWordingProblems, validate } from "../lib/validate.mjs";
 
 const catalog = loadCatalog();
 const desired = buildDesired(DASHBOARDS);
@@ -164,4 +164,39 @@ test("the two Arena loops only count the match events of their own side", () => 
   check("arena.accepter-loop", "opponent");
   const events = readFileSync(EVENTS_TS, "utf8");
   assert.match(events, /export type MatchViewerRole = "challenger" \| "opponent" \| "timekeeper";/);
+});
+
+test("every stored name and description fits PostHog's 400 characters, marker and .all suffix included", () => {
+  assert.deepEqual(POSTHOG_MAX_LENGTH, { name: 400, description: 400 });
+  for (const includeInternal of [false, true]) {
+    for (const d of buildDesired(DASHBOARDS, { includeInternal })) {
+      for (const x of [d, ...d.insights]) {
+        assert.ok(x.payload.description.length <= 400, `${x.id}: description is ${x.payload.description.length}`);
+        assert.ok(x.payload.name.length <= 400, `${x.id}: name is ${x.payload.name.length}`);
+      }
+    }
+  }
+  // The insight that PostHog refused on the first apply now has room to spare.
+  const r = buildDesired(DASHBOARDS, { includeInternal: true }).flatMap((d) => d.insights).find((i) => i.id === "growth.retention-matches.all");
+  assert.ok(r.payload.description.length <= 380, `${r.id}: ${r.payload.description.length}`);
+  assert.match(r.payload.description, /that particular week/);
+  assert.match(r.payload.description, /20% or more completing a match in week 4 itself/);
+});
+
+test("lengthProblems counts the stored text: 400 passes, 401 fails, for name and description", () => {
+  assert.deepEqual(lengthProblems("x", { name: "n".repeat(400), description: "d".repeat(400) }), []);
+  const problems = lengthProblems("x", { name: "n".repeat(401), description: "d".repeat(401) });
+  assert.equal(problems.length, 2);
+  assert.match(problems[0], /x: name is 401 characters/);
+  assert.match(problems[1], /x: description is 401 characters as stored \(marker included\); PostHog allows 400/);
+  assert.deepEqual(lengthProblems("x", { name: "n" }), []);
+});
+
+test("validate flags an insight or dashboard whose description only overflows once the marker is added", () => {
+  const body = "a plain language description, long enough for Thomas. ".padEnd(380, "x");
+  const defs = [{ id: "x", name: "X", description: body, insights: [{ id: "x.a", name: "A", description: body, query: { kind: "TrendsQuery", series: [{ kind: "EventsNode", event: "Application Opened" }] } }] }];
+  assert.ok(body.length <= 400);
+  const problems = validate(defs, buildDesired(defs), catalog).join("\n");
+  assert.match(problems, /payload dash\.x: description is \d+ characters as stored/);
+  assert.match(problems, /payload x\.a: description is \d+ characters as stored/);
 });

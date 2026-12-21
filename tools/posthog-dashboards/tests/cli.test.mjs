@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { main, SCRIPT } from "../index.mjs";
+import { DASHBOARDS } from "../lib/definitions.mjs";
 import { capture, fakePostHog, KEY, noKeychain, PROJECT, sleep } from "./helpers.mjs";
 
 const env = { POSTHOG_PERSONAL_API_KEY: KEY, POSTHOG_PROJECT_ID: PROJECT };
@@ -113,4 +114,14 @@ test("plan and apply name the target project before any other call; a different 
   assert.equal(await main(["apply"], { env, keychain: noKeychain, fetch: wrongProject, sleep, ...io }), 1);
   assert.match(io.text(), /did not return project 4242/);
   assert.deepEqual(calls, ["GET"]);
+});
+
+test("apply stops before any read or write when a stored description is over PostHog's limit", async () => {
+  const fake = fakePostHog();
+  const long = [{ ...DASHBOARDS[0], insights: [{ ...DASHBOARDS[0].insights[0], description: "d".repeat(390) }] }];
+  const io = capture();
+  assert.equal(await main(["apply"], { ...io, env, keychain: noKeychain, fetch: fake.fetch, sleep, dashboards: long }), 1);
+  assert.match(io.text(), /The definitions are invalid; nothing was read or sent/);
+  assert.match(io.text(), /description is \d+ characters as stored/);
+  assert.equal(fake.calls.length, 0);
 });
