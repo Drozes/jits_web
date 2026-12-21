@@ -1868,6 +1868,8 @@ _Row F. Profile photo in signup: the Google photo preset, one tap for everyone e
 
 _Row G 1: Welcome in Clean Light: What's your number?, Apple, Google, Continue with email (from L4-01)_
 
+> Note (2026-12-21): the shipped Welcome uses layout W10 "One line" (P-SU-GKWS-W10-L/-D), which keeps the three feature titles below and drops their three sub-lines ("Every match is ranked. Win and climb.", "Record it, then watch it back.", "Your wins, cut and ready to share.").
+
 - 9:41
 - ELO RATED
 - What’s your number?
