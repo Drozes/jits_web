@@ -10,6 +10,13 @@ export interface InsetFormGroupProps {
   testID?: string;
 }
 
+/** The group's edge: 1pt `hairline` (the `border` class). */
+export const INSET_GROUP_EDGE = 1;
+/** A row's side padding, 14pt. Exported with the edge and the label column so a value can size itself to what is left. */
+export const INSET_ROW_SIDE_PADDING = 14;
+/** The fixed label column, 112pt. */
+export const INSET_ROW_LABEL_WIDTH = 112;
+
 /**
  * Inset form group (G·K kit, mobile only): one `plate` card, 1pt `hairline`
  * edge, 4pt radius, holding `InsetFormRow`s split by `hairline-faint`
@@ -69,11 +76,13 @@ export function InsetFormRow({ label, children, a11y, testID }: InsetFormRowProp
     <View
       testID={testID}
       accessible={a11y === "value" ? true : undefined}
-      className="min-h-[52px] flex-row items-center px-4"
+      className="min-h-[52px] flex-row items-center"
+      style={{ paddingHorizontal: INSET_ROW_SIDE_PADDING }}
     >
       <Text
         maxFontSizeMultiplier={INSET_ROW_LABEL_MAX_FONT_SCALE}
-        className="w-32 font-body text-callout text-ink"
+        style={{ width: INSET_ROW_LABEL_WIDTH }}
+        className="font-body text-callout text-ink"
         importantForAccessibility={hideLabel ? "no" : undefined}
         accessibilityElementsHidden={hideLabel || undefined}
       >

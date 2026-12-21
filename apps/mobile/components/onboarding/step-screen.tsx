@@ -11,6 +11,9 @@ import { OnboardingTitle } from "./onboarding-title";
 /** Space under the CTA while the keyboard is down on a form step (board: 34pt). */
 export const STEP_CTA_BOTTOM = 34;
 
+/** The step body's side padding (board: 16pt). */
+export const STEP_SIDE_PADDING = 16;
+
 export interface StepScreenProps {
   /** Root testID; the bar, title, CTA and save error hang off it. */
   testID: string;
@@ -46,7 +49,7 @@ export function StepScreen(props: StepScreenProps) {
       <StepBar step={step} onBack={onBack} testID={`${testID}-step-bar`} />
       <ScrollView
         className="flex-1"
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 21 }}
+        contentContainerStyle={{ paddingHorizontal: STEP_SIDE_PADDING, paddingBottom: 21 }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
       >
