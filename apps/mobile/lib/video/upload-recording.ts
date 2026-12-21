@@ -222,6 +222,40 @@ export {
   type UploadFailureClass,
 } from "@jits/shared/utils";
 
+/** A hosted project URL, `https://<ref>.supabase.co`, and nothing else. */
+const HOSTED_PROJECT_URL = /^https:\/\/([a-z0-9]{20})\.supabase\.co\/?$/;
+
+/**
+ * The tus endpoint. By default the API gateway
+ * (`<supabaseUrl>/storage/v1/upload/resumable`). With `directStorageHost`,
+ * Supabase's direct storage hostname
+ * (`https://<ref>.storage.supabase.co/storage/v1/upload/resumable`), which
+ * skips the gateway hop for large uploads; that only exists for a hosted
+ * project, so any other URL (local stack, custom domain, anything unexpected)
+ * keeps the gateway.
+ */
+export function tusEndpointFor(supabaseUrl: string, directStorageHost: boolean): string {
+  const gateway = `${supabaseUrl.replace(/\/+$/, "")}/storage/v1/upload/resumable`;
+  if (!directStorageHost) return gateway;
+  const m = HOSTED_PROJECT_URL.exec(supabaseUrl);
+  if (!m) return gateway;
+  return `https://${m[1]}.storage.supabase.co/storage/v1/upload/resumable`;
+}
+
+/**
+ * Refresh the Supabase session after the storage server rejected the access
+ * token (401), so the next attempt's `getSession()` hands tus a fresh JWT.
+ * Resolves true when a new session came back. Never throws.
+ */
+export async function refreshUploadSession(): Promise<boolean> {
+  try {
+    const { data, error } = await supabase.auth.refreshSession();
+    return !error && !!data.session?.access_token;
+  } catch {
+    return false;
+  }
+}
+
 export interface ResumableUploadOptions {
   /** Local `file://` URI of the clip. */
   fileUri: string;
@@ -233,13 +267,33 @@ export interface ResumableUploadOptions {
   ext: string;
   /** A tus upload URL from an earlier attempt, to resume rather than restart. */
   uploadUrl?: string | null;
-  /** Server-confirmed bytes. Called on creation and after every PATCH. */
-  onProgress?: (bytesUploaded: number, bytesTotal: number) => void;
+  /**
+   * Bytes SENT so far (the server offset plus what the open PATCH has
+   * written to the socket). Fires many times per chunk and runs ahead of what
+   * the server has stored: drive the progress bar and stall detection from
+   * it, never anything persisted. The first call of an attempt is the server
+   * offset the attempt resumes from.
+   */
+  onProgress?: (bytesSent: number, bytesTotal: number) => void;
+  /**
+   * Bytes the server has CONFIRMED (its `Upload-Offset` after a PATCH). Fires
+   * once per accepted chunk. This is the value to persist and to report.
+   */
+  onChunkComplete?: (bytesAccepted: number, bytesTotal: number) => void;
+  /**
+   * Send tus traffic straight to the storage host
+   * (`https://<ref>.storage.supabase.co`) instead of through the API gateway.
+   * Ignored, falling back to the gateway, when the project URL is not a
+   * plain `https://<ref>.supabase.co`. See {@link tusEndpointFor}.
+   */
+  directStorageHost?: boolean;
   /** Called once the creation POST yields a URL, so it can be persisted. */
   onUploadUrl?: (uploadUrl: string) => void;
   /**
    * Receives an abort function for the in-flight upload, so a superseding
-   * recording on the same match can cut this one short.
+   * recording on the same match can cut this one short. Safe to call at any
+   * time, even synchronously from this callback before the upload starts:
+   * once aborted, the upload never sends another request.
    */
   onAbortHandle?: (abort: () => void) => void;
 }
@@ -268,8 +322,10 @@ export async function uploadFileResumable({
   ext,
   uploadUrl,
   onProgress,
+  onChunkComplete,
   onUploadUrl,
   onAbortHandle,
+  directStorageHost = false,
 }: ResumableUploadOptions): Promise<void> {
   if (fileSizeBytes > MAX_UPLOAD_BYTES) throw new Error("Videos must be under 2 GB.");
 
@@ -277,7 +333,7 @@ export async function uploadFileResumable({
   const accessToken = sessionData.session?.access_token;
   if (!accessToken) throw new Error("Not signed in");
 
-  const endpoint = `${env.supabaseUrl}/storage/v1/upload/resumable`;
+  const endpoint = tusEndpointFor(env.supabaseUrl, directStorageHost);
   const file: TusFileInput = { uri: fileUri, size: fileSizeBytes };
 
   // tus closes the file source only on its SUCCESS paths, and `abort()`
@@ -286,15 +342,22 @@ export async function uploadFileResumable({
   // A holder rather than a bare `let`: the only writer is a callback, and
   // TypeScript's control-flow analysis narrows an unassigned `let` to
   // `never` at the `finally`.
-  const opened: { source: { close: () => void } | null } = { source: null };
+  const opened: { source: { close: () => void } | null; done: boolean } = { source: null, done: false };
   try {
     await runTusUpload();
   } finally {
+    opened.done = true;
     opened.source?.close();
   }
 
   function runTusUpload(): Promise<void> {
     return new Promise<void>((resolve, reject) => {
+      // tus's `abort()` only stops a request already open, and `start()`
+      // clears its aborted flag once the file is open, so an abort that lands
+      // before the first request (or between requests) would let the upload
+      // carry on with nobody driving it: bytes sent twice to one URL, a 409
+      // for the next attempt. Every request checks this first instead.
+      let aborted = false;
       const upload = new Upload(file as unknown as File, {
         endpoint,
         uploadUrl: uploadUrl ?? undefined,
@@ -329,16 +392,23 @@ export async function uploadFileResumable({
         urlStorage: new AsyncStorageUrlStorage(),
         fileReader: new ExpoFileReader((source) => {
           opened.source = source;
+          // Opened after an abort already settled this call: nobody else will close it.
+          if (opened.done) source.close();
         }),
+        onBeforeRequest: () => {
+          if (aborted) throw new Error("Upload aborted");
+        },
         onUploadUrlAvailable: () => {
           if (upload.url) onUploadUrl?.(upload.url);
         },
         onProgress: (sent, total) => onProgress?.(sent, total),
+        onChunkComplete: (_chunkSize, accepted, total) => onChunkComplete?.(accepted, total),
         onSuccess: () => resolve(),
         onError: (err) => reject(err),
       });
 
       onAbortHandle?.(() => {
+        aborted = true;
         // `false` keeps the partial upload on the server so a later attempt
         // can still resume it; terminating would throw away real bytes.
         void upload.abort(false).catch(() => undefined);

@@ -4,6 +4,7 @@ import { setSentryTag } from "@/lib/error-tracking/sentry";
 import { backupExclusionStatus } from "@/modules/backup-exclusion";
 import { bindUploadBackgroundNotice } from "./upload-background-notice";
 import { bindUploadKeepAwake } from "./upload-keep-awake";
+import { bindUploadEventLog, setUploadEventAccount } from "./upload-event-log";
 import {
   ensureUploadListeners,
   resumeMatchVideoUploads,
@@ -69,6 +70,9 @@ export function VideoUploadBootstrap() {
   React.useEffect(() => {
     bindUploadKeepAwake();
     bindUploadBackgroundNotice();
+    // The server-side upload event log (jits-oibe.2): app state and network
+    // listeners, and the buffer a previous launch left on disk.
+    bindUploadEventLog();
   }, []);
 
   // The athlete this bootstrap last scoped uploads to. A session can end
@@ -83,6 +87,8 @@ export function VideoUploadBootstrap() {
       stopMatchVideoUploadsForSignOut();
     }
     scopedTo.current = athleteId;
+    // Sends only this athlete's buffered upload events; signing in flushes them.
+    setUploadEventAccount(athleteId);
     if (!athleteId) return;
     setUploadOwner(athleteId);
     const unbind = ensureUploadListeners();

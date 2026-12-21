@@ -100,6 +100,10 @@ export interface AnalyticsEventMap {
   // Video
   recording_started: { match_id: string };
   recording_stopped: { match_id: string; duration_s: number; truncated: boolean };
+  /** A run started: a fresh recording, an automatic resume, or the athlete's Try again (jits-oibe.2). */
+  video_upload_started: { match_id: string; trigger: "start" | "resume" | "retry" };
+  /** The stall watchdog aborted a byte attempt that made no progress (jits-oibe.2). */
+  video_upload_stalled: { match_id: string; attempt: number };
   video_upload_finished: {
     match_id: string;
     outcome: "uploaded" | "failed" | "abandoned";
@@ -147,6 +151,8 @@ const EVENT_NAME_SET: Record<AnalyticsEventName, true> = {
   timekeeper_request_answered: true,
   recording_started: true,
   recording_stopped: true,
+  video_upload_started: true,
+  video_upload_stalled: true,
   video_upload_finished: true,
   highlight_viewed: true,
   notification_opened: true,
