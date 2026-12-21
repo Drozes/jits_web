@@ -16,7 +16,8 @@
  * users also sets the `signup_flow` super property to the final flow (after
  * the latch), so every later event says which signup the person is on
  * (jits-643p.24; lifetime rules in lib/analytics/client.ts). An active
- * athlete's decision sets nothing: they are not signing up.
+ * athlete's decision sets nothing: they are not signing up. A decision that
+ * resolves after an existing athlete was identified is ignored by the client.
  */
 import type { SignupFlow, SignupFlowSource } from "@jits/shared/analytics";
 import { setSignupFlowProperty, trackOnce } from "@/lib/analytics";

@@ -382,6 +382,102 @@ describe("signup_flow super-property (jits-643p.24)", () => {
     expect(c.unregister).toHaveBeenCalledWith("signup_flow");
   });
 
+  it("ignores a decision that resolves after an existing athlete is identified (stale decision race)", async () => {
+    enableRelease();
+    const c = only();
+    c.register.mockClear();
+    identifyAthlete(ACTIVE);
+    setSignupFlowProperty("gk");
+    await flushAnalytics();
+    expect(getSignupFlowProperty()).toBeNull();
+    expect(c.register).not.toHaveBeenCalledWith(expect.objectContaining({ signup_flow: expect.anything() }));
+    expect(c.unregister).toHaveBeenCalledWith("signup_flow");
+  });
+
+  it("removes a value persisted by an earlier runtime when an active athlete is identified on launch", async () => {
+    posthogMock().__behaviour.persistedDistinctId = "a1";
+    enableRelease();
+    const c = only();
+    expect(getSignupFlowProperty()).toBeNull();
+    identifyAthlete(ACTIVE);
+    await flushAnalytics();
+    expect(c.unregister).toHaveBeenCalledTimes(1);
+    expect(c.unregister).toHaveBeenCalledWith("signup_flow");
+    expect(c.unregister.mock.invocationCallOrder[0]).toBeLessThan(c.identify.mock.invocationCallOrder[0]);
+  });
+
+  it("an identify with a changed person property for the same existing athlete unregisters once", async () => {
+    enableRelease();
+    const c = only();
+    identifyAthlete(ACTIVE);
+    identifyAthlete({ ...ACTIVE, platformRole: "admin" });
+    await flushAnalytics();
+    expect(c.unregister).toHaveBeenCalledTimes(1);
+  });
+
+  it("a pending athlete who activates keeps later decisions too", async () => {
+    enableRelease();
+    const c = only();
+    identifyAthlete(PENDING);
+    setSignupFlowProperty("legacy");
+    identifyAthlete(ACTIVE);
+    setSignupFlowProperty("gk");
+    await flushAnalytics();
+    expect(getSignupFlowProperty()).toBe("gk");
+    expect(c.unregister).not.toHaveBeenCalled();
+  });
+
+  it("decisions are accepted again once the existing athlete signs out", async () => {
+    enableRelease();
+    const c = only();
+    identifyAthlete(ACTIVE);
+    await flushAnalytics();
+    resetAnalyticsIfIdentified();
+    setSignupFlowProperty("gk");
+    await flushAnalytics();
+    expect(c.reset).toHaveBeenCalledTimes(1);
+    expect(getSignupFlowProperty()).toBe("gk");
+    expect(c.register).toHaveBeenLastCalledWith({ signup_flow: "gk" });
+  });
+
+  it("a pending identify requested after resetAnalytics (before its op runs) is not forgotten", async () => {
+    enableRelease();
+    const c = only();
+    identifyAthlete(PENDING);
+    await flushAnalytics();
+    resetAnalytics();
+    setSignupFlowProperty("gk");
+    identifyAthlete({ ...PENDING, athleteId: "a2" });
+    await flushAnalytics();
+    c.unregister.mockClear();
+    identifyAthlete({ ...ACTIVE, athleteId: "a2" });
+    await flushAnalytics();
+    expect(getSignupFlowProperty()).toBe("gk");
+    expect(c.unregister).not.toHaveBeenCalled();
+  });
+
+  it("resetAnalyticsIfIdentified forgets only the athletes known when it was requested", async () => {
+    enableRelease();
+    const c = only();
+    identifyAthlete(PENDING);
+    await flushAnalytics();
+    resetAnalyticsIfIdentified();
+    setSignupFlowProperty("gk");
+    identifyAthlete({ ...PENDING, athleteId: "a2" });
+    await flushAnalytics();
+    expect(c.reset).toHaveBeenCalledTimes(1);
+    c.unregister.mockClear();
+    identifyAthlete({ ...ACTIVE, athleteId: "a2" });
+    await flushAnalytics();
+    expect(getSignupFlowProperty()).toBe("gk");
+    expect(c.unregister).not.toHaveBeenCalled();
+    // a1 was forgotten by the sign-out: seen again as active, it is an existing athlete.
+    identifyAthlete(ACTIVE);
+    await flushAnalytics();
+    expect(getSignupFlowProperty()).toBeNull();
+    expect(c.unregister).toHaveBeenCalledWith("signup_flow");
+  });
+
   it("is cleared by a sign-out reset and not re-registered", async () => {
     enableRelease();
     const c = only();
