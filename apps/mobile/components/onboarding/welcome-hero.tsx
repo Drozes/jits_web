@@ -43,19 +43,31 @@ export interface WelcomeHeroProps {
  * minimum each; the screen's content container grows to fill, so the
  * spacers share what is left and the body scrolls once nothing is). With a
  * pending invite (GK-L-09 state 1) the challenge banner sits under the
- * wordmark and the title 28pt under the banner; the screen then leaves the
+ * wordmark and the title 17.5pt under the banner; the screen then leaves the
  * feature row out of the bar.
+ *
+ * The invite path draws the smaller wordmark (`lg`, Bebas 48, same 1x cap)
+ * so it fits a 667pt iPhone SE at the default text size without scrolling.
+ * SE room: 667 - 20 (top inset) - 282.5 (bar: 1 hairline + 14 + Apple,
+ * Google, email 3 x 56 + Sign in 44 + 3 x 10.5 gaps + 24 floor) = 364.5.
+ * Body: top row 10 + 44, air 14, wordmark 48, banner 7 + 93 (three lines),
+ * title 17.5 + 36, lead 10.5 + 42 (two lines), air 14, padding 24 = 360.
+ * With the hero (72) and the 28pt gap it was 394.5 and scrolled.
  */
 export function WelcomeHero({ invite = false, children }: WelcomeHeroProps) {
   return (
-    <View className="flex-1">
+    <View testID="welcome-body" className="flex-1">
       <View className="mt-[10px] h-[44px] flex-row items-center justify-end">
         <ThemeSwitch surface="welcome" testID="welcome-theme-switch" />
       </View>
       <View testID="welcome-air-top" className="min-h-[14px] flex-1" />
-      <Wordmark testID="welcome-wordmark" size="hero" maxFontSizeMultiplier={WELCOME_WORDMARK_MAX_FONT_SCALE} />
+      <Wordmark
+        testID="welcome-wordmark"
+        size={invite ? "lg" : "hero"}
+        maxFontSizeMultiplier={WELCOME_WORDMARK_MAX_FONT_SCALE}
+      />
       {invite ? <InviteBannerPlate className="mt-[7px]" /> : null}
-      <OnboardingTitle className={invite ? "mt-[28px]" : "mt-[7px]"}>{WELCOME_COPY.title}</OnboardingTitle>
+      <OnboardingTitle className={invite ? "mt-[17.5px]" : "mt-[7px]"}>{WELCOME_COPY.title}</OnboardingTitle>
       <Text className="mt-[10.5px] font-body text-subhead text-ink-2">{WELCOME_COPY.lead}</Text>
       {children}
       <View testID="welcome-air-bottom" className="min-h-[14px] flex-1" />

@@ -153,7 +153,9 @@ it("W10: the body holds the switch row, the hero wordmark, the title and the lea
 it("W10: the feature titles render in the pinned bar, before the buttons, as static notes", () => {
   render(<OnboardingWelcomeScreen />);
   expect(inside("welcome-cta-bar", "welcome-features")).toBe(true);
-  expect(inside("onboarding-welcome", "welcome-features")).toBe(true);
+  // Drawn once, in the bar only: never also at the end of the scrolling body.
+  expect(inside("welcome-body", "welcome-features")).toBe(false);
+  expect(screen.getAllByTestId("welcome-features")).toHaveLength(1);
   const bar = screen.getByTestId("welcome-cta-bar");
   for (const f of WELCOME_COPY.features) expect(bar.findAll((n: ReactTestInstance) => n.props.children === f.title).length).toBeGreaterThan(0);
   // a11y order: wordmark, title, lead, then features, then the buttons.
@@ -194,11 +196,6 @@ describe("Dynamic Type caps (W10)", () => {
     expect(all).toHaveLength(0);
   });
 
-  it("the hero wordmark at 1x fits a 320pt phone's 288pt column (Bebas 72: about 227pt wide)", () => {
-    // Bebas "ELO RATED" with tracking-mark measures 365.2pt at 116pt (gen_row_gkws.py BEBAS_W_116).
-    expect((365.2 * 72) / 116).toBeLessThan(320 - 32);
-  });
-
   it("placement: in the bar up to 1.4x, in the body past it, nowhere with an invite", () => {
     expect(WELCOME_FEATURES_IN_BAR_MAX_SCALE).toBe(1.4);
     expect(welcomeFeaturesPlacement(false, 1)).toBe("bar");
@@ -212,10 +209,18 @@ describe("Dynamic Type caps (W10)", () => {
     expect(welcomeFeaturesPlacement(true, 3)).toBe("none");
   });
 
+  it("at iOS's largest standard size (1.35x) the feature row stays in the bar", () => {
+    mockWindow.current = { width: 375, height: 667, fontScale: 1.35 };
+    render(<OnboardingWelcomeScreen />);
+    expect(inside("welcome-cta-bar", "welcome-features")).toBe(true);
+    expect(inside("welcome-body", "welcome-features")).toBe(false);
+  });
+
   it("at an accessibility text size the feature row leaves the bar for the end of the body", () => {
     mockWindow.current = { width: 375, height: 667, fontScale: 2 };
     render(<OnboardingWelcomeScreen />);
     expect(inside("welcome-cta-bar", "welcome-features")).toBe(false);
+    expect(inside("welcome-body", "welcome-features")).toBe(true);
     const tree = JSON.stringify(screen.toJSON());
     const at = [WELCOME_COPY.lead, '"testID":"welcome-features"', '"testID":"welcome-air-bottom"', '"testID":"welcome-cta-bar"'].map((t) => tree.indexOf(t));
     expect(at.every((p) => p >= 0)).toBe(true);
@@ -429,9 +434,18 @@ describe("invite banner (jits-643p.8 S9, spec 5.2)", () => {
     const tree = JSON.stringify(screen.toJSON());
     const at = ['"testID":"welcome-wordmark"', '"testID":"invite-banner"', WELCOME_COPY.title].map((t) => tree.indexOf(t));
     expect([...at].sort((a, b) => a - b)).toEqual(at);
-    expect(screen.getByRole("header", { name: WELCOME_COPY.title }).props.className).toMatch(/^mt-\[28px\] /);
+    expect(screen.getByRole("header", { name: WELCOME_COPY.title }).props.className).toMatch(/^mt-\[17\.5px\] /);
     expect(screen.getByText("What’s your number?")).toBeTruthy();
     expect(screen.queryByText(/challenge code/i)).toBeNull();
+  });
+
+  it("the invite path draws the smaller wordmark (Bebas 48, still capped at 1x) so it fits an iPhone SE", () => {
+    mockHasInvite = true;
+    render(<OnboardingWelcomeScreen />);
+    const mark = screen.getByTestId("welcome-wordmark");
+    expect(mark.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ fontSize: 48, lineHeight: 48 })]));
+    expect(mark.props.maxFontSizeMultiplier).toBe(WELCOME_WORDMARK_MAX_FONT_SCALE);
+    expect(WELCOME_WORDMARK_MAX_FONT_SCALE).toBe(1);
   });
 
   it("with an invite at an accessibility text size, the feature row stays out of the body too", () => {
