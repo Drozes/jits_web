@@ -13,6 +13,7 @@ import { focusForAccessibility } from "@/lib/a11y/focus";
 import { useAuth } from "@/lib/auth/hooks";
 import { initialWeightEntry, weightToSaveLbs, type WeightEntry } from "@/lib/onboarding/weight-units";
 import { ONBOARDING_STEP_HREF } from "@/lib/onboarding/routes";
+import { trackStepError } from "@/lib/onboarding/step-analytics";
 import { useOnboardingGuard } from "@/lib/onboarding/use-onboarding-guard";
 import { useStepSave } from "@/lib/onboarding/use-step-save";
 
@@ -57,7 +58,7 @@ export default function OnboardingGameScreen() {
 function GameStep({ hasInvite }: { hasInvite: boolean }) {
   const router = useRouter();
   const { athlete } = useAuth();
-  const { saving, error, save } = useStepSave();
+  const { saving, error, save } = useStepSave("game");
   const [gender, setGender] = React.useState<Gender | null>(() => asGender(athlete?.gender));
   const [weight, setWeight] = React.useState<WeightEntry>(() => initialWeightEntry(athlete?.current_weight));
   const [instagram, setInstagram] = React.useState(() => formatInstagramHandle(athlete?.instagram_handle));
@@ -99,6 +100,7 @@ function GameStep({ hasInvite }: { hasInvite: boolean }) {
       if (gender == null) setGenderMissed(true);
       if (lbs == null) setWeightAttempt((n) => n + 1);
       setFocusRequest({ target: gender == null ? "gender" : lbs == null ? "weight" : "instagram" });
+      trackStepError("game", "validation");
       return;
     }
     const saved = await save({

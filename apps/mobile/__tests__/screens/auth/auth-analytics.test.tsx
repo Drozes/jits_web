@@ -10,9 +10,11 @@ import * as React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 
 const mockTrack = jest.fn();
+let mockFlow: "gk" | "legacy" | null = "gk";
 jest.mock("@/lib/analytics", () => ({
   track: (...a: unknown[]) => mockTrack(...a),
   trackOnce: jest.fn(),
+  getSignupFlowProperty: () => mockFlow,
 }));
 
 const mockReplace = jest.fn();
@@ -123,7 +125,7 @@ describe("signup_submitted", () => {
     fireEvent.press(screen.getByText("Continue"));
     await flush();
     expect(calls("signup_submitted")).toEqual([
-      ["signup_submitted", { method: "email", needs_email_confirmation: true, has_invite: false }],
+      ["signup_submitted", { method: "email", needs_email_confirmation: true, has_invite: false, flow: "legacy" }],
     ]);
   });
 
@@ -134,7 +136,7 @@ describe("signup_submitted", () => {
     fireEvent.press(screen.getByText("Continue"));
     await flush();
     expect(calls("signup_submitted")).toEqual([
-      ["signup_submitted", { method: "email", needs_email_confirmation: false, has_invite: true }],
+      ["signup_submitted", { method: "email", needs_email_confirmation: false, has_invite: true, flow: "legacy" }],
     ]);
   });
 
@@ -159,7 +161,8 @@ describe("signed_in", () => {
 
   it("email: fires after a successful sign-in", async () => {
     await submitLogin();
-    expect(calls("signed_in")).toEqual([["signed_in", { method: "email", surface: "login" }]]);
+    // Login carries the flow this run decided (jits-643p.24).
+    expect(calls("signed_in")).toEqual([["signed_in", { method: "email", surface: "login", flow: "gk" }]]);
     expect(mockReplace).toHaveBeenCalledWith("/");
   });
 
@@ -173,7 +176,7 @@ describe("signed_in", () => {
     render(<LoginScreen />);
     fireEvent.press(screen.getByTestId("login-google"));
     await flush();
-    expect(calls("signed_in")).toEqual([["signed_in", { method: "google", surface: "login" }]]);
+    expect(calls("signed_in")).toEqual([["signed_in", { method: "google", surface: "login", flow: "gk" }]]);
 
     mockTrack.mockClear();
     // The screen holds the first render's useAuth(): change what that function resolves.
@@ -188,15 +191,15 @@ describe("signed_in", () => {
   });
 
   it.each([
-    ["sign-in", "login"],
-    ["continue", "signup"],
-  ] as const)("apple (%s variant): surface %s after signed_in", async (variant, surface) => {
+    ["sign-in", "login", "gk"],
+    ["continue", "signup", "legacy"],
+  ] as const)("apple (%s variant): surface %s, flow %s after signed_in", async (variant, surface, flow) => {
     mockAppleSignIn.mockResolvedValue({ status: "signed_in" });
     render(<AppleSignInButton variant={variant} />);
     await flush();
     fireEvent.press(screen.getByTestId("apple-native-button"));
     await flush();
-    expect(calls("signed_in")).toEqual([["signed_in", { method: "apple", surface }]]);
+    expect(calls("signed_in")).toEqual([["signed_in", { method: "apple", surface, flow }]]);
   });
 
   it.each([

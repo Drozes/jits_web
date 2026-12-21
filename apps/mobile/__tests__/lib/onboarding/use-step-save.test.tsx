@@ -1,7 +1,9 @@
 /**
  * The generic signup step save: one profile write through the typed
  * wrapper, the fresh row handed to the auth context before the caller
- * navigates, inline error copy, and no double write on a double tap.
+ * navigates, inline error copy, no double write on a double tap, and the
+ * step events `onboarding_step_completed` / `onboarding_step_error`
+ * (jits-643p.24).
  *
  * Source: apps/mobile/lib/onboarding/use-step-save.ts
  */
@@ -12,6 +14,8 @@ let mockAthlete: { id: string; status?: string | null } | null = { id: "a1" };
 jest.mock("@/lib/auth/hooks", () => ({
   useAuth: () => ({ athlete: mockAthlete, refreshAthlete: mockRefreshAthlete }),
 }));
+const mockTrack = jest.fn();
+jest.mock("@/lib/analytics", () => ({ track: (...a: unknown[]) => mockTrack(...a) }));
 jest.mock("@/lib/supabase/client", () => ({ supabase: { tag: "client" } }));
 const mockUpdate = jest.fn();
 jest.mock("@jits/shared/api/athlete-profile", () => ({
@@ -172,5 +176,65 @@ describe("activation fallback", () => {
       await result.current.save({ gender: "M" });
     });
     expect(wasJustActivated()).toBe(false);
+  });
+});
+
+describe("step events (jits-643p.24)", () => {
+  async function saveWith(step?: "about" | "game") {
+    const { result } = renderHook(() => useStepSave(step));
+    await act(async () => {
+      await result.current.save({ gender: "M" });
+    });
+  }
+
+  it("a successful save tracks onboarding_step_completed with the step and its index, and nothing else", async () => {
+    await saveWith("about");
+    expect(mockTrack.mock.calls).toEqual([["onboarding_step_completed", { step: "about", step_index: 2 }]]);
+    mockTrack.mockClear();
+    await saveWith("game");
+    expect(mockTrack.mock.calls).toEqual([["onboarding_step_completed", { step: "game", step_index: 3 }]]);
+  });
+
+  it("without a step it tracks nothing", async () => {
+    await saveWith();
+    mockUpdate.mockResolvedValue({ ok: false, error: { code: "UNKNOWN", message: "x" } });
+    await saveWith();
+    expect(mockTrack).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a server refusal", { ok: false, error: { code: "UNKNOWN", message: "x", raw: { code: "P0001", message: "x" } } }, "server"],
+    ["a check violation", { ok: false, error: { code: "UNKNOWN", message: "x", raw: { code: "23514", message: "violates check constraint" } } }, "validation"],
+    ["a network failure", { ok: false, error: { code: "UNKNOWN", message: "x", raw: { code: "", message: "TypeError: Network request failed" } } }, "network"],
+  ] as const)("%s tracks onboarding_step_error with its kind and no message", async (_label, res, kind) => {
+    mockUpdate.mockResolvedValue(res);
+    await saveWith("game");
+    expect(mockTrack.mock.calls).toEqual([["onboarding_step_error", { step: "game", kind }]]);
+  });
+
+  it("a thrown write is a network error; no athlete row is a server error", async () => {
+    mockUpdate.mockRejectedValue(new Error("offline"));
+    await saveWith("about");
+    expect(mockTrack).toHaveBeenLastCalledWith("onboarding_step_error", { step: "about", kind: "network" });
+    mockAthlete = null;
+    await saveWith("about");
+    expect(mockTrack).toHaveBeenLastCalledWith("onboarding_step_error", { step: "about", kind: "server" });
+  });
+
+  it("a double tap that writes nothing tracks nothing", async () => {
+    let resolve!: (v: unknown) => void;
+    mockUpdate.mockReturnValue(new Promise((r) => (resolve = r)));
+    const { result } = renderHook(() => useStepSave("game"));
+    let first!: Promise<boolean>;
+    await act(async () => {
+      first = result.current.save({ gender: "M" });
+      await result.current.save({ gender: "M" });
+    });
+    expect(mockTrack).not.toHaveBeenCalled();
+    await act(async () => {
+      resolve({ ok: true, data: row });
+      await first;
+    });
+    expect(mockTrack).toHaveBeenCalledTimes(1);
   });
 });

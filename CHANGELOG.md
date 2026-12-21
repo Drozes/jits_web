@@ -2,6 +2,36 @@
 
 ## [Unreleased]
 
+### Mobile: signup analytics, flow attribution and step completion (epic jits-643p, bead jits-643p.24)
+
+**Added**
+- `signup_flow` PostHog super-property (`"gk"` or `"legacy"`): `apps/mobile/lib/onboarding/signup-flow.ts` registers the final flow (after the latch, so a latched legacy signup with the flag on reads `"legacy"`) through the new `setSignupFlowProperty` / `getSignupFlowProperty` in `apps/mobile/lib/analytics/client.ts`. Ordered on the identity chain; kept through identify of a pending athlete, their activation in the same run and the shared-device reset; cleared by a sign-out reset (a newer decision queued after it survives, and pending athletes are forgotten when the reset is requested, so one identified after it is kept). Identifying an athlete who is not signing up (not pending, not seen pending this run) always removes it from the SDK, a value persisted by an earlier launch included, and decisions are ignored while that athlete stays identified, so a decision that resolved after an existing athlete's identify cannot stick to them. An anonymous sign-out (Agreement before the record) keeps it. Analysts count signups by `signup_submitted.flow`, not `signed_in.flow`. Semantics in `specs/signup-gk/spec.md` section 10.
+- `onboarding_step_completed { step, step_index }` and `onboarding_step_error { step, kind }` (`kind`: `validation`, `network`, `server`, `activation`) for About you, Your game and Where you train, typed in `packages/shared/src/analytics/events.ts` (`OnboardingSaveStep`, `OnboardingStepErrorKind`). New file `apps/mobile/lib/onboarding/step-analytics.ts` maps a failure to its kind and sends only the step and kind. `useStepSave` takes an optional step (`app/onboarding/about.tsx`, `app/onboarding/game.tsx`); `lib/onboarding/use-finish-signup.ts` tracks Train.
+- `flow` on `signup_submitted` (`"gk"` from the Email screen, `"legacy"` from `app/(auth)/signup.tsx`) and on `signed_in` (`"gk"` on Welcome, `"legacy"` on the old signup screen, the decided flow or null on Login).
+
+**Changed**
+- `apps/mobile/lib/onboarding/use-agreement-accept.ts`: `signup_consent_accepted` is sent right after the record RPC succeeds, before the auth refresh and the push hold, and the push hold write is best effort and bounded with `settleWithin`, so a failed storage write no longer shows an error after consent was saved (Train re-arms the hold before activation).
+- With the flag off nothing else changes: events gain `signup_flow = "legacy"` and the `flow` props.
+- `specs/posthog-analytics/spec.md` (6.3, section 7 rows 2 and 3, 8.1, 9) documents the property, the props and the volume (about 4 events per signup).
+
+**Added (tests)**
+- `apps/mobile/__tests__/lib/analytics/client.test.ts`: analytics enabled with a real-looking key, `__DEV__` false and the `staging` label; the super-property lifetime cases, including a decision that resolves after an existing athlete's identify (ignored), a persisted value removed on an active identify, and pending identifies requested between a sign-out reset request and its run (kept). `__tests__/lib/analytics/identity.test.tsx`: the Agreement Sign out resets an identified pending athlete and clears the flow, and keeps an anonymous one. New `__tests__/lib/onboarding/step-analytics.test.ts`; step events in `use-step-save`, `use-finish-signup` and `onboarding-game` tests; consent event order in `onboarding-agreement`; `flow` props in `auth-analytics`, `google-sign-in-button`, `onboarding-welcome` and `onboarding-email`; the super-property in `signup-flow`. `__tests__/support/posthog-mock.ts` gains `unregister`.
+
+### Mobile: say when a typed gym Instagram was not saved (epic jits-643p, bead jits-643p.21)
+
+**Fixed**
+- A New gym draft with an Instagram handle that lands on someone else's unlisted gym (`set_my_home_gym` outcome `joined`; since jr_be `20261220100000` a joiner never sets the handle) no longer drops it silently: the You joined toast (GS-23) now reads "You joined {gym}." with "Gym Instagram not saved. Only a gym manager can set it." No line when no handle was typed, or when the athlete created the gym (outcome `created`, the handle is stored).
+- A `set_gym_instagram_handle` reply of `applied: false` for a typed handle now shows "Gym Instagram not saved" / "Only a gym manager can set it." (plus "Your gym is tagged as @x." when the gym has one), replacing the old "Gym Instagram already set" and the silent case for a gym with no handle.
+- In Edit Profile the same notice folds into "Profile updated successfully" with the description "Gym Instagram not saved. Only a gym manager can set it." (plus the tagged line), so the manager-only line keeps its subject (review should-fix). Copy listed as GS-28 to GS-30 in the gym-signup spec 9.1 and in `specs/signup-gk/spec.md`; the `GymInstagramHandleResult.applied` doc comment in `packages/shared/src/api/mutations.ts` now states the managers-only rule.
+- Both flows: Where you train (`lib/onboarding/use-finish-signup.ts`) and the old wizard, invite setup and Edit Profile (`lib/profile-setup/use-setup-submit.ts`; the platform-wide gym rule is the approved PM4 exception, no old screen file edited). New helpers `gymInstagramWriteNotice` and `joinedToast` in `lib/profile-setup/gym-instagram.ts`; copy in `lib/profile-setup/gym-copy.ts` (`instagramNotSaved`, `instagramManagerOnly`, `joinedInstagramNotSaved`).
+- Doc comments in `lib/onboarding/use-train-data.ts` and `lib/profile-setup/use-setup-data.ts` describe the managers-only fallback.
+
+**Added (tests)**
+- `apps/mobile/__tests__/lib/onboarding/use-train-data.test.tsx` (new): founder and admin count as admins, member does not, managed gyms read, a failed `getManagedGyms` falls back to none and keeps the City suggestions.
+- `__tests__/lib/onboarding/use-finish-signup.test.tsx` and `__tests__/lib/profile-setup/use-setup-submit.test.ts`: joined with a typed handle shows the line, joined without one and a created gym do not, `applied: false` with a typed handle shows the notice (with and without a stored handle), Edit Profile joined, a manager clearing a stored handle (`applied: true`) shows no notice.
+- `tools/qa/signup-gk/RUNBOOK.md`: TR-04c2 (a second member joins the TR-04c gym with a typed handle).
+
+
 ### Mobile: faster match-video upload recovery (jits-oibe.3)
 
 The byte upload recovers faster from stalls, network switches, expired tokens and offset conflicts, and every recovery timing is now tunable from the backend (`get_upload_settings()`, jr_be-yut8.1) without an OTA. JS only, OTA-eligible; no native, capture, bitrate or chunk-size change (still 6 MiB, one upload at a time). Rollout rule: until the server serves other values, the app runs on exactly today's timings (`TODAY_UPLOAD_SETTINGS`); the faster set is `FAST_RECOVERY_SETTINGS`, turned on by serving it.

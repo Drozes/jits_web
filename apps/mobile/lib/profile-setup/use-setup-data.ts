@@ -189,8 +189,9 @@ export function useSetupData(authUserId: string | null) {
           .maybeSingle();
         hasAcceptedTos = !!ack;
       }
-      // Returns [] on error: worst case a manager sees their gym's existing
-      // handle read-only, never a write the RPC would refuse.
+      // Returns [] on error: worst case a manager is treated as a member (the
+      // gym's handle read-only, or no field when it has none) and nothing is
+      // written (jits-643p.9).
       const managed = athlete ? await getManagedGyms(supabase, athlete.id) : [];
       const currentGym = await readCurrentGym(athlete?.free_agent ? null : (athlete?.primary_gym_id ?? null));
       const role = athlete?.platform_role ?? null;

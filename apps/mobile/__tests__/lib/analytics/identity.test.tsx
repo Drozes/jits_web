@@ -3,9 +3,11 @@
  * 6.4, 6.5, 6.6): athletes.id is the distinct id with only three person
  * properties, re-renders send nothing, an athlete switch resets first,
  * sign-out resets once, and an anonymous signed-out cold start never resets.
+ * The Agreement step's Sign out resets an identified pending athlete and
+ * clears the `signup_flow` super-property (jits-643p.24).
  */
 import * as React from "react";
-import { act, render } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { posthogMock } from "../../support/posthog-mock";
 
 jest.mock("posthog-react-native", () => require("../../support/posthog-mock").posthogModule());
@@ -19,16 +21,21 @@ let mockAuth: {
   user: { id: string } | null;
   athlete: { id: string; status: string; platform_role: string | null; is_bot: boolean } | null;
   isLoading: boolean;
+  signOut?: () => Promise<void>;
 };
 jest.mock("@/lib/auth/hooks", () => ({ useAuth: () => mockAuth }));
 
 let mockSegments: string[] = [];
-jest.mock("expo-router", () => ({ useSegments: () => mockSegments }));
+const mockReplace = jest.fn();
+jest.mock("expo-router", () => ({ useSegments: () => mockSegments, useRouter: () => ({ replace: mockReplace }) }));
 
+import { AgreementSignOut } from "@/components/onboarding/agreement-sign-out";
 import {
   AnalyticsBootstrap,
   __resetAnalyticsForTests,
   flushAnalytics,
+  getSignupFlowProperty,
+  setSignupFlowProperty,
   identifyAthlete,
   initAnalytics,
   resetAnalytics,
@@ -304,5 +311,50 @@ describe("AnalyticsBootstrap screens", () => {
     render(<AnalyticsBootstrap />);
     await settle();
     expect(client().screen).not.toHaveBeenCalled();
+  });
+});
+
+describe("Agreement sign-out (jits-643p.24)", () => {
+  function AgreementWithBootstrap() {
+    return (
+      <>
+        <AnalyticsBootstrap />
+        <AgreementSignOut />
+      </>
+    );
+  }
+
+  async function signOutFromAgreement(view: ReturnType<typeof render>) {
+    mockAuth.signOut = async () => {
+      mockAuth = { ...mockAuth, user: null, athlete: null };
+      view.rerender(<AgreementWithBootstrap />);
+    };
+    view.rerender(<AgreementWithBootstrap />);
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("agreement-sign-out"));
+    });
+    await settle();
+  }
+
+  it("an identified pending athlete is reset once and their signup flow is cleared", async () => {
+    setSignupFlowProperty("gk");
+    mockAuth = { user: { id: "u1" }, athlete: athlete("ath-1", "pending"), isLoading: false };
+    const view = render(<AgreementWithBootstrap />);
+    await settle();
+    expect(client().identify).toHaveBeenCalledWith("ath-1", expect.objectContaining({ athlete_status: "pending" }));
+    await signOutFromAgreement(view);
+    expect(client().reset).toHaveBeenCalledTimes(1);
+    expect(getSignupFlowProperty()).toBeNull();
+    expect(mockReplace).toHaveBeenCalledWith("/onboarding/welcome");
+  });
+
+  it("before the record (no athlete row, anonymous) nothing is reset and the flow carries on", async () => {
+    setSignupFlowProperty("gk");
+    mockAuth = { user: { id: "u1" }, athlete: null, isLoading: false };
+    const view = render(<AgreementWithBootstrap />);
+    await settle();
+    await signOutFromAgreement(view);
+    expect(client().reset).not.toHaveBeenCalled();
+    expect(getSignupFlowProperty()).toBe("gk");
   });
 });
