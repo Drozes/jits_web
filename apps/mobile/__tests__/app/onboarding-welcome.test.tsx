@@ -5,12 +5,22 @@
  * code link. Every way in starts a G·K signup attempt (latch), and an SSO
  * success tracks `signed_in` with surface `welcome` and goes to the resolver.
  *
+ * Layout W10 "One line" (owner pick 2026-12-21, boards P-SU-GKWS-W10-L/-D):
+ * the hero wordmark, title and lead in the body; the feature titles (no
+ * sub-lines) as a quiet row at the top of the pinned bar, left out on the
+ * invite path and moved into the body at the largest text sizes.
+ *
  * Source: app/onboarding/welcome.tsx, components/onboarding/welcome-*.tsx,
  * lib/onboarding/use-welcome-sso.ts
  */
 import * as React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 
+const mockWindow = { current: { width: 375, height: 667, fontScale: 1 } };
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true,
+  default: () => ({ ...mockWindow.current, scale: 2 }),
+}));
 jest.mock("react-native-safe-area-context", () => ({
   ...jest.requireActual("react-native-safe-area-context"),
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
@@ -67,9 +77,16 @@ const mockStartAttempt = jest.fn((..._a: unknown[]) => Promise.resolve());
 jest.mock("@/lib/onboarding/latch", () => ({ startSignupAttempt: (...a: unknown[]) => mockStartAttempt(...a) }));
 
 import OnboardingWelcomeScreen from "@/app/onboarding/welcome";
-import { WELCOME_COPY } from "@/components/onboarding/welcome-hero";
+import { WELCOME_COPY, WELCOME_WORDMARK_MAX_FONT_SCALE } from "@/components/onboarding/welcome-hero";
+import {
+  WELCOME_FEATURE_MAX_FONT_SCALE,
+  WELCOME_FEATURES_IN_BAR_MAX_SCALE,
+  welcomeFeaturesPlacement,
+} from "@/components/onboarding/welcome-features";
 import { WELCOME_SIGN_IN_MAX_FONT_SCALE } from "@/components/onboarding/welcome-actions";
 import { ONBOARDING_TITLE_MAX_FONT_SCALE } from "@/components/onboarding/onboarding-title";
+
+type ReactTestInstance = ReturnType<typeof screen.getByTestId>;
 
 const flush = () => act(async () => {});
 const DASHES = [String.fromCharCode(0x2014), String.fromCharCode(0x2013)];
@@ -77,6 +94,7 @@ const DASHES = [String.fromCharCode(0x2014), String.fromCharCode(0x2013)];
 beforeEach(() => {
   jest.clearAllMocks();
   mockHasInvite = false;
+  mockWindow.current = { width: 375, height: 667, fontScale: 1 };
   mockAppleAvailable = true;
   mockEnv.appleFlag = true;
 });
@@ -85,10 +103,13 @@ it("shows the G-01 copy, the appearance switch and the Sign in line, and no chal
   render(<OnboardingWelcomeScreen />);
   expect(screen.getByText(WELCOME_COPY.title)).toBeTruthy();
   expect(screen.getByText(WELCOME_COPY.lead)).toBeTruthy();
-  for (const f of WELCOME_COPY.features) {
-    expect(screen.getByText(f.title)).toBeTruthy();
-    expect(screen.getByText(f.body)).toBeTruthy();
+  expect(screen.getByText("ELO RATED")).toBeTruthy();
+  for (const f of WELCOME_COPY.features) expect(screen.getByText(f.title)).toBeTruthy();
+  // W10 drops the three sub-lines (COPY-DECK G-01 minus the bodies).
+  for (const gone of ["Every match is ranked. Win and climb.", "Record it, then watch it back.", "Your wins, cut and ready to share."]) {
+    expect(screen.queryByText(gone)).toBeNull();
   }
+  expect(WELCOME_COPY.features.map((f) => f.title)).toEqual(["A rating that’s earned", "Every match on video", "Highlight reels"]);
   expect(screen.getByTestId("welcome-theme-switch")).toBeTruthy();
   expect(screen.getByLabelText("Already have an account? Sign in")).toBeTruthy();
   expect(screen.queryByText(/challenge code/i)).toBeNull();
@@ -104,6 +125,103 @@ it("the title is a header and the CTA order is Apple, Google, email", () => {
   const positions = ids.map((id) => tree.indexOf(`"testID":"${id}"`));
   expect(positions.every((p) => p >= 0)).toBe(true);
   expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+});
+
+/** Is `inner` (a testID) drawn inside the element with testID `outer`? */
+function inside(outer: string, inner: string): boolean {
+  return screen.getByTestId(outer).findAll((n: ReactTestInstance) => n.props.testID === inner).length > 0;
+}
+
+it("W10: the body holds the switch row, the hero wordmark, the title and the lead between two flex spacers", () => {
+  render(<OnboardingWelcomeScreen />);
+  const tree = JSON.stringify(screen.toJSON());
+  const order = ['"testID":"welcome-theme-switch"', '"testID":"welcome-air-top"', '"testID":"welcome-wordmark"',
+    WELCOME_COPY.title, WELCOME_COPY.lead, '"testID":"welcome-air-bottom"', '"testID":"welcome-cta-bar"'];
+  const at = order.map((t) => tree.indexOf(t));
+  expect(at.every((p) => p >= 0)).toBe(true);
+  expect([...at].sort((a, b) => a - b)).toEqual(at);
+  for (const id of ["welcome-air-top", "welcome-air-bottom"]) {
+    expect(screen.getByTestId(id).props.className).toBe("min-h-[14px] flex-1");
+  }
+  // The wordmark is the hero size (Bebas 72), and the title sits 7pt under it.
+  expect(screen.getByTestId("welcome-wordmark").props.style).toEqual(
+    expect.arrayContaining([expect.objectContaining({ fontSize: 72, lineHeight: 72 })]),
+  );
+  expect(screen.getByRole("header", { name: WELCOME_COPY.title }).props.className).toMatch(/^mt-\[7px\] /);
+});
+
+it("W10: the feature titles render in the pinned bar, before the buttons, as static notes", () => {
+  render(<OnboardingWelcomeScreen />);
+  expect(inside("welcome-cta-bar", "welcome-features")).toBe(true);
+  expect(inside("onboarding-welcome", "welcome-features")).toBe(true);
+  const bar = screen.getByTestId("welcome-cta-bar");
+  for (const f of WELCOME_COPY.features) expect(bar.findAll((n: ReactTestInstance) => n.props.children === f.title).length).toBeGreaterThan(0);
+  // a11y order: wordmark, title, lead, then features, then the buttons.
+  const tree = JSON.stringify(screen.toJSON());
+  const order = ['"testID":"welcome-wordmark"', WELCOME_COPY.title, WELCOME_COPY.lead, '"testID":"welcome-features"',
+    WELCOME_COPY.features[2].title, '"testID":"apple-native-button"', '"testID":"welcome-google"', '"testID":"welcome-email"'];
+  const at = order.map((t) => tree.indexOf(t));
+  expect(at.every((p) => p >= 0)).toBe(true);
+  expect([...at].sort((a, b) => a - b)).toEqual(at);
+  // Informational: no button or link role anywhere in the row.
+  const row = screen.getByTestId("welcome-features");
+  expect(row.findAll((n: ReactTestInstance) => n.props.accessibilityRole === "button" || n.props.accessibilityRole === "link")).toHaveLength(0);
+  expect(row.findAll((n: ReactTestInstance) => n.props.onPress !== undefined)).toHaveLength(0);
+});
+
+it("Android (no Apple button): the feature row still leads the bar, Google follows", () => {
+  mockAppleAvailable = false;
+  render(<OnboardingWelcomeScreen />);
+  const tree = JSON.stringify(screen.toJSON());
+  expect(tree.indexOf('"testID":"welcome-features"')).toBeGreaterThan(-1);
+  expect(tree.indexOf('"testID":"welcome-features"')).toBeLessThan(tree.indexOf('"testID":"welcome-google"'));
+  expect(screen.queryByTestId("welcome-apple")).toBeNull();
+});
+
+describe("Dynamic Type caps (W10)", () => {
+  it("the hero wordmark never scales and each feature title caps at 1.3x; no text shrinks to fit", () => {
+    render(<OnboardingWelcomeScreen />);
+    expect(WELCOME_WORDMARK_MAX_FONT_SCALE).toBe(1);
+    expect(screen.getByTestId("welcome-wordmark").props.maxFontSizeMultiplier).toBe(WELCOME_WORDMARK_MAX_FONT_SCALE);
+    expect(WELCOME_FEATURE_MAX_FONT_SCALE).toBe(1.3);
+    for (const f of WELCOME_COPY.features) {
+      const t = screen.getByText(f.title);
+      expect(t.props.maxFontSizeMultiplier).toBe(WELCOME_FEATURE_MAX_FONT_SCALE);
+      expect(t.props.numberOfLines).toBeUndefined();
+    }
+    // jits-643p.22: adjustsFontSizeToFit collapses text on iOS; nothing on Welcome may use it.
+    const all = screen.UNSAFE_root.findAll((n: ReactTestInstance) => n.props.adjustsFontSizeToFit !== undefined || n.props.minimumFontScale !== undefined);
+    expect(all).toHaveLength(0);
+  });
+
+  it("the hero wordmark at 1x fits a 320pt phone's 288pt column (Bebas 72: about 227pt wide)", () => {
+    // Bebas "ELO RATED" with tracking-mark measures 365.2pt at 116pt (gen_row_gkws.py BEBAS_W_116).
+    expect((365.2 * 72) / 116).toBeLessThan(320 - 32);
+  });
+
+  it("placement: in the bar up to 1.4x, in the body past it, nowhere with an invite", () => {
+    expect(WELCOME_FEATURES_IN_BAR_MAX_SCALE).toBe(1.4);
+    expect(welcomeFeaturesPlacement(false, 1)).toBe("bar");
+    expect(welcomeFeaturesPlacement(false, 1.353)).toBe("bar"); // iOS xxxLarge, the largest standard size
+    expect(welcomeFeaturesPlacement(false, 1.4)).toBe("bar");
+    expect(welcomeFeaturesPlacement(false, 1.5)).toBe("body"); // Android 1.5x
+    expect(welcomeFeaturesPlacement(false, 1.786)).toBe("body"); // iOS AX1
+    expect(welcomeFeaturesPlacement(false, 3.571)).toBe("body");
+    expect(welcomeFeaturesPlacement(false, Number.NaN)).toBe("bar");
+    expect(welcomeFeaturesPlacement(true, 1)).toBe("none");
+    expect(welcomeFeaturesPlacement(true, 3)).toBe("none");
+  });
+
+  it("at an accessibility text size the feature row leaves the bar for the end of the body", () => {
+    mockWindow.current = { width: 375, height: 667, fontScale: 2 };
+    render(<OnboardingWelcomeScreen />);
+    expect(inside("welcome-cta-bar", "welcome-features")).toBe(false);
+    const tree = JSON.stringify(screen.toJSON());
+    const at = [WELCOME_COPY.lead, '"testID":"welcome-features"', '"testID":"welcome-air-bottom"', '"testID":"welcome-cta-bar"'].map((t) => tree.indexOf(t));
+    expect(at.every((p) => p >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(screen.getByTestId("welcome-features").props.className).toContain("mt-[28px]");
+  });
 });
 
 it("largest text sizes: the title caps at 2x and the Sign in line wraps inside a growing row (jits-643p.15)", () => {
@@ -304,10 +422,23 @@ describe("invite banner (jits-643p.8 S9, spec 5.2)", () => {
     render(<OnboardingWelcomeScreen />);
     expect(screen.getByTestId("invite-banner").props.accessibilityLabel).toBe("Your training partner challenged you. Create your account to accept.");
     expect(screen.getByText("Your training partner challenged you.")).toBeTruthy();
-    // GK-L-09 state 1: the banner takes the feature rows' place; the challenge code stays on Login.
-    expect(screen.queryByText("A rating that’s earned")).toBeNull();
+    // GK-L-09 state 1 on W10: the banner sits under the wordmark, and the feature row is left
+    // out of the bar (parity with the old body, and the bar stays short); the code stays on Login.
+    expect(screen.queryByTestId("welcome-features")).toBeNull();
+    for (const f of WELCOME_COPY.features) expect(screen.queryByText(f.title)).toBeNull();
+    const tree = JSON.stringify(screen.toJSON());
+    const at = ['"testID":"welcome-wordmark"', '"testID":"invite-banner"', WELCOME_COPY.title].map((t) => tree.indexOf(t));
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(screen.getByRole("header", { name: WELCOME_COPY.title }).props.className).toMatch(/^mt-\[28px\] /);
     expect(screen.getByText("What’s your number?")).toBeTruthy();
     expect(screen.queryByText(/challenge code/i)).toBeNull();
+  });
+
+  it("with an invite at an accessibility text size, the feature row stays out of the body too", () => {
+    mockHasInvite = true;
+    mockWindow.current = { width: 375, height: 667, fontScale: 2 };
+    render(<OnboardingWelcomeScreen />);
+    expect(screen.queryByTestId("welcome-features")).toBeNull();
   });
 
   it("without one, no banner", () => {

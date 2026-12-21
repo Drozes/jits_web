@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Mobile: signup G·K Welcome layout W10 "One line" (epic jits-643p, bead jits-643p.9)
+
+**Changed**
+- `apps/mobile/components/onboarding/welcome-hero.tsx`: Welcome's body is the owner's pick W10 "One line" (2026-12-21, boards P-SU-GKWS-W10-L and -D): the appearance switch alone at the right of the top row, then the Wordmark hero (Bebas 72, `WELCOME_WORDMARK_MAX_FONT_SCALE` = 1), the title 7pt under it and the lead, centred between two flex spacers (14pt minimum each). `WELCOME_COPY.features` keeps the three titles verbatim and drops the sub-lines. With an invite the banner sits under the wordmark and the title 28pt under it.
+- `apps/mobile/app/onboarding/welcome.tsx`: the ScrollView content grows to the viewport (`flexGrow: 1`) so the spacers can centre the body; the feature row renders at the top of the pinned bar, before Apple (or Google on Android). It is left out on the invite path (parity with the old body, which dropped its feature rows there; the bar stays short), and past a 1.4x system text scale it moves to the end of the scrolling body, so at accessibility sizes the bar keeps its pre-W10 height on a 667pt iPhone SE.
+- Old flow untouched (PM4): Welcome is new-flow only; no `app/(auth)` or profile-setup file changed.
+
+**Added**
+- `apps/mobile/components/onboarding/welcome-features.tsx`: `WelcomeFeatures`, the quiet row of three (18pt lucide icon in `ink-2` over each title, Inter small, `ink-2`, centred, 14pt apart, static notes, not buttons), `WELCOME_FEATURE_MAX_FONT_SCALE` (1.3x, the header chip's cap), `WELCOME_FEATURES_IN_BAR_MAX_SCALE` (1.4x) and `welcomeFeaturesPlacement()` (`bar`, `body` or `none`). No `adjustsFontSizeToFit` (jits-643p.22).
+- Tests: `apps/mobile/__tests__/app/onboarding-welcome.test.tsx` covers the W10 body order and spacers, the hero wordmark size, no sub-lines, the titles inside the pinned bar before the buttons, the reading order, no button roles in the row, the Android order, the caps (wordmark 1x, titles 1.3x, nothing shrinks to fit), the placement thresholds, the row moving into the body at 2x, and no row on the invite path at any text size.
+- `specs/signup-gk/spec.md` row W and `tools/qa/signup-gk/RUNBOOK.md` (3.3 key copy, new W-01 to W-04, I-01) describe the layout.
+
 ### Mobile: gym Instagram is managers and admins only (epic jits-643p, bead jits-643p.9)
 
 **Changed**
