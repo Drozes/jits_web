@@ -1,5 +1,5 @@
 import type { Result } from "@jits/shared/api/errors";
-import type { SetMyHomeGymInput, SetMyHomeGymOutcome } from "@jits/shared/api/gyms";
+import type { SetMyHomeGymInput } from "@jits/shared/api/gyms";
 import type { GymInstagramHandleResult } from "@jits/shared/api/mutations";
 import { formatInstagramHandle, normalizeInstagramHandle } from "@jits/shared/utils";
 import { GYM_COPY, youJoined } from "./gym-copy";
@@ -90,17 +90,13 @@ export function gymInstagramWriteNotice(res: Result<GymInstagramHandleResult>): 
 }
 
 /**
- * GS-23 for a `set_my_home_gym` join. A New gym draft can land on someone
- * else's unlisted gym (outcome `joined`); a joiner never sets its handle
- * (only the entry's creator, whose retry reports `created`), so a handle typed
- * in the New gym sheet was dropped and the toast says so (jits-643p.21). No
- * handle typed: the plain GS-23 string, as before.
+ * GS-23 for a `set_my_home_gym` join; call it only for outcome `joined`. A
+ * New gym draft can land on someone else's unlisted gym; a joiner never sets
+ * its handle (only the entry's creator, whose retry reports `created`), so a
+ * handle typed in the New gym sheet was dropped and the toast says so
+ * (jits-643p.21). No handle typed: the plain GS-23 string, as before.
  */
-export function joinedToast(
-  name: string,
-  input: SetMyHomeGymInput,
-  outcome: SetMyHomeGymOutcome,
-): string | { text1: string; description: string } {
-  const dropped = outcome === "joined" && input.mode === "new" && !!input.instagram;
+export function joinedToast(name: string, input: SetMyHomeGymInput): string | { text1: string; description: string } {
+  const dropped = input.mode === "new" && !!input.instagram;
   return dropped ? { text1: youJoined(name), description: GYM_COPY.joinedInstagramNotSaved } : youJoined(name);
 }

@@ -253,7 +253,7 @@ export function useSetupSubmit({
       // GS-23, plus a line when a New gym draft's typed handle was dropped
       // on the join (jits-643p.21).
       const { outcome, gym } = gymRes.data;
-      const joined = outcome === "joined" && gym?.name ? joinedToast(gym.name, gymInput, outcome) : null;
+      const joined = outcome === "joined" && gym?.name ? joinedToast(gym.name, gymInput) : null;
 
       // Only after the gym is set (see step 4). Surfaced with the final
       // toast: back-to-back toasts replace each other.
@@ -290,9 +290,11 @@ export function useSetupSubmit({
         // GS-23 wins over the generic notices (one toast shows at a time).
         toast.success(joined);
       } else if (isEditing) {
+        // The notice's heading goes into the description: without it "Only a
+        // gym manager can set it." has no referent (jits-643p.21 review).
         toast.success(
           gymNotice
-            ? { text1: "Profile updated successfully", description: gymNotice.description }
+            ? { text1: "Profile updated successfully", description: `${gymNotice.text1}. ${gymNotice.description}` }
             : "Profile updated successfully",
         );
       } else if (gymNotice) {

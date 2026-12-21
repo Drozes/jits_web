@@ -1506,9 +1506,12 @@ export interface GymInstagramHandleResult {
   /** The gym's stored handle after the call (normalized, no @), or null. */
   instagramHandle: string | null;
   /**
-   * False when a non-manager member suggested a handle for a gym that already
-   * has one: nothing changed and `instagramHandle` is the existing value. Not
-   * an error; show the existing handle.
+   * False when the caller is a member of the gym but not one of its managers
+   * (jr_be 20261220100000, owner decision 2026-12-21: only managers and
+   * platform admins set, change or clear it): nothing was written, whether or
+   * not the gym has a handle, and `instagramHandle` is the current value
+   * (possibly null). Not an error; the apps say the typed handle was not
+   * saved (jits-643p.21).
    */
   applied: boolean;
 }

@@ -99,7 +99,7 @@ export function useFinishSignup(gymInstagram: GymInstagramField, opts: { cityOpt
       return { ok: false, code: gymRes.error.code };
     }
     const { outcome, gym } = gymRes.data;
-    const joined = outcome === "joined" && gym?.name ? joinedToast(gym.name, gymInput, outcome) : null;
+    const joined = outcome === "joined" && gym?.name ? joinedToast(gym.name, gymInput) : null;
     const notice = await writeGymInstagram(values, gymInstagram);
     // The full guard row, so it can stand in for the auth athlete if the
     // context refresh below fails.

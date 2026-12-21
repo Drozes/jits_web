@@ -245,9 +245,28 @@ describe("useSetupSubmit Instagram handles (jits-02vo.5)", () => {
 
     expect(mockToast.success).toHaveBeenCalledWith({
       text1: "Profile updated successfully",
-      description: "Only a gym manager can set it. Your gym is tagged as @existing.",
+      description: "Gym Instagram not saved. Only a gym manager can set it. Your gym is tagged as @existing.",
     });
     expect(mockReplace).toHaveBeenCalledWith("/(app)/profile");
+  });
+
+  it("a manager clearing a stored handle to \"\" (applied=true) shows no notice", async () => {
+    mockRpcResult = {
+      data: { gym_id: "g1", instagram_handle: null, applied: true },
+      error: null,
+    };
+    const stored = { ...MANAGER_BLANK_GYM, storedHandle: "atos" };
+    const { result } = renderSubmit(true, stored);
+    await act(async () => {
+      await result.current.submit({ ...VALUES, gymInstagram: "" });
+    });
+
+    expect(mockCalls.filter((c) => c.startsWith("rpc:set_gym_instagram_handle"))).toEqual([
+      `rpc:set_gym_instagram_handle:${JSON.stringify({ p_gym_id: "g1", p_handle: "" })}`,
+    ]);
+    expect(mockToast.success).toHaveBeenCalledWith("Profile updated successfully");
+    expect(mockToast.info).not.toHaveBeenCalled();
+    expect(mockToast.error).not.toHaveBeenCalled();
   });
 
   it("applied=false on a gym with no handle: Gym Instagram not saved (jits-643p.21)", async () => {
