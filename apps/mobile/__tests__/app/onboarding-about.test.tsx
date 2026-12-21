@@ -20,6 +20,11 @@ jest.mock("@/lib/onboarding/use-onboarding-guard", () => ({
 }));
 jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
 jest.mock("@/lib/layout/window-insets", () => ({ useWindowInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
+const mockWindow = { current: { width: 375, fontScale: 1 } };
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true,
+  default: () => ({ ...mockWindow.current, height: 800, scale: 3 }),
+}));
 const mockPush = jest.fn();
 const mockDismissTo = jest.fn();
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush, dismissTo: mockDismissTo, replace: jest.fn() }) }));
@@ -33,7 +38,7 @@ jest.mock("@/lib/profile/use-profile-photo-upload", () => ({
 }));
 
 import OnboardingAboutScreen from "@/app/onboarding/about";
-import { DOB_CHIP_MAX_FONT_SCALE } from "@/components/onboarding/dob-chip";
+import { DOB_CHIP_MAX_FONT_SCALE, DOB_ROW_CHROME, dobChipFontScaleCap, dobChipTextWidth } from "@/components/onboarding/dob-chip";
 import { formatDobLong } from "@/lib/onboarding/dob";
 import { ONBOARDING_TITLE_MAX_FONT_SCALE } from "@/components/onboarding/onboarding-title";
 import { INSET_ROW_LABEL_MAX_FONT_SCALE } from "@/components/ui/elo-system/inset-form-group";
@@ -69,7 +74,7 @@ it("Google: prefills the names, shows the account photo with Change photo and Re
   expect(screen.queryByTestId("about-photo-optional")).toBeNull();
 });
 
-it("largest text sizes: row labels and the DOB chip cap at 2x, the chip shrinks to fit one line; the title caps at 2x (jits-643p.15)", () => {
+it("largest text sizes: row labels cap at 2x, the DOB chip at 1.6x on one line; the title caps at 2x (jits-643p.15)", () => {
   signIn({});
   render(<OnboardingAboutScreen />);
   for (const label of ["First name", "Last name", "Date of birth"]) {
@@ -79,9 +84,89 @@ it("largest text sizes: row labels and the DOB chip cap at 2x, the chip shrinks 
   }
   const date = screen.getByText("Select date", { includeHiddenElements: true });
   expect(date.props.maxFontSizeMultiplier).toBe(DOB_CHIP_MAX_FONT_SCALE);
+  expect(DOB_CHIP_MAX_FONT_SCALE).toBe(1.6);
   expect(date.props.numberOfLines).toBe(1);
-  expect(date.props.adjustsFontSizeToFit).toBe(true);
   expect(screen.getByRole("header").props.maxFontSizeMultiplier).toBe(ONBOARDING_TITLE_MAX_FONT_SCALE);
+});
+
+it("the DOB chip text is callout size, centred, and never shrinks (iOS drew Select date at 4pt, low and left)", async () => {
+  signIn({});
+  render(<OnboardingAboutScreen />);
+  const placeholder = screen.getByText("Select date", { includeHiddenElements: true });
+  expect(placeholder.props.adjustsFontSizeToFit).toBeUndefined();
+  expect(placeholder.props.minimumFontScale).toBeUndefined();
+  expect(placeholder.props.className).toContain("text-callout");
+  expect(placeholder.props.className).toContain("text-center");
+  expect(placeholder.props.className).not.toMatch(/text-\[\d+px\]/);
+  fireEvent.press(screen.getByTestId("about-dob"));
+  fireEvent(screen.UNSAFE_getByType(DateTimePicker), "onChange", { type: "set" }, new Date(1996, 2, 14, 12));
+  fireEvent.press(screen.getByTestId("dob-sheet-done"));
+  const date = await screen.findByText("Mar 14, 1996", { includeHiddenElements: true });
+  expect(date.props.adjustsFontSizeToFit).toBeUndefined();
+  expect(date.props.className).toContain("text-callout");
+});
+
+const flatStyle = (el: { props: { style?: unknown } }) =>
+  (Array.isArray(el.props.style) ? Object.assign({}, ...el.props.style.flat()) : el.props.style ?? {}) as { minWidth?: number };
+
+describe.each([
+  // [window width, system text scale, expected cap, expected minWidth]
+  [375, 1, 1.6, 101], // 12 x 8.4 = 100.8
+  [375, 3.1, 1.6, 162], // AX5 on a 375pt phone: the 1.6x cap holds (100.8 x 1.6 = 161.28)
+  [320, 1, 1.22, 101], // iPhone SE at default size: the chip is not wider than its text
+  [320, 1.3, 1.22, 123], // past 1.22 the narrow cap holds the width to the 123pt left
+  [320, 3.1, 1.22, 123],
+])("the DOB chip on a %ipt window at %fx text (review fix, jits-643p.19)", (width, fontScale, cap, minWidth) => {
+  beforeEach(() => {
+    mockWindow.current = { width, fontScale };
+  });
+  afterEach(() => {
+    mockWindow.current = { width: 375, fontScale: 1 };
+  });
+
+  it(`caps the text at ${cap}x and holds a ${minWidth}pt minimum width that fits beside the label, before and after a date`, async () => {
+    signIn({});
+    render(<OnboardingAboutScreen />);
+    const placeholder = screen.getByText("Select date", { includeHiddenElements: true });
+    expect(placeholder.props.maxFontSizeMultiplier).toBe(cap);
+    expect(flatStyle(placeholder).minWidth).toBe(minWidth);
+    // The chip (text, 10.5pt padding and a 1pt edge each side) never spills over the label column.
+    expect(minWidth + 23).toBeLessThanOrEqual(width - DOB_ROW_CHROME);
+    // The minimum width covers the widest chip text drawn at the capped size.
+    expect(minWidth).toBeGreaterThanOrEqual(12 * 14 * 0.6 * Math.min(fontScale, cap));
+    fireEvent.press(screen.getByTestId("about-dob"));
+    fireEvent(screen.UNSAFE_getByType(DateTimePicker), "onChange", { type: "set" }, new Date(1996, 8, 30, 12));
+    fireEvent.press(screen.getByTestId("dob-sheet-done"));
+    const date = await screen.findByText("Sep 30, 1996", { includeHiddenElements: true });
+    expect(date.props.maxFontSizeMultiplier).toBe(cap);
+    expect(flatStyle(date).minWidth).toBe(minWidth);
+  });
+});
+
+describe("dobChipTextWidth", () => {
+  it("fits 12 mono cells of callout (14pt x 0.6em) at the text scale, capped at 1.6x on a 375pt phone", () => {
+    expect(dobChipTextWidth(1, 375)).toBe(Math.ceil(12 * 14 * 0.6));
+    expect(dobChipTextWidth(0.85, 375)).toBe(Math.ceil(12 * 14 * 0.6 * 0.85));
+    expect(dobChipTextWidth(1.6, 375)).toBe(Math.ceil(12 * 14 * 0.6 * 1.6));
+    expect(dobChipTextWidth(3.1, 375)).toBe(dobChipTextWidth(1.6, 375));
+  });
+
+  it("the row spends 174pt beside the chip: 2 x 16 body padding, 2 x 1 group edge, 2 x 14 row padding, the 112pt label", () => {
+    expect(DOB_ROW_CHROME).toBe(32 + 2 + 28 + 112);
+  });
+
+  it("at the cap the chip (text + 10.5pt padding each side + 1pt edges) fits the 201pt value column of a 375pt phone", () => {
+    expect(dobChipTextWidth(DOB_CHIP_MAX_FONT_SCALE, 375) + 21 + 2).toBeLessThanOrEqual(375 - DOB_ROW_CHROME);
+  });
+
+  it("narrow windows cap lower so the chip always fits, and the cap never drops under 1", () => {
+    expect(dobChipFontScaleCap(375)).toBe(DOB_CHIP_MAX_FONT_SCALE);
+    expect(dobChipFontScaleCap(320)).toBe(1.22);
+    expect(dobChipFontScaleCap(280)).toBe(1);
+    for (let width = 298; width <= 430; width += 0.5) {
+      expect(dobChipTextWidth(3.1, width) + 23).toBeLessThanOrEqual(width - DOB_ROW_CHROME);
+    }
+  });
 });
 
 it("Apple or email (or a Google signup whose photo never arrived): initials, Add photo and the Optional line", () => {

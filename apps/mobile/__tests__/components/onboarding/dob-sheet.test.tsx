@@ -29,8 +29,13 @@ jest.mock("@react-native-community/datetimepicker", () => {
   };
 });
 jest.mock("@/lib/layout/window-insets", () => ({ useWindowInsets: () => ({ top: 47, bottom: 34, left: 0, right: 0 }) }));
+const mockWindow = { current: { width: 375, fontScale: 1 } };
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true,
+  default: () => ({ ...mockWindow.current, height: 800, scale: 3 }),
+}));
 
-import { DobSheet, DOB_LABEL_MAX_FONT_SCALE } from "@/components/onboarding/dob-sheet";
+import { DobSheet, DOB_DONE_MAX_FONT_SCALE, DOB_LABEL_MAX_FONT_SCALE, dobLabelMinHeight } from "@/components/onboarding/dob-sheet";
 import { dobBounds, formatDobLong } from "@/lib/onboarding/dob";
 
 const bounds = dobBounds(new Date(2026, 11, 18, 12));
@@ -68,6 +73,54 @@ describe("the label above the wheels", () => {
     expect(labelText()).toBe(formatDobLong(later));
     expect(label().props.accessibilityLabel).toBe(`Date of birth, ${formatDobLong(later)}`);
     expect(label().props.maxFontSizeMultiplier).toBe(DOB_LABEL_MAX_FONT_SCALE);
+  });
+
+  it("never shrinks: no font-fit props, it wraps at large text instead (iOS can collapse a fitted line to 4pt)", () => {
+    renderSheet({ hasDate: true });
+    expect(DOB_LABEL_MAX_FONT_SCALE).toBe(1.6);
+    expect(label().props.adjustsFontSizeToFit).toBeUndefined();
+    expect(label().props.minimumFontScale).toBeUndefined();
+    expect(label().props.numberOfLines).toBeUndefined();
+  });
+
+  it("Done caps its text at 1.6x, so at AX5 it never squeezes the label until a month breaks mid-word (review fix)", () => {
+    renderSheet({ hasDate: true });
+    expect(DOB_DONE_MAX_FONT_SCALE).toBe(1.6);
+    expect(screen.getByText("Done").props.maxFontSizeMultiplier).toBe(DOB_DONE_MAX_FONT_SCALE);
+  });
+
+  describe("keeps one height while the wheels spin (review nit)", () => {
+    const style = () => Object.assign({}, ...[label().props.style].flat(3).filter(Boolean)) as { minHeight?: number };
+    const at = (width: number, fontScale: number) => {
+      mockWindow.current = { width, fontScale };
+    };
+    afterEach(() => {
+      mockWindow.current = { width: 375, fontScale: 1 };
+    });
+
+    it("375pt at 1x: every date fits one line, so no reserved line", () => {
+      at(375, 1);
+      renderSheet({ hasDate: true });
+      expect(dobLabelMinHeight(375, 1)).toBeUndefined();
+      expect(style().minHeight).toBeUndefined();
+    });
+
+    it("375pt at 1.3x: two headline lines are held for a short date and a long one alike", () => {
+      at(375, 1.3);
+      renderSheet({ hasDate: true });
+      const twoLines = Math.ceil(2 * 29 * 1.3);
+      expect(style().minHeight).toBe(twoLines);
+      report(new Date(1996, 4, 1, 12)); // "May 1, 1996", one line
+      expect(style().minHeight).toBe(twoLines);
+      report(new Date(1999, 8, 30, 12)); // "September 30, 1999", wraps
+      expect(style().minHeight).toBe(twoLines);
+    });
+
+    it("AX5 holds two lines at the 1.6x cap; a 320pt phone holds them even at 1x", () => {
+      expect(dobLabelMinHeight(375, 3.1)).toBe(Math.ceil(2 * 29 * DOB_LABEL_MAX_FONT_SCALE));
+      expect(dobLabelMinHeight(320, 1)).toBe(2 * 29);
+      expect(dobLabelMinHeight(430, 1)).toBeUndefined();
+    });
   });
 
   it("a first open with nothing reported reads Select date (Done would save nothing)", () => {
