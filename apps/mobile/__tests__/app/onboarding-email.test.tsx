@@ -28,7 +28,12 @@ jest.mock("expo-router", () => ({
 const mockSignUp = jest.fn();
 jest.mock("@/lib/auth/hooks", () => ({ useAuth: () => ({ signUp: mockSignUp }) }));
 const mockTrack = jest.fn();
-jest.mock("@/lib/analytics", () => ({ track: (...a: unknown[]) => mockTrack(...a), trackOnce: jest.fn() }));
+jest.mock("@/lib/analytics", () => ({
+  track: (...a: unknown[]) => mockTrack(...a),
+  trackOnce: jest.fn(),
+  setSignupFlowProperty: jest.fn(),
+  getSignupFlowProperty: jest.fn(() => null),
+}));
 const mockStartAttempt = jest.fn((..._a: unknown[]) => Promise.resolve());
 jest.mock("@/lib/onboarding/latch", () => ({ startSignupAttempt: (...a: unknown[]) => mockStartAttempt(...a) }));
 
@@ -99,6 +104,7 @@ it("a returned session goes straight to the resolver and tracks signup_submitted
     method: "email",
     needs_email_confirmation: false,
     has_invite: true,
+    flow: "gk",
   });
   expect(mockReplace).toHaveBeenCalledWith("/onboarding");
   expect(screen.queryByText(/Account created/i)).toBeNull();

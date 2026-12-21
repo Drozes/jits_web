@@ -4,7 +4,8 @@
  * line in the pinned bar, "Agree and continue" dimmed but never dead (G-03:
  * negative alert line and focus to the first unticked box on every failed
  * tap), the record RPC with the bundle's EN versions, platform, app version
- * and flow, then the push hold, `signup_consent_accepted` and the resolver.
+ * and flow, then `signup_consent_accepted`, the best-effort push hold and the
+ * resolver (jits-643p.24).
  * A refusal stays on the screen with friendly copy and the button works again.
  * Back from About you with a current acceptance on file: both boxes ticked,
  * Agree moves on without recording again, and back stays blocked.
@@ -51,7 +52,12 @@ jest.mock("@/lib/auth/hooks", () => ({
 jest.mock("@/lib/supabase/client", () => ({ supabase: { tag: "client" } }));
 jest.mock("expo-application", () => ({ nativeApplicationVersion: "1.2.0" }));
 const mockTrack = jest.fn();
-jest.mock("@/lib/analytics", () => ({ track: (...a: unknown[]) => mockTrack(...a), trackOnce: jest.fn() }));
+jest.mock("@/lib/analytics", () => ({
+  track: (...a: unknown[]) => mockTrack(...a),
+  trackOnce: jest.fn(),
+  setSignupFlowProperty: jest.fn(),
+  getSignupFlowProperty: jest.fn(() => null),
+}));
 const mockRecord = jest.fn();
 jest.mock("@jits/shared/api/onboarding", () => ({
   ...jest.requireActual("@jits/shared/api/onboarding"),
@@ -321,8 +327,22 @@ describe("missing athlete row: the server makes it (spec 7.2 rule 2)", () => {
   });
 });
 
-it("busy never sticks, even when a step throws", async () => {
+it("tracks signup_consent_accepted as soon as the record succeeds, before the refresh and the push hold (jits-643p.24)", async () => {
   mockDefer.mockRejectedValueOnce(new Error("storage full"));
+  render(<OnboardingAgreementScreen />);
+  tickBoth();
+  fireEvent.press(screen.getByTestId("agreement-continue"));
+  await flush();
+  const consentCall = mockTrack.mock.calls.findIndex((c) => c[0] === "signup_consent_accepted");
+  expect(consentCall).toBeGreaterThanOrEqual(0);
+  expect(mockTrack.mock.invocationCallOrder[consentCall]).toBeLessThan(mockDefer.mock.invocationCallOrder[0]);
+  // A failed push-hold write is best effort: no error, the athlete moves on.
+  expect(screen.queryByText(AGREEMENT_NETWORK_ERROR)).toBeNull();
+  expect(mockReplace).toHaveBeenCalledWith("/onboarding");
+});
+
+it("busy never sticks, even when a step throws", async () => {
+  mockRecord.mockRejectedValueOnce(new Error("offline"));
   render(<OnboardingAgreementScreen />);
   tickBoth();
   fireEvent.press(screen.getByTestId("agreement-continue"));

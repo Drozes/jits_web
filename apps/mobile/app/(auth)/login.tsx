@@ -19,7 +19,7 @@ import { useSignedInRedirect } from "@/lib/auth/use-signed-in-redirect";
 import { AppleSignInButton } from "@/components/auth/AppleSignInButton";
 import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
 import { APPLE_SIGN_IN_ENABLED } from "@/lib/env";
-import { track } from "@/lib/analytics";
+import { getSignupFlowProperty, track } from "@/lib/analytics";
 import { useRegisterLink } from "@/lib/onboarding/use-signup-flow";
 
 /** The longest email address (RFC 5321); a longer param is cut, not trusted. */
@@ -68,7 +68,7 @@ export default function LoginScreen() {
       toast.error(error.message);
       return;
     }
-    track("signed_in", { method: "email", surface: "login" });
+    track("signed_in", { method: "email", surface: "login", flow: getSignupFlowProperty() });
     router.replace("/");
   };
 

@@ -13,6 +13,8 @@ export {
   trackScreen,
   identifyAthlete,
   resetAnalytics,
+  setSignupFlowProperty,
+  getSignupFlowProperty,
   flushAnalytics,
   __resetAnalyticsForTests,
 } from "./client";

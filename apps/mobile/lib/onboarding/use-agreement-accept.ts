@@ -9,6 +9,7 @@ import { track } from "@/lib/analytics";
 import { useAuth } from "@/lib/auth/hooks";
 import { deferPushUntilFirstMatch } from "@/lib/invites/pending-invite";
 import { BUNDLE_LEGAL_VERSIONS } from "./legal-versions";
+import { settleWithin } from "./settle-within";
 import { ONBOARDING_RESOLVER_HREF } from "./routes";
 
 /** Shown for a failure the server did not explain (offline, timeout, an odd reply). */
@@ -43,11 +44,15 @@ function platform(): "ios" | "android" | "web" {
  *    client INSERT policy). A `no_athlete` refusal means that creation failed
  *    (a deleted or dead session) and is terminal: its copy tells the athlete
  *    to sign out and sign in again, through the StepBar's Sign out link.
- * 2. When the guard had no row, refreshes the auth context's athlete so the
+ * 2. Tracks `signup_consent_accepted` as soon as the record succeeded, so
+ *    nothing after it can lose the event (jits-643p.24).
+ * 3. When the guard had no row, refreshes the auth context's athlete so the
  *    resolver sees the row the server just made (a failed refresh is not
  *    fatal: the resolver's guard reads the row again).
- * 3. Sets the push hold, tracks `signup_consent_accepted` and goes to the
- *    resolver.
+ * 4. Sets the push hold, best effort and bounded (`settleWithin`): consent is
+ *    already saved, and Train re-arms the hold before activation anyway, so
+ *    a failed or hung storage write must not show an error or trap the
+ *    athlete here. Then goes to the resolver.
  *
  * With `alreadyAccepted` (Back from About you, an acceptance for the current
  * versions on file), Agree only goes to the resolver: no second record (the
@@ -87,12 +92,12 @@ export function useAgreementAccept(hasAthlete: boolean, alreadyAccepted = false)
           setError(agreementErrorMessage(res.error));
           return;
         }
+        track("signup_consent_accepted", { error_shown: errorShown });
         if (!hasAthlete) {
           // The row may be brand new (made by the RPC): load it before routing.
           await refreshAthlete().catch(() => false);
         }
-        await deferPushUntilFirstMatch();
-        track("signup_consent_accepted", { error_shown: errorShown });
+        await settleWithin(Promise.resolve().then(() => deferPushUntilFirstMatch()));
         router.replace(ONBOARDING_RESOLVER_HREF);
       } catch {
         setError(AGREEMENT_NETWORK_ERROR);
