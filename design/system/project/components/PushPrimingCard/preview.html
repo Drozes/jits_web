@@ -1,0 +1,41 @@
+<!-- @dsCard group="Surfaces" height=420 subtitle="Why to allow notifications, before the OS prompt" -->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PushPrimingCard preview</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--void);color:var(--ink);font-family:var(--font-body);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.k{padding:16px;display:flex;flex-direction:column;gap:14px;max-width:100%}
+.pair{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.t{width:366px;max-width:100%;background:var(--void);color:var(--ink);border:1px solid var(--hairline);border-radius:var(--radius-plate);padding:14px;display:flex;flex-direction:column;gap:14px}
+.cap{font-family:var(--font-mono);font-weight:400;font-size:10px;line-height:14px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-3);margin:0}
+.note{font-family:var(--font-body);font-size:12px;line-height:17px;color:var(--ink-2);margin:0;max-width:740px}
+.flag{font-family:var(--font-mono);font-size:10px;line-height:13px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-2);border:1px solid var(--hairline);border-radius:var(--radius-tag);padding:3.5px 7px;align-self:flex-start}
+.ico{display:block;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.cell{display:flex;flex-direction:column;gap:6px}
+.callout{font-family:var(--font-body);font-size:14px;line-height:18px}
+.small{font-family:var(--font-body);font-size:12px;line-height:16px;color:var(--ink-3);margin:0}
+.lnk{font-weight:500;text-decoration:underline;color:var(--ink)}
+.gh{display:inline-flex;align-items:center;height:44px;padding:0 8px;font-family:var(--font-heading);font-weight:700;font-size:14px;letter-spacing:1.12px;text-transform:uppercase;color:var(--ink)}
+.cta{display:flex;align-items:center;justify-content:center;height:56px;border-radius:var(--radius-button);background:var(--signal-red);color:var(--on-signal);font-family:var(--font-heading);font-weight:700;font-size:14px;letter-spacing:1.12px;text-transform:uppercase}
+
+/* Theme scopes: values from tokens.json (Void = dark, Paddock = light), so both themes show side by side. */
+.t-void{--void:#0d0f14;--panel:#13151b;--plate:#1e222b;--plate-bright:#262a34;--ink:#e8edf2;--ink-2:#9ca3af;--ink-3:#8d929d;--negative:#ec6a74;--hairline:rgba(107,114,128,0.45);--hairline-faint:rgba(107,114,128,0.20);--hairline-strong:rgba(107,114,128,0.62)}
+.t-paddock{--void:#f8fafc;--panel:#e8ebf0;--plate:#dee2e9;--plate-bright:#d2d7e0;--ink:#0d0f14;--ink-2:#4b5563;--ink-3:#575c68;--negative:#ac2b34;--hairline:rgba(13,15,20,0.22);--hairline-faint:rgba(13,15,20,0.11);--hairline-strong:rgba(13,15,20,0.34)}
+.pc{display:flex;gap:14px;background:var(--plate);border:1px solid var(--hairline);border-radius:var(--radius-plate);padding:14px}
+.ib{width:44px;height:44px;flex:none;display:flex;align-items:center;justify-content:center;background:var(--plate-bright);border:1px solid var(--hairline-strong);border-radius:var(--radius-tag);color:var(--ink)}
+.pt{font-family:var(--font-heading);font-weight:700;font-size:18px;line-height:22px;margin:0}.pb{font-family:var(--font-body);font-size:14px;line-height:18px;color:var(--ink-2);margin:5.25px 0 0}
+</style>
+</head>
+<body>
+<div class="k">
+  <span class="flag">Mobile only</span>
+  <p class="note">A plate card with a 44pt bell box and the reason, shown before the system prompt. The card is presentational; Turn on notifications and Not now live in the screen's PinnedCtaBar.</p>
+  <div class="pair"><div class="t t-void"><p class="cap">Void (dark)</p><div class="pc"><span class="ib"><svg class="ico" width="22" height="22" viewBox="0 0 24 24" style="color:currentColor" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg></span><div><p class="pt">Get told when someone challenges you</p><p class="pb">Turn on notifications and we’ll tell you the moment a challenge comes in.</p></div></div><div class="cell"><p class="cap">Its pinned bar</p><div class="cta">Turn on notifications</div><div style="display:flex;justify-content:center"><span class="gh">Not now</span></div></div></div><div class="t t-paddock"><p class="cap">Paddock (light)</p><div class="pc"><span class="ib"><svg class="ico" width="22" height="22" viewBox="0 0 24 24" style="color:currentColor" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/></svg></span><div><p class="pt">Get told when someone challenges you</p><p class="pb">Turn on notifications and we’ll tell you the moment a challenge comes in.</p></div></div><div class="cell"><p class="cap">Its pinned bar</p><div class="cta">Turn on notifications</div><div style="display:flex;justify-content:center"><span class="gh">Not now</span></div></div></div></div>
+</div>
+</body>
+</html>

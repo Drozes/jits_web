@@ -1767,6 +1767,79 @@ export type Database = {
           },
         ];
       };
+      legal_acceptances: {
+        Row: {
+          accepted_at: string;
+          accepted_injury_waiver: boolean;
+          accepted_terms: boolean;
+          app_version: string | null;
+          athlete_id: string;
+          flow: string;
+          id: string;
+          platform: string;
+          privacy_version: string;
+          terms_version: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          accepted_at?: string;
+          accepted_injury_waiver: boolean;
+          accepted_terms: boolean;
+          app_version?: string | null;
+          athlete_id: string;
+          flow: string;
+          id?: string;
+          platform: string;
+          privacy_version: string;
+          terms_version: string;
+        };
+        Update: {
+          accepted_at?: string;
+          accepted_injury_waiver?: boolean;
+          accepted_terms?: boolean;
+          app_version?: string | null;
+          athlete_id?: string;
+          flow?: string;
+          id?: string;
+          platform?: string;
+          privacy_version?: string;
+          terms_version?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "legal_acceptances_athlete_id_fkey";
+            columns: ["athlete_id"];
+            isOneToOne: false;
+            referencedRelation: "athletes";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      legal_document_versions: {
+        Row: {
+          created_at: string;
+          document: string;
+          effective_date: string;
+          is_current: boolean;
+          version: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          document: string;
+          effective_date: string;
+          is_current?: boolean;
+          version: string;
+        };
+        Update: {
+          created_at?: string;
+          document?: string;
+          effective_date?: string;
+          is_current?: boolean;
+          version?: string;
+        };
+        Relationships: [];
+      };
       match_analyses: {
         Row: {
           angle_scores: NonNullable<Json>;
@@ -8056,6 +8129,10 @@ export type Database = {
       };
       get_my_invite_stats: { Args: Record<PropertyKey, never>; Returns: Json };
       get_my_inviter_gym: { Args: Record<PropertyKey, never>; Returns: Json };
+      get_my_legal_acceptance: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
       get_my_match_library: {
         Args: { p_before?: string; p_before_id?: string; p_limit?: number };
         Returns: Json;
@@ -8084,6 +8161,7 @@ export type Database = {
         Args: { p_rendition?: string; p_video_id: string };
         Returns: Json;
       };
+      get_public_flags: { Args: Record<PropertyKey, never>; Returns: Json };
       get_public_highlight_detail: {
         Args: { p_highlight_id: string };
         Returns: Json;
@@ -8539,6 +8617,18 @@ export type Database = {
           p_gateway?: string;
           p_platform?: string;
           p_token?: string;
+        };
+        Returns: Json;
+      };
+      record_legal_acceptance: {
+        Args: {
+          p_accepted_injury_waiver: boolean;
+          p_accepted_terms: boolean;
+          p_app_version: string;
+          p_flow: string;
+          p_platform: string;
+          p_privacy_version: string;
+          p_terms_version: string;
         };
         Returns: Json;
       };

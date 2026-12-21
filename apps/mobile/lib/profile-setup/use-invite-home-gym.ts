@@ -16,11 +16,22 @@ export type InviterGymLookup =
 
 const PENDING: InviterGymLookup = { status: "pending", inviter: null };
 
+type Deferred = { promise: Promise<InviterGymLookup>; resolve: (v: InviterGymLookup) => void };
+function deferred(): Deferred {
+  let resolve!: (v: InviterGymLookup) => void;
+  const promise = new Promise<InviterGymLookup>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
 /**
  * Invite setup's `get_my_inviter_gym` (spec 5.2, jits-6mk1.4). The screen
  * calls `lookup()` once attribution is recorded, so the server can see the
  * inviter. Any error settles as no gym: the screen keeps today's free agent.
  * `settle(ms)` waits for the lookup (started or not) at most `ms`.
+ * `reset()` forgets the lookup (another user signed in on the new signup's
+ * provider): back to pending, and a reply still in flight for the last user
+ * is dropped. It only touches this hook's own state, so it may run during
+ * the owner's render.
  */
 export function useInviteHomeGym() {
   const [state, setState] = React.useState<InviterGymLookup>(PENDING);
@@ -33,29 +44,36 @@ export function useInviteHomeGym() {
   }, []);
 
   // Resolves when the lookup settles, whether Save asks before or after it starts.
-  const settled = React.useRef<{ promise: Promise<InviterGymLookup>; resolve: (v: InviterGymLookup) => void } | null>(
-    null,
-  );
-  if (!settled.current) {
-    let resolve!: (v: InviterGymLookup) => void;
-    const promise = new Promise<InviterGymLookup>((r) => (resolve = r));
-    settled.current = { promise, resolve };
-  }
+  const settled = React.useRef<Deferred | null>(null);
+  if (!settled.current) settled.current = deferred();
   const started = React.useRef(false);
+  // Bumped by `reset`: a reply for an older generation is dropped.
+  const generation = React.useRef(0);
 
   const lookup = React.useCallback(() => {
     if (started.current) return;
     started.current = true;
+    const mine = generation.current;
+    const waiters = settled.current!;
     void getMyInviterGym(supabase)
       .then(
         (res) => (res.ok ? res.data : null),
         () => null,
       )
       .then((inviter) => {
+        if (generation.current !== mine) return;
         const next: InviterGymLookup = { status: "done", inviter };
-        settled.current!.resolve(next);
+        waiters.resolve(next);
         if (mounted.current) setState(next);
       });
+  }, []);
+
+  const reset = React.useCallback(() => {
+    generation.current += 1;
+    started.current = false;
+    settled.current = deferred();
+    stateRef.current = PENDING;
+    setState(PENDING);
   }, []);
 
   const settle = React.useCallback(async (ms: number): Promise<InviterGymLookup> => {
@@ -71,5 +89,5 @@ export function useInviteHomeGym() {
     }
   }, []);
 
-  return { ...state, lookup, settle };
+  return { ...state, lookup, settle, reset };
 }

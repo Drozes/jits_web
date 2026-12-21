@@ -1,0 +1,46 @@
+<!-- @dsCard group="Forms" height=900 subtitle="Waiver plate and the two required boxes" -->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ConsentBlock preview</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--void);color:var(--ink);font-family:var(--font-body);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.k{padding:16px;display:flex;flex-direction:column;gap:14px;max-width:100%}
+.pair{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.t{width:366px;max-width:100%;background:var(--void);color:var(--ink);border:1px solid var(--hairline);border-radius:var(--radius-plate);padding:14px;display:flex;flex-direction:column;gap:14px}
+.cap{font-family:var(--font-mono);font-weight:400;font-size:10px;line-height:14px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-3);margin:0}
+.note{font-family:var(--font-body);font-size:12px;line-height:17px;color:var(--ink-2);margin:0;max-width:740px}
+.flag{font-family:var(--font-mono);font-size:10px;line-height:13px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-2);border:1px solid var(--hairline);border-radius:var(--radius-tag);padding:3.5px 7px;align-self:flex-start}
+.ico{display:block;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.cell{display:flex;flex-direction:column;gap:6px}
+.callout{font-family:var(--font-body);font-size:14px;line-height:18px}
+.small{font-family:var(--font-body);font-size:12px;line-height:16px;color:var(--ink-3);margin:0}
+.lnk{font-weight:500;text-decoration:underline;color:var(--ink)}
+.gh{display:inline-flex;align-items:center;height:44px;padding:0 8px;font-family:var(--font-heading);font-weight:700;font-size:14px;letter-spacing:1.12px;text-transform:uppercase;color:var(--ink)}
+.cta{display:flex;align-items:center;justify-content:center;height:56px;border-radius:var(--radius-button);background:var(--signal-red);color:var(--on-signal);font-family:var(--font-heading);font-weight:700;font-size:14px;letter-spacing:1.12px;text-transform:uppercase}
+
+/* Theme scopes: values from tokens.json (Void = dark, Paddock = light), so both themes show side by side. */
+.t-void{--void:#0d0f14;--panel:#13151b;--plate:#1e222b;--plate-bright:#262a34;--ink:#e8edf2;--ink-2:#9ca3af;--ink-3:#8d929d;--negative:#ec6a74;--hairline:rgba(107,114,128,0.45);--hairline-faint:rgba(107,114,128,0.20);--hairline-strong:rgba(107,114,128,0.62)}
+.t-paddock{--void:#f8fafc;--panel:#e8ebf0;--plate:#dee2e9;--plate-bright:#d2d7e0;--ink:#0d0f14;--ink-2:#4b5563;--ink-3:#575c68;--negative:#ac2b34;--hairline:rgba(13,15,20,0.22);--hairline-faint:rgba(13,15,20,0.11);--hairline-strong:rgba(13,15,20,0.34)}
+.wl{font-family:var(--font-mono);font-weight:700;font-size:10px;line-height:13px;letter-spacing:1.68px;text-transform:uppercase;color:var(--ink-3);margin:0 0 7px}
+.wp{background:var(--plate);border:1px solid var(--hairline);border-radius:var(--radius-plate);padding:14px;font-family:var(--font-body);font-size:16px;line-height:24px;margin:0}
+.cg{border:1px solid var(--hairline);border-radius:var(--radius-plate)}
+.cr{display:flex;gap:10.5px;align-items:flex-start;min-height:64px;padding:14px;border:1px solid transparent}
+.cr.top{border-radius:4px 4px 0 0}.cr.bot{border-radius:0 0 4px 4px}.cr.miss{border-color:var(--negative)}
+.bx{width:17.5px;height:17.5px;flex:none;margin-top:1.75px;border:1px solid var(--ink-3);border-radius:var(--radius-tag);background:var(--plate);display:flex;align-items:center;justify-content:center;color:var(--ink)}
+.bx.on{background:var(--plate-bright)}.bx.miss{border-color:var(--negative)}
+.cdv{height:1px;background:var(--hairline-faint);margin-left:42px}
+</style>
+</head>
+<body>
+<div class="k">
+  <span class="flag">Mobile only</span>
+  <p class="note">Signup agreement (1 of 4). The required boxes take an ink-3 edge (decision 21: hairline-strong is 2.23:1, under the 3:1 non-text minimum; ink-3 is 6.40:1 light and 6.14:1 dark on void). A missed box and its row turn negative, the group error line shows and focus moves to the first unticked box. The version line, We save the version you accept and the time., sits in the pinned bar.</p>
+  <div class="pair"><div class="t t-void"><p class="cap">Void (dark)</p><div><p class="wl">Injury waiver</p><p class="wp">Jiu-jitsu is a contact sport and you can get hurt. You accept that risk and release other athletes and <span style="white-space:nowrap">ELO RATED</span> from claims, including for negligence. Read <span class="lnk">Section 5</span>.</p></div><div class="cell"><p class="cap">Unticked (ink-3 edge)</p><div class="cg"><div class="cr top"><span class="bx"></span><span class="callout">I agree to the <span class="lnk">Terms of Service</span> and <span class="lnk">Privacy Policy</span></span></div><div class="cdv"></div><div class="cr bot"><span class="bx"></span><span class="callout">I accept the injury waiver and release (Section 5)</span></div></div></div><div class="cell"><p class="cap">Tapped with one box unticked</p><div class="cg"><div class="cr top"><span class="bx on"><svg class="ico" width="13" height="13" viewBox="0 0 24 24" style="color:currentColor" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span><span class="callout">I agree to the <span class="lnk">Terms of Service</span> and <span class="lnk">Privacy Policy</span></span></div><div class="cdv"></div><div class="cr bot miss"><span class="bx miss"></span><span class="callout">I accept the injury waiver and release (Section 5)</span></div></div><div style="display:flex;gap:5.25px;margin-top:10.5px;color:var(--negative)"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" style="color:currentColor" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg><span class="callout" style="font-weight:500">Tick both boxes to continue</span></div></div></div><div class="t t-paddock"><p class="cap">Paddock (light)</p><div><p class="wl">Injury waiver</p><p class="wp">Jiu-jitsu is a contact sport and you can get hurt. You accept that risk and release other athletes and <span style="white-space:nowrap">ELO RATED</span> from claims, including for negligence. Read <span class="lnk">Section 5</span>.</p></div><div class="cell"><p class="cap">Unticked (ink-3 edge)</p><div class="cg"><div class="cr top"><span class="bx"></span><span class="callout">I agree to the <span class="lnk">Terms of Service</span> and <span class="lnk">Privacy Policy</span></span></div><div class="cdv"></div><div class="cr bot"><span class="bx"></span><span class="callout">I accept the injury waiver and release (Section 5)</span></div></div></div><div class="cell"><p class="cap">Tapped with one box unticked</p><div class="cg"><div class="cr top"><span class="bx on"><svg class="ico" width="13" height="13" viewBox="0 0 24 24" style="color:currentColor" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span><span class="callout">I agree to the <span class="lnk">Terms of Service</span> and <span class="lnk">Privacy Policy</span></span></div><div class="cdv"></div><div class="cr bot miss"><span class="bx miss"></span><span class="callout">I accept the injury waiver and release (Section 5)</span></div></div><div style="display:flex;gap:5.25px;margin-top:10.5px;color:var(--negative)"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" style="color:currentColor" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg><span class="callout" style="font-weight:500">Tick both boxes to continue</span></div></div></div></div>
+</div>
+</body>
+</html>

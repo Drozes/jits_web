@@ -17,6 +17,7 @@ import { AppleSignInButton } from "@/components/auth/AppleSignInButton";
 import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
 import { APPLE_SIGN_IN_ENABLED } from "@/lib/env";
 import { useAuth } from "@/lib/auth/hooks";
+import { useSignedInRedirect } from "@/lib/auth/use-signed-in-redirect";
 import { InviteBanner } from "@/components/invite/invite-banner";
 import { usePendingInvite } from "@/lib/invites/use-pending-invite";
 import { track } from "@/lib/analytics";
@@ -46,9 +47,8 @@ export default function SignupScreen() {
     confirm: false,
   });
 
-  React.useEffect(() => {
-    if (!authLoading && user) router.replace("/");
-  }, [user, authLoading, router]);
+  // Signed in already: Home (focused screen only, never under a password reset).
+  useSignedInRedirect();
 
   // Once per mount, only once auth has settled signed out (a signed-in render
   // redirects above and is not a view) and the pending invite has been read.

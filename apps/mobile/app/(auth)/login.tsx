@@ -8,17 +8,27 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { Wordmark, Plate } from "@/components/ui/elo-system";
 import { Button } from "@/components/ui/elo-system/button";
 import { toast } from "@/components/ui";
 import { AuthFormField } from "@/components/auth/auth-form-field";
 import { AppVersionLabel } from "@/components/layout/app-version-label";
 import { useAuth } from "@/lib/auth/hooks";
+import { useSignedInRedirect } from "@/lib/auth/use-signed-in-redirect";
 import { AppleSignInButton } from "@/components/auth/AppleSignInButton";
 import { GoogleSignInButton } from "@/components/auth/google-sign-in-button";
 import { APPLE_SIGN_IN_ENABLED } from "@/lib/env";
 import { track } from "@/lib/analytics";
+import { useRegisterLink } from "@/lib/onboarding/use-signup-flow";
+
+/** The longest email address (RFC 5321); a longer param is cut, not trusted. */
+const MAX_EMAIL_LENGTH = 254;
+
+/** Login's `email` search param as the field's start value: trimmed and capped; "" when absent or repeated. */
+export function loginEmailPrefill(param: unknown): string {
+  return typeof param === "string" ? param.trim().slice(0, MAX_EMAIL_LENGTH) : "";
+}
 
 /**
  * Mobile login screen. Mirrors the wireframe A1 visual pattern:
@@ -28,16 +38,19 @@ import { track } from "@/lib/analytics";
  */
 export default function LoginScreen() {
   const router = useRouter();
-  const { user, isLoading: authLoading, signIn } = useAuth();
-  const [email, setEmail] = React.useState("");
+  // Register: /signup (flag off) or the new Welcome (flag on), specs/signup-gk 6.2.
+  const openRegister = useRegisterLink();
+  const { signIn } = useAuth();
+  // The new Email screen's "Sign in instead" passes the address it tried.
+  const { email: prefillEmail } = useLocalSearchParams<{ email?: string }>();
+  const [email, setEmail] = React.useState(() => loginEmailPrefill(prefillEmail));
   const [password, setPassword] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [googleSubmitting, setGoogleSubmitting] = React.useState(false);
   const [touched, setTouched] = React.useState({ email: false, password: false });
 
-  React.useEffect(() => {
-    if (!authLoading && user) router.replace("/");
-  }, [user, authLoading, router]);
+  // Signed in already: Home (focused screen only, never under a password reset).
+  useSignedInRedirect();
 
   const emailError =
     !email.trim() || !email.includes("@") ? "Enter a valid email" : null;
@@ -129,7 +142,7 @@ export default function LoginScreen() {
 
           <View className="gap-3">
             <Pressable
-              onPress={() => router.push("/signup")}
+              onPress={openRegister}
               hitSlop={8}
               accessibilityRole="button"
               className="active:opacity-70"

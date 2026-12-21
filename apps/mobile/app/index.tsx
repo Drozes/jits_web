@@ -1,10 +1,11 @@
 import { Redirect } from "expo-router";
 import { Text, View } from "react-native";
-import { ATHLETE_STATUS } from "@jits/shared/constants";
 import { Button } from "@/components/ui/elo-system/button";
 import { useAuth } from "@/lib/auth/hooks";
 import { usePendingInvite } from "@/lib/invites/use-pending-invite";
-import { inviteLaunchRoute } from "@/lib/invites/launch-route";
+import { launchRoute } from "@/lib/onboarding/routes";
+import { signupAudience } from "@/lib/onboarding/signup-flow";
+import { useLaunchSignupFlow } from "@/lib/onboarding/use-signup-flow";
 
 export default function Index() {
   const { user, athlete, isLoading, athleteLoadFailed, retryAthleteLoad, signOut } =
@@ -12,8 +13,17 @@ export default function Index() {
   // A pending invite (jr_be spec 016) is consumed here, before the Home /
   // setup redirects, so an invitee is never dropped on Home.
   const invite = usePendingInvite();
+  // Signup G·K switch (specs/signup-gk 6.2): resolved only for signed-out or
+  // pending users, so an active athlete's launch never waits on the flag.
+  const athleteStatus = athlete?.status ?? null;
+  const audience = signupAudience({ signedIn: Boolean(user), athleteStatus });
+  const signup = useLaunchSignupFlow({
+    enabled: !isLoading && invite.loaded,
+    audience,
+    authUserId: user?.id ?? null,
+  });
 
-  if (isLoading || !invite.loaded) {
+  if (isLoading || !invite.loaded || !signup.ready) {
     // The athlete read keeps failing (the provider is still retrying in the
     // background). Never guess "no athlete" here: that is the /profile-setup
     // dead end for an athlete who is already active.
@@ -35,16 +45,13 @@ export default function Index() {
     );
   }
 
-  const inviteRoute = inviteLaunchRoute({
+  // Flag off ("legacy") is today's routes exactly: invite first, then
+  // /login, /profile-setup or Home (lib/onboarding/routes.ts).
+  const href = launchRoute({
+    flow: signup.flow,
     pending: invite.pending,
     signedIn: Boolean(user),
-    athleteStatus: athlete?.status ?? null,
+    athleteStatus,
   });
-  if (inviteRoute) return <Redirect href={inviteRoute} />;
-
-  if (!user) return <Redirect href="/login" />;
-  if (!athlete || athlete.status === ATHLETE_STATUS.PENDING) {
-    return <Redirect href="/profile-setup" />;
-  }
-  return <Redirect href="/(app)/(home)" />;
+  return <Redirect href={href as never} />;
 }
