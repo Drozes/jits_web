@@ -28,6 +28,8 @@ jest.mock("@/lib/layout/window-insets", () => ({ useWindowInsets: () => ({ top: 
 const mockPush = jest.fn();
 const mockDismissTo = jest.fn();
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush, dismissTo: mockDismissTo, replace: jest.fn() }) }));
+const mockTrack = jest.fn();
+jest.mock("@/lib/analytics", () => ({ track: (...a: unknown[]) => mockTrack(...a) }));
 const mockUpdate = jest.fn();
 jest.mock("@jits/shared/api/athlete-profile", () => ({ updateMyAthleteProfile: (...a: unknown[]) => mockUpdate(...a) }));
 
@@ -295,6 +297,20 @@ it("a failed save shows the inline error and stays", async () => {
   expect(await screen.findByText("Couldn't save. Check your connection and try again.")).toBeTruthy();
   expect(mockPush).not.toHaveBeenCalled();
   expect(refreshAthlete).not.toHaveBeenCalled();
+});
+
+describe("step events (jits-643p.24)", () => {
+  it("a refused tap tracks a validation error per tap; a successful save tracks completion", async () => {
+    render(<OnboardingGameScreen />);
+    fireEvent.press(screen.getByTestId("onboarding-game-continue"));
+    expect(mockTrack.mock.calls).toEqual([["onboarding_step_error", { step: "game", kind: "validation" }]]);
+    mockTrack.mockClear();
+    fireEvent.press(screen.getByTestId("game-gender-F"));
+    fireEvent.changeText(weight(), "165");
+    fireEvent.press(screen.getByTestId("onboarding-game-continue"));
+    await waitFor(() => expect(mockPush).toHaveBeenCalled());
+    expect(mockTrack.mock.calls).toEqual([["onboarding_step_completed", { step: "game", step_index: 3 }]]);
+  });
 });
 
 it("Back returns to About you", () => {

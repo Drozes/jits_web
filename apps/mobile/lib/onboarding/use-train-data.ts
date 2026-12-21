@@ -14,9 +14,12 @@ export interface TrainData {
 
 /**
  * The reads "Where you train" needs, as the old wizard's `useSetupData` made
- * them: the City suggestions and the gym manager access. Both fall back
- * quietly (the metro list, no managed gyms), so the screen never waits on
- * them: worst case a manager sees their gym's handle read-only.
+ * them: the City suggestions and the gym manager access (managers, plus
+ * platform admins and founders, edit an existing gym's handle; jits-643p.9).
+ * Both fall back quietly (the metro list, no managed gyms), so the screen
+ * never waits on them: worst case a manager is treated as a member, so they
+ * see their gym's handle read-only, or no field when it has none, and nothing
+ * is written.
  */
 export function useTrainData(athleteId: string | null, platformRole: string | null | undefined): TrainData {
   const [cities, setCities] = React.useState<string[]>(() => [...FALLBACK_CITY_SUGGESTIONS]);

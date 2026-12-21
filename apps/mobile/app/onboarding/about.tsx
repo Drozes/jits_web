@@ -40,7 +40,7 @@ function AboutStep({ hasInvite }: { hasInvite: boolean }) {
   const router = useRouter();
   const { user, athlete } = useAuth();
   const photo = useProfilePhotoUpload();
-  const { saving, error, save } = useStepSave();
+  const { saving, error, save } = useStepSave("about");
   const [values, setValues] = React.useState<AboutValues>(() => {
     const sso = deriveSsoName(user?.user_metadata as Record<string, unknown> | undefined);
     return {

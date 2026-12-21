@@ -7,7 +7,7 @@
  * Call sites import from `@/lib/analytics`, never from this file or the SDK.
  */
 import PostHog, { type PostHogOptions } from "posthog-react-native";
-import type { AnalyticsEventName, AnalyticsEventProps } from "@jits/shared/analytics";
+import type { AnalyticsEventName, AnalyticsEventProps, SignupFlow } from "@jits/shared/analytics";
 import { LIFECYCLE_BACKGROUNDED_ENABLED, SCREEN_VIEWS_ENABLED, readAnalyticsConfig } from "./config";
 import { buildSuperProperties } from "./super-properties";
 
@@ -29,6 +29,44 @@ let queuedIdentity: string | null = null;
  * identify would fall back to that stale value and suppress its own retry.
  */
 let identityGeneration = 0;
+/**
+ * The `signup_flow` super property (jits-643p.24): which signup this person
+ * is on, set by `setSignupFlowProperty` when the flow is decided for a
+ * signed-out or pending person (lib/onboarding/signup-flow.ts), after the
+ * latch, so a legacy latch with the flag on reads "legacy". Lifetime:
+ *  - kept through identify of an athlete who is pending, or was pending
+ *    earlier in this JS runtime (activation at the end of the signup), and
+ *    re-registered after the shared-device reset inside identify, because
+ *    that decision was made for the incoming athlete;
+ *  - removed from the SDK (persisted value included) whenever an athlete who
+ *    is not pending and was never pending in this JS runtime is identified:
+ *    an existing athlete signing in, or an athlete who signed up on an
+ *    earlier launch. While that athlete stays identified, later decisions
+ *    are ignored (a decision that started before their status loaded must
+ *    not stick to them);
+ *  - persisted by the SDK (file persistence), so a pending signup that
+ *    resumes on a later launch keeps it;
+ *  - cleared by a sign-out reset (the next person gets their own decision).
+ * Null while nothing was decided this runtime (the SDK may still hold an
+ * earlier runtime's value).
+ */
+let signupFlow: SignupFlow | null = null;
+/** Bumped by every set or clear, so a reset queued earlier never clears a newer decision. */
+let signupFlowSeq = 0;
+/**
+ * Athletes identified as pending in this JS runtime (their signup happened
+ * here). Forgotten when a sign-out reset is requested, not when it runs, so a
+ * pending identify requested after the reset is never lost.
+ */
+const pendingAthletes = new Set<string>();
+/**
+ * The identified athlete who is not signing up (not pending, never pending
+ * this runtime), or null. While set, `setSignupFlowProperty` is ignored.
+ * Set by identify, cleared by a later identify of a signing-up athlete and
+ * when a sign-out reset is requested.
+ */
+let nonSignupAthleteId: string | null = null;
+const SIGNUP_FLOW_PROPERTY = "signup_flow";
 /** How long identity work waits for the SDK's storage before going ahead anyway. */
 const READY_TIMEOUT_MS = 5_000;
 /**
@@ -91,7 +129,25 @@ function safely(fn: () => void): void {
 
 function registerSuperProperties(c: PostHog): void {
   safely(() => {
-    void c.register(buildSuperProperties()).catch(() => undefined);
+    const flow = signupFlow;
+    const props = flow ? { ...buildSuperProperties(), [SIGNUP_FLOW_PROPERTY]: flow } : buildSuperProperties();
+    void c.register(props).catch(() => undefined);
+  });
+}
+
+/** Writes the held signup flow to the SDK, or removes it when none is held. */
+function syncSignupFlow(c: PostHog): void {
+  safely(() => {
+    const flow = signupFlow;
+    const op = flow ? c.register({ [SIGNUP_FLOW_PROPERTY]: flow }) : c.unregister(SIGNUP_FLOW_PROPERTY);
+    void Promise.resolve(op).catch(() => undefined);
+  });
+}
+
+/** Removes `signup_flow` from the SDK, whatever is held in memory. */
+function syncSignupFlowRemoved(c: PostHog): void {
+  safely(() => {
+    void Promise.resolve(c.unregister(SIGNUP_FLOW_PROPERTY)).catch(() => undefined);
   });
 }
 
@@ -213,6 +269,53 @@ function isIdentified(c: PostHog): boolean {
   return Boolean(distinctId) && distinctId !== c.getAnonymousId();
 }
 
+/**
+ * Register the `signup_flow` super property (see `signupFlow` above). Call
+ * with the final flow (after the latch) for a signed-out or pending person
+ * only. Ignored while an athlete who is not signing up is identified (a
+ * decision that resolved after their identify). Ordered with identify and
+ * reset on the identity chain, so a sign-out reset queued before it can
+ * never wipe it. Repeats of the held value send nothing to the SDK. Never
+ * throws; the value is held even while disabled.
+ */
+export function setSignupFlowProperty(flow: SignupFlow): void {
+  if (nonSignupAthleteId !== null) return;
+  const changed = flow !== signupFlow;
+  signupFlow = flow;
+  signupFlowSeq += 1;
+  if (changed) enqueueIdentity(syncSignupFlow);
+}
+
+/** The signup flow decided this JS runtime and still held, or null. */
+export function getSignupFlowProperty(): SignupFlow | null {
+  return signupFlow;
+}
+
+/**
+ * Forget the held flow. The caller removes it from the SDK unconditionally,
+ * even when nothing was held in memory: the SDK may still hold a value
+ * persisted by an earlier runtime (an earlier visitor's signup, or this
+ * athlete's finished one).
+ */
+function forgetSignupFlow(): void {
+  signupFlow = null;
+  signupFlowSeq += 1;
+}
+
+/**
+ * The op a sign-out reset runs: forgets the held flow unless a newer
+ * decision arrived after the reset was requested, then resets and
+ * re-registers the super properties (with that newer decision, if any).
+ * Pending athletes are forgotten by the caller, never here.
+ */
+function resetOp(seqAtRequest: number): (c: PostHog) => void {
+  return (c) => {
+    if (signupFlowSeq === seqAtRequest) signupFlow = null;
+    c.reset();
+    registerSuperProperties(c);
+  };
+}
+
 /** Identify the signed-in athlete. Safe to call repeatedly; only re-sends when an input changed. */
 export function identifyAthlete(input: {
   athleteId: string;
@@ -226,9 +329,24 @@ export function identifyAthlete(input: {
   // sent one when an identify fails), so A, B, A in a burst still ends on A.
   if (key === queuedIdentity) return;
   queuedIdentity = key;
+  // An athlete pending now, or pending earlier this run (activation), is
+  // signing up: keep the flow. Any other athlete is not: remove the flow from
+  // the SDK (a persisted one too, once per athlete) and ignore later
+  // decisions while they stay identified.
+  let dropFlow = false;
+  if (input.status === "pending") pendingAthletes.add(input.athleteId);
+  if (pendingAthletes.has(input.athleteId)) {
+    nonSignupAthleteId = null;
+  } else if (nonSignupAthleteId !== input.athleteId) {
+    nonSignupAthleteId = input.athleteId;
+    forgetSignupFlow();
+    dropFlow = true;
+  }
   const generation = identityGeneration;
   enqueueIdentity(
     (c) => {
+      // In this op, not one of its own: one ready() wait per identify.
+      if (dropFlow) syncSignupFlowRemoved(c);
       // Shared device: a different athlete is still identified, start clean.
       if (isIdentified(c) && c.getDistinctId() !== input.athleteId) {
         c.reset();
@@ -255,10 +373,9 @@ export function resetAnalytics(): void {
   lastIdentity = null;
   queuedIdentity = null;
   identityGeneration += 1;
-  enqueueIdentity((c) => {
-    c.reset();
-    registerSuperProperties(c);
-  });
+  nonSignupAthleteId = null;
+  pendingAthletes.clear();
+  enqueueIdentity(resetOp(signupFlowSeq));
 }
 
 /**
@@ -271,10 +388,18 @@ export function resetAnalyticsIfIdentified(): void {
   lastIdentity = null;
   queuedIdentity = null;
   identityGeneration += 1;
+  // Nobody is signed in now, so nobody blocks the next person's decision.
+  nonSignupAthleteId = null;
+  const reset = resetOp(signupFlowSeq);
+  // Only the athletes known when the sign-out was requested: one identified
+  // as pending after it (a new signup) is kept.
+  const forget = [...pendingAthletes];
   enqueueIdentity((c) => {
+    // Anonymous (no athlete row yet, e.g. Agreement before the record): the
+    // same person carries on, and so does their signup flow.
     if (!isIdentified(c)) return;
-    c.reset();
-    registerSuperProperties(c);
+    for (const id of forget) pendingAthletes.delete(id);
+    reset(c);
   });
 }
 
@@ -300,4 +425,8 @@ export function __resetAnalyticsForTests(): void {
   queuedIdentity = null;
   identityGeneration = 0;
   identityChain = Promise.resolve();
+  signupFlow = null;
+  signupFlowSeq = 0;
+  pendingAthletes.clear();
+  nonSignupAthleteId = null;
 }

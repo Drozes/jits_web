@@ -36,14 +36,30 @@ export type SignupFlagSource = "override" | "remote" | "cache" | "default";
 export type SignupFlowSource = SignupFlagSource | "latch";
 /** The new flow's screens (spec section 5). */
 export type OnboardingStep = "welcome" | "email" | "agreement" | "about" | "game" | "train" | "done";
+/** The new flow's steps that save the athlete's answers (About you, Your game, Where you train). */
+export type OnboardingSaveStep = "about" | "game" | "train";
+/**
+ * Why a step's save failed, from a closed set (never the field values, the
+ * copy shown or the server's message):
+ * - `validation`: the input was refused, on the device (a required answer
+ *   missing) or by the server (a CHECK, a gym name or city refusal, a gym that
+ *   already exists);
+ * - `network`: no reply reached the app (offline, a timeout, a thrown call);
+ * - `server`: any other failure (a server error, an unexpected reply, no
+ *   athlete row or session on the device);
+ * - `activation`: Train only, everything saved but the athlete is still not
+ *   active.
+ */
+export type OnboardingStepErrorKind = "validation" | "network" | "server" | "activation";
 export type ThemePreferenceValue = "system" | "light" | "dark";
 
 /** Every event the apps may send, with its exact property shape. */
 export interface AnalyticsEventMap {
   // Activation ladder
   signup_viewed: { has_invite: boolean };
-  signup_submitted: { method: "email"; needs_email_confirmation: boolean; has_invite: boolean };
-  signed_in: { method: AuthMethod; surface: "login" | "signup" | "welcome" };
+  signup_submitted: { method: "email"; needs_email_confirmation: boolean; has_invite: boolean; flow: SignupFlow };
+  /** `flow`: welcome is the new flow, signup the old one, login the flow decided this run (null before any). */
+  signed_in: { method: AuthMethod; surface: "login" | "signup" | "welcome"; flow: SignupFlow | null };
   setup_step_viewed: { step: SetupStep; step_index: number; step_count: number; source: "profile_setup" };
   athlete_activated: { source: "profile_setup" | "invite_setup" | "onboarding"; free_agent: boolean };
   push_permission_result: { granted: boolean };
@@ -51,6 +67,8 @@ export interface AnalyticsEventMap {
   signup_flow_resolved: { flow: SignupFlow; source: SignupFlowSource };
   onboarding_step_viewed: { step: OnboardingStep; step_index: number; has_invite: boolean };
   signup_consent_accepted: { error_shown: boolean };
+  onboarding_step_completed: { step: OnboardingSaveStep; step_index: number };
+  onboarding_step_error: { step: OnboardingSaveStep; kind: OnboardingStepErrorKind };
   push_priming_choice: { choice: "turn_on" | "not_now" };
   theme_changed: { preference: ThemePreferenceValue; surface: "welcome" | "profile" };
   // Arena
@@ -115,6 +133,8 @@ const EVENT_NAME_SET: Record<AnalyticsEventName, true> = {
   signup_flow_resolved: true,
   onboarding_step_viewed: true,
   signup_consent_accepted: true,
+  onboarding_step_completed: true,
+  onboarding_step_error: true,
   push_priming_choice: true,
   theme_changed: true,
   went_live: true,

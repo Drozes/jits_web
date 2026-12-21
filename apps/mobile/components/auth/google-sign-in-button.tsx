@@ -3,7 +3,7 @@ import { useRouter } from "expo-router";
 import { Button } from "@/components/ui/elo-system/button";
 import { toast } from "@/components/ui";
 import { useAuth } from "@/lib/auth/hooks";
-import { track } from "@/lib/analytics";
+import { getSignupFlowProperty, track } from "@/lib/analytics";
 
 interface GoogleSignInButtonProps {
   testID: string;
@@ -44,7 +44,8 @@ export function GoogleSignInButton({ testID, surface, disabled, onBusyChange }: 
       toast.error(error.message);
       return;
     }
-    track("signed_in", { method: "google", surface });
+    // "signup" is the old Register screen; Login serves both flows.
+    track("signed_in", { method: "google", surface, flow: surface === "signup" ? "legacy" : getSignupFlowProperty() });
     router.replace("/");
   };
 

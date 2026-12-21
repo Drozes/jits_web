@@ -4,18 +4,23 @@ import { ATHLETE_STATUS } from "@jits/shared/constants";
 import { getCurrentAthleteResult } from "@jits/shared/api/queries";
 import { setGymInstagramHandle } from "@jits/shared/api/mutations";
 import { setMyHomeGym } from "@jits/shared/api/gyms";
-import { formatInstagramHandle } from "@jits/shared/utils";
 import type { WizardValues } from "@/components/profile-setup/types";
 import { toast } from "@/components/ui/toast";
 import { trackOnce } from "@/lib/analytics";
 import { useAuth } from "@/lib/auth/hooks";
 import { deferPushUntilFirstMatch } from "@/lib/invites/pending-invite";
-import { planGymInstagramWrite, type GymInstagramField } from "@/lib/profile-setup/gym-instagram";
-import { youJoined } from "@/lib/profile-setup/gym-copy";
+import {
+  gymInstagramWriteNotice,
+  joinedToast,
+  planGymInstagramWrite,
+  type GymInstagramField,
+  type GymInstagramNotice,
+} from "@/lib/profile-setup/gym-instagram";
 import { homeGymErrorMessage, homeGymInput, type SetupSubmitOutcome } from "@/lib/profile-setup/use-setup-submit";
 import { supabase } from "@/lib/supabase/client";
 import { ONBOARDING_STEP_HREF } from "./routes";
 import { markJustActivated } from "./session";
+import { stepErrorKind, trackStepCompleted, trackStepError } from "./step-analytics";
 import { settleWithin } from "./settle-within";
 
 /** What "Where you train" holds: City and the home gym choice. */
@@ -27,19 +32,14 @@ export const FINISH_COPY = {
   saveFailed: "Couldn't save. Check your connection and try again.",
 } as const;
 
-type GymNotice = { type: "error" | "info"; text1: string; description: string };
-
-/** The gym Instagram write after the gym is set; a failure never blocks Finish. */
-async function writeGymInstagram(values: TrainValues, field: GymInstagramField): Promise<GymNotice | null> {
+/**
+ * The gym Instagram write after the gym is set; a failure never blocks Finish,
+ * and a handle the server did not store is said, not dropped (jits-643p.21).
+ */
+async function writeGymInstagram(values: TrainValues, field: GymInstagramField): Promise<GymInstagramNotice | null> {
   const plan = planGymInstagramWrite(values, field);
   if (!plan) return null;
-  const res = await setGymInstagramHandle(supabase, plan);
-  if (!res.ok) return { type: "error", text1: "Profile saved, gym Instagram not saved", description: res.error.message };
-  if (!res.data.applied && res.data.instagramHandle) {
-    const handle = formatInstagramHandle(res.data.instagramHandle);
-    return { type: "info", text1: "Gym Instagram already set", description: `Your gym is tagged as ${handle}.` };
-  }
-  return null;
+  return gymInstagramWriteNotice(await setGymInstagramHandle(supabase, plan));
 }
 
 /**
@@ -47,8 +47,9 @@ async function writeGymInstagram(values: TrainValues, field: GymInstagramField):
  * final submit (lib/profile-setup/use-setup-submit.ts) minus the steps the
  * earlier screens already saved. City (and the derived display_name) on the
  * athlete row, then one atomic `set_my_home_gym` (existing, new or free
- * agent; the backend trigger activates), the optional gym Instagram, then the
- * activation check on the fresh guard row (`getCurrentAthleteResult`).
+ * agent; the backend trigger activates), the optional gym Instagram (a
+ * handle the server did not store, on a join or an `applied: false`, is said
+ * in the final toast: jits-643p.21), then the activation check on the fresh guard row (`getCurrentAthleteResult`).
  * There is no typed wrapper for the athlete UPDATE yet; it mirrors the old
  * submit's write. Right before the activating gym write it re-arms the push
  * hold (`deferPushUntilFirstMatch`, bounded by `settleWithin`, never
@@ -58,7 +59,10 @@ async function writeGymInstagram(values: TrainValues, field: GymInstagramField):
  * lets a free agent finish with no city, which is then left unset. On
  * success it marks this session "just activated" BEFORE refreshing the auth
  * athlete, so You're in's guard resolves to Done, and replaces to
- * `/onboarding/done`.
+ * `/onboarding/done`. Tracks `onboarding_step_completed` (train) on success
+ * and one `onboarding_step_error` (train, a closed kind) per failed Finish
+ * (jits-643p.24); the gym Instagram write never blocks Finish and is not a
+ * step error.
  */
 export function useFinishSignup(gymInstagram: GymInstagramField, opts: { cityOptional?: boolean } = {}) {
   const { cityOptional = false } = opts;
@@ -76,6 +80,7 @@ export function useFinishSignup(gymInstagram: GymInstagramField, opts: { cityOpt
     const city = values.city.trim();
     if (!user || !athlete?.id || !gymInput || (!city && !cityOptional)) {
       setError(gymInput ? FINISH_COPY.saveFailed : FINISH_COPY.pickGym);
+      trackStepError("train", !gymInput || (!city && !cityOptional) ? "validation" : "server");
       return { ok: false };
     }
     const wasActive = athlete.status === ATHLETE_STATUS.ACTIVE;
@@ -87,6 +92,7 @@ export function useFinishSignup(gymInstagram: GymInstagramField, opts: { cityOpt
       : { error: null };
     if (saveError) {
       setError(FINISH_COPY.saveFailed);
+      trackStepError("train", stepErrorKind({ raw: saveError }));
       return { ok: false };
     }
     // The gym write activates the athlete: hold the OS push prompt for
@@ -96,9 +102,11 @@ export function useFinishSignup(gymInstagram: GymInstagramField, opts: { cityOpt
     if (!gymRes.ok) {
       setError(homeGymErrorMessage(gymRes.error));
       gymErrorShown.current = true;
+      trackStepError("train", stepErrorKind(gymRes.error));
       return { ok: false, code: gymRes.error.code };
     }
-    const joined = gymRes.data.outcome === "joined" ? (gymRes.data.gym?.name ?? null) : null;
+    const { outcome, gym } = gymRes.data;
+    const joined = outcome === "joined" && gym?.name ? joinedToast(gym.name, gymInput) : null;
     const notice = await writeGymInstagram(values, gymInstagram);
     // The full guard row, so it can stand in for the auth athlete if the
     // context refresh below fails.
@@ -106,6 +114,7 @@ export function useFinishSignup(gymInstagram: GymInstagramField, opts: { cityOpt
     const updated = read.ok ? read.data : null;
     if (!updated || updated.status !== ATHLETE_STATUS.ACTIVE) {
       setError(FINISH_COPY.activationFailed);
+      trackStepError("train", read.ok ? "activation" : stepErrorKind(read.error));
       return { ok: false };
     }
     if (!wasActive) {
@@ -115,9 +124,10 @@ export function useFinishSignup(gymInstagram: GymInstagramField, opts: { cityOpt
       });
     }
     markJustActivated();
+    trackStepCompleted("train");
     await refreshAthlete(updated);
     if (notice?.type === "error") toast.error(notice);
-    else if (joined) toast.success(youJoined(joined));
+    else if (joined) toast.success(joined);
     else if (notice) toast.info(notice);
     router.replace(ONBOARDING_STEP_HREF.done as never);
     return { ok: true };
@@ -134,6 +144,7 @@ export function useFinishSignup(gymInstagram: GymInstagramField, opts: { cityOpt
       return await run(values);
     } catch {
       setError(FINISH_COPY.saveFailed);
+      trackStepError("train", "network");
       return { ok: false };
     } finally {
       inFlight.current = false;

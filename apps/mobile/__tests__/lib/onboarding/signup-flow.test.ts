@@ -1,15 +1,18 @@
 /**
  * The flow decision (flag + latch) shared by the launch gate, the resolver and
- * the step guards (specs/signup-gk 6.1, 6.4), and `signup_flow_resolved`.
+ * the step guards (specs/signup-gk 6.1, 6.4), `signup_flow_resolved` and the
+ * `signup_flow` super-property (jits-643p.24).
  *
  * Source: apps/mobile/lib/onboarding/signup-flow.ts
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const mockTrackOnce = jest.fn();
+const mockSetFlow = jest.fn();
 jest.mock("@/lib/analytics", () => ({
   track: jest.fn(),
   trackOnce: (...a: unknown[]) => mockTrackOnce(...a),
+  setSignupFlowProperty: (...a: unknown[]) => mockSetFlow(...a),
 }));
 
 import { SIGNUP_LATCH_KEY, readSignupLatch, writeSignupLatch } from "@/lib/onboarding/latch";
@@ -21,6 +24,7 @@ const OFF = { enabled: false, source: "cache" as const };
 
 beforeEach(async () => {
   mockTrackOnce.mockReset();
+  mockSetFlow.mockReset();
   await AsyncStorage.clear();
 });
 
@@ -50,6 +54,8 @@ it("pending, flag on, legacy latch: stays legacy (PM9), and the event says the l
   await writeSignupLatch({ flow: "legacy", authUserId: "u1", at: NOW.toISOString() });
   const d = await decideSignupFlow({ flag: ON, audience: "pending", authUserId: "u1", now: NOW });
   expect(d).toEqual({ flow: "legacy", source: "latch" });
+  // The super-property reads the final flow, not the flag (flag on, latch legacy).
+  expect(mockSetFlow).toHaveBeenCalledWith("legacy");
   expect(mockTrackOnce).toHaveBeenCalledWith("signup_flow_resolved", "signup_flow_resolved", {
     flow: "legacy",
     source: "latch",
@@ -83,6 +89,7 @@ it("active: the latch is cleared (activation) and no event is sent", async () =>
   await decideSignupFlow({ flag: ON, audience: "active", authUserId: "u1" });
   expect(await readSignupLatch()).toBeNull();
   expect(mockTrackOnce).not.toHaveBeenCalled();
+  expect(mockSetFlow).not.toHaveBeenCalled();
 });
 
 it("tracks signup_flow_resolved once per launch with the chosen flow and source", async () => {
@@ -91,4 +98,12 @@ it("tracks signup_flow_resolved once per launch with the chosen flow and source"
     flow: "legacy",
     source: "cache",
   });
+});
+
+it("registers the signup_flow super-property with every decision for a signed-out or pending audience", async () => {
+  await decideSignupFlow({ flag: ON, audience: "signed-out", authUserId: null });
+  expect(mockSetFlow).toHaveBeenLastCalledWith("gk");
+  await decideSignupFlow({ flag: OFF, audience: "pending", authUserId: "u1", now: NOW });
+  expect(mockSetFlow).toHaveBeenLastCalledWith("legacy");
+  expect(mockSetFlow).toHaveBeenCalledTimes(2);
 });

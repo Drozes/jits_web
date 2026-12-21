@@ -1,9 +1,12 @@
 /**
  * lib/analytics client (specs/posthog-analytics 5.2, 6.1 to 6.3, 6.6): off
  * without a key and in dev unless opted in, the exact SDK options, super
- * properties, trackOnce / trackScreen dedupe, and SDK errors swallowed.
+ * properties, trackOnce / trackScreen dedupe, SDK errors swallowed, and the
+ * `signup_flow` super-property's lifetime (jits-643p.24).
  */
 import { posthogMock } from "../../support/posthog-mock";
+import { readAnalyticsConfig } from "@/lib/analytics/config";
+import { resetAnalyticsIfIdentified } from "@/lib/analytics/client";
 
 jest.mock("posthog-react-native", () => require("../../support/posthog-mock").posthogModule());
 
@@ -29,9 +32,11 @@ import {
   __resetAnalyticsForTests,
   flushAnalytics,
   identifyAthlete,
+  getSignupFlowProperty,
   initAnalytics,
   isAnalyticsEnabled,
   resetAnalytics,
+  setSignupFlowProperty,
   track,
   trackOnce,
   trackScreen,
@@ -66,6 +71,7 @@ beforeEach(() => {
   delete process.env.EXPO_PUBLIC_POSTHOG_KEY;
   delete process.env.EXPO_PUBLIC_POSTHOG_HOST;
   delete process.env.EXPO_PUBLIC_POSTHOG_DEV;
+  delete process.env.EXPO_PUBLIC_APP_ENV;
 });
 
 afterAll(() => {
@@ -310,5 +316,230 @@ describe("enabled", () => {
     enableRelease();
     await flushAnalytics();
     expect(only().flush).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("readAnalyticsConfig in a staging-labelled release (the production binary, jits-643p.24)", () => {
+  // Production builds ship EXPO_PUBLIC_APP_ENV=staging (CLAUDE.md): the label
+  // must never switch analytics off.
+  const REAL_LOOKING_KEY = "phc_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0U1v";
+
+  it("is enabled with a real-looking key, __DEV__ false and the staging label", () => {
+    g.__DEV__ = false;
+    process.env.EXPO_PUBLIC_APP_ENV = "staging";
+    mockExtra.APP_ENV = "staging";
+    mockExtra.POSTHOG_KEY = REAL_LOOKING_KEY;
+    expect(readAnalyticsConfig()).toEqual({ enabled: true, key: REAL_LOOKING_KEY, host: "https://us.i.posthog.com" });
+    initAnalytics();
+    expect(isAnalyticsEnabled()).toBe(true);
+    expect(only().key).toBe(REAL_LOOKING_KEY);
+    expect(only().register).toHaveBeenCalledWith(expect.objectContaining({ app_env_label: "staging" }));
+  });
+});
+
+describe("signup_flow super-property (jits-643p.24)", () => {
+  const PENDING = { athleteId: "a1", status: "pending", platformRole: null, isBot: false };
+  const ACTIVE = { ...PENDING, status: "active" };
+
+  it("registers the decided flow once, ordered on the identity chain, and dedupes repeats", async () => {
+    enableRelease();
+    const c = only();
+    c.register.mockClear();
+    setSignupFlowProperty("gk");
+    setSignupFlowProperty("gk");
+    await flushAnalytics();
+    expect(c.register.mock.calls).toEqual([[{ signup_flow: "gk" }]]);
+    expect(getSignupFlowProperty()).toBe("gk");
+    setSignupFlowProperty("legacy");
+    await flushAnalytics();
+    expect(c.register).toHaveBeenLastCalledWith({ signup_flow: "legacy" });
+  });
+
+  it("a decision made before init rides the first super-property registration", () => {
+    setSignupFlowProperty("legacy");
+    enableRelease();
+    expect(only().register).toHaveBeenCalledWith(expect.objectContaining({ app_channel: "production", signup_flow: "legacy" }));
+  });
+
+  it("is kept through identify for an athlete seen pending, including activation in the same run", async () => {
+    enableRelease();
+    const c = only();
+    setSignupFlowProperty("gk");
+    identifyAthlete(PENDING);
+    identifyAthlete(ACTIVE);
+    await flushAnalytics();
+    expect(getSignupFlowProperty()).toBe("gk");
+    expect(c.unregister).not.toHaveBeenCalled();
+  });
+
+  it("is dropped when an athlete never seen pending signs in (an existing athlete on Welcome)", async () => {
+    enableRelease();
+    const c = only();
+    setSignupFlowProperty("gk");
+    identifyAthlete(ACTIVE);
+    await flushAnalytics();
+    expect(getSignupFlowProperty()).toBeNull();
+    expect(c.unregister).toHaveBeenCalledWith("signup_flow");
+  });
+
+  it("ignores a decision that resolves after an existing athlete is identified (stale decision race)", async () => {
+    enableRelease();
+    const c = only();
+    c.register.mockClear();
+    identifyAthlete(ACTIVE);
+    setSignupFlowProperty("gk");
+    await flushAnalytics();
+    expect(getSignupFlowProperty()).toBeNull();
+    expect(c.register).not.toHaveBeenCalledWith(expect.objectContaining({ signup_flow: expect.anything() }));
+    expect(c.unregister).toHaveBeenCalledWith("signup_flow");
+  });
+
+  it("removes a value persisted by an earlier runtime when an active athlete is identified on launch", async () => {
+    posthogMock().__behaviour.persistedDistinctId = "a1";
+    enableRelease();
+    const c = only();
+    expect(getSignupFlowProperty()).toBeNull();
+    identifyAthlete(ACTIVE);
+    await flushAnalytics();
+    expect(c.unregister).toHaveBeenCalledTimes(1);
+    expect(c.unregister).toHaveBeenCalledWith("signup_flow");
+    expect(c.unregister.mock.invocationCallOrder[0]).toBeLessThan(c.identify.mock.invocationCallOrder[0]);
+  });
+
+  it("an identify with a changed person property for the same existing athlete unregisters once", async () => {
+    enableRelease();
+    const c = only();
+    identifyAthlete(ACTIVE);
+    identifyAthlete({ ...ACTIVE, platformRole: "admin" });
+    await flushAnalytics();
+    expect(c.unregister).toHaveBeenCalledTimes(1);
+  });
+
+  it("a pending athlete who activates keeps later decisions too", async () => {
+    enableRelease();
+    const c = only();
+    identifyAthlete(PENDING);
+    setSignupFlowProperty("legacy");
+    identifyAthlete(ACTIVE);
+    setSignupFlowProperty("gk");
+    await flushAnalytics();
+    expect(getSignupFlowProperty()).toBe("gk");
+    expect(c.unregister).not.toHaveBeenCalled();
+  });
+
+  it("decisions are accepted again once the existing athlete signs out", async () => {
+    enableRelease();
+    const c = only();
+    identifyAthlete(ACTIVE);
+    await flushAnalytics();
+    resetAnalyticsIfIdentified();
+    setSignupFlowProperty("gk");
+    await flushAnalytics();
+    expect(c.reset).toHaveBeenCalledTimes(1);
+    expect(getSignupFlowProperty()).toBe("gk");
+    expect(c.register).toHaveBeenLastCalledWith({ signup_flow: "gk" });
+  });
+
+  it("a pending identify requested after resetAnalytics (before its op runs) is not forgotten", async () => {
+    enableRelease();
+    const c = only();
+    identifyAthlete(PENDING);
+    await flushAnalytics();
+    resetAnalytics();
+    setSignupFlowProperty("gk");
+    identifyAthlete({ ...PENDING, athleteId: "a2" });
+    await flushAnalytics();
+    c.unregister.mockClear();
+    identifyAthlete({ ...ACTIVE, athleteId: "a2" });
+    await flushAnalytics();
+    expect(getSignupFlowProperty()).toBe("gk");
+    expect(c.unregister).not.toHaveBeenCalled();
+  });
+
+  it("resetAnalyticsIfIdentified forgets only the athletes known when it was requested", async () => {
+    enableRelease();
+    const c = only();
+    identifyAthlete(PENDING);
+    await flushAnalytics();
+    resetAnalyticsIfIdentified();
+    setSignupFlowProperty("gk");
+    identifyAthlete({ ...PENDING, athleteId: "a2" });
+    await flushAnalytics();
+    expect(c.reset).toHaveBeenCalledTimes(1);
+    c.unregister.mockClear();
+    identifyAthlete({ ...ACTIVE, athleteId: "a2" });
+    await flushAnalytics();
+    expect(getSignupFlowProperty()).toBe("gk");
+    expect(c.unregister).not.toHaveBeenCalled();
+    // a1 was forgotten by the sign-out: seen again as active, it is an existing athlete.
+    identifyAthlete(ACTIVE);
+    await flushAnalytics();
+    expect(getSignupFlowProperty()).toBeNull();
+    expect(c.unregister).toHaveBeenCalledWith("signup_flow");
+  });
+
+  it("is cleared by a sign-out reset and not re-registered", async () => {
+    enableRelease();
+    const c = only();
+    setSignupFlowProperty("gk");
+    identifyAthlete(PENDING);
+    await flushAnalytics();
+    c.register.mockClear();
+    resetAnalytics();
+    await flushAnalytics();
+    expect(c.reset).toHaveBeenCalledTimes(1);
+    expect(getSignupFlowProperty()).toBeNull();
+    expect(c.register).toHaveBeenCalledTimes(1);
+    expect(c.register.mock.calls[0][0]).not.toHaveProperty("signup_flow");
+  });
+
+  it("a decision made after the reset was requested survives it", async () => {
+    enableRelease();
+    const c = only();
+    identifyAthlete(PENDING);
+    await flushAnalytics();
+    c.register.mockClear();
+    resetAnalytics();
+    setSignupFlowProperty("gk");
+    await flushAnalytics();
+    expect(getSignupFlowProperty()).toBe("gk");
+    expect(c.register).toHaveBeenLastCalledWith({ signup_flow: "gk" });
+    expect(c.reset.mock.invocationCallOrder[0]).toBeLessThan(c.register.mock.invocationCallOrder[c.register.mock.calls.length - 1]);
+  });
+
+  it("is re-registered after the shared-device reset inside identify", async () => {
+    posthogMock().__behaviour.persistedDistinctId = "someone-else";
+    enableRelease();
+    const c = only();
+    setSignupFlowProperty("gk");
+    await flushAnalytics();
+    c.register.mockClear();
+    identifyAthlete(PENDING);
+    await flushAnalytics();
+    expect(c.reset).toHaveBeenCalledTimes(1);
+    expect(c.register).toHaveBeenCalledWith(expect.objectContaining({ app_channel: "production", signup_flow: "gk" }));
+    expect(c.identify).toHaveBeenCalledWith("a1", expect.anything());
+  });
+
+  it("an anonymous sign-out (no athlete row yet) keeps the person and their flow", async () => {
+    enableRelease();
+    const c = only();
+    setSignupFlowProperty("gk");
+    resetAnalyticsIfIdentified();
+    await flushAnalytics();
+    expect(c.reset).not.toHaveBeenCalled();
+    expect(getSignupFlowProperty()).toBe("gk");
+  });
+
+  it("an identified sign-out through resetAnalyticsIfIdentified clears it", async () => {
+    enableRelease();
+    const c = only();
+    setSignupFlowProperty("gk");
+    identifyAthlete(PENDING);
+    await flushAnalytics();
+    resetAnalyticsIfIdentified();
+    await flushAnalytics();
+    expect(c.reset).toHaveBeenCalledTimes(1);
+    expect(getSignupFlowProperty()).toBeNull();
   });
 });
