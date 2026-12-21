@@ -291,7 +291,9 @@ export interface ResumableUploadOptions {
   onUploadUrl?: (uploadUrl: string) => void;
   /**
    * Receives an abort function for the in-flight upload, so a superseding
-   * recording on the same match can cut this one short.
+   * recording on the same match can cut this one short. Safe to call at any
+   * time, even synchronously from this callback before the upload starts:
+   * once aborted, the upload never sends another request.
    */
   onAbortHandle?: (abort: () => void) => void;
 }
@@ -340,15 +342,22 @@ export async function uploadFileResumable({
   // A holder rather than a bare `let`: the only writer is a callback, and
   // TypeScript's control-flow analysis narrows an unassigned `let` to
   // `never` at the `finally`.
-  const opened: { source: { close: () => void } | null } = { source: null };
+  const opened: { source: { close: () => void } | null; done: boolean } = { source: null, done: false };
   try {
     await runTusUpload();
   } finally {
+    opened.done = true;
     opened.source?.close();
   }
 
   function runTusUpload(): Promise<void> {
     return new Promise<void>((resolve, reject) => {
+      // tus's `abort()` only stops a request already open, and `start()`
+      // clears its aborted flag once the file is open, so an abort that lands
+      // before the first request (or between requests) would let the upload
+      // carry on with nobody driving it: bytes sent twice to one URL, a 409
+      // for the next attempt. Every request checks this first instead.
+      let aborted = false;
       const upload = new Upload(file as unknown as File, {
         endpoint,
         uploadUrl: uploadUrl ?? undefined,
@@ -383,7 +392,12 @@ export async function uploadFileResumable({
         urlStorage: new AsyncStorageUrlStorage(),
         fileReader: new ExpoFileReader((source) => {
           opened.source = source;
+          // Opened after an abort already settled this call: nobody else will close it.
+          if (opened.done) source.close();
         }),
+        onBeforeRequest: () => {
+          if (aborted) throw new Error("Upload aborted");
+        },
         onUploadUrlAvailable: () => {
           if (upload.url) onUploadUrl?.(upload.url);
         },
@@ -394,6 +408,7 @@ export async function uploadFileResumable({
       });
 
       onAbortHandle?.(() => {
+        aborted = true;
         // `false` keeps the partial upload on the server so a later attempt
         // can still resume it; terminating would throw away real bytes.
         void upload.abort(false).catch(() => undefined);

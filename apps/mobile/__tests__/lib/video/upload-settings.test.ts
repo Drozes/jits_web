@@ -48,7 +48,11 @@ import {
   UPLOAD_STALL_TIMEOUT_MS,
 } from "@/lib/video/video-upload-manager";
 
-/** The body jr_be's get_upload_settings() returns with no override (jr_be-yut8.1). */
+/**
+ * The body jr_be's get_upload_settings() returns with no override
+ * (jr_be-yut8.1): a literal copy of `_upload_settings_defaults()`, in its key
+ * order, plus `is_staff`. Keep it in step with the backend.
+ */
 const SERVER_DEFAULTS = {
   stall_timeout_ms: 120000,
   stall_check_interval_ms: 15000,
@@ -57,10 +61,12 @@ const SERVER_DEFAULTS = {
   parked_retry_initial_ms: 120000,
   parked_retry_max_ms: 600000,
   transient_retry_budget: 6,
+  ack_timeout_ms: 120000,
   restart_on_network_type_change: false,
   background_upload_enabled: false,
   background_upload_staff_only: true,
   background_upload_allow_cellular: true,
+  tus_direct_storage_host: false,
   is_staff: false,
 };
 
@@ -164,8 +170,11 @@ describe("parseUploadSettings", () => {
     ["stall_timeout_ms", "stallTimeoutMs", 99_999_999, 1_800_000],
     ["stall_check_interval_ms", "stallCheckIntervalMs", 0, 1_000],
     ["stall_check_interval_ms", "stallCheckIntervalMs", 10_000_000, 300_000],
-    ["ack_timeout_ms", "ackTimeoutMs", -5, 15_000],
-    ["ack_timeout_ms", "ackTimeoutMs", 1e12, 1_800_000],
+    // The server's own range (jr_be get_upload_settings: 5000..600000).
+    ["ack_timeout_ms", "ackTimeoutMs", -5, 5_000],
+    ["ack_timeout_ms", "ackTimeoutMs", 1e12, 600_000],
+    ["ack_timeout_ms", "ackTimeoutMs", 5_000, 5_000],
+    ["ack_timeout_ms", "ackTimeoutMs", 600_000, 600_000],
     ["fast_retry_attempts", "fastRetryAttempts", 0, 1],
     ["fast_retry_attempts", "fastRetryAttempts", 500, 50],
     ["fast_retry_max_delay_ms", "fastRetryMaxDelayMs", 10, 1_000],

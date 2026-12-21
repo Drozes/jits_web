@@ -158,6 +158,7 @@ import {
   uploadFileResumable,
   writeMatchVideoRow,
 } from "@/lib/video/upload-recording";
+import { ExpoFileSource } from "@/lib/video/tus-rn-shims";
 
 const BASE = {
   fileUri: "file://clip.mp4",
@@ -317,6 +318,54 @@ describe("uploadFileResumable", () => {
     // `abort(false)` rather than `abort(true)`: terminating would delete
     // real bytes the next attempt could have resumed from.
     expect(mockUploads[0].abort).toHaveBeenCalledWith(false);
+  });
+
+  it("an abort before (or between) requests stops every later request", async () => {
+    // tus's own abort() only stops an open request, and start() clears its
+    // aborted flag once the file is open: without this guard an abort that
+    // lands while the session is resolving (stall watchdog) or between
+    // requests lets the upload run on with nobody driving it.
+    let abort: (() => void) | null = null;
+    const settled = uploadFileResumable({
+      ...BASE,
+      onAbortHandle: (a) => {
+        abort = a;
+        // Synchronously, before start(): the earliest an abort can land.
+        a();
+      },
+    });
+    await expect(settled).rejects.toThrow(/aborted/i);
+    expect(abort).not.toBeNull();
+    const beforeRequest = mockUploads[0].options.onBeforeRequest as () => void;
+    expect(() => beforeRequest()).toThrow(/aborted/i);
+  });
+
+  it("lets every request through while not aborted", async () => {
+    mockOnStart.current = (u) => {
+      (u.options.onBeforeRequest as () => void)();
+      (u.options.onSuccess as () => void)();
+    };
+    await expect(uploadFileResumable(BASE)).resolves.toBeUndefined();
+  });
+
+  it("closes a file source that opens only after an abort settled the call", async () => {
+    // start() opens the file asynchronously; an abort can settle the call
+    // first, after its own close already ran, so the late source is closed
+    // as it opens instead of leaking a native handle.
+    const closeSpy = jest.spyOn(ExpoFileSource.prototype, "close").mockImplementation(() => undefined);
+    try {
+      let abort: (() => void) | null = null;
+      mockOnStart.current = () => abort?.();
+      await expect(uploadFileResumable({ ...BASE, onAbortHandle: (a) => (abort = a) })).rejects.toThrow(/aborted/i);
+      expect(closeSpy).not.toHaveBeenCalled();
+      const reader = mockUploads[0].options.fileReader as {
+        openFile: (input: unknown, chunk: number) => Promise<unknown>;
+      };
+      await reader.openFile({ uri: "file://clip.mp4", size: 10 }, 1);
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      closeSpy.mockRestore();
+    }
   });
 
   it("closes the file source even when the upload fails", async () => {

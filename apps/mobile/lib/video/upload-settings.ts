@@ -89,11 +89,16 @@ type NumberKey = {
 }[keyof UploadSettings];
 type BooleanKey = Exclude<keyof UploadSettings, NumberKey>;
 
-/** Server key, client key, and the clamp range. Ranges match or sit inside the server's. */
+/**
+ * Server key, client key, and the clamp range. Each range is the server's own
+ * (jr_be `get_upload_settings()`), so any value the server can serve is used
+ * as served; the clamp only guards a body from some other source. The one
+ * exception is `fast_retry_attempts`, whose floor is 1 here (0 on the server).
+ */
 const NUMBER_KEYS: readonly (readonly [string, NumberKey, number, number])[] = [
   ["stall_timeout_ms", "stallTimeoutMs", 15_000, 1_800_000],
   ["stall_check_interval_ms", "stallCheckIntervalMs", 1_000, 300_000],
-  ["ack_timeout_ms", "ackTimeoutMs", 15_000, 1_800_000],
+  ["ack_timeout_ms", "ackTimeoutMs", 5_000, 600_000],
   // At least one attempt, or a run would park without trying.
   ["fast_retry_attempts", "fastRetryAttempts", 1, 50],
   ["fast_retry_max_delay_ms", "fastRetryMaxDelayMs", 1_000, 3_600_000],
