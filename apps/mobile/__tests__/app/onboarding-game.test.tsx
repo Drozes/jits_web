@@ -122,6 +122,7 @@ describe("missing gender (owner decision 2026-12-18)", () => {
     expect(isDimmed()).toBe(true);
     expect(screen.queryByText(GAME_COPY.genderError)).toBeNull();
     expect(screen.getByTestId("game-gender-M").props.accessibilityHint).toBeUndefined();
+    expect(screen.getByTestId("game-gender-M").props.accessibilityLabel).toBe("Male");
 
     fireEvent.press(screen.getByTestId("onboarding-game-continue"));
     expect(screen.getByText(GAME_COPY.genderError)).toBeTruthy();
@@ -130,9 +131,12 @@ describe("missing gender (owner decision 2026-12-18)", () => {
     expect(a11yFocus.mock.calls[0][1]).toBe("focus");
     expect(textFocus).not.toHaveBeenCalled();
     expect(dismiss).toHaveBeenCalledTimes(1);
-    // Every segment reads the error, and draws the negative edge.
+    // Every segment's label carries the error (heard with VoiceOver hints off
+    // too), its hint adds only "Required", and it draws the negative edge.
+    expect(screen.getByTestId("game-gender-M").props.accessibilityLabel).toBe("Male, Pick one to continue");
+    expect(screen.getByTestId("game-gender-F").props.accessibilityLabel).toBe("Female, Pick one to continue");
     for (const id of ["game-gender-M", "game-gender-F"]) {
-      expect(screen.getByTestId(id).props.accessibilityHint).toBe(GAME_COPY.genderRequiredHint);
+      expect(screen.getByTestId(id).props.accessibilityHint).toBe("Required");
       expect(screen.getByTestId(id).props.className).toContain("border-negative");
     }
     // Every tap moves focus again.
@@ -180,20 +184,27 @@ describe("missing gender (owner decision 2026-12-18)", () => {
       expect(screen.getByTestId(id).props.accessibilityHint).toBeUndefined();
       expect(screen.getByTestId(id).props.className).not.toContain("border-negative");
     }
+    expect(screen.getByTestId("game-gender-M").props.accessibilityLabel).toBe("Male");
+    expect(screen.getByTestId("game-gender-F").props.accessibilityLabel).toBe("Female");
     expect(isDimmed()).toBe(false);
     fireEvent.press(screen.getByTestId("onboarding-game-continue"));
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/onboarding/train"));
     expect(mockUpdate).toHaveBeenCalledWith({}, "a1", { gender: "M", current_weight: 145, instagram_handle: null });
   });
 
-  it("iOS: the gender error line is not announced (the focused segment's hint carries it)", () => {
+  it("iOS: the error is spoken once per tap, by the focus move onto the segment whose label carries it (no announcement on top)", () => {
     syncFrames();
-    jest.spyOn(RN.AccessibilityInfo, "sendAccessibilityEvent").mockImplementation(() => {});
+    const a11yFocus = jest.spyOn(RN.AccessibilityInfo, "sendAccessibilityEvent").mockImplementation(() => {});
     const announce = jest.spyOn(RN.AccessibilityInfo, "announceForAccessibility").mockImplementation(() => {});
     render(<OnboardingGameScreen />);
     fireEvent.changeText(weight(), "145");
     fireEvent.press(screen.getByTestId("onboarding-game-continue"));
     expect(screen.getByTestId("game-gender-error").props.accessibilityRole).toBe("alert");
+    expect(a11yFocus).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("game-gender-M").props.accessibilityLabel).toBe("Male, Pick one to continue");
+    // A second tap: one more focus move, still no announcement.
+    fireEvent.press(screen.getByTestId("onboarding-game-continue"));
+    expect(a11yFocus).toHaveBeenCalledTimes(2);
     expect(announce).not.toHaveBeenCalled();
   });
 
@@ -219,7 +230,8 @@ describe("missing gender (owner decision 2026-12-18)", () => {
       expect(setFocus).toHaveBeenCalledWith(42);
       expect(send).not.toHaveBeenCalled();
       expect(screen.getByTestId("game-gender-error").props.accessibilityLiveRegion).toBe("none");
-      expect(screen.getByTestId("game-gender-M").props.accessibilityHint).toBe(GAME_COPY.genderRequiredHint);
+      expect(screen.getByTestId("game-gender-M").props.accessibilityLabel).toBe("Male, Pick one to continue");
+      expect(screen.getByTestId("game-gender-M").props.accessibilityHint).toBe("Required");
     } finally {
       Object.defineProperty(rn, "findNodeHandle", realHandle);
       Object.defineProperty(RN.Platform, "OS", { value: original, configurable: true });

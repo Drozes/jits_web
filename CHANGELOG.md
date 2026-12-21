@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Mobile: required-field errors reach VoiceOver with hints off (epic jits-643p, bead jits-643p.20)
+
+**Fixed**
+- Your game's Gender and the Agreement boxes carried their required-field error only in the focused control's `accessibilityHint`, so with VoiceOver "Speak Hints" off nothing was heard. The error is now folded into the label ("Male, Pick one to continue"; "I accept the injury waiver and release (Section 5), Tick both boxes to continue") and the hint reads only "Required", so the error is never said twice. Visible copy is unchanged, and there is still no announcement (the focus move reads the label once per failed tap; an announcement on top would be cut off or repeat it).
+- Kit: `SegmentedControl` (`apps/mobile/components/ui/elo-system/segmented-control.tsx`) replaces its `accessibilityHint` prop with `accessibilityError`, folded into every segment's label with a "Required" hint; `ConsentRow` does the same for a missed box (`CONSENT_COPY.requiredHint` and `GAME_COPY.genderRequiredHint` are removed). New `apps/mobile/lib/a11y/error-label.ts` (`labelWithError`, `REQUIRED_HINT`). Only the G·K signup screens use these components; the weight unit control on Your game passes no error and reads as before, and the legacy signup flow does not use them.
+- Docs: `specs/signup-gk/spec.md` (row 3), `design/system/project/components/ConsentBlock/README.md`, `tools/qa/signup-gk/RUNBOOK.md` (GA-02b, AX-04). Tests: `onboarding-game`, `onboarding-kit`, `signup-kit`.
+
 ### Tools: PostHog business dashboards as code (bead jits-37xe)
 
 **Added**

@@ -5,6 +5,7 @@ import { SelectCheck } from "@/components/ui/elo-system/selection";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 import { cn } from "@/lib/cn";
 import { CONSENT_COPY } from "@/components/onboarding/consent-copy";
+import { REQUIRED_HINT, labelWithError } from "@/lib/a11y/error-label";
 
 export interface ConsentAction {
   name: string;
@@ -17,7 +18,11 @@ export interface ConsentRowProps {
   onToggle: () => void;
   /** The whole sentence, read as the checkbox's label. */
   accessibilityLabel: string;
-  /** Unticked after a tap on the CTA: negative box and row edge, and the "Required" hint. */
+  /**
+   * Unticked after a tap on the CTA: negative box and row edge, the error in
+   * the label ("I agree to ..., Tick both boxes to continue", heard with
+   * hints off too) and a "Required" hint that does not repeat it.
+   */
   missed: boolean;
   position: "top" | "bottom";
   /** Links inside the label, offered to VoiceOver / TalkBack as custom actions. */
@@ -43,9 +48,9 @@ export const ConsentRow = React.forwardRef<RNView, ConsentRowProps>(function Con
       testID={testID}
       onPress={onToggle}
       accessibilityRole="checkbox"
-      accessibilityLabel={accessibilityLabel}
+      accessibilityLabel={labelWithError(accessibilityLabel, missed ? CONSENT_COPY.error : null)}
       accessibilityState={{ checked }}
-      accessibilityHint={missed ? CONSENT_COPY.requiredHint : undefined}
+      accessibilityHint={missed ? REQUIRED_HINT : undefined}
       accessibilityActions={actions?.map(({ name, label }) => ({ name, label }))}
       onAccessibilityAction={(e) => actions?.find((a) => a.name === e.nativeEvent.actionName)?.run()}
       className={cn(

@@ -10,14 +10,15 @@ export interface GroupErrorLineProps {
   /**
    * iOS: announce the message when it appears or changes (default true).
    * Pass false when the screen moves VoiceOver focus to the failing control
-   * and that control's hint carries the error (`ConsentBlock`): an
-   * announcement would be cut off by the focus move.
+   * and that control's label carries the error (`ConsentBlock`, Your game's
+   * Gender): an announcement would be cut off by the focus move, or read
+   * the error twice.
    */
   announce?: boolean;
   /**
    * Android: keep the assertive live region (default true). Pass false when
-   * the screen moves TalkBack focus to a control whose hint already says the
-   * error (`ConsentBlock`), so the message is not read twice. iOS has no live
+   * the screen moves TalkBack focus to a control whose label already says
+   * the error (`ConsentBlock`, Your game's Gender), so it is not read twice. iOS has no live
    * regions, so this changes nothing there.
    */
   liveRegion?: boolean;

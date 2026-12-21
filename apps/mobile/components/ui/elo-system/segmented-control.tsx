@@ -2,6 +2,7 @@ import * as React from "react";
 import { Text, View, type View as RNView } from "react-native";
 import { StatePressable } from "@/components/ui/state-pressable";
 import { SelectCheck, selectionSurface } from "@/components/ui/elo-system/selection";
+import { REQUIRED_HINT, labelWithError } from "@/lib/a11y/error-label";
 import { haptics } from "@/lib/motion";
 import { cn } from "@/lib/cn";
 import { useThemedTokens } from "@/lib/theme/use-theme";
@@ -22,11 +23,13 @@ export interface SegmentedControlProps<T extends string> {
   /** Draws every segment's edge in `negative` (a missing required choice). */
   invalid?: boolean;
   /**
-   * Read on every segment after its label (a missing required choice:
-   * "Required. Pick one to continue"), for a screen that moves screen reader
-   * focus to the group instead of announcing its error line.
+   * A missing required choice's error ("Pick one to continue"), for a screen
+   * that moves screen reader focus to the group instead of announcing its
+   * error line. It is folded into every segment's label ("Male, Pick one to
+   * continue"), so it is heard with hints off too, and the hint reads only
+   * "Required" (never the error a second time).
    */
-  accessibilityHint?: string;
+  accessibilityError?: string | null;
   /** The first segment, for a screen that moves screen reader focus to the group. */
   firstOptionRef?: React.Ref<RNView>;
   testID?: string;
@@ -39,7 +42,7 @@ export interface SegmentedControlProps<T extends string> {
  * never red). VoiceOver: a radiogroup of radios with `checked`.
  */
 export function SegmentedControl<T extends string>(props: SegmentedControlProps<T>) {
-  const { options, value, onChange, label, invalid, accessibilityHint, firstOptionRef, testID } = props;
+  const { options, value, onChange, label, invalid, accessibilityError, firstOptionRef, testID } = props;
   const tokens = useThemedTokens();
   return (
     <View testID={testID} accessibilityRole="radiogroup" accessibilityLabel={label} className="flex-row gap-2">
@@ -52,9 +55,9 @@ export function SegmentedControl<T extends string>(props: SegmentedControlProps<
             dim
             testID={testID ? `${testID}-${o.value}` : undefined}
             accessibilityRole="radio"
-            accessibilityLabel={o.label}
+            accessibilityLabel={labelWithError(o.label, accessibilityError)}
             accessibilityState={{ checked: on }}
-            accessibilityHint={accessibilityHint}
+            accessibilityHint={accessibilityError ? REQUIRED_HINT : undefined}
             onPress={() => {
               if (on) return;
               haptics.select();

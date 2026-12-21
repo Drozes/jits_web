@@ -50,7 +50,7 @@ None.
 
 - Each row is a `checkbox` with `checked`, labelled with its whole sentence.
 - The Terms row offers "Open the Terms of Service" and "Open the Privacy Policy" as accessibility actions, since a screen reader treats the row as one control. Links inside the label and the plate are `link`s.
-- On every failed tap, focus moves to the first unticked box after the frame that draws the error (`focusForAccessibility` in `apps/mobile/lib/a11y/focus.ts`: iOS `sendAccessibilityEvent(ref, "focus")`, Android `setAccessibilityFocus(findNodeHandle(ref))`). A missed box's hint is "Required. Tick both boxes to continue", so the error is read where focus lands.
+- On every failed tap, focus moves to the first unticked box after the frame that draws the error (`focusForAccessibility` in `apps/mobile/lib/a11y/focus.ts`: iOS `sendAccessibilityEvent(ref, "focus")`, Android `setAccessibilityFocus(findNodeHandle(ref))`). A missed box's label carries the error after its sentence ("I accept the injury waiver and release (Section 5), Tick both boxes to continue") and its hint is "Required", so the error is read where focus lands even with VoiceOver hints off, and never twice.
 - The error line is an alert. It stays mounted and only its text changes. It makes no separate announcement here on either platform: on iOS `announce={false}` (the focus move would cut it off) and on Android `liveRegion={false}` (TalkBack would read it, then read it again in the focused box's hint). The focused box's hint carries the error.
 - The CTA stays tappable while unticked (dimmed, never silently dead), so a tap can explain what is missing.
 

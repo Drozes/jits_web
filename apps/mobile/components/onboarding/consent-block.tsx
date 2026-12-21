@@ -28,9 +28,10 @@ export interface ConsentBlockProps {
  * "Section 5" link, then the two required boxes. Once `errorAttempt` is
  * above 0, each unticked box and its row edge go `negative`, "Tick both
  * boxes to continue" shows as an alert, and on every failed tap focus moves
- * to the first unticked box, whose hint reads "Required. Tick both boxes to
- * continue" (so neither the iOS announcement nor the Android live region
- * reads the error a second time).
+ * to the first unticked box, whose label carries the error ("I accept the
+ * injury waiver and release (Section 5), Tick both boxes to continue", hint
+ * "Required"), so it is heard with VoiceOver hints off too; neither an iOS
+ * announcement nor an Android live region reads it a second time.
  */
 export function ConsentBlock({ termsChecked, waiverChecked, onToggleTerms, onToggleWaiver, errorAttempt, lang }: ConsentBlockProps) {
   const router = useRouter();
