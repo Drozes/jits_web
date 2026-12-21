@@ -89,10 +89,11 @@ interface UseSetupSubmitArgs {
  *      keeps the athlete on the step with inline copy; the profile is saved,
  *      and a retry is safe (the call is idempotent, and a row inserted by a
  *      failed attempt is updated, not inserted again).
- *   4. For a picked gym only, sets its Instagram handle via
- *      `set_gym_instagram_handle` AFTER step 3 (a member may only fill the
- *      handle of their own gym). A failure or `applied: false` is non-blocking
- *      and reported with the final toast. A new gym's handle went in step 3.
+ *   4. For a picked gym whose manager (or a platform admin) is submitting,
+ *      sets its Instagram handle via `set_gym_instagram_handle` AFTER step 3;
+ *      a member never writes it (`planGymInstagramWrite`, jits-643p.9). A
+ *      failure or `applied: false` is non-blocking and reported with the
+ *      final toast. A new gym's handle went in step 3.
  *   5. Records the waiver acknowledgement, verifies the trigger flipped status
  *      to `active`, then calls `refreshAthlete()` before routing.
  * A second tap while a submit runs is ignored.

@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Mobile: gym Instagram is managers and admins only (epic jits-643p, bead jits-643p.9)
+
+**Changed**
+- `apps/mobile/lib/profile-setup/gym-instagram.ts`: only a gym's managers and platform admins set, change or clear an existing gym's Instagram handle (owner decision 2026-12-21: "Let not allow the first-member to set it. Unless that member is adding it as a brandnew gym. After that only managers of the gym or admin/founder on the platform."). For a plain member, `gymInstagramField` shows a stored handle read-only (helper "Already set for your gym. Only a gym manager can change it.") and hides the field when the gym has no handle or its handle is still being read; `planGymInstagramWrite` never returns a write for a non-manager. This reverses the old "a member may fill a blank handle" rule (jr_be-ahn.3); the backend `set_gym_instagram_handle` change ships separately in jr_be.
+- Applies to Where you train (`app/onboarding/train.tsx`), the old setup wizard and Edit Profile (`components/profile-setup/setup-wizard.tsx` and `training-step.tsx`, both read the same helper; neither file is edited). The old-wizard behaviour change is an approved exception to PM4, like the jits-643p.18 one: the owner made the rule platform-wide, so the old screens follow it too. With the flag off the only change is that a member no longer gets an editable Gym Instagram field on an existing gym.
+- Unchanged: both New gym sheets (`components/profile-setup/new-gym-sheet.tsx`, `components/onboarding/new-gym-sheet-gk.tsx`) keep their Instagram field, so the creator of a brand-new gym still sets its handle through `set_my_home_gym`.
+- Web (`apps/web`) has no member-editable gym Instagram field, so nothing changed there.
+- Doc comments in `lib/profile-setup/use-setup-submit.ts`, `lib/profile-setup/use-picked-gym-handle.ts` and `packages/shared/src/api/mutations.ts` (`setGymInstagramHandle`) describe the new rule. `specs/signup-gk/spec.md` (row 4, PM4 exception) and `tools/qa/signup-gk/RUNBOOK.md` (TR-04 rewritten, new TR-04b, TR-04c, TR-04d) updated.
+
+**Added (tests)**
+- `apps/mobile/__tests__/lib/profile-setup/validation.test.ts`: member with a handle (read-only, no write), member with none or an unknown handle (hidden, no write), a hand-built editable field for a non-manager still writes nothing, manager and admin set, change and clear, a manager of another gym is a member there.
+- `apps/mobile/__tests__/app/onboarding-train.test.tsx`: the same cases through the real screen and Finish, plus a member creating a brand-new gym still sends its handle in `set_my_home_gym`.
+- `apps/mobile/__tests__/lib/onboarding/use-finish-signup.test.tsx`, `__tests__/lib/profile-setup/use-setup-submit.test.ts`, `__tests__/components/profile-setup/picked-gym-handle.test.tsx` and `setup-steps.test.tsx` (old wizard parity): member cases now assert no field and no write; manager and admin cases cover set, change and clear, including Edit Profile.
+
 ### Mobile: signup G·K Your game, a missing gender answers the tap (epic jits-643p, bead jits-643p.9)
 
 **Changed**

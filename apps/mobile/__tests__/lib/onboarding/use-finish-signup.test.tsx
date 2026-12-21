@@ -60,7 +60,7 @@ jest.mock("@/components/ui/toast", () => ({
 
 import { FINISH_COPY, useFinishSignup, type TrainValues } from "@/lib/onboarding/use-finish-signup";
 import { clearJustActivated, wasJustActivated } from "@/lib/onboarding/session";
-import type { GymInstagramField } from "@/lib/profile-setup/gym-instagram";
+import { gymInstagramField, type GymInstagramField } from "@/lib/profile-setup/gym-instagram";
 import { DEFER_PUSH_KEY, isPushDeferred } from "@/lib/invites/pending-invite";
 import { DEVICE_WRITE_BUDGET_MS } from "@/lib/onboarding/settle-within";
 
@@ -209,9 +209,9 @@ it("a double tap sends one Finish", async () => {
   expect(mockReplace).toHaveBeenCalledTimes(1);
 });
 
-it("the Gym Instagram a member typed for a gym with none is written after the gym", async () => {
+it("a manager's Gym Instagram for their gym is written after the gym", async () => {
   mockSetGymInstagramHandle.mockResolvedValue({ ok: true, data: { applied: true, instagramHandle: "ronin" } });
-  const field: GymInstagramField = { visible: true, readOnly: false, storedHandle: null, canManage: false };
+  const field = gymInstagramField("g1", GYM, { managedGymIds: ["g1"], isAdmin: false });
   const { result } = setup(field);
   await act(async () => {
     await result.current.finish({ ...existing, gymInstagram: "@ronin" });
@@ -220,6 +220,18 @@ it("the Gym Instagram a member typed for a gym with none is written after the gy
   expect(mockSetMyHomeGym.mock.invocationCallOrder[0]).toBeLessThan(
     mockSetGymInstagramHandle.mock.invocationCallOrder[0],
   );
+  expect(mockReplace).toHaveBeenCalledWith("/onboarding/done");
+});
+
+it("a member never writes the Gym Instagram, even for a gym with none (jits-643p.9)", async () => {
+  const field = gymInstagramField("g1", GYM, { managedGymIds: [], isAdmin: false });
+  expect(field.visible).toBe(false);
+  const { result } = setup(field);
+  await act(async () => {
+    await result.current.finish({ ...existing, gymInstagram: "@ronin" });
+  });
+  expect(mockSetMyHomeGym).toHaveBeenCalledTimes(1);
+  expect(mockSetGymInstagramHandle).not.toHaveBeenCalled();
   expect(mockReplace).toHaveBeenCalledWith("/onboarding/done");
 });
 

@@ -45,8 +45,9 @@ jest.mock("@/lib/onboarding/use-onboarding-guard", () => ({
 }));
 let mockInviteGym: { ready: boolean; inviter: unknown } = { ready: true, inviter: null };
 jest.mock("@/lib/onboarding/use-invite-onboarding", () => ({ useTrainInviterGym: () => mockInviteGym }));
+let mockAccess: { isAdmin: boolean; managedGymIds: string[] } = { isAdmin: false, managedGymIds: [] };
 jest.mock("@/lib/onboarding/use-train-data", () => ({
-  useTrainData: () => ({ cities: [], access: { isAdmin: false, managedGymIds: [] } }),
+  useTrainData: () => ({ cities: [], access: mockAccess }),
 }));
 jest.mock("@/lib/profile-setup/signup-location/use-signup-location", () => ({
   // City's overlay open state is real React state, so a test can type a City.
@@ -152,6 +153,7 @@ beforeEach(() => {
   mockAthlete = PENDING;
   mockHasInvite = false;
   mockInviteGym = { ready: true, inviter: null };
+  mockAccess = { isAdmin: false, managedGymIds: [] };
   for (const k of Object.keys(mockHandlers)) delete mockHandlers[k];
   mockHandlers.search_gyms = () => ({ data: [gymRow("g1", "Ronin Grappling Academy", "ronin")], error: null });
   mockHandlers.preview_new_gym = () => ({ data: emptyPreview, error: null });
@@ -547,4 +549,100 @@ describe("invite path (jits-643p.8 S9, board GK-L-09 state 2)", () => {
 it("no invite: no banner", () => {
   render(<OnboardingTrainScreen />);
   expect(screen.queryByTestId("invite-banner")).toBeNull();
+});
+
+describe("Gym Instagram: only managers and admins edit an existing gym's (jits-643p.9)", () => {
+  async function pickG1(handle: string | null) {
+    mockHandlers.search_gyms = () => ({ data: [gymRow("g1", "Ronin Grappling Academy", handle)], error: null });
+    mockHandlers.set_my_home_gym = () => ({
+      data: { outcome: "set", gym: { id: "g1", name: "Ronin Grappling Academy", status: "active", city_label: TORONTO } },
+      error: null,
+    });
+    mockHandlers.set_gym_instagram_handle = (args) => ({
+      data: { gym_id: "g1", instagram_handle: args.p_handle || null, applied: true },
+      error: null,
+    });
+    render(<OnboardingTrainScreen />);
+    fireEvent.press(screen.getByTestId("train-gym"));
+    await waitFor(() => expect(calls("search_gyms").length).toBeGreaterThan(0));
+    await sleep(60);
+    fireEvent.press(screen.getByTestId("train-gym-option-g1"));
+  }
+
+  it("a member, gym with a handle: shown read-only with the manager copy, nothing written", async () => {
+    await pickG1("ronin");
+    const field = screen.getByTestId("train-gym-instagram");
+    expect(field.props.value).toBe("@ronin");
+    expect(field.props.editable).toBe(false);
+    expect(screen.getByText("Already set for your gym. Only a gym manager can change it.")).toBeTruthy();
+    await pressFinish();
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/onboarding/done"));
+    expect(calls("set_gym_instagram_handle")).toEqual([]);
+  });
+
+  it("a member, gym with no handle: no field, nothing written", async () => {
+    await pickG1(null);
+    expect(screen.queryByTestId("train-gym-instagram")).toBeNull();
+    await pressFinish();
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/onboarding/done"));
+    expect(calls("set_gym_instagram_handle")).toEqual([]);
+  });
+
+  it("the gym's manager sets a blank handle on Finish", async () => {
+    mockAccess = { isAdmin: false, managedGymIds: ["g1"] };
+    await pickG1(null);
+    const field = screen.getByTestId("train-gym-instagram");
+    expect(field.props.editable).toBe(true);
+    expect(screen.getByText("Optional.")).toBeTruthy();
+    fireEvent.changeText(field, "@Ronin.HQ");
+    await pressFinish();
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/onboarding/done"));
+    expect(calls("set_gym_instagram_handle")).toEqual([{ p_gym_id: "g1", p_handle: "ronin.hq" }]);
+  });
+
+  it("an admin changes an existing handle, and an unchanged one is not written", async () => {
+    mockAccess = { isAdmin: true, managedGymIds: [] };
+    await pickG1("ronin");
+    const field = screen.getByTestId("train-gym-instagram");
+    expect(field.props.value).toBe("@ronin");
+    expect(field.props.editable).toBe(true);
+    fireEvent.changeText(field, "@ronin.hq");
+    await pressFinish();
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/onboarding/done"));
+    expect(calls("set_gym_instagram_handle")).toEqual([{ p_gym_id: "g1", p_handle: "ronin.hq" }]);
+  });
+
+  it("a member creating a brand-new gym still sets its handle in the New gym sheet", async () => {
+    mockHandlers.set_my_home_gym = () => ({
+      data: { outcome: "created", gym: { id: "n1", name: "Ronin BJJ", status: "unlisted", city_label: TORONTO } },
+      error: null,
+    });
+    render(<OnboardingTrainScreen />);
+    fireEvent.press(screen.getByTestId("train-add-gym"));
+    await waitFor(() => expect(screen.getByTestId("new-gym-sheet")).toBeTruthy());
+    fireEvent.changeText(screen.getByTestId("new-gym-name"), "Ronin BJJ");
+    fireEvent.changeText(screen.getByTestId("new-gym-instagram"), "@RoninBJJ");
+    await waitFor(() => expect(calls("preview_new_gym").length).toBeGreaterThan(0));
+    await waitFor(() =>
+      expect(screen.getByTestId("new-gym-use").props.accessibilityState).toMatchObject({ disabled: false }),
+    );
+    fireEvent.press(screen.getByTestId("new-gym-use"));
+    await waitFor(() => expect(screen.queryByTestId("new-gym-sheet")).toBeNull());
+    expect(screen.queryByTestId("train-gym-instagram")).toBeNull();
+    await pressFinish();
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/onboarding/done"));
+    expect(calls("set_my_home_gym")).toEqual([
+      { p_mode: "new", p_name: "Ronin BJJ", p_city_label: TORONTO, p_instagram: "roninbjj" },
+    ]);
+    expect(calls("set_gym_instagram_handle")).toEqual([]);
+  });
+
+  it("a manager clears an existing handle", async () => {
+    mockAccess = { isAdmin: false, managedGymIds: ["g1"] };
+    await pickG1("ronin");
+    fireEvent.changeText(screen.getByTestId("train-gym-instagram"), "");
+    await pressFinish();
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/onboarding/done"));
+    expect(calls("set_gym_instagram_handle")).toEqual([{ p_gym_id: "g1", p_handle: "" }]);
+  });
 });

@@ -18,8 +18,8 @@ export type HandleGym = Pick<SelectedGym, "id" | "instagramHandle" | "handleUnkn
  * A found handle is kept for the wizard's life, so picking that gym again
  * reuses it. A null result is not kept: `getGymInstagramHandle` returns null
  * both for "none" and for a failed read, so the next pick of that gym reads
- * again. While a read is in flight the field behaves as a blank handle, as
- * it did before for any gym outside the old list.
+ * again. While a read is in flight the field behaves as a blank handle: a
+ * manager sees it empty and editable, a member does not see it at all.
  *
  * `onHandle(gymId, handle)` fires only for a non-null handle and only while
  * that gym is still the one passed in: a read for a gym picked before the

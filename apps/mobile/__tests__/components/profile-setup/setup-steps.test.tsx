@@ -65,7 +65,8 @@ function labelOrder(utils: ReturnType<typeof render>) {
   return utils.getAllByText(LABELS, { includeHiddenElements: true }).map((n) => n.props.children as string);
 }
 
-const editable: GymInstagramField = { visible: true, readOnly: false, storedHandle: null, canManage: false };
+// Editable is a manager or admin field: a member never gets one (jits-643p.9).
+const editable: GymInstagramField = { visible: true, readOnly: false, storedHandle: null, canManage: true };
 
 function renderTraining(values: Partial<WizardValues>, gymInstagram: GymInstagramField = editable) {
   return render(
