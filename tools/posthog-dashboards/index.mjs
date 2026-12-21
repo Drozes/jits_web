@@ -37,6 +37,13 @@ Options: --project <id>  --include-internal (separate copies without the interna
 
 class UsageError extends Error {}
 
+/** "<name> (id <id>)" for the project the key reads; throws when PostHog returns another project. */
+async function targetProject(client, projectId) {
+  const project = await client.project();
+  if (!project || String(project.id) !== String(projectId)) throw new Error(`PostHog did not return project ${projectId}; nothing was read or sent.`);
+  return `${project.name || "(unnamed)"} (id ${project.id})`;
+}
+
 /** Run the CLI; `deps` lets tests inject fetch, env, keychain and output. Returns the exit code. */
 export async function main(argv, deps = {}) {
   const out = deps.stdout ?? ((s) => process.stdout.write(s + "\n"));
@@ -81,8 +88,12 @@ export async function main(argv, deps = {}) {
 
     let client = null;
     let remote = null;
+    let target = null;
     if (online) {
       client = new PostHogClient({ key: creds.key, projectId: creds.projectId, fetch: deps.fetch ?? globalThis.fetch, sleep: deps.sleep });
+      // Name the project before reading or writing anything, so a wrong id is caught by eye.
+      target = await targetProject(client, creds.projectId);
+      out(`Target PostHog project: ${target}`);
       remote = await readRemote(client);
     }
     const plan = planSync(desired, remote);
@@ -101,7 +112,7 @@ export async function main(argv, deps = {}) {
       }
       out("");
       await applyPlan(plan, client, { log: out });
-      out(`\nApplied ${client.writeCount} write(s) to project ${creds.projectId}.`);
+      out(`\nApplied ${client.writeCount} write(s) to project ${target}.`);
     }
     return 0;
   } catch (e) {

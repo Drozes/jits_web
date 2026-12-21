@@ -8,9 +8,9 @@ import { test } from "node:test";
 import { EVENTS_TS, loadCatalog, PENDING_EVENTS, SDK_EVENTS } from "../lib/catalog.mjs";
 import { DASHBOARDS } from "../lib/definitions.mjs";
 import { hasInternalFilter, internalFilter } from "../lib/filters.mjs";
-import { QUERY_KINDS } from "../lib/query.mjs";
+import { QUERY_KINDS, retention } from "../lib/query.mjs";
 import { buildDesired, markerOf } from "../lib/sync.mjs";
-import { eventNodes, eventsOf, validate } from "../lib/validate.mjs";
+import { eventNodes, eventsOf, RETENTION_WORDING, retentionWordingProblems, validate } from "../lib/validate.mjs";
 
 const catalog = loadCatalog();
 const desired = buildDesired(DASHBOARDS);
@@ -127,4 +127,41 @@ test("the catalog sees the signup G·K events the dashboards depend on", () => {
   assert.ok(readFileSync(EVENTS_TS, "utf8").includes("signup_flow_resolved"));
   for (const e of ["signup_flow_resolved", "onboarding_step_viewed", "signup_consent_accepted", "push_priming_choice"]) assert.ok(e in catalog.app, e);
   assert.ok(catalog.app.athlete_activated.includes("source"));
+});
+
+test("every retention insight's description matches its mode (week by week vs cumulative)", () => {
+  const retentions = DASHBOARDS.flatMap((d) => d.insights).filter((i) => i.query.kind === "RetentionQuery");
+  assert.ok(retentions.length >= 2);
+  for (const i of retentions) {
+    const cumulative = i.query.retentionFilter.cumulative === true;
+    assert.equal(cumulative, false, `${i.id}: the dashboards use week-by-week retention`);
+    assert.ok(i.description.includes(RETENTION_WORDING.weekByWeek), `${i.id} must say "that particular week"`);
+    assert.doesNotMatch(i.description, RETENTION_WORDING.cumulative, `${i.id} must not say "or a later one"`);
+    assert.deepEqual(retentionWordingProblems(i.id, i.description, i.query.retentionFilter), []);
+  }
+  // The check follows the flag both ways.
+  const weekly = "the share who completed a match in that particular week";
+  const later = "the share who completed a match in that week or a later one";
+  assert.deepEqual(retentionWordingProblems("x", weekly, { cumulative: false }), []);
+  assert.equal(retentionWordingProblems("x", later, { cumulative: false }).length, 1);
+  assert.deepEqual(retentionWordingProblems("x", later, { cumulative: true }), []);
+  assert.equal(retentionWordingProblems("x", weekly, { cumulative: true }).length, 1);
+  // validate() runs it on every definition.
+  const bad = [{ id: "growth", name: "G", description: "d", insights: [{ id: "growth.r", name: "R", description: later, query: retention({ start: "athlete_activated", returning: "match_completed" }) }] }];
+  assert.match(validate(bad, [], catalog).join("\n"), /week-by-week retention/);
+});
+
+test("the two Arena loops only count the match events of their own side", () => {
+  const byId = Object.fromEntries(DASHBOARDS.flatMap((d) => d.insights).map((i) => [i.id, i]));
+  const roleOf = (n) => (n.properties ?? []).filter((p) => p.key === "role").map((p) => `${p.operator}:${p.value.join("|")}`);
+  const check = (id, role) => {
+    for (const n of byId[id].query.series.filter((s) => s.event === "match_started" || s.event === "match_completed")) {
+      assert.deepEqual(roleOf(n), [`exact:${role}`], `${id} ${n.event}`);
+    }
+    assert.equal(byId[id].query.series.filter((s) => s.event.startsWith("match_")).length, 2, id);
+  };
+  check("arena.challenger-loop", "challenger");
+  check("arena.accepter-loop", "opponent");
+  const events = readFileSync(EVENTS_TS, "utf8");
+  assert.match(events, /export type MatchViewerRole = "challenger" \| "opponent" \| "timekeeper";/);
 });

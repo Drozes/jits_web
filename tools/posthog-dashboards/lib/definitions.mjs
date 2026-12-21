@@ -14,6 +14,10 @@ const LAST_90 = "-90d";
 const LAST_30 = "-30d";
 
 const notTimekeeper = prop("role", "timekeeper", "is_not");
+// MatchViewerRole (packages/shared/src/analytics/events.ts): the athlete who challenged is
+// "challenger", the one challenged is "opponent" (apps/mobile/lib/match-flow/match-roles.ts).
+const asChallenger = prop("role", "challenger");
+const asOpponent = prop("role", "opponent");
 const notVoided = prop("reason", "voided", "is_not");
 const step = (s) => prop("step", s);
 
@@ -260,9 +264,13 @@ const arena = {
       id: "arena.challenger-loop",
       name: "Challenger side: challenge sent to match completed",
       description:
-        "Of athletes who sent a challenge, the share whose match started and then finished, within a day. Kept separate from the accepter side because each side sends different events. A big drop at 'Match started' means challenges are ignored or declined.",
+        "Of athletes who sent a challenge, the share whose match started and then finished, within a day. Only matches they were in as the challenger count, so a match they were challenged into or timekept does not. Kept separate from the accepter side because each side sends different events. A big drop at 'Match started' means challenges are ignored or declined.",
       query: funnel({
-        steps: [ev("challenge_sent", { label: "Sent a challenge" }), ev("match_started", { label: "Match started" }), ev("match_completed", { label: "Match completed" })],
+        steps: [
+          ev("challenge_sent", { label: "Sent a challenge" }),
+          ev("match_started", { label: "Match started", properties: [asChallenger] }),
+          ev("match_completed", { label: "Match completed", properties: [asChallenger] }),
+        ],
         windowDays: 1,
       }),
     },
@@ -270,13 +278,13 @@ const arena = {
       id: "arena.accepter-loop",
       name: "Accepter side: challenge shown to match completed",
       description:
-        "Of athletes who were shown a challenge, the share who accepted, started and finished the match, within a day. Some accepts land on a challenge that had just expired, so a small drop from accepted to started is expected.",
+        "Of athletes who were shown a challenge, the share who accepted, started and finished the match, within a day. Only matches they were in as the one challenged count. Some accepts land on a challenge that had just expired, so a small drop from accepted to started is expected.",
       query: funnel({
         steps: [
           ev("challenge_prompt_shown", { label: "Was challenged" }),
           ev("challenge_accepted", { label: "Accepted" }),
-          ev("match_started", { label: "Match started" }),
-          ev("match_completed", { label: "Match completed" }),
+          ev("match_started", { label: "Match started", properties: [asOpponent] }),
+          ev("match_completed", { label: "Match completed", properties: [asOpponent] }),
         ],
         windowDays: 1,
       }),
@@ -285,7 +293,7 @@ const arena = {
       id: "arena.match-health",
       name: "Match health: completed vs ended early",
       description:
-        "Matches per week that finished versus ended early, split by mode (self_run: the two athletes run it; timekeeper: a third person runs the clock). Voided matches are left out (an admin can void a finished match); see the voided chart. Aim for a high completed share.",
+        "Matches per week that finished versus ended early, split by mode (self_run: the two athletes run it; timekeeper: a third person runs the clock). Voided matches are left out of 'ended early'; a match voided after it finished still shows as completed here. See the voided chart. Aim for a high completed share.",
       query: trends({
         series: [ev("match_completed", { label: "Completed", ...UNIQUE_MATCHES }), ev("match_abandoned", { label: "Ended early", ...UNIQUE_MATCHES, properties: [notVoided] })],
         display: "ActionsBar",
@@ -439,15 +447,20 @@ const growth = {
       id: "growth.retention-matches",
       name: "Retention: new athletes who come back to compete",
       description:
-        "Each row is the athletes who activated in one week; each column is the share who completed a match in that week or a later one (week 1, week 2...). Read down a column to see whether newer groups retain better. For a sports app, 20% or more still competing in week 4 is strong.",
+        "Each row is the athletes who activated in one week; each column is the share who completed a match in that particular week after activating (week 1, week 2...), so someone who competed in week 2 but not week 3 counts in the first and not the second. Read down a column to see whether newer groups retain better. For a sports app, 20% or more completing a match in week 4 itself is strong.",
       query: retention({ start: "athlete_activated", returning: "match_completed" }),
     },
     {
       id: "growth.retention-opens",
       name: "Retention: new athletes who come back to the app",
-      description: "The same cohort grid, counting any app open as coming back. Always higher than the match retention; the gap is people who look but do not compete.",
+      description:
+        "The same cohort grid, counting an app open in that particular week as coming back. Always higher than the match retention; the gap is people who look but do not compete.",
       query: retention({ start: "athlete_activated", returning: OPENED }),
     },
+    // Deliberate stand-in (README, "Deliberate stand-ins"): no "first-ever occurrence" step
+    // option. Activation happens once and comes before any match, so "a match within 14 days"
+    // already is "the first match within 14 days"; the first-ever option would also drop a
+    // beta tester whose first match was on a non-production build.
     {
       id: "growth.aha",
       name: "Aha moment: activated to first match within 14 days",
@@ -474,6 +487,9 @@ const growth = {
       description: "Taps on our push notifications per week, by type (for example a challenge or a highlight). Shows which notifications people actually act on.",
       query: trends({ series: [ev("notification_opened", { label: "Notification taps" })], display: "ActionsBar", breakdown: "type" }),
     },
+    // Deliberate stand-in (README): a 30-minute conversion window in place of "in the same
+    // session". PostHog funnels limit conversion by a time window, not by session; 30 minutes
+    // is PostHog's default session idle timeout.
     {
       id: "growth.push-to-match",
       name: "Notification tap to match started (30 minutes)",

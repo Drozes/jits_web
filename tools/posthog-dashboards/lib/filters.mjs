@@ -8,7 +8,17 @@
 // - is_bot: person property from identify; the local match-loop bot and test accounts.
 //
 // Person filters use `is_not`, which PostHog treats as true when the property is missing, so
-// the anonymous events a new athlete sends before identify (welcome, signup) still count.
+// the anonymous events a new athlete sends before identify (welcome, signup) still count
+// (personProfiles: identified_only, so those events carry no person properties at all).
+// The public docs do not spell this out; PostHog's HogQL source does, and deliberately:
+// posthog/hogql/property.py turns `is_not` into `!=` (one value) or `NOT IN` (several), and
+// posthog/hogql/printer/clickhouse.py prints both on a nullable field as
+// `ifNull(notEquals(...), 1)` / `ifNull(notIn(...), 1)`, so a NULL (unset) property passes.
+// property.py states it as the rule for every negative operator ("a missing property ...
+// makes ... this negation true, matching every other negative operator"). Checked against
+// PostHog master 91bf421c (2026-12-09). A HogQL coalesce() expression would say the same in
+// our own code, but it shows in the PostHog UI as an opaque SQL chip and cannot be checked
+// offline, so the documented `is_not` filters stay.
 
 /** @returns {object[]} a fresh copy, so no caller can mutate the shared definition. */
 export function internalFilter() {

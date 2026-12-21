@@ -88,3 +88,29 @@ test("the script runs as a program", () => {
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /Usage: posthog-dashboards/);
 });
+
+test("plan and apply name the target project before any other call; a different project stops the run", async () => {
+  const fake = fakePostHog();
+  const deps = { env, keychain: noKeychain, fetch: fake.fetch, sleep };
+  for (const argv of [["plan"], ["apply"]]) {
+    const io = capture();
+    const before = fake.calls.length;
+    assert.equal(await main(argv, { ...deps, ...io }), 0, argv[0]);
+    assert.equal(io.lines.out[0], "Target PostHog project: ELO RATED (id 4242)", argv[0]);
+    assert.deepEqual([fake.calls[before].method, fake.calls[before].path], ["GET", `/api/projects/${PROJECT}/`], argv[0]);
+  }
+
+  // PostHog answers for another project: nothing else is read or written.
+  const other = fakePostHog();
+  const calls = [];
+  const wrongProject = async (url, init) => {
+    calls.push(init?.method ?? "GET");
+    const res = await other.fetch(url, init);
+    if (new URL(String(url)).pathname === `/api/projects/${PROJECT}/`) return { ...res, text: async () => JSON.stringify({ id: 9999, name: "Someone else" }) };
+    return res;
+  };
+  const io = capture();
+  assert.equal(await main(["apply"], { env, keychain: noKeychain, fetch: wrongProject, sleep, ...io }), 1);
+  assert.match(io.text(), /did not return project 4242/);
+  assert.deepEqual(calls, ["GET"]);
+});

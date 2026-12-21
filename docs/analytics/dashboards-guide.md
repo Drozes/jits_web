@@ -86,8 +86,8 @@ This guide explains the five PostHog dashboards: what question each one answers,
 
 | Chart | What it shows | What good looks like |
 | --- | --- | --- |
-| Challenger side: challenge sent to match completed | Of athletes who sent a challenge, the share whose match started and finished within a day. | Most challenges turn into matches. A big drop at "Match started" means challenges are ignored or declined. |
-| Accepter side: challenge shown to match completed | Of athletes shown a challenge, the share who accepted, started and finished. | A high accept rate. A small drop from accepted to started is expected (see caveats). |
+| Challenger side: challenge sent to match completed | Of athletes who sent a challenge, the share whose match (as the challenger) started and finished within a day. | Most challenges turn into matches. A big drop at "Match started" means challenges are ignored or declined. |
+| Accepter side: challenge shown to match completed | Of athletes shown a challenge, the share who accepted, started and finished that match as the one challenged. | A high accept rate. A small drop from accepted to started is expected (see caveats). |
 | Match health: completed vs ended early | Matches per week that finished versus ended early, by mode (self-run or with a timekeeper). | A high completed share. |
 | Why matches end early | Matches that ended early, by when and why. | The biggest bar shrinking over time; it is the next thing to fix. |
 | Voided matches per week | Matches voided after the fact, usually by an admin. | Rare. |
@@ -99,7 +99,7 @@ This guide explains the five PostHog dashboards: what question each one answers,
 **Decisions it drives.** Whether the Arena needs more people live at the same time (a gym-night push) or a smoother handshake; which early-exit reason to fix next; whether timekeeper mode is being adopted; and whether disputes are threatening trust in the ratings.
 
 **Caveats.**
-- Voided matches are left out of match health and shown on their own, because a void can come after a match was already completed.
+- Voided matches are left out of "ended early" on match health and shown on their own. A match voided after it finished still shows as completed there, because a void can come after a match was already completed.
 - In a self-run match, an opponent leaving shows as "cancelled", not as a separate reason.
 - An accept can land on a challenge that had just been cancelled or had expired; the app only finds out when it tries to start the match. Some drop from "accepted" to "started" is therefore not real abandonment.
 - A no contest from a weight dispute shows as ended early before the start, with no start or completion.
@@ -140,12 +140,12 @@ This guide explains the five PostHog dashboards: what question each one answers,
 
 **The question it answers:** Do new athletes stay, is the community growing in a healthy way, and which levers bring people back?
 
-**How a professional business uses it.** Retention is the number investors ask about first, because growth without retention is a leaky bucket. Teams read the cohort grid (each row is the people who joined in one week; each column is the share still active some weeks later) and look for two things: the curve flattening instead of falling to zero, and newer rows sitting higher than older ones, which means the product is improving. Growth accounting splits each week's active users into new, returning, resurrecting and dormant, to show whether growth comes from new people or from keeping the ones you have.
+**How a professional business uses it.** Retention is the number investors ask about first, because growth without retention is a leaky bucket. Teams read the cohort grid (each row is the people who joined in one week; each column is the share active in that particular week, so a column can sit lower than the next one) and look for two things: the curve flattening instead of falling to zero, and newer rows sitting higher than older ones, which means the product is improving. Growth accounting splits each week's active users into new, returning, resurrecting and dormant, to show whether growth comes from new people or from keeping the ones you have.
 
 | Chart | What it shows | What good looks like |
 | --- | --- | --- |
-| Retention: new athletes who come back to compete | Of each week's new athletes, the share who completed a match in later weeks. | For a sports app, 20% or more still competing in week 4 is strong. |
-| Retention: new athletes who come back to the app | The same grid counting any app open. | Always higher; the gap is people who look but do not compete. |
+| Retention: new athletes who come back to compete | Of each week's new athletes, the share who completed a match in that particular week (week 1, week 2...), not "that week or later". | For a sports app, 20% or more completing a match in week 4 itself is strong. |
+| Retention: new athletes who come back to the app | The same grid counting an app open in that particular week. | Always higher; the gap is people who look but do not compete. |
 | Aha moment: activated to first match within 14 days | Of new athletes, the share who completed a ranked match within 14 days. | High. If low, help new athletes find their first opponent. |
 | Growth accounting: new, returning, resurrecting, dormant | Each week's active people split by where they came from; dormant is shown below zero. | New plus resurrecting outweighing dormant. |
 | Athletes activated since tracking started | Running total since 2026-12-18. | Steady climb. |
@@ -161,6 +161,8 @@ This guide explains the five PostHog dashboards: what question each one answers,
 - The "Aha moment" is our working assumption that a first rated match is when ELO RATED clicks. Check it: if athletes who watch film in week one retain better than those who compete, the aha moment is film.
 - The running total only counts athletes who activated after 2026-12-18. The database has the full number.
 - Growth accounting is based on app opens, so a quick glance counts as active.
+- The two "notification tap to ..." charts use a 30-minute window to stand in for "in the same visit": PostHog funnels limit by time, not by session, and 30 minutes is PostHog's own idle timeout for a session.
+- The "Aha moment" counts any completed match within 14 days. Because activation comes before every match, that is the same as the first match within 14 days.
 - A notification tap is counted only when the athlete actually taps it; a notification read on the lock screen and ignored does not count.
 
 ---

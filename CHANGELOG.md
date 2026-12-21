@@ -11,6 +11,7 @@
 - Tests: `tools/posthog-dashboards/tests/` (`npm run posthog-dashboards:test`, `node --test`, a fake PostHog API, no network or real Keychain): payload shapes, the event catalog, the filter on every insight, plan and apply idempotency, hand-added tiles kept, orphans reported not deleted, retries, the CLI, `auth`, and the key never reaching output, argv or URLs.
 - Docs: `tools/posthog-dashboards/README.md` (usage, owner setup, safety rules) and `docs/analytics/dashboards-guide.md` (for Mattie and Thomas: per dashboard the question, how a consumer-app business uses it, what good looks like, the decisions it drives and the caveats, with the data start dates 2026-12-18 and 2026-12-21).
 - Root `package.json` scripts `posthog-dashboards` and `posthog-dashboards:test`.
+- Online `plan` and `apply` print the target project's name and id (`GET /api/projects/:id/`) before reading or writing anything, and stop if PostHog returns another project. The Arena challenger and accepter funnels count only `match_started` / `match_completed` sent as `role` challenger or opponent. `lib/validate.mjs` fails a retention insight whose description does not match its week-by-week (`cumulative: false`) mode. The README documents why the person `is_not` filters keep anonymous (pre-identify) events, checked in PostHog's HogQL source, and the two deliberate stand-ins (no first-ever step option on the aha funnel; a 30-minute window for re-engagement).
 
 ### Mobile: signup G·K Welcome layout W10 "One line" (epic jits-643p, bead jits-643p.9)
 
