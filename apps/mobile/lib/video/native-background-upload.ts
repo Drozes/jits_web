@@ -5,12 +5,23 @@ import { requireOptionalNativeModule } from "expo-modules-core";
  * JS face of the local `EloBackgroundUpload` native module
  * (`apps/mobile/modules/elo-background-upload`, iOS only).
  *
- * DORMANT. Nothing in the app imports this file yet except its own test, and
- * `isBackgroundUploadSupported()` in `upload-capabilities.ts` still returns
- * false. Bead jits-n2im.9 wires it into the upload manager once the native
- * half has been verified on a physical device. A test in
- * `__tests__/lib/video/native-background-upload.test.ts` fails if another
+ * DORMANT for real uploads. The only app code that imports this file is the
+ * staff-only background upload lab (`lib/video/bg-upload-lab/`, route
+ * `app/(app)/settings/bg-upload-lab.tsx`, bead jits-oibe.4), which exists to
+ * prove the native half on a physical device; `isBackgroundUploadSupported()`
+ * in `upload-capabilities.ts` still returns false. Bead jits-n2im.9 wires it
+ * into the upload manager after that proof. A test in
+ * `__tests__/lib/video/native-background-upload.test.ts` fails if any other
  * file starts importing it without that guard being updated on purpose.
+ *
+ * ONE SESSION, TWO OWNERS. The lab starts its tasks in the same native
+ * session the manager will use, always under ids starting with `lab-`
+ * (`LAB_UPLOAD_ID_PREFIX`, `isLabUploadId` in
+ * `lib/video/bg-upload-lab/lab-ids.ts`). Whoever adds a reconcile of
+ * `getNativeBackgroundUploads()` / `peekFinishedNativeBackgroundUploads()` to
+ * the manager MUST skip lab ids: never cancel, re-attach, acknowledge or
+ * consume them (`consumeFinishedNativeBackgroundUploads()` clears EVERY
+ * record, the lab's included, so the manager must use peek + acknowledge).
  *
  * WHAT THE NATIVE HALF DOES. One background `URLSession` with a FIXED
  * identifier. `expo-file-system` names its background session with a random
