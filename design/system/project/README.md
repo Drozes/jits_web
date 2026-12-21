@@ -59,19 +59,19 @@ Motion carries meaning or does not exist. Every animation is **Reactive** (a res
 
 ## Component cards
 
-Thirty-two cards, each a static HTML twin of the RN component with a README (`components/<Name>/`); the cover (`components/Cover/`) is a preview only and is not counted. Cards marked target draw the WP end state; their READMEs show today's code too. The tab bar has five tabs: Home, Arena, Film, Rankings, Profile. The third tab's label is FILM; the feature, its route (`matches`) and the specs still call it Matches.
+Forty-one cards, each a static HTML twin of the RN component with a README (`components/<Name>/`); the cover (`components/Cover/`) is a preview only and is not counted. Cards marked target draw the WP end state; their READMEs show today's code too. The tab bar has five tabs: Home, Arena, Film, Rankings, Profile. The third tab's label is FILM; the feature, its route (`matches`) and the specs still call it Matches. The nine signup G·K cards (StepBar, PinnedCtaBar, InsetFormGroup, SegmentedControl, GroupErrorLine, ConsentBlock, PushPrimingCard, PhotoAvatar and ThemeSwitch, added 2026-12-18 for epic jits-643p) are mobile only, draw Void and Paddock side by side, and are built but not shipped until the new signup goes live behind its flag.
 
 | Family | Cards |
 |---|---|
-| Actions | Button, OutlineAction |
+| Actions | Button, OutlineAction, PinnedCtaBar (signup, mobile only) |
 | Status | MetaTag, LivePill (with LiveDot), CountPill (with tab badges), StatusChip (the header status chip), FilmStatus (the upload strip and the Film status plate) |
 | Data | EloTile, RollingNumber (settled frame), DeltaChip, ListRow (match, rank, participant, activity and notification rows) |
-| Navigation | TabBar (with the Arena icon's embers), AppHeader, Chip (shipped, WP2), SectionHeader |
-| Surfaces | Plate, Sheet (shipped, WP1), YourNumbersSheet |
+| Navigation | TabBar (with the Arena icon's embers), AppHeader, Chip (shipped, WP2), SectionHeader, StepBar (signup, mobile only) |
+| Surfaces | Plate, Sheet (shipped, WP1), YourNumbersSheet, PushPrimingCard (signup, mobile only) |
 | Feedback | Toast, Skeleton, EmptyState (with the error state), Banner (offline, milestone, timekeeper and Home action cards) |
-| Forms | FormField (with Switch), SearchSelect (with the gym row) |
+| Forms | FormField (with Switch), SearchSelect (with the gym row), InsetFormGroup, SegmentedControl, GroupErrorLine, ConsentBlock, ThemeSwitch (signup, mobile only) |
 | Media | ReelTile (with the reel carousel), StoriesViewer (the full-screen highlights viewer's chrome), MatchFeedCard |
-| Identity | Avatar |
+| Identity | Avatar, PhotoAvatar (signup, mobile only) |
 | Arena | OnAirStrip, ChallengeStrip |
 | Match flow | Countdown, RatingMoment |
 
@@ -98,6 +98,8 @@ Each decision carries its status: **Decided** (settled, and the code follows it)
 17. **Contrast on media (Decided, WP7):** on-media text sits on `on-media-badge` or the light `on-media-chip` only (see Color). The remaining text-on-tag sites wait for jits-3eeg.9 (see Conformance).
 18. **Draws (Decided 2026-10-02, WP2; extended 2026-12-15):** amber (`attention`) marks the draw headline: the verdict DRAW (the verdict step and the confirm banner), and the draw delta in the rating moment, `DeltaChip`, the `EloTile` draw tone and the stakes strip. Owner decision 2026-12-15, extending the 2026-10-02 decision: a draw's NEGATIVE rating delta is amber everywhere, never loss red (a draw is not a loss), including the list rows (MatchCard history rows on Home and Profile, the Film feed card's meta row, the athlete profile history rows, the admin no-match video rows) and the match detail result delta. A draw's positive delta stays `gain-green` and a zero change stays neutral. The D outcome letter in lists (`OutcomeTag`, the Film feed card's outcome tag) stays neutral (`ink-3` / on-media `text`, with a `hairline-strong` edge): a list is not a headline. In code this is on development and ships with the next OTA (fix/design-conformance-drift; `DeltaNumber` takes a `draw` prop).
 19. **Input focus (Decided 2026-10-02, WP2):** a focused input takes a neutral `ink-2` edge at the same 1px stroke (6.27:1 on dark `plate`, 5.82:1 on light), never `signal-red`, so focus and error (`negative`) no longer look alike (`AuthFormField`, `EloTextInput`).
+20. **Default theme (Decided 2026-12-18):** System: a new install follows the phone (Auto in the Welcome ThemeSwitch); a stored choice is kept, so existing athletes keep what they set. Order of the switch: Auto, Light, Dark (`components/ThemeSwitch`).
+21. **Required consent checkbox edge (Decided 2026-12-18):** `ink-3`, because `hairline-strong` is 2.23:1, below the 3:1 non-text minimum (`ink-3` is 6.40:1 light and 6.14:1 dark on `void`). Scoped to the signup consent boxes (`components/ConsentBlock`); the old wizard's Terms box keeps its look while the old signup stays behind the flag. A missed box takes a `negative` edge.
 
 ## Not synced
 

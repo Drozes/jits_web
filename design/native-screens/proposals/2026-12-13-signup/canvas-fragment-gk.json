@@ -1,0 +1,237 @@
+{
+ "boards": {
+  "P-SU-GK-L-00-Option.dc.html": {
+   "h": 1566,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K Light: Option G on our kit, Paddock theme",
+   "w": 640,
+   "x": 0,
+   "y": 17300
+  },
+  "P-SU-GK-L-01-Welcome.dc.html": {
+   "h": 1226,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K Light 1: Welcome: What's your number?, Apple, Google, Continue with email (from G-01, Paddock)",
+   "w": 390,
+   "x": 720,
+   "y": 17300
+  },
+  "P-SU-GK-L-02-Agreement.dc.html": {
+   "h": 1236,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K Light 2: One quick agreement, consent layout 1: waiver line, two unticked boxes, Agree and continue dimmed (from G-02, Paddock)",
+   "w": 390,
+   "x": 1190,
+   "y": 17300
+  },
+  "P-SU-GK-L-03-Agreement-Error.dc.html": {
+   "h": 1206,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K Light 3: Agree and continue tapped without both ticks: negative edge on the waiver box, Tick both boxes to continue (from G-03, Paddock)",
+   "w": 390,
+   "x": 1660,
+   "y": 17300
+  },
+  "P-SU-GK-L-04-You-Google.dc.html": {
+   "h": 1186,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K Light 4: About you, Google signup: the Google photo preset as a square avatar, Change photo, Remove (from G-04, Paddock)",
+   "w": 390,
+   "x": 2130,
+   "y": 17300
+  },
+  "P-SU-GK-L-05-You-Add-Photo.dc.html": {
+   "h": 1140,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K Light 5: About you, Apple or email signup: initials AM square, Add photo, optional, Continue enabled (from G-05, Paddock)",
+   "w": 390,
+   "x": 2600,
+   "y": 17300
+  },
+  "P-SU-GK-L-06-Your-Game-Keyboard.dc.html": {
+   "h": 1186,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K Light 6: Your game with the number pad up on weight, Continue rides above it (from G-06, Paddock)",
+   "w": 390,
+   "x": 3070,
+   "y": 17300
+  },
+  "P-SU-GK-L-07-Where-You-Train.dc.html": {
+   "h": 1116,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K Light 7: Where do you train?: Use my location, Toronto, ON, Toronto BJJ Academy picked, Free agent (from G-07, Paddock)",
+   "w": 390,
+   "x": 3540,
+   "y": 17300
+  },
+  "P-SU-GK-L-08-Youre-In.dc.html": {
+   "h": 1146,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K Light 8: You're in, starting number 1500, push priming before the iOS prompt (from G-08, Paddock)",
+   "w": 390,
+   "x": 4010,
+   "y": 17300
+  },
+  "P-SU-GK-L-09-Invite.dc.html": {
+   "h": 1122,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K Light 9: Invite path: Your training partner challenged you, and Join Sam at Toronto BJJ Academy preselected (from G-09, Paddock)",
+   "w": 804,
+   "x": 4480,
+   "y": 17300
+  },
+  "P-SU-GK-L-10-Reset-Password.dc.html": {
+   "h": 1186,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K Light 10: Reset password: Choose a new password, Show, At least 8 characters, Save password (from G-10, Paddock)",
+   "w": 390,
+   "x": 5364,
+   "y": 17300
+  },
+  "P-SU-GK-11-Reference.dc.html": {
+   "h": 1893,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K reference: L4 to kit mapping, type, shapes and contrast (Paddock and Void)",
+   "w": 1440,
+   "x": 5834,
+   "y": 17300
+  },
+  "P-SU-GK-D-00-Option.dc.html": {
+   "h": 949,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K Dark: Option G on our kit, Void theme",
+   "w": 640,
+   "x": 0,
+   "y": 19753
+  },
+  "P-SU-GK-D-01-Welcome.dc.html": {
+   "h": 1226,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K Dark 1: Welcome: What's your number?, Apple, Google, Continue with email (from G-01, Void)",
+   "w": 390,
+   "x": 720,
+   "y": 19753
+  },
+  "P-SU-GK-D-02-Agreement.dc.html": {
+   "h": 1236,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K Dark 2: One quick agreement, consent layout 1: waiver line, two unticked boxes, Agree and continue dimmed (from G-02, Void)",
+   "w": 390,
+   "x": 1190,
+   "y": 19753
+  },
+  "P-SU-GK-D-03-Agreement-Error.dc.html": {
+   "h": 1206,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K Dark 3: Agree and continue tapped without both ticks: negative edge on the waiver box, Tick both boxes to continue (from G-03, Void)",
+   "w": 390,
+   "x": 1660,
+   "y": 19753
+  },
+  "P-SU-GK-D-04-You-Google.dc.html": {
+   "h": 1186,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K Dark 4: About you, Google signup: the Google photo preset as a square avatar, Change photo, Remove (from G-04, Void)",
+   "w": 390,
+   "x": 2130,
+   "y": 19753
+  },
+  "P-SU-GK-D-05-You-Add-Photo.dc.html": {
+   "h": 1140,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K Dark 5: About you, Apple or email signup: initials AM square, Add photo, optional, Continue enabled (from G-05, Void)",
+   "w": 390,
+   "x": 2600,
+   "y": 19753
+  },
+  "P-SU-GK-D-06-Your-Game-Keyboard.dc.html": {
+   "h": 1186,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K Dark 6: Your game with the number pad up on weight, Continue rides above it (from G-06, Void)",
+   "w": 390,
+   "x": 3070,
+   "y": 19753
+  },
+  "P-SU-GK-D-07-Where-You-Train.dc.html": {
+   "h": 1116,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K Dark 7: Where do you train?: Use my location, Toronto, ON, Toronto BJJ Academy picked, Free agent (from G-07, Void)",
+   "w": 390,
+   "x": 3540,
+   "y": 19753
+  },
+  "P-SU-GK-D-08-Youre-In.dc.html": {
+   "h": 1146,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K Dark 8: You're in, starting number 1500, push priming before the iOS prompt (from G-08, Void)",
+   "w": 390,
+   "x": 4010,
+   "y": 19753
+  },
+  "P-SU-GK-D-09-Invite.dc.html": {
+   "h": 1122,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K Dark 9: Invite path: Your training partner challenged you, and Join Sam at Toronto BJJ Academy preselected (from G-09, Void)",
+   "w": 804,
+   "x": 4480,
+   "y": 19753
+  },
+  "P-SU-GK-D-10-Reset-Password.dc.html": {
+   "h": 1186,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K Dark 10: Reset password: Choose a new password, Show, At least 8 characters, Save password (from G-10, Void)",
+   "w": 390,
+   "x": 5364,
+   "y": 19753
+  }
+ },
+ "order": [
+  "P-SU-GK-L-00-Option.dc.html",
+  "P-SU-GK-L-01-Welcome.dc.html",
+  "P-SU-GK-L-02-Agreement.dc.html",
+  "P-SU-GK-L-03-Agreement-Error.dc.html",
+  "P-SU-GK-L-04-You-Google.dc.html",
+  "P-SU-GK-L-05-You-Add-Photo.dc.html",
+  "P-SU-GK-L-06-Your-Game-Keyboard.dc.html",
+  "P-SU-GK-L-07-Where-You-Train.dc.html",
+  "P-SU-GK-L-08-Youre-In.dc.html",
+  "P-SU-GK-L-09-Invite.dc.html",
+  "P-SU-GK-L-10-Reset-Password.dc.html",
+  "P-SU-GK-11-Reference.dc.html",
+  "P-SU-GK-D-00-Option.dc.html",
+  "P-SU-GK-D-01-Welcome.dc.html",
+  "P-SU-GK-D-02-Agreement.dc.html",
+  "P-SU-GK-D-03-Agreement-Error.dc.html",
+  "P-SU-GK-D-04-You-Google.dc.html",
+  "P-SU-GK-D-05-You-Add-Photo.dc.html",
+  "P-SU-GK-D-06-Your-Game-Keyboard.dc.html",
+  "P-SU-GK-D-07-Where-You-Train.dc.html",
+  "P-SU-GK-D-08-Youre-In.dc.html",
+  "P-SU-GK-D-09-Invite.dc.html",
+  "P-SU-GK-D-10-Reset-Password.dc.html"
+ ],
+ "notes": {
+  "su-row-9": {
+   "kind": "title1",
+   "maxW": 7274,
+   "page": "signup-dec13",
+   "text": "Row G·K Light: Option G on our design kit (Paddock)",
+   "w": 240,
+   "x": 0,
+   "y": 17020
+  },
+  "su-row-10": {
+   "kind": "title1",
+   "maxW": 5754,
+   "page": "signup-dec13",
+   "text": "Row G·K Dark: Option G on our design kit (Void)",
+   "w": 240,
+   "x": 0,
+   "y": 19473
+  }
+ },
+ "noteOrder": [
+  "su-row-9",
+  "su-row-10"
+ ]
+}

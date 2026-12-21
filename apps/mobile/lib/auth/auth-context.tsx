@@ -12,6 +12,7 @@ import { supabase } from "../supabase/client";
 import { SecureStoreAdapter } from "../supabase/secure-storage";
 import { setCachedElo } from "../splash/elo-cache";
 import { needsAthleteLoad } from "./athlete-load";
+import { createRecoveryHolds, type RecoveryHolds } from "./recovery-holds";
 import { loadGoogleSignin } from "./google-module";
 import { resetLiveOverlayState, takeArenaOfflineBeforeSignOut } from "../arena/arena-store";
 import { loadPersistedLiveIntent } from "../arena/live-intent-persist";
@@ -20,6 +21,7 @@ import { resetNotificationRouterReady } from "../notifications/handlers";
 import { unregisterPushDeviceOnSignOut } from "../notifications/register-push";
 import { resetHighlightStore } from "../highlight/highlight-store";
 import { clearPushDeferral } from "../invites/pending-invite";
+import { clearSignupLatch } from "../onboarding/latch";
 import { resetInvitesEnabledCache } from "../invites/use-invites-enabled";
 import { resetMatchLocationRequired } from "../arena/match-location-flag";
 import { resetLocationFlags } from "../arena/location-flags";
@@ -56,7 +58,13 @@ export type AuthState = {
     email: string,
     password: string,
   ) => Promise<{ error: AuthError | null; needsEmailConfirmation: boolean }>;
-  signOut: () => Promise<void>;
+  /**
+   * The full sign-out. It also drops every recovery hold, except when the
+   * reset password screen itself signs out (`keepRecovery`: another account
+   * before the link's session, or a dead recovery session before a new link),
+   * because that screen is still focused and owns navigation (S8 review S1).
+   */
+  signOut: (options?: SignOutOptions) => Promise<void>;
   resetPassword: (email: string) => Promise<{ error: AuthError | null }>;
   /**
    * Re-read the athlete row (retrying once). Resolves true when a read
@@ -71,6 +79,26 @@ export type AuthState = {
    * background refresh (after a match, jits-tlk3) must never apply it.
    */
   refreshAthleteSoft: () => Promise<void>;
+  /**
+   * True while a reset password screen is FOCUSED (specs/signup-gk 5.3). The
+   * recovery link signs the user in under screens that are still mounted
+   * (Sign in, Forgot password, a signed-out user's tabs); their "signed in, go
+   * Home" and "signed out, go to Sign in" redirects must wait, or they replace
+   * the focused reset screen before a password is chosen (S8 review B1). A
+   * screen pushed over the reset screen (a deep link, a notification tap)
+   * blurs it and turns the flag off, so the guards work again there.
+   */
+  recoveryInProgress: boolean;
+  /**
+   * Take a recovery hold (`usePasswordReset`, while its screen is focused);
+   * call the returned release on blur or unmount. See lib/auth/recovery-holds.ts.
+   */
+  holdRecovery: () => () => void;
+};
+
+export type SignOutOptions = {
+  /** Keep the reset password screen's recovery hold (only that screen passes it). */
+  keepRecovery?: boolean;
 };
 
 /** Backoff between cold-start athlete reads: about 1s, 2s, 4s, then 8s apart. */
@@ -129,6 +157,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = React.useState<User | null>(null);
   const [athlete, setAthlete] = React.useState<AthleteGuardRow | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
+  const [recoveryInProgress, setRecoveryInProgress] = React.useState(false);
+  const recoveryHolds = React.useRef<RecoveryHolds | null>(null);
+  if (!recoveryHolds.current) recoveryHolds.current = createRecoveryHolds(setRecoveryInProgress);
+  const holdRecovery = React.useCallback(() => recoveryHolds.current!.hold(), []);
 
   // The user id whose athlete-guard row we have actually loaded. Lets the
   // auth-state callback tell a brand-new sign-in (athlete not loaded yet) apart
@@ -343,7 +375,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const signOut = React.useCallback(async () => {
+  const signOut = React.useCallback(async (options?: SignOutOptions) => {
     // Match-video uploads belong to the athlete who is leaving (jits-n2im.6):
     // stop every runner now, while its token is still good (each tus offset
     // stays on the server, so the same athlete resumes where they left off),
@@ -383,6 +415,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // claim screen's "Not you?" sign-out keeps it, contract 7.)
     void clearPushDeferral();
     resetInvitesEnabledCache();
+    // The signup latch (specs/signup-gk 6.4) belongs to this account's signup
+    // attempt; every sign-out route (Settings, the setup wizard, delete
+    // account) comes through here. Best effort, never throws.
+    void clearSignupLatch();
     resetMatchLocationRequired();
     resetLocationFlags();
     // The athlete's last accepted location never outlives the session
@@ -404,13 +440,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAthlete(null);
     setAthleteLoadFailed(false);
     setIsLoading(false);
+    // A recovery hold never outlives a sign-out (batched with the user reset
+    // above), unless the reset screen itself is signing out and still owns
+    // navigation. `=== true`: a press event passed in is not an option bag.
+    if (options?.keepRecovery !== true) recoveryHolds.current!.clear();
   }, []);
 
   const resetPassword = React.useCallback(async (email: string) => {
     // Forward the reset email back into the app via the
-    // `elorated://reset-password` custom scheme. The dedicated reset-password
-    // screen is deferred: app/+native-intent.tsx rewrites this URL to /login
-    // (lib/deep-links/system-path.ts). Universal-link flavor (`https://elorated.com/...`)
+    // `elorated://reset-password` custom scheme, which opens the reset
+    // password screen (app/reset-password.tsx) with the link's tokens
+    // (lib/deep-links/system-path.ts keeps them). Universal-link flavor (`https://elorated.com/...`)
     // is wired in app.json but requires AASA / assetlinks.json hosting.
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
       redirectTo: "elorated://reset-password",
@@ -436,6 +476,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       resetPassword,
       refreshAthlete,
       refreshAthleteSoft,
+      recoveryInProgress,
+      holdRecovery,
     }),
     [
       user,
@@ -452,6 +494,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       resetPassword,
       refreshAthlete,
       refreshAthleteSoft,
+      recoveryInProgress,
+      holdRecovery,
     ],
   );
 

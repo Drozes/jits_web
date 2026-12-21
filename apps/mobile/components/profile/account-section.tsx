@@ -1,12 +1,13 @@
 import * as React from "react";
 import { Pressable, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import { Monitor, Moon, Palette, Settings, Sun, UserPen } from "lucide-react-native";
+import { Contrast, Moon, Palette, Settings, Sun, UserPen } from "lucide-react-native";
 import { useAuth } from "@/lib/auth/hooks";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 import { useThemePreference, type ThemePreference } from "@/lib/theme";
 import { Plate, MetaTag } from "@/components/ui/elo-system";
 import { cn } from "@/lib/cn";
+import { track } from "@/lib/analytics";
 import { clearPendingInvite } from "@/lib/invites/pending-invite";
 import { confirmSignOutWithPendingUploads } from "@/lib/video/sign-out-guard";
 
@@ -40,24 +41,18 @@ function SettingsRow({
   );
 }
 
-const THEME_OPTIONS: { value: ThemePreference; icon: typeof Sun; label: string }[] = [
+/** Auto first (it is the default); Auto is stored as "system" (spec signup-gk 8.2). */
+export const THEME_OPTIONS: { value: ThemePreference; icon: typeof Sun; label: string }[] = [
+  { value: "system", icon: Contrast, label: "Auto" },
   { value: "light", icon: Sun, label: "Light" },
   { value: "dark", icon: Moon, label: "Dark" },
-  { value: "system", icon: Monitor, label: "System" },
 ];
 
-function ThemeSwitcherRow({ onSelect }: { onSelect: (pref: ThemePreference) => void }) {
-  const { resolved } = useThemePreference();
-  const [stored, setStored] = React.useState<ThemePreference>("system");
+function ThemeSwitcherRow() {
+  // One source of truth: the preference the root restored (Auto when nothing
+  // is stored), not a second read of storage.
+  const { preference, setPreference } = useThemePreference();
   const tokens = useThemedTokens();
-
-  React.useEffect(() => {
-    (async () => {
-      const AsyncStorage = (await import("@react-native-async-storage/async-storage")).default;
-      const val = await AsyncStorage.getItem("elo-rated-theme-preference");
-      if (val === "light" || val === "dark" || val === "system") setStored(val);
-    })();
-  }, [resolved]);
 
   return (
     <View className="flex-row items-center justify-between px-4 h-12">
@@ -67,20 +62,29 @@ function ThemeSwitcherRow({ onSelect }: { onSelect: (pref: ThemePreference) => v
         </View>
         <Text className="font-heading text-small text-ink uppercase tracking-caps">Theme</Text>
       </View>
-      <View className="flex-row rounded-xs overflow-hidden border border-hairline-strong">
+      <View
+        testID="theme-row"
+        accessibilityRole="radiogroup"
+        accessibilityLabel="Theme"
+        className="flex-row rounded-xs overflow-hidden border border-hairline-strong"
+      >
         {THEME_OPTIONS.map(({ value, icon: Icon, label }) => {
-          const active = stored === value;
+          const active = preference === value;
           return (
             <Pressable
               key={value}
+              testID={`theme-option-${value}`}
               onPress={() => {
-                setStored(value);
-                onSelect(value);
+                if (active) return;
+                // Tracked once the choice is saved (setPreference never rejects).
+                void setPreference(value).then((changed) => {
+                  if (changed) track("theme_changed", { preference: value, surface: "profile" });
+                });
               }}
               hitSlop={{ top: 10, bottom: 10 }}
-              accessibilityRole="button"
+              accessibilityRole="radio"
               accessibilityLabel={`${label} theme`}
-              accessibilityState={{ selected: active }}
+              accessibilityState={{ checked: active }}
               className={cn(
                 "flex-row items-center px-2.5 py-1.5 active:opacity-70",
                 active ? "bg-surface-4" : "bg-surface-3",
@@ -109,13 +113,12 @@ export function AccountSection() {
   const { athlete, signOut } = useAuth();
   const router = useRouter();
   const tokens = useThemedTokens();
-  const { setPreference } = useThemePreference();
 
   return (
     <View className="gap-3">
       <MetaTag>Account</MetaTag>
       <Plate className="p-0 overflow-hidden">
-        <ThemeSwitcherRow onSelect={setPreference} />
+        <ThemeSwitcherRow />
         <SettingsRow
           icon={<UserPen size={16} color={tokens.textPrimary} />}
           label="Edit Profile"

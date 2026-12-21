@@ -3,6 +3,7 @@ import { Text, TextInput, View, type TextInputProps } from "react-native";
 import { cn } from "@/lib/cn";
 import { typeSize } from "@/lib/typography";
 import { useThemedTokens } from "@/lib/theme/use-theme";
+import { useKeyboardAppearance } from "@/lib/theme/resolved-scheme";
 import { MetaTag } from "@/components/ui/elo-system/meta-tag";
 
 /**
@@ -87,6 +88,7 @@ type EloTextInputProps = TextInputProps & {
 export const EloTextInput = React.forwardRef<TextInput, EloTextInputProps>(
   ({ className, hasError, onFocus, onBlur, accessibilityLabel, style, ...rest }, ref) => {
     const tokens = useThemedTokens();
+    const keyboardAppearance = useKeyboardAppearance();
     const field = React.useContext(EloFieldLabelContext);
     const usesFieldLabel = field !== undefined && accessibilityLabel === undefined;
     const claim = field?.claim;
@@ -97,6 +99,7 @@ export const EloTextInput = React.forwardRef<TextInput, EloTextInputProps>(
         ref={ref}
         accessibilityLabel={accessibilityLabel ?? field?.label}
         placeholderTextColor={tokens.textTertiary}
+        keyboardAppearance={keyboardAppearance}
         onFocus={(e) => {
           setFocused(true);
           onFocus?.(e);

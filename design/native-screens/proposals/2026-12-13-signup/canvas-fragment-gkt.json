@@ -1,0 +1,65 @@
+{
+ "boards": {
+  "P-SU-GKT-00-Option.dc.html": {
+   "h": 1834,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K·T: theme switch on Welcome, defaults to System (option card)",
+   "w": 640,
+   "x": 0,
+   "y": 21549
+  },
+  "P-SU-GKT-01-Welcome-Light-Auto.dc.html": {
+   "h": 1226,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K·T 1: Welcome with the theme switch, Auto, phone in light mode (from GK-L-01, Paddock)",
+   "w": 390,
+   "x": 720,
+   "y": 21549
+  },
+  "P-SU-GKT-02-Welcome-Dark-Auto.dc.html": {
+   "h": 1226,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K·T 2: Welcome with the theme switch, Auto, phone in dark mode (from GK-D-01, Void)",
+   "w": 390,
+   "x": 1190,
+   "y": 21549
+  },
+  "P-SU-GKT-03-Welcome-Light-Picked.dc.html": {
+   "h": 1200,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K·T 3: Welcome, phone in dark mode, Light picked and saved (from GK-L-01, Paddock)",
+   "w": 390,
+   "x": 1660,
+   "y": 21549
+  },
+  "P-SU-GKT-04-Theme-Switch-Spec.dc.html": {
+   "h": 2283,
+   "page": "signup-dec13",
+   "title": "Proposed (Dec 18): Row G·K·T 4: Theme switch spec: anatomy, states, motion, VoiceOver, contrast (Paddock and Void)",
+   "w": 1440,
+   "x": 2130,
+   "y": 21549
+  }
+ },
+ "order": [
+  "P-SU-GKT-00-Option.dc.html",
+  "P-SU-GKT-01-Welcome-Light-Auto.dc.html",
+  "P-SU-GKT-02-Welcome-Dark-Auto.dc.html",
+  "P-SU-GKT-03-Welcome-Light-Picked.dc.html",
+  "P-SU-GKT-04-Theme-Switch-Spec.dc.html"
+ ],
+ "notes": {
+  "su-row-11": {
+   "kind": "title1",
+   "maxW": 3570,
+   "page": "signup-dec13",
+   "text": "Row G·K·T: theme switch on Welcome (defaults to System)",
+   "w": 240,
+   "x": 0,
+   "y": 21269
+  }
+ },
+ "noteOrder": [
+  "su-row-11"
+ ]
+}

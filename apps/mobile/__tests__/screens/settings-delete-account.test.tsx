@@ -3,7 +3,7 @@
  * failure copy, and sign-out + return to login on success.
  */
 import * as React from "react";
-import { fireEvent, render, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 
 const mockReplace = jest.fn();
 const mockBack = jest.fn();
@@ -51,9 +51,16 @@ jest.mock("@/lib/account/delete-account", () => {
   return { ...actual, deleteAccount: (...a: unknown[]) => mockDelete(...a) };
 });
 
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import DeleteAccountScreen from "@/app/(app)/settings/delete-account";
+import * as flag from "@/lib/onboarding/signup-flow-flag";
+import * as invites from "@/lib/invites/pending-invite";
+import * as landing from "@/lib/auth/signed-out-landing";
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  landing.__resetSignedOutLandingForTests();
+});
 
 function toConfirm() {
   const s = render(<DeleteAccountScreen />);
@@ -173,4 +180,89 @@ it("Keep my account goes back", () => {
   const s = render(<DeleteAccountScreen />);
   fireEvent.press(s.getByText("Keep my account"));
   expect(mockBack).toHaveBeenCalled();
+});
+
+// Where a deletion lands follows signup_gk (jits-643p.9, spec 6.2): Login,
+// exactly as before signup G·K, unless the new flow is known to be on.
+describe("delete-account landing and the signup_gk flag", () => {
+  beforeEach(async () => {
+    flag.__resetSignupFlagForTests();
+    await AsyncStorage.clear();
+  });
+  afterAll(async () => {
+    flag.__resetSignupFlagForTests();
+    await AsyncStorage.clear();
+  });
+
+  async function deleteWith(result: { ok: true } | { ok: false; code: string }) {
+    mockDelete.mockResolvedValue(result);
+    const s = toConfirm();
+    fireEvent.changeText(s.getByTestId("delete-confirm-input"), "DELETE");
+    fireEvent.press(s.getByTestId("delete-submit"));
+    await waitFor(() => expect(mockReplace).toHaveBeenCalled());
+  }
+
+  it.each([
+    ["a success", { ok: true } as const],
+    ["not_authenticated", { ok: false, code: "not_authenticated" } as const],
+  ])("flag off with a pending invite in storage: %s lands on /login, never the invite signup", async (_n, result) => {
+    await AsyncStorage.setItem(invites.PENDING_INVITE_KEY, JSON.stringify(invites.makePendingInvite({ code: "K7Q4M2" }, "code")));
+    await AsyncStorage.setItem(flag.SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: false, at: "2026-12-18T00:00:00Z" }));
+    await deleteWith(result);
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+    expect(mockReplace).toHaveBeenCalledWith("/login");
+  });
+
+  it.each([
+    ["a success", { ok: true } as const],
+    ["not_authenticated", { ok: false, code: "not_authenticated" } as const],
+  ])("flag known on (cache): %s lands on Welcome (jits-643p.17)", async (_n, result) => {
+    await AsyncStorage.setItem(flag.SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: true, at: "2026-12-18T00:00:00Z" }));
+    await deleteWith(result);
+    expect(mockReplace).toHaveBeenCalledWith("/onboarding/welcome");
+    expect(mockReplace).not.toHaveBeenCalledWith("/login");
+  });
+
+  it("flag known on (this run's resolution): lands on Welcome", async () => {
+    await flag.refreshSignupFlag({ ...flag.defaultSignupFlagDeps, override: null, fetchRemote: async () => true });
+    await deleteWith({ ok: true });
+    expect(mockReplace).toHaveBeenCalledWith("/onboarding/welcome");
+  });
+
+  // jits-643p.17 review N3: the real screen reads its landing from
+  // signedOutHref (once per delete, before the delete), on both terminal paths.
+  it.each([
+    ["a success", { ok: true } as const],
+    ["not_authenticated", { ok: false, code: "not_authenticated" } as const],
+  ])("%s: the landing comes from signedOutHref", async (_n, result) => {
+    const spy = jest.spyOn(flag, "signedOutHref").mockResolvedValue("/login");
+    try {
+      await deleteWith(result);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(mockDelete.mock.invocationCallOrder[0]).toBeGreaterThan(spy.mock.invocationCallOrder[0]);
+      expect(mockReplace).toHaveBeenCalledTimes(1);
+      expect(mockReplace).toHaveBeenCalledWith("/login");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  // jits-643p.17 review N1: the tab guard beneath already replaced to Welcome
+  // when the session dropped, so the screen's own replace is skipped.
+  it("flag known on: a Welcome replace the guard already issued for this sign-out is not repeated", async () => {
+    await AsyncStorage.setItem(flag.SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: true, at: "2026-12-18T00:00:00Z" }));
+    const guardRouter = { replace: jest.fn() };
+    const guardMark = landing.signedOutLandingMark();
+    mockSignOut.mockImplementationOnce(async () => {
+      landing.replaceToSignedOutLanding(guardRouter, "/onboarding/welcome", guardMark);
+    });
+    mockDelete.mockResolvedValue({ ok: true });
+    const s = toConfirm();
+    fireEvent.changeText(s.getByTestId("delete-confirm-input"), "DELETE");
+    fireEvent.press(s.getByTestId("delete-submit"));
+    await waitFor(() => expect(mockToast.success).toHaveBeenCalled());
+    await act(async () => {});
+    expect(guardRouter.replace).toHaveBeenCalledTimes(1);
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
 });

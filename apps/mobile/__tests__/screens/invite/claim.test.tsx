@@ -1,8 +1,10 @@
 /**
  * The invitee's claim screen (jr_be spec 016, AC3.3 and contract 7): a link
  * opened on an account older than the capture waits for "Signed in as" to be
- * confirmed, "Not you?" signs out keeping the pending invite and goes back to
- * the launch router, a new account runs at once, a wrong code goes back to
+ * confirmed, "Not you?" signs out keeping the pending invite (Welcome when
+ * signup_gk is known on before the sign-out; else exactly the old
+ * `await signOut(); router.replace("/")`, PM4, never waiting on a cache read),
+ * a new account runs at once, a wrong code goes back to
  * code entry, and a booked claim with location off says so.
  *
  * Source: apps/mobile/app/(app)/invite/claim.tsx
@@ -11,6 +13,12 @@ import * as React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { PENDING_INVITE_KEY, makePendingInvite } from "@/lib/invites/pending-invite";
+import {
+  SIGNUP_GK_CACHE_KEY,
+  __resetSignupFlagForTests,
+  defaultSignupFlagDeps,
+  primeSignupFlagCache,
+} from "@/lib/onboarding/signup-flow-flag";
 
 const mockReplace = jest.fn();
 // match_location_required: on (these suites were written for it) unless a test turns it off.
@@ -63,6 +71,13 @@ jest.mock("@jits/shared/api/invites", () => ({
   logInviteEvent: jest.fn(() => Promise.resolve({ ok: true, data: { logged: true } })),
 }));
 
+// The `signup_gk` resolution this run (null: never resolved, the flag-off routes).
+let mockLastFlag: { enabled: boolean; source: string } | null = null;
+jest.mock("@/lib/onboarding/signup-flow-flag", () => ({
+  ...jest.requireActual("@/lib/onboarding/signup-flow-flag"),
+  getLastSignupFlag: () => mockLastFlag,
+}));
+
 import InviteClaimScreen from "@/app/(app)/invite/claim";
 
 const TOKEN = "Ab3_dE-fGhIjKlMnOpQrSt";
@@ -75,8 +90,10 @@ async function withPending(input: { token?: string; code?: string }, gateway: "u
 beforeEach(async () => {
   jest.clearAllMocks();
   await AsyncStorage.clear();
+  __resetSignupFlagForTests();
   mockAuth.user.created_at = "2026-01-01T00:00:00Z";
   mockLocationRequired = true;
+  mockLastFlag = null;
   mockJoin.mockResolvedValue({ ok: true, data: { ok: false, code: "invalid" } });
   mockReading.mockResolvedValue({ status: "ok", reading: { lat: 1, lng: 2, accuracyM: 10 } });
 });
@@ -91,16 +108,89 @@ it("an existing account must confirm before anything is claimed", async () => {
   expect(mockReading).not.toHaveBeenCalled();
 });
 
-it("'Not you?' signs out, keeps the pending invite and returns to the launch router", async () => {
+/** The cache as the root layout primes it at app start; `null` leaves it empty. */
+async function primeFlag(cached: boolean | null) {
+  if (cached !== null) {
+    await AsyncStorage.setItem(SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: cached, at: "2026-12-18T00:00:00Z" }));
+  }
+  primeSignupFlagCache({ ...defaultSignupFlagDeps, override: null });
+  await act(async () => {});
+}
+
+it.each([
+  // Not known on: the pre-G·K code, byte for byte (review S1, PM4). Where "/"
+  // then lands is up to the existing guards, exactly as before signup G·K.
+  ["never primed (unknown)", undefined, "/"],
+  ["primed empty", null, "/"],
+  ["known off", false, "/"],
+  // On: Welcome, never "/" (from inside (app) it is the Home tab, jits-643p.17).
+  ["known on", true, "/onboarding/welcome"],
+] as const)("'Not you?' signs out, keeps the pending invite and lands per signup_gk (%s)", async (_n, cached, href) => {
+  if (cached === undefined) {
+    // A cache that says on but was never primed is not known: still "/".
+    await AsyncStorage.setItem(SIGNUP_GK_CACHE_KEY, JSON.stringify({ enabled: true, at: "2026-12-18T00:00:00Z" }));
+  } else {
+    await primeFlag(cached);
+  }
   await withPending({ token: TOKEN }, "universal_link");
   render(<InviteClaimScreen />);
   await screen.findByTestId("claim-confirm");
   fireEvent.press(screen.getByText("Sign out"));
-  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/"));
+  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith(href));
+  expect(mockReplace).toHaveBeenCalledTimes(1);
   expect(mockSignOut).toHaveBeenCalled();
   expect(await AsyncStorage.getItem(PENDING_INVITE_KEY)).not.toBeNull();
   expect(mockClaim).not.toHaveBeenCalled();
   expect(mockJoin).not.toHaveBeenCalled();
+});
+
+it("'Not you?' with the flag unknown and a slow cache read: replace(\"/\") right after signOut, never waiting on the cache", async () => {
+  // The app-start prime is still in flight: its cache read (which would say
+  // on) has not settled, so the flag is unknown when "Not you?" is pressed.
+  let settleCache: (() => void) | null = null;
+  // The AsyncStorage jest mock's getItem is already a jest.fn: keep its own
+  // implementation and put it back afterwards (mockRestore would wipe it).
+  const getItem = AsyncStorage.getItem as jest.Mock;
+  const realGetItem = getItem.getMockImplementation() as (key: string) => Promise<string | null>;
+  getItem.mockImplementation((key: string) => {
+    if (key !== SIGNUP_GK_CACHE_KEY) return realGetItem(key);
+    return new Promise((resolve) => {
+      settleCache = () => resolve(JSON.stringify({ enabled: true, at: "2026-12-18T00:00:00Z" }));
+    });
+  });
+  try {
+    primeSignupFlagCache({ ...defaultSignupFlagDeps, override: null });
+    await withPending({ token: TOKEN }, "universal_link");
+    render(<InviteClaimScreen />);
+    await screen.findByTestId("claim-confirm");
+    const cacheReadsBefore = getItem.mock.calls.filter(([k]) => k === SIGNUP_GK_CACHE_KEY).length;
+
+    let finishSignOut: () => void = () => undefined;
+    mockSignOut.mockImplementationOnce(() => new Promise<void>((resolve) => (finishSignOut = resolve)));
+    fireEvent.press(screen.getByText("Sign out"));
+    expect(mockSignOut).toHaveBeenCalledTimes(1);
+    expect(mockReplace).not.toHaveBeenCalled();
+
+    // signOut settles; the replace follows with no further wait, while the
+    // cache read is still pending.
+    await act(async () => {
+      finishSignOut();
+    });
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+    expect(mockReplace).toHaveBeenCalledWith("/");
+    expect(settleCache).not.toBeNull();
+    // "Not you?" read nothing from the cache itself.
+    expect(getItem.mock.calls.filter(([k]) => k === SIGNUP_GK_CACHE_KEY).length).toBe(cacheReadsBefore);
+
+    // The late cache answer changes nothing.
+    await act(async () => {
+      settleCache?.();
+    });
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+    expect(mockReplace).not.toHaveBeenCalledWith("/onboarding/welcome");
+  } finally {
+    getItem.mockImplementation(realGetItem);
+  }
 });
 
 it("'Not now' drops the pending invite and goes to the Arena without claiming", async () => {
@@ -324,5 +414,53 @@ describe("Android hardware back (jits-mafl.2 M7)", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe("not active yet: the setup step (specs/signup-gk PM4, jits-643p.8)", () => {
+  const saved = { user: mockAuth.user, status: mockAuth.athlete.status };
+  const auth = mockAuth as { user: typeof mockAuth.user | null; athlete: typeof mockAuth.athlete };
+
+  beforeEach(async () => {
+    auth.athlete.status = "pending";
+    mockClaim.mockResolvedValue({ ok: true, data: { ok: false, code: "claimer_not_active", inviter: null } });
+    await withPending({ code: "K7Q4M2" }, "code");
+  });
+
+  afterEach(() => {
+    auth.user = saved.user;
+    auth.athlete.status = saved.status;
+  });
+
+  it("flag off or unresolved: the old invite setup, as before", async () => {
+    const first = render(<InviteClaimScreen />);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/invite-setup"));
+    first.unmount();
+    mockReplace.mockClear();
+    mockLastFlag = { enabled: false, source: "remote" };
+    render(<InviteClaimScreen />);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/invite-setup"));
+  });
+
+  it("flag on, signed in: the new flow's resolver, never the old screen", async () => {
+    mockLastFlag = { enabled: true, source: "remote" };
+    render(<InviteClaimScreen />);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/onboarding"));
+    expect(mockReplace).not.toHaveBeenCalledWith("/invite-setup");
+  });
+
+  it("flag on, signed out (the session ended here): Welcome, never the old screen", async () => {
+    mockLastFlag = { enabled: true, source: "remote" };
+    auth.user = null;
+    render(<InviteClaimScreen />);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/onboarding/welcome"));
+    expect(mockReplace).not.toHaveBeenCalledWith("/invite-setup");
+  });
+
+  it("flag off, signed out: the old invite setup (its own /signup redirect), as before", async () => {
+    mockLastFlag = { enabled: false, source: "remote" };
+    auth.user = null;
+    render(<InviteClaimScreen />);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith("/invite-setup"));
   });
 });

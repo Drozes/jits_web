@@ -23,9 +23,12 @@ const FILM_ROOM_PATH = /^(\/\(app\))?\/film-room\/?$/;
  * - Retired routes (`session`, `gyms`, `gym-manager`; jits-gewv): Home.
  *   Rewriting here, before navigation, is what keeps the Unmatched screen out
  *   of the stack entirely. Pushing Home after the fact left it behind Home.
- * - `reset-password`: `/login`, the Supabase recovery `redirectTo` in
- *   lib/auth/auth-context.tsx. There is no reset-password screen yet. The
- *   query string and hash are carried over byte for byte.
+ * - `reset-password`: `/reset-password` (app/reset-password.tsx, specs/
+ *   signup-gk 5.3), the Supabase recovery `redirectTo` in
+ *   lib/auth/auth-context.tsx. Normalised to the bare route path so a web
+ *   link or a trailing slash lands on the same screen. The query string and
+ *   hash (the recovery tokens, a PKCE code or the link error) are carried
+ *   over byte for byte.
  * - The retired Film Room (`/film-room`, spec specs/matches-tab/spec.md
  *   4.2): the Matches tab. Rewriting before navigation means the link opens
  *   the one tab bar's Matches tab instead of mounting the redirect screen.
@@ -34,7 +37,7 @@ export function resolveSystemPath(url: string): string {
   const { routePath, suffix } = splitUrl(url);
   if (routePath === null) return url;
   if (isRetiredRoute(routePath)) return HOME_HREF;
-  if (/^\/reset-password\/?$/.test(routePath)) return `/login${suffix}`;
+  if (/^\/reset-password\/?$/.test(routePath)) return `/reset-password${suffix}`;
   if (FILM_ROOM_PATH.test(routePath)) return MATCHES_TAB_PATH;
   return url;
 }

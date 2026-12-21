@@ -27,6 +27,11 @@ jest.mock("expo-router", () => ({
   },
 }));
 
+// The launch gate now reads the `signup_gk` flag (specs/signup-gk 6.1). A stub
+// client makes that read fail at once, so the flag resolves to its compiled
+// default (off) and these are today's routes, as on a backend without the flag.
+jest.mock("@/lib/supabase/client", () => ({ supabase: {} }));
+
 import Index from "@/app/index";
 
 const TOKEN = "Ab3_dE-fGhIjKlMnOpQrSt";

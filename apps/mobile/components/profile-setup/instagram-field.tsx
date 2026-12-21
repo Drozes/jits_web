@@ -1,3 +1,5 @@
+import type * as React from "react";
+import type { TextInput, TextInputProps } from "react-native";
 import { isValidInstagramInput } from "@jits/shared/utils";
 import { INSTAGRAM_HANDLE_ERROR } from "@/lib/profile-setup/validation";
 import { EloField, EloTextInput } from "./elo-form-field";
@@ -13,6 +15,10 @@ interface InstagramFieldProps {
   /** Caps tag after the label (the New gym sheet's "Optional"). */
   tag?: string;
   testID?: string;
+  /** The input, for a form that moves focus to it (the G·K New gym sheet's return keys). */
+  inputRef?: React.Ref<TextInput>;
+  /** Return key and focus hooks; unset keeps the platform defaults. */
+  inputProps?: Pick<TextInputProps, "returnKeyType" | "submitBehavior" | "onSubmitEditing" | "onFocus" | "onBlur">;
 }
 
 /**
@@ -29,11 +35,15 @@ export function InstagramField({
   readOnly = false,
   tag,
   testID,
+  inputRef,
+  inputProps,
 }: InstagramFieldProps) {
   const valid = readOnly || isValidInstagramInput(value);
   return (
     <EloField label={label} helper={helper} tag={tag} error={valid ? null : INSTAGRAM_HANDLE_ERROR}>
       <EloTextInput
+        {...inputProps}
+        ref={inputRef}
         testID={testID}
         accessibilityLabel={label}
         placeholder={placeholder}
