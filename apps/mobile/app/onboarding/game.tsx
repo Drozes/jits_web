@@ -29,9 +29,8 @@ const asGender = (v: string | null | undefined): Gender | null => (v === "M" || 
 
 /** Your game's gender error (owner decision 2026-12-18). */
 export const GAME_COPY = {
+  /** Shown under Gender, and read in every segment's label after a failed tap ("Male, Pick one to continue"). */
   genderError: "Pick one to continue",
-  /** Read on the gender segments after a failed tap, where focus lands (no separate announcement, as on Agreement). */
-  genderRequiredHint: "Required. Pick one to continue",
 } as const;
 
 type FocusTarget = "gender" | "weight" | "instagram";
@@ -46,8 +45,10 @@ type FocusTarget = "gender" | "weight" | "instagram";
  * continue" under Gender, the range error under Weight; the Instagram error
  * already shows while typing) and moves focus to the first invalid control
  * in screen order (owner decisions 2026-12-18, the Agreement pattern). The
- * gender error is read through the focused segment's hint, so its line is
- * neither announced on iOS nor a live region on Android.
+ * gender error is folded into every segment's label ("Male, Pick one to
+ * continue", hint "Required"), so the focus move reads it even with hints
+ * off; its line is neither announced on iOS nor a live region on Android
+ * (either would read it a second time).
  */
 export default function OnboardingGameScreen() {
   const guard = useOnboardingGuard("game");
@@ -132,7 +133,7 @@ function GameStep({ hasInvite }: { hasInvite: boolean }) {
               value={gender}
               onChange={setGender}
               invalid={genderError}
-              accessibilityHint={genderError ? GAME_COPY.genderRequiredHint : undefined}
+              accessibilityError={genderError ? GAME_COPY.genderError : null}
               firstOptionRef={genderRef}
             />
           </EloField>

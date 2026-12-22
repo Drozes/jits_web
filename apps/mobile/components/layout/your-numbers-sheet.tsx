@@ -304,8 +304,8 @@ function Cells({
         )}
       </Cell>
       <Cell testID="your-numbers-record" label="Record" a11y={`${record.label}, ${record.matches}`}>
-        {/* One line, shrinking to fit: never one token per line. */}
-        <Value fit>{record.value}</Value>
+        {/* One line, capped to fit: never one token per line. */}
+        <RecordValue text={record.value} />
         <Note>{record.matches}</Note>
       </Cell>
       <Cell testID="your-numbers-peak" label="Peak" a11y={`Peak ${peak}, ${peakNote(peak, athlete.current_elo)}`}>
@@ -359,16 +359,60 @@ function Cell({
   );
 }
 
-function Value({ children, fit = false }: { children: React.ReactNode; fit?: boolean }) {
+function Value({ children }: { children: React.ReactNode }) {
+  return (
+    <Text maxFontSizeMultiplier={SHEET_MAX_FONT_SCALE} className="font-mono-bold text-subhead text-ink tabular-nums">
+      {children}
+    </Text>
+  );
+}
+
+/** The sheet's side padding and a cell's right padding (`pr-3`). */
+const SHEET_SIDE_PADDING = 16;
+const CELL_END_PADDING = 10.5;
+/** JetBrains Mono advances every glyph 0.6em. */
+const MONO_ADVANCE_EM = 0.6;
+/** The smallest the record may draw, as a share of subhead (the old `minimumFontScale`). */
+const RECORD_MIN_SCALE = 0.6;
+
+/**
+ * How the record sits on one line in its half-row cell (jits-643p.22): the
+ * largest scale, rounded down to hundredths, at which its mono cells fit the
+ * cell. It never uses `adjustsFontSizeToFit`: with subhead's fixed line
+ * height that can collapse to the 4pt floor on iOS (see `dobChipTextWidth`).
+ * At 1 or more it is the Dynamic Type cap (at most `SHEET_MAX_FONT_SCALE`);
+ * under 1 (a long record on a narrow phone) the record is drawn at that share
+ * of subhead (or the system scale, if smaller), at least `RECORD_MIN_SCALE`,
+ * with OS scaling off and the line height the capped scale gives, as before.
+ */
+export function recordFit(
+  text: string,
+  windowWidth: number,
+  fontScale: number,
+): { cap: number } | { fontSize: number; lineHeight: number } {
+  const cell = (windowWidth - 2 * SHEET_SIDE_PADDING) / 2 - CELL_END_PADDING;
+  const subhead = typeStep("subhead");
+  const fit = Math.floor((cell / (text.length * subhead.fontSize * MONO_ADVANCE_EM)) * 100 + 1e-6) / 100;
+  if (fit >= 1) return { cap: Math.min(SHEET_MAX_FONT_SCALE, fit) };
+  const system = Math.min(fontScale, SHEET_MAX_FONT_SCALE);
+  const scale = Math.max(RECORD_MIN_SCALE, Math.min(fit, system));
+  return { fontSize: Math.round(subhead.fontSize * scale * 100) / 100, lineHeight: subhead.lineHeight * system };
+}
+
+/** The record cell's value: one line, never one token per line, sized by `recordFit`. */
+function RecordValue({ text }: { text: string }) {
+  const { width, fontScale } = useWindowDimensions();
+  const fit = recordFit(text, width, fontScale);
   return (
     <Text
-      maxFontSizeMultiplier={SHEET_MAX_FONT_SCALE}
-      numberOfLines={fit ? 1 : undefined}
-      adjustsFontSizeToFit={fit}
-      minimumFontScale={fit ? 0.6 : undefined}
+      testID="your-numbers-record-value"
+      numberOfLines={1}
+      maxFontSizeMultiplier={"cap" in fit ? fit.cap : undefined}
+      allowFontScaling={"cap" in fit ? undefined : false}
+      style={"fontSize" in fit ? fit : undefined}
       className="font-mono-bold text-subhead text-ink tabular-nums"
     >
-      {children}
+      {text}
     </Text>
   );
 }

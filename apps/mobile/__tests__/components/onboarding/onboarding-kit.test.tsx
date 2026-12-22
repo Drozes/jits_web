@@ -102,7 +102,13 @@ describe("ConsentBlock", () => {
     expect(focus).toHaveBeenCalledTimes(1);
     expect(focus.mock.calls[0][1]).toBe("focus");
     expect((focus.mock.calls[0][0] as unknown as { props: { testID: string } }).props.testID).toBe("consent-waiver");
-    expect(u.getByTestId("consent-waiver").props.accessibilityHint).toBe("Required. Tick both boxes to continue");
+    // The missed box's label carries the error (heard with VoiceOver hints off
+    // too) and its hint adds only "Required"; the ticked box reads as before.
+    expect(u.getByTestId("consent-waiver").props.accessibilityLabel).toBe(
+      "I accept the injury waiver and release (Section 5), Tick both boxes to continue",
+    );
+    expect(u.getByTestId("consent-waiver").props.accessibilityHint).toBe("Required");
+    expect(u.getByTestId("consent-terms").props.accessibilityLabel).toBe(CONSENT_COPY.terms);
     expect(u.getByTestId("consent-terms").props.accessibilityHint).toBeUndefined();
     u.unmount();
     jest.restoreAllMocks();
@@ -146,14 +152,30 @@ describe("ConsentBlock", () => {
     jest.restoreAllMocks();
   });
 
-  it("iOS: no announcement for the error line (the focused box's hint carries it)", () => {
+  it("iOS: the error is spoken once per tap, by the focus move onto the box whose label carries it (no announcement on top)", () => {
+    syncFrames();
+    const focus = jest.spyOn(RN.AccessibilityInfo, "sendAccessibilityEvent").mockImplementation(() => {});
     const announce = jest.spyOn(RN.AccessibilityInfo, "announceForAccessibility").mockImplementation(() => {});
-    consent({ errorAttempt: 1 });
+    const { u, props } = consent({ errorAttempt: 1 });
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(u.getByTestId("consent-terms").props.accessibilityLabel).toBe(`${CONSENT_COPY.terms}, ${CONSENT_COPY.error}`);
+    u.rerender(<ConsentBlock {...props} errorAttempt={2} />);
+    expect(focus).toHaveBeenCalledTimes(2);
     expect(announce).not.toHaveBeenCalled();
+    u.unmount();
     jest.restoreAllMocks();
   });
 
-  it("Android: the error line is no live region (focus lands on the missed box, whose hint reads the error)", () => {
+  it("no error: both labels are the plain sentences, with no hint", () => {
+    const { u } = consent({ errorAttempt: 0 });
+    expect(u.getByTestId("consent-terms").props.accessibilityLabel).toBe(CONSENT_COPY.terms);
+    expect(u.getByTestId("consent-waiver").props.accessibilityLabel).toBe(CONSENT_COPY.release);
+    expect(u.getByTestId("consent-terms").props.accessibilityHint).toBeUndefined();
+    expect(u.getByTestId("consent-waiver").props.accessibilityHint).toBeUndefined();
+    u.unmount();
+  });
+
+  it("Android: the error line is no live region (focus lands on the missed box, whose label reads the error)", () => {
     syncFrames();
     const original = RN.Platform.OS;
     Object.defineProperty(RN.Platform, "OS", { value: "android", configurable: true });
@@ -162,7 +184,8 @@ describe("ConsentBlock", () => {
       const { u } = consent({ termsChecked: true, errorAttempt: 1 });
       expect(u.getByText(CONSENT_COPY.error)).toBeTruthy();
       expect(u.getByTestId("consent-error").props.accessibilityLiveRegion).toBe("none");
-      expect(u.getByTestId("consent-waiver").props.accessibilityHint).toBe(CONSENT_COPY.requiredHint);
+      expect(u.getByTestId("consent-waiver").props.accessibilityLabel).toBe(`${CONSENT_COPY.release}, ${CONSENT_COPY.error}`);
+      expect(u.getByTestId("consent-waiver").props.accessibilityHint).toBe("Required");
       u.unmount();
     } finally {
       Object.defineProperty(RN.Platform, "OS", { value: original, configurable: true });
