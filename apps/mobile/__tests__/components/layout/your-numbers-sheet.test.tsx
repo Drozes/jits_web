@@ -55,8 +55,14 @@ jest.mock("@/lib/cache/use-cached-resource", () => ({
   useCachedResource: () => mockHistory,
 }));
 
+const mockWindow = { current: { width: 375, fontScale: 1 } };
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true,
+  default: () => ({ ...mockWindow.current, height: 800, scale: 3 }),
+}));
+
 import { BackHandler, StyleSheet } from "react-native";
-import { YourNumbersBody, YourNumbersSheet } from "@/components/layout/your-numbers-sheet";
+import { YourNumbersBody, YourNumbersSheet, recordFit } from "@/components/layout/your-numbers-sheet";
 
 const ATHLETE = {
   id: "a1",
@@ -317,5 +323,61 @@ describe("YourNumbersSheet close reports (jits-mafl.2.1)", () => {
     pressBack();
     act(() => change(0));
     expect(mockDismiss).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the record never shrinks to fit (jits-643p.22: iOS can collapse a fitted line to 4pt)", () => {
+  /** A half-row cell: half the sheet's content width less the cell's 10.5pt end padding. */
+  const cell = (w: number) => (w - 32) / 2 - 10.5;
+  /** Mono subhead cells: 9.6pt each at 1x. */
+  const textWidth = (text: string, scale: number) => text.length * 16 * 0.6 * scale;
+  const LONG = { ...SUMMARY, stats: { ...SUMMARY.stats, wins: 123, losses: 45, draws: 12, total_matches: 180 } };
+  afterEach(() => {
+    mockWindow.current = { width: 375, fontScale: 1 };
+  });
+
+  it("has no font-fit props and stays on one line", () => {
+    const utils = render(<YourNumbersBody athlete={ATHLETE} />);
+    const value = utils.getByTestId("your-numbers-record-value");
+    expect(value.props.adjustsFontSizeToFit).toBeUndefined();
+    expect(value.props.minimumFontScale).toBeUndefined();
+    expect(value.props.numberOfLines).toBe(1);
+  });
+
+  it("caps at the largest hundredth that fits the cell: 1.29 for 14W · 6L · 1D at 375pt, 1.06 at 320pt", () => {
+    const text = "14W\u00a0·\u00a06L\u00a0·\u00a01D";
+    expect(recordFit(text, 375, 1)).toEqual({ cap: 1.29 });
+    expect(recordFit(text, 320, 3.1)).toEqual({ cap: 1.06 });
+    expect(recordFit("1W\u00a0·\u00a00L\u00a0·\u00a00D", 430, 3.1)).toEqual({ cap: 1.3 });
+    for (const w of [320, 375, 390, 430]) {
+      const fit = recordFit(text, w, 1);
+      if ("cap" in fit) expect(textWidth(text, fit.cap)).toBeLessThanOrEqual(cell(w));
+    }
+  });
+
+  it("320pt at AX5: the drawn record fits its cell and the cap reaches the Text", () => {
+    mockWindow.current = { width: 320, fontScale: 3.1 };
+    const utils = render(<YourNumbersBody athlete={ATHLETE} />);
+    const value = utils.getByTestId("your-numbers-record-value");
+    expect(value.props.maxFontSizeMultiplier).toBe(1.06);
+    expect(value.props.allowFontScaling).toBeUndefined();
+    expect(textWidth(String(value.props.children), 1.06)).toBeLessThanOrEqual(cell(320));
+  });
+
+  it("a record too long for the cell at 1x is drawn smaller with OS scaling off, keeping the capped line height", () => {
+    mockDashboard = { data: { summary: LONG }, isLoading: false, refresh: jest.fn() };
+    mockWindow.current = { width: 320, fontScale: 3.1 };
+    const utils = render(<YourNumbersBody athlete={ATHLETE} />);
+    const value = utils.getByTestId("your-numbers-record-value");
+    // "123W · 45L · 12D": 16 cells, 153.6pt at 1x, in a 133.5pt cell: 0.86.
+    expect(value.props.allowFontScaling).toBe(false);
+    expect(value.props.maxFontSizeMultiplier).toBeUndefined();
+    expect(StyleSheet.flatten(value.props.style)).toMatchObject({ fontSize: 13.76, lineHeight: 21 * 1.3 });
+    expect(textWidth(String(value.props.children), 13.76 / 16)).toBeLessThanOrEqual(cell(320));
+  });
+
+  it("never below 0.6 of subhead, and never larger than the system text", () => {
+    expect(recordFit("x".repeat(40), 320, 1)).toEqual({ fontSize: 9.6, lineHeight: 21 });
+    expect(recordFit("x".repeat(16), 320, 0.8)).toEqual({ fontSize: 12.8, lineHeight: 21 * 0.8 });
   });
 });

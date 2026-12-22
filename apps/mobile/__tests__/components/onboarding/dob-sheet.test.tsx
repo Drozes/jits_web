@@ -35,7 +35,7 @@ jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
   default: () => ({ ...mockWindow.current, height: 800, scale: 3 }),
 }));
 
-import { DobSheet, DOB_DONE_MAX_FONT_SCALE, DOB_LABEL_MAX_FONT_SCALE, dobLabelMinHeight } from "@/components/onboarding/dob-sheet";
+import { DobSheet, DOB_DONE_MAX_FONT_SCALE, DOB_LABEL_MAX_FONT_SCALE, dobLabelFontScaleCap, dobLabelMinHeight } from "@/components/onboarding/dob-sheet";
 import { dobBounds, formatDobLong } from "@/lib/onboarding/dob";
 
 const bounds = dobBounds(new Date(2026, 11, 18, 12));
@@ -87,6 +87,55 @@ describe("the label above the wheels", () => {
     renderSheet({ hasDate: true });
     expect(DOB_DONE_MAX_FONT_SCALE).toBe(1.6);
     expect(screen.getByText("Done").props.maxFontSizeMultiplier).toBe(DOB_DONE_MAX_FONT_SCALE);
+  });
+
+  describe("a width-aware cap, so 'September' never breaks mid-word (jits-643p.23)", () => {
+    /** Done at 1x, erring wide, as the sheet bounds it: four callout capitals of 0.8em plus caps-l tracking. */
+    const DONE_W = 4 * (0.8 * 14 + 1.68);
+    /** 'September', 9 mono headline cells of 14.4pt at 1x. */
+    const SEPTEMBER = 9 * 24 * 0.6;
+    afterEach(() => {
+      mockWindow.current = { width: 375, fontScale: 1 };
+    });
+
+    it("is the largest hundredth where the longest word and Done fit the row: 1.6 from 375pt, 1.5 at 320pt", () => {
+      expect(dobLabelFontScaleCap(375)).toBe(DOB_LABEL_MAX_FONT_SCALE);
+      expect(dobLabelFontScaleCap(430)).toBe(DOB_LABEL_MAX_FONT_SCALE);
+      expect(dobLabelFontScaleCap(338)).toBe(DOB_LABEL_MAX_FONT_SCALE);
+      expect(dobLabelFontScaleCap(337)).toBe(1.59);
+      expect(dobLabelFontScaleCap(320)).toBe(1.5);
+      // Never below 1: maxFontSizeMultiplier ignores values under 1.
+      expect(dobLabelFontScaleCap(200)).toBe(1);
+    });
+
+    it.each([298, 300, 320, 330, 337, 338, 360, 375, 390, 430])("at %ipt the capped word fits beside the capped Done, and a hundredth more would not (below the 1.6 cap)", (w) => {
+      const s = dobLabelFontScaleCap(w);
+      expect(SEPTEMBER * s).toBeLessThanOrEqual(w - 48 - DONE_W * Math.min(s, 1.6) + 1e-9);
+      if (s < DOB_LABEL_MAX_FONT_SCALE && s > 1) {
+        const next = s + 0.01;
+        expect(SEPTEMBER * next).toBeGreaterThan(w - 48 - DONE_W * Math.min(next, 1.6));
+      }
+    });
+
+    it("320pt at AX5: the label and Done both cap at 1.5, 'September' (194.4pt) fits its column, and two lines are held", () => {
+      mockWindow.current = { width: 320, fontScale: 3.1 };
+      renderSheet({ hasDate: true });
+      report(new Date(1999, 8, 30, 12)); // "September 30, 1999"
+      expect(label().props.maxFontSizeMultiplier).toBe(1.5);
+      expect(screen.getByText("Done").props.maxFontSizeMultiplier).toBe(1.5);
+      expect(SEPTEMBER * 1.5).toBeLessThanOrEqual(320 - 48 - DONE_W * 1.5);
+      const style = Object.assign({}, ...[label().props.style].flat(3).filter(Boolean)) as { minHeight?: number };
+      expect(style.minHeight).toBe(Math.ceil(2 * 29 * 1.5));
+      expect(dobLabelMinHeight(320, 3.1)).toBe(Math.ceil(2 * 29 * 1.5));
+      expect(label().props.adjustsFontSizeToFit).toBeUndefined();
+    });
+
+    it("375pt at AX5 keeps the 1.6 caps (unchanged)", () => {
+      mockWindow.current = { width: 375, fontScale: 3.1 };
+      renderSheet({ hasDate: true });
+      expect(label().props.maxFontSizeMultiplier).toBe(1.6);
+      expect(screen.getByText("Done").props.maxFontSizeMultiplier).toBe(1.6);
+    });
   });
 
   describe("keeps one height while the wheels spin (review nit)", () => {

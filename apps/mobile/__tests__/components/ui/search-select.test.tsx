@@ -26,8 +26,15 @@ jest.mock("lucide-react-native", () => {
   );
 });
 
+const mockWindow = { current: { width: 375, fontScale: 1 } };
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true,
+  default: () => ({ ...mockWindow.current, height: 800, scale: 3 }),
+}));
+
 import {
   SearchSelect,
+  searchSelectHeaderFontScaleCap,
   type SearchSelectOption,
   type SearchSelectPinned,
 } from "@/components/ui/search-select";
@@ -719,5 +726,50 @@ describe("Done (design conformance: a header action is ink, never red text)", ()
     expect(label.props.className).toMatch(/\buppercase\b/);
     expect(label.props.className).toMatch(/\btracking-caps-l\b/);
     expect(label.props.className).not.toMatch(/\btext-(cta|negative)\b/);
+  });
+});
+
+describe("the overlay header at the largest text sizes (jits-643p.22: HOME GYM touched DONE at AX5)", () => {
+  /** Upper bounds at 1x, as the header computes them: 0.8em a capital plus caps-l tracking. */
+  const titleW = (title: string) => title.length * (0.8 * 12 + 1.68);
+  const DONE_W = 4 * (0.8 * 14 + 1.68);
+  afterEach(() => {
+    mockWindow.current = { width: 375, fontScale: 1 };
+  });
+
+  it("caps the title and Done at the largest hundredth where both fit one row with the gap: 2.37 at 375pt, 1.98 at 320pt", () => {
+    expect(searchSelectHeaderFontScaleCap("Home Gym", 375)).toBe(2.37);
+    expect(searchSelectHeaderFontScaleCap("Home Gym", 320)).toBe(1.98);
+    // Never below 1, however long the title.
+    expect(searchSelectHeaderFontScaleCap("A very long picker title for a narrow phone", 320)).toBe(1);
+    for (const w of [320, 375, 430]) {
+      const s = searchSelectHeaderFontScaleCap("Home Gym", w);
+      expect((titleW("Home Gym") + DONE_W) * s + 10.5).toBeLessThanOrEqual(w - 28 + 1e-9);
+    }
+  });
+
+  it("320pt at AX5: both header texts carry the cap, the row keeps a gap and the title may wrap, never overlap", () => {
+    mockWindow.current = { width: 320, fontScale: 3.1 };
+    const s = render(<Local />);
+    open(s);
+    const title = s.getByTestId(`${T}-title`);
+    const done = s.getByTestId(`${T}-done-label`);
+    expect(title).toHaveTextContent("Home Gym");
+    expect(title.props.maxFontSizeMultiplier).toBe(1.98);
+    expect(done.props.maxFontSizeMultiplier).toBe(1.98);
+    expect(title.props.className).toMatch(/\bflex-shrink\b/);
+    let row = title.parent;
+    while (row && !/justify-between/.test(String(row.props.className ?? ""))) row = row.parent;
+    expect(row?.props.className).toMatch(/\bgap-3\b/);
+    expect(title.props.adjustsFontSizeToFit).toBeUndefined();
+    expect(done.props.adjustsFontSizeToFit).toBeUndefined();
+  });
+
+  it("1x is unchanged: the same caps classes, the cap only bites past the system scale", () => {
+    const s = render(<Local />);
+    open(s);
+    const title = s.getByTestId(`${T}-title`);
+    expect(title.props.className).toMatch(/\bfont-heading text-small text-ink uppercase tracking-caps-l\b/);
+    expect(title.props.maxFontSizeMultiplier).toBeGreaterThan(1);
   });
 });
