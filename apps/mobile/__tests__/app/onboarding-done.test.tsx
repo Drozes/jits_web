@@ -94,7 +94,7 @@ it("straight after activation: the starting number, the first name, the body and
   expect(screen.getByTestId("done-starting-number")).toHaveTextContent("1500");
   expect(screen.getByText("Your starting number")).toBeTruthy();
   expect(screen.getByTestId("done-title")).toHaveTextContent("You’re in, Ana.");
-  expect(screen.getByText("Every new athlete starts at 1500. Win ranked matches and your number climbs.")).toBeTruthy();
+  expect(screen.getByText("Every new athlete starts at 1500. Win matches and your number climbs.")).toBeTruthy();
   expect(screen.getByText("Get told when someone challenges you")).toBeTruthy();
   expect(screen.getByTestId("done-turn-on")).toBeTruthy();
   expect(screen.getByTestId("done-not-now")).toBeTruthy();

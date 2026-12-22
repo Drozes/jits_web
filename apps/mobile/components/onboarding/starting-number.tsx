@@ -9,7 +9,7 @@ export const STARTING_NUMBER = 1500;
 
 export const YOURE_IN_COPY = {
   caption: "Your starting number",
-  body: "Every new athlete starts at 1500. Win ranked matches and your number climbs.",
+  body: "Every new athlete starts at 1500. Win matches and your number climbs.",
 } as const;
 
 /** "You’re in, Alex." (board GK-08); no name reads "You’re in." */

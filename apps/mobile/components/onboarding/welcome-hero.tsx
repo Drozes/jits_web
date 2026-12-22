@@ -13,7 +13,7 @@ import { OnboardingTitle } from "./onboarding-title";
  */
 export const WELCOME_COPY = {
   title: "What’s your number?",
-  lead: "Every ranked match moves your rating. Sign up and get yours.",
+  lead: "Every match moves your rating. Sign up and get yours.",
   features: [
     { Icon: TrendingUp, title: "A rating that’s earned" },
     { Icon: Video, title: "Every match on video" },
