@@ -35,6 +35,7 @@ type SettingsRoute =
   | "/settings/delete-account"
   | "/settings/blocked"
   | "/settings/ai-processing"
+  | "/settings/bg-upload-lab"
   | "/practice";
 
 export default function SettingsScreen() {
@@ -219,6 +220,9 @@ function AdminPlate() {
           <Chevron />
         </Pressable>
       </Link>
+      <RowDivider />
+      {/* Staff-only background upload lab (jits-oibe.4); the route gates itself too. */}
+      <SettingsRow href="/settings/bg-upload-lab" label="BG UPLOAD LAB" />
     </Plate>
   );
 }

@@ -368,8 +368,11 @@ describe("when the native module is present", () => {
 });
 
 /**
- * The native module ships dormant. Wiring it in is bead jits-n2im.9, after a
- * physical-device test, and whoever does that updates this guard on purpose.
+ * The native module ships dormant for real uploads. Wiring it into the
+ * upload manager is bead jits-n2im.9, after a physical-device test, and
+ * whoever does that updates this guard on purpose. The one allowed importer
+ * is the staff-only background upload lab (jits-oibe.4), which is that
+ * device test; it keeps to `lab-` ids.
  */
 describe("dormancy guard", () => {
   const mobileRoot = path.resolve(__dirname, "../../..");
@@ -382,7 +385,19 @@ describe("dormancy guard", () => {
     });
   }
 
-  it("no app code imports the wrapper or names the native module", () => {
+  /**
+   * The staff lab's files, the only app files allowed to import the wrapper
+   * (only the hook does) or to name the native module (the others, in
+   * comments).
+   */
+  const LAB_IMPORTERS = [
+    "app/(app)/settings/bg-upload-lab.tsx",
+    "components/settings/bg-upload-lab/bg-upload-lab-screen.tsx",
+    "lib/video/bg-upload-lab/lab-ids.ts",
+    "lib/video/bg-upload-lab/use-bg-upload-lab.ts",
+  ];
+
+  it("no app code but the staff lab imports the wrapper or names the native module", () => {
     const self = path.join(mobileRoot, "lib/video/native-background-upload.ts");
     const offenders = ["app", "components", "hooks", "lib"]
       .map((dir) => path.join(mobileRoot, dir))
@@ -390,6 +405,13 @@ describe("dormancy guard", () => {
       .flatMap(sourceFiles)
       .filter((file) => file !== self)
       .filter((file) => /native-background-upload|EloBackgroundUpload/.test(fs.readFileSync(file, "utf8")));
+    expect(offenders.map((file) => path.relative(mobileRoot, file))).toEqual(LAB_IMPORTERS);
+  });
+
+  it("the real upload path never imports the staff lab", () => {
+    const offenders = sourceFiles(path.join(mobileRoot, "lib/video"))
+      .filter((file) => !file.includes(`${path.sep}bg-upload-lab${path.sep}`))
+      .filter((file) => /bg-upload-lab/.test(fs.readFileSync(file, "utf8").replace(/^\s*(\/\/|\*).*$/gm, "")));
     expect(offenders.map((file) => path.relative(mobileRoot, file))).toEqual([]);
   });
 

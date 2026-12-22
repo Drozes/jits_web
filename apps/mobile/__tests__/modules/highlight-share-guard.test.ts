@@ -488,13 +488,15 @@ function shareApiProblems(source: string): string[] {
 }
 
 describe("5. Share.share stays as it is", () => {
-  it("has exactly four calls and none hands over a local file", () => {
+  it("has exactly five calls and none hands over a local file", () => {
     const calls = appSourceFiles().flatMap((file) =>
       shareCallArguments(fs.readFileSync(file, "utf8")).map((args) => [relative(file), args] as const),
     );
-    // Athlete profile, own profile share sheet, match summary, and the
-    // invite share (jr_be spec 016: message only, the link inside it).
-    expect(calls).toHaveLength(4);
+    // Athlete profile, own profile share sheet, match summary, the invite
+    // share (jr_be spec 016: message only, the link inside it), and the
+    // staff-only background upload lab's text log (jits-oibe.4: message
+    // only, diagnostic text, never a file or footage).
+    expect(calls).toHaveLength(5);
     const offenders = calls
       .filter(([, args]) =>
         /videoUri|videoUrl|recordingUri|clipUri|localUri|fileUri|file:\/\/|\.mp4|\.mov/.test(args),

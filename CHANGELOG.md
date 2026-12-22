@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+### Mobile: staff-only background upload lab (epic jits-oibe, bead jits-oibe.4)
+
+**Added**
+- Hidden staff-only screen `apps/mobile/app/(app)/settings/bg-upload-lab.tsx` to prove the dormant `EloBackgroundUpload` native session on a real iPhone, in release bundles so it can ride a production OTA to App Store build 1.1 (29). Gated by `useIsAdmin()` (admin or founder) with a redirect home for everyone else; the entry row "BG UPLOAD LAB" sits in the Settings admin plate (`app/(app)/settings/index.tsx`), which only staff see. Without the native module (Android, older binaries) it shows "Not available on this build" and does nothing. Only native modules already in build 29 are used (expo-file-system, expo-image-picker, backup-exclusion, the background upload module); no new dependency.
+- `apps/mobile/lib/video/bg-upload-lab/`: `lab-ids.ts` (fresh `lab-` id per attempt, `isLabUploadId`, lab object key `<match_id>/<athlete_id>/lab-bgupload-<ts>.mp4`), `lab-log.ts` (JSON-lines log under `Documents/bg-upload-lab/`, appended synchronously on every event and AppState change, rotated at 2 MiB, excluded from backup, one id per JS process so relaunches show), `lab-files.ts` (pick a video and copy it into the lab folder, or generate a deterministic 75 MB or 400 MB test file in 1 MiB chunks), `lab-storage.ts` (signed upsert upload URL in `match-videos` for the athlete's own match folder, delete the test objects, attempts kept on disk), `lab-format.ts` (progress rate and formatting) and `use-bg-upload-lab.ts` (the screen's state and actions; it only lists, cancels and acknowledges `lab-` ids).
+- `apps/mobile/components/settings/bg-upload-lab/` (`bg-upload-lab-screen.tsx`, `lab-sections.tsx`, `lab-ui.tsx`): file, transport-only start (background PUT, Wi-Fi only toggle), session tasks with live bytes and rate, peeked completions (HTTP status, error, cancel reason, finish time) with acknowledge, AppState timeline, and the log with Share or copy log (text only, through the React Native share sheet; no file, so the share packages stay inside `lib/highlight-share/`) and Clear.
+- Tests: `apps/mobile/__tests__/lib/video/bg-upload-lab.test.ts` (id freshness, log append, relaunch read, partial line, rotation, test file determinism, signed URL call shape, delete, attempts, rate) and `apps/mobile/__tests__/screens/bg-upload-lab.test.tsx` (non-staff redirect with nothing mounted, unavailable state, Settings row only for staff), with an in-memory `expo-file-system` stand-in `apps/mobile/__tests__/support/memory-file-system.ts`.
+
+**Fixed (review round 1)**
+- Delete test objects no longer races uploads: lab tasks still in flight (listed by the session, no stored completion) are cancelled and skipped, and an attempt is marked deleted only when the server reports its key removed. `removeLabObjects` sends only `<match>/<own athlete id>/lab-bgupload-...` keys (`isOwnLabObjectPath` in `lab-ids.ts`), since storage RLS would let it delete real footage in the athlete's folder. The attempts file is trimmed to 50 by dropping the oldest deleted attempts only (`trimLabAttempts`), and is written outside the React state updater, with a failure logged and shown.
+- The disk log thins progress per task (first, every 5% or 10 s, last: `shouldLogProgress` in `lab-format.ts`), and Share or copy log sends every non-progress entry of the current and rotated files plus a 200-entry progress tail, oldest first (`readLabLogForShare`).
+- New "Delete local test files" button (refused while a lab upload is in flight), a "Last delete" result line, a double-tap guard on every lab action, `video/quicktime` for `.mov` uploads (`labUploadHeaders`), and the host match is the newest one with a `completed_at`.
+- Tests: `apps/mobile/__tests__/lib/video/use-bg-upload-lab.test.tsx` (new, the hook) and additions to the two existing lab test files.
+
+**Changed**
+- `apps/mobile/__tests__/lib/video/native-background-upload.test.ts`: the dormancy guard now allows exactly the lab's files and fails if any other file in `lib/video` imports the lab. `isBackgroundUploadSupported()` stays false.
+- `apps/mobile/__tests__/modules/highlight-share-guard.test.ts`: `Share.share` now has five calls, the fifth being the lab's text-only log share.
+- Comments only in `apps/mobile/lib/video/native-background-upload.ts` and `apps/mobile/lib/video/video-upload-manager.ts`: a future native reconcile must skip `lab-` ids and use peek plus acknowledge, never consume.
+
 ### Tools: PostHog business dashboards as code (bead jits-37xe)
 
 **Added**

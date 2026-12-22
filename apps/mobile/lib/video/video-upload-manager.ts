@@ -1979,6 +1979,14 @@ export function startMatchVideoUpload(params: StartUploadParams): Promise<Upload
  * job is claimed before its abandon awaits anything.
  *
  * Does nothing while nobody is signed in (`setUploadOwner(null)`).
+ *
+ * Nothing here reconciles tasks of the iOS background URLSession yet (bead
+ * jits-n2im.9). When that reconcile is added, it MUST skip every task id for
+ * which `isLabUploadId()` (`lib/video/bg-upload-lab/lab-ids.ts`) is true:
+ * those belong to the staff-only background upload lab (jits-oibe.4), which
+ * shares the one fixed-identifier session. Never cancel, re-attach or
+ * acknowledge them, and read stored completions with peek + acknowledge
+ * (by id), never the destructive consume, which would also drop the lab's.
  */
 export async function resumeMatchVideoUploads(): Promise<void> {
   ensureUploadListeners();
