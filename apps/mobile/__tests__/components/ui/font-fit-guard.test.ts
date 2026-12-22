@@ -15,7 +15,7 @@ import * as fs from "fs";
 import * as path from "path";
 
 const ROOT = path.resolve(__dirname, "../../..");
-const SCAN = ["app", "components", "lib"];
+const SCAN = ["app", "components", "lib", "hooks", "modules"];
 
 const ALLOWED: Record<string, { count: number; why: string }> = {
   "app/legal/[doc].tsx": {
