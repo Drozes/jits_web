@@ -56,9 +56,21 @@ import {
 import { useListJump } from "@/lib/legal/use-list-jump";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 import { cn } from "@/lib/cn";
+import { typeSize } from "@/lib/typography";
 
 /** Dynamic Type cap for the header labels: the same 1.3x as the header status chip (CHIP_MAX_FONT_SCALE). */
 const HEADER_MAX_FONT_SCALE = 1.3;
+
+/**
+ * The document switch label (jits-643p.22). It still shrinks to fit (French
+ * "Confidentialité" is wider than its half of the row on a 320pt phone even
+ * at 1x), but only in the shape iOS can fit: the label spans the whole pill
+ * (`self-stretch`, centred text), so its width is definite, and it sets the
+ * small step's size with no fixed line height (`typeSize`), so a smaller font
+ * is also shorter. A content-sized label with the step's fixed 16pt line
+ * could fail every candidate at draw time and collapse to the 4pt floor.
+ */
+const SWITCH_LABEL_STYLE = typeSize("small");
 
 /**
  * The Contents panel lists the H2 sections, minus the document's own
@@ -187,7 +199,9 @@ export default function LegalDocumentScreen() {
                   maxFontSizeMultiplier={HEADER_MAX_FONT_SCALE}
                   adjustsFontSizeToFit
                   minimumFontScale={0.8}
-                  className={cn("font-heading text-small", d === doc ? "text-ink" : "text-ink-2")}
+                  testID={`legal-doc-${d}-label`}
+                  style={SWITCH_LABEL_STYLE}
+                  className={cn("self-stretch text-center font-heading", d === doc ? "text-ink" : "text-ink-2")}
                 >
                   {LEGAL_SWITCH_LABEL[d][lang]}
                 </Text>

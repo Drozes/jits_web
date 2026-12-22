@@ -1,5 +1,5 @@
 import * as React from "react";
-import { AccessibilityInfo, ActivityIndicator, FlatList, Modal, Pressable, Text, TextInput, View } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, FlatList, Modal, Pressable, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { PressableScale } from "@/components/ui/pressable-scale";
 import { useWindowInsets } from "@/lib/layout/window-insets";
 import { useAndroidKeyboardHeight } from "@/lib/layout/android-keyboard-height";
@@ -7,11 +7,35 @@ import { X } from "lucide-react-native";
 import { cn } from "@/lib/cn";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 import { useKeyboardAppearance } from "@/lib/theme/resolved-scheme";
-import { typeSize } from "@/lib/typography";
+import { TRACKING, typeSize, typeStep } from "@/lib/typography";
 import { useModalAnimation } from "@/lib/motion";
 import { SelectCheck } from "@/components/ui/elo-system/selection";
 import { Label } from "@/components/ui/elo-system/label";
 import { MetaTag } from "@/components/ui/elo-system/meta-tag";
+
+/** The overlay header's side padding (`px-4`, 14pt) and the gap between the title and Done (`gap-3`, 10.5pt). */
+const HEADER_SIDE_PADDING = 14;
+const HEADER_GAP = 10.5;
+/** An upper bound on a DM Sans Bold capital's advance: 0.8em. */
+const CAPS_ADVANCE_EM = 0.8;
+/** Done at 1x, erring wide: four callout capitals plus `tracking-caps-l` after each. */
+const HEADER_DONE_AT_1X = 4 * (CAPS_ADVANCE_EM * typeStep("callout").fontSize + TRACKING["caps-l"]);
+
+/**
+ * The overlay header's Dynamic Type cap (jits-643p.22): the largest scale,
+ * rounded down to hundredths, at which the caps title (small, `tracking-caps-l`)
+ * and Done (callout) fit one row with the gap between them, so at the largest
+ * text sizes "HOME GYM" never runs into "DONE". Widths err wide (0.8em a
+ * capital). At 1x nothing changes; never below 1 (`maxFontSizeMultiplier`
+ * ignores values under 1). The title may still wrap (it can shrink), so even a
+ * title too long for the cap never touches Done.
+ */
+export function searchSelectHeaderFontScaleCap(title: string, windowWidth: number): number {
+  const titleAt1x = title.length * (CAPS_ADVANCE_EM * typeStep("small").fontSize + TRACKING["caps-l"]);
+  const room = windowWidth - 2 * HEADER_SIDE_PADDING - HEADER_GAP;
+  const fit = Math.floor((room / (titleAt1x + HEADER_DONE_AT_1X)) * 100 + 1e-6) / 100;
+  return Math.max(1, fit);
+}
 
 export interface SearchSelectOption {
   label: string;
@@ -221,6 +245,8 @@ export function SearchSelect({
   const keyboardAppearance = useKeyboardAppearance();
   const animationType = useModalAnimation("slide");
   const insets = useWindowInsets();
+  const { width: windowWidth } = useWindowDimensions();
+  const headerCap = searchSelectHeaderFontScaleCap(title, windowWidth);
   const [openState, setOpenState] = React.useState(false);
   const controlled = openProp !== undefined;
   const open = controlled ? openProp : openState;
@@ -507,8 +533,12 @@ export function SearchSelect({
           ) : (
             <>
           <View className="px-4 pt-2 pb-3 gap-3 border-b border-hairline">
-            <View className="flex-row items-center justify-between">
-              <Text className="font-heading text-small text-ink uppercase tracking-caps-l">
+            <View className="flex-row items-center justify-between gap-3">
+              <Text
+                testID={tid("title")}
+                maxFontSizeMultiplier={headerCap}
+                className="flex-shrink font-heading text-small text-ink uppercase tracking-caps-l"
+              >
                 {title}
               </Text>
               <PressableScale
@@ -518,7 +548,7 @@ export function SearchSelect({
                 hitSlop={{ top: 16, bottom: 16, left: 16, right: 16 }}
                 accessibilityRole="button"
               >
-                <Text testID={tid("done-label")} className="font-heading text-callout text-ink-2 uppercase tracking-caps-l">
+                <Text testID={tid("done-label")} maxFontSizeMultiplier={headerCap} className="font-heading text-callout text-ink-2 uppercase tracking-caps-l">
                   Done
                 </Text>
               </PressableScale>

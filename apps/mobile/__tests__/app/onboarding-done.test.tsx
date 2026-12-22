@@ -56,9 +56,15 @@ jest.mock("@jits/shared/api/onboarding", () => ({
   getPublicFlags: () => Promise.resolve({ ok: true, data: { signup_gk: true } }),
 }));
 
+const mockWindow = { current: { width: 375, fontScale: 1 } };
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true,
+  default: () => ({ ...mockWindow.current, height: 800, scale: 3 }),
+}));
+
 import OnboardingDoneScreen from "@/app/onboarding/done";
 import { ONBOARDING_TITLE_MAX_FONT_SCALE } from "@/components/onboarding/onboarding-title";
-import { STARTING_NUMBER_MAX_FONT_SCALE } from "@/components/onboarding/starting-number";
+import { STARTING_NUMBER_MAX_FONT_SCALE, startingNumberFontScaleCap } from "@/components/onboarding/starting-number";
 import { __resetSignupFlagForTests } from "@/lib/onboarding/signup-flow-flag";
 import { clearJustActivated, markJustActivated, wasJustActivated } from "@/lib/onboarding/session";
 import { deferPushUntilFirstMatch, isPushDeferred } from "@/lib/invites/pending-invite";
@@ -96,15 +102,56 @@ it("straight after activation: the starting number, the first name, the body and
   expect(mockScreenOptions).toContainEqual({ gestureEnabled: false });
 });
 
-it("largest text sizes: the 1500 stays on one line, capped at 1.3x, shrinking to fit; the title caps at 2x (jits-643p.14, .15)", async () => {
+it("largest text sizes: the 1500 stays on one line, capped at 1.3x; the title caps at 2x (jits-643p.14, .15)", async () => {
   await showDone();
   const numeral = screen.getByTestId("done-starting-number");
   expect(numeral.props.numberOfLines).toBe(1);
-  expect(numeral.props.adjustsFontSizeToFit).toBe(true);
   expect(numeral.props.maxFontSizeMultiplier).toBe(STARTING_NUMBER_MAX_FONT_SCALE);
   expect(STARTING_NUMBER_MAX_FONT_SCALE).toBe(1.3);
   expect(screen.getByTestId("done-title").props.maxFontSizeMultiplier).toBe(ONBOARDING_TITLE_MAX_FONT_SCALE);
   expect(screen.getByLabelText("Your starting number, 1500")).toBeTruthy();
+});
+
+describe("the numeral never shrinks to fit (jits-643p.22: iOS can collapse a fitted line to 4pt)", () => {
+  /** Four display-96 mono cells less three numeral-tracking gaps. */
+  const AT_1X = 4 * 96 * 0.6 - 3 * 3.84;
+  afterEach(() => {
+    mockWindow.current = { width: 375, fontScale: 1 };
+  });
+
+  it("has no font-fit props", async () => {
+    await showDone();
+    const numeral = screen.getByTestId("done-starting-number");
+    expect(numeral.props.adjustsFontSizeToFit).toBeUndefined();
+    expect(numeral.props.minimumFontScale).toBeUndefined();
+  });
+
+  it("320pt at AX5: still the 1.3 cap, and the capped numeral fits the 292pt column", async () => {
+    mockWindow.current = { width: 320, fontScale: 3.1 };
+    await showDone();
+    expect(screen.getByTestId("done-starting-number").props.maxFontSizeMultiplier).toBe(1.3);
+    expect(AT_1X * 1.3).toBeLessThanOrEqual(320 - 28);
+  });
+
+  it("a narrower window caps lower, never under 1", () => {
+    expect(startingNumberFontScaleCap(430)).toBe(1.3);
+    expect(startingNumberFontScaleCap(313)).toBe(1.3);
+    expect(startingNumberFontScaleCap(300)).toBe(1.24);
+    expect(startingNumberFontScaleCap(280)).toBe(1.15);
+    expect(startingNumberFontScaleCap(200)).toBe(1);
+    for (const w of [260, 280, 300, 312, 320, 375]) {
+      const s = startingNumberFontScaleCap(w);
+      expect(AT_1X * s).toBeLessThanOrEqual(w - 28 + 1e-9);
+    }
+  });
+
+  it("at 1x nothing changes: the same 1500 at display-96", async () => {
+    mockWindow.current = { width: 320, fontScale: 1 };
+    await showDone();
+    const numeral = screen.getByTestId("done-starting-number");
+    expect(numeral).toHaveTextContent("1500");
+    expect(numeral.props.className).toContain("text-display-96");
+  });
 });
 
 it("an already-active athlete (not activated in this session) never sees it: Home", async () => {

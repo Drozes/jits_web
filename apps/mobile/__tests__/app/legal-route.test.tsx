@@ -5,7 +5,7 @@
  * signed out and over profile setup.
  */
 import * as React from "react";
-import { AccessibilityInfo, BackHandler, FlatList } from "react-native";
+import { AccessibilityInfo, BackHandler, FlatList, StyleSheet } from "react-native";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 
 declare const __dirname: string;
@@ -260,6 +260,24 @@ describe("legal modal route", () => {
     expect(within(screen.getByTestId("legal-contents")).getByText("Contents").props.maxFontSizeMultiplier).toBe(1.3);
     expect(within(screen.getByTestId("legal-doc-terms")).getByText("Terms").props.maxFontSizeMultiplier).toBe(1.3);
     expect(screen.getByText("EN").props.maxFontSizeMultiplier).toBe(1.3);
+  });
+
+  it("the document switch label shrinks only in a shape iOS can fit: full pill width, no fixed line height (jits-643p.22)", () => {
+    mockParams = { doc: "terms" };
+    render(<LegalDocumentScreen />);
+    for (const d of ["terms", "privacy"]) {
+      const label = screen.getByTestId(`legal-doc-${d}-label`);
+      // A definite width (it spans the pill) and a size with no line height, so a
+      // smaller font is also shorter and the draw-time fit never fails every size.
+      expect(label.props.className).toMatch(/\bself-stretch\b/);
+      expect(label.props.className).toMatch(/\btext-center\b/);
+      expect(label.props.className).not.toMatch(/\btext-(small|micro|caption|body|callout)\b/);
+      expect(StyleSheet.flatten(label.props.style)).toEqual({ fontSize: 12 });
+      expect(label.props.numberOfLines).toBe(1);
+      expect(label.props.adjustsFontSizeToFit).toBe(true);
+      expect(label.props.minimumFontScale).toBe(0.8);
+      expect(label.props.maxFontSizeMultiplier).toBe(1.3);
+    }
   });
 
   it("opens at ?section=", async () => {
