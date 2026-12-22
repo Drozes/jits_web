@@ -175,7 +175,7 @@ describe("ConsentBlock", () => {
     u.unmount();
   });
 
-  it("Android: the error line is no live region (focus lands on the missed box, whose hint reads the error)", () => {
+  it("Android: the error line is no live region (focus lands on the missed box, whose label reads the error)", () => {
     syncFrames();
     const original = RN.Platform.OS;
     Object.defineProperty(RN.Platform, "OS", { value: "android", configurable: true });
