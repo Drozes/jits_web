@@ -30,15 +30,18 @@ export interface DobSheetProps {
  * `adjustsFontSizeToFit` with the headline's fixed line height can collapse
  * to 4pt on iOS (see `dobChipTextWidth`). The longest English date
  * ("September 30, 1999", 18 mono cells) fits one line at 1x on a 375pt phone;
- * larger text (or a narrower phone) wraps it at a space. At the 1.6x cap, with
- * Done capped too (`DOB_DONE_MAX_FONT_SCALE`), the longest month ("September",
- * 207pt) still fits its line on a 375pt phone; it would not fit if Done grew
- * with the system text, which squeezed the label until "September" broke
- * mid-word at AX5 (review fix, jits-643p.19).
+ * larger text (or a narrower phone) wraps it at a space. At this cap the
+ * longest month ("September", 207pt) fits its line beside Done on a 375pt
+ * phone; narrower windows cap lower (see `dobLabelFontScaleCap`), so it never
+ * breaks mid-word (jits-643p.23).
  */
 export const DOB_LABEL_MAX_FONT_SCALE = 1.6;
 
-/** Dynamic Type cap on Done, so at the largest sizes it never squeezes the label (see above). */
+/**
+ * Dynamic Type cap on Done, so at the largest sizes it never squeezes the
+ * label. Done takes the label's width-aware cap too (`dobLabelFontScaleCap`),
+ * which is this value from 375pt up.
+ */
 export const DOB_DONE_MAX_FONT_SCALE = 1.6;
 
 /** The label row's side padding and the gap between the label and Done. */
@@ -53,13 +56,37 @@ const MONO_ADVANCE_EM = 0.6;
  */
 const DONE_WIDTH_AT_1X = 4 * (0.8 * typeStep("callout").fontSize + TRACKING["caps-l"]);
 
-let longestLabelCells: number | null = null;
-/** The longest long-form date in the athlete's locale, in characters (18 in English: "September 28, 1999"). */
-function longestDobLabelCells(): number {
-  if (longestLabelCells == null) {
-    longestLabelCells = Math.max(...Array.from({ length: 12 }, (_, m) => formatDobLong(new Date(1999, m, 28, 12)).length));
+let longestLabel: { cells: number; word: number } | null = null;
+/**
+ * The longest long-form date in the athlete's locale, in characters (18 in
+ * English: "September 28, 1999"), and its longest word (9: "September").
+ */
+function longestDobLabel(): { cells: number; word: number } {
+  if (longestLabel == null) {
+    const labels = Array.from({ length: 12 }, (_, m) => formatDobLong(new Date(1999, m, 28, 12)));
+    longestLabel = {
+      cells: Math.max(...labels.map((l) => l.length)),
+      word: Math.max(...labels.flatMap((l) => l.split(/\s+/).map((w) => w.length))),
+    };
   }
-  return longestLabelCells;
+  return longestLabel;
+}
+
+/**
+ * The label's (and Done's) Dynamic Type cap for a window width (jits-643p.23):
+ * the largest scale s, rounded down to hundredths, at which the locale's
+ * longest word (9 mono headline cells, 14.4pt each at 1x) fits the column
+ * beside Done, `9 x 14.4 x s <= width - 48 - DONE_W x min(s, 1.6)`. Done
+ * takes the same cap, so the sum is exact. `DOB_LABEL_MAX_FONT_SCALE` holds
+ * from 338pt up; 320pt caps at 1.5. Never below 1 (`maxFontSizeMultiplier`
+ * ignores values under 1).
+ */
+export function dobLabelFontScaleCap(windowWidth: number): number {
+  const word = longestDobLabel().word * typeStep("headline").fontSize * MONO_ADVANCE_EM;
+  const room = windowWidth - 2 * ROW_PADDING - ROW_GAP;
+  // Done is at most DOB_DONE_MAX_FONT_SCALE, so below that cap the sum is linear in s.
+  const fit = Math.floor((room / (word + DONE_WIDTH_AT_1X)) * 100 + 1e-6) / 100;
+  return Math.max(1, Math.min(DOB_LABEL_MAX_FONT_SCALE, DOB_DONE_MAX_FONT_SCALE, fit));
 }
 
 /**
@@ -70,12 +97,11 @@ function longestDobLabelCells(): number {
  * every date fits one line. Line height scales with the text, as the font does.
  */
 export function dobLabelMinHeight(windowWidth: number, fontScale: number): number | undefined {
-  const label = Math.min(fontScale, DOB_LABEL_MAX_FONT_SCALE);
-  const done = Math.min(fontScale, DOB_DONE_MAX_FONT_SCALE);
+  const scale = Math.min(fontScale, dobLabelFontScaleCap(windowWidth));
   const headline = typeStep("headline");
-  const longest = longestDobLabelCells() * headline.fontSize * MONO_ADVANCE_EM * label;
-  const column = windowWidth - 2 * ROW_PADDING - ROW_GAP - DONE_WIDTH_AT_1X * done;
-  return longest > column ? Math.ceil(2 * headline.lineHeight * label) : undefined;
+  const longest = longestDobLabel().cells * headline.fontSize * MONO_ADVANCE_EM * scale;
+  const column = windowWidth - 2 * ROW_PADDING - ROW_GAP - DONE_WIDTH_AT_1X * scale;
+  return longest > column ? Math.ceil(2 * headline.lineHeight * scale) : undefined;
 }
 
 /**
@@ -95,6 +121,7 @@ export function DobSheet({ visible, initial, bounds, hasDate, onDone, onClose }:
   const animationType = useModalAnimation("slide");
   const { width, fontScale } = useWindowDimensions();
   const labelMinHeight = dobLabelMinHeight(width, fontScale);
+  const cap = dobLabelFontScaleCap(width);
   const { value, label, onChange, draft, markClosing } = useDobDraft({ visible, initial, hasDate });
   const done = () => {
     markClosing();
@@ -127,7 +154,7 @@ export function DobSheet({ visible, initial, bounds, hasDate, onDone, onClose }:
               testID="dob-sheet-label"
               size="headline"
               weight="bold"
-              maxFontSizeMultiplier={DOB_LABEL_MAX_FONT_SCALE}
+              maxFontSizeMultiplier={cap}
               style={labelMinHeight ? { minHeight: labelMinHeight } : undefined}
               accessibilityLabel={`Date of birth, ${label ?? "not set"}`}
               className={label ? "flex-1 text-ink" : "flex-1 text-ink-3"}
@@ -135,7 +162,7 @@ export function DobSheet({ visible, initial, bounds, hasDate, onDone, onClose }:
               {label ?? "Select date"}
             </Mono>
             <PressableScale testID="dob-sheet-done" onPress={done} hitSlop={8} accessibilityRole="button">
-              <Text maxFontSizeMultiplier={DOB_DONE_MAX_FONT_SCALE} className="font-heading text-callout uppercase tracking-caps-l text-ink">
+              <Text maxFontSizeMultiplier={cap} className="font-heading text-callout uppercase tracking-caps-l text-ink">
                 Done
               </Text>
             </PressableScale>

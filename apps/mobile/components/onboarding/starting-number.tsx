@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Text, View } from "react-native";
+import { Text, View, useWindowDimensions } from "react-native";
 import { Label } from "@/components/ui/elo-system/label";
 import { numeralTracking, TYPE_SCALE } from "@/lib/typography";
 import { OnboardingTitle } from "./onboarding-title";
@@ -23,10 +23,39 @@ const NUMBER_STYLE = { letterSpacing: numeralTracking(TYPE_SCALE["display-96"].f
 /**
  * Dynamic Type cap on the 96pt numeral (jits-643p.14): it already reads at
  * hero size, and four mono digits at 2x (about 450pt) are wider than any
- * phone. Like the header rating, it stops at 1.3x, stays on one line and, on
- * the narrowest phones, shrinks to fit rather than break.
+ * phone. Like the header rating, it stops at 1.3x and stays on one line.
+ * Narrower windows cap lower (see `startingNumberFontScaleCap`).
  */
 export const STARTING_NUMBER_MAX_FONT_SCALE = 1.3;
+
+/** The You're in body's side padding (`px-4` on `/onboarding/done`, 14pt). */
+const DONE_SIDE_PADDING = 14;
+/** JetBrains Mono advances every glyph 0.6em. */
+const MONO_ADVANCE_EM = 0.6;
+
+/**
+ * The numeral's width at 1x: four mono cells of display-96 with the numeral
+ * tracking between them (218.88pt). iOS scales the tracking with the font.
+ * Counting three gaps, not four, errs wide.
+ */
+const STARTING_NUMBER_WIDTH_AT_1X =
+  String(STARTING_NUMBER).length * TYPE_SCALE["display-96"].fontSize * MONO_ADVANCE_EM +
+  (String(STARTING_NUMBER).length - 1) * NUMBER_STYLE.letterSpacing;
+
+/**
+ * The numeral's Dynamic Type cap for a window width (jits-643p.22). It never
+ * shrinks: `adjustsFontSizeToFit` with display-96's fixed line height can
+ * collapse to the 4pt floor on iOS (see `dobChipTextWidth`), so the cap keeps
+ * it inside the body column instead. `STARTING_NUMBER_MAX_FONT_SCALE` holds
+ * from 320pt up (it needs 313pt); a narrower window (an Android phone at a
+ * larger Display size) caps lower. Rounded down to hundredths; never below 1
+ * (`maxFontSizeMultiplier` ignores values under 1).
+ */
+export function startingNumberFontScaleCap(windowWidth: number): number {
+  const column = windowWidth - 2 * DONE_SIDE_PADDING;
+  const fit = Math.floor((column / STARTING_NUMBER_WIDTH_AT_1X) * 100) / 100;
+  return Math.max(1, Math.min(STARTING_NUMBER_MAX_FONT_SCALE, fit));
+}
 
 /**
  * The top of You're in (GK-08): the mono caps caption, the starting number
@@ -34,6 +63,7 @@ export const STARTING_NUMBER_MAX_FONT_SCALE = 1.3;
  * the body line, then the hairline the push priming card sits under.
  */
 export function StartingNumber({ firstName }: { firstName: string | null | undefined }) {
+  const { width } = useWindowDimensions();
   return (
     <View>
       <View accessible accessibilityLabel={`${YOURE_IN_COPY.caption}, ${STARTING_NUMBER}`}>
@@ -41,8 +71,7 @@ export function StartingNumber({ firstName }: { firstName: string | null | undef
         <Text
           testID="done-starting-number"
           numberOfLines={1}
-          adjustsFontSizeToFit
-          maxFontSizeMultiplier={STARTING_NUMBER_MAX_FONT_SCALE}
+          maxFontSizeMultiplier={startingNumberFontScaleCap(width)}
           className="mt-1 font-mono-bold tabular-nums text-display-96 text-ink"
           style={NUMBER_STYLE}
         >

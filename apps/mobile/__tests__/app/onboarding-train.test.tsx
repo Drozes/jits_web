@@ -109,6 +109,7 @@ jest.mock("@/components/ui/toast", () => ({ toast: { success: jest.fn(), info: j
 import OnboardingTrainScreen from "@/app/onboarding/train";
 import { ONBOARDING_TITLE_MAX_FONT_SCALE } from "@/components/onboarding/onboarding-title";
 import { TRAIN_CITY_MAX_FONT_SCALE } from "@/components/onboarding/train-city-group";
+import { SEARCH_GYMS, TRAIN_GYM_MAX_FONT_SCALE } from "@/components/onboarding/gym-search-field";
 import { clearJustActivated, wasJustActivated } from "@/lib/onboarding/session";
 import { GYM_COPY } from "@/lib/profile-setup/gym-copy";
 
@@ -182,6 +183,19 @@ it("largest text sizes: the closed City field's text caps at 2x so the 42pt row 
   expect(screen.getByRole("header", { name: "Where do you train?" }).props.maxFontSizeMultiplier).toBe(
     ONBOARDING_TITLE_MAX_FONT_SCALE,
   );
+});
+
+it("largest text sizes: the closed Search gyms field caps at 2x too, so its 42pt row never clips the placeholder (jits-643p.22)", () => {
+  render(<OnboardingTrainScreen />);
+  expect(TRAIN_GYM_MAX_FONT_SCALE).toBe(2);
+  const texts = screen.getByTestId("train-gym").findAll((n: { type: unknown }) => n.type === "Text");
+  expect(texts.length).toBeGreaterThan(0);
+  for (const t of texts) expect(t.props.maxFontSizeMultiplier).toBe(TRAIN_GYM_MAX_FONT_SCALE);
+  expect(within(screen.getByTestId("train-gym")).getByText(SEARCH_GYMS)).toBeTruthy();
+  // Callout's 18pt line at the cap fits inside the 42pt row's 1pt edges.
+  expect(18 * TRAIN_GYM_MAX_FONT_SCALE).toBeLessThanOrEqual(42 - 2);
+  // No font-fit: it ends in an ellipsis if ever too wide, never collapses.
+  for (const t of texts) expect(t.props.adjustsFontSizeToFit).toBeUndefined();
 });
 
 it("free agent: Finish sets free agent, verifies activation, marks the session and goes to You're in", async () => {

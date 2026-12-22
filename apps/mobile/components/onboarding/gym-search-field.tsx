@@ -11,6 +11,16 @@ import { GYM_COPY, inYourCitySection, useAsNewGym } from "@/lib/profile-setup/gy
 
 export const SEARCH_GYMS = "Search gyms";
 
+/**
+ * Dynamic Type cap on the closed "Search gyms" field (jits-643p.22, an AX5
+ * residual of jits-643p.15): the trigger is a fixed 42pt row, and past 2x
+ * callout's line (18pt a step) no longer fits inside its edges and is clipped.
+ * The same cap as City above it (`TRAIN_CITY_MAX_FONT_SCALE`). At 2x the
+ * placeholder (about 170pt) still fits the row's text column on a 320pt
+ * phone (about 230pt), and a longer value ends in an ellipsis, never a clip.
+ */
+export const TRAIN_GYM_MAX_FONT_SCALE = 2;
+
 const SECTION: Record<GymSearchRow["tier"], (city: string) => string> = {
   city: inYourCitySection,
   nearby: () => GYM_COPY.nearby,
@@ -75,6 +85,7 @@ export function GymSearchField(props: GymSearchFieldProps) {
       title={GYM_COPY.pickerTitle}
       accessibilityLabel={GYM_COPY.pickerTitle}
       placeholder={SEARCH_GYMS}
+      triggerMaxFontSizeMultiplier={TRAIN_GYM_MAX_FONT_SCALE}
       searchPlaceholder={GYM_COPY.searchPlaceholder}
       options={options}
       pinnedOptions={pinned}
