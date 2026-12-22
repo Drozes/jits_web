@@ -290,15 +290,24 @@ describe("SegmentedControl", () => {
     expect(u.getByTestId("sc-male").props.className).toMatch(/\bborder-negative\b/);
   });
 
-  it("accessibilityHint is read on every segment; firstOptionRef is the first segment (a focus target)", () => {
+  it("accessibilityError is folded into every segment's label with a Required hint (not the error twice); firstOptionRef is the first segment", () => {
     const ref = React.createRef<React.ElementRef<typeof Pressable>>();
     const u = render(
-      <SegmentedControl testID="sc" label="Gender" options={OPTIONS} value={null} onChange={jest.fn()} accessibilityHint="Required. Pick one" firstOptionRef={ref} />,
+      <SegmentedControl testID="sc" label="Gender" options={OPTIONS} value={null} onChange={jest.fn()} accessibilityError="Pick one to continue" firstOptionRef={ref} />,
     );
-    for (const o of OPTIONS) expect(u.getByTestId(`sc-${o.value}`).props.accessibilityHint).toBe("Required. Pick one");
+    for (const o of OPTIONS) {
+      expect(u.getByTestId(`sc-${o.value}`).props.accessibilityLabel).toBe(`${o.label}, Pick one to continue`);
+      expect(u.getByTestId(`sc-${o.value}`).props.accessibilityHint).toBe("Required");
+    }
     expect((ref.current as unknown as { props: { testID: string } }).props.testID).toBe(`sc-${OPTIONS[0].value}`);
-    u.rerender(<SegmentedControl testID="sc" label="Gender" options={OPTIONS} value={null} onChange={jest.fn()} />);
-    expect(u.getByTestId(`sc-${OPTIONS[0].value}`).props.accessibilityHint).toBeUndefined();
+    // No error (absent or null): the plain option label and no hint.
+    for (const error of [undefined, null]) {
+      u.rerender(<SegmentedControl testID="sc" label="Gender" options={OPTIONS} value={null} onChange={jest.fn()} accessibilityError={error} />);
+      for (const o of OPTIONS) {
+        expect(u.getByTestId(`sc-${o.value}`).props.accessibilityLabel).toBe(o.label);
+        expect(u.getByTestId(`sc-${o.value}`).props.accessibilityHint).toBeUndefined();
+      }
+    }
   });
 });
 
