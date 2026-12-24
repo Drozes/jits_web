@@ -240,6 +240,8 @@ export function useConnectClaude(onChanged: () => void) {
 
   const notMe = async () => {
     if (!current || !begin("not_me")) return;
+    // Rejecting takes back "I started this just now", whatever the server answers.
+    setConfirmed(false);
     const asked = current;
     const res = await denyStaffLink(supabase, asked.request.request_id, true);
     end();

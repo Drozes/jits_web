@@ -546,6 +546,100 @@ describe("confirm", () => {
   });
 });
 
+describe("rejecting takes back \"I started this just now\"", () => {
+  const switchIsOn = (s: Screen) => s.getByTestId("connect-claude-switch").props.value;
+  /** The confirm screen is still up, its switch is off and Connect does nothing. */
+  async function expectDisarmed(s: Screen) {
+    expect(s.getByTestId("connect-claude-confirm")).toBeTruthy();
+    expect(switchIsOn(s)).toBe(false);
+    expect(disabled(s, "connect-claude-connect")).toBe(true);
+    const before = calls("staff_link_approve").length;
+    await press(s, "connect-claude-connect");
+    expect(calls("staff_link_approve")).toHaveLength(before);
+  }
+  async function rejectWith(answer: Answer | Promise<Answer>) {
+    answers.staff_link_deny = answer;
+    const s = await toConfirm();
+    await turnOn(s);
+    expect(disabled(s, "connect-claude-connect")).toBe(false);
+    await press(s, "connect-claude-not-me");
+    return s;
+  }
+
+  it.each([
+    ["offline", offline],
+    ["unknown", unknown],
+  ])("disables Connect after a lost \"not me\" (%s)", async (_case, answer) => {
+    const s = await rejectWith(answer);
+    expect(s.getByText(CONFIRM_UNKNOWN)).toBeTruthy();
+    await expectDisarmed(s);
+  });
+
+  it.each(["not_allowed", "account_check", "update_app"])(
+    "disables Connect after a refused \"not me\" (%s)",
+    async (reason) => {
+      await expectDisarmed(await rejectWith(refused(reason)));
+    },
+  );
+
+  it("turns the switch off before the answer is back", async () => {
+    const pending = deferred();
+    const s = await rejectWith(pending.promise);
+    expect(switchIsOn(s)).toBe(false);
+    expect(disabled(s, "connect-claude-connect")).toBe(true);
+    await act(async () => pending.resolve(offline));
+    await expectDisarmed(s);
+  });
+
+  it("disables Connect when an approve was lost first and then \"not me\" was lost too", async () => {
+    answers.staff_link_approve = offline;
+    answers.staff_link_deny = offline;
+    const s = await toConfirm();
+    await turnOn(s);
+    await press(s, "connect-claude-connect");
+    expect(switchIsOn(s)).toBe(true);
+    await press(s, "connect-claude-not-me");
+    await expectDisarmed(s);
+  });
+
+  it.each([
+    ["lost", offline],
+    ["refused", refused("not_allowed")],
+  ])("can be turned on again deliberately after a %s \"not me\"", async (_case, answer) => {
+    const s = await rejectWith(answer);
+    await expectDisarmed(s);
+    await turnOn(s);
+    expect(switchIsOn(s)).toBe(true);
+    expect(disabled(s, "connect-claude-connect")).toBe(false);
+    await press(s, "connect-claude-connect");
+    expect(calls("staff_link_approve")).toHaveLength(1);
+    expect(s.getByText(/Computer connected\./)).toBeTruthy();
+  });
+
+  it("a double tap rejects once, and a Connect tapped with it approves nothing", async () => {
+    const pending = deferred();
+    answers.staff_link_deny = pending.promise;
+    const s = await toConfirm();
+    await turnOn(s);
+    const reject = s.getByTestId("connect-claude-not-me");
+    const connect = s.getByTestId("connect-claude-connect");
+    // All in one frame, before the screen has drawn the switch off.
+    await act(async () => {
+      fireEvent.press(reject);
+      fireEvent.press(reject);
+      fireEvent.press(connect);
+    });
+    await press(s, "connect-claude-not-me");
+    await press(s, "connect-claude-connect");
+    await act(async () => pending.resolve(offline));
+    expect(calls("staff_link_deny")).toHaveLength(1);
+    expect(calls("staff_link_approve")).toHaveLength(0);
+    // Both taps of a double tap on Connect, after the answer was lost.
+    await press(s, "connect-claude-connect");
+    await expectDisarmed(s);
+  });
+});
+
 describe("an approve with no definite answer", () => {
   /** Approve is sent, the server may have committed it, the answer never arrives. */
   async function lose(answer: Answer = offline) {
