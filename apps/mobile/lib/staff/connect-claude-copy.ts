@@ -1,6 +1,7 @@
 /**
  * Connect Claude copy and formatting (jr_be spec 027, contracts 12.2 and
- * 12.3). The words are the contract's, verbatim: change them there first.
+ * 12.3, amendment 3). The words are the contract's, verbatim: change them
+ * there first.
  * Dates are `D MMMM` in the phone's time zone.
  */
 import type { LinkedComputer, LinkedComputerOs, StaffLinkBlocker } from "@jits/shared/api";
@@ -19,16 +20,19 @@ export const CONNECT_CLAUDE_COPY = {
   listEmpty: "No computers connected.",
   disconnect: "Disconnect",
   disconnectAll: "Disconnect all",
+  disconnectAllMine: "Disconnect all my computers",
+  otherTitle: "Other staff computers",
+  /** A disconnect whose answer was lost: the server may or may not have done it. */
+  disconnectUnconfirmed: "We could not confirm that. Check the list or try again.",
   cancel: "Cancel",
   disconnectOne: {
     title: "Disconnect this computer?",
     body: "Claude on it stops working on its next request. A download already running can finish.",
-    offline: "Could not disconnect. You are offline. This computer is still connected.",
   },
   disconnectEvery: {
     title: "Disconnect all your computers?",
     body: "Claude on them stops working on its next request. A download already running can finish.",
-    offline: "Could not disconnect. You are offline. Your computers are still connected.",
+    othersStay: "Other staff members' computers stay connected.",
   },
   confirm: {
     title: "Connect this computer?",
@@ -46,6 +50,16 @@ export const CONNECT_CLAUDE_COPY = {
     notMe: "I did not start this",
   },
   refused: "Request refused. Nothing was connected. An alert was sent.",
+  /** An approve or deny whose answer was lost: never say that nothing changed. */
+  unconfirmed: {
+    confirm: "We could not confirm that. The computer may be connected. Try again.",
+    elsewhere: "We could not confirm that. Check Connected computers below, or try again.",
+  },
+  mayBeConnected:
+    "This computer may be connected. Check Connected computers and disconnect it if you do not want it.",
+  /** A failed status read: says what happened and claims nothing about the server. */
+  statusOffline: "You are offline.",
+  statusFailed: "Something went wrong.",
   retry: "Try again",
 } as const;
 
@@ -71,6 +85,15 @@ const ERROR_MESSAGES: Partial<Record<DomainErrorCode, string>> = {
 
 export function staffLinkMessage(code: DomainErrorCode): string {
   return ERROR_MESSAGES[code] ?? UNKNOWN_MESSAGE;
+}
+
+/** No answer that says what happened: a call that changes something may or may not have. */
+export function isUnconfirmed(code: DomainErrorCode): boolean {
+  return code === "STAFF_LINK_OFFLINE" || code === "UNKNOWN";
+}
+
+export function statusErrorMessage(code: DomainErrorCode): string {
+  return code === "STAFF_LINK_OFFLINE" ? CONNECT_CLAUDE_COPY.statusOffline : CONNECT_CLAUDE_COPY.statusFailed;
 }
 
 const BLOCKER_CODES: Record<StaffLinkBlocker, DomainErrorCode> = {

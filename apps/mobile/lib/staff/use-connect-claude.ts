@@ -12,8 +12,13 @@
  * leaving and reopening the screen shows the confirm screen again (switch off):
  * typing the same code again would count as a wrong code. It is dropped on
  * approve, deny, expiry, sign-out and user change.
+ *
+ * An approve or deny whose answer is lost may still have reached the server, so
+ * nothing then says that nothing changed. The kept lookup carries that doubt,
+ * and it outlives the screen.
  */
 import * as React from "react";
+import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { approveStaffLink, denyStaffLink, lookupStaffLink, type StaffLinkRequest } from "@jits/shared/api";
 import { useAuth } from "@/lib/auth/hooks";
@@ -25,6 +30,7 @@ import {
   cleanCode,
   connectedText,
   formatCode,
+  isUnconfirmed,
   staffLinkMessage,
 } from "./connect-claude-copy";
 
@@ -32,7 +38,12 @@ export interface PendingLink {
   userId: string;
   request: StaffLinkRequest;
   fetchedAt: number;
+  /** An approve of this request has had no definite answer: the computer may be connected. */
+  unconfirmed?: boolean;
 }
+
+/** `unconfirmed` picks its words where it is shown; anything else is already words. */
+type Failure = { unconfirmed: true } | { unconfirmed: false; message: string };
 
 let pending: PendingLink | null = null;
 let watchingAuth = false;
@@ -69,7 +80,9 @@ export function useConnectClaude(onChanged: () => void) {
   const [shown, setShown] = React.useState<PendingLink | null>(() => pendingLinkFor(userId));
   const [confirmed, setConfirmed] = React.useState(false);
   const [busy, setBusy] = React.useState<ConnectBusy | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
+  const [failure, setFailure] = React.useState<Failure | null>(() =>
+    pendingLinkFor(userId)?.unconfirmed ? { unconfirmed: true } : null,
+  );
   const [notice, setNotice] = React.useState<string | null>(null);
   const busyRef = React.useRef(false);
 
@@ -79,16 +92,34 @@ export function useConnectClaude(onChanged: () => void) {
       return () => {
         setCodeState("");
         setConfirmed(false);
+        // What was said earlier is not restated on return: it may no longer be
+        // so. The doubt about a lost approve stays until something answers it.
+        setNotice(null);
+        setFailure((previous) => (previous?.unconfirmed ? previous : null));
       };
     }, [userId]),
   );
+
+  // The switch says "just now": it does not stay on through a trip out of the app.
+  React.useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "background") setConfirmed(false);
+    });
+    return () => sub.remove();
+  }, []);
 
   // Never another user's request, whatever is still in state.
   const current = shown && shown.userId === userId ? shown : null;
 
   const setCode = React.useCallback((typed: string) => {
     setCodeState(formatCode(typed));
-    setError(null);
+    setFailure(null);
+    setNotice(null);
+  }, []);
+
+  /** Drop what an earlier action said, once the user has acted on something else. */
+  const clearMessages = React.useCallback(() => {
+    setFailure(null);
     setNotice(null);
   }, []);
 
@@ -96,7 +127,7 @@ export function useConnectClaude(onChanged: () => void) {
     if (busyRef.current) return false;
     busyRef.current = true;
     setBusy(kind);
-    setError(null);
+    setFailure(null);
     setNotice(null);
     return true;
   };
@@ -113,7 +144,12 @@ export function useConnectClaude(onChanged: () => void) {
 
   const fail = (message: string) => {
     haptics.error();
-    setError(message);
+    setFailure({ unconfirmed: false, message });
+  };
+
+  const failUnconfirmed = () => {
+    haptics.error();
+    setFailure({ unconfirmed: true });
   };
 
   const canSubmit = cleanCode(code).length === CODE_LENGTH && busy === null;
@@ -140,43 +176,70 @@ export function useConnectClaude(onChanged: () => void) {
 
   const approve = async () => {
     if (!current || !confirmed || !begin("approve")) return;
-    const res = await approveStaffLink(supabase, current.request.request_id);
+    const asked = current;
+    // In doubt from the moment it is sent: a screen reopened meanwhile must see that.
+    asked.unconfirmed = true;
+    const res = await approveStaffLink(supabase, asked.request.request_id);
     end();
     if (res.ok) {
       drop();
       haptics.resultRecorded();
       setNotice(connectedText(res.data.expires_at));
+    } else if (isUnconfirmed(res.error.code)) {
+      failUnconfirmed();
     } else {
+      asked.unconfirmed = false;
       if (ended(res.error.code)) drop();
       fail(staffLinkMessage(res.error.code));
     }
     onChanged();
   };
 
+  /** Leave the confirm screen while an approve is still in doubt. */
+  const leaveInDoubt = () => {
+    drop();
+    setNotice(CONNECT_CLAUDE_COPY.mayBeConnected);
+  };
+
   const notNow = async () => {
     if (!current || !begin("not_now")) return;
-    // Nothing was connected either way, so a failed deny still goes back: the
-    // request lapses on its own.
-    await denyStaffLink(supabase, current.request.request_id, false);
+    const asked = current;
+    // A failed deny still goes back: an unapproved request lapses on its own.
+    await denyStaffLink(supabase, asked.request.request_id, false);
     end();
-    drop();
+    if (asked.unconfirmed) leaveInDoubt();
+    else drop();
     onChanged();
   };
 
   const notMe = async () => {
     if (!current || !begin("not_me")) return;
-    const res = await denyStaffLink(supabase, current.request.request_id, true);
+    const asked = current;
+    const res = await denyStaffLink(supabase, asked.request.request_id, true);
     end();
     if (res.ok) {
       drop();
       setNotice(CONNECT_CLAUDE_COPY.refused);
-    } else {
+    } else if (res.error.code === "STAFF_LINK_REQUEST_GONE" && asked.unconfirmed) {
+      // Gone because the lost approve went through, or for another reason.
+      leaveInDoubt();
+    } else if (isUnconfirmed(res.error.code)) {
       // Never claim an alert that was not sent.
+      failUnconfirmed();
+    } else {
       if (ended(res.error.code)) drop();
       fail(staffLinkMessage(res.error.code));
     }
     onChanged();
   };
+
+  const error = !failure
+    ? null
+    : !failure.unconfirmed
+      ? failure.message
+      : current
+        ? CONNECT_CLAUDE_COPY.unconfirmed.confirm
+        : CONNECT_CLAUDE_COPY.unconfirmed.elsewhere;
 
   return {
     code,
@@ -192,5 +255,6 @@ export function useConnectClaude(onChanged: () => void) {
     busy,
     error,
     notice,
+    clearMessages,
   };
 }

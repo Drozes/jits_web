@@ -21,6 +21,8 @@ import {
 import type { ConnectBusy } from "@/lib/staff/use-connect-claude";
 
 const COPY = CONNECT_CLAUDE_COPY.confirm;
+/** How often "Started" is worked out again while the screen sits. */
+const STARTED_TICK_MS = 15_000;
 
 export interface PairingConfirmProps {
   request: StaffLinkRequest;
@@ -46,6 +48,11 @@ export function PairingConfirm({
   busy,
   error,
 }: PairingConfirmProps) {
+  const [, tick] = React.useReducer((n: number) => n + 1, 0);
+  React.useEffect(() => {
+    const timer = setInterval(tick, STARTED_TICK_MS);
+    return () => clearInterval(timer);
+  }, []);
   const elapsed = Math.max(0, (Date.now() - fetchedAt) / 1000);
 
   return (

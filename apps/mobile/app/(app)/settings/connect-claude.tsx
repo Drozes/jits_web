@@ -5,11 +5,12 @@
  *
  * Reads no route parameters: a link or a notification only opens the screen,
  * it can never fill the code. Anyone the server does not call staff (or a
- * backend without the functions) is sent back to Settings.
+ * backend without the functions) is sent back to Settings. Error reporting
+ * takes no picture of this screen while it is focused.
  */
 import * as React from "react";
-import { AccessibilityInfo, ActivityIndicator, Platform, Text, View } from "react-native";
-import { Redirect, type Href } from "expo-router";
+import { AccessibilityInfo, ActivityIndicator, AppState, Platform, Text, View } from "react-native";
+import { Redirect, useFocusEffect, type Href } from "expo-router";
 import { AppHeader } from "@/components/layout/app-header";
 import { PageContainer } from "@/components/layout/page-container";
 import { Plate, GroupErrorLine } from "@/components/ui/elo-system";
@@ -18,15 +19,30 @@ import { CodeEntry } from "@/components/settings/connect-claude/code-entry";
 import { LinkedComputerList } from "@/components/settings/connect-claude/linked-computer-list";
 import { PairingConfirm } from "@/components/settings/connect-claude/pairing-confirm";
 import { useThemedTokens } from "@/lib/theme/use-theme";
-import { CONNECT_CLAUDE_COPY as COPY, staffLinkMessage } from "@/lib/staff/connect-claude-copy";
+import { setScreenCaptureAllowed } from "@/lib/error-tracking/sentry";
+import { CONNECT_CLAUDE_COPY as COPY, statusErrorMessage } from "@/lib/staff/connect-claude-copy";
 import { useConnectClaude } from "@/lib/staff/use-connect-claude";
 import { useStaffLinkStatus } from "@/lib/staff/use-staff-link-status";
 
 export default function ConnectClaudeScreen() {
   const tokens = useThemedTokens();
-  const { data, error, refresh } = useStaffLinkStatus();
-  const reload = React.useCallback(() => void refresh(), [refresh]);
+  const { data, error, outdated, reload } = useStaffLinkStatus();
   const flow = useConnectClaude(reload);
+
+  useFocusEffect(
+    React.useCallback(() => {
+      setScreenCaptureAllowed(false);
+      return () => setScreenCaptureAllowed(true);
+    }, []),
+  );
+
+  // Coming back to the app does not refocus the screen, and the list may have changed.
+  React.useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") reload();
+    });
+    return () => sub.remove();
+  }, [reload]);
 
   React.useEffect(() => {
     if (flow.notice && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(flow.notice);
@@ -40,9 +56,16 @@ export default function ConnectClaudeScreen() {
   // status read answers.
   const staff = data?.staff ? data : null;
 
+  const statusError = error ? (
+    <View className="gap-4" testID="connect-claude-unavailable">
+      <GroupErrorLine message={statusErrorMessage(error.code)} />
+      <Button label={COPY.retry} variant="secondary" height={44} onPress={reload} className="self-start" />
+    </View>
+  ) : null;
+
   return (
     <>
-      <AppHeader title={staff || flow.pending ? COPY.title : ""} back />
+      <AppHeader title={staff || flow.pending || error ? COPY.title : ""} back />
       <PageContainer
         noTabBar
         keyboardShouldPersistTaps="handled"
@@ -79,15 +102,18 @@ export default function ConnectClaudeScreen() {
               blocker={staff.blocker}
               error={flow.error}
             />
-            <LinkedComputerList computers={staff.computers} onChanged={reload} />
+            {statusError}
+            <LinkedComputerList
+              computers={staff.computers}
+              onChanged={reload}
+              stale={!!error || outdated}
+              onDisconnect={flow.clearMessages}
+            />
           </>
-        ) : error ? (
-          <View className="gap-4" testID="connect-claude-unavailable">
-            <GroupErrorLine message={staffLinkMessage(error.code)} />
-            <Button label={COPY.retry} variant="secondary" height={44} onPress={reload} className="self-start" />
-          </View>
         ) : (
-          <ActivityIndicator testID="connect-claude-loading" color={tokens.textTertiary} />
+          statusError ?? (
+            <ActivityIndicator testID="connect-claude-loading" color={tokens.textTertiary} />
+          )
         )}
       </PageContainer>
     </>

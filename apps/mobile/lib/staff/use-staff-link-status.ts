@@ -4,7 +4,8 @@
  * never `athletes.platform_role`.
  *
  * `data` is this user's last good answer; `error` is set when the latest read
- * failed (offline, a backend without the function, anything else). Nothing is
+ * failed (offline, a backend without the function, anything else), and
+ * `outdated` while a read asked for after a change has not answered. Nothing is
  * cached across users or written to disk.
  */
 import * as React from "react";
@@ -17,9 +18,10 @@ interface State {
   userId: string | null;
   data: StaffLinkStatus | null;
   error: DomainError | null;
+  outdated: boolean;
 }
 
-const EMPTY: State = { userId: null, data: null, error: null };
+const EMPTY: State = { userId: null, data: null, error: null, outdated: false };
 
 export function useStaffLinkStatus() {
   const { user } = useAuth();
@@ -34,8 +36,9 @@ export function useStaffLinkStatus() {
     // A newer read (or another user's) owns the state.
     if (request !== latest.current) return;
     setState((previous) => {
-      if (res.ok) return { userId, data: res.data, error: null };
-      return { userId, data: previous.userId === userId ? previous.data : null, error: res.error };
+      if (res.ok) return { userId, data: res.data, error: null, outdated: false };
+      const kept = previous.userId === userId ? previous.data : null;
+      return { userId, data: kept, error: res.error, outdated: false };
     });
   }, [userId]);
 
@@ -45,6 +48,12 @@ export function useStaffLinkStatus() {
     }, [refresh]),
   );
 
+  /** Read again because something may have changed: the kept answer is old until it comes. */
+  const reload = React.useCallback(() => {
+    setState((previous) => ({ ...previous, outdated: true }));
+    void refresh();
+  }, [refresh]);
+
   const current = state.userId !== null && state.userId === userId ? state : EMPTY;
-  return { data: current.data, error: current.error, refresh };
+  return { data: current.data, error: current.error, outdated: current.outdated, reload };
 }

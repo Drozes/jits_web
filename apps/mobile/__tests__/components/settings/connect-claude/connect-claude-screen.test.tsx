@@ -3,13 +3,16 @@
  * the whole screen over a fake `supabase.rpc`, so the RPC names and arguments
  * are checked too.
  *
+ * Also amendment 3: lost answers, stale reads, the two-section list and the
+ * screen capture switch.
+ *
  * Source: app/(app)/settings/connect-claude.tsx,
  * components/settings/connect-claude/*, lib/staff/*
  */
 import * as React from "react";
 import * as fs from "fs";
 import * as path from "path";
-import { Alert, type AlertButton } from "react-native";
+import { Alert, AppState, type AlertButton, type AppStateStatus } from "react-native";
 import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 
 const mockRpc = jest.fn();
@@ -24,6 +27,11 @@ jest.mock("@/lib/supabase/client", () => ({
       },
     },
   },
+}));
+
+const mockSetScreenCaptureAllowed = jest.fn();
+jest.mock("@/lib/error-tracking/sentry", () => ({
+  setScreenCaptureAllowed: (allowed: boolean) => mockSetScreenCaptureAllowed(allowed),
 }));
 
 let mockUser: { id: string } | null = { id: "user-1" };
@@ -125,6 +133,34 @@ const calls = (fn: string) => mockRpc.mock.calls.filter((c) => c[0] === fn);
 const status = (over: Record<string, unknown> = {}) =>
   ok({ staff: true, blocker: null, computers: [], ...over });
 
+const appStateListeners = new Set<(s: AppStateStatus) => void>();
+const appState = async (state: AppStateStatus) => {
+  await act(async () => appStateListeners.forEach((l) => l(state)));
+};
+const blur = () => act(async () => mockFocused.forEach((f) => f.blur()));
+const focus = () => act(async () => mockFocused.forEach((f) => f.run()));
+
+const CONFIRM_UNKNOWN = "We could not confirm that. The computer may be connected. Try again.";
+const ELSEWHERE_UNKNOWN = "We could not confirm that. Check Connected computers below, or try again.";
+const MAY_BE_CONNECTED =
+  "This computer may be connected. Check Connected computers and disconnect it if you do not want it.";
+const LIST_UNKNOWN = "We could not confirm that. Check the list or try again.";
+const unknown: Answer = { data: null, error: { code: "57014", message: "canceling statement" } };
+
+/** Every string on screen, top to bottom. */
+function textsInOrder(s: Screen): string[] {
+  const out: string[] = [];
+  const walk = (node: unknown) => {
+    if (typeof node === "string") out.push(node);
+    else if (Array.isArray(node)) node.forEach(walk);
+    else if (node && typeof node === "object") walk((node as { children?: unknown }).children);
+  };
+  walk(s.toJSON());
+  return out;
+}
+const claimsNothingChanged = (s: Screen) =>
+  textsInOrder(s).filter((x) => /Nothing changed|Nothing was connected|still connected\./.test(x));
+
 function deferred() {
   let resolve!: (a: Answer) => void;
   const promise = new Promise<Answer>((r) => (resolve = r));
@@ -138,6 +174,12 @@ beforeEach(() => {
   mockUser = { id: "user-1" };
   mockParams = {};
   Object.values(mockHaptics).forEach((m) => m.mockClear());
+  mockSetScreenCaptureAllowed.mockClear();
+  appStateListeners.clear();
+  jest.spyOn(AppState, "addEventListener").mockImplementation((_type, listener) => {
+    appStateListeners.add(listener as (s: AppStateStatus) => void);
+    return { remove: () => void appStateListeners.delete(listener as (s: AppStateStatus) => void) } as never;
+  });
   answers = {
     staff_link_status: status(),
     staff_link_lookup: ok({ ok: true, request: REQUEST }),
@@ -398,17 +440,34 @@ describe("confirm", () => {
     expect(mockHaptics.resultRecorded).toHaveBeenCalledTimes(1);
   });
 
-  it("offline approve claims nothing and can be tried again", async () => {
-    answers.staff_link_approve = offline;
+  it.each([
+    ["offline", offline],
+    ["unknown", unknown],
+  ])("a lost approve (%s) does not say nothing changed, and can be tried again", async (_case, answer) => {
+    answers.staff_link_approve = answer;
     const s = await toConfirm();
     await turnOn(s);
     await press(s, "connect-claude-connect");
-    expect(s.getByText("You are offline. Nothing changed. Try again.")).toBeTruthy();
+    expect(s.getByText(CONFIRM_UNKNOWN)).toBeTruthy();
+    expect(claimsNothingChanged(s)).toEqual([]);
     expect(s.queryByText(/Computer connected\./)).toBeNull();
     expect(s.getByTestId("connect-claude-confirm")).toBeTruthy();
     answers.staff_link_approve = ok({ ok: true, computer: MAC });
     await press(s, "connect-claude-connect");
     expect(s.getByText(/Computer connected\./)).toBeTruthy();
+    expect(s.queryByText(CONFIRM_UNKNOWN)).toBeNull();
+  });
+
+  it.each([
+    ["a lost answer", offline],
+    ["a refusal", refused("alerts_not_ready")],
+  ])("reads the status again after a failed approve (%s)", async (_case, answer) => {
+    answers.staff_link_approve = answer;
+    const s = await toConfirm();
+    await turnOn(s);
+    const before = calls("staff_link_status").length;
+    await press(s, "connect-claude-connect");
+    expect(calls("staff_link_status")).toHaveLength(before + 1);
   });
 
   it.each([
@@ -461,8 +520,120 @@ describe("confirm", () => {
     const s = await toConfirm();
     await press(s, "connect-claude-not-me");
     expect(s.queryByText(/alert was sent/)).toBeNull();
-    expect(s.getByText("You are offline. Nothing changed. Try again.")).toBeTruthy();
+    expect(s.getByText(CONFIRM_UNKNOWN)).toBeTruthy();
+    expect(claimsNothingChanged(s)).toEqual([]);
     expect(s.getByTestId("connect-claude-confirm")).toBeTruthy();
+  });
+
+  it("I did not start this answered request_gone, with no approve in doubt, says the request ended", async () => {
+    answers.staff_link_deny = refused("request_gone");
+    const s = await toConfirm();
+    await press(s, "connect-claude-not-me");
+    expect(s.getByText("This request ended. Run the login command again on the computer.")).toBeTruthy();
+    expect(s.queryByText(MAY_BE_CONNECTED)).toBeNull();
+  });
+});
+
+describe("an approve with no definite answer", () => {
+  /** Approve is sent, the server may have committed it, the answer never arrives. */
+  async function lose(answer: Answer = offline) {
+    answers.staff_link_approve = answer;
+    const s = await toConfirm();
+    await turnOn(s);
+    await press(s, "connect-claude-connect");
+    return s;
+  }
+  const onMainScreen = (s: Screen) => {
+    expect(s.queryByTestId("connect-claude-confirm")).toBeNull();
+    expect(s.getByText(MAY_BE_CONNECTED)).toBeTruthy();
+  };
+
+  it("Not now while still offline says the computer may be connected, and nothing says otherwise", async () => {
+    const s = await lose();
+    answers.staff_link_deny = offline;
+    answers.staff_link_status = offline;
+    await press(s, "connect-claude-not-now");
+    onMainScreen(s);
+    expect(claimsNothingChanged(s)).toEqual([]);
+    expect(s.queryByText("No computers connected.")).toBeNull();
+    expect(s.getByText("You are offline.")).toBeTruthy();
+  });
+
+  it.each([
+    ["ok", ok({ ok: true })],
+    ["request_gone", refused("request_gone")],
+    ["not_allowed", refused("not_allowed")],
+    ["unknown", unknown],
+  ])("Not now says so whatever deny returns (%s)", async (_case, answer) => {
+    const s = await lose(unknown);
+    answers.staff_link_deny = answer;
+    await press(s, "connect-claude-not-now");
+    onMainScreen(s);
+  });
+
+  it("back online, I did not start this answered request_gone says it may be connected", async () => {
+    const s = await lose();
+    answers.staff_link_deny = refused("request_gone");
+    answers.staff_link_status = status({ computers: [MAC] });
+    await press(s, "connect-claude-not-me");
+    onMainScreen(s);
+    expect(s.queryByText(/alert was sent/)).toBeNull();
+    expect(s.queryByText(/This request ended/)).toBeNull();
+    expect(s.getByTestId(`connect-claude-computer-${D1}`)).toBeTruthy();
+  });
+
+  it("I did not start this that the server takes still says refused", async () => {
+    const s = await lose();
+    await press(s, "connect-claude-not-me");
+    expect(s.getByText("Request refused. Nothing was connected. An alert was sent.")).toBeTruthy();
+    expect(s.queryByText(MAY_BE_CONNECTED)).toBeNull();
+  });
+
+  it("any definite answer to a later approve ends the doubt", async () => {
+    const s = await lose();
+    answers.staff_link_approve = refused("alerts_not_ready");
+    await press(s, "connect-claude-connect");
+    await press(s, "connect-claude-not-now");
+    expect(s.queryByTestId("connect-claude-confirm")).toBeNull();
+    expect(s.queryByText(MAY_BE_CONNECTED)).toBeNull();
+  });
+
+  it("the doubt outlives the screen", async () => {
+    (await lose()).unmount();
+    const s = await open();
+    expect(s.getByText(CONFIRM_UNKNOWN)).toBeTruthy();
+    await press(s, "connect-claude-not-now");
+    onMainScreen(s);
+  });
+
+  it("covers an approve still in flight when the screen is left and reopened", async () => {
+    const pending = deferred();
+    answers.staff_link_approve = pending.promise;
+    const first = await toConfirm();
+    await turnOn(first);
+    await press(first, "connect-claude-connect");
+    first.unmount();
+    const s = await open();
+    await press(s, "connect-claude-not-now");
+    onMainScreen(s);
+    await act(async () => pending.resolve(offline));
+  });
+
+  it("away from the confirm screen, points at Connected computers", async () => {
+    const pending = deferred();
+    answers.staff_link_approve = pending.promise;
+    const s = await toConfirm();
+    await turnOn(s);
+    await press(s, "connect-claude-connect");
+    // The request expires while the answer is out: coming back shows the main screen.
+    jest.spyOn(Date, "now").mockReturnValue(Date.now() + 571_000);
+    await blur();
+    await focus();
+    expect(s.queryByTestId("connect-claude-confirm")).toBeNull();
+    await act(async () => pending.resolve(offline));
+    expect(s.getByText(ELSEWHERE_UNKNOWN)).toBeTruthy();
+    expect(s.queryByText(CONFIRM_UNKNOWN)).toBeNull();
+    expect(claimsNothingChanged(s)).toEqual([]);
   });
 });
 
@@ -597,13 +768,17 @@ describe("the computer list", () => {
     expect(calls("staff_link_status")).toHaveLength(2);
   });
 
-  it("offline, says this computer is still connected and keeps the row", async () => {
-    answers.staff_link_revoke = offline;
+  it.each([
+    ["offline", offline],
+    ["unknown", unknown],
+  ])("a lost disconnect (%s) claims neither way and keeps the row", async (_case, answer) => {
+    answers.staff_link_revoke = answer;
     const { choose } = alertButtons();
     const s = await open();
     await press(s, `connect-claude-disconnect-${D1}`);
     await choose("Disconnect");
-    expect(s.getByText("Could not disconnect. You are offline. This computer is still connected.")).toBeTruthy();
+    expect(s.getByText(LIST_UNKNOWN)).toBeTruthy();
+    expect(claimsNothingChanged(s)).toEqual([]);
     expect(s.getByTestId(`connect-claude-computer-${D1}`)).toBeTruthy();
   });
 
@@ -613,21 +788,23 @@ describe("the computer list", () => {
     await press(s, "connect-claude-disconnect-all");
     expect(alert.mock.calls[0][0]).toBe("Disconnect all your computers?");
     expect(alert.mock.calls[0][1]).toBe(
-      "Claude on them stops working on its next request. A download already running can finish.",
+      "Claude on them stops working on its next request. A download already running can finish. Other staff members' computers stay connected.",
     );
+    expect((alert.mock.calls[0][2] as AlertButton[]).map((b) => b.text)).toEqual(["Cancel", "Disconnect all"]);
     await choose("Disconnect all");
     expect(calls("staff_link_revoke_all")).toHaveLength(1);
     expect(s.queryByTestId(`connect-claude-computer-${D1}`)).toBeNull();
     expect(s.getByTestId(`connect-claude-computer-${D2}`)).toBeTruthy();
   });
 
-  it("offline Disconnect all says your computers are still connected", async () => {
+  it("a lost Disconnect all claims neither way", async () => {
     answers.staff_link_revoke_all = offline;
     const { choose } = alertButtons();
     const s = await open();
     await press(s, "connect-claude-disconnect-all");
     await choose("Disconnect all");
-    expect(s.getByText("Could not disconnect. You are offline. Your computers are still connected.")).toBeTruthy();
+    expect(s.getByText(LIST_UNKNOWN)).toBeTruthy();
+    expect(claimsNothingChanged(s)).toEqual([]);
     expect(s.getByTestId(`connect-claude-computer-${D1}`)).toBeTruthy();
   });
 
@@ -639,6 +816,80 @@ describe("the computer list", () => {
     await choose("Disconnect");
     expect(s.getByText("This account cannot connect a computer.")).toBeTruthy();
     expect(s.getByTestId(`connect-claude-computer-${D1}`)).toBeTruthy();
+  });
+
+  it("shows your own, then Disconnect all my computers, then other staff computers", async () => {
+    answers.staff_link_status = status({ computers: [DESKTOP, MAC] });
+    const s = await open();
+    const wanted = [
+      "Connected computers",
+      "Test Mac",
+      "Disconnect all my computers",
+      "Other staff computers",
+      "DESKTOP-1",
+      "Thomas's computer",
+      "Connected computers stay connected when you sign out of this app.",
+    ];
+    expect(textsInOrder(s).filter((x) => wanted.includes(x))).toEqual(wanted);
+    expect(s.getByTestId(`connect-claude-disconnect-${D2}`)).toBeTruthy();
+  });
+
+  it("has no other-staff heading or extra sentence when every computer is yours", async () => {
+    answers.staff_link_status = status({ computers: [MAC] });
+    const { alert } = alertButtons();
+    const s = await open();
+    expect(s.queryByText("Other staff computers")).toBeNull();
+    await press(s, "connect-claude-disconnect-all");
+    expect(alert.mock.calls[0][1]).toBe(
+      "Claude on them stops working on its next request. A download already running can finish.",
+    );
+  });
+
+  it("says you have none of your own above other staff computers", async () => {
+    answers.staff_link_status = status({ computers: [DESKTOP] });
+    const s = await open();
+    const wanted = ["No computers connected.", "Other staff computers"];
+    expect(textsInOrder(s).filter((x) => wanted.includes(x))).toEqual(wanted);
+    expect(s.queryByText("Disconnect all my computers")).toBeNull();
+  });
+
+  it("puts a failed disconnect's line with the rows it is about", async () => {
+    answers.staff_link_revoke = offline;
+    const { choose } = alertButtons();
+    const s = await open();
+    await press(s, `connect-claude-disconnect-${D2}`);
+    await choose("Disconnect");
+    let order = textsInOrder(s);
+    expect(order.indexOf(LIST_UNKNOWN)).toBeGreaterThan(order.indexOf("DESKTOP-1"));
+    await press(s, `connect-claude-disconnect-${D1}`);
+    await choose("Disconnect");
+    order = textsInOrder(s);
+    expect(order.indexOf(LIST_UNKNOWN)).toBeLessThan(order.indexOf("Other staff computers"));
+  });
+
+  it("disconnecting drops what was said before, which may no longer be so", async () => {
+    const { choose } = alertButtons();
+    answers.staff_link_status = status();
+    const s = await toConfirm();
+    answers.staff_link_status = status({ computers: [MAC] });
+    await turnOn(s);
+    await press(s, "connect-claude-connect");
+    expect(s.getByText(/Computer connected\./)).toBeTruthy();
+    await press(s, `connect-claude-disconnect-${D1}`);
+    await choose("Disconnect");
+    expect(s.queryByText(/Computer connected\./)).toBeNull();
+  });
+
+  it("disconnecting drops an earlier code error", async () => {
+    const { choose } = alertButtons();
+    answers.staff_link_lookup = refused("too_many");
+    const s = await open();
+    type(s, "ABCD1234");
+    await press(s, "connect-claude-continue");
+    expect(s.getByText("You already have 3 computers. Disconnect one first.")).toBeTruthy();
+    await press(s, `connect-claude-disconnect-${D1}`);
+    await choose("Disconnect");
+    expect(s.queryByText("You already have 3 computers. Disconnect one first.")).toBeNull();
   });
 });
 
@@ -663,7 +914,9 @@ describe("who gets the screen", () => {
   it("offline, offers to try again", async () => {
     answers.staff_link_status = offline;
     const s = await open();
-    expect(s.getByText("You are offline. Nothing changed. Try again.")).toBeTruthy();
+    expect(s.getByText("You are offline.")).toBeTruthy();
+    expect(s.getByTestId("header").props.children).toBe("Connect Claude");
+    expect(claimsNothingChanged(s)).toEqual([]);
     expect(s.queryByTestId("connect-claude-code")).toBeNull();
     answers.staff_link_status = status();
     await act(async () => {
@@ -678,6 +931,129 @@ describe("who gets the screen", () => {
     answers.staff_link_status = offline;
     await act(async () => mockFocused.forEach((f) => f.run()));
     expect(s.getByTestId(`connect-claude-computer-${D1}`)).toBeTruthy();
+    const order = textsInOrder(s);
+    expect(order.indexOf("You are offline.")).toBeGreaterThan(-1);
+    expect(order.indexOf("Try again")).toBeGreaterThan(order.indexOf("You are offline."));
+    expect(order.indexOf("Connected computers")).toBeGreaterThan(order.indexOf("Try again"));
+  });
+
+  it("never shows a kept empty list as current after a failed read", async () => {
+    const s = await open();
+    expect(s.getByText("No computers connected.")).toBeTruthy();
+    answers.staff_link_status = unknown;
+    await focus();
+    expect(s.getByText("Something went wrong.")).toBeTruthy();
+    expect(s.queryByText("No computers connected.")).toBeNull();
+    expect(claimsNothingChanged(s)).toEqual([]);
+    answers.staff_link_status = status();
+    await act(async () => {
+      fireEvent.press(s.getByText("Try again"));
+    });
+    expect(s.getByText("No computers connected.")).toBeTruthy();
+    expect(s.queryByTestId("connect-claude-unavailable")).toBeNull();
+  });
+
+  it("does not say there are no computers while the read after a change is out", async () => {
+    const s = await toConfirm();
+    await turnOn(s);
+    const read = deferred();
+    answers.staff_link_status = read.promise;
+    await press(s, "connect-claude-connect");
+    expect(s.getByTestId("connect-claude-list")).toBeTruthy();
+    expect(s.queryByText("No computers connected.")).toBeNull();
+    await act(async () => read.resolve(status({ computers: [MAC] })));
+    expect(s.getByTestId(`connect-claude-computer-${D1}`)).toBeTruthy();
+  });
+
+  it("reads again when the app comes back to the front", async () => {
+    const s = await open();
+    answers.staff_link_status = status({ computers: [MAC] });
+    await appState("inactive");
+    expect(calls("staff_link_status")).toHaveLength(1);
+    await appState("active");
+    expect(calls("staff_link_status")).toHaveLength(2);
+    expect(s.getByTestId(`connect-claude-computer-${D1}`)).toBeTruthy();
+  });
+});
+
+describe("what goes stale on the screen", () => {
+  it("turns the switch off when the app goes to the background, not for a passing interruption", async () => {
+    const s = await toConfirm();
+    await turnOn(s);
+    await appState("inactive");
+    expect(s.getByTestId("connect-claude-switch").props.value).toBe(true);
+    await appState("background");
+    expect(s.getByTestId("connect-claude-switch").props.value).toBe(false);
+    expect(disabled(s, "connect-claude-connect")).toBe(true);
+  });
+
+  it("does not restate a result after the screen was left", async () => {
+    const s = await toConfirm();
+    await turnOn(s);
+    await press(s, "connect-claude-connect");
+    expect(s.getByText(/Computer connected\./)).toBeTruthy();
+    await blur();
+    await focus();
+    expect(s.queryByText(/Computer connected\./)).toBeNull();
+  });
+
+  it("does not restate an error after the screen was left", async () => {
+    answers.staff_link_lookup = refused("too_many");
+    const s = await open();
+    type(s, "ABCD1234");
+    await press(s, "connect-claude-continue");
+    expect(s.getByText("You already have 3 computers. Disconnect one first.")).toBeTruthy();
+    await blur();
+    await focus();
+    expect(s.queryByText("You already have 3 computers. Disconnect one first.")).toBeNull();
+  });
+
+  it("keeps the doubt about a lost approve across leaving, and never invents it mid-flight", async () => {
+    const pending = deferred();
+    answers.staff_link_approve = pending.promise;
+    const s = await toConfirm();
+    await turnOn(s);
+    await press(s, "connect-claude-connect");
+    await blur();
+    await focus();
+    expect(s.queryByText(CONFIRM_UNKNOWN)).toBeNull();
+    await act(async () => pending.resolve(offline));
+    await blur();
+    await focus();
+    expect(s.getByText(CONFIRM_UNKNOWN)).toBeTruthy();
+  });
+
+  it("keeps Started true while the confirm screen sits", async () => {
+    jest.useFakeTimers();
+    try {
+      const s = await toConfirm();
+      expect(s.getByText("Less than a minute ago")).toBeTruthy();
+      await act(async () => {
+        jest.advanceTimersByTime(3 * 60_000);
+      });
+      expect(s.getByText("3 minutes ago")).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+describe("screen capture by error reporting", () => {
+  const asked = () => mockSetScreenCaptureAllowed.mock.calls.map((c) => c[0]);
+
+  it("is off while the screen is focused, and back on after blur", async () => {
+    await open();
+    expect(asked()).toEqual([false]);
+    await blur();
+    expect(asked()).toEqual([false, true]);
+    await focus();
+    expect(asked()).toEqual([false, true, false]);
+  });
+
+  it("is back on after unmount", async () => {
+    const s = await open();
+    s.unmount();
+    expect(asked()).toEqual([false, true]);
   });
 });
 
@@ -706,8 +1082,14 @@ describe("the code never leaves the lookup", () => {
       ),
     ];
     expect(files.length).toBe(9);
+    // The one exception, by its exact line: the screen turns capture OFF.
+    const allowed = 'import { setScreenCaptureAllowed } from "@/lib/error-tracking/sentry";\n';
     for (const file of files) {
-      const text = fs.readFileSync(path.join(root, file), "utf8");
+      let text = fs.readFileSync(path.join(root, file), "utf8");
+      if (file === "app/(app)/settings/connect-claude.tsx") {
+        expect(text.split(allowed)).toHaveLength(2);
+        text = text.replace(allowed, "");
+      }
       const imports = [...text.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]).join(" ");
       expect([file, imports]).toEqual([
         file,
