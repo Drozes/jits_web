@@ -16,6 +16,7 @@ import { legalHref } from "@/lib/legal/legal-copy";
 import { useAiConsent } from "@/lib/moderation/ai-consent";
 import { AI_CONSENT_COPY, aiConsentStatus } from "@/lib/moderation/moderation-copy";
 import { TimekeepingPlate } from "@/components/settings/timekeeping-plate";
+import { StaffPlate } from "@/components/settings/connect-claude/staff-plate";
 
 /**
  * G3 Settings. Mirrors the web settings index: three Plate sections grouping
@@ -84,6 +85,8 @@ export default function SettingsScreen() {
         <TimekeepingPlate athleteId={athlete?.id} handle={athlete?.instagram_handle} />
         <SupportPlate />
         <LegalPlate />
+        {/* Staff only, by the server's answer, not by app admin (jr_be spec 027). */}
+        <StaffPlate />
         {isAdmin ? <AdminPlate /> : null}
         {isSentryEnabled() ? (
           <Text className="font-body text-caption text-ink-3 leading-relaxed px-1">

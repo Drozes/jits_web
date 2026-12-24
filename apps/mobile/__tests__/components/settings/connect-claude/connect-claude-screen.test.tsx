@@ -1,0 +1,719 @@
+/**
+ * Settings > Connect Claude (jr_be spec 027, contracts 12.2, 12.3, 15.5):
+ * the whole screen over a fake `supabase.rpc`, so the RPC names and arguments
+ * are checked too.
+ *
+ * Source: app/(app)/settings/connect-claude.tsx,
+ * components/settings/connect-claude/*, lib/staff/*
+ */
+import * as React from "react";
+import * as fs from "fs";
+import * as path from "path";
+import { Alert, type AlertButton } from "react-native";
+import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
+
+const mockRpc = jest.fn();
+const mockAuthListeners: ((event: string, session: unknown) => void)[] = [];
+jest.mock("@/lib/supabase/client", () => ({
+  supabase: {
+    rpc: (...args: unknown[]) => mockRpc(...args),
+    auth: {
+      onAuthStateChange: (cb: (event: string, session: unknown) => void) => {
+        mockAuthListeners.push(cb);
+        return { data: { subscription: { unsubscribe: () => {} } } };
+      },
+    },
+  },
+}));
+
+let mockUser: { id: string } | null = { id: "user-1" };
+jest.mock("@/lib/auth/hooks", () => ({ useAuth: () => ({ user: mockUser }) }));
+
+const mockFocused = new Set<{ run: () => void; blur: () => void }>();
+let mockParams: Record<string, string> = {};
+jest.mock("expo-router", () => {
+  const R = require("react");
+  const RN = require("react-native");
+  return {
+    useFocusEffect: (effect: () => void | (() => void)) => {
+      R.useEffect(() => {
+        let cleanup = effect();
+        const entry = {
+          run: () => {
+            cleanup = effect();
+          },
+          blur: () => {
+            cleanup?.();
+            cleanup = undefined;
+          },
+        };
+        mockFocused.add(entry);
+        return () => {
+          entry.blur();
+          mockFocused.delete(entry);
+        };
+      }, [effect]);
+    },
+    useLocalSearchParams: () => mockParams,
+    useGlobalSearchParams: () => mockParams,
+    Redirect: ({ href }: { href: string }) => R.createElement(RN.Text, { testID: "redirect" }, href),
+  };
+});
+jest.mock("lucide-react-native", () => {
+  const RN = require("react-native");
+  const R = require("react");
+  const stub = () => R.createElement(RN.View);
+  return new Proxy({}, { get: (_t, p) => (p === "__esModule" ? true : stub) });
+});
+jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
+jest.mock("@/components/layout/app-header", () => {
+  const R = require("react");
+  const RN = require("react-native");
+  return { AppHeader: ({ title }: { title: string }) => R.createElement(RN.Text, { testID: "header" }, title) };
+});
+
+const mockHaptics = { resultRecorded: jest.fn(), error: jest.fn(), press: jest.fn() };
+jest.mock("@/lib/motion/haptics", () => ({
+  haptics: new Proxy({}, { get: (_t, p: string) => (mockHaptics as Record<string, jest.Mock>)[p] ?? jest.fn() }),
+}));
+
+import ConnectClaudeScreen from "@/app/(app)/settings/connect-claude";
+import { __resetPendingLinkForTests } from "@/lib/staff/use-connect-claude";
+
+const D1 = "00000000-0000-4000-8000-0000000000d1";
+const D2 = "00000000-0000-4000-8000-0000000000d2";
+const E1 = "00000000-0000-4000-8000-0000000000e1";
+const MAC = {
+  link_id: D1,
+  name: "Test Mac",
+  os: "mac",
+  connected_at: "2026-12-24T12:00:00+00:00",
+  last_used_at: null,
+  expires_at: "2027-03-24T12:00:00+00:00",
+  mine: true,
+  owner_name: null,
+};
+const DESKTOP = {
+  link_id: D2,
+  name: "DESKTOP-1",
+  os: "windows",
+  connected_at: "2026-12-20T12:00:00+00:00",
+  last_used_at: "2026-12-20T12:00:00+00:00",
+  expires_at: "2027-03-20T12:00:00+00:00",
+  mine: false,
+  owner_name: "Thomas",
+};
+const REQUEST = {
+  request_id: E1,
+  name: "Test Mac",
+  os: "mac",
+  started_seconds_ago: 30,
+  expires_in_seconds: 570,
+  same_name_connected_at: null as string | null,
+  scopes: ["data.read", "highlight.read", "audit.read", "footage.download"],
+  link_expires_at: "2027-03-24T12:00:00+00:00",
+};
+
+type Answer = { data: unknown; error: unknown };
+const ok = (data: unknown): Answer => ({ data, error: null });
+const refused = (reason: string) => ok({ ok: false, reason });
+const offline: Answer = { data: null, error: { code: "", message: "TypeError: Network request failed" } };
+const missing: Answer = { data: null, error: { code: "PGRST202", message: "not found" } };
+
+let answers: Record<string, Answer | Promise<Answer>>;
+const calls = (fn: string) => mockRpc.mock.calls.filter((c) => c[0] === fn);
+const status = (over: Record<string, unknown> = {}) =>
+  ok({ staff: true, blocker: null, computers: [], ...over });
+
+function deferred() {
+  let resolve!: (a: Answer) => void;
+  const promise = new Promise<Answer>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
+beforeEach(() => {
+  __resetPendingLinkForTests();
+  mockAuthListeners.length = 0;
+  mockFocused.clear();
+  mockUser = { id: "user-1" };
+  mockParams = {};
+  Object.values(mockHaptics).forEach((m) => m.mockClear());
+  answers = {
+    staff_link_status: status(),
+    staff_link_lookup: ok({ ok: true, request: REQUEST }),
+    staff_link_approve: ok({ ok: true, computer: MAC }),
+    staff_link_deny: ok({ ok: true }),
+    staff_link_revoke: ok({ ok: true }),
+    staff_link_revoke_all: ok({ ok: true, count: 1 }),
+  };
+  mockRpc.mockReset();
+  mockRpc.mockImplementation(async (fn: string) => answers[fn]);
+});
+afterEach(() => jest.restoreAllMocks());
+
+async function open() {
+  const screen = render(<ConnectClaudeScreen />);
+  await act(async () => {});
+  return screen;
+}
+type Screen = Awaited<ReturnType<typeof open>>;
+
+const press = async (s: Screen, testID: string) => {
+  await act(async () => {
+    fireEvent.press(s.getByTestId(testID));
+  });
+};
+const type = (s: Screen, text: string) => fireEvent.changeText(s.getByTestId("connect-claude-code"), text);
+const disabled = (s: Screen, testID: string) => s.getByTestId(testID).props.accessibilityState?.disabled;
+
+async function toConfirm(request: Partial<typeof REQUEST> = {}) {
+  answers.staff_link_lookup = ok({ ok: true, request: { ...REQUEST, ...request } });
+  const s = await open();
+  type(s, "ABCD1234");
+  await press(s, "connect-claude-continue");
+  expect(s.getByTestId("connect-claude-confirm")).toBeTruthy();
+  return s;
+}
+const turnOn = async (s: Screen) => {
+  await act(async () => {
+    fireEvent(s.getByTestId("connect-claude-switch"), "valueChange", true);
+  });
+};
+
+describe("code entry", () => {
+  it("shows the contract copy and the empty list", async () => {
+    const s = await open();
+    for (const text of [
+      "Let Claude on your computer use your staff access. Run the login command on that computer, then type the code it shows.",
+      "Code",
+      "ELO RATED and Claude will never send you a code. If someone sent you one, do not type it.",
+      "Continue",
+      "Connected computers",
+      "No computers connected.",
+      "Connected computers stay connected when you sign out of this app.",
+    ]) {
+      expect(s.getByText(text)).toBeTruthy();
+    }
+    expect(s.getByTestId("header").props.children).toBe("Connect Claude");
+    expect(calls("staff_link_status")).toHaveLength(1);
+  });
+
+  it("is typed by hand: no paste menu or button, no autofill, no suggestions", async () => {
+    const s = await open();
+    const input = s.getByTestId("connect-claude-code");
+    expect(input.props.contextMenuHidden).toBe(true);
+    expect(input.props.autoCorrect).toBe(false);
+    expect(input.props.spellCheck).toBe(false);
+    expect(input.props.autoComplete).toBe("off");
+    expect(input.props.textContentType).toBe("none");
+    expect(input.props.accessibilityLabel).toBe("Code");
+    expect(s.queryByText(/paste/i)).toBeNull();
+  });
+
+  it("shows XXXX-XXXX and enables Continue only at 8 characters", async () => {
+    const s = await open();
+    type(s, "abcd 123");
+    expect(s.getByTestId("connect-claude-code").props.value).toBe("ABCD-123");
+    expect(disabled(s, "connect-claude-continue")).toBe(true);
+    await press(s, "connect-claude-continue");
+    await act(async () => {
+      fireEvent(s.getByTestId("connect-claude-code"), "submitEditing");
+    });
+    expect(calls("staff_link_lookup")).toHaveLength(0);
+    type(s, "abcd-1234");
+    expect(disabled(s, "connect-claude-continue")).toBe(false);
+    await press(s, "connect-claude-continue");
+    expect(calls("staff_link_lookup")).toEqual([["staff_link_lookup", { p_code: "ABCD1234" }]]);
+  });
+
+  it("looks up once on a double submit", async () => {
+    const pending = deferred();
+    answers.staff_link_lookup = pending.promise;
+    const s = await open();
+    type(s, "ABCD1234");
+    const input = s.getByTestId("connect-claude-code");
+    await act(async () => {
+      input.props.onSubmitEditing();
+      input.props.onSubmitEditing();
+    });
+    await press(s, "connect-claude-continue");
+    expect(calls("staff_link_lookup")).toHaveLength(1);
+    await act(async () => pending.resolve(ok({ ok: true, request: REQUEST })));
+  });
+
+  it("ignores every route parameter", async () => {
+    mockParams = { code: "ABCD1234", user_code: "ABCD1234" };
+    const s = await open();
+    expect(s.getByTestId("connect-claude-code").props.value).toBe("");
+    expect(calls("staff_link_lookup")).toHaveLength(0);
+  });
+
+  it("forgets the typed code when the screen loses focus", async () => {
+    const s = await open();
+    type(s, "ABCD12");
+    await act(async () => mockFocused.forEach((f) => f.blur()));
+    expect(s.getByTestId("connect-claude-code").props.value).toBe("");
+  });
+
+  it.each([
+    ["code_not_valid", "That code did not work. Codes change every minute. Type the code the computer shows now."],
+    ["locked", "Too many wrong codes. Try again in 10 minutes."],
+    ["computer_gone", "The computer stopped waiting. Run the login command again on it."],
+    ["not_allowed", "This account cannot connect a computer."],
+    ["sign_in_method", "To connect a computer, sign out, then sign in with Google or Apple."],
+    ["linking_off", "Connecting new computers is turned off right now."],
+    ["too_many", "You already have 3 computers. Disconnect one first."],
+  ])("lookup refused with %s says so and stays", async (reason, message) => {
+    answers.staff_link_lookup = refused(reason);
+    const s = await open();
+    type(s, "ABCD1234");
+    await press(s, "connect-claude-continue");
+    expect(s.getByText(message)).toBeTruthy();
+    expect(s.queryByTestId("connect-claude-confirm")).toBeNull();
+    expect(mockHaptics.error).toHaveBeenCalledTimes(1);
+  });
+
+  it("offline lookup says nothing changed; typing clears the line", async () => {
+    answers.staff_link_lookup = offline;
+    const s = await open();
+    type(s, "ABCD1234");
+    await press(s, "connect-claude-continue");
+    expect(s.getByText("You are offline. Nothing changed. Try again.")).toBeTruthy();
+    type(s, "ABCD123");
+    expect(s.queryByText("You are offline. Nothing changed. Try again.")).toBeNull();
+  });
+
+  it("says a refusal once when the re-read turns it into the blocker", async () => {
+    answers.staff_link_lookup = refused("linking_off");
+    const s = await open();
+    answers.staff_link_status = status({ blocker: "linking_off" });
+    type(s, "ABCD1234");
+    await press(s, "connect-claude-continue");
+    expect(s.getByTestId("connect-claude-blocker")).toBeTruthy();
+    expect(s.getAllByText("Connecting new computers is turned off right now.")).toHaveLength(1);
+  });
+
+  it.each([
+    ["not_allowed", "This account cannot connect a computer."],
+    ["sign_in_method", "To connect a computer, sign out, then sign in with Google or Apple."],
+    ["linking_off", "Connecting new computers is turned off right now."],
+    ["too_many", "You already have 3 computers. Disconnect one first."],
+  ])("blocker %s replaces the field and button; the list stays", async (blocker, message) => {
+    answers.staff_link_status = status({ blocker, computers: [MAC] });
+    const s = await open();
+    expect(s.getByText(message)).toBeTruthy();
+    expect(s.queryByTestId("connect-claude-code")).toBeNull();
+    expect(s.queryByTestId("connect-claude-continue")).toBeNull();
+    expect(s.getByTestId(`connect-claude-computer-${D1}`)).toBeTruthy();
+  });
+});
+
+describe("confirm", () => {
+  it("shows exactly the contract's facts and warnings", async () => {
+    const s = await toConfirm();
+    for (const text of [
+      "Connect this computer?",
+      "Name given by the computer",
+      "Test Mac",
+      "System reported by the computer",
+      "Mac",
+      "Started",
+      "Less than a minute ago",
+      "It will be able to",
+      "Read staff data",
+      "Read highlight data",
+      "Read the audit log",
+      "Download match footage",
+      "Stays connected",
+      "90 days, or until unused for 30 days",
+      "Look at the computer. It should now say: Your phone opened this request. If it does not, this is not your computer.",
+      "Only continue if you typed the login command yourself. Claude will never ask you to connect a computer.",
+      "This computer is in front of me and I started this just now.",
+      "Connect computer",
+      "Not now",
+      "I did not start this",
+    ]) {
+      expect(s.getByText(text)).toBeTruthy();
+    }
+    expect(s.queryByText(/already connected a computer/)).toBeNull();
+    expect(s.queryByTestId("connect-claude-code")).toBeNull();
+  });
+
+  it("warns about the same name", async () => {
+    const s = await toConfirm({ same_name_connected_at: "2027-01-03T17:00:00+00:00" });
+    expect(s.getByText("You already connected a computer with this name on 3 January.")).toBeTruthy();
+  });
+
+  it("a long, hostile name stays two lines and pushes nothing away", async () => {
+    const s = await toConfirm({ name: `Safe\n\n\n\n\u202E${"very long ".repeat(60)}` });
+    const name = s.getByTestId("connect-claude-name");
+    expect(name.props.numberOfLines).toBe(2);
+    expect(name.props.children).not.toMatch(/[\n\u202E]/);
+    expect(name.props.children.length).toBeLessThanOrEqual(81);
+    expect(s.getByText(/Only continue if you typed/)).toBeTruthy();
+    for (const id of ["connect-claude-connect", "connect-claude-not-now", "connect-claude-not-me"]) {
+      expect(s.getByTestId(id)).toBeTruthy();
+    }
+  });
+
+  it("the switch starts off and gates Connect computer", async () => {
+    const s = await toConfirm();
+    expect(s.getByTestId("connect-claude-switch").props.value).toBe(false);
+    expect(s.getByTestId("connect-claude-switch").props.accessibilityLabel).toBe(
+      "This computer is in front of me and I started this just now.",
+    );
+    expect(disabled(s, "connect-claude-connect")).toBe(true);
+    await press(s, "connect-claude-connect");
+    expect(calls("staff_link_approve")).toHaveLength(0);
+    await turnOn(s);
+    expect(disabled(s, "connect-claude-connect")).toBe(false);
+  });
+
+  it("a double tap approves once, and success waits for the server", async () => {
+    const pending = deferred();
+    answers.staff_link_approve = pending.promise;
+    const s = await toConfirm();
+    await turnOn(s);
+    const success = "Computer connected. Claude can use your staff access on this computer until 24 March.";
+    const button = s.getByTestId("connect-claude-connect");
+    await act(async () => {
+      fireEvent.press(button);
+      fireEvent.press(button);
+    });
+    await press(s, "connect-claude-connect");
+    expect(calls("staff_link_approve")).toEqual([["staff_link_approve", { p_request_id: E1, p_confirm_version: 1 }]]);
+    expect(s.queryByText(success)).toBeNull();
+    expect(mockHaptics.resultRecorded).not.toHaveBeenCalled();
+    // The other answers are locked out while it is in flight.
+    expect(disabled(s, "connect-claude-not-now")).toBe(true);
+    expect(disabled(s, "connect-claude-not-me")).toBe(true);
+    await press(s, "connect-claude-not-me");
+    expect(calls("staff_link_deny")).toHaveLength(0);
+
+    answers.staff_link_status = status({ computers: [MAC] });
+    await act(async () => pending.resolve(ok({ ok: true, computer: MAC })));
+    expect(s.getByText(success)).toBeTruthy();
+    expect(s.queryByTestId("connect-claude-confirm")).toBeNull();
+    expect(s.getByTestId(`connect-claude-computer-${D1}`)).toBeTruthy();
+    expect(mockHaptics.resultRecorded).toHaveBeenCalledTimes(1);
+  });
+
+  it("offline approve claims nothing and can be tried again", async () => {
+    answers.staff_link_approve = offline;
+    const s = await toConfirm();
+    await turnOn(s);
+    await press(s, "connect-claude-connect");
+    expect(s.getByText("You are offline. Nothing changed. Try again.")).toBeTruthy();
+    expect(s.queryByText(/Computer connected\./)).toBeNull();
+    expect(s.getByTestId("connect-claude-confirm")).toBeTruthy();
+    answers.staff_link_approve = ok({ ok: true, computer: MAC });
+    await press(s, "connect-claude-connect");
+    expect(s.getByText(/Computer connected\./)).toBeTruthy();
+  });
+
+  it.each([
+    ["request_gone", "This request ended. Run the login command again on the computer.", false],
+    ["computer_gone", "The computer stopped waiting. Run the login command again on it.", false],
+    ["update_app", "Update the app to connect a computer.", true],
+    ["alerts_not_ready", "Alerts cannot be delivered, so connecting is paused. Check that notifications are on for every staff member.", true],
+    [
+      "account_check",
+      "This account has a sign-in method we do not recognise. Nothing was connected. If you did not add it, change your password and tell Mattie.",
+      true,
+    ],
+  ])("approve refused with %s", async (reason, message, stays) => {
+    answers.staff_link_approve = refused(reason as string);
+    const s = await toConfirm();
+    await turnOn(s);
+    await press(s, "connect-claude-connect");
+    expect(s.getByText(message as string)).toBeTruthy();
+    expect(!!s.queryByTestId("connect-claude-confirm")).toBe(stays);
+    expect(s.queryByText(/Computer connected\./)).toBeNull();
+  });
+
+  it("Not now denies without the alert and goes back with no message", async () => {
+    const s = await toConfirm();
+    await press(s, "connect-claude-not-now");
+    expect(calls("staff_link_deny")).toEqual([["staff_link_deny", { p_request_id: E1, p_not_me: false }]]);
+    expect(s.getByTestId("connect-claude-code").props.value).toBe("");
+    expect(s.queryByTestId("connect-claude-notice")).toBeNull();
+    expect(s.queryByTestId("connect-claude-error")?.props.children).toBeFalsy();
+  });
+
+  it("Not now still goes back when the deny does not arrive", async () => {
+    answers.staff_link_deny = offline;
+    const s = await toConfirm();
+    await press(s, "connect-claude-not-now");
+    expect(s.queryByTestId("connect-claude-confirm")).toBeNull();
+    expect(s.queryByText(/offline/)).toBeNull();
+  });
+
+  it("I did not start this refuses and says an alert was sent", async () => {
+    const s = await toConfirm();
+    await press(s, "connect-claude-not-me");
+    expect(calls("staff_link_deny")).toEqual([["staff_link_deny", { p_request_id: E1, p_not_me: true }]]);
+    expect(s.getByText("Request refused. Nothing was connected. An alert was sent.")).toBeTruthy();
+    expect(s.queryByTestId("connect-claude-confirm")).toBeNull();
+  });
+
+  it("I did not start this never claims an alert the server did not confirm", async () => {
+    answers.staff_link_deny = offline;
+    const s = await toConfirm();
+    await press(s, "connect-claude-not-me");
+    expect(s.queryByText(/alert was sent/)).toBeNull();
+    expect(s.getByText("You are offline. Nothing changed. Try again.")).toBeTruthy();
+    expect(s.getByTestId("connect-claude-confirm")).toBeTruthy();
+  });
+});
+
+describe("the kept lookup", () => {
+  async function leaveAndReopen(between?: () => void | Promise<void>) {
+    const first = await toConfirm();
+    await turnOn(first);
+    first.unmount();
+    await between?.();
+    mockRpc.mockClear();
+    return open();
+  }
+
+  it("reopens on the confirm screen with the switch off and no second lookup", async () => {
+    const s = await leaveAndReopen();
+    expect(s.getByTestId("connect-claude-confirm")).toBeTruthy();
+    expect(s.getByTestId("connect-claude-switch").props.value).toBe(false);
+    expect(calls("staff_link_lookup")).toHaveLength(0);
+  });
+
+  it("turns the switch off when the screen only loses focus", async () => {
+    const s = await toConfirm();
+    await turnOn(s);
+    await act(async () => mockFocused.forEach((f) => f.blur()));
+    await act(async () => mockFocused.forEach((f) => f.run()));
+    expect(s.getByTestId("connect-claude-switch").props.value).toBe(false);
+  });
+
+  it("keeps the Started time true", async () => {
+    const later = Date.now() + 200_000;
+    const s = await leaveAndReopen(() => void jest.spyOn(Date, "now").mockReturnValue(later));
+    expect(s.getByText("3 minutes ago")).toBeTruthy();
+  });
+
+  it("is dropped once the request has expired", async () => {
+    const later = Date.now() + 571_000;
+    const s = await leaveAndReopen(() => void jest.spyOn(Date, "now").mockReturnValue(later));
+    expect(s.queryByTestId("connect-claude-confirm")).toBeNull();
+    expect(s.getByTestId("connect-claude-code")).toBeTruthy();
+  });
+
+  it("is never shown to another user", async () => {
+    const s = await leaveAndReopen(() => void (mockUser = { id: "user-2" }));
+    expect(s.queryByTestId("connect-claude-confirm")).toBeNull();
+  });
+
+  it("is dropped on sign-out, even when the same user signs back in", async () => {
+    const s = await leaveAndReopen(() => mockAuthListeners.forEach((cb) => cb("SIGNED_OUT", null)));
+    expect(s.queryByTestId("connect-claude-confirm")).toBeNull();
+  });
+
+  it("survives a token refresh of the same user", async () => {
+    const s = await leaveAndReopen(() =>
+      mockAuthListeners.forEach((cb) => cb("TOKEN_REFRESHED", { user: { id: "user-1" } })),
+    );
+    expect(s.getByTestId("connect-claude-confirm")).toBeTruthy();
+  });
+
+  it("is dropped after Not now", async () => {
+    const first = await toConfirm();
+    await press(first, "connect-claude-not-now");
+    first.unmount();
+    const s = await open();
+    expect(s.queryByTestId("connect-claude-confirm")).toBeNull();
+  });
+});
+
+describe("the computer list", () => {
+  const alertButtons = () => {
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    return {
+      alert,
+      choose: async (text: string) => {
+        const buttons = alert.mock.calls.at(-1)![2] as AlertButton[];
+        await act(async () => {
+          buttons.find((b) => b.text === text)?.onPress?.();
+        });
+      },
+    };
+  };
+  beforeEach(() => {
+    answers.staff_link_status = status({ computers: [MAC, DESKTOP] });
+  });
+
+  it("shows each computer, whose it is, and when it ends", async () => {
+    const s = await open();
+    expect(s.getByText("Test Mac")).toBeTruthy();
+    expect(s.getByText("Connected 24 December · Never used")).toBeTruthy();
+    expect(s.getByText("Ends 24 March")).toBeTruthy();
+    expect(s.getByText("Thomas's computer")).toBeTruthy();
+    expect(s.getByLabelText("Disconnect Test Mac")).toBeTruthy();
+    expect(s.getByTestId("connect-claude-disconnect-all")).toBeTruthy();
+  });
+
+  it("names nobody it was not told about, and offers Disconnect all only for your own", async () => {
+    answers.staff_link_status = status({ computers: [{ ...DESKTOP, owner_name: null }] });
+    const s = await open();
+    expect(s.getByText("Another staff member's computer")).toBeTruthy();
+    expect(s.queryByTestId("connect-claude-disconnect-all")).toBeNull();
+  });
+
+  it("asks first, and Cancel does nothing", async () => {
+    const { alert, choose } = alertButtons();
+    const s = await open();
+    await press(s, `connect-claude-disconnect-${D1}`);
+    expect(alert.mock.calls[0][0]).toBe("Disconnect this computer?");
+    expect(alert.mock.calls[0][1]).toBe(
+      "Claude on it stops working on its next request. A download already running can finish.",
+    );
+    expect((alert.mock.calls[0][2] as AlertButton[]).map((b) => [b.text, b.style])).toEqual([
+      ["Cancel", "cancel"],
+      ["Disconnect", "destructive"],
+    ]);
+    await choose("Cancel");
+    expect(calls("staff_link_revoke")).toHaveLength(0);
+  });
+
+  it("removes the row only after the server confirms, once", async () => {
+    const pending = deferred();
+    answers.staff_link_revoke = pending.promise;
+    const { choose } = alertButtons();
+    const s = await open();
+    await press(s, `connect-claude-disconnect-${D1}`);
+    await choose("Disconnect");
+    await choose("Disconnect");
+    expect(calls("staff_link_revoke")).toEqual([["staff_link_revoke", { p_link_id: D1 }]]);
+    expect(s.getByTestId(`connect-claude-computer-${D1}`)).toBeTruthy();
+    // A stale re-read must not bring it back.
+    await act(async () => pending.resolve(ok({ ok: true })));
+    expect(s.queryByTestId(`connect-claude-computer-${D1}`)).toBeNull();
+    expect(s.getByTestId(`connect-claude-computer-${D2}`)).toBeTruthy();
+    expect(calls("staff_link_status")).toHaveLength(2);
+  });
+
+  it("offline, says this computer is still connected and keeps the row", async () => {
+    answers.staff_link_revoke = offline;
+    const { choose } = alertButtons();
+    const s = await open();
+    await press(s, `connect-claude-disconnect-${D1}`);
+    await choose("Disconnect");
+    expect(s.getByText("Could not disconnect. You are offline. This computer is still connected.")).toBeTruthy();
+    expect(s.getByTestId(`connect-claude-computer-${D1}`)).toBeTruthy();
+  });
+
+  it("Disconnect all removes your own only, after the server confirms", async () => {
+    const { alert, choose } = alertButtons();
+    const s = await open();
+    await press(s, "connect-claude-disconnect-all");
+    expect(alert.mock.calls[0][0]).toBe("Disconnect all your computers?");
+    expect(alert.mock.calls[0][1]).toBe(
+      "Claude on them stops working on its next request. A download already running can finish.",
+    );
+    await choose("Disconnect all");
+    expect(calls("staff_link_revoke_all")).toHaveLength(1);
+    expect(s.queryByTestId(`connect-claude-computer-${D1}`)).toBeNull();
+    expect(s.getByTestId(`connect-claude-computer-${D2}`)).toBeTruthy();
+  });
+
+  it("offline Disconnect all says your computers are still connected", async () => {
+    answers.staff_link_revoke_all = offline;
+    const { choose } = alertButtons();
+    const s = await open();
+    await press(s, "connect-claude-disconnect-all");
+    await choose("Disconnect all");
+    expect(s.getByText("Could not disconnect. You are offline. Your computers are still connected.")).toBeTruthy();
+    expect(s.getByTestId(`connect-claude-computer-${D1}`)).toBeTruthy();
+  });
+
+  it("a refused disconnect keeps the row and says nothing changed", async () => {
+    answers.staff_link_revoke = refused("not_allowed");
+    const { choose } = alertButtons();
+    const s = await open();
+    await press(s, `connect-claude-disconnect-${D1}`);
+    await choose("Disconnect");
+    expect(s.getByText("This account cannot connect a computer.")).toBeTruthy();
+    expect(s.getByTestId(`connect-claude-computer-${D1}`)).toBeTruthy();
+  });
+});
+
+describe("who gets the screen", () => {
+  it.each([
+    ["not staff", ok({ staff: false })],
+    ["a backend without the functions", missing],
+  ])("%s is sent back to Settings", async (_case, answer) => {
+    answers.staff_link_status = answer as Answer;
+    const s = await open();
+    expect(s.getByTestId("redirect").props.children).toBe("/settings");
+    expect(s.queryByText(/Claude/)).toBeNull();
+  });
+
+  it("shows a spinner and no title while the status is unknown", async () => {
+    answers.staff_link_status = new Promise<Answer>(() => {});
+    const s = await open();
+    expect(s.getByTestId("connect-claude-loading")).toBeTruthy();
+    expect(s.getByTestId("header").props.children).toBe("");
+  });
+
+  it("offline, offers to try again", async () => {
+    answers.staff_link_status = offline;
+    const s = await open();
+    expect(s.getByText("You are offline. Nothing changed. Try again.")).toBeTruthy();
+    expect(s.queryByTestId("connect-claude-code")).toBeNull();
+    answers.staff_link_status = status();
+    await act(async () => {
+      fireEvent.press(s.getByText("Try again"));
+    });
+    expect(s.getByTestId("connect-claude-code")).toBeTruthy();
+  });
+
+  it("keeps what it had when a later read fails", async () => {
+    answers.staff_link_status = status({ computers: [MAC] });
+    const s = await open();
+    answers.staff_link_status = offline;
+    await act(async () => mockFocused.forEach((f) => f.run()));
+    expect(s.getByTestId(`connect-claude-computer-${D1}`)).toBeTruthy();
+  });
+});
+
+describe("the code never leaves the lookup", () => {
+  it("is in no log line and no other RPC", async () => {
+    const spies = (["log", "warn", "error", "info", "debug"] as const).map((level) => jest.spyOn(console, level));
+    for (const answer of [refused("code_not_valid"), offline, ok({ ok: true, request: REQUEST })]) {
+      answers.staff_link_lookup = answer;
+      const s = await open();
+      type(s, "WXYZ7890");
+      await press(s, "connect-claude-continue");
+      s.unmount();
+    }
+    const logged = JSON.stringify(spies.flatMap((s) => s.mock.calls));
+    expect(logged).not.toMatch(/WXYZ-?7890/);
+    const elsewhere = mockRpc.mock.calls.filter((c) => c[0] !== "staff_link_lookup");
+    expect(JSON.stringify(elsewhere)).not.toMatch(/WXYZ-?7890/);
+  });
+
+  it("no file of this feature imports analytics, error tracking, the clipboard, storage, links or the offline queue", () => {
+    const root = path.resolve(__dirname, "../../../..");
+    const files = [
+      "app/(app)/settings/connect-claude.tsx",
+      ...["components/settings/connect-claude", "lib/staff"].flatMap((dir) =>
+        fs.readdirSync(path.join(root, dir)).map((f) => `${dir}/${f}`),
+      ),
+    ];
+    expect(files.length).toBe(9);
+    for (const file of files) {
+      const text = fs.readFileSync(path.join(root, file), "utf8");
+      const imports = [...text.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]).join(" ");
+      expect([file, imports]).toEqual([
+        file,
+        expect.not.stringMatching(/analytics|error-tracking|sentry|posthog|clipboard|mutation-queue|async-storage|secure-store|linking|paste/i),
+      ]);
+      expect(text).not.toMatch(/console\.|useLocalSearchParams|useGlobalSearchParams/);
+    }
+  });
+});

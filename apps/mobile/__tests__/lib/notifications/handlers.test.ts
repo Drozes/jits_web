@@ -1384,3 +1384,55 @@ describe("friend request pushes (PFA Track 3, M-3)", () => {
     expect(mockPush).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("staff computer pushes (Connect Claude, jr_be spec 027 contracts 8.3)", () => {
+  const HREF = "/settings/connect-claude";
+  const KINDS = [
+    "admin_staff_computer_linked",
+    "admin_staff_computer_unlinked",
+    "admin_staff_link_refused",
+    "admin_staff_account_check",
+    "admin_staff_identity_changed",
+  ];
+  const note = (kind: string, admin_href: unknown = HREF) => ({
+    type: "admin",
+    kind,
+    athlete_id: "0c1d2e3f-4a5b-4c6d-8e7f-112233445566",
+    admin_href,
+  });
+
+  beforeEach(async () => {
+    markNotificationRouterReady();
+    await flush();
+  });
+
+  it.each(KINDS)("%s opens Settings > Connect Claude with no parameters", (kind) => {
+    expect(notificationTarget(note(kind))).toBe(HREF);
+    tap(note(kind));
+    expect(mockPush).toHaveBeenCalledWith(HREF);
+  });
+
+  it("accepts the exact href only: nothing can carry a code into the screen", () => {
+    for (const bad of [
+      `${HREF}?code=ABCD1234`,
+      `${HREF}/ABCD1234`,
+      `${HREF}#ABCD1234`,
+      `https://evil.example${HREF}`,
+      "/(app)/settings/connect-claude",
+    ]) {
+      expect(notificationTarget(note("admin_staff_computer_linked", bad))).toBeNull();
+    }
+  });
+
+  it("is held over a live match, never dropped, and opens after the exit", async () => {
+    expect(holdsDuringMatch(note("admin_staff_computer_linked"))).toBe(true);
+    expect(dropsDuringMatch(note("admin_staff_computer_linked"))).toBe(false);
+    const leave = enterMatch();
+    tap(note("admin_staff_computer_linked"), "staff-1");
+    expect(mockPush).not.toHaveBeenCalled();
+    leave();
+    await tick();
+    expect(mockPush).toHaveBeenCalledWith(HREF);
+    expect(mockPush).toHaveBeenCalledTimes(1);
+  });
+});
