@@ -1,6 +1,6 @@
 /**
  * Connect Claude copy and formatting (jr_be spec 027, contracts 12.2 and
- * 12.3, amendment 3). The words are the contract's, verbatim: change them
+ * 12.3, amendments 3 and 5). The words are the contract's, verbatim: change them
  * there first.
  * Dates are `D MMMM` in the phone's time zone.
  */
@@ -54,6 +54,9 @@ export const CONNECT_CLAUDE_COPY = {
   unconfirmed: {
     confirm: "We could not confirm that. The computer may be connected. Try again.",
     elsewhere: "We could not confirm that. Check Connected computers below, or try again.",
+    /** `account_check` while an approve is in doubt: its usual words say nothing was connected. */
+    accountCheck:
+      "This account has a sign-in method we do not recognise. The computer may be connected. If you did not add it, change your password and tell Mattie.",
   },
   mayBeConnected:
     "This computer may be connected. Check Connected computers and disconnect it if you do not want it.",

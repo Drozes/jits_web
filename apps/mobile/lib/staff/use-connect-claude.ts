@@ -15,12 +15,19 @@
  *
  * An approve or deny whose answer is lost may still have reached the server, so
  * nothing then says that nothing changed. The kept lookup carries that doubt,
- * and it outlives the screen.
+ * and it outlives the screen. A later refusal ends it unless the server gives
+ * that refusal before it looks for an earlier approve of the same request.
  */
 import * as React from "react";
 import { AppState } from "react-native";
 import { useFocusEffect } from "expo-router";
-import { approveStaffLink, denyStaffLink, lookupStaffLink, type StaffLinkRequest } from "@jits/shared/api";
+import {
+  approveStaffLink,
+  denyStaffLink,
+  lookupStaffLink,
+  type DomainErrorCode,
+  type StaffLinkRequest,
+} from "@jits/shared/api";
 import { useAuth } from "@/lib/auth/hooks";
 import { supabase } from "@/lib/supabase/client";
 import { haptics } from "@/lib/motion/haptics";
@@ -44,6 +51,17 @@ export interface PendingLink {
 
 /** `unconfirmed` picks its words where it is shown; anything else is already words. */
 type Failure = { unconfirmed: true } | { unconfirmed: false; message: string };
+
+/**
+ * Approve refusals the server gives before its replay check (amendment 5): they
+ * say nothing about an earlier approve, so they keep its doubt and never make one.
+ */
+const REFUSED_BEFORE_REPLAY: ReadonlySet<DomainErrorCode> = new Set<DomainErrorCode>([
+  "STAFF_LINK_NOT_ALLOWED",
+  "STAFF_LINK_SIGN_IN_METHOD",
+  "STAFF_LINK_ACCOUNT_CHECK",
+  "STAFF_LINK_UPDATE_APP",
+]);
 
 let pending: PendingLink | null = null;
 let watchingAuth = false;
@@ -177,6 +195,7 @@ export function useConnectClaude(onChanged: () => void) {
   const approve = async () => {
     if (!current || !confirmed || !begin("approve")) return;
     const asked = current;
+    const wasInDoubt = asked.unconfirmed === true;
     // In doubt from the moment it is sent: a screen reopened meanwhile must see that.
     asked.unconfirmed = true;
     const res = await approveStaffLink(supabase, asked.request.request_id);
@@ -188,9 +207,16 @@ export function useConnectClaude(onChanged: () => void) {
     } else if (isUnconfirmed(res.error.code)) {
       failUnconfirmed();
     } else {
-      asked.unconfirmed = false;
-      if (ended(res.error.code)) drop();
-      fail(staffLinkMessage(res.error.code));
+      const reason = res.error.code;
+      const inDoubt = wasInDoubt && REFUSED_BEFORE_REPLAY.has(reason);
+      asked.unconfirmed = inDoubt;
+      if (ended(reason)) drop();
+      // The usual account check words say nothing was connected.
+      fail(
+        inDoubt && reason === "STAFF_LINK_ACCOUNT_CHECK"
+          ? CONNECT_CLAUDE_COPY.unconfirmed.accountCheck
+          : staffLinkMessage(reason),
+      );
     }
     onChanged();
   };

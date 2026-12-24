@@ -3,7 +3,7 @@
  * the whole screen over a fake `supabase.rpc`, so the RPC names and arguments
  * are checked too.
  *
- * Also amendment 3: lost answers, stale reads, the two-section list and the
+ * Also amendments 3 and 5: lost answers, stale reads, the two-section list and the
  * screen capture switch.
  *
  * Source: app/(app)/settings/connect-claude.tsx,
@@ -589,7 +589,60 @@ describe("an approve with no definite answer", () => {
     expect(s.queryByText(MAY_BE_CONNECTED)).toBeNull();
   });
 
-  it("any definite answer to a later approve ends the doubt", async () => {
+  /** The refusals the server gives before its replay check (amendment 5). */
+  const BEFORE_REPLAY = [
+    {
+      reason: "not_allowed",
+      first: "This account cannot connect a computer.",
+      inDoubt: "This account cannot connect a computer.",
+    },
+    {
+      reason: "sign_in_method",
+      first: "To connect a computer, sign out, then sign in with Google or Apple.",
+      inDoubt: "To connect a computer, sign out, then sign in with Google or Apple.",
+    },
+    {
+      reason: "account_check",
+      first:
+        "This account has a sign-in method we do not recognise. Nothing was connected. If you did not add it, change your password and tell Mattie.",
+      inDoubt:
+        "This account has a sign-in method we do not recognise. The computer may be connected. If you did not add it, change your password and tell Mattie.",
+    },
+    {
+      reason: "update_app",
+      first: "Update the app to connect a computer.",
+      inDoubt: "Update the app to connect a computer.",
+    },
+  ];
+
+  it.each(BEFORE_REPLAY)("$reason after a lost approve keeps the doubt", async ({ reason, inDoubt }) => {
+    const s = await lose();
+    answers.staff_link_approve = refused(reason);
+    await press(s, "connect-claude-connect");
+    expect(s.getByText(inDoubt)).toBeTruthy();
+    expect(claimsNothingChanged(s)).toEqual([]);
+    expect(s.getByTestId("connect-claude-confirm")).toBeTruthy();
+    // Still in doubt on a reopened screen, and when the request is put away.
+    s.unmount();
+    const again = await open();
+    expect(again.getByText(CONFIRM_UNKNOWN)).toBeTruthy();
+    await press(again, "connect-claude-not-now");
+    onMainScreen(again);
+  });
+
+  it.each(BEFORE_REPLAY)("$reason as a first refusal creates no doubt", async ({ reason, first }) => {
+    const s = await lose(refused(reason));
+    expect(s.getByText(first)).toBeTruthy();
+    s.unmount();
+    const again = await open();
+    expect(again.getByTestId("connect-claude-confirm")).toBeTruthy();
+    expect(again.queryByText(CONFIRM_UNKNOWN)).toBeNull();
+    await press(again, "connect-claude-not-now");
+    expect(again.queryByTestId("connect-claude-confirm")).toBeNull();
+    expect(again.queryByText(MAY_BE_CONNECTED)).toBeNull();
+  });
+
+  it("any other definite answer to a later approve ends the doubt", async () => {
     const s = await lose();
     answers.staff_link_approve = refused("alerts_not_ready");
     await press(s, "connect-claude-connect");
