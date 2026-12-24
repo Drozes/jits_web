@@ -31,6 +31,96 @@ export function isReelsGuardEvent(event: { tags?: Record<string, unknown> }): bo
   return !!event.tags && REELS_GUARD_TAG in event.tags;
 }
 
+/** False while a screen that must not be captured is focused (Connect Claude, jr_be spec 027). */
+let screenCaptureAllowed = true;
+/** The feedback form's own option, held while it is turned off, to put back exactly. */
+let takeScreenshotBefore: { options: FeedbackFormOptions; value: boolean | undefined } | null = null;
+/** The client that already has the attachment stripping listener. */
+let strippingClient: unknown = null;
+
+/** `MOBILE_FEEDBACK_INTEGRATION_NAME` of @sentry/react-native, which does not export it. */
+const FEEDBACK_INTEGRATION = "MobileFeedback";
+
+interface FeedbackFormOptions {
+  enableTakeScreenshot?: boolean;
+}
+
+/** Touch and rage tap breadcrumbs carry accessibility labels, which can name a person's computer. */
+const TOUCH_CATEGORIES = ["touch", "ui.multiClick"];
+
+/**
+ * The floating "Take Screenshot" button (left open by the feedback form on
+ * another screen) is hidden while capture is off and shown again after. It
+ * pictures the screen whatever the options say. The SDK does not export these
+ * from its index, so they come from the file that does, inside a try.
+ */
+let screenshotButtonHidden = false;
+
+function setScreenshotButtonHidden(hidden: boolean): void {
+  try {
+    const sdk =
+      require("@sentry/react-native/dist/js/feedback/FeedbackFormManager") as typeof import("@sentry/react-native/dist/js/feedback/FeedbackFormManager");
+    if (hidden) {
+      // Only a showing button: hiding one that was never set up logs a warning.
+      if (!sdk.ScreenshotButtonManager.isFormVisible()) return;
+      sdk.hideScreenshotButton();
+      screenshotButtonHidden = true;
+    } else if (screenshotButtonHidden) {
+      screenshotButtonHidden = false;
+      sdk.showScreenshotButton();
+    }
+  } catch {
+    // Reporting must never break the screen that asked.
+  }
+}
+
+function withoutPrivateLabels<B extends { category?: string; message?: string; data?: unknown }>(crumb: B): B {
+  if (screenCaptureAllowed || !TOUCH_CATEGORIES.includes(crumb.category ?? "")) return crumb;
+  return { ...crumb, message: "Touch on a private screen", data: undefined };
+}
+
+/**
+ * Keep error reporting from picturing the focused screen: call with false when
+ * it gains focus and true when it loses it. While false, errors carry no
+ * screenshot, the feedback form offers no "Capture this screen", its floating
+ * screenshot button is put away, feedback is sent without attachments and
+ * touch breadcrumbs carry no labels. Errors and feedback text are still sent.
+ * Never throws.
+ */
+export function setScreenCaptureAllowed(allowed: boolean): void {
+  // The flag first: it needs no client, and `beforeScreenshot` reads it.
+  screenCaptureAllowed = allowed;
+  setScreenshotButtonHidden(!allowed);
+  try {
+    if (allowed) {
+      if (takeScreenshotBefore) takeScreenshotBefore.options.enableTakeScreenshot = takeScreenshotBefore.value;
+      takeScreenshotBefore = null;
+      return;
+    }
+    const client = Sentry.getClient();
+    if (!client) return;
+    // The form reads this object each time it renders.
+    const integration = client.getIntegrationByName(FEEDBACK_INTEGRATION) as
+      | { options?: FeedbackFormOptions }
+      | undefined;
+    const options = integration?.options;
+    if (options && !takeScreenshotBefore) {
+      takeScreenshotBefore = { options, value: options.enableTakeScreenshot };
+      options.enableTakeScreenshot = false;
+    }
+    // A screenshot already in the form (or taken with its floating button) is
+    // dropped when sent. Added once per client and inert while allowed.
+    if (strippingClient !== client) {
+      client.on("beforeSendFeedback", (_feedback, hint) => {
+        if (!screenCaptureAllowed && hint) delete (hint as { attachments?: unknown }).attachments;
+      });
+      strippingClient = client;
+    }
+  } catch {
+    // Reporting must never break the screen that asked.
+  }
+}
+
 interface ScrubbableEvent {
   exception?: unknown;
   tags?: Record<string, unknown>;
@@ -110,9 +200,11 @@ export function initSentry(): void {
     tracesSampleRate: 0.1,
     beforeSend: (event) => scrubTelemetryUser(event),
     // Attach a screenshot of the screen at the moment an error is captured,
-    // except the stories viewer's guarded-callback errors (someone's reel).
+    // except the stories viewer's guarded-callback errors (someone's reel) and
+    // while a private screen is focused.
     attachScreenshot: true,
-    beforeScreenshot: (event) => !isReelsGuardEvent(event),
+    beforeScreenshot: (event) => screenCaptureAllowed && !isReelsGuardEvent(event),
+    beforeBreadcrumb: (crumb) => withoutPrivateLabels(crumb),
     attachStacktrace: true,
     integrations: (integrations) => [
       ...integrations,

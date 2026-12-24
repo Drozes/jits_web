@@ -8,6 +8,8 @@ interface PageContainerProps extends ScrollViewProps {
   /** When true, do not add bottom padding for the tab bar (e.g. on tabless screens). */
   noTabBar?: boolean;
   children: React.ReactNode;
+  /** Passed to the ScrollView, for a screen that scrolls itself. */
+  ref?: React.Ref<ScrollView>;
 }
 
 /**

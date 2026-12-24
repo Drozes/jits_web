@@ -83,6 +83,7 @@ import * as h from "@/lib/notifications/handlers";
 import { dropsDuringMatch, holdsDuringMatch } from "@/lib/notifications/handlers";
 import * as store from "@/lib/video/match-upload-store";
 import { subscribeFriendRequestsChanged } from "@/lib/friends/friend-requests-signal";
+import { markConnectClaudeOnTop } from "@/lib/staff/connect-claude-on-top";
 
 let seq = 0;
 function response(data: unknown, identifier = `n-${++seq}`) {
@@ -1381,6 +1382,80 @@ describe("friend request pushes (PFA Track 3, M-3)", () => {
     leave();
     await tick();
     expect(mockPush).toHaveBeenCalledWith(PROFILE);
+    expect(mockPush).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("staff computer pushes (Connect Claude, jr_be spec 027 contracts 8.3)", () => {
+  const HREF = "/settings/connect-claude";
+  const KINDS = [
+    "admin_staff_computer_linked",
+    "admin_staff_computer_unlinked",
+    "admin_staff_link_refused",
+    "admin_staff_account_check",
+    "admin_staff_identity_changed",
+  ];
+  const note = (kind: string, admin_href: unknown = HREF) => ({
+    type: "admin",
+    kind,
+    athlete_id: "0c1d2e3f-4a5b-4c6d-8e7f-112233445566",
+    admin_href,
+  });
+
+  beforeEach(async () => {
+    markNotificationRouterReady();
+    await flush();
+  });
+
+  it.each(KINDS)("%s opens Settings > Connect Claude with no parameters", (kind) => {
+    expect(notificationTarget(note(kind))).toBe(HREF);
+    tap(note(kind));
+    expect(mockPush).toHaveBeenCalledWith(HREF);
+  });
+
+  it.each(KINDS)("%s reads the screen on top again instead of stacking a second copy", (kind) => {
+    const reload = jest.fn();
+    const leave = markConnectClaudeOnTop(reload);
+    tap(note(kind));
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(mockPush).not.toHaveBeenCalled();
+    leave();
+    tap(note(kind));
+    expect(mockPush).toHaveBeenCalledWith(HREF);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("changes nothing for other links while the screen is on top", () => {
+    const reload = jest.fn();
+    const leave = markConnectClaudeOnTop(reload);
+    tap(note("admin_flag", "/settings/admin/unlisted-gyms"));
+    tap({ route: "/highlight/abc" });
+    expect(mockPush.mock.calls).toEqual([["/settings/admin/unlisted-gyms"], ["/highlight/abc"]]);
+    expect(reload).not.toHaveBeenCalled();
+    leave();
+  });
+
+  it("accepts the exact href only: nothing can carry a code into the screen", () => {
+    for (const bad of [
+      `${HREF}?code=ABCD1234`,
+      `${HREF}/ABCD1234`,
+      `${HREF}#ABCD1234`,
+      `https://evil.example${HREF}`,
+      "/(app)/settings/connect-claude",
+    ]) {
+      expect(notificationTarget(note("admin_staff_computer_linked", bad))).toBeNull();
+    }
+  });
+
+  it("is held over a live match, never dropped, and opens after the exit", async () => {
+    expect(holdsDuringMatch(note("admin_staff_computer_linked"))).toBe(true);
+    expect(dropsDuringMatch(note("admin_staff_computer_linked"))).toBe(false);
+    const leave = enterMatch();
+    tap(note("admin_staff_computer_linked"), "staff-1");
+    expect(mockPush).not.toHaveBeenCalled();
+    leave();
+    await tick();
+    expect(mockPush).toHaveBeenCalledWith(HREF);
     expect(mockPush).toHaveBeenCalledTimes(1);
   });
 });

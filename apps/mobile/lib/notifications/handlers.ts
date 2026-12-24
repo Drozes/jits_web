@@ -88,6 +88,7 @@ import {
 } from "@/lib/match-flow/timekeeper-notices";
 import { track } from "@/lib/analytics";
 import { notifyFriendRequestsChanged } from "@/lib/friends/friend-requests-signal";
+import { reloadConnectClaudeOnTop } from "@/lib/staff/connect-claude-on-top";
 
 let configured = false;
 let responseSubscription: Notifications.EventSubscription | null = null;
@@ -140,8 +141,20 @@ export const ADMIN_TIMEKEEPER_REVIEWS_HREF = "/settings/admin/timekeeper-reviews
  */
 export const ADMIN_UNLISTED_GYMS_HREF = "/settings/admin/unlisted-gyms";
 
+/**
+ * Settings > Connect Claude (jr_be spec 027, contracts 8.3): the staff
+ * computer pushes (`data.type` "admin": linked, unlinked, refused, account
+ * check, identity changed). The screen reads no parameters and gates itself on
+ * staff status, not app admin; builds without this href only open the app.
+ */
+export const ADMIN_CONNECT_CLAUDE_HREF = "/settings/connect-claude";
+
 /** Every accepted `admin_href`, each matched exactly (never a prefix). */
-const ADMIN_HREFS: ReadonlySet<string> = new Set([ADMIN_TIMEKEEPER_REVIEWS_HREF, ADMIN_UNLISTED_GYMS_HREF]);
+const ADMIN_HREFS: ReadonlySet<string> = new Set([
+  ADMIN_TIMEKEEPER_REVIEWS_HREF,
+  ADMIN_UNLISTED_GYMS_HREF,
+  ADMIN_CONNECT_CLAUDE_HREF,
+]);
 
 /** An accepted `admin_href` (exact match), or null. */
 function adminHref(v: unknown): string | null {
@@ -544,6 +557,8 @@ function navigate(response: Notifications.NotificationResponse): void {
   const data = response?.notification?.request?.content?.data;
   const target = notificationTarget(data);
   if (!target) return;
+  // Already looking at it: read the list again, never a second copy on top.
+  if (target === ADMIN_CONNECT_CLAUDE_HREF && reloadConnectClaudeOnTop()) return;
   try {
     // A tab root (the challenge push's `/arena?challenge=<id>`) is opened in
     // place; pushing it would mount a second copy (see tab-root-route.ts).

@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+### Mobile: Connect Claude, link a staff computer to your staff access (jr_be spec 027, staff only)
+
+Nothing changes for anyone who is not staff: they see Settings as before, and if they reach the screen it sends them back to Settings once the server answers.
+
+**Added**
+- A "Staff" section in Settings with a "Connect Claude" row (`apps/mobile/components/settings/connect-claude/staff-plate.tsx`, placed in `apps/mobile/app/(app)/settings/index.tsx`). The server decides who is staff, not the app admin role. The row stays hidden while loading, offline, on an error and on a backend without this feature.
+- The Connect Claude screen (`apps/mobile/app/(app)/settings/connect-claude.tsx`). You run the login command on a computer and type the code it shows; the code is typed by hand (no paste, autofill or links). The app then shows what the computer says it is, what it will be able to do and for how long, and you connect it only after turning on a switch that says the computer is in front of you. "Not now" goes back, and "I did not start this" refuses the request and sends an alert. If a connect gets no answer, the screen says the computer may be connected and never says that nothing changed.
+- Connected computers on the same screen: when each was connected, last used and ends, with Disconnect on each and "Disconnect all my computers", both asking first. The owner also sees other staff members' computers, named, under their own heading.
+- New files: `apps/mobile/components/settings/connect-claude/` (`code-entry.tsx`, `pairing-confirm.tsx`, `linked-computer-list.tsx`), `apps/mobile/lib/staff/` (`connect-claude-copy.ts`, `use-connect-claude.ts`, `use-linked-computers.ts`, `use-staff-link-status.ts`) and `packages/shared/src/api/claude-link.ts` (the six `staff_link_*` calls).
+- Tests: `apps/mobile/__tests__/components/settings/connect-claude/`, `apps/mobile/__tests__/lib/staff/`, `apps/mobile/__tests__/lib/error-tracking/sentry-screen-capture.test.ts` and `packages/shared/src/api/claude-link.test.ts`.
+
+**Fixed (simulator run)**
+- Large text: the screen starts at the top on every change of step and on every new notice, and scrolls to a new error that is out of view (`apps/mobile/components/settings/connect-claude/reveal.tsx`). `PageContainer` takes a `ref`.
+- Large text: the code field sizes itself to its width, so all eight characters and the dash are always readable (`code-entry.tsx`).
+- Tapping a computer alert while the screen is already on top reads the list again instead of opening a second copy (`apps/mobile/lib/staff/connect-claude-on-top.ts`).
+- The feedback screenshot button is put away while the screen is open, so a picture started elsewhere cannot be taken of it (`apps/mobile/lib/error-tracking/sentry.ts`).
+- "We could not confirm that. Check the list or try again." is cleared after a successful Try again, and "Connected computers" has no heading when there is nothing under it.
+
+**Changed**
+- While the Connect Claude screen is open, error reporting takes no screenshot of it, sends feedback without attachments and leaves labels out of touch records; errors and feedback text are still sent (`apps/mobile/lib/error-tracking/sentry.ts`).
+- Tapping a staff alert about a connected computer opens the screen (`apps/mobile/lib/notifications/handlers.ts`).
+- Shared error codes and database types for the new calls (`packages/shared/src/api/errors.ts`, `packages/shared/src/api/index.ts`, `packages/shared/src/types/database.ts`).
+
 ### Mobile: staff-only background upload lab (epic jits-oibe, bead jits-oibe.4)
 
 **Added**

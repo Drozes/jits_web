@@ -8917,6 +8917,24 @@ export type Database = {
         };
         Returns: Json;
       };
+      staff_link_approve: {
+        Args: { p_confirm_version: number; p_request_id: string };
+        Returns: Json;
+      };
+      staff_link_deny: {
+        Args: { p_not_me: boolean; p_request_id: string };
+        Returns: Json;
+      };
+      staff_link_lookup: { Args: { p_code: string }; Returns: Json };
+      staff_link_revoke: { Args: { p_link_id: string }; Returns: Json };
+      staff_link_revoke_all: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      staff_link_status: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
       start_invite_booking: { Args: { p_challenge_id: string }; Returns: Json };
       start_match: { Args: { p_match_id: string }; Returns: Json };
       start_match_from_challenge: {
