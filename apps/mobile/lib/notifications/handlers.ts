@@ -88,6 +88,7 @@ import {
 } from "@/lib/match-flow/timekeeper-notices";
 import { track } from "@/lib/analytics";
 import { notifyFriendRequestsChanged } from "@/lib/friends/friend-requests-signal";
+import { reloadConnectClaudeOnTop } from "@/lib/staff/connect-claude-on-top";
 
 let configured = false;
 let responseSubscription: Notifications.EventSubscription | null = null;
@@ -556,6 +557,8 @@ function navigate(response: Notifications.NotificationResponse): void {
   const data = response?.notification?.request?.content?.data;
   const target = notificationTarget(data);
   if (!target) return;
+  // Already looking at it: read the list again, never a second copy on top.
+  if (target === ADMIN_CONNECT_CLAUDE_HREF && reloadConnectClaudeOnTop()) return;
   try {
     // A tab root (the challenge push's `/arena?challenge=<id>`) is opened in
     // place; pushing it would mount a second copy (see tab-root-route.ts).

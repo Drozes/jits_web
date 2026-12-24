@@ -10,6 +10,7 @@ import { Text, View } from "react-native";
 import type { LinkedComputer } from "@jits/shared/api";
 import { Plate, GroupErrorLine } from "@/components/ui/elo-system";
 import { Button } from "@/components/ui/elo-system/button";
+import { Reveal } from "@/components/settings/connect-claude/reveal";
 import {
   CONNECT_CLAUDE_COPY as COPY,
   computerUseLine,
@@ -26,15 +27,30 @@ export interface LinkedComputerListProps {
   stale?: boolean;
   /** A disconnect was confirmed, so what was said before it may no longer be so. */
   onDisconnect?: () => void;
+  /** Counts the times "Try again" read the list after a failed read. */
+  readAgain?: number;
 }
 
-export function LinkedComputerList({ computers: all, onChanged, stale = false, onDisconnect }: LinkedComputerListProps) {
-  const { computers, busyId, error, disconnect, disconnectAll } = useLinkedComputers(all, onChanged, onDisconnect);
+export function LinkedComputerList({
+  computers: all,
+  onChanged,
+  stale = false,
+  onDisconnect,
+  readAgain,
+}: LinkedComputerListProps) {
+  const { computers, busyId, error, disconnect, disconnectAll } = useLinkedComputers(
+    all,
+    onChanged,
+    onDisconnect,
+    readAgain,
+  );
   const mine = computers.filter((c) => c.mine);
   const others = computers.filter((c) => !c.mine);
   // A row's error stays with its section, or falls back to the first one if that section is gone.
   const othersError = error && !error.mine && others.length > 0 ? error.message : null;
   const mineError = error && !othersError ? error.message : null;
+  // With an old, empty list there is nothing to put under the heading.
+  const headed = mine.length > 0 || !stale || !!mineError;
 
   const row = (computer: LinkedComputer) => {
     const owner = ownerLine(computer);
@@ -68,7 +84,7 @@ export function LinkedComputerList({ computers: all, onChanged, stale = false, o
 
   return (
     <View className="gap-2" testID="connect-claude-list">
-      <Heading>{COPY.listTitle}</Heading>
+      {headed ? <Heading>{COPY.listTitle}</Heading> : null}
 
       {mine.length > 0 ? (
         mine.map(row)
@@ -78,7 +94,9 @@ export function LinkedComputerList({ computers: all, onChanged, stale = false, o
         </Plate>
       )}
 
-      <GroupErrorLine testID="connect-claude-list-error" message={mineError} />
+      <Reveal message={mineError}>
+        <GroupErrorLine testID="connect-claude-list-error" message={mineError} />
+      </Reveal>
 
       {mine.length > 0 ? (
         <Button
@@ -97,7 +115,9 @@ export function LinkedComputerList({ computers: all, onChanged, stale = false, o
         <View className="mt-4 gap-2" testID="connect-claude-others">
           <Heading>{COPY.otherTitle}</Heading>
           {others.map(row)}
-          <GroupErrorLine testID="connect-claude-others-error" message={othersError} />
+          <Reveal message={othersError}>
+            <GroupErrorLine testID="connect-claude-others-error" message={othersError} />
+          </Reveal>
         </View>
       ) : null}
 

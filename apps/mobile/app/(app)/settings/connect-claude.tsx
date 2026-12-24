@@ -18,9 +18,11 @@ import { Button } from "@/components/ui/elo-system/button";
 import { CodeEntry } from "@/components/settings/connect-claude/code-entry";
 import { LinkedComputerList } from "@/components/settings/connect-claude/linked-computer-list";
 import { PairingConfirm } from "@/components/settings/connect-claude/pairing-confirm";
+import { Reveal, RevealContext, useRevealingScroll } from "@/components/settings/connect-claude/reveal";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 import { setScreenCaptureAllowed } from "@/lib/error-tracking/sentry";
 import { CONNECT_CLAUDE_COPY as COPY, statusErrorMessage } from "@/lib/staff/connect-claude-copy";
+import { markConnectClaudeOnTop } from "@/lib/staff/connect-claude-on-top";
 import { useConnectClaude } from "@/lib/staff/use-connect-claude";
 import { useStaffLinkStatus } from "@/lib/staff/use-staff-link-status";
 
@@ -36,6 +38,9 @@ export default function ConnectClaudeScreen() {
     }, []),
   );
 
+  // A tapped push reads this screen again instead of opening a second one.
+  useFocusEffect(React.useCallback(() => markConnectClaudeOnTop(reload), [reload]));
+
   // Coming back to the app does not refocus the screen, and the list may have changed.
   React.useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => {
@@ -48,25 +53,44 @@ export default function ConnectClaudeScreen() {
     if (flow.notice && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(flow.notice);
   }, [flow.notice]);
 
+  // Only a staff member can hold a lookup, so it is shown even before the
+  // status read answers.
+  const staff = data?.staff ? data : null;
+  const page = useRevealingScroll(flow.pending ? "confirm" : staff ? "main" : "wait", flow.notice);
+
+  // Once "Try again" has read the list, an unconfirmed disconnect is answered.
+  const tried = React.useRef(false);
+  const [readAgain, setReadAgain] = React.useState(0);
+  React.useEffect(() => {
+    if (!tried.current || error || outdated) return;
+    tried.current = false;
+    setReadAgain((n) => n + 1);
+  }, [error, outdated]);
+  const retry = () => {
+    tried.current = true;
+    reload();
+  };
+
   if ((data && !data.staff) || (!data && error?.code === "RPC_MISSING")) {
     return <Redirect href={"/settings" as Href} />;
   }
 
-  // Only a staff member can hold a lookup, so it is shown even before the
-  // status read answers.
-  const staff = data?.staff ? data : null;
-
   const statusError = error ? (
-    <View className="gap-4" testID="connect-claude-unavailable">
-      <GroupErrorLine message={statusErrorMessage(error.code)} />
-      <Button label={COPY.retry} variant="secondary" height={44} onPress={reload} className="self-start" />
-    </View>
+    <Reveal message={statusErrorMessage(error.code)} passive>
+      <View className="gap-4" testID="connect-claude-unavailable">
+        <GroupErrorLine message={statusErrorMessage(error.code)} />
+        <Button label={COPY.retry} variant="secondary" height={44} onPress={retry} className="self-start" />
+      </View>
+    </Reveal>
   ) : null;
 
   return (
-    <>
+    <RevealContext.Provider value={page.show}>
       <AppHeader title={staff || flow.pending || error ? COPY.title : ""} back />
       <PageContainer
+        ref={page.ref}
+        onScroll={page.onScroll}
+        scrollEventThrottle={16}
         noTabBar
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
@@ -107,7 +131,11 @@ export default function ConnectClaudeScreen() {
               computers={staff.computers}
               onChanged={reload}
               stale={!!error || outdated}
-              onDisconnect={flow.clearMessages}
+              onDisconnect={() => {
+                tried.current = false;
+                flow.clearMessages();
+              }}
+              readAgain={readAgain}
             />
           </>
         ) : (
@@ -116,6 +144,6 @@ export default function ConnectClaudeScreen() {
           )
         )}
       </PageContainer>
-    </>
+    </RevealContext.Provider>
   );
 }

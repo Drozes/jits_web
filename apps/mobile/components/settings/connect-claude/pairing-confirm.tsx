@@ -10,6 +10,7 @@ import type { StaffLinkRequest } from "@jits/shared/api";
 import { Plate, GroupErrorLine } from "@/components/ui/elo-system";
 import { Button } from "@/components/ui/elo-system/button";
 import { Switch } from "@/components/ui/switch";
+import { Reveal } from "@/components/settings/connect-claude/reveal";
 import {
   CONNECT_CLAUDE_COPY,
   osText,
@@ -113,7 +114,9 @@ export function PairingConfirm({
         </Pressable>
       </Plate>
 
-      <GroupErrorLine testID="connect-claude-error" message={error} />
+      <Reveal message={error}>
+        <GroupErrorLine testID="connect-claude-error" message={error} />
+      </Reveal>
 
       <Button
         testID="connect-claude-connect"

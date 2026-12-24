@@ -83,6 +83,7 @@ import * as h from "@/lib/notifications/handlers";
 import { dropsDuringMatch, holdsDuringMatch } from "@/lib/notifications/handlers";
 import * as store from "@/lib/video/match-upload-store";
 import { subscribeFriendRequestsChanged } from "@/lib/friends/friend-requests-signal";
+import { markConnectClaudeOnTop } from "@/lib/staff/connect-claude-on-top";
 
 let seq = 0;
 function response(data: unknown, identifier = `n-${++seq}`) {
@@ -1410,6 +1411,28 @@ describe("staff computer pushes (Connect Claude, jr_be spec 027 contracts 8.3)",
     expect(notificationTarget(note(kind))).toBe(HREF);
     tap(note(kind));
     expect(mockPush).toHaveBeenCalledWith(HREF);
+  });
+
+  it.each(KINDS)("%s reads the screen on top again instead of stacking a second copy", (kind) => {
+    const reload = jest.fn();
+    const leave = markConnectClaudeOnTop(reload);
+    tap(note(kind));
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(mockPush).not.toHaveBeenCalled();
+    leave();
+    tap(note(kind));
+    expect(mockPush).toHaveBeenCalledWith(HREF);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("changes nothing for other links while the screen is on top", () => {
+    const reload = jest.fn();
+    const leave = markConnectClaudeOnTop(reload);
+    tap(note("admin_flag", "/settings/admin/unlisted-gyms"));
+    tap({ route: "/highlight/abc" });
+    expect(mockPush.mock.calls).toEqual([["/settings/admin/unlisted-gyms"], ["/highlight/abc"]]);
+    expect(reload).not.toHaveBeenCalled();
+    leave();
   });
 
   it("accepts the exact href only: nothing can carry a code into the screen", () => {

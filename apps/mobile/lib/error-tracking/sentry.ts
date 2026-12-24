@@ -48,6 +48,32 @@ interface FeedbackFormOptions {
 /** Touch and rage tap breadcrumbs carry accessibility labels, which can name a person's computer. */
 const TOUCH_CATEGORIES = ["touch", "ui.multiClick"];
 
+/**
+ * The floating "Take Screenshot" button (left open by the feedback form on
+ * another screen) is hidden while capture is off and shown again after. It
+ * pictures the screen whatever the options say. The SDK does not export these
+ * from its index, so they come from the file that does, inside a try.
+ */
+let screenshotButtonHidden = false;
+
+function setScreenshotButtonHidden(hidden: boolean): void {
+  try {
+    const sdk =
+      require("@sentry/react-native/dist/js/feedback/FeedbackFormManager") as typeof import("@sentry/react-native/dist/js/feedback/FeedbackFormManager");
+    if (hidden) {
+      // Only a showing button: hiding one that was never set up logs a warning.
+      if (!sdk.ScreenshotButtonManager.isFormVisible()) return;
+      sdk.hideScreenshotButton();
+      screenshotButtonHidden = true;
+    } else if (screenshotButtonHidden) {
+      screenshotButtonHidden = false;
+      sdk.showScreenshotButton();
+    }
+  } catch {
+    // Reporting must never break the screen that asked.
+  }
+}
+
 function withoutPrivateLabels<B extends { category?: string; message?: string; data?: unknown }>(crumb: B): B {
   if (screenCaptureAllowed || !TOUCH_CATEGORIES.includes(crumb.category ?? "")) return crumb;
   return { ...crumb, message: "Touch on a private screen", data: undefined };
@@ -56,13 +82,15 @@ function withoutPrivateLabels<B extends { category?: string; message?: string; d
 /**
  * Keep error reporting from picturing the focused screen: call with false when
  * it gains focus and true when it loses it. While false, errors carry no
- * screenshot, the feedback form offers no "Capture this screen", feedback is
- * sent without attachments and touch breadcrumbs carry no labels. Errors and
- * feedback text are still sent. Never throws.
+ * screenshot, the feedback form offers no "Capture this screen", its floating
+ * screenshot button is put away, feedback is sent without attachments and
+ * touch breadcrumbs carry no labels. Errors and feedback text are still sent.
+ * Never throws.
  */
 export function setScreenCaptureAllowed(allowed: boolean): void {
   // The flag first: it needs no client, and `beforeScreenshot` reads it.
   screenCaptureAllowed = allowed;
+  setScreenshotButtonHidden(!allowed);
   try {
     if (allowed) {
       if (takeScreenshotBefore) takeScreenshotBefore.options.enableTakeScreenshot = takeScreenshotBefore.value;

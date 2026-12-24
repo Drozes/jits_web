@@ -13,6 +13,13 @@ Nothing changes for anyone who is not staff: they see Settings as before, and if
 - New files: `apps/mobile/components/settings/connect-claude/` (`code-entry.tsx`, `pairing-confirm.tsx`, `linked-computer-list.tsx`), `apps/mobile/lib/staff/` (`connect-claude-copy.ts`, `use-connect-claude.ts`, `use-linked-computers.ts`, `use-staff-link-status.ts`) and `packages/shared/src/api/claude-link.ts` (the six `staff_link_*` calls).
 - Tests: `apps/mobile/__tests__/components/settings/connect-claude/`, `apps/mobile/__tests__/lib/staff/`, `apps/mobile/__tests__/lib/error-tracking/sentry-screen-capture.test.ts` and `packages/shared/src/api/claude-link.test.ts`.
 
+**Fixed (simulator run)**
+- Large text: the screen starts at the top on every change of step and on every new notice, and scrolls to a new error that is out of view (`apps/mobile/components/settings/connect-claude/reveal.tsx`). `PageContainer` takes a `ref`.
+- Large text: the code field sizes itself to its width, so all eight characters and the dash are always readable (`code-entry.tsx`).
+- Tapping a computer alert while the screen is already on top reads the list again instead of opening a second copy (`apps/mobile/lib/staff/connect-claude-on-top.ts`).
+- The feedback screenshot button is put away while the screen is open, so a picture started elsewhere cannot be taken of it (`apps/mobile/lib/error-tracking/sentry.ts`).
+- "We could not confirm that. Check the list or try again." is cleared after a successful Try again, and "Connected computers" has no heading when there is nothing under it.
+
 **Changed**
 - While the Connect Claude screen is open, error reporting takes no screenshot of it, sends feedback without attachments and leaves labels out of touch records; errors and feedback text are still sent (`apps/mobile/lib/error-tracking/sentry.ts`).
 - Tapping a staff alert about a connected computer opens the screen (`apps/mobile/lib/notifications/handlers.ts`).

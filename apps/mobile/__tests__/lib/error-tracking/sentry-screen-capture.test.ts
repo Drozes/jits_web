@@ -23,7 +23,27 @@ interface Options {
 
 type Listener = (feedback: unknown, hint?: Record<string, unknown>) => void;
 
-function load(over: { client?: "missing" | "throws"; integration?: "missing"; takeScreenshot?: boolean } = {}) {
+const MANAGER = "@sentry/react-native/dist/js/feedback/FeedbackFormManager";
+
+function load(
+  over: {
+    client?: "missing" | "throws";
+    integration?: "missing";
+    takeScreenshot?: boolean;
+    button?: "showing" | "throws";
+  } = {},
+) {
+  // The SDK's floating "Take Screenshot" button, as its manager tracks it.
+  let buttonVisible = over.button === "showing";
+  const button = {
+    visible: () => buttonVisible,
+    hide: jest.fn(() => {
+      buttonVisible = false;
+    }),
+    show: jest.fn(() => {
+      buttonVisible = true;
+    }),
+  };
   let init!: Options;
   const form = { name: "MobileFeedback", options: { enableTakeScreenshot: over.takeScreenshot ?? true } };
   const listeners: Listener[] = [];
@@ -38,6 +58,8 @@ function load(over: { client?: "missing" | "throws"; integration?: "missing"; ta
       listeners.forEach((l) => l(feedback, hint)),
   };
   let sentry!: typeof import("@/lib/error-tracking/sentry");
+  // The manager is asked for on each call, after this function returns.
+  jest.resetModules();
   jest.isolateModules(() => {
     jest.doMock("@sentry/react-native", () => ({
       init: (options: Options) => (init = options),
@@ -46,6 +68,16 @@ function load(over: { client?: "missing" | "throws"; integration?: "missing"; ta
         if (over.client === "throws") throw new Error("boom");
         return over.client === "missing" ? undefined : client;
       },
+    }));
+    jest.doMock(MANAGER, () => ({
+      ScreenshotButtonManager: {
+        isFormVisible: () => {
+          if (over.button === "throws") throw new Error("moved");
+          return buttonVisible;
+        },
+      },
+      hideScreenshotButton: button.hide,
+      showScreenshotButton: button.show,
     }));
     sentry = require("@/lib/error-tracking/sentry");
   });
@@ -62,7 +94,7 @@ function load(over: { client?: "missing" | "throws"; integration?: "missing"; ta
     );
     return captureEvent.mock.calls[0] as [{ contexts: { feedback: { message: string } } }, Record<string, unknown>];
   };
-  return { sentry, init, form, client, listeners, sendFeedback };
+  return { sentry, init, form, client, listeners, sendFeedback, button };
 }
 
 const ERROR = { exception: { values: [] }, tags: {} };
@@ -135,6 +167,41 @@ describe("setScreenCaptureAllowed", () => {
     expect(listeners).toHaveLength(1);
   });
 
+  it("puts the floating screenshot button away and shows it again after", () => {
+    const { sentry, button } = load({ button: "showing" });
+    sentry.setScreenCaptureAllowed(false);
+    expect(button.visible()).toBe(false);
+    sentry.setScreenCaptureAllowed(false);
+    sentry.setScreenCaptureAllowed(true);
+    expect(button.visible()).toBe(true);
+    // Once: a later blur must not bring back what the athlete has closed since.
+    button.hide();
+    sentry.setScreenCaptureAllowed(true);
+    expect(button.visible()).toBe(false);
+    expect(button.show).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the floating button alone when it was not showing", () => {
+    const { sentry, button } = load();
+    sentry.setScreenCaptureAllowed(false);
+    sentry.setScreenCaptureAllowed(true);
+    expect(button.hide).not.toHaveBeenCalled();
+    expect(button.show).not.toHaveBeenCalled();
+  });
+
+  it("hides the button even with no client, and survives a manager that throws", () => {
+    const missing = load({ button: "showing", client: "missing" });
+    missing.sentry.setScreenCaptureAllowed(false);
+    expect(missing.button.visible()).toBe(false);
+
+    const { sentry, form, init } = load({ button: "throws" });
+    expect(() => sentry.setScreenCaptureAllowed(false)).not.toThrow();
+    // The rest of the protection still applies.
+    expect(form.options.enableTakeScreenshot).toBe(false);
+    expect(init.beforeScreenshot(ERROR)).toBe(false);
+    expect(() => sentry.setScreenCaptureAllowed(true)).not.toThrow();
+  });
+
   it.each([
     ["the client is missing", { client: "missing" as const }],
     ["the SDK throws", { client: "throws" as const }],
@@ -164,6 +231,19 @@ describe("the installed @sentry/react-native", () => {
     expect(sdk("feedback/integration.js")).toContain("MOBILE_FEEDBACK_INTEGRATION_NAME = 'MobileFeedback'");
     expect(sdk("feedback/FeedbackForm.js")).toContain("config.enableTakeScreenshot && !this.state.attachmentUri");
     expect(sdk("feedback/FeedbackFormProvider.js")).toContain("getFeedbackOptions()");
+  });
+
+  it("shows and hides its floating screenshot button through this file", () => {
+    const manager = sdk("feedback/FeedbackFormManager.js");
+    for (const name of ["showScreenshotButton", "hideScreenshotButton", "ScreenshotButtonManager", "isFormVisible()"]) {
+      expect(manager).toContain(name);
+    }
+    // The form's button and the floating one go through the same manager.
+    expect(sdk("feedback/FeedbackForm.js")).toContain("showScreenshotButton()");
+    expect(sdk("feedback/ScreenshotButton.js")).toContain("hideScreenshotButton()");
+    expect(sdk("feedback/FeedbackFormProvider.js")).toContain("ScreenshotButtonManager.initialize(");
+    // Still not exported from the index: if it is one day, import it from there.
+    expect(sdk("index.js")).not.toContain("showScreenshotButton");
   });
 
   it("asks beforeScreenshot before picturing an error, and files touches as these categories", () => {

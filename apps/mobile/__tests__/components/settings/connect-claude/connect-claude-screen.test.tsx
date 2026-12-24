@@ -12,7 +12,15 @@
 import * as React from "react";
 import * as fs from "fs";
 import * as path from "path";
-import { Alert, AppState, type AlertButton, type AppStateStatus } from "react-native";
+import {
+  Alert,
+  AppState,
+  Dimensions,
+  ScrollView,
+  View,
+  type AlertButton,
+  type AppStateStatus,
+} from "react-native";
 import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 
 const mockRpc = jest.fn();
@@ -86,6 +94,10 @@ jest.mock("@/lib/motion/haptics", () => ({
 }));
 
 import ConnectClaudeScreen from "@/app/(app)/settings/connect-claude";
+import { codeFontSize } from "@/components/settings/connect-claude/code-entry";
+import { revealOffset } from "@/components/settings/connect-claude/reveal";
+import { reloadConnectClaudeOnTop } from "@/lib/staff/connect-claude-on-top";
+import { loadFontMetrics, measureLine, resolveFromNodeModules } from "../../../support/ttf-advance";
 import { __resetPendingLinkForTests } from "@/lib/staff/use-connect-claude";
 
 const D1 = "00000000-0000-4000-8000-0000000000d1";
@@ -1134,7 +1146,7 @@ describe("the code never leaves the lookup", () => {
         fs.readdirSync(path.join(root, dir)).map((f) => `${dir}/${f}`),
       ),
     ];
-    expect(files.length).toBe(9);
+    expect(files.length).toBe(11);
     // The one exception, by its exact line: the screen turns capture OFF.
     const allowed = 'import { setScreenCaptureAllowed } from "@/lib/error-tracking/sentry";\n';
     for (const file of files) {
@@ -1150,5 +1162,390 @@ describe("the code never leaves the lookup", () => {
       ]);
       expect(text).not.toMatch(/console\.|useLocalSearchParams|useGlobalSearchParams/);
     }
+  });
+});
+
+describe("a tapped push while this is the screen on top", () => {
+  it("reads the list again, and only while the screen has focus", async () => {
+    const s = await open();
+    const reads = calls("staff_link_status").length;
+    answers.staff_link_status = status({ computers: [MAC] });
+    await act(async () => {
+      expect(reloadConnectClaudeOnTop()).toBe(true);
+    });
+    expect(calls("staff_link_status")).toHaveLength(reads + 1);
+    expect(s.getByText("Test Mac")).toBeTruthy();
+
+    await blur();
+    expect(reloadConnectClaudeOnTop()).toBe(false);
+    await focus();
+    await act(async () => {
+      expect(reloadConnectClaudeOnTop()).toBe(true);
+    });
+    s.unmount();
+    expect(reloadConnectClaudeOnTop()).toBe(false);
+  });
+});
+
+/** Gives the page and the lines on it a place in the window, and records each scroll. */
+function layout() {
+  const at = { pageTop: 100, pageHeight: 600, lineTop: 200, lineHeight: 40 };
+  const scrolls: { y: number; animated: boolean }[] = [];
+  const view = View.prototype as unknown as Record<string, unknown>;
+  const page = ScrollView.prototype as unknown as Record<string, unknown>;
+  const kept = [view.measureInWindow, page.measureInWindow, page.scrollTo];
+  view.measureInWindow = (cb: (...n: number[]) => void) => cb(0, at.lineTop, 300, at.lineHeight);
+  page.measureInWindow = (cb: (...n: number[]) => void) => cb(0, at.pageTop, 390, at.pageHeight);
+  page.scrollTo = (to: { y: number; animated: boolean }) => scrolls.push(to);
+  restore.push(() => {
+    [view.measureInWindow, page.measureInWindow, page.scrollTo] = kept;
+  });
+  return { at, scrolls };
+}
+const restore: (() => void)[] = [];
+/** The frame in which a new line is measured. */
+const frame = () => act(async () => new Promise<void>((done) => setTimeout(done, 50)));
+const TOP = { y: 0, animated: false };
+const scrolledTo = (s: Screen, y: number) =>
+  act(async () => {
+    fireEvent.scroll(s.UNSAFE_getByType(ScrollView), { nativeEvent: { contentOffset: { y } } });
+  });
+/** Below the page: 240 past its end, so the least that shows it is 256. */
+const BELOW = 900;
+
+describe("what is said is in sight at large text sizes", () => {
+  afterEach(() => restore.splice(0).forEach((r) => r()));
+
+  it("moves only as far as it must", () => {
+    const page = { top: 100, height: 600 };
+    expect(revealOffset(0, page, { top: 200, height: 40 })).toBeNull();
+    expect(revealOffset(0, page, { top: 900, height: 40 })).toBe(256);
+    expect(revealOffset(500, page, { top: 20, height: 40 })).toBe(404);
+    expect(revealOffset(10, page, { top: 20, height: 40 })).toBe(0);
+    // A line taller than the page: its first words, not its last.
+    expect(revealOffset(0, page, { top: 500, height: 900 })).toBe(384);
+  });
+
+  it("starts the confirm screen, the result and the way back at the top", async () => {
+    const { scrolls } = layout();
+    const s = await open();
+    await frame();
+    scrolls.length = 0;
+    type(s, "ABCD1234");
+    await press(s, "connect-claude-continue");
+    await frame();
+    expect(scrolls).toEqual([TOP]);
+
+    await turnOn(s);
+    await press(s, "connect-claude-connect");
+    await frame();
+    expect(s.getByTestId("connect-claude-notice")).toBeTruthy();
+    expect(scrolls).toEqual([TOP, TOP]);
+  });
+
+  it("starts at the top after Not now, which says nothing", async () => {
+    const { scrolls } = layout();
+    const s = await toConfirm();
+    await frame();
+    scrolls.length = 0;
+    await press(s, "connect-claude-not-now");
+    await frame();
+    expect(scrolls).toEqual([TOP]);
+  });
+
+  it("starts at the top for a notice on the same view", async () => {
+    const { at, scrolls } = layout();
+    answers.staff_link_approve = unknown;
+    const s = await toConfirm();
+    await turnOn(s);
+    await press(s, "connect-claude-connect");
+    answers.staff_link_deny = refused("request_gone");
+    await frame();
+    scrolls.length = 0;
+    at.lineTop = BELOW;
+    await press(s, "connect-claude-not-me");
+    await frame();
+    expect(s.getByText(MAY_BE_CONNECTED)).toBeTruthy();
+    expect(scrolls).toEqual([TOP]);
+  });
+
+  it("starts at the top, then shows the error that came with the change of view", async () => {
+    const { at, scrolls } = layout();
+    answers.staff_link_approve = refused("request_gone");
+    const s = await toConfirm();
+    await turnOn(s);
+    await frame();
+    scrolls.length = 0;
+    at.lineTop = BELOW;
+    await press(s, "connect-claude-connect");
+    await frame();
+    expect(s.queryByTestId("connect-claude-confirm")).toBeNull();
+    expect(s.getByTestId("connect-claude-error")).toBeTruthy();
+    expect(scrolls).toEqual([TOP, { y: 256, animated: true }]);
+  });
+
+  it("scrolls to a new error below the page, and above it", async () => {
+    const { at, scrolls } = layout();
+    answers.staff_link_approve = unknown;
+    const s = await toConfirm();
+    await turnOn(s);
+    await frame();
+    scrolls.length = 0;
+    at.lineTop = BELOW;
+    await press(s, "connect-claude-connect");
+    await frame();
+    expect(s.getByText(CONFIRM_UNKNOWN)).toBeTruthy();
+    expect(scrolls).toEqual([{ y: 256, animated: true }]);
+
+    await scrolledTo(s, 500);
+    at.lineTop = 20;
+    scrolls.length = 0;
+    // As on a device, the line is gone while the next answer is out.
+    const later = deferred();
+    answers.staff_link_approve = later.promise;
+    await press(s, "connect-claude-connect");
+    await act(async () => later.resolve(unknown));
+    await frame();
+    expect(scrolls).toEqual([{ y: 404, animated: true }]);
+  });
+
+  it("leaves the page alone when the new error is in view", async () => {
+    const { scrolls } = layout();
+    answers.staff_link_lookup = offline;
+    const s = await open();
+    await frame();
+    scrolls.length = 0;
+    type(s, "ABCD1234");
+    await press(s, "connect-claude-continue");
+    await frame();
+    expect(s.getByTestId("connect-claude-error")).toBeTruthy();
+    expect(scrolls).toEqual([]);
+  });
+
+  it.each([
+    ["a code error", "staff_link_lookup", refused("code_not_valid")],
+    ["a failed status read", "staff_link_status", offline],
+  ])("scrolls to %s that is out of view", async (_what, fn, answer) => {
+    const { at, scrolls } = layout();
+    const s = await open();
+    await frame();
+    scrolls.length = 0;
+    at.lineTop = BELOW;
+    answers[fn] = answer;
+    if (fn === "staff_link_lookup") {
+      type(s, "ABCD1234");
+      await press(s, "connect-claude-continue");
+    } else {
+      await appState("active");
+    }
+    await frame();
+    expect(scrolls).toEqual([{ y: 256, animated: true }]);
+  });
+
+  it("scrolls to the blocker that takes the code field's place", async () => {
+    const { at, scrolls } = layout();
+    const s = await open();
+    await frame();
+    scrolls.length = 0;
+    at.lineTop = BELOW;
+    answers.staff_link_status = status({ blocker: "linking_off" });
+    await appState("active");
+    await frame();
+    expect(s.getByTestId("connect-claude-blocker")).toBeTruthy();
+    expect(scrolls).toEqual([{ y: 256, animated: true }]);
+  });
+
+  it("scrolls to a failed disconnect's line, and a later failed read does not take it away", async () => {
+    const { at, scrolls } = layout();
+    jest.spyOn(Alert, "alert").mockImplementation((_t, _b, buttons) => (buttons as AlertButton[])[1].onPress?.());
+    answers.staff_link_status = status({ computers: [MAC] });
+    answers.staff_link_revoke = unknown;
+    const s = await open();
+    await frame();
+    scrolls.length = 0;
+    at.lineTop = BELOW;
+    answers.staff_link_status = offline;
+    await press(s, `connect-claude-disconnect-${D1}`);
+    await frame();
+    expect(s.getByText(LIST_UNKNOWN)).toBeTruthy();
+    expect(s.getByTestId("connect-claude-unavailable")).toBeTruthy();
+    expect(scrolls).toEqual([{ y: 256, animated: true }]);
+  });
+
+  it("a failed status read does not move the page off the result", async () => {
+    const { at, scrolls } = layout();
+    const s = await toConfirm();
+    await turnOn(s);
+    await frame();
+    scrolls.length = 0;
+    at.lineTop = BELOW;
+    answers.staff_link_status = offline;
+    await press(s, "connect-claude-connect");
+    await frame();
+    await appState("active");
+    await frame();
+    expect(s.getByTestId("connect-claude-notice")).toBeTruthy();
+    expect(s.getByTestId("connect-claude-unavailable")).toBeTruthy();
+    expect(scrolls).toEqual([TOP]);
+  });
+
+  it("opens a kept confirm screen at the top, whatever error it already has", async () => {
+    const { at, scrolls } = layout();
+    answers.staff_link_approve = unknown;
+    const s = await toConfirm();
+    await turnOn(s);
+    await press(s, "connect-claude-connect");
+    await frame();
+    s.unmount();
+    scrolls.length = 0;
+    at.lineTop = BELOW;
+    const again = await open();
+    await frame();
+    expect(again.getByTestId("connect-claude-error")).toBeTruthy();
+    expect(textsInOrder(again).join(" ")).toContain("We could not confirm that.");
+    expect(scrolls).toEqual([]);
+  });
+});
+
+describe("the whole code is readable at any text size", () => {
+  const font = loadFontMetrics(
+    resolveFromNodeModules("@expo-google-fonts/jetbrains-mono/400Regular/JetBrainsMono_400Regular.ttf"),
+  );
+  const window = Dimensions.get("window");
+  afterEach(() => act(() => Dimensions.set({ window })));
+
+  it.each([320, 375, 390, 430])("fits at %i wide, up to the largest text size", (width) => {
+    const field = width - 60;
+    for (const fontScale of [0.823, 1, 1.353, 2, 3.119, 3.571]) {
+      const size = codeFontSize(field, fontScale);
+      // The field's padding and border, and `tracking-code` after every glyph.
+      expect(measureLine(font, "XXXX-XXXX", size, 4)).toBeLessThanOrEqual(field - 30);
+      expect(size).toBeLessThanOrEqual(Math.floor(28 * fontScale));
+    }
+    expect(codeFontSize(field, 1)).toBe(28);
+    // Still large where the screen is narrow and the text size is not.
+    expect(codeFontSize(field, 3.571)).toBeGreaterThanOrEqual(34);
+  });
+
+  it("sizes the field itself, from the width it is given", async () => {
+    Dimensions.set({ window: { width: 390, height: 844, scale: 3, fontScale: 3.119 } });
+    const s = await open();
+    const input = () => s.getByTestId("connect-claude-code");
+    expect(input().props.allowFontScaling).toBe(false);
+    expect(input().props.style).toEqual(expect.objectContaining({ fontSize: codeFontSize(330, 3.119) }));
+    await act(async () => {
+      fireEvent(input(), "layout", { nativeEvent: { layout: { width: 250 } } });
+    });
+    expect(input().props.style).toEqual(expect.objectContaining({ fontSize: codeFontSize(250, 3.119) }));
+  });
+});
+
+describe("after Try again reads the list", () => {
+  beforeEach(() => {
+    jest.spyOn(Alert, "alert").mockImplementation((_t, _b, buttons) => (buttons as AlertButton[])[1].onPress?.());
+  });
+  const listError = (s: Screen) => s.queryByText(LIST_UNKNOWN);
+  const retry = async (s: Screen) => {
+    await act(async () => {
+      fireEvent.press(s.getByText("Try again"));
+    });
+  };
+
+  /** A disconnect whose answer is lost, then a read that fails too. */
+  async function lostOffline() {
+    answers.staff_link_status = status({ computers: [MAC] });
+    answers.staff_link_revoke = unknown;
+    const s = await open();
+    answers.staff_link_status = offline;
+    await press(s, `connect-claude-disconnect-${D1}`);
+    expect(listError(s)).toBeTruthy();
+    return s;
+  }
+
+  it("takes away the unconfirmed disconnect line, and not before", async () => {
+    const s = await lostOffline();
+    await retry(s);
+    expect(listError(s)).toBeTruthy();
+    answers.staff_link_status = status({ computers: [MAC] });
+    await retry(s);
+    expect(s.queryByTestId("connect-claude-unavailable")).toBeNull();
+    expect(listError(s)).toBeNull();
+    expect(s.getByText("Test Mac")).toBeTruthy();
+  });
+
+  it("keeps a new disconnect's line that no Try again has answered", async () => {
+    const s = await lostOffline();
+    // Try again fails, then the next disconnect's own read is the one that lands.
+    await retry(s);
+    answers.staff_link_status = status({ computers: [MAC] });
+    await press(s, `connect-claude-disconnect-${D1}`);
+    expect(s.queryByTestId("connect-claude-unavailable")).toBeNull();
+    expect(listError(s)).toBeTruthy();
+  });
+
+  it("keeps the line when the list was read without Try again", async () => {
+    answers.staff_link_status = status({ computers: [MAC] });
+    answers.staff_link_revoke = unknown;
+    const s = await open();
+    await press(s, `connect-claude-disconnect-${D1}`);
+    await appState("active");
+    expect(listError(s)).toBeTruthy();
+  });
+
+  it("keeps a definite refusal's line", async () => {
+    answers.staff_link_status = status({ computers: [MAC] });
+    answers.staff_link_revoke = refused("not_allowed");
+    const s = await open();
+    answers.staff_link_status = offline;
+    await press(s, `connect-claude-disconnect-${D1}`);
+    const said = "This account cannot connect a computer.";
+    expect(s.getByText(said)).toBeTruthy();
+    answers.staff_link_status = status({ computers: [MAC] });
+    await retry(s);
+    expect(s.queryByTestId("connect-claude-unavailable")).toBeNull();
+    expect(s.getByText(said)).toBeTruthy();
+  });
+
+  it("never takes away the doubt about a lost approve", async () => {
+    const pending = deferred();
+    answers.staff_link_approve = pending.promise;
+    const s = await toConfirm();
+    await turnOn(s);
+    await press(s, "connect-claude-connect");
+    // The request expires while the answer is out: the main screen holds the doubt.
+    jest.spyOn(Date, "now").mockReturnValue(Date.now() + 571_000);
+    await blur();
+    await focus();
+    answers.staff_link_status = offline;
+    await act(async () => pending.resolve(offline));
+    expect(s.getByText(ELSEWHERE_UNKNOWN)).toBeTruthy();
+    expect(s.getByTestId("connect-claude-unavailable")).toBeTruthy();
+    answers.staff_link_status = status();
+    await retry(s);
+    expect(s.queryByTestId("connect-claude-unavailable")).toBeNull();
+    expect(s.getByText(ELSEWHERE_UNKNOWN)).toBeTruthy();
+  });
+});
+
+describe("an old, empty list", () => {
+  it("has no heading with nothing under it", async () => {
+    const s = await open();
+    expect(s.getByText("Connected computers")).toBeTruthy();
+    answers.staff_link_status = offline;
+    await appState("active");
+    expect(s.getByTestId("connect-claude-unavailable")).toBeTruthy();
+    expect(s.queryByText("Connected computers")).toBeNull();
+    expect(s.queryByText("No computers connected.")).toBeNull();
+    answers.staff_link_status = status();
+    await appState("active");
+    expect(s.getByText("Connected computers")).toBeTruthy();
+  });
+
+  it("keeps the heading over kept computers", async () => {
+    answers.staff_link_status = status({ computers: [MAC] });
+    const s = await open();
+    answers.staff_link_status = offline;
+    await appState("active");
+    expect(s.getByText("Connected computers")).toBeTruthy();
   });
 });

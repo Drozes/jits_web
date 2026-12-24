@@ -29,11 +29,18 @@ export function useLinkedComputers(
   computers: LinkedComputer[],
   onChanged: () => void,
   onDisconnect?: () => void,
+  readAgain = 0,
 ) {
   const [gone, setGone] = React.useState<ReadonlySet<string>>(() => new Set());
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [error, setError] = React.useState<DisconnectError | null>(null);
   const busyRef = React.useRef(false);
+
+  // The list just read answers a disconnect whose answer was lost. It says
+  // nothing about a lost approve, whose line is not held here.
+  React.useEffect(() => {
+    setError((e) => (e?.message === COPY.disconnectUnconfirmed ? null : e));
+  }, [readAgain]);
 
   const visible = computers.filter((c) => !gone.has(c.link_id));
 
