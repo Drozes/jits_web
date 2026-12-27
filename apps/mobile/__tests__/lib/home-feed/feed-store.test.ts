@@ -6,10 +6,11 @@ import {
   loadMoreFeed,
   refreshFeed,
   resetHomeFeed,
+  resignPoster,
   setFeedAtTop,
   FEED_READ_THROTTLE_MS,
 } from "@/lib/home-feed/feed-store";
-import { __resetBlocksForTests } from "@/lib/moderation/block-store";
+import { __resetBlocksForTests, noteBlocked } from "@/lib/moderation/block-store";
 import { rawPage, type RawPageSpec, type RawPostSpec } from "../../support/home-feed";
 
 const mockFeed = jest.fn();
@@ -54,7 +55,7 @@ describe("reading the first page", () => {
     await refreshFeed("me", "for_you");
     expect(mockFeed).toHaveBeenCalledTimes(1);
     await refreshFeed("me", "for_you", { signal: true });
-    await refreshFeed("me", "for_you", { force: true });
+    await refreshFeed("me", "for_you", { signal: true });
     expect(mockFeed).toHaveBeenCalledTimes(3);
     now += FEED_READ_THROTTLE_MS;
     await refreshFeed("me", "for_you");
@@ -147,9 +148,10 @@ describe("new posts while the reader is further down", () => {
     expect(getFeedState("me", "for_you").held).toBeNull();
   });
 
-  it("are applied by a pull to refresh", async () => {
-    await refreshFeed("me", "for_you", { force: true });
-    expect(ids()).toEqual(["n", "a", "b"]);
+  it("hold nothing when an older post only fills the page after a removal", async () => {
+    mockFeed.mockImplementation(() => page({ posts: [A, { id: "older", day: "2026-12-01" }] }));
+    await refreshFeed("me", "for_you", { signal: true });
+    expect(getFeedState("me", "for_you")).toMatchObject({ held: null, removed: new Set(["b"]) });
   });
 
   it("hold nothing when no post is new", async () => {
@@ -205,6 +207,19 @@ describe("the next page", () => {
     expect(mockFeed).toHaveBeenLastCalledWith(expect.objectContaining({ p_cursor: fresh }));
   });
 
+  it("keeps older posts reachable when the fresh list has no cursor", async () => {
+    setFeedAtTop("me", "for_you", false);
+    mockFeed.mockImplementation((args: { p_cursor?: unknown }) =>
+      args.p_cursor
+        ? Promise.resolve({ data: null, error: { message: "bad", hint: "invalid_cursor" } })
+        : page({ posts: [N, A, B, { id: "older", day: "2026-12-01" }] }),
+    );
+    const added = await loadMoreFeed("me", "for_you");
+    expect(added?.map((p) => p.id)).toEqual(["older"]);
+    expect(ids()).toEqual(["a", "b", "older"]);
+    expect(getFeedState("me", "for_you")).toMatchObject({ cursor: null, loadingMore: false });
+  });
+
   it("gives up with a retry after pages that add nothing", async () => {
     mockFeed.mockImplementation(() => page({ posts: [A], cursor: CURSOR }));
     await expect(loadMoreFeed("me", "for_you")).resolves.toBeNull();
@@ -227,7 +242,7 @@ describe("the next page", () => {
     mockFeed.mockImplementationOnce(() => new Promise((r) => (answer = r)));
     const more = loadMoreFeed("me", "for_you");
     mockFeed.mockImplementation(() => page({ posts: [A] }));
-    await refreshFeed("me", "for_you", { force: true });
+    await refreshFeed("me", "for_you", { signal: true });
     answer({ data: rawPage({ posts: [N] }), error: null });
     await expect(more).resolves.toBeNull();
     expect(ids()).toEqual(["a"]);
@@ -237,5 +252,71 @@ describe("the next page", () => {
     mockFeed.mockImplementation(() => Promise.resolve({ data: null, error: { message: "boom" } }));
     await expect(loadMoreFeed("me", "for_you")).resolves.toBeNull();
     expect(getFeedState("me", "for_you")).toMatchObject({ loadMoreFailed: true, loadingMore: false });
+  });
+});
+
+describe("a list longer than one re-read", () => {
+  const many = (from: number, to: number): RawPostSpec[] =>
+    Array.from({ length: to - from + 1 }, (_, i) => ({ id: `p${from + i}` }));
+  const cursor = (n: number) => ({ at: `p${n}`, id: `p${n}` });
+
+  beforeEach(async () => {
+    mockFeed.mockImplementation((args: { p_cursor?: { at: string } }) => {
+      const from = args.p_cursor ? Number(args.p_cursor.at.slice(1)) + 1 : 1;
+      return page({ posts: many(from, from + 9), cursor: cursor(from + 9) });
+    });
+    await refreshFeed("me", "for_you");
+    for (let i = 0; i < 3; i++) await loadMoreFeed("me", "for_you");
+    expect(ids()).toHaveLength(40);
+  });
+
+  it("keeps its tail and its cursor through a re-read with no news", async () => {
+    mockFeed.mockImplementation(() => page({ posts: many(1, 30), cursor: cursor(30) }));
+    const before = getFeedState("me", "for_you");
+    await refreshFeed("me", "for_you", { signal: true });
+    expect(mockFeed).toHaveBeenLastCalledWith(expect.objectContaining({ p_limit: 30 }));
+    expect(getFeedState("me", "for_you")).toBe(before);
+    expect(ids()).toHaveLength(40);
+    expect(before.cursor).toEqual(cursor(40));
+  });
+
+  it("is replaced when the re-read brings news", async () => {
+    mockFeed.mockImplementation(() => page({ posts: [N, ...many(1, 29)], cursor: cursor(29) }));
+    await refreshFeed("me", "for_you", { signal: true });
+    expect(ids()).toHaveLength(30);
+    expect(getFeedState("me", "for_you").cursor).toEqual(cursor(29));
+  });
+});
+
+describe("an unblock while the reader is further down", () => {
+  const S: RawPostSpec = { id: "s", athletes: ["derek", "sam"] };
+
+  it("holds a post that was hidden at the top like a new one", async () => {
+    mockFeed.mockImplementation(() => page({ posts: [S, A] }));
+    await refreshFeed("me", "for_you");
+    noteBlocked("derek", "Derek Conter");
+    setFeedAtTop("me", "for_you", false);
+    expect(ids()).toEqual(["a"]);
+    __resetBlocksForTests({ athleteId: "me", loaded: true, settled: true });
+    await refreshFeed("me", "for_you", { signal: true });
+    expect(ids()).toEqual(["a"]);
+    expect(getFeedState("me", "for_you").held?.posts.map((p) => p.id)).toEqual(["s", "a"]);
+  });
+});
+
+describe("a cover that failed to load", () => {
+  const path = () => getFeedState("me", "for_you").posts[0].reel.posterPath as string;
+
+  it("may be signed again after a signing that failed, and only once when it worked", async () => {
+    await refreshFeed("me", "for_you");
+    mockSign.mockClear();
+    mockSign.mockImplementationOnce(async (keys) => keys.map(() => null));
+    await resignPoster("me", "for_you", path());
+    mockSign.mockImplementationOnce(async (keys) => keys.map(() => "https://signed/second"));
+    await resignPoster("me", "for_you", path());
+    expect(getFeedState("me", "for_you").posters.get(path())).toBe("https://signed/second");
+    // The new URL failing too is a broken image, not an expired one.
+    await resignPoster("me", "for_you", path());
+    expect(mockSign).toHaveBeenCalledTimes(2);
   });
 });

@@ -19,7 +19,9 @@ export function DayHeading({ session }: { session: HomeSession }) {
       testID={`home-session-${session.key}`}
     >
       <View className="border-b border-hairline" style={{ paddingBottom: 8, marginBottom: 12, gap: 2 }}>
-        <Text className="font-heading text-ink" style={typeStep("title-l")}>
+        {/* One line each: the heading may sit above the reader, so "Today"
+            becoming a date must not change its height. */}
+        <Text className="font-heading text-ink" style={typeStep("title-l")} numberOfLines={1}>
           {day}
         </Text>
         <Text className="font-body text-ink-2" style={typeStep("body")} numberOfLines={1}>

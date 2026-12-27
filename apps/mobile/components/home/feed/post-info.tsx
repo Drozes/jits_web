@@ -5,12 +5,26 @@ import { DeltaChip } from "@/components/ui/elo-system/delta-chip";
 import { usePalette } from "@/lib/theme/palette";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 import { typeStep } from "@/lib/typography";
-import { methodText, ratingSpoken, titleParts } from "@/lib/home-feed/copy";
+import { methodText, titleParts } from "@/lib/home-feed/copy";
 
 const AVATAR = 28;
-/** A title line is 21 pt: with this above and below a name is a 45 pt target. */
-const NAME_SLOP = { top: 12, bottom: 12, left: 4, right: 4 };
-const SLOP_ROOM = NAME_SLOP.top;
+/**
+ * A title line is 21 pt, and the second name may wrap under the first. So with
+ * two names each reaches away from the other only, the first up and the second
+ * down (44 pt); a single name takes both sides (45 pt).
+ */
+const ONE_NAME = [{ top: 12, bottom: 12, left: 4, right: 4 }];
+const TWO_NAMES = [
+  { top: 23, bottom: 0, left: 4, right: 4 },
+  { top: 0, bottom: 23, left: 4, right: 4 },
+];
+const SLOP_ROOM = 23;
+/** The cover's label already says the whole post: VoiceOver skips the repeats. */
+const UNSPOKEN = {
+  accessible: false,
+  accessibilityElementsHidden: true,
+  importantForAccessibility: "no-hide-descendants",
+} as const;
 
 /** Both athletes, winner in front. The names beside them are the links. */
 function Faces({ athletes }: { athletes: [HomeAthlete, HomeAthlete] }) {
@@ -50,6 +64,9 @@ export interface PostInfoProps {
  */
 function TitleLine({ post, onOpenAthlete }: PostInfoProps) {
   const style = typeStep("subhead");
+  const parts = titleParts(post);
+  const names = parts.filter((part) => part.athleteId);
+  const slops = names.length > 1 ? TWO_NAMES : ONE_NAME;
   return (
     <View
       collapsable={false}
@@ -64,11 +81,11 @@ function TitleLine({ post, onOpenAthlete }: PostInfoProps) {
       }}
       testID={`home-post-title-${post.id}`}
     >
-      {titleParts(post).map((part, i) =>
+      {parts.map((part, i) =>
         part.athleteId ? (
           <Pressable
             key={i}
-            hitSlop={NAME_SLOP}
+            hitSlop={slops[names.indexOf(part)]}
             style={{ flexShrink: 1 }}
             accessibilityRole="link"
             accessibilityLabel={`${part.text}, athlete profile`}
@@ -81,7 +98,7 @@ function TitleLine({ post, onOpenAthlete }: PostInfoProps) {
             )}
           </Pressable>
         ) : (
-          <Text key={i} className="font-heading text-ink" style={style}>
+          <Text key={i} {...UNSPOKEN} className="font-heading text-ink" style={style}>
             {part.text.trim()}
           </Text>
         ),
@@ -101,14 +118,14 @@ export function PostInfo({ post, onOpenAthlete }: PostInfoProps) {
       <Faces athletes={post.athletes} />
       <View style={{ flex: 1, gap: 4 }}>
         <TitleLine post={post} onOpenAthlete={onOpenAthlete} />
-        <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10 }}>
+        <View {...UNSPOKEN} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10 }}>
           {method ? (
             <Text className="font-body text-ink-2" style={typeStep("body")}>
               {method}
             </Text>
           ) : null}
           {delta != null ? (
-            <View accessible accessibilityLabel={ratingSpoken(delta)} testID={`home-post-delta-${post.id}`}>
+            <View testID={`home-post-delta-${post.id}`}>
               <DeltaChip delta={delta} color={deltaColor} shown animate={false} style={typeStep("body")} />
             </View>
           ) : null}

@@ -21,7 +21,7 @@ The strip, feed and playback slices are joined and wired. The strip follow-ups, 
 
 ## Known gaps, not blocking
 
-- Nothing limits the number of unreleased hung players across posts in a long session.
+- Hung players are capped at four per mounted feed (MAX_PENDING_PLAYERS); with all four hung, posts keep their posters until one settles or Home remounts.
 - Low Power Mode and Data Saver are not detected.
 - The strip takes `nearby_ask` on its first draw. A later "off" stops the ask at once; a later "on" waits for the next time Home mounts.
 - With the flag off, today's Home has a horizontal reel carousel (`components/reels/reel-carousel.tsx`) without `scrollsToTop={false}`, so the status bar tap probably does not work there today. It was left alone because the flag-off Home must not change.

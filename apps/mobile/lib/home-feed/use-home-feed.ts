@@ -66,7 +66,7 @@ export function useHomeFeed(athleteId: string) {
   );
 
   const refresh = React.useCallback(
-    (options?: { force?: boolean; signal?: boolean }) => {
+    (options?: { signal?: boolean }) => {
       setFeedAtTop(athleteId, scopeRef.current, atTopRef.current);
       return refreshFeed(athleteId, scopeRef.current, options);
     },

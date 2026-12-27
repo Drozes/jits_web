@@ -18,7 +18,7 @@ import { useHomeCards } from "@/lib/dashboard/use-home-cards";
 import { requestBellRefresh } from "@/lib/highlight/highlight-store";
 import { useFeedAutoplay } from "@/lib/home-feed/autoplay/use-feed-autoplay";
 import { toReelItem, type SessionSection } from "@/lib/home-feed/feed-model";
-import { KEEP_POSITION, useFeedScroll } from "@/lib/home-feed/use-feed-scroll";
+import { useFeedScroll } from "@/lib/home-feed/use-feed-scroll";
 import { useHomeFeed } from "@/lib/home-feed/use-home-feed";
 import { useOpenFeedReel } from "@/lib/home-feed/use-open-feed-reel";
 import { useOverlayOpen } from "@/lib/home-feed/use-overlay-open";
@@ -72,7 +72,7 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
     refreshActiveMatch();
     // The bell sits in this screen's header: a pull refreshes it too.
     requestBellRefresh();
-    void refresh({ force: true }).finally(() => setRefreshing(false));
+    void refresh({ signal: true }).finally(() => setRefreshing(false));
   }, [refresh, refreshSummary, refreshActiveMatch]);
 
   const onOpenAthlete = React.useCallback((id: string) => router.push(`/athlete/${id}`), [router]);
@@ -115,6 +115,8 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
             nearbyAsk={flags.nearbyAsk}
             scope={feed.scope}
             onScope={feed.setScope}
+            cardsHeld={scroll.pastCards}
+            onCardsHeight={scroll.onCardsHeight}
           />
         }
         ListEmptyComponent={
@@ -125,7 +127,7 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
               failed={feed.status === "error"}
               scope={feed.scope}
               hasGym={feed.hasGym}
-              onRetry={() => void refresh({ force: true })}
+              onRetry={() => void refresh({ signal: true })}
               onShowForYou={() => feed.setScope("for_you")}
             />
           )
@@ -143,7 +145,6 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={tokens.textTertiary} />
         }
-        maintainVisibleContentPosition={KEEP_POSITION}
         // Posts can move under the middle of the screen with no scroll.
         onLayout={autoplay.remeasure}
         onContentSizeChange={autoplay.remeasure}

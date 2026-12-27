@@ -1,6 +1,8 @@
 # Home feed: reading position check (simulator and phone)
 
-Jest covers the logic of the feed. It cannot run the native list, so the cases below have to be checked by eye on iOS and Android. They come from `REVIEW-feed-1.md` (B1, B3, M4 and the "Check" list).
+Jest covers the logic of the feed. It cannot run the native list, so the cases below have to be checked by eye on iOS and Android. They come from `REVIEW-feed-1.md` (B1, B3, M4 and the "Check" list) and `REVIEW-feed-2.md`.
+
+The list sets no `maintainVisibleContentPosition`. The reading position holds because nothing above a scrolled reader changes height: new posts are held, a gone post keeps its place, the cards keep their slot while the reader is past them, the strip has one height per mount and the day headings are one line each. Nothing corrects a height change that slips through, so any jump in these cases is a failure.
 
 ## Setup
 
@@ -17,7 +19,7 @@ Run every case on iOS and on Android unless it says otherwise.
 ### 1. A new post while at the top
 
 1. Stay at the very top. Make one new highlight visible. Trigger a re-read.
-2. Expected: the post appears at the top and the list ends at offset 0 with the new post in view (a short animated scroll is expected). No "1 new highlight" button.
+2. Expected: the post appears at the top, the list stays at offset 0 and no "1 new highlight" button shows. Nothing scrolls or animates.
 
 ### 2. Scrolling after a post arrived at the top (B1)
 
@@ -33,9 +35,10 @@ Run every case on iOS and on Android unless it says otherwise.
 ### 4. The button from far down (B1)
 
 1. From case 3, scroll at least five screens further, then press "1 new highlight".
-2. Expected: one smooth scroll to the top that ends at offset 0 with the new post first, no stop part way, no jump back down, and the button gone.
-3. Make another highlight visible while the scroll is still running (start the trigger just before pressing). Expected: it appears too, the list still ends at the top.
-4. Repeat, and put a finger on the list while it is scrolling up. Expected: the scroll stops under the finger and stays there; a later new post is held behind the button.
+2. Expected: one smooth scroll up. The held post appears only as the list arrives at the top, the list ends at offset 0 with it first, and the button goes. No stop part way and no jump back down.
+3. Make another highlight visible while the scroll is still running (start the trigger just before pressing). Expected: it is there too once the list arrives.
+4. Repeat, and put a finger on the list while it is scrolling up. Expected: the scroll stops under the finger and stays there, nothing is added, and the button still shows.
+5. Repeat from very far down (twenty or more posts). If the animated scroll takes longer than 1.5 seconds the list finishes with an unanimated jump to the top; note whether that is ever visible.
 
 ### 5. Status bar tap (iOS only)
 
@@ -47,6 +50,7 @@ Run every case on iOS and on Android unless it says otherwise.
 
 1. At the top, make a new highlight visible and pull to refresh.
 2. Expected: the spinner goes, the new post is first, the list rests at the top with no gap and no double movement.
+3. On a slow network (Network Link Conditioner), pull, then scroll two screens down before the spinner would end. Expected: the content does not jump when the read lands or when the spinner is retired, and the new post waits behind "1 new highlight". This is the one case where UIKit, not the app, may move the list; note any movement.
 
 ### 7. A post removed or blocked while reading (B3)
 
@@ -54,27 +58,29 @@ Run every case on iOS and on Android unless it says otherwise.
 2. Expected: nothing moves. Scrolling up shows an empty block of the same height reading "Highlight removed", with no names or cover.
 3. Scroll so the removed post is on screen instead. Expected: it turns into that block in place, and nothing below it moves.
 4. Return to the top by hand, then trigger a re-read. Expected: the block is gone.
-5. With a block on screen, switch to My gym and back to For you. Expected: no empty block remains.
-6. Open the viewer on a neighbouring post. Expected: the removed reel is not in the viewer, and nothing plays in the empty block.
+5. Block an athlete while at the top (their posts go), scroll down, then unblock from a second surface. Expected: nothing moves; their posts wait behind the button.
+6. With a block on screen, switch to My gym and back to For you. Expected: no empty block remains.
+7. Open the viewer on a neighbouring post. Expected: the removed reel is not in the viewer, and nothing plays in the empty block.
 
 ### 8. A card or the strip changing height
 
-1. Mid list, cause a card above to appear or go (resume match card, photo nudge, or the strip filling or emptying).
+1. Mid list, with the cards and the strip fully off screen, cause a card above to appear or go (resume match card, photo nudge, invite card, timekeeper banner).
 2. Expected: the posts on screen do not move.
-3. Repeat at the very top. Expected: the list settles at the top; a short animated correction is expected, a lasting gap is not.
+3. Scroll up slowly. Expected: the card block keeps its old height until the list reaches the top, then shows the change. A card that loads its own data (timekeeper banner, invite card) may show a gap or be clipped until then; note how it looks.
+4. Repeat with part of the card block still on screen. Expected: the change shows at once, as on today's Home.
+5. Repeat at the very top. Expected: the change shows, the list stays at offset 0.
+6. After the real strip is joined: fill and empty the strip while mid list. Expected: the posts do not move, because the strip keeps one height per mount.
 
-### 9. The Android threshold (Android only)
+### 9. A day changing name, and a height nobody holds
 
-React Native reads `autoscrollToTopThreshold` in raw pixels on Android, so the app passes 8 dp converted to pixels.
-
-1. Scroll down by a very small amount (less than 8 dp, about one hair of a heading) and make a new post visible. Expected: treated as at the top, the new post scrolls into view.
-2. Scroll down by about one text line (20 dp) and repeat. Expected: nothing moves and the button appears.
-3. Run both on a high density device (3x or more).
+1. Scrolled below a "Today" heading, let the date pass midnight (or change the device clock) and trigger a re-read. Expected: the headings rename and nothing moves, also at the largest text size.
+2. Scrolled mid list, change the system text size, then come back to the app. Known and accepted: the list reflows and the position may shift once. It must not keep drifting while you then scroll up.
+3. Switch For you, My gym and For you while partly scrolled, then press "1 new highlight" and scroll up fast. Note any jump.
 
 ### 10. Reduce Motion
 
 1. Turn on Reduce Motion, then repeat case 4.
-2. Expected: the button moves the list to the top without an animated scroll of ours. The list's own correction in cases 1 and 8 is native and may still animate; note whether it does.
+2. Expected: the button moves the list to the top without an animated scroll, and the held post is there on arrival.
 
 ### 11. The viewer closing on a far post (M4)
 
@@ -83,7 +89,8 @@ React Native reads `autoscrollToTopThreshold` in raw pixels on Android, so the a
 
 ## Touch targets and large text
 
-1. Tap just above and just below each athlete name in a title. Expected: the profile opens from about 44 pt of height; tapping the cover still opens the reel, and tapping the method line does nothing.
-2. Set the largest text size the app allows (`xcrun simctl ui booted content_size accessibility-extra-large`). Expected: the NEW, duration, Friend and You timed chips grow with their text and nothing is clipped; long titles wrap between words with no overlap.
-3. With VoiceOver on, swipe through one post. Expected: the cover button reads the whole sentence once, then each athlete name is its own link.
-4. With a draw on screen, VoiceOver reads "Watch X and Y, a draw".
+1. Tap just above and just below each athlete name in a title. Expected: the profile opens from about 44 pt of height. With two names, the first reaches upwards (into the bottom of the cover) and the second downwards; tapping the cover well above the title still opens the reel.
+2. Find or make a title that wraps, so the second name sits under the first. Tap the bottom half of the first name and the top half of the second. Expected: each opens its own athlete.
+3. Set the largest text size the app allows (`xcrun simctl ui booted content_size accessibility-extra-large`). Expected: the NEW, duration, Friend and You timed chips grow with their text and nothing is clipped; long titles wrap between words with no overlap.
+4. With VoiceOver on (and TalkBack on Android), swipe through one post. Expected: the cover button reads the whole sentence once, then each athlete name is its own link, then the next post. "beat", the method line and the rating are not read again.
+5. With a draw on screen, VoiceOver reads "Watch X and Y, a draw".

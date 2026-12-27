@@ -2,14 +2,14 @@
  * The Home feed's lists, one per scope, outside React so the stories viewer
  * can page the same list the screen draws (specs/home-feed 5.3).
  *
- * "New posts never move the reading position": a fresh first page replaces
- * the list only while the reader is at the top (or asked for it). Otherwise
- * the shown posts are updated where they stand and the fresh page is held
- * until they ask (`applyHeld`), scroll state being told through
- * `setFeedAtTop`. A post that goes away while they read (removed by the
- * server, or its athlete blocked) keeps its place until the list is next
- * replaced: the sticky day heading is the list's scroll anchor, so nothing
- * else would hold the position. Sign-out drops everything, reads in flight
+ * "New posts never move the reading position": nothing above a reader who has
+ * scrolled changes height, because nothing else holds their place (the list
+ * sets no maintainVisibleContentPosition). A fresh first page replaces the
+ * list only while they are at the top. Otherwise the shown posts are updated
+ * where they stand and the fresh page is held until they ask (`applyHeld`),
+ * scroll state being told through `setFeedAtTop`. A post that goes away while
+ * they read (removed by the server, or its athlete blocked) keeps its place
+ * until the list is next replaced. Sign-out drops everything, reads in flight
  * included.
  */
 import * as React from "react";
@@ -22,12 +22,16 @@ import {
   appendPage,
   isPostBlocked,
   isSameData,
+  countNewPosts,
+  olderPosts,
   postReels,
   removedByServer,
   replaceKeepingBlocked,
   reuseEqual,
   sameItems,
+  tailBeyond,
   updateInPlace,
+  visiblePosts,
 } from "./feed-model";
 import { refreshHomeFlags } from "./use-home-flags";
 
@@ -82,15 +86,12 @@ interface Feed {
   epoch: number;
   lastReadAt: number;
   inflight: Promise<void> | null;
-  /** The next apply replaces the list whatever the reading position. */
-  force: boolean;
   more: Promise<HomePost[] | null> | null;
   /** A signal or a pull landed during the read in flight: read once more. */
   again: boolean;
-  againForce: boolean;
-  /** Where the latest successful first page ends; null until one lands. */
-  fresh: { cursor: HomeCursor | null } | null;
-  /** Poster paths already re-signed after a load error. */
+  /** The latest successful first page; null until one lands. */
+  fresh: HeldPage | null;
+  /** Poster URLs that need no further re-sign after a load error. */
   retried: Set<string>;
 }
 
@@ -111,10 +112,8 @@ function feedFor(athleteId: string, scope: HomeScope): Feed {
       epoch: 0,
       lastReadAt: 0,
       inflight: null,
-      force: false,
       more: null,
       again: false,
-      againForce: false,
       fresh: null,
       retried: new Set(),
     };
@@ -181,7 +180,6 @@ async function readFirstPage(athleteId: string, scope: HomeScope, feed: Feed): P
   if (!res.ok || !res.data.enabled) {
     // The server says the feed is off: ask the flags again.
     if (res.ok) void refreshHomeFlags(athleteId);
-    feed.force = false;
     if (feed.state.posts.length === 0) patch(feed, { status: "error" });
     return;
   }
@@ -192,17 +190,20 @@ async function readFirstPage(athleteId: string, scope: HomeScope, feed: Feed): P
   const capped = items.length === 0 && nextCursor !== null;
   const shown = feed.state.posts;
   if (capped && shown.length > 0) {
-    feed.force = false;
     patch(feed, { status: "ready", hasGym });
     return;
   }
-  feed.fresh = { cursor: nextCursor };
-  // Decided now, after the awaits: the reader may have scrolled meanwhile.
-  const replace = feed.force || feed.atTop || shown.length === 0;
-  feed.force = false;
-  const cursor = keep(feed.state.cursor, nextCursor);
-  if (replace) {
-    const merged = replaceKeepingBlocked(shown, reuseEqual(shown, items), getBlockedIds());
+  feed.fresh = { posts: items, cursor: nextCursor };
+  // Decided now, after the awaits: the reader may have scrolled meanwhile, a
+  // pull to refresh included.
+  if (feed.atTop || shown.length === 0) {
+    const blocked = getBlockedIds();
+    const gone = (p: HomePost) => feed.state.removed.has(p.id) || isPostBlocked(p, blocked);
+    const tail = nextCursor ? tailBeyond(shown, items, gone) : [];
+    const page = [...reuseEqual(shown, items), ...updateInPlace(tail, items)];
+    const merged = replaceKeepingBlocked(shown, page, blocked);
+    // A kept tail keeps the cursor behind it.
+    const cursor = tail.length ? feed.state.cursor : keep(feed.state.cursor, nextCursor);
     const same = sameItems(merged, shown) && feed.state.removed.size === 0 && feed.state.kept.size === 0;
     if (!same) {
       feed.epoch += 1;
@@ -222,11 +223,12 @@ async function readFirstPage(athleteId: string, scope: HomeScope, feed: Feed): P
     });
     return;
   }
-  const have = new Set(shown.map((p) => p.id));
+  const cursor = keep(feed.state.cursor, nextCursor);
   const returned = new Set(items.map((p) => p.id));
   const gone = removedByServer(shown, items, nextCursor === null, getBlockedIds());
   const removed = new Set([...feed.state.removed, ...gone].filter((id) => !returned.has(id)));
-  const held = items.some((p) => !have.has(p.id)) ? { posts: reuseEqual(shown, items), cursor } : null;
+  const news = countNewPosts(shown, items, getBlockedIds()) > 0;
+  const held = news ? { posts: reuseEqual(shown, items), cursor } : null;
   patch(feed, {
     status: "ready",
     posts: updateInPlace(shown, items),
@@ -238,38 +240,27 @@ async function readFirstPage(athleteId: string, scope: HomeScope, feed: Feed): P
 }
 
 export interface RefreshFeedOptions {
-  /** Replace the list wherever the reader is (pull to refresh, Try again). */
-  force?: boolean;
-  /** Skip the throttle (a real signal: a match ended, a reel became ready). */
+  /** Skip the throttle (a real signal: a match ended, a reel became ready, a pull). */
   signal?: boolean;
 }
 
 /**
- * Re-reads the first page. Calls while one is in flight share it; a signal or
- * a pull among them is remembered and read once more, because the read in
- * flight may predate its news.
+ * Re-reads the first page. Calls while one is in flight share it; a signal
+ * among them is remembered and read once more, because the read in flight may
+ * predate its news.
  */
 export function refreshFeed(athleteId: string, scope: HomeScope, options: RefreshFeedOptions = {}): Promise<void> {
   const feed = feedFor(athleteId, scope);
   if (feed.inflight) {
-    if (options.signal || options.force) {
-      feed.again = true;
-      feed.againForce ||= !!options.force;
-    }
+    if (options.signal) feed.again = true;
     return feed.inflight;
   }
-  if (options.force) feed.force = true;
-  const now = Date.now();
-  if (!options.force && !options.signal && now - feed.lastReadAt < FEED_READ_THROTTLE_MS) return Promise.resolve();
+  if (!options.signal && Date.now() - feed.lastReadAt < FEED_READ_THROTTLE_MS) return Promise.resolve();
   if (feed.state.status === "error" && feed.state.posts.length === 0) patch(feed, { status: "loading" });
   const gen = generation;
   const run = (async () => {
     do {
       feed.again = false;
-      if (feed.againForce) {
-        feed.force = true;
-        feed.againForce = false;
-      }
       feed.lastReadAt = Date.now();
       await readFirstPage(athleteId, scope, feed).catch(() => {
         if (feed.state.posts.length === 0) patch(feed, { status: "error" });
@@ -335,7 +326,11 @@ async function readMore(athleteId: string, scope: HomeScope, feed: Feed): Promis
       const fresh = feed.fresh as Feed["fresh"];
       if (!fresh) return fail();
       cursor = fresh.cursor;
-      patch(feed, { cursor, loadingMore: true });
+      // The fresh page's older posts go below: paging on from its end (or
+      // having no cursor left) would otherwise strand them behind the button.
+      const posts = appendPage(feed.state.posts, olderPosts(feed.state.posts, fresh.posts));
+      added.push(...posts.slice(feed.state.posts.length));
+      patch(feed, { posts: added.length ? posts : feed.state.posts, cursor, loadingMore: true });
       continue;
     }
     if (!res.ok) return fail();
@@ -377,21 +372,26 @@ export function loadMoreFeed(athleteId: string, scope: HomeScope): Promise<HomeP
   return run;
 }
 
-/** A cover that failed to load (an expired URL, say): sign it again, once. */
+/**
+ * A cover that failed to load (an expired URL, say): sign it again. Once per
+ * failed URL, and only a signing that worked counts. The URL it gives is not
+ * signed again either, or a broken image would loop.
+ */
 export async function resignPoster(athleteId: string, scope: HomeScope, path: string): Promise<void> {
   const feed = feedFor(athleteId, scope);
-  if (feed.retried.has(path)) return;
-  feed.retried.add(path);
+  const failed = feed.state.posters.get(path);
+  if (!failed || feed.retried.has(failed)) return;
   const gen = generation;
   // An endless age makes the signer skip its cached URL.
   const url = (await signPublicPosters([path], Number.POSITIVE_INFINITY)).get(path);
   if (gen !== generation || !url) return;
+  feed.retried.add(failed).add(url);
   patch(feed, { posters: new Map(feed.state.posters).set(path, url) });
 }
 
 /**
  * A block that lands while the reader is further down leaves the post's place
- * (at the top the block filter simply drops it).
+ * (at the top the block filter simply hides it).
  */
 let knownBlocked = getBlockedIds();
 subscribeBlocks(() => {
@@ -411,7 +411,15 @@ export function getFeedState(athleteId: string, scope: HomeScope): FeedState {
 }
 
 export function setFeedAtTop(athleteId: string, scope: HomeScope, atTop: boolean): void {
-  feedFor(athleteId, scope).atTop = atTop;
+  const feed = feedFor(athleteId, scope);
+  feed.atTop = atTop;
+  if (atTop) return;
+  // A post hidden by a block must not come back above a reader who has moved
+  // down: it leaves the list, and an unblock brings it back as a new post.
+  const blocked = getBlockedIds();
+  const posts = visiblePosts(feed.state.posts, blocked);
+  if (posts.length === feed.state.posts.length) return;
+  patch(feed, { posts: feed.state.posts.filter((p) => feed.state.kept.has(p.id) || !isPostBlocked(p, blocked)) });
 }
 
 function subscribe(listener: () => void): () => void {

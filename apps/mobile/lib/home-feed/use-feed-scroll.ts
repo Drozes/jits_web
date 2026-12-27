@@ -1,31 +1,24 @@
 /**
  * The feed list's scrolling (specs/home-feed 5.3): where the reader is, the
  * jump to the newest, and bringing a post into view for the viewer's zoom.
+ *
+ * The list sets no maintainVisibleContentPosition: on iOS it anchors to a row
+ * that may be recycled in the same commit, and at the top it animated the
+ * header under a finger. Instead nothing above a scrolled reader changes
+ * height: the feed store holds new posts and keeps gone posts' places, and
+ * the cards on top keep their slot while the reader is past them.
  */
 import * as React from "react";
-import { PixelRatio, Platform, type NativeScrollEvent, type NativeSyntheticEvent, type SectionList } from "react-native";
+import { type NativeScrollEvent, type NativeSyntheticEvent, type SectionList } from "react-native";
 import type { HomePost } from "@jits/shared/api/home-feed";
 import { useReduceMotion } from "@/lib/motion";
 import type { SessionSection } from "./feed-model";
 import { AT_TOP_OFFSET, type HomeFeed } from "./use-home-feed";
 
-/** A programmatic scroll to the top that never reports arrival gives up after this. */
+/** Our animated scroll to the top that never reports arriving is finished after this. */
 export const TOP_LATCH_MS = 1500;
 /** Unmeasured posts are approached by estimate, this many tries at most. */
 const SCROLL_TRIES = 8;
-
-/**
- * The list keeps the reading position when content above the reader changes
- * (a card or the strip resizing). Always set: iOS keeps the anchor it took
- * before the prop went away, so turning it back on jumps by everything that
- * changed meanwhile. At the top, the threshold scrolls a new post into view.
- * Android reads the threshold in pixels, iOS in points.
- */
-export const KEEP_POSITION = {
-  minIndexForVisible: 1,
-  autoscrollToTopThreshold:
-    Platform.OS === "android" ? Math.round(AT_TOP_OFFSET * PixelRatio.get()) : AT_TOP_OFFSET,
-} as const;
 
 type ScrollEvent = NativeSyntheticEvent<NativeScrollEvent>;
 
@@ -41,10 +34,26 @@ export function useFeedScroll(feed: HomeFeed) {
   const reduceMotion = useReduceMotion();
   const latest = React.useRef(feed);
   latest.current = feed;
-  /** Set while we are scrolling to the top: the reader counts as there. */
+  /** Set while our own scroll to the top runs. */
   const latch = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastY = React.useRef(0);
   const failed = React.useRef<FailedScroll | null>(null);
+  /** The reader has passed the cards and not been back to the top since. */
+  const [pastCards, setPastCards] = React.useState(false);
+  const cardsHeight = React.useRef(0);
+
+  const judgeCards = React.useCallback(() => {
+    if (lastY.current <= AT_TOP_OFFSET) setPastCards(false);
+    else if (lastY.current >= cardsHeight.current) setPastCards(true);
+  }, []);
+
+  const onCardsHeight = React.useCallback(
+    (height: number) => {
+      cardsHeight.current = height;
+      judgeCards();
+    },
+    [judgeCards],
+  );
 
   const release = React.useCallback(() => {
     if (latch.current) clearTimeout(latch.current);
@@ -52,23 +61,36 @@ export function useFeedScroll(feed: HomeFeed) {
   }, []);
   React.useEffect(() => release, [release]);
 
+  // The reader is at the top: what was held may appear.
+  const arrive = React.useCallback(() => {
+    release();
+    lastY.current = 0;
+    judgeCards();
+    latest.current.setAtTop(true);
+    latest.current.showNew();
+  }, [release, judgeCards]);
+
   const onScroll = React.useCallback(
     (e: ScrollEvent) => {
       lastY.current = e.nativeEvent.contentOffset.y;
       const atTop = lastY.current <= AT_TOP_OFFSET;
-      if (latch.current) {
-        if (!atTop) return;
-        release();
+      if (atTop && latch.current) {
+        arrive();
+        return;
       }
+      judgeCards();
       latest.current.setAtTop(atTop);
     },
-    [release],
+    [arrive, judgeCards],
   );
 
-  // Scrolled back to the top by hand: held posts may appear now.
-  const onSettle = React.useCallback((e: ScrollEvent) => {
-    if (e.nativeEvent.contentOffset.y <= AT_TOP_OFFSET) latest.current.showNew();
-  }, []);
+  // Scrolled back to the top by hand.
+  const onSettle = React.useCallback(
+    (e: ScrollEvent) => {
+      if (e.nativeEvent.contentOffset.y <= AT_TOP_OFFSET) arrive();
+    },
+    [arrive],
+  );
 
   const scrollToOffset = React.useCallback((y: number, animated: boolean) => {
     const responder = listRef.current?.getScrollResponder() as
@@ -82,30 +104,19 @@ export function useFeedScroll(feed: HomeFeed) {
     [reduceMotion, scrollToOffset],
   );
 
+  // The held posts go in once the top is reached, never above a moving reader.
   const showNewest = React.useCallback(() => {
     release();
+    if (lastY.current <= AT_TOP_OFFSET) {
+      arrive();
+      return;
+    }
     latch.current = setTimeout(() => {
-      latch.current = null;
-      latest.current.setAtTop(lastY.current <= AT_TOP_OFFSET);
+      if (lastY.current > AT_TOP_OFFSET) scrollToTop(false);
+      arrive();
     }, TOP_LATCH_MS);
-    latest.current.setAtTop(true);
-    latest.current.showNew();
     scrollToTop(true);
-  }, [release, scrollToTop]);
-
-  // The insert above moves the offset, which cancels an animation on its way:
-  // ask for the top again once the new list is in.
-  React.useEffect(() => {
-    if (latch.current) scrollToTop(true);
-  }, [feed.posts, scrollToTop]);
-
-  // iOS status bar tap: at the top, so what was held may appear.
-  const onStatusBarTop = React.useCallback(() => {
-    release();
-    lastY.current = 0;
-    latest.current.setAtTop(true);
-    latest.current.showNew();
-  }, [release]);
+  }, [release, arrive, scrollToTop]);
 
   const onScrollToIndexFailed = React.useCallback((info: FailedScroll) => {
     failed.current = info;
@@ -144,10 +155,13 @@ export function useFeedScroll(feed: HomeFeed) {
     onSettle,
     /** A finger on the list ends our own scroll. */
     onDragStart: release,
-    onStatusBarTop,
+    /** The iOS status bar tap has scrolled to the top. */
+    onStatusBarTop: arrive,
     onScrollToIndexFailed,
     scrollToTop,
     showNewest,
     scrollToPost,
+    pastCards,
+    onCardsHeight,
   };
 }
