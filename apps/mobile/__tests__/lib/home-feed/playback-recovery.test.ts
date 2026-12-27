@@ -781,6 +781,39 @@ describe("a player that stops by itself", () => {
     expect(player.play).toHaveBeenCalledTimes(1);
   });
 
+  it("is one for each post the player moves to", async () => {
+    const unmountA = await play(A);
+    const player = h.players[0];
+    h.stopByItself(player);
+    await advance(SETTLE_MS);
+    expect(player.play).toHaveBeenCalledTimes(2); // A's is spent
+    controller.setTarget(B);
+    await advance(FADE_MS);
+    unmountA();
+    mountView();
+    expect(h.entry()).toMatchObject({ postId: "b", player, visible: true });
+    const before = player.play.mock.calls.length;
+    h.stopByItself(player);
+    await advance(SETTLE_MS);
+    expect(player.play).toHaveBeenCalledTimes(before + 1);
+    expect(playingUrls()).toEqual([urlFor("b")]);
+  });
+
+  it("on a shown video is timed from the stop, not from the start", async () => {
+    h.frozenClock = true;
+    await play(A);
+    const player = h.players[0] as FakePlayer & { frozen?: boolean };
+    await advance(START_MS - 200 - FADE_MS); // shown, its clock not yet moving
+    h.stopByItself(player);
+    await advance(SETTLE_MS); // past the limit counted from the start
+    expect(h.entry()).toMatchObject({ postId: "a", visible: true });
+    expect(player.play).toHaveBeenCalledTimes(2);
+    player.frozen = false;
+    await advance(START_MS);
+    expect(h.players).toHaveLength(1);
+    expect(playingUrls()).toEqual([urlFor("a")]);
+  });
+
   it("forgets a pending restart when the post is left", async () => {
     await play(A);
     const player = h.players[0];
@@ -825,6 +858,81 @@ describe("a player that stops by itself", () => {
     h.players[0].emit("playingChange", { isPlaying: false });
     expect(h.players[0].play).toHaveBeenCalledTimes(1);
     expect(playing()).toHaveLength(0);
+  });
+});
+
+describe("a clip about as long as the start check", () => {
+  /** iOS loops `ms` long, `times` over: each reports a stop and plays again by itself. */
+  async function loop(player: FakePlayer, ms: number, times: number): Promise<void> {
+    for (let i = 0; i < times; i++) {
+      await advance(ms);
+      h.loopOnce(player);
+      await advance(20);
+    }
+  }
+
+  async function spendRestart(): Promise<FakePlayer> {
+    await play(A);
+    h.stopByItself(h.players[0]);
+    await advance(SETTLE_MS);
+    expect(h.players[0].play).toHaveBeenCalledTimes(2);
+    return h.players[0];
+  }
+
+  function expectStillPlaying(player: FakePlayer, plays: number): void {
+    expect(h.players).toHaveLength(1);
+    expect(player.release).not.toHaveBeenCalled();
+    expect(player.play).toHaveBeenCalledTimes(plays);
+    expect(h.entry()).toMatchObject({ postId: "a", visible: true });
+    expect(playingUrls()).toEqual([urlFor("a")]);
+  }
+
+  it.each([1000, 1100])("of %i ms loops on with its restart unspent", async (ms) => {
+    await play(A);
+    const player = h.players[0];
+    await loop(player, ms, 30);
+    expectStillPlaying(player, 1);
+  });
+
+  it.each([1000, 1100])("of %i ms loops on after its restart is spent", async (ms) => {
+    const player = await spendRestart();
+    await loop(player, ms, 30);
+    expectStillPlaying(player, 2);
+  });
+
+  it("is still retired when its clock sticks at zero after a loop", async () => {
+    const player = (await spendRestart()) as FakePlayer & { frozen?: boolean };
+    await loop(player, 1000, 3);
+    await advance(1000);
+    h.loopOnce(player);
+    player.frozen = true; // it seeks to zero, says it plays, and stays there
+    await advance(START_MS);
+    expect(h.entry()).toBeNull();
+  });
+
+  it("stuck at zero is retired although the clip before it was further on", async () => {
+    const unmountA = await play(A);
+    await advance(5_000);
+    h.attachLater = true; // the watch first reads the old item's clock
+    h.frozenClock = true;
+    controller.setTarget(B);
+    await advance(FADE_MS);
+    h.attach();
+    unmountA();
+    mountView();
+    expect(h.entry()).toMatchObject({ postId: "b", visible: true });
+    await advance(START_MS);
+    expect(h.entry()).toBeNull();
+  });
+
+  it("gets no more time from a clock that goes back while it is stopped", async () => {
+    const player = await spendRestart();
+    await advance(2_000);
+    h.stopByItself(player);
+    await advance(START_MS - 2_000);
+    player.currentTime = 0.5;
+    await advance(2_000);
+    expect(h.entry()).toBeNull();
   });
 });
 
