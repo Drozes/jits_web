@@ -11,6 +11,11 @@
 - Seams for the other two slices, as stubs: `components/home/mat-strip/home-mat-strip.tsx`, `lib/home-feed/autoplay/use-feed-autoplay.ts`, `components/home/feed/feed-silent-video.tsx`.
 - Tests: `apps/mobile/__tests__/screens/home-feed.test.tsx`, `apps/mobile/__tests__/lib/home-feed/`.
 
+**Fixed** (review of the feed slice, before release; checklist in `specs/home-feed/POSITION-CHECK.md`)
+- The reading position holds: position keeping is always on (it no longer jumps when switched back on), our own scroll to the newest is not undone by its own scroll events, and a post removed or blocked while the reader is further down leaves an empty "Highlight removed" place of the same height (`apps/mobile/lib/home-feed/use-feed-scroll.ts`, `components/home/feed/feed-post-card.tsx`).
+- A poll with no news changes nothing and redraws no card; a signal during a read causes one more read; a refused page cursor re-reads and carries on; pages with nothing drawable are read past, then offer a retry; a failed cover is signed once more; "Today" moves on at midnight (`lib/home-feed/use-local-day.ts`).
+- Draws are spoken as "X and Y, a draw"; names have 44 pt targets; media chips grow with large text; the viewer no longer reports an error when the list is replaced under it.
+
 **Changed**
 - `apps/mobile/app/(app)/(tabs)/(home)/index.tsx` is now a switch: with the flag off it draws today's Home, moved unchanged to `components/home/classic-home.tsx` (its card hooks are in `lib/dashboard/use-home-cards.ts`, its card blocks in `components/dashboard/home-cards.tsx`).
 - Small reads other code now needs: `signPublicPosters` is exported, the block store has `getBlockedIds()`, the arena store has `useHasIncomingPrompt()`, the header's numbers sheet publishes its open state (`lib/layout/header-sheet-open.ts`), and an own reel marked seen is broadcast (`lib/highlight/own-seen.ts`).

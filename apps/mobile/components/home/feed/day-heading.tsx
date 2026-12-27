@@ -2,10 +2,12 @@ import { Text, View } from "react-native";
 import type { HomeSession } from "@jits/shared/api/home-feed";
 import { typeStep } from "@/lib/typography";
 import { dayHeading, sessionLine } from "@/lib/home-feed/copy";
+import { useLocalDay } from "@/lib/home-feed/use-local-day";
 
 /** Sticks while its session is on screen, so it carries the page ground. */
 export function DayHeading({ session }: { session: HomeSession }) {
-  const day = dayHeading(session.day);
+  // "Today" turns into "Yesterday" at midnight, with or without news.
+  const day = dayHeading(session.day, new Date(useLocalDay()));
   const line = sessionLine(session);
   return (
     <View

@@ -3,13 +3,13 @@
  * cards and the strip on top, then the highlight posts grouped by session.
  */
 import * as React from "react";
-import { RefreshControl, SectionList, View } from "react-native";
+import { RefreshControl, SectionList, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import type { AthleteGuardRow } from "@jits/shared/api/queries";
 import type { HomeFlags, HomePost } from "@jits/shared/api/home-feed";
 import { DayHeading } from "@/components/home/feed/day-heading";
-import { FeedPostCard } from "@/components/home/feed/feed-post-card";
+import { FeedPostCard, FeedPostGone } from "@/components/home/feed/feed-post-card";
 import { FeedSkeleton } from "@/components/home/feed/feed-skeleton";
 import { FeedEmpty, FeedFooter } from "@/components/home/feed/feed-states";
 import { HomeTop } from "@/components/home/feed/home-top";
@@ -18,7 +18,7 @@ import { useHomeCards } from "@/lib/dashboard/use-home-cards";
 import { requestBellRefresh } from "@/lib/highlight/highlight-store";
 import { useFeedAutoplay } from "@/lib/home-feed/autoplay/use-feed-autoplay";
 import { toReelItem, type SessionSection } from "@/lib/home-feed/feed-model";
-import { useFeedScroll } from "@/lib/home-feed/use-feed-scroll";
+import { KEEP_POSITION, useFeedScroll } from "@/lib/home-feed/use-feed-scroll";
 import { useHomeFeed } from "@/lib/home-feed/use-home-feed";
 import { useOpenFeedReel } from "@/lib/home-feed/use-open-feed-reel";
 import { useOverlayOpen } from "@/lib/home-feed/use-overlay-open";
@@ -26,6 +26,9 @@ import { FEED_LIST_TUNING } from "@/lib/matches/feed-list-tuning";
 import { useAppActive } from "@/lib/motion";
 import { useScreenFocused } from "@/lib/navigation/use-screen-focused";
 import { useThemedTokens } from "@/lib/theme/use-theme";
+
+/** A card never measured: a 4:5 poster and its text block, near enough. */
+const estimatedCardHeight = (width: number) => Math.round((width - 32) * 1.25) + 80;
 
 export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; flags: HomeFlags }) {
   const insets = useSafeAreaInsets();
@@ -38,14 +41,21 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
   const feed = useHomeFeed(athlete.id);
   const scroll = useFeedScroll(feed);
   const viewer = useOpenFeedReel(athlete.id, feed.scope, scroll.scrollToPost);
+  const { width } = useWindowDimensions();
+  const heights = React.useRef(new Map<string, number>());
+  const onHeight = React.useCallback((id: string, height: number) => {
+    heights.current.set(id, height);
+  }, []);
 
   const autoplayPosts = React.useMemo(
     () =>
-      feed.posts.map((post) => ({
-        id: post.id,
-        reel: toReelItem(post, post.reel, post.reel.posterPath ? (feed.posters.get(post.reel.posterPath) ?? null) : null),
-      })),
-    [feed.posts, feed.posters],
+      feed.posts
+        .filter((post) => !feed.goneIds.has(post.id))
+        .map((post) => ({
+          id: post.id,
+          reel: toReelItem(post, post.reel, post.reel.posterPath ? (feed.posters.get(post.reel.posterPath) ?? null) : null),
+        })),
+    [feed.posts, feed.goneIds, feed.posters],
   );
   const autoplay = useFeedAutoplay({
     enabled: flags.autoplay,
@@ -68,18 +78,23 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
   const onOpenAthlete = React.useCallback((id: string) => router.push(`/athlete/${id}`), [router]);
   const { open, registerNode, hiddenPostId } = viewer;
   const { registerMedia } = autoplay;
-  const renderItem = ({ item: post }: { item: HomePost }) => (
-    <FeedPostCard
-      post={post}
-      posterUrl={post.reel.posterPath ? (feed.posters.get(post.reel.posterPath) ?? null) : null}
-      unseen={feed.isUnseen(post.reel)}
-      hidden={hiddenPostId === post.id}
-      onOpen={open}
-      onOpenAthlete={onOpenAthlete}
-      registerNode={registerNode}
-      registerMedia={registerMedia}
-    />
-  );
+  const renderItem = ({ item: post }: { item: HomePost }) =>
+    feed.goneIds.has(post.id) ? (
+      <FeedPostGone postId={post.id} height={heights.current.get(post.id) ?? estimatedCardHeight(width)} />
+    ) : (
+      <FeedPostCard
+        post={post}
+        posterUrl={post.reel.posterPath ? (feed.posters.get(post.reel.posterPath) ?? null) : null}
+        unseen={feed.isUnseen(post.reel)}
+        hidden={hiddenPostId === post.id}
+        onOpen={open}
+        onOpenAthlete={onOpenAthlete}
+        registerNode={registerNode}
+        registerMedia={registerMedia}
+        onHeight={onHeight}
+        onPosterError={feed.resignPoster}
+      />
+    );
 
   const hasPosts = feed.posts.length > 0;
   return (
@@ -105,7 +120,7 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
         ListEmptyComponent={
           feed.status === "loading" ? (
             <FeedSkeleton />
-          ) : (
+          ) : feed.status === "ready" && feed.hasMore ? null : (
             <FeedEmpty
               failed={feed.status === "error"}
               scope={feed.scope}
@@ -128,16 +143,17 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={tokens.textTertiary} />
         }
-        // Holds the reading position when content above changes (a card or the
-        // strip resizing, a blocked athlete's posts leaving). Off at the top,
-        // where new posts should appear.
-        maintainVisibleContentPosition={feed.atTop ? undefined : { minIndexForVisible: 1 }}
+        maintainVisibleContentPosition={KEEP_POSITION}
         onScroll={(e) => {
           scroll.onScroll(e);
           autoplay.onScroll(e);
         }}
         scrollEventThrottle={16}
-        onScrollBeginDrag={autoplay.onScrollBeginDrag}
+        onScrollBeginDrag={(e) => {
+          scroll.onDragStart();
+          autoplay.onScrollBeginDrag(e);
+        }}
+        onScrollToTop={scroll.onStatusBarTop}
         onScrollEndDrag={(e) => {
           scroll.onSettle(e);
           autoplay.onScrollEndDrag(e);
@@ -150,7 +166,7 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
         onEndReached={() => {
           if (hasPosts && feed.hasMore && !feed.loadingMore && !feed.loadMoreFailed) void loadMore();
         }}
-        onScrollToIndexFailed={() => {}}
+        onScrollToIndexFailed={scroll.onScrollToIndexFailed}
         {...FEED_LIST_TUNING}
       />
       <NewHighlightsButton count={feed.newCount} onPress={scroll.showNewest} />

@@ -14,13 +14,15 @@ import { useHighlightsChangedCount, useForegroundEffect, useOnCountChange } from
 import { isPublicSeenLocally, subscribePublicSeen } from "@/lib/highlight/use-public-reel-lane";
 import { isOwnSeen, subscribeOwnSeen } from "@/lib/highlight/own-seen";
 import { useBlockState } from "@/lib/moderation/block-store";
-import { countNewPosts, groupSessions, visiblePosts } from "./feed-model";
+import { countNewPosts, groupSessions, isPostBlocked, visiblePosts } from "./feed-model";
 import {
   applyHeld,
+  dropPlaceholders,
   getRememberedScope,
   loadMoreFeed,
   refreshFeed,
   rememberScope,
+  resignPoster,
   setFeedAtTop,
   useFeedState,
 } from "./feed-store";
@@ -102,13 +104,26 @@ export function useHomeFeed(athleteId: string) {
       rememberScope(next);
       // A switch is the reader's own act: that list shows its newest.
       applyHeld(athleteId, next);
+      dropPlaceholders(athleteId, next);
       setFeedAtTop(athleteId, next, atTopRef.current);
       setScopeState(next);
     },
     [athleteId],
   );
 
-  const posts = React.useMemo(() => visiblePosts(state.posts, blocked), [state.posts, blocked]);
+  // What is drawn: a block hides a post, unless it keeps its place for the reader.
+  const posts = React.useMemo(() => {
+    const open = new Set(visiblePosts(state.posts, blocked).map((p) => p.id));
+    return state.posts.filter((p) => open.has(p.id) || state.kept.has(p.id));
+  }, [state.posts, state.kept, blocked]);
+  /** Drawn as a placeholder: no names, no media, not playable. */
+  const goneIds = React.useMemo(
+    () =>
+      new Set(
+        posts.filter((p) => state.removed.has(p.id) || isPostBlocked(p, blocked)).map((p) => p.id),
+      ),
+    [posts, state.removed, blocked],
+  );
   const sections = React.useMemo(() => groupSessions(posts), [posts]);
   const newCount = React.useMemo(
     () => (state.held ? countNewPosts(state.posts, state.held.posts, blocked) : 0),
@@ -129,6 +144,7 @@ export function useHomeFeed(athleteId: string) {
     setScope,
     status: state.status,
     posts,
+    goneIds,
     sections,
     posters: state.posters,
     hasGym: state.hasGym,
@@ -142,6 +158,10 @@ export function useHomeFeed(athleteId: string) {
     refresh,
     loadMore: React.useCallback(() => loadMoreFeed(athleteId, scopeRef.current), [athleteId]),
     showNew: React.useCallback(() => applyHeld(athleteId, scopeRef.current), [athleteId]),
+    resignPoster: React.useCallback(
+      (path: string) => void resignPoster(athleteId, scopeRef.current, path),
+      [athleteId],
+    ),
   };
 }
 

@@ -1,6 +1,7 @@
 /** The feed's lists: throttle, held-back pages, paging, sign-out. */
 import {
   applyHeld,
+  FEED_EMPTY_PAGES,
   getFeedState,
   loadMoreFeed,
   refreshFeed,
@@ -61,8 +62,33 @@ describe("reading the first page", () => {
   });
 
   it("shares a read in flight", async () => {
-    await Promise.all([refreshFeed("me", "for_you"), refreshFeed("me", "for_you", { signal: true })]);
+    await Promise.all([refreshFeed("me", "for_you"), refreshFeed("me", "for_you")]);
     expect(mockFeed).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads once more after a signal that lands during a read", async () => {
+    let answer: (v: unknown) => void = () => {};
+    mockFeed.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    const first = refreshFeed("me", "for_you");
+    mockFeed.mockImplementation(() => page({ posts: [N, A, B] }));
+    const second = refreshFeed("me", "for_you", { signal: true });
+    const third = refreshFeed("me", "for_you", { signal: true });
+    answer({ data: rawPage({ posts: [A, B] }), error: null });
+    await Promise.all([first, second, third]);
+    // Both signals are answered by one further read.
+    expect(mockFeed).toHaveBeenCalledTimes(2);
+    expect(ids()).toEqual(["n", "a", "b"]);
+  });
+
+  it("changes nothing when a read brings no news, at the top or not", async () => {
+    await refreshFeed("me", "for_you");
+    const before = getFeedState("me", "for_you");
+    await refreshFeed("me", "for_you", { signal: true });
+    expect(getFeedState("me", "for_you")).toBe(before);
+    setFeedAtTop("me", "for_you", false);
+    await refreshFeed("me", "for_you", { signal: true });
+    expect(getFeedState("me", "for_you")).toBe(before);
+    expect(mockFeed).toHaveBeenCalledTimes(3);
   });
 
   it("keeps the two scopes apart and sends the time zone", async () => {
@@ -160,6 +186,40 @@ describe("the next page", () => {
     await loadMoreFeed("me", "for_you");
     expect(ids()).toEqual(["a", "b", "n"]);
     expect(getFeedState("me", "for_you").loadMoreFailed).toBe(false);
+  });
+
+  it("pages on from the fresh cursor when the cursor is refused further down", async () => {
+    const fresh = { at: "y", id: "b" };
+    setFeedAtTop("me", "for_you", false);
+    mockFeed.mockImplementation((args: { p_cursor?: { at: string } }) => {
+      if (!args.p_cursor) return page({ posts: [N, A, B], cursor: fresh });
+      return args.p_cursor.at === "x"
+        ? Promise.resolve({ data: null, error: { message: "bad", hint: "invalid_cursor" } })
+        : page({ posts: [{ id: "later" }] });
+    });
+    const added = await loadMoreFeed("me", "for_you");
+    expect(added?.map((p) => p.id)).toEqual(["later"]);
+    // The new post waits for the reader; it is not appended at the end.
+    expect(ids()).toEqual(["a", "b", "later"]);
+    expect(getFeedState("me", "for_you").held?.posts.map((p) => p.id)).toEqual(["n", "a", "b"]);
+    expect(mockFeed).toHaveBeenLastCalledWith(expect.objectContaining({ p_cursor: fresh }));
+  });
+
+  it("gives up with a retry after pages that add nothing", async () => {
+    mockFeed.mockImplementation(() => page({ posts: [A], cursor: CURSOR }));
+    await expect(loadMoreFeed("me", "for_you")).resolves.toBeNull();
+    expect(mockFeed).toHaveBeenCalledTimes(FEED_EMPTY_PAGES);
+    expect(getFeedState("me", "for_you")).toMatchObject({ loadMoreFailed: true, loadingMore: false });
+  });
+
+  it("is not dropped by a poll that brings no news", async () => {
+    let answer: (v: unknown) => void = () => {};
+    mockFeed.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    const more = loadMoreFeed("me", "for_you");
+    await refreshFeed("me", "for_you", { signal: true });
+    answer({ data: rawPage({ posts: [N] }), error: null });
+    await expect(more).resolves.toHaveLength(1);
+    expect(ids()).toEqual(["a", "b", "n"]);
   });
 
   it("is dropped when the list was replaced while it loaded", async () => {

@@ -71,6 +71,19 @@ describe("home feed copy", () => {
     ).toBe("Watch your reel: you beat Sam Rhee, Rear naked choke at 3:51, 24 seconds. Your rating went up 14");
   });
 
+  it("labels a draw by naming both, never \"Watch X drew with Y\"", () => {
+    const reel = { durationS: 24, unseen: false };
+    expect(watchLabel(homePost({ id: "1", outcome: "draw", method: null, elapsed: null }), reel)).toBe(
+      "Watch Pablo Hurtado and Ali Aboutalebi, a draw, 24 seconds",
+    );
+    expect(watchLabel(homePost({ id: "2", outcome: "draw", athletes: ["sam", "me"], elapsed: 600 }), reel)).toBe(
+      "Watch you and Sam Rhee, a draw at 10:00, 24 seconds",
+    );
+    expect(watchLabel(homePost({ id: "3", outcome: "draw", athletes: ["me", "sam"], relation: "own", elapsed: null }), reel)).toBe(
+      "Watch your reel: you and Sam Rhee, a draw, 24 seconds",
+    );
+  });
+
   it("heads days and sessions", () => {
     const now = new Date(2026, 11, 21, 12);
     expect(dayHeading("2026-12-21", now)).toBe("Today");

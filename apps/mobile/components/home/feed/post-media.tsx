@@ -21,6 +21,7 @@ export interface PostMediaProps {
   label: string;
   onPress: () => void;
   mediaRef: (node: View | null) => void;
+  onPosterError: (path: string) => void;
 }
 
 /** A light chip ("New") or a dark one (length, tag): both hold their ink over any frame. */
@@ -28,7 +29,9 @@ function MediaChip({ light, children }: { light?: boolean; children: React.React
   return (
     <View
       style={{
-        height: 20,
+        // Grows with large text.
+        minHeight: 20,
+        paddingVertical: 2,
         paddingHorizontal: 6,
         borderRadius: 2,
         flexDirection: "row",
@@ -69,6 +72,7 @@ export function PostMedia(props: PostMediaProps) {
             style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
             contentFit="cover"
             recyclingKey={props.posterPath}
+            onError={() => props.onPosterError(props.posterPath as string)}
             testID={`home-post-poster-${props.postId}`}
           />
         ) : null}

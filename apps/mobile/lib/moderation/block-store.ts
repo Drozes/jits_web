@@ -61,6 +61,9 @@ function subscribe(cb: () => void) {
   };
 }
 
+/** For stores outside React that must hear of a block before the next render. */
+export const subscribeBlocks = subscribe;
+
 const snapshot = () => state;
 
 /** Read both sets for `athleteId` (null clears them: sign-out). Never rejects. */

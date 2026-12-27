@@ -53,17 +53,88 @@ export function replaceKeepingBlocked(
   return out;
 }
 
+/** Deep equality of the server's plain data (objects, arrays, primitives). */
+export function isSameData(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every((k) => isSameData(left[k], right[k]));
+}
+
+export const sameItems = <T>(a: readonly T[], b: readonly T[]): boolean =>
+  a.length === b.length && a.every((v, i) => v === b[i]);
+
+/** `fresh`, handing back the shown object for every post that did not change. */
+export function reuseEqual(shown: readonly HomePost[], fresh: readonly HomePost[]): HomePost[] {
+  const have = new Map(shown.map((p) => [p.id, p]));
+  return fresh.map((post) => {
+    const prev = have.get(post.id);
+    return prev && isSameData(prev, post) ? prev : post;
+  });
+}
+
 /**
  * Newer data for the posts already shown, in the SAME order: nothing is
  * added, removed or moved between sessions, so no height above the reader
- * changes.
+ * changes. A session's counts refresh by its key. Unchanged posts keep their
+ * object, and a list with no news is returned as it was.
  */
 export function updateInPlace(shown: readonly HomePost[], fresh: readonly HomePost[]): HomePost[] {
   const next = new Map(fresh.map((p) => [p.id, p]));
-  return shown.map((post) => {
-    const newer = next.get(post.id);
-    return newer ? { ...newer, session: post.session } : post;
+  const sessions = new Map(fresh.map((p) => [p.session.key, p.session]));
+  let changed = false;
+  const out = shown.map((post) => {
+    const counts = sessions.get(post.session.key);
+    const session = counts && !isSameData(counts, post.session) ? counts : post.session;
+    const candidate = { ...(next.get(post.id) ?? post), session };
+    if (isSameData(post, candidate)) return post;
+    changed = true;
+    return candidate;
   });
+  return changed ? out : (shown as HomePost[]);
+}
+
+/**
+ * The shown posts a fresh first page proves the server no longer returns
+ * (specs/home-feed 5.3): the page reaches past their place and they are not
+ * in it. Proof, in order: the page is the whole feed; it holds a later post of
+ * the same session (the order inside a session never changes); or it holds any
+ * later post, the shown order still stands and no new session has pushed this
+ * one down. A post a block hides is not "gone": the block filter owns it.
+ */
+export function removedByServer(
+  shown: readonly HomePost[],
+  fresh: readonly HomePost[],
+  complete: boolean,
+  blocked: ReadonlySet<string>,
+): string[] {
+  const at = new Map(fresh.map((p, i) => [p.id, i]));
+  let last = -1;
+  let ordered = true;
+  for (const post of shown) {
+    const i = at.get(post.id);
+    if (i === undefined) continue;
+    if (i < last) ordered = false;
+    last = i;
+  }
+  const known = new Set(shown.map((p) => p.session.key));
+  // A session nobody has seen, at the head: the server pinned a new one and
+  // the old head may simply have moved further down.
+  const head = fresh[0]?.session.key;
+  const newHead = head !== undefined && !known.has(head);
+  const gone: string[] = [];
+  shown.forEach((post, i) => {
+    if (at.has(post.id) || isPostBlocked(post, blocked)) return;
+    const later = shown.slice(i + 1).filter((p) => at.has(p.id));
+    const movedDown = newHead && post.session.key === shown[0].session.key;
+    const covered =
+      complete || later.some((p) => p.session.key === post.session.key) || (ordered && !movedDown && later.length > 0);
+    if (covered) gone.push(post.id);
+  });
+  return gone;
 }
 
 /** Posts in `fresh` that the person has not been given yet. */
