@@ -5,7 +5,7 @@ The strip, feed and playback slices are joined and wired. The strip follow-ups, 
 ## Before release
 
 - Owner copy: `GO_LIVE_LOCATION_EXPLAIN_COPY` ("We only check it when you go live.") is not true now that Home can read the location too. It needs the owner's wording.
-- Merge the reading-position change still in progress on `feat/home-reel-feed` (it removes `maintainVisibleContentPosition` from the feed list), then run `POSITION-CHECK.md`.
+- Run `POSITION-CHECK.md` (the simpler reading position is merged).
 
 ## Simulator
 

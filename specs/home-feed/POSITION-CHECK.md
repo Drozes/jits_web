@@ -44,7 +44,7 @@ Run every case on iOS and on Android unless it says otherwise.
 
 1. With "1 new highlight" showing, tap the status bar.
 2. Expected: the list scrolls to the top, then the held post appears and the button goes.
-3. Note: iOS only honours this when exactly one scroll view on screen has `scrollsToTop`. The real mat strip must set `scrollsToTop={false}` on its horizontal list; recheck this case after the strip is joined.
+3. Note: iOS only honours this when exactly one scroll view on screen has `scrollsToTop`. The mat strip's faces row sets `scrollsToTop={false}` for this.
 
 ### 6. Pull to refresh
 
@@ -72,7 +72,7 @@ Run every case on iOS and on Android unless it says otherwise.
 6. With part of the block on screen and no earlier scroll past it, cause a change. Expected: it shows at once, as on today's Home.
 7. With no card at all, scroll a little so the strip is still on screen, then start a match on a second device so a Resume card arrives. Expected: the card shows. Repeat after scrolling several screens down and back up to the strip.
 8. Repeat at the very top. Expected: the change shows, the list stays at offset 0.
-9. After the real strip is joined: fill and empty the strip while mid list. Expected: the posts do not move, because the strip keeps one height per mount.
+9. Fill and empty the strip while mid list. Expected: the posts do not move, because the strip keeps one height per mount.
 
 ### 9. A day changing name, and a height nobody holds
 

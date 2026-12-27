@@ -39,7 +39,7 @@ export default function DashboardScreen() {
       {home.status === "loading" ? (
         <FeedSkeleton />
       ) : home.flags.feed ? (
-        <HomeFeedScreen athlete={athlete} flags={home.flags} />
+        <HomeFeedScreen key={athlete.id} athlete={athlete} flags={home.flags} />
       ) : (
         <ClassicHome athlete={athlete} />
       )}
