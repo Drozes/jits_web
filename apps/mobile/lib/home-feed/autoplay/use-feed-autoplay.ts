@@ -1,44 +1,80 @@
 /**
- * SEAM (specs/home-feed 5.4): silent playback in the feed. This stub does
- * nothing; the playback slice replaces this file and keeps these exports.
+ * Silent in-feed playback for the Home feed (specs/home-feed 5.4): one muted,
+ * looping player moved to the post nearest the middle once scrolling slows.
+ * It runs only while the flag is on, Home is focused with no viewer or sheet
+ * over it (`active`), the app is in the foreground and Reduce Motion is off,
+ * and never marks a reel seen. The card draws it with `FeedSilentVideo`.
+ *
+ * Known gap: Low Power Mode and Data Saver are not detected (neither has a
+ * JS signal without a new native module), so the video still plays in them.
  */
-import type { NativeScrollEvent, NativeSyntheticEvent, View } from "react-native";
-import type { ReelItem } from "@/lib/highlight/reel-types";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useWindowDimensions } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { onHighlightStoreReset } from "@/lib/highlight/reset-registry";
+import { useAppActive, useReduceMotion } from "@/lib/motion";
+import { FeedAutoplayEngine } from "./autoplay-engine";
+import { createFeedPlayer } from "./create-feed-player";
+import { getFeedPlayback, publishFeedPlayback } from "./playback-store";
+import { signFeedReel } from "./sign-feed-reel";
+import type { AutoplayPost, FeedAutoplay } from "./types";
 
-export interface AutoplayPost {
-  id: string;
-  reel: ReelItem;
-}
+export type { AutoplayPost, FeedAutoplay } from "./types";
 
-type ScrollHandler = (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
+/** BrandHeader and EloTabBar above their safe areas: the list sits between them. */
+const HEADER_HEIGHT = 56;
+const TAB_BAR_HEIGHT = 56;
 
-export interface FeedAutoplay {
-  onScroll: ScrollHandler;
-  onScrollBeginDrag: ScrollHandler;
-  onScrollEndDrag: ScrollHandler;
-  onMomentumScrollEnd: ScrollHandler;
-  registerMedia: (postId: string) => (node: View | null) => void;
-}
-
-export interface FeedAutoplayOptions {
-  /** The autoplay flag. */
+export function useFeedAutoplay({
+  enabled,
+  active,
+  posts,
+}: {
   enabled: boolean;
-  /** False while Home is unfocused, backgrounded, or a sheet or the viewer is open. */
   active: boolean;
   posts: readonly AutoplayPost[];
-}
+}): FeedAutoplay {
+  const appActive = useAppActive();
+  const reduceMotion = useReduceMotion();
+  const insets = useSafeAreaInsets();
+  const window = useWindowDimensions();
+  const [engine] = useState(
+    () =>
+      new FeedAutoplayEngine({
+        createPlayer: createFeedPlayer,
+        sign: signFeedReel,
+        publish: publishFeedPlayback,
+        current: getFeedPlayback,
+      }),
+  );
+  const allowed = enabled && active && appActive && !reduceMotion;
+  const viewportTop = insets.top + HEADER_HEIGHT;
+  const viewportHeight = window.height - viewportTop - TAB_BAR_HEIGHT - insets.bottom;
 
-const noop = () => {};
-const noRef = () => noop;
+  // A layout effect, so a blur pauses in its own commit: iOS sets the audio
+  // category (off the main thread) when a player stops, and that has to be
+  // over before anything else configures the session.
+  useLayoutEffect(() => {
+    engine.update({ allowed, posts, viewportTop, viewportHeight });
+  }, [engine, allowed, posts, viewportTop, viewportHeight]);
 
-const STUB: FeedAutoplay = {
-  onScroll: noop,
-  onScrollBeginDrag: noop,
-  onScrollEndDrag: noop,
-  onMomentumScrollEnd: noop,
-  registerMedia: noRef,
-};
+  useEffect(() => {
+    const unregister = onHighlightStoreReset(() => engine.signOut());
+    return () => {
+      unregister();
+      engine.dispose();
+    };
+  }, [engine]);
 
-export function useFeedAutoplay(_options: FeedAutoplayOptions): FeedAutoplay {
-  return STUB;
+  return useMemo(
+    () => ({
+      onScroll: engine.onScroll,
+      onScrollBeginDrag: engine.onScrollBeginDrag,
+      onScrollEndDrag: engine.onScrollEndDrag,
+      onMomentumScrollEnd: engine.onMomentumScrollEnd,
+      registerMedia: engine.registerMedia,
+      remeasure: engine.remeasure,
+    }),
+    [engine],
+  );
 }

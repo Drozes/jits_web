@@ -14,3 +14,8 @@ Copy: GO_LIVE_LOCATION_EXPLAIN_COPY ("We only check it when you go live.") is no
 Playback stress: run tools/qa/feed-autoplay-stress on the simulator (10 minutes, memory, one player), then a manual fling pass. Phone only: other app music, recording sound right after leaving Home, calls, Android recycled card.
 
 Phone check (Android): expo-video 3.0.16 reports bufferedPosition 0 while buffering, so a slow start or rebuffer falls back to the poster after about 6 s instead of 20. The existing reel pool reads the same value.
+
+Playback, from the review of 01aaac73 (GO), do while joining:
+- Remove a load from `unsettled` after about 60 s and call pump(); keep it in pendingLoads. Otherwise two hung loads keep posters until Home is left.
+- Cap total errors per post until the feed comes back, so a file damaged after 5 s does not retry without limit.
+- Comment at PLAY_START_MAX_WAIT_MS: the longer wait does not apply on Android.

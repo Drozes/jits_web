@@ -1,0 +1,458 @@
+/**
+ * Recovery of the feed's one player (specs/home-feed 5.4): a start that never
+ * happens, a hung signature, a network that comes back, Android's one first
+ * frame per item, a player that stops by itself, two controllers at once.
+ */
+import { FeedPlaybackController } from "@/lib/home-feed/autoplay/playback-controller";
+import type { AutoplayPost } from "@/lib/home-feed/autoplay/types";
+import { resetFakeVideo, type FakePlayer } from "../../support/fake-expo-video";
+import { createHarness, feedPost, urlFor, type Harness } from "../../support/feed-autoplay-fakes";
+
+jest.mock("expo-video", () => require("../../support/fake-expo-video"));
+
+const A = feedPost("a");
+const B = feedPost("b");
+const FADE_MS = 240;
+/** Nothing has moved for this long: the start failed. */
+const START_MS = 6_000;
+/** The longest a start may take while its buffer grows. */
+const START_MAX_MS = 20_000;
+const SIGN_MS = 10_000;
+/** A load that has not settled by now is a failed one. */
+const LOAD_MS = 15_000;
+const RETRY_MS = 1_000;
+const COOLDOWN_MS = 30_000;
+
+let h: Harness;
+let controller: FeedPlaybackController;
+const controllers: FeedPlaybackController[] = [];
+
+function makeController(): FeedPlaybackController {
+  const made = new FeedPlaybackController({ createPlayer: h.createPlayer, sign: h.sign, publish: h.publish, current: h.entry });
+  controllers.push(made);
+  return made;
+}
+
+beforeEach(() => {
+  jest.useFakeTimers();
+  jest.spyOn(console, "warn").mockImplementation(() => undefined);
+  resetFakeVideo();
+  h = createHarness();
+  controller = makeController();
+});
+
+afterEach(() => {
+  controllers.splice(0).forEach((c) => c.dispose());
+  jest.runOnlyPendingTimers();
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
+const advance = (ms = 0) => jest.advanceTimersByTimeAsync(ms);
+const playing = () => h.players.filter((p) => p.playing && !p.released);
+const playingUrls = () => playing().map((p) => p.source?.uri);
+
+/** What the card does: mount a view on the published player and report its frame, if the platform sends one. */
+function mountView(): () => void {
+  const entry = h.entry()!;
+  const player = entry.player as unknown as FakePlayer;
+  h.held.set(player, (h.held.get(player) ?? 0) + 1);
+  const unbind = entry.controls.bindView(entry.player);
+  h.renderFrame(entry);
+  return () => {
+    h.held.set(player, (h.held.get(player) ?? 1) - 1);
+    unbind();
+  };
+}
+
+async function play(post: AutoplayPost): Promise<() => void> {
+  controller.setTarget(post);
+  await advance(FADE_MS);
+  return mountView();
+}
+
+describe("a start that never happens", () => {
+  it("a load that settles and never attaches retires the player and retries on a fresh one", async () => {
+    h.attachLater = true; // and attach() is never called: a stalled network
+    controller.setTarget(A);
+    await advance(START_MS - 1000);
+    expect(h.players).toHaveLength(1);
+    h.attachLater = false;
+    await advance(1000 + RETRY_MS);
+    expect(h.players).toHaveLength(2);
+    expect(h.players[0].release).toHaveBeenCalledTimes(1);
+    expect(h.sign).toHaveBeenLastCalledWith(A.reel, { force: true });
+    expect(playingUrls()).toEqual([urlFor("a")]);
+  });
+
+  it("a wedged player does not take the next post with it", async () => {
+    h.neverPlays = true;
+    controller.setTarget(A);
+    await advance(FADE_MS);
+    h.neverPlays = false;
+    controller.setTarget(B);
+    await advance(START_MS + RETRY_MS + 1000);
+    expect(playingUrls()).toEqual([urlFor("b")]);
+    expect(h.players).toHaveLength(2);
+    mountView();
+    expect(h.entry()).toMatchObject({ postId: "b", visible: true });
+  });
+
+  it("gives a slow start longer while its buffer grows", async () => {
+    h.attachLater = true;
+    controller.setTarget(A);
+    await advance();
+    const player = h.players[0] as FakePlayer & { bufferedPosition: number };
+    for (let i = 0; i < 10; i++) {
+      player.bufferedPosition += 0.5;
+      await advance(1000);
+    }
+    h.attach();
+    await advance(START_MS);
+    expect(h.players).toHaveLength(1);
+    expect(playingUrls()).toEqual([urlFor("a")]);
+  });
+
+  it("stops waiting for a growing buffer in the end", async () => {
+    h.attachLater = true;
+    controller.setTarget(A);
+    await advance();
+    const player = h.players[0] as FakePlayer & { bufferedPosition: number };
+    for (let i = 0; i < START_MAX_MS / 1000 + 1; i++) {
+      player.bufferedPosition += 0.5;
+      await advance(1000);
+    }
+    expect(player.released).toBe(true);
+  });
+
+  it("time moving is proof, even with no view to reveal", async () => {
+    controller.setTarget(A);
+    await advance(START_MAX_MS * 3);
+    expect(h.players).toHaveLength(1);
+    expect(h.players[0].pause).not.toHaveBeenCalled();
+    expect(playing()).toHaveLength(1);
+  });
+
+  it("leaving the post ends the wait", async () => {
+    h.attachLater = true;
+    controller.setTarget(A);
+    await advance(1000);
+    controller.setTarget(null);
+    await advance(START_MAX_MS);
+    expect(h.players).toHaveLength(1);
+    expect(h.players[0].release).not.toHaveBeenCalled();
+    expect(h.sign).toHaveBeenCalledTimes(1);
+  });
+
+  it("a signature that hangs is given up on, and its late answer is ignored", async () => {
+    let late: (() => void) | null = null;
+    h.sign.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          late = () => resolve({ url: "https://cdn.test/late.mp4", signedAt: Date.now(), maxAgeMs: 1e6 });
+        }),
+    );
+    controller.setTarget(A);
+    await advance(SIGN_MS + RETRY_MS);
+    expect(h.sign).toHaveBeenLastCalledWith(A.reel, { force: true });
+    expect(playingUrls()).toEqual([urlFor("a")]);
+    late!();
+    await advance(FADE_MS);
+    expect(h.players[0].replaceAsync).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("failures are forgiven", () => {
+  it("a post that played gets its retry back", async () => {
+    h.sign.mockResolvedValueOnce(null);
+    controller.setTarget(A);
+    await advance(RETRY_MS + FADE_MS);
+    const unmount = mountView();
+    expect(h.entry()).toMatchObject({ visible: true });
+    await advance(6_000);
+    h.players[0].emit("statusChange", { status: "error", error: { message: "x" } });
+    unmount();
+    await advance(RETRY_MS);
+    expect(playingUrls()).toEqual([urlFor("a")]);
+  });
+
+  it("after two failures the post cools down, then is tried once more", async () => {
+    h.sign.mockResolvedValue(null); // offline
+    controller.setTarget(A);
+    await advance(RETRY_MS);
+    expect(h.sign).toHaveBeenCalledTimes(2);
+    await advance(COOLDOWN_MS - 1);
+    expect(h.sign).toHaveBeenCalledTimes(2);
+    await advance(1);
+    expect(h.sign).toHaveBeenCalledTimes(3);
+    expect(h.sign).toHaveBeenLastCalledWith(A.reel, { force: true });
+    await advance(RETRY_MS * 3);
+    expect(h.sign).toHaveBeenCalledTimes(3); // one probe per cooldown
+  });
+
+  it("leaving and returning during the cooldown signs nothing, and it still ends", async () => {
+    h.sign.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    controller.setTarget(A);
+    await advance(RETRY_MS);
+    controller.setTarget(null);
+    await advance(10_000);
+    controller.setTarget(A);
+    await advance(RETRY_MS * 3);
+    expect(h.sign).toHaveBeenCalledTimes(2);
+    await advance(COOLDOWN_MS);
+    expect(playingUrls()).toEqual([urlFor("a")]);
+  });
+
+  it("forgive() clears the counts at once", async () => {
+    h.sign.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    controller.setTarget(A);
+    await advance(RETRY_MS);
+    controller.stop();
+    controller.forgive();
+    controller.setTarget(A);
+    await advance(FADE_MS);
+    expect(playingUrls()).toEqual([urlFor("a")]);
+  });
+});
+
+/** The player on the card errors. */
+const breakPlayer = () =>
+  (h.entry()!.player as unknown as FakePlayer).emit("statusChange", { status: "error", error: { message: "x" } });
+
+/** The post showed and errored once; its retry is loaded and about to be shown. */
+async function failedOnce(): Promise<FakePlayer> {
+  await play(A);
+  expect(h.entry()).toMatchObject({ visible: true });
+  breakPlayer();
+  await advance(RETRY_MS);
+  return h.players[1];
+}
+
+describe("a post that shows and then errors", () => {
+  it("reaches the cooldown instead of retrying for ever", async () => {
+    await failedOnce();
+    mountView();
+    expect(h.entry()).toMatchObject({ visible: true });
+    breakPlayer();
+    await advance(RETRY_MS * 3);
+    expect(h.players).toHaveLength(2);
+    await advance(COOLDOWN_MS);
+    expect(h.players).toHaveLength(3);
+  });
+
+  it("is not forgiven by four seconds of playback", async () => {
+    await failedOnce();
+    mountView();
+    await advance(4_000);
+    breakPlayer();
+    await advance(RETRY_MS * 3);
+    expect(h.players).toHaveLength(2);
+  });
+
+  it("is forgiven after five seconds of playback", async () => {
+    await failedOnce();
+    mountView();
+    await advance(6_000);
+    breakPlayer();
+    await advance(RETRY_MS);
+    expect(h.players).toHaveLength(3);
+  });
+
+  it("is forgiven by one full loop, however short", async () => {
+    const player = await failedOnce();
+    player.currentTime = 18;
+    mountView();
+    player.currentTime = 0; // it wrapped
+    await advance(1_000);
+    breakPlayer();
+    await advance(RETRY_MS);
+    expect(h.players).toHaveLength(3);
+  });
+});
+
+describe("a stall", () => {
+  it("that does not end after the video showed falls back to the poster and retries", async () => {
+    await play(A);
+    await advance(2_000);
+    h.stopByItself(h.players[0], "loading");
+    await advance(START_MS - 1_000);
+    expect(h.players).toHaveLength(1);
+    await advance(1_000);
+    expect(h.entry()?.visible).not.toBe(true);
+    await advance(RETRY_MS);
+    expect(h.players).toHaveLength(2);
+    expect(playingUrls()).toEqual([urlFor("a")]);
+  });
+
+  it("that is short costs nothing", async () => {
+    await play(A);
+    const player = h.players[0];
+    h.stopByItself(player, "loading");
+    await advance(2_000);
+    player.status = "readyToPlay";
+    player.emit("statusChange", { status: "readyToPlay" });
+    await advance(START_MS * 2);
+    expect(h.players).toHaveLength(1);
+    expect(h.entry()).toMatchObject({ postId: "a", visible: true });
+  });
+
+  it.each([
+    ["long after", 2_000],
+    ["right after", 500],
+  ])("that begins %s the clock moved, before anything showed, is given up on", async (_label, movedMs) => {
+    controller.setTarget(A);
+    await advance(movedMs); // no view yet, so nothing is revealed
+    h.stopByItself(h.players[0], "loading");
+    await advance(START_MS + 1_000 + RETRY_MS); // the wait can start at the next check
+    expect(h.players).toHaveLength(2);
+    expect(playingUrls()).toEqual([urlFor("a")]);
+  });
+});
+
+describe("loads that never settle", () => {
+  /** Two players, each stuck in a load that timed out. */
+  async function twoHungLoads(): Promise<void> {
+    h.holdLoads = true;
+    controller.setTarget(A);
+    await advance(LOAD_MS + RETRY_MS + LOAD_MS);
+    expect(h.players).toHaveLength(2);
+  }
+
+  it("stop new players at two, until one settles", async () => {
+    await twoHungLoads();
+    await advance(COOLDOWN_MS + 1_000);
+    expect(h.players).toHaveLength(2);
+    controller.setTarget(B);
+    await advance(1_000);
+    expect(h.players).toHaveLength(2);
+    for (const player of h.players) expect(player.release).not.toHaveBeenCalled();
+    h.loads[0].ok();
+    await advance(1_000);
+    expect(h.players).toHaveLength(3);
+    expect(h.players[0].release).toHaveBeenCalledTimes(1);
+    expect(h.players[1].release).not.toHaveBeenCalled();
+    h.loads[2].ok();
+    await advance(FADE_MS);
+    expect(playingUrls()).toEqual([urlFor("b")]);
+  });
+
+  it("do not stop a feed that was turned off and on again", async () => {
+    await twoHungLoads();
+    controller.setTarget(B);
+    await advance(1_000);
+    expect(h.players).toHaveLength(2);
+    controller.stop();
+    controller.forgive();
+    controller.setTarget(B);
+    await advance(FADE_MS);
+    expect(h.players).toHaveLength(3);
+    for (const player of h.players) expect(player.release).not.toHaveBeenCalled();
+  });
+});
+
+describe("one first frame per item (Android)", () => {
+  beforeEach(() => {
+    h.oneFramePerItem = true;
+  });
+
+  it("a recycled card reloads the item, so its new view gets a frame", async () => {
+    const unmount = await play(A);
+    expect(h.entry()).toMatchObject({ visible: true });
+    unmount();
+    await advance(FADE_MS);
+    mountView();
+    await advance(FADE_MS);
+    expect(h.entry()).toMatchObject({ postId: "a", visible: true });
+    expect(h.players[0].replaceAsync).toHaveBeenCalledTimes(2);
+    expect(h.sign).toHaveBeenLastCalledWith(A.reel, { force: false });
+    expect(playing()).toHaveLength(1);
+  });
+
+  it("a card remounted in place recovers too", async () => {
+    const unmount = await play(A);
+    unmount();
+    const remounted = mountView(); // same commit: the old entry, no new frame
+    await advance(FADE_MS);
+    remounted();
+    mountView();
+    expect(h.entry()).toMatchObject({ postId: "a", visible: true });
+  });
+
+  it("a card recycled after the athlete left it reloads on the return", async () => {
+    const unmount = await play(A);
+    controller.setTarget(null);
+    unmount();
+    await advance(FADE_MS);
+    expect(h.players[0].replaceAsync).toHaveBeenCalledTimes(1);
+    await play(A);
+    expect(h.entry()).toMatchObject({ postId: "a", visible: true });
+    expect(h.players[0].replaceAsync).toHaveBeenCalledTimes(2);
+  });
+
+  it("a stop still drops a spent item", async () => {
+    const unmount = await play(A);
+    controller.setTarget(null);
+    unmount();
+    controller.stop();
+    await advance();
+    expect(h.players[0].replaceAsync).toHaveBeenLastCalledWith(null);
+  });
+});
+
+describe("a player that stops by itself", () => {
+  it("is started again once", async () => {
+    await play(A);
+    h.stopByItself(h.players[0]);
+    expect(playingUrls()).toEqual([urlFor("a")]);
+    expect(h.players[0].play).toHaveBeenCalledTimes(2);
+    await advance(START_MAX_MS);
+    expect(h.players).toHaveLength(1);
+  });
+
+  it("is retired when it will not stay started", async () => {
+    const unmount = await play(A);
+    h.stopByItself(h.players[0]);
+    h.stopByItself(h.players[0]);
+    expect(h.players[0].play).toHaveBeenCalledTimes(2);
+    await advance(START_MS);
+    unmount();
+    await advance(RETRY_MS);
+    expect(h.players).toHaveLength(2);
+    expect(h.players[0].release).toHaveBeenCalledTimes(1);
+    expect(playingUrls()).toEqual([urlFor("a")]);
+  });
+
+  it("is left alone while buffering, and started if it comes back paused", async () => {
+    await play(A);
+    const player = h.players[0];
+    h.stopByItself(player, "loading");
+    expect(player.play).toHaveBeenCalledTimes(1);
+    player.status = "readyToPlay";
+    player.emit("statusChange", { status: "readyToPlay" });
+    expect(player.play).toHaveBeenCalledTimes(2);
+    expect(playingUrls()).toEqual([urlFor("a")]);
+  });
+
+  it("is not started when the feed paused it", async () => {
+    await play(A);
+    controller.setTarget(null);
+    h.players[0].emit("playingChange", { isPlaying: false });
+    expect(h.players[0].play).toHaveBeenCalledTimes(1);
+    controller.stop();
+    h.players[0].emit("playingChange", { isPlaying: false });
+    expect(h.players[0].play).toHaveBeenCalledTimes(1);
+    expect(playing()).toHaveLength(0);
+  });
+});
+
+describe("two controllers", () => {
+  it("an idle one never clears the other's entry", async () => {
+    await play(A);
+    const other = makeController();
+    other.stop();
+    other.dispose();
+    expect(h.entry()).toMatchObject({ postId: "a", visible: true });
+    controller.stop();
+    expect(h.entry()).toBeNull();
+  });
+});

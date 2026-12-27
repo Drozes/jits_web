@@ -15,6 +15,29 @@
 - `apps/mobile/app/(app)/(tabs)/(home)/index.tsx` is now a switch: with the flag off it draws today's Home, moved unchanged to `components/home/classic-home.tsx` (its card hooks are in `lib/dashboard/use-home-cards.ts`, its card blocks in `components/dashboard/home-cards.tsx`).
 - Small reads other code now needs: `signPublicPosters` is exported, the block store has `getBlockedIds()`, the arena store has `useHasIncomingPrompt()`, the header's numbers sheet publishes its open state (`lib/layout/header-sheet-open.ts`), and an own reel marked seen is broadcast (`lib/highlight/own-seen.ts`).
 
+### Mobile: silent in-feed playback for the Home feed (specs/home-feed 5.4)
+
+**Added**
+- `apps/mobile/lib/home-feed/autoplay/`: `useFeedAutoplay({ enabled, active, posts })` (`use-feed-autoplay.ts`) with plain scroll handlers and a ref per media box. One muted, looping player for the whole feed, moved between posts with `replaceAsync`: the post nearest the middle with 60% of its media showing plays once scrolling slows (`pick-post.ts`, `scroll-settle.ts`, `autoplay-engine.ts`, `playback-controller.ts`). It mixes with other apps' audio, does not keep the screen awake, stops on `active` false, background, Reduce Motion, flag off and sign-out, signs through the reel caches (others' reels for 900 s), and never marks a reel seen. The list calls the returned `remeasure` on its layout and content size changes.
+- `apps/mobile/components/home/feed/feed-silent-video.tsx`: `<FeedSilentVideo postId />`, drawn over the poster; only the card gaining or losing playback re-renders.
+- Dev only: `elorated://settings/feed-autoplay-stress` (`apps/mobile/dev-stress/`, inert in release bundles) and the runner `tools/qa/feed-autoplay-stress/`.
+- DESIGN.md and `design/system/project/Motion.md`: the "Feed silent video" motion registry row (owner decision 2026-12-23).
+
+**Fixed (review round 1)**
+- A start that hangs is recovered: a player told to play whose clock never moves is retired after 6 s (up to 20 s while its buffer grows) and the post retried on a fresh one; a signature gives up after 10 s. A player that pauses by itself is started again once.
+- A failed post is no longer locked until sign-out: after its retry it cools down for 30 s, and a post that played, or a feed that comes back, starts over.
+- Android sends one first frame per media item, so a recycled or remounted card now reloads the item instead of playing behind its poster.
+- A post that leaves the screen without a scroll is stopped (`remeasure`, plus a check every second while a post is wanted), one card that never answers its measure no longer stops the rest, an idle instance no longer clears another's entry, and a blur pauses in its own commit (layout effect).
+
+**Fixed (review round 2)**
+- A video that stops to buffer after showing and does not come back falls back to its poster and is retried, instead of staying on a frozen frame.
+- A post that shows and then errors every time now reaches the cooldown: its failures clear only after 5 s of playback or a full loop.
+- At most two loads may stay unsettled before the feed stops making new players, until one settles or the feed comes back.
+- A look never moves off the playing post before that post's own card has answered its measure; if no card answers, the video stops.
+
+**Known gap**
+- Low Power Mode and Data Saver are not detected (neither has a JavaScript signal without a new native module), so the silent video still plays in them.
+
 ### Mobile: staff-only background upload lab (epic jits-oibe, bead jits-oibe.4)
 
 **Added**
