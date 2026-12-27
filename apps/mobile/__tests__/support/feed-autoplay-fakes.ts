@@ -19,9 +19,15 @@
  * - `audioStall`: the same frozen clock, but only while the item's audio
  *   track is selected (every new item starts selected, as on iOS).
  * - `audioTrack = null`: recorded in `deselects` with the item then attached
- *   (null: none, where iOS does nothing). `deselectStop` makes a player told
- *   to play stop for a moment, as iOS can: "loading" and "readyToPlay" come
- *   back by themselves, "paused" stays until play().
+ *   (null: none, where iOS does nothing). `deselectStop` makes a deselect
+ *   stop a playing item, as iOS can, a moment after the call: "loading" and
+ *   "readyToPlay" come back by themselves, "paused" stays until play().
+ *   "silent" drops the play intent of a player already told to play, with no
+ *   event at all.
+ * - `playFirstDelayMs`: an `attachLater` item that arrives on a player already
+ *   told to play, its audio track selected, is ready only that much later.
+ * - `earlyPlays`: play() calls made before the current load's item was both
+ *   attached and deselected.
  * - `oneFramePerItem`: Android sends one first-frame event per media item,
  *   whichever view is attached (`renderFrame`).
  * - `stopByItself()`: the player pauses without being asked.
@@ -82,7 +88,11 @@ export interface Harness {
   bufferGrowth: number;
   unfreezeAfterMs: number | null;
   audioStall: boolean;
-  deselectStop: "loading" | "readyToPlay" | "paused" | null;
+  deselectStop: "loading" | "readyToPlay" | "paused" | "silent" | null;
+  playFirstDelayMs: number | null;
+  earlyPlays: number;
+  /** The item of the player's latest load is on it. */
+  isAttached: (player: FakePlayer) => boolean;
   deselectThrows: boolean;
   deselects: { player: FakePlayer; uri: string | null }[];
   oneFramePerItem: boolean;
@@ -118,6 +128,9 @@ export function createHarness(): Harness {
   const loaded = new Map<FakePlayer, number>();
   const framed = new Map<FakePlayer, number>();
   const wedged = new Set<FakePlayer>();
+  /** For each player's latest load: its item arrived, and was deselected. */
+  const attached = new Set<FakePlayer>();
+  const silenced = new Set<FakePlayer>();
   const harness: Harness = {
     players: [],
     loads: [],
@@ -131,6 +144,9 @@ export function createHarness(): Harness {
     unfreezeAfterMs: null,
     audioStall: false,
     deselectStop: null,
+    playFirstDelayMs: null,
+    earlyPlays: 0,
+    isAttached: (player) => attached.has(player),
     deselectThrows: false,
     deselects: [],
     oneFramePerItem: false,
@@ -165,15 +181,21 @@ export function createHarness(): Harness {
       let buffered = 0;
       let growth = 0;
       let arrivedAt = Date.now();
+      let loads = 0;
       player.replaceAsync = jest.fn((source: { uri: string } | null) => {
         if (player.released) throw new Error("replaceAsync on a released player");
         if (inFlight > 0) throw new Error("two loads in flight on one player");
         inFlight += 1;
+        const load = ++loads;
+        attached.delete(player);
+        silenced.delete(player);
         return new Promise<void>((resolve, reject) => {
           const later = harness.attachLater && source !== null;
           const arrive = () => {
-            if (player.released) return;
+            // A newer load has replaced this one before it got here.
+            if (player.released || load !== loads) return;
             player.source = source;
+            if (source) attached.add(player);
             if (source) {
               loaded.set(player, (loaded.get(player) ?? 0) + 1);
               player.currentTime = 0;
@@ -192,15 +214,22 @@ export function createHarness(): Harness {
               buffered = 0;
               arrivedAt = Date.now();
               growth = harness.bufferGrowth;
-              player.status = "readyToPlay";
-              if (wedged.has(player)) player.buffering = true;
-              else if (later) player.buffering = false;
-              player.emit("sourceLoad", { videoSource: source });
-              // play() was called before the item arrived: it starts now.
-              if (later && player.wantsPlay && !player.buffering) {
-                player.playing = true;
-                player.emit("playingChange", { isPlaying: true });
-              }
+              const ready = () => {
+                if (player.released || load !== loads) return;
+                player.status = "readyToPlay";
+                if (wedged.has(player)) player.buffering = true;
+                else if (later) player.buffering = false;
+                player.emit("sourceLoad", { videoSource: source });
+                // play() was called before the item arrived: it starts now.
+                if (later && player.wantsPlay && !player.buffering) {
+                  player.playing = true;
+                  player.emit("playingChange", { isPlaying: true });
+                }
+              };
+              if (later && player.wantsPlay && harness.playFirstDelayMs !== null) {
+                player.status = "loading";
+                setTimeout(ready, harness.playFirstDelayMs);
+              } else ready();
             } else {
               player.releases += 1;
               player.playing = false;
@@ -238,15 +267,24 @@ export function createHarness(): Harness {
         set: (value: unknown) => {
           if (player.released) throw new Error("audioTrack set on a released player");
           if (value !== null) throw new Error("the feed only ever deselects");
+          if (attached.has(player)) silenced.add(player);
           if (harness.deselectThrows) throw new Error("audioTrack threw");
           const uri = player.source?.uri ?? null;
           harness.deselects.push({ player, uri });
           if (uri === null) return;
           if (harness.audioStall && !stuck) (player as FakePlayer & { frozen?: boolean }).frozen = false;
           const stop = harness.deselectStop;
-          if (!stop || !player.wantsPlay) return;
-          // Events reach JS after the call returns.
+          if (!stop) return;
+          if (stop === "silent") {
+            if (!player.wantsPlay) return;
+            void player.currentTime;
+            player.playing = false;
+            player.wantsPlay = false;
+            return;
+          }
+          // The stop lands, and its events reach JS, after the call returns.
           setTimeout(() => {
+            if (!player.wantsPlay) return;
             if (stop === "paused") {
               harness.stopByItself(player);
               return;
@@ -273,6 +311,7 @@ export function createHarness(): Harness {
       player.play = jest.fn(() => {
         if (player.released) throw new Error("play on a released player");
         void player.currentTime; // nothing played while it was paused
+        if (!silenced.has(player)) harness.earlyPlays += 1;
         play();
       });
       const release = player.release;

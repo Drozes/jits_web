@@ -19,10 +19,12 @@
  *   move behind a poster, when an event the reveal waits for never comes
  *   (Android can hold its first frame back for good). The start watch ends
  *   only once the clock moves and the video shows.
- * - The feed is silent, so no item keeps its audio track selected: a system
- *   with unwell audio can hold such a clip at 0, muted or not. iOS takes this
- *   per item, once attached, and can stop for a moment when a player already
- *   told to play loses the track. That stop is ours, not the player's.
+ * - The feed is silent, so no item is ever played with its audio track
+ *   selected: a system with unwell audio can hold such a clip at 0, muted or
+ *   not. iOS takes this per item, once attached, so `play()` waits for the
+ *   item's `sourceLoad` and follows the deselect. Each load waits for its
+ *   own: no first play, return or restart goes ahead of it, and the start
+ *   watch gives up a load whose `sourceLoad` never comes.
  * - A load that never settles keeps its player unreleased; after two of
  *   those no new player is made until one settles, one has been out for
  *   60 s, or the feed comes back. With four still out, none is made whatever
@@ -52,7 +54,7 @@ export const SIGN_TIMEOUT_MS = 10_000;
 export const START_CHECK_MS = 1000;
 /** A player that plays this long while its view still shows nothing has failed. */
 export const SHOW_TIMEOUT_MS = 4_000;
-/** A stop this soon after dropping the audio of a playing item is taken as caused by it. */
+/** One stop this soon after dropping the wanted item's audio is taken as caused by it. */
 export const DESELECT_STOP_MS = 2_000;
 /** A native view can still be unmounting after React's cleanup ran. */
 export const RELEASE_DELAY_MS = 500;
@@ -131,7 +133,10 @@ export class FeedPlaybackController implements FeedPlaybackControls {
   private loading: Item | null = null;
   private busy = false;
   private epoch = 0;
+  /** This load's item is attached and has lost its audio track: it may play. */
   private sourceSeen = false;
+  /** A `sourceLoad` of the item before may still arrive under the same URL. */
+  private echo = false;
   private frameSeen = false;
 
   private want: Want | null = null;
@@ -152,7 +157,7 @@ export class FeedPlaybackController implements FeedPlaybackControls {
   /** For the loaded item: it was already started again, or stopped to buffer. */
   private restarted = false;
   private stalled = false;
-  /** Until then, a stop may come from dropping the audio track. */
+  /** Until then, one stop may come from dropping the audio track. */
   private ownStopUntil = 0;
 
   private readonly failures = new Map<string, { count: number; at: number }>();
@@ -335,7 +340,7 @@ export class FeedPlaybackController implements FeedPlaybackControls {
     this.publish({ ...this.entry, visible: false });
   }
 
-  /** The player holds the wanted item: give it to the card and play. */
+  /** The player holds the wanted item: give it to the card, and play once it has loaded. */
   private show(): void {
     const player = this.player;
     const item = this.item;
@@ -344,13 +349,21 @@ export class FeedPlaybackController implements FeedPlaybackControls {
     if (!this.entry || this.entry.postId !== item.postId || this.entry.epoch !== this.epoch) {
       this.publish({ postId: item.postId, player, epoch: this.epoch, visible: false, controls: this });
     }
+    this.watchStart(player, item.key);
+    this.start();
+  }
+
+  /** The one first `play()`: never before the loaded item lost its audio track. */
+  private start(): void {
+    const { player, item, entry } = this;
+    if (!this.sourceSeen || !player || !item || this.want?.key !== item.key) return;
+    if (entry?.player !== player || entry.postId !== item.postId || entry.epoch !== this.epoch) return;
     try {
       player.play();
     } catch {
       this.fail(item.key, "play threw");
       return;
     }
-    this.watchStart(player, item.key);
     this.reveal();
   }
 
@@ -429,8 +442,11 @@ export class FeedPlaybackController implements FeedPlaybackControls {
 
   /** The player holds the wanted item but stopped without being asked. */
   private resume(player: VideoPlayer, key: string): void {
-    // A stop we caused does not spend the one restart.
+    // Nothing was told to play yet: `sourceLoad` does that.
+    if (!this.sourceSeen) return;
+    // One stop we caused does not spend the one restart.
     const ours = Date.now() < this.ownStopUntil;
+    if (ours) this.ownStopUntil = 0;
     const first = !this.restarted && !ours;
     if (first) this.restarted = true;
     if (first || ours) safely(() => player.play());
@@ -440,7 +456,7 @@ export class FeedPlaybackController implements FeedPlaybackControls {
 
   /** Deselects the attached item's audio track, so it is never played. */
   private dropAudio(player: VideoPlayer): void {
-    // Set only once the item is the one told to play (show() ran before it attached).
+    // Only for the wanted item, which is about to play or already does.
     if (this.item && this.want?.key === this.item.key) this.ownStopUntil = Date.now() + DESELECT_STOP_MS;
     safely(() => {
       player.audioTrack = null;
@@ -495,6 +511,8 @@ export class FeedPlaybackController implements FeedPlaybackControls {
     // The request stays: a load that settles, or the feed coming back, takes it.
     const full = this.unsettled.size >= MAX_UNSETTLED_LOADS || this.pendingLoads.size >= MAX_PENDING_PLAYERS;
     if (next && !this.player && full) return;
+    // A player left playing would start the new item as it attaches, audio track and all.
+    this.pause();
     let player: VideoPlayer;
     try {
       player = this.player ?? this.create();
@@ -504,6 +522,8 @@ export class FeedPlaybackController implements FeedPlaybackControls {
     }
     this.request = null;
     this.busy = true;
+    // Spent or stale, the item before had not reported: its report would pass for this load's.
+    this.echo = next !== null && !this.sourceSeen && this.item?.url === next.url;
     this.loading = next;
     this.item = null;
     this.sourceSeen = false;
@@ -640,9 +660,11 @@ export class FeedPlaybackController implements FeedPlaybackControls {
           if (player !== this.player) return;
           const expected = (this.loading ?? this.item)?.url;
           if (!expected || sourceUri(videoSource) !== expected) return;
-          this.dropAudio(player); // before reveal(): the item is attached now
+          // Both platforms report a new item only after its load settled.
+          if (this.loading && this.echo) return;
+          this.dropAudio(player); // before play(): the item is attached now
           this.sourceSeen = true;
-          this.reveal();
+          this.start();
         }),
       ),
       player.addListener(

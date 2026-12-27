@@ -394,7 +394,13 @@ describe("a long random run", () => {
     alive.current = false;
   });
 
-  it.each([1, 7, 1337, 20261219])("holds the invariants over 3000 events (seed %i)", async (seed) => {
+  const SEEDS = [1, 7, 1337, 20261219];
+
+  it.each([
+    ...SEEDS.map((seed) => [seed, "items attached as their loads settle"] as const),
+    ...SEEDS.map((seed) => [seed, "items often attached after, as on iOS"] as const),
+  ])("holds the invariants over 3000 events (seed %i, %s)", async (seed, order) => {
+    const late = order === "items often attached after, as on iOS";
     const run = (alive = { current: true });
     // Its own harness and controller, never the shared ones the next test replaces.
     const h = createHarness();
@@ -453,6 +459,8 @@ describe("a long random run", () => {
         expect((entry.player as any).playing).toBe(true);
       }
       expect({ step, releasedWhileHeld: h.releasedWhileHeld }).toEqual({ step, releasedWhileHeld: 0 });
+      // Nothing is ever told to play with its audio track still selected.
+      expect({ step, earlyPlays: h.earlyPlays }).toEqual({ step, earlyPlays: 0 });
     };
 
     for (let i = 0; i < 3000 && run.current; i++) {
@@ -495,8 +503,12 @@ describe("a long random run", () => {
           const kind = int(3);
           if (kind === 0) player.emit("statusChange", { status: "error", error: { message: "x" } });
           else if (kind === 1) player.emit("playingChange", { isPlaying: player.playing });
-          else player.emit("sourceLoad", { videoSource: player.source });
+          else if (h.isAttached(player)) player.emit("sourceLoad", { videoSource: player.source });
         }
+      } else if (late && roll < 77) {
+        step += " attach";
+        h.attach();
+        h.attachLater = random() < 0.5;
       } else if (roll < 79) {
         step += " recycle view";
         view?.();
@@ -528,8 +540,10 @@ describe("a long random run", () => {
     // Everything settles: the last wish plays, on the one live player.
     holdSigns = false;
     h.holdLoads = false;
+    h.attachLater = false;
     signs.splice(0).forEach((s) => s());
     h.loads.splice(0).forEach((load) => load.ok());
+    h.attach();
     controller.reset();
     h.sign.mockImplementation(async (reel) => ({
       url: `https://cdn.test/${reel.highlightId}.mp4`,
@@ -545,7 +559,7 @@ describe("a long random run", () => {
     h.entry()?.controls.firstFrame(h.entry()!.epoch);
     check("settled");
     expect(h.entry()).toMatchObject({ postId: "c", visible: true });
-    expect(played).toBeGreaterThan(50);
+    expect(played).toBeGreaterThan(late ? 20 : 50);
 
     controller.dispose();
     await advance();

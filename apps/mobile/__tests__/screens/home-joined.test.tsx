@@ -173,7 +173,7 @@ import { __resetArenaStoreForTests, IDLE_ARENA_STATE, publishArenaState } from "
 import { runHighlightStoreResets } from "@/lib/highlight/reset-registry";
 import { __resetBlocksForTests } from "@/lib/moderation/block-store";
 import { captureAppState } from "../support/app-state";
-import { fakePlayers, resetFakeVideo } from "../support/fake-expo-video";
+import { fakePlayers, fakeVideoOptions, resetFakeVideo } from "../support/fake-expo-video";
 import { rawPage } from "../support/home-feed";
 
 const mockPage = () =>
@@ -253,6 +253,8 @@ beforeEach(async () => {
   (AppState as { currentState: string }).currentState = "active";
   jest.spyOn(console, "warn").mockImplementation(() => {});
   resetFakeVideo();
+  // The feed plays an item only once it reports it loaded, as the native player does.
+  fakeVideoOptions.sourceLoadOnReplace = true;
   mockRpc.mockClear();
   mockPush.mockClear();
   locationCalls().forEach((call) => call.mockClear());
