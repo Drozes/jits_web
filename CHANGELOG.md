@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Mobile: silent video of the new Home never plays an audio track (spec `specs/home-feed/spec.md` 5.4)
+
+**Fixed** (all behind `get_home_flags().feed`, before release)
+- The feed player deselects each clip's audio track (and stays muted), so an unwell system audio service is less likely to leave a clip stuck on its first frame. The momentary stop iOS can make for this is not counted as a failure.
+- A clip waiting on a stalled network is no longer thrown away about 4 s after it started moving while its download is still progressing.
+
 ### Mobile: review fixes on the new Home (spec `specs/home-feed/spec.md` 5.3)
 
 **Fixed** (all behind `get_home_flags().feed`, before release)

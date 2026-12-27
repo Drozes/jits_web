@@ -13,6 +13,15 @@
  * - `frozenClock`: the item loads, its view renders a frame and the player
  *   reports playing, but `currentTime` stays at 0 (seen with AVPlayer on an
  *   item with an audio track); the player that took it stays frozen.
+ *   `bufferGrowth` lets its buffer grow meanwhile, as a download does, and
+ *   `unfreezeAfterMs` lets its clock start by itself that long after the
+ *   item arrived.
+ * - `audioStall`: the same frozen clock, but only while the item's audio
+ *   track is selected (every new item starts selected, as on iOS).
+ * - `audioTrack = null`: recorded in `deselects` with the item then attached
+ *   (null: none, where iOS does nothing). `deselectStop` makes a player told
+ *   to play stop for a moment, as iOS can: "loading" and "readyToPlay" come
+ *   back by themselves, "paused" stays until play().
  * - `oneFramePerItem`: Android sends one first-frame event per media item,
  *   whichever view is attached (`renderFrame`).
  * - `stopByItself()`: the player pauses without being asked.
@@ -69,6 +78,13 @@ export interface Harness {
   attach: () => void;
   neverPlays: boolean;
   frozenClock: boolean;
+  /** Seconds of media buffered per second, from the item's arrival. */
+  bufferGrowth: number;
+  unfreezeAfterMs: number | null;
+  audioStall: boolean;
+  deselectStop: "loading" | "readyToPlay" | "paused" | null;
+  deselectThrows: boolean;
+  deselects: { player: FakePlayer; uri: string | null }[];
   oneFramePerItem: boolean;
   /** What a mounted view reports: a frame of the entry's item (see `oneFramePerItem`). */
   renderFrame: (entry: FeedPlaybackEntry) => void;
@@ -111,6 +127,12 @@ export function createHarness(): Harness {
     attachLater: false,
     neverPlays: false,
     frozenClock: false,
+    bufferGrowth: 0,
+    unfreezeAfterMs: null,
+    audioStall: false,
+    deselectStop: null,
+    deselectThrows: false,
+    deselects: [],
     oneFramePerItem: false,
     attach: () => unattached.splice(0).forEach((arrive) => arrive()),
     renderFrame: (entry) => {
@@ -139,6 +161,10 @@ export function createHarness(): Harness {
     createPlayer: () => {
       const player = createVideoPlayer(null);
       let inFlight = 0;
+      let stuck = false;
+      let buffered = 0;
+      let growth = 0;
+      let arrivedAt = Date.now();
       player.replaceAsync = jest.fn((source: { uri: string } | null) => {
         if (player.released) throw new Error("replaceAsync on a released player");
         if (inFlight > 0) throw new Error("two loads in flight on one player");
@@ -152,7 +178,20 @@ export function createHarness(): Harness {
               loaded.set(player, (loaded.get(player) ?? 0) + 1);
               player.currentTime = 0;
               if (harness.neverPlays) wedged.add(player);
-              if (harness.frozenClock) (player as FakePlayer & { frozen?: boolean }).frozen = true;
+              if (harness.frozenClock) {
+                stuck = true;
+                if (harness.unfreezeAfterMs !== null) {
+                  setTimeout(() => {
+                    void player.currentTime; // nothing played while it was frozen
+                    stuck = false;
+                    (player as FakePlayer & { frozen?: boolean }).frozen = false;
+                  }, harness.unfreezeAfterMs);
+                }
+              }
+              (player as FakePlayer & { frozen?: boolean }).frozen = stuck || harness.audioStall;
+              buffered = 0;
+              arrivedAt = Date.now();
+              growth = harness.bufferGrowth;
               player.status = "readyToPlay";
               if (wedged.has(player)) player.buffering = true;
               else if (later) player.buffering = false;
@@ -185,7 +224,51 @@ export function createHarness(): Harness {
         });
       });
       withClock(player);
-      (player as FakePlayer & { bufferedPosition: number }).bufferedPosition = 0;
+      Object.defineProperty(player, "bufferedPosition", {
+        configurable: true,
+        get: () => buffered + (growth * (Date.now() - arrivedAt)) / 1000,
+        set: (value: number) => {
+          buffered = value;
+          growth = 0;
+        },
+      });
+      Object.defineProperty(player, "audioTrack", {
+        configurable: true,
+        get: () => null,
+        set: (value: unknown) => {
+          if (player.released) throw new Error("audioTrack set on a released player");
+          if (value !== null) throw new Error("the feed only ever deselects");
+          if (harness.deselectThrows) throw new Error("audioTrack threw");
+          const uri = player.source?.uri ?? null;
+          harness.deselects.push({ player, uri });
+          if (uri === null) return;
+          if (harness.audioStall && !stuck) (player as FakePlayer & { frozen?: boolean }).frozen = false;
+          const stop = harness.deselectStop;
+          if (!stop || !player.wantsPlay) return;
+          // Events reach JS after the call returns.
+          setTimeout(() => {
+            if (stop === "paused") {
+              harness.stopByItself(player);
+              return;
+            }
+            void player.currentTime;
+            player.status = stop;
+            player.playing = false;
+            player.emit("playingChange", { isPlaying: false });
+            setTimeout(() => {
+              if (player.released || !player.wantsPlay) return;
+              void player.currentTime;
+              // iOS reports the status first, while it still is not playing.
+              if (player.status !== "readyToPlay") {
+                player.status = "readyToPlay";
+                player.emit("statusChange", { status: "readyToPlay" });
+              }
+              player.playing = true;
+              player.emit("playingChange", { isPlaying: true });
+            }, 50);
+          }, 10);
+        },
+      });
       const play = player.play;
       player.play = jest.fn(() => {
         if (player.released) throw new Error("play on a released player");

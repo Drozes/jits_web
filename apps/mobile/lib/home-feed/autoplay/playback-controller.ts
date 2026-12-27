@@ -19,6 +19,10 @@
  *   move behind a poster, when an event the reveal waits for never comes
  *   (Android can hold its first frame back for good). The start watch ends
  *   only once the clock moves and the video shows.
+ * - The feed is silent, so no item keeps its audio track selected: a system
+ *   with unwell audio can hold such a clip at 0, muted or not. iOS takes this
+ *   per item, once attached, and can stop for a moment when a player already
+ *   told to play loses the track. That stop is ours, not the player's.
  * - A load that never settles keeps its player unreleased; after two of
  *   those no new player is made until one settles, one has been out for
  *   60 s, or the feed comes back. With four still out, none is made whatever
@@ -46,8 +50,10 @@ export const LOAD_TIMEOUT_MS = 15_000;
 export const SIGN_TIMEOUT_MS = 10_000;
 /** How often a player told to play is checked for a moving clock. */
 export const START_CHECK_MS = 1000;
-/** A clock that moves this long while its view still shows nothing has failed. */
+/** A player that plays this long while its view still shows nothing has failed. */
 export const SHOW_TIMEOUT_MS = 4_000;
+/** A stop this soon after dropping the audio of a playing item is taken as caused by it. */
+export const DESELECT_STOP_MS = 2_000;
 /** A native view can still be unmounting after React's cleanup ran. */
 export const RELEASE_DELAY_MS = 500;
 /** Attempts per post: the first and one retry. */
@@ -146,6 +152,8 @@ export class FeedPlaybackController implements FeedPlaybackControls {
   /** For the loaded item: it was already started again, or stopped to buffer. */
   private restarted = false;
   private stalled = false;
+  /** Until then, a stop may come from dropping the audio track. */
+  private ownStopUntil = 0;
 
   private readonly failures = new Map<string, { count: number; at: number }>();
   /** Player errors per post since the feed came back: playing on does not clear these. */
@@ -349,7 +357,8 @@ export class FeedPlaybackController implements FeedPlaybackControls {
   /**
    * The player should be playing `key`: unless its clock moves and, where a
    * view renders it, the video shows soon after, it is retired. A growing
-   * buffer earns more time, up to a limit.
+   * buffer earns more time, up to a limit. The limit on showing counts only
+   * while it plays: a stall is bounded by the other two.
    */
   private watchStart(player: VideoPlayer, key: string): void {
     this.clearTimer("startTimer");
@@ -364,6 +373,7 @@ export class FeedPlaybackController implements FeedPlaybackControls {
       const time = reading(player, "currentTime");
       const now = Date.now();
       const shown = this.entry?.player === player && this.entry.visible;
+      if (!player.playing) showBy = null; // stalled: counted again when the clock next moves
       if (time > from) {
         if (player.playing) {
           // It plays, and it shows (or there is no view to show it on).
@@ -419,13 +429,22 @@ export class FeedPlaybackController implements FeedPlaybackControls {
 
   /** The player holds the wanted item but stopped without being asked. */
   private resume(player: VideoPlayer, key: string): void {
-    const first = !this.restarted;
-    if (first) {
-      this.restarted = true;
-      safely(() => player.play());
-    }
+    // A stop we caused does not spend the one restart.
+    const ours = Date.now() < this.ownStopUntil;
+    const first = !this.restarted && !ours;
+    if (first) this.restarted = true;
+    if (first || ours) safely(() => player.play());
     // A stop after the video showed is timed from the stop.
     if (!this.startTimer || (first && this.entry?.visible)) this.watchStart(player, key);
+  }
+
+  /** Deselects the attached item's audio track, so it is never played. */
+  private dropAudio(player: VideoPlayer): void {
+    // Set only once the item is the one told to play (show() ran before it attached).
+    if (this.item && this.want?.key === this.item.key) this.ownStopUntil = Date.now() + DESELECT_STOP_MS;
+    safely(() => {
+      player.audioTrack = null;
+    });
   }
 
   private sign(key: string, post: AutoplayPost, force: boolean): void {
@@ -491,6 +510,7 @@ export class FeedPlaybackController implements FeedPlaybackControls {
     this.frameSeen = false;
     this.restarted = false;
     this.stalled = false;
+    this.ownStopUntil = 0;
     this.clearTimer("startTimer");
     this.clearTimer("proofTimer");
     this.epoch += 1;
@@ -620,6 +640,7 @@ export class FeedPlaybackController implements FeedPlaybackControls {
           if (player !== this.player) return;
           const expected = (this.loading ?? this.item)?.url;
           if (!expected || sourceUri(videoSource) !== expected) return;
+          this.dropAudio(player); // before reveal(): the item is attached now
           this.sourceSeen = true;
           this.reveal();
         }),

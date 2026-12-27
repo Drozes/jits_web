@@ -245,6 +245,90 @@ describe("a start that only looks like one", () => {
   });
 });
 
+describe("a stall behind a view with no frame yet", () => {
+  /** Plays long enough to start the limit on showing, then the network stops. */
+  async function stallBeforeTheFrame(): Promise<FakePlayer> {
+    controller.setTarget(A);
+    await advance(FADE_MS);
+    const entry = h.entry()!;
+    const player = entry.player as unknown as FakePlayer;
+    entry.controls.bindView(entry.player);
+    await advance(1_500);
+    h.stopByItself(player, "loading");
+    return player;
+  }
+
+  /** A mounted view holds the release back, so retiring shows in what is published. */
+  const inUse = (player: FakePlayer) => h.entry()?.player === (player as unknown);
+
+  function comeBack(player: FakePlayer): void {
+    void player.currentTime;
+    player.status = "readyToPlay";
+    player.playing = true;
+    player.emit("statusChange", { status: "readyToPlay" });
+    player.emit("playingChange", { isPlaying: true });
+  }
+
+  it("with nothing buffering is left to the 6 s limit, not the 4 s one", async () => {
+    const player = await stallBeforeTheFrame();
+    await advance(SHOW_MS + 1_000);
+    expect(inUse(player)).toBe(true);
+    await advance(START_MS - SHOW_MS + 1_000);
+    expect(inUse(player)).toBe(false);
+  });
+
+  it("with a growing buffer keeps the download, and the video then shows", async () => {
+    const player = await stallBeforeTheFrame();
+    for (let second = 1; second <= 10; second += 1) {
+      (player as unknown as { bufferedPosition: number }).bufferedPosition = second;
+      await advance(1_000);
+    }
+    expect(inUse(player)).toBe(true);
+    comeBack(player);
+    await advance(2_000);
+    h.renderFrame(h.entry()!);
+    expect(h.entry()).toMatchObject({ visible: true });
+    await advance(START_MS);
+    expect(h.players).toHaveLength(1);
+  });
+
+  it("still needs a frame once the clock moves again, 4 s from then", async () => {
+    const player = await stallBeforeTheFrame();
+    await advance(3_000);
+    comeBack(player);
+    await advance(SHOW_MS - 500);
+    expect(inUse(player)).toBe(true);
+    await advance(2_000);
+    expect(inUse(player)).toBe(false);
+  });
+});
+
+describe("a clock stuck at zero, closer to native", () => {
+  it("is retired at the longest wait even while its buffer grows", async () => {
+    h.frozenClock = true;
+    h.bufferGrowth = 1;
+    const unmount = await play(A);
+    await advance(START_MAX_MS - 2_000);
+    expect(h.entry()).toMatchObject({ postId: "a", visible: true });
+    await advance(2_000);
+    expect(h.entry()).toBeNull();
+    unmount();
+    await advance(RETRY_MS);
+    expect(h.players[0].release).toHaveBeenCalledTimes(1);
+  });
+
+  it("is kept when it starts by itself after 5 s", async () => {
+    h.frozenClock = true;
+    h.unfreezeAfterMs = 5_000;
+    await play(A);
+    await advance(START_MAX_MS + RETRY_MS);
+    expect(h.players).toHaveLength(1);
+    expect(h.players[0].release).not.toHaveBeenCalled();
+    expect(h.players[0].currentTime).toBeGreaterThan(1);
+    expect(h.entry()).toMatchObject({ postId: "a", visible: true });
+  });
+});
+
 describe("failures are forgiven", () => {
   it("a post that played gets its retry back", async () => {
     h.sign.mockResolvedValueOnce(null);

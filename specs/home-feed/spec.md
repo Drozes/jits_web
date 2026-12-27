@@ -139,6 +139,9 @@ The strip is directly under the header when no banner or card shows.
 
 - One shared expo-video player for the whole feed. When scrolling slows or stops, the post nearest the middle with at least 60 percent of its media visible plays muted and looped after a short settle delay; the poster stays until a frame is on screen. Never more than one video; nothing plays while Home is unfocused, the app is in the background, the viewer or a sheet is open, Reduce Motion is on, Low Power Mode or Data Saver is on when detectable without a new native module, or the flag is off.
 - It must never interrupt the person's music (audio session) and never keeps the screen awake.
+- The feed player also never selects a clip's audio track (`audioTrack = null`, as well as muted), because an unwell system audio service can hold a clip with a selected track at 0. Android takes this once per player. iOS takes it per item, once the item is attached; it can stop for a moment if already told to play, which does not count against the clip. The full screen viewer and every other player keep their sound.
+- A clip that shows nothing is given 4 s of playing for its first frame. A stall does not count against that; it is bounded by the 6 s without progress and 20 s limits.
+- Phone check (the audio session): expo-video sets the shared iOS audio category to playback on every play and pause (`ios/VideoManager.swift`), and dropping the audio track does not prevent that. With a video playing in the feed, go straight to the match camera, record, and confirm the recording has sound. Repeat a few times, including one tap while a clip is just starting.
 - Playing silently does not mark a highlight watched.
 - Signed URLs reuse the existing caches and limits. A failed play keeps the poster and stays quiet.
 - Real-world safety: a previous video release crashed in production from player handling (see `reel-player-pool`), so player lifetime needs tests and a simulator stress run.
