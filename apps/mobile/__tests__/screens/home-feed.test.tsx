@@ -1,0 +1,619 @@
+/**
+ * The new Home (specs/home-feed 5, 5.1, 5.3) through the Home route: the
+ * flag switch, the feed list, paging, held-back posts, blocks, seen marks,
+ * both scopes, sign-out and the two seams (strip, silent playback).
+ */
+import * as React from "react";
+import { AppState } from "react-native";
+import { act, fireEvent, render, within } from "@testing-library/react-native";
+
+const mockPush = jest.fn();
+const mockFocusCallbacks: (() => undefined | (() => void))[] = [];
+jest.mock("expo-router", () => ({
+  useRouter: () => ({ push: mockPush, replace: jest.fn(), navigate: jest.fn() }),
+  router: { push: (...a: unknown[]) => mockPush(...a) },
+  useFocusEffect: (cb: () => undefined | (() => void)) => {
+    const R = require("react");
+    R.useEffect(() => {
+      mockFocusCallbacks.push(cb);
+      return cb();
+    }, [cb]);
+  },
+}));
+jest.mock("lucide-react-native", () => {
+  const RN = require("react-native");
+  const R = require("react");
+  const stub = () => R.createElement(RN.View, { testID: "icon" });
+  return new Proxy({}, { get: (_t, prop: string) => (prop === "__esModule" ? true : stub) });
+});
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+  SafeAreaProvider: ({ children }: { children: React.ReactNode }) => children,
+}));
+jest.mock("@/components/notifications/notification-bell", () => ({ NotificationBell: () => null }));
+jest.mock("@/components/dashboard/recent-activity-section", () => ({
+  RecentActivitySection: () => {
+    const R = require("react");
+    const RN = require("react-native");
+    return R.createElement(RN.Text, null, "RecentActivitySection");
+  },
+}));
+jest.mock("expo-image", () => {
+  const R = require("react");
+  const RN = require("react-native");
+  return { Image: (props: Record<string, unknown>) => R.createElement(RN.View, props) };
+});
+
+// Mount every row: the list's window would otherwise leave the last ones out.
+jest.mock("@/lib/matches/feed-list-tuning", () => ({ FEED_LIST_TUNING: { initialNumToRender: 50 } }));
+
+// The two seams other slices fill.
+const mockStripProps = jest.fn();
+jest.mock("@/components/home/mat-strip/home-mat-strip", () => ({
+  HomeMatStrip: (props: Record<string, unknown>) => {
+    const R = require("react");
+    const RN = require("react-native");
+    mockStripProps(props);
+    return R.createElement(RN.View, { testID: "home-mat-strip" });
+  },
+}));
+const mockAutoplay = jest.fn();
+const mockRegisterMedia = jest.fn(() => () => {});
+jest.mock("@/lib/home-feed/autoplay/use-feed-autoplay", () => {
+  const value = {
+    onScroll: jest.fn(),
+    onScrollBeginDrag: jest.fn(),
+    onScrollEndDrag: jest.fn(),
+    onMomentumScrollEnd: jest.fn(),
+    registerMedia: () => mockRegisterMedia(),
+  };
+  return {
+    useFeedAutoplay: (opts: unknown) => {
+      mockAutoplay(opts);
+      return value;
+    },
+  };
+});
+jest.mock("@/components/home/feed/feed-silent-video", () => ({
+  FeedSilentVideo: ({ postId }: { postId: string }) => {
+    const R = require("react");
+    const RN = require("react-native");
+    return R.createElement(RN.View, { testID: `silent-video-${postId}` });
+  },
+}));
+const mockOpenReel = jest.fn();
+jest.mock("@/components/reels/open-reel", () => ({
+  ...jest.requireActual("@/components/reels/open-reel"),
+  openReelFromLane: (...a: unknown[]) => mockOpenReel(...a),
+}));
+
+// ---- server ----
+let mockFlags: unknown;
+const mockFeed = jest.fn();
+jest.mock("@/lib/supabase/client", () => ({
+  supabase: {
+    rpc: (name: string, args?: Record<string, unknown>) => {
+      if (name === "get_home_flags") return mockFlags;
+      if (name === "get_home_feed") return mockFeed(args);
+      return Promise.resolve({ data: null, error: { code: "PGRST202", message: "missing" } });
+    },
+  },
+}));
+jest.mock("@jits/shared/api/poster-signing", () => ({
+  signPosterKeys: async (_c: unknown, keys: string[]) => keys.map((k) => `https://signed/${k}`),
+}));
+const mockMarkOwn = jest.fn(async (..._a: unknown[]) => ({ ok: true, data: null }));
+const mockMarkPublic = jest.fn(async (..._a: unknown[]) => ({ ok: true, data: null }));
+const mockLogEvent = jest.fn(async (..._a: unknown[]) => undefined);
+jest.mock("@jits/shared/api/highlight-share", () => ({
+  ...jest.requireActual("@jits/shared/api/highlight-share"),
+  getHighlightFlags: async () => ({ ok: true, data: { clipsEnabled: true, shareEnabled: true, publicEnabled: false } }),
+  getPublicHighlights: async () => ({ ok: true, data: { enabled: false, items: [], nextBefore: null, nextBeforeId: null } }),
+  getMyHighlights: async () => ({
+    ok: true,
+    data: { clipsEnabled: true, shareEnabled: true, items: [], nextBefore: null, nextBeforeId: null, inFlight: [] },
+  }),
+  markHighlightSeen: (...a: unknown[]) => mockMarkOwn(...a),
+  markPublicHighlightSeen: (...a: unknown[]) => mockMarkPublic(...a),
+  logHighlightShareEvent: (...a: unknown[]) => mockLogEvent(...a),
+}));
+jest.mock("@jits/shared/api/queries", () => ({
+  getDashboardSummary: jest.fn(async () => ({
+    stats: { wins: 5, losses: 2, draws: 1, win_streak: 0, best_win_streak: 4 },
+    rank: { current: 7, best: 3 },
+    recent_matches: [],
+    recent_activity: [],
+  })),
+  getMyActiveMatch: jest.fn(async () => ({ ok: true, data: null })),
+  signPosterKey: jest.fn(async () => null),
+}));
+jest.mock("@jits/shared/api/timekeeper", () => ({
+  ...jest.requireActual("@jits/shared/api/timekeeper"),
+  getMyTimekeeping: async () => ({ ok: true, data: { match: null, endedSeat: null } }),
+}));
+jest.mock("@/lib/match-flow/use-timekeeper-enabled", () => ({
+  useTimekeeperEnabled: () => ({ enabled: false, known: true }),
+}));
+jest.mock("@/lib/practice/use-has-ever-played", () => ({ useHasEverPlayed: () => true }));
+jest.mock("@/lib/invites/use-invites-enabled", () => ({
+  ...jest.requireActual("@/lib/invites/use-invites-enabled"),
+  useInvitesEnabled: () => false,
+}));
+jest.mock("@/lib/notifications/handlers", () => ({ markNotificationRouterReady: jest.fn() }));
+jest.mock("@/lib/error-tracking/sentry", () => ({
+  captureMessage: jest.fn(),
+  addBreadcrumb: jest.fn(),
+  captureException: jest.fn(),
+}));
+
+const mockAthlete = {
+  id: "me",
+  display_name: "Alex Mora",
+  first_name: "Alex",
+  last_name: "Mora",
+  current_elo: 1200,
+  highest_elo: 1250,
+  status: "active",
+  profile_photo_url: "me/p.jpg",
+  primary_gym_id: "g1",
+  is_bot: false,
+  practice_match_offered_at: null,
+  practice_match_completed_at: null,
+};
+jest.mock("@/lib/auth/hooks", () => ({
+  useRequireAthlete: () => ({ user: { id: "u1" }, athlete: mockAthlete, isLoading: false }),
+  useAuth: () => ({ refreshAthleteSoft: jest.fn(), athlete: mockAthlete }),
+}));
+jest.mock("@/lib/auth/auth-context", () => {
+  const { createContext } = require("react");
+  return { AuthContext: createContext(null) };
+});
+
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import DashboardScreen from "@/app/(app)/(tabs)/(home)/index";
+import { markReelWatched } from "@/lib/highlight/reel-seen";
+import { runHighlightStoreResets } from "@/lib/highlight/reset-registry";
+import { HOME_FLAGS_WAIT_MS, homeFlagsStorageKey } from "@/lib/home-feed/use-home-flags";
+import { getFeedState } from "@/lib/home-feed/feed-store";
+import { closeBell, openBell, registerBellHost } from "@/lib/notifications/bell-store";
+import { __resetBlocksForTests } from "@/lib/moderation/block-store";
+import { captureAppState } from "../support/app-state";
+import { rawPage, type RawPageSpec, type RawPostSpec } from "../support/home-feed";
+
+const page = (spec: RawPageSpec) => Promise.resolve({ data: rawPage(spec), error: null });
+const flagsAnswer = (feed: boolean, autoplay = false) =>
+  Promise.resolve({ data: { feed, autoplay, nearby_ask: true }, error: null });
+
+const A: RawPostSpec = { id: "a", highlights: 3, relation: "friend" };
+const B: RawPostSpec = { id: "b", athletes: ["me", "sam"], relation: "own", delta: 14, highlights: 3 };
+const C: RawPostSpec = { id: "c", athletes: ["sam", "derek"], day: "2026-12-18", unseen: false };
+const N: RawPostSpec = { id: "n", athletes: ["derek", "ali"], day: "2026-12-20" };
+
+let mockNow = new Date("2026-12-21T12:00:00-05:00").getTime();
+let app: ReturnType<typeof captureAppState>;
+
+beforeEach(async () => {
+  await AsyncStorage.clear();
+  act(() => runHighlightStoreResets());
+  __resetBlocksForTests({ athleteId: "me", loaded: true, settled: true });
+  app = captureAppState();
+  (AppState as { currentState: string }).currentState = "active";
+  jest.spyOn(console, "warn").mockImplementation(() => {});
+  jest.spyOn(Date, "now").mockImplementation(() => mockNow);
+  mockPush.mockClear();
+  mockFeed.mockReset();
+  mockOpenReel.mockClear();
+  mockAutoplay.mockClear();
+  mockStripProps.mockClear();
+  mockMarkOwn.mockClear();
+  mockMarkPublic.mockClear();
+  mockLogEvent.mockClear();
+  mockFocusCallbacks.length = 0;
+  mockFlags = flagsAnswer(true);
+});
+
+afterEach(() => {
+  app.restore();
+  jest.restoreAllMocks();
+});
+
+const settle = () => act(async () => void (await new Promise((r) => setImmediate(r))));
+
+async function renderHome() {
+  const screen = render(<DashboardScreen />);
+  await settle();
+  await settle();
+  return screen;
+}
+
+type Screen = Awaited<ReturnType<typeof renderHome>>;
+
+const list = (s: Screen) => s.getByTestId("home-feed");
+const postIds = (s: Screen) =>
+  s.queryAllByTestId(/^home-post-media-/).filter((n) => typeof n.type === "string")
+    .map((n) => String(n.props.testID).replace("home-post-media-", ""));
+
+function scrollTo(s: Screen, y: number) {
+  fireEvent.scroll(list(s), {
+    nativeEvent: {
+      contentOffset: { x: 0, y },
+      contentSize: { width: 390, height: 3000 },
+      layoutMeasurement: { width: 390, height: 700 },
+    },
+  });
+}
+
+/** The tab regaining focus, past the re-read throttle. */
+async function refocus() {
+  mockNow += 5000;
+  // Run the screen's focus effect again, and its cleanup so no timer outlives the test.
+  await act(async () => void mockFocusCallbacks[mockFocusCallbacks.length - 1]()?.());
+  await settle();
+}
+
+describe("Home with the feed flag off", () => {
+  it("is today's Home and never reads the feed", async () => {
+    mockFlags = flagsAnswer(false);
+    const s = await renderHome();
+    expect(s.getByText("RecentActivitySection")).toBeTruthy();
+    expect(s.queryByTestId("home-feed")).toBeNull();
+    expect(s.queryByTestId("home-mat-strip")).toBeNull();
+    expect(mockFeed).not.toHaveBeenCalled();
+  });
+
+  it("is today's Home when the flags function does not exist yet", async () => {
+    mockFlags = Promise.resolve({ data: null, error: { code: "PGRST202", message: "missing" } });
+    const s = await renderHome();
+    expect(s.getByText("RecentActivitySection")).toBeTruthy();
+  });
+});
+
+describe("Home while the flags are unknown", () => {
+  it("draws the new Home at once from the remembered answer", async () => {
+    await AsyncStorage.setItem(homeFlagsStorageKey("me"), JSON.stringify({ feed: true, autoplay: false, nearbyAsk: false }));
+    mockFlags = new Promise(() => {});
+    mockFeed.mockImplementation(() => page({ posts: [A] }));
+    const s = await renderHome();
+    expect(s.getByTestId("home-feed")).toBeTruthy();
+    expect(s.getByTestId("home-post-a")).toBeTruthy();
+  });
+
+  it("shows the header and a skeleton, then today's Home, with nothing remembered", async () => {
+    jest.useFakeTimers({ doNotFake: ["Date", "setImmediate"] });
+    try {
+      mockFlags = new Promise(() => {});
+      const s = render(<DashboardScreen />);
+      expect(s.getByTestId("header-elo-value")).toBeTruthy();
+      expect(s.getByTestId("home-feed-skeleton")).toBeTruthy();
+      expect(s.getByLabelText("Loading")).toBeTruthy();
+      await act(async () => void jest.advanceTimersByTime(HOME_FLAGS_WAIT_MS));
+      expect(s.queryByTestId("home-feed-skeleton")).toBeNull();
+      expect(s.queryByTestId("home-feed")).toBeNull();
+      s.unmount();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+describe("the new Home", () => {
+  beforeEach(() => {
+    mockFeed.mockImplementation(() => page({ posts: [B, A, C] }));
+  });
+
+  it("draws the strip, the switch and the posts in the server's order under day headings", async () => {
+    const s = await renderHome();
+    expect(s.getByTestId("header-elo-value")).toBeTruthy();
+    expect(s.getByTestId("home-mat-strip")).toBeTruthy();
+    expect(mockStripProps).toHaveBeenLastCalledWith(
+      expect.objectContaining({ athlete: mockAthlete, focused: true, nearbyAsk: true }),
+    );
+    expect(s.getByRole("radio", { name: "For you" })).toBeTruthy();
+    expect(s.getByRole("radio", { name: "My gym" })).toBeTruthy();
+    expect(postIds(s)).toEqual(["b", "a", "c"]);
+    expect(s.getByLabelText("Saturday, December 19. 10th Planet Etobicoke, 3 highlights")).toBeTruthy();
+    expect(s.getByLabelText("Friday, December 18. 10th Planet Etobicoke, 1 highlight")).toBeTruthy();
+    expect(s.queryByText("RecentActivitySection")).toBeNull();
+    expect(s.queryByTestId("home-highlights")).toBeNull();
+    expect(s.getByTestId("home-feed-end")).toBeTruthy();
+  });
+
+  it("shows each post's title, method, tag, NEW and the viewer's own rating change", async () => {
+    const s = await renderHome();
+    const own = within(s.getByTestId("home-post-b"));
+    expect(own.getByLabelText("You beat Sam Rhee")).toBeTruthy();
+    expect(own.getByText("Rear naked choke at 3:51")).toBeTruthy();
+    expect(own.getByLabelText("Your rating went up 14")).toBeTruthy();
+    expect(own.getByText("24s")).toBeTruthy();
+    expect(own.getByTestId("home-post-new-b")).toBeTruthy();
+    const friend = within(s.getByTestId("home-post-a"));
+    expect(friend.getByText("FRIEND")).toBeTruthy();
+    expect(friend.queryByTestId("home-post-delta-a")).toBeNull();
+    expect(s.queryByTestId("home-post-new-c")).toBeNull();
+    expect(
+      s.getByLabelText(
+        "Watch Pablo Hurtado beat Ali Aboutalebi, Rear naked choke at 3:51, 24 seconds. Friend. New",
+      ),
+    ).toBeTruthy();
+    expect(s.getByTestId("silent-video-a")).toBeTruthy();
+    expect(s.getByTestId("home-post-poster-a")).toBeTruthy();
+  });
+
+  it("opens an athlete's profile from their name", async () => {
+    const s = await renderHome();
+    fireEvent.press(s.getByLabelText("Ali Aboutalebi, athlete profile"));
+    expect(mockPush).toHaveBeenCalledWith("/athlete/ali");
+    expect(mockOpenReel).not.toHaveBeenCalled();
+  });
+
+  it("opens the viewer on the feed's reels in feed order, alternates behind their post", async () => {
+    mockFeed.mockImplementation(() => page({ posts: [B, { ...A, relation: "timed_by_you", alternates: ["h-a2"] }, C] }));
+    const s = await renderHome();
+    await act(async () => void fireEvent.press(s.getByTestId("home-post-media-a")));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 120))));
+    expect(mockOpenReel).toHaveBeenCalledTimes(1);
+    const opts = mockOpenReel.mock.calls[0][1];
+    expect(opts.lane).toBe("home");
+    expect(opts.items.map((i: { highlightId: string }) => i.highlightId)).toEqual(["h-b", "h-a", "h-a2", "h-c"]);
+    expect(opts.startIndex).toBe(1);
+    expect(opts.items[0]).toMatchObject({ isOwn: true, source: "own" });
+    expect(opts.items[1]).toMatchObject({ isOwn: false });
+    // Another athlete's reel is never logged to the own-only funnel.
+    expect(mockLogEvent).not.toHaveBeenCalled();
+  });
+
+  it("logs a tap on the viewer's own reel", async () => {
+    const s = await renderHome();
+    await act(async () => void fireEvent.press(s.getByTestId("home-post-media-b")));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 120))));
+    expect(mockLogEvent).toHaveBeenCalledWith(
+      expect.anything(),
+      "h-b",
+      "home_card_tapped",
+      expect.objectContaining({ source: "home", surface: "feed", position: 0 }),
+    );
+  });
+
+  it("clears NEW when a reel is watched, own or not, with the same server marks", async () => {
+    const s = await renderHome();
+    await act(async () => void (await markReelWatched({ highlightId: "h-b", version: 1, isOwn: true }, { notify: false })));
+    await act(async () => void (await markReelWatched({ highlightId: "h-a", version: 1, isOwn: false })));
+    expect(s.queryByTestId("home-post-new-b")).toBeNull();
+    expect(s.queryByTestId("home-post-new-a")).toBeNull();
+    expect(mockMarkOwn).toHaveBeenCalledTimes(1);
+    expect(mockMarkPublic).toHaveBeenCalledTimes(1);
+  });
+
+  it("removes a blocked athlete's posts at once and brings them back on unblock", async () => {
+    const s = await renderHome();
+    mockFeed.mockImplementation(() => page({ posts: [B, C] }));
+    await act(async () => __resetBlocksForTests({ athleteId: "me", ids: new Set(["pablo"]) }));
+    expect(postIds(s)).toEqual(["b", "c"]);
+    await settle();
+    // Unblock shows at once, before any read answers.
+    mockFeed.mockImplementation(() => new Promise(() => {}));
+    await act(async () => __resetBlocksForTests({ athleteId: "me" }));
+    expect(postIds(s)).toEqual(["b", "a", "c"]);
+  });
+
+  it("hands playback the posts, and stops it under a sheet", async () => {
+    mockFlags = flagsAnswer(true, true);
+    await renderHome();
+    expect(mockAutoplay).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: true, active: true }));
+    const last = mockAutoplay.mock.calls[mockAutoplay.mock.calls.length - 1][0];
+    expect(last.posts.map((p: { id: string }) => p.id)).toEqual(["b", "a", "c"]);
+    expect(mockRegisterMedia).toHaveBeenCalled();
+    const unregister = registerBellHost(() => {});
+    act(() => openBell());
+    expect(mockAutoplay).toHaveBeenLastCalledWith(expect.objectContaining({ active: false }));
+    act(() => closeBell());
+    expect(mockAutoplay).toHaveBeenLastCalledWith(expect.objectContaining({ active: true }));
+    act(() => unregister());
+  });
+});
+
+describe("new posts while reading", () => {
+  beforeEach(() => {
+    mockFeed.mockImplementation(() => page({ posts: [A, C] }));
+  });
+
+  it("appear at once when the reader is at the top", async () => {
+    const s = await renderHome();
+    mockFeed.mockImplementation(() => page({ posts: [N, A, C] }));
+    await refocus();
+    expect(postIds(s)).toEqual(["n", "a", "c"]);
+    expect(s.queryByTestId("home-new-highlights")).toBeNull();
+    expect(list(s).props.maintainVisibleContentPosition).toBeUndefined();
+  });
+
+  it("are held back further down, until the button is pressed", async () => {
+    const s = await renderHome();
+    scrollTo(s, 600);
+    expect(list(s).props.maintainVisibleContentPosition).toEqual({
+      // The list adds one for its header: the first post or later holds still.
+      minIndexForVisible: 2,
+    });
+    mockFeed.mockImplementation(() => page({ posts: [N, A, C] }));
+    await refocus();
+    expect(postIds(s)).toEqual(["a", "c"]);
+    expect(s.getByLabelText("1 new highlight")).toBeTruthy();
+    await act(async () => void fireEvent.press(s.getByTestId("home-new-highlights")));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 30))));
+    expect(postIds(s)).toEqual(["n", "a", "c"]);
+    expect(s.queryByTestId("home-new-highlights")).toBeNull();
+  });
+
+  it("appear when the reader scrolls back to the top themselves", async () => {
+    const s = await renderHome();
+    scrollTo(s, 600);
+    mockFeed.mockImplementation(() => page({ posts: [N, A, C] }));
+    await refocus();
+    scrollTo(s, 0);
+    act(() => {
+      fireEvent(list(s), "momentumScrollEnd", { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+    });
+    expect(postIds(s)).toEqual(["n", "a", "c"]);
+  });
+
+  it("are applied by pull to refresh wherever the reader is", async () => {
+    const s = await renderHome();
+    scrollTo(s, 600);
+    mockFeed.mockImplementation(() => page({ posts: [N, C] }));
+    await act(async () => void list(s).props.refreshControl.props.onRefresh());
+    await settle();
+    expect(postIds(s)).toEqual(["n", "c"]);
+  });
+});
+
+describe("paging", () => {
+  const cursor = { at: "x", id: "c" };
+
+  it("adds the next page with the server's cursor, never a post twice", async () => {
+    mockFeed.mockImplementation((args: { p_cursor?: unknown }) =>
+      args.p_cursor ? page({ posts: [C, N] }) : page({ posts: [A, C], cursor }),
+    );
+    const s = await renderHome();
+    expect(s.queryByTestId("home-feed-end")).toBeNull();
+    await act(async () => void fireEvent(list(s), "onEndReached"));
+    await settle();
+    expect(mockFeed).toHaveBeenLastCalledWith(expect.objectContaining({ p_cursor: cursor }));
+    expect(getFeedState("me", "for_you").posts.map((p) => p.id)).toEqual(["a", "c", "n"]);
+    expect(s.getByTestId("home-feed-end")).toBeTruthy();
+  });
+
+  it("offers Try again when a later page fails", async () => {
+    let fail = true;
+    mockFeed.mockImplementation((args: { p_cursor?: unknown }) => {
+      if (!args.p_cursor) return page({ posts: [A], cursor });
+      return fail ? Promise.resolve({ data: null, error: { message: "boom" } }) : page({ posts: [C] });
+    });
+    const s = await renderHome();
+    await act(async () => void fireEvent(list(s), "onEndReached"));
+    await settle();
+    expect(s.getByTestId("home-feed-more-failed")).toBeTruthy();
+    fail = false;
+    await act(async () => void fireEvent.press(s.getByTestId("home-feed-more-failed-action")));
+    await settle();
+    expect(postIds(s)).toEqual(["a", "c"]);
+  });
+});
+
+describe("the viewer paging the feed", () => {
+  const cursor = { at: "x", id: "a" };
+  const openViewer = async (s: Screen) => {
+    await act(async () => void fireEvent.press(s.getByTestId("home-post-media-a")));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 120))));
+    return mockOpenReel.mock.calls[0][1].loadMore as () => Promise<{ highlightId: string }[]>;
+  };
+
+  it("reads the next page and hands over what follows", async () => {
+    mockFeed.mockImplementation((args: { p_cursor?: unknown }) =>
+      args.p_cursor ? page({ posts: [A, C] }) : page({ posts: [A], cursor }),
+    );
+    const s = await renderHome();
+    const loadMore = await openViewer(s);
+    let next: { highlightId: string }[] = [];
+    await act(async () => void (next = await loadMore()));
+    expect(next.map((i) => i.highlightId)).toEqual(["h-c"]);
+    await act(async () => void (next = await loadMore()));
+    expect(next).toEqual([]);
+    expect(postIds(s)).toEqual(["a", "c"]);
+  });
+
+  it("rejects when the page fails, so the viewer can try again", async () => {
+    mockFeed.mockImplementation((args: { p_cursor?: unknown }) =>
+      args.p_cursor
+        ? Promise.resolve({ data: null, error: { message: "boom" } })
+        : page({ posts: [A], cursor }),
+    );
+    const s = await renderHome();
+    const loadMore = await openViewer(s);
+    await act(async () => void (await expect(loadMore()).rejects.toThrow()));
+  });
+});
+
+describe("empty and failed states", () => {
+  it("offers one way into the Arena when there is nothing at all", async () => {
+    mockFeed.mockImplementation(() => page({ posts: [] }));
+    const s = await renderHome();
+    expect(s.getByText("No highlights yet.")).toBeTruthy();
+    fireEvent.press(s.getByTestId("home-feed-empty-action"));
+    expect(mockPush).toHaveBeenCalledWith("/arena");
+  });
+
+  it("switches scope, and says when the gym has nothing yet", async () => {
+    mockFeed.mockImplementation((args: { p_scope: string }) =>
+      args.p_scope === "my_gym" ? page({ posts: [], scope: "my_gym" }) : page({ posts: [A] }),
+    );
+    const s = await renderHome();
+    await act(async () => void fireEvent.press(s.getByRole("radio", { name: "My gym" })));
+    await settle();
+    expect(mockFeed).toHaveBeenLastCalledWith(expect.objectContaining({ p_scope: "my_gym" }));
+    expect(s.getByText("Nothing from your gym yet.")).toBeTruthy();
+    await act(async () => void fireEvent.press(s.getByTestId("home-feed-empty-gym-action")));
+    await settle();
+    expect(postIds(s)).toEqual(["a"]);
+  });
+
+  it("remembers the chosen scope for the app session", async () => {
+    mockFeed.mockImplementation((args: { p_scope: string }) =>
+      args.p_scope === "my_gym" ? page({ posts: [C], scope: "my_gym" }) : page({ posts: [A] }),
+    );
+    const first = await renderHome();
+    await act(async () => void fireEvent.press(first.getByRole("radio", { name: "My gym" })));
+    await settle();
+    first.unmount();
+    const again = await renderHome();
+    expect(again.getByRole("radio", { name: "My gym" }).props.accessibilityState).toMatchObject({ checked: true });
+    expect(postIds(again)).toEqual(["c"]);
+  });
+
+  it("asks for a home gym when there is none, and opens profile setup", async () => {
+    mockFeed.mockImplementation((args: { p_scope: string }) =>
+      page({ posts: [], hasGym: false, scope: args.p_scope as "my_gym" }),
+    );
+    const s = await renderHome();
+    await act(async () => void fireEvent.press(s.getByRole("radio", { name: "My gym" })));
+    await settle();
+    expect(s.getByText("No home gym yet.")).toBeTruthy();
+    fireEvent.press(s.getByTestId("home-feed-no-gym-action"));
+    expect(mockPush).toHaveBeenCalledWith("/profile-setup");
+  });
+
+  it("says the read failed and recovers on Try again, keeping the strip", async () => {
+    mockFeed.mockImplementation(() => Promise.resolve({ data: null, error: { message: "boom" } }));
+    const s = await renderHome();
+    expect(s.getByText("Couldn't load highlights.")).toBeTruthy();
+    expect(s.getByTestId("home-mat-strip")).toBeTruthy();
+    mockFeed.mockImplementation(() => page({ posts: [A] }));
+    await act(async () => void fireEvent.press(s.getByTestId("home-feed-error-action")));
+    await settle();
+    expect(postIds(s)).toEqual(["a"]);
+  });
+
+  it("shows the skeleton while the first page is on its way", async () => {
+    mockFeed.mockImplementation(() => new Promise(() => {}));
+    const s = await renderHome();
+    expect(s.getByTestId("home-feed-skeleton")).toBeTruthy();
+    expect(s.getByTestId("home-mat-strip")).toBeTruthy();
+  });
+
+  it("drops the lists on sign-out", async () => {
+    mockFeed.mockImplementation(() => page({ posts: [A] }));
+    const s = await renderHome();
+    s.unmount();
+    act(() => runHighlightStoreResets());
+    expect(getFeedState("me", "for_you")).toMatchObject({ status: "loading", posts: [] });
+  });
+
+  it("drops a read that was in flight across a sign-out", async () => {
+    let answer: (v: unknown) => void = () => {};
+    mockFeed.mockImplementation(() => new Promise((r) => (answer = r)));
+    const s = await renderHome();
+    s.unmount();
+    act(() => runHighlightStoreResets());
+    await act(async () => answer({ data: rawPage({ posts: [A] }), error: null }));
+    await settle();
+    expect(getFeedState("me", "for_you").posts).toEqual([]);
+  });
+});

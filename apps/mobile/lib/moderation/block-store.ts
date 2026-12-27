@@ -112,6 +112,11 @@ export function useBlockState(): BlockState {
   return useSyncExternalStore(subscribe, snapshot, snapshot);
 }
 
+/** Synchronous: everyone in a block with me (either direction). */
+export function getBlockedIds(): ReadonlySet<string> {
+  return state.ids;
+}
+
 /** Synchronous: is `athleteId` in a block with me (either direction)? */
 export function isBlocked(athleteId: string | null | undefined): boolean {
   return !!athleteId && state.ids.has(athleteId);

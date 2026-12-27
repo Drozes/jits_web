@@ -198,6 +198,15 @@ export function useArenaIncomingCount(): number {
   return useSyncExternalStore(subscribe, getIncomingCount, getIncomingCount);
 }
 
+function getHasIncomingPrompt(): boolean {
+  return state.incoming !== null;
+}
+
+/** Whether the incoming-challenge prompt is up (a screen beneath it holds still). */
+export function useHasIncomingPrompt(): boolean {
+  return useSyncExternalStore(subscribe, getHasIncomingPrompt, getHasIncomingPrompt);
+}
+
 // ---------------------------------------------------------------------------
 // Go-live display (UX 019, instant go-live)
 // ---------------------------------------------------------------------------

@@ -13,6 +13,7 @@ import * as React from "react";
 import { AccessibilityInfo, Pressable, Text, View, useWindowDimensions } from "react-native";
 import Animated, { FadeOut } from "react-native-reanimated";
 import { DeltaChip, RollingNumber } from "@/components/ui/elo-system";
+import { setHeaderSheetOpen } from "@/lib/layout/header-sheet-open";
 import { useAuth } from "@/lib/auth/hooks";
 import { duration, useReduceMotion } from "@/lib/motion";
 import { useScreenFocused } from "@/lib/navigation/use-screen-focused";
@@ -84,6 +85,12 @@ export function HeaderElo({ spareWidth }: HeaderEloProps) {
   React.useEffect(() => {
     if (!focused && sheetOpen) setSheetOpen(false);
   }, [focused, sheetOpen]);
+
+  React.useEffect(() => {
+    if (!sheetOpen) return;
+    setHeaderSheetOpen(true);
+    return () => setHeaderSheetOpen(false);
+  }, [sheetOpen]);
 
   // Signed out (or switching athlete): nothing of the old sheet survives.
   const hasAthlete = athlete != null;

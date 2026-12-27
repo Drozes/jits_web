@@ -5,6 +5,7 @@ export * from "./chat-queries";
 export * from "./chat-mutations";
 export * from "./highlights";
 export * from "./highlight-share";
+export * from "./home-feed";
 export * from "./film-room";
 export * from "./poster-signing";
 export * from "./match-rank-change";

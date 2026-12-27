@@ -15,6 +15,7 @@
     "./api/chat-mutations": "./src/api/chat-mutations.ts",
     "./api/highlights": "./src/api/highlights.ts",
     "./api/highlight-share": "./src/api/highlight-share.ts",
+    "./api/home-feed": "./src/api/home-feed.ts",
     "./api/film-room": "./src/api/film-room.ts",
     "./api/match-rank-change": "./src/api/match-rank-change.ts",
     "./api/match-video-upload": "./src/api/match-video-upload.ts",

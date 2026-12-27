@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Mobile: the new Home's highlight feed, behind `get_home_flags().feed` (spec `specs/home-feed/spec.md`, sections 5, 5.1, 5.3)
+
+**Added**
+- `packages/shared/src/api/home-feed.ts` (export `@jits/shared/api/home-feed`): `getHomeFlags` and `getHomeFeed` for the frozen contract in spec section 4. A missing function reads as flags off; a refused cursor is `INVALID_ARGUMENTS`; neither throws. Tests in `home-feed.test.ts`.
+- With the flag on, Home is the header, the timekeeper, resume, photo and practice cards (same rules), the mat strip, a For you / My gym switch and one feed of highlights under sticky day and gym headings (`apps/mobile/components/home/feed/`): 4:5 covers, duration, NEW, Friend and You timed tags, title with tappable names, method and time, the viewer's own rating change, paging, pull to refresh, a skeleton, empty and failed states, and the stories viewer in feed order. No Recent Activity or highlights carousel on this Home.
+- `apps/mobile/lib/home-feed/`: the flag hook (last known answer remembered per athlete, 1.5 s wait on a first launch), the per-scope feed store (new posts are held behind a "1 new highlight" button while the reader is not at the top, so the reading position never moves), pure list and copy modules, scroll and viewer hooks.
+- Seams for the other two slices, as stubs: `components/home/mat-strip/home-mat-strip.tsx`, `lib/home-feed/autoplay/use-feed-autoplay.ts`, `components/home/feed/feed-silent-video.tsx`.
+- Tests: `apps/mobile/__tests__/screens/home-feed.test.tsx`, `apps/mobile/__tests__/lib/home-feed/`.
+
+**Changed**
+- `apps/mobile/app/(app)/(tabs)/(home)/index.tsx` is now a switch: with the flag off it draws today's Home, moved unchanged to `components/home/classic-home.tsx` (its card hooks are in `lib/dashboard/use-home-cards.ts`, its card blocks in `components/dashboard/home-cards.tsx`).
+- Small reads other code now needs: `signPublicPosters` is exported, the block store has `getBlockedIds()`, the arena store has `useHasIncomingPrompt()`, the header's numbers sheet publishes its open state (`lib/layout/header-sheet-open.ts`), and an own reel marked seen is broadcast (`lib/highlight/own-seen.ts`).
+- `design/native-screens/board-map.json` regenerated from the new imports.
+
 ### Mobile: staff-only background upload lab (epic jits-oibe, bead jits-oibe.4)
 
 **Added**

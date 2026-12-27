@@ -2,6 +2,7 @@ import { supabase } from "@/lib/supabase/client";
 import { markHighlightSeen, markPublicHighlightSeen } from "@jits/shared/api/highlight-share";
 import { notifyHighlightsChanged } from "./highlight-store";
 import { markOwnSeenLocally } from "./use-reel-lane";
+import { noteOwnSeen } from "./own-seen";
 import { markPublicSeenLocally } from "./use-public-reel-lane";
 
 /**
@@ -64,6 +65,7 @@ export async function markReelWatched({ highlightId, version, isOwn }: WatchedRe
       return false;
     }
     markOwnSeenLocally(highlightId);
+    noteOwnSeen(highlightId, version);
     if (!sendable) return false;
     const res = await markHighlightSeen(supabase, highlightId, version);
     if (!res.ok) return false;

@@ -1,0 +1,181 @@
+/** The feed's lists: throttle, held-back pages, paging, sign-out. */
+import {
+  applyHeld,
+  getFeedState,
+  loadMoreFeed,
+  refreshFeed,
+  resetHomeFeed,
+  setFeedAtTop,
+  FEED_READ_THROTTLE_MS,
+} from "@/lib/home-feed/feed-store";
+import { __resetBlocksForTests } from "@/lib/moderation/block-store";
+import { rawPage, type RawPageSpec, type RawPostSpec } from "../../support/home-feed";
+
+const mockFeed = jest.fn();
+jest.mock("@/lib/supabase/client", () => ({
+  supabase: {
+    rpc: (name: string, args?: Record<string, unknown>) =>
+      name === "get_home_feed"
+        ? mockFeed(args)
+        : Promise.resolve({ data: { feed: true, autoplay: false, nearby_ask: false }, error: null }),
+  },
+}));
+const mockSign = jest.fn(async (keys: string[]): Promise<(string | null)[]> => keys.map((k) => `https://signed/${k}`));
+jest.mock("@jits/shared/api/poster-signing", () => ({
+  signPosterKeys: (_c: unknown, keys: string[]) => mockSign(keys),
+}));
+
+const page = (spec: RawPageSpec) => Promise.resolve({ data: rawPage(spec), error: null });
+const A: RawPostSpec = { id: "a" };
+const B: RawPostSpec = { id: "b", athletes: ["me", "sam"] };
+const N: RawPostSpec = { id: "n", athletes: ["derek", "ali"], day: "2026-12-20" };
+const CURSOR = { at: "x", id: "b" };
+const ids = () => getFeedState("me", "for_you").posts.map((p) => p.id);
+
+let now = 1_000_000;
+
+beforeEach(() => {
+  resetHomeFeed();
+  __resetBlocksForTests({ athleteId: "me", loaded: true, settled: true });
+  jest.spyOn(Date, "now").mockImplementation(() => now);
+  jest.spyOn(console, "warn").mockImplementation(() => {});
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  now += 100_000;
+  mockFeed.mockReset();
+  mockFeed.mockImplementation(() => page({ posts: [A, B], cursor: CURSOR }));
+});
+
+afterEach(() => jest.restoreAllMocks());
+
+describe("reading the first page", () => {
+  it("skips an automatic read inside the throttle, but not a real signal or a pull", async () => {
+    await refreshFeed("me", "for_you");
+    await refreshFeed("me", "for_you");
+    expect(mockFeed).toHaveBeenCalledTimes(1);
+    await refreshFeed("me", "for_you", { signal: true });
+    await refreshFeed("me", "for_you", { force: true });
+    expect(mockFeed).toHaveBeenCalledTimes(3);
+    now += FEED_READ_THROTTLE_MS;
+    await refreshFeed("me", "for_you");
+    expect(mockFeed).toHaveBeenCalledTimes(4);
+  });
+
+  it("shares a read in flight", async () => {
+    await Promise.all([refreshFeed("me", "for_you"), refreshFeed("me", "for_you", { signal: true })]);
+    expect(mockFeed).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the two scopes apart and sends the time zone", async () => {
+    await refreshFeed("me", "for_you");
+    await refreshFeed("me", "my_gym");
+    expect(mockFeed).toHaveBeenLastCalledWith(
+      expect.objectContaining({ p_scope: "my_gym", p_tz: expect.any(String) }),
+    );
+    expect(getFeedState("me", "my_gym")).not.toBe(getFeedState("me", "for_you"));
+  });
+
+  it("re-reads as much of the list as the server allows", async () => {
+    await refreshFeed("me", "for_you");
+    expect(mockFeed).toHaveBeenLastCalledWith(expect.objectContaining({ p_limit: 10 }));
+  });
+
+  it("keeps the list when a later read fails", async () => {
+    await refreshFeed("me", "for_you");
+    mockFeed.mockImplementation(() => Promise.resolve({ data: null, error: { message: "boom" } }));
+    await refreshFeed("me", "for_you", { signal: true });
+    expect(getFeedState("me", "for_you")).toMatchObject({ status: "ready" });
+    expect(ids()).toEqual(["a", "b"]);
+  });
+
+  it("keeps a poster that could not be re-signed", async () => {
+    await refreshFeed("me", "for_you");
+    const before = new Map(getFeedState("me", "for_you").posters);
+    mockSign.mockImplementationOnce(async (keys) => keys.map(() => null));
+    now += 13 * 60 * 1000;
+    await refreshFeed("me", "for_you");
+    expect(getFeedState("me", "for_you").posters).toEqual(before);
+  });
+});
+
+describe("new posts while the reader is further down", () => {
+  beforeEach(async () => {
+    await refreshFeed("me", "for_you");
+    setFeedAtTop("me", "for_you", false);
+    mockFeed.mockImplementation(() => page({ posts: [N, A, B] }));
+  });
+
+  it("are held, and applied when asked", async () => {
+    await refreshFeed("me", "for_you", { signal: true });
+    expect(ids()).toEqual(["a", "b"]);
+    expect(getFeedState("me", "for_you").held?.posts.map((p) => p.id)).toEqual(["n", "a", "b"]);
+    applyHeld("me", "for_you");
+    expect(ids()).toEqual(["n", "a", "b"]);
+    expect(getFeedState("me", "for_you")).toMatchObject({ held: null, cursor: null });
+  });
+
+  it("decide on the scroll position when the answer arrives, not when asked", async () => {
+    const read = refreshFeed("me", "for_you", { signal: true });
+    setFeedAtTop("me", "for_you", true);
+    await read;
+    expect(ids()).toEqual(["n", "a", "b"]);
+    expect(getFeedState("me", "for_you").held).toBeNull();
+  });
+
+  it("are applied by a pull to refresh", async () => {
+    await refreshFeed("me", "for_you", { force: true });
+    expect(ids()).toEqual(["n", "a", "b"]);
+  });
+
+  it("hold nothing when no post is new", async () => {
+    mockFeed.mockImplementation(() => page({ posts: [B] }));
+    await refreshFeed("me", "for_you", { signal: true });
+    expect(getFeedState("me", "for_you").held).toBeNull();
+    expect(ids()).toEqual(["a", "b"]);
+  });
+});
+
+describe("the next page", () => {
+  beforeEach(async () => {
+    await refreshFeed("me", "for_you");
+    mockFeed.mockClear();
+  });
+
+  it("is appended once, sharing a read in flight", async () => {
+    mockFeed.mockImplementation(() => page({ posts: [B, N] }));
+    const [first, second] = await Promise.all([loadMoreFeed("me", "for_you"), loadMoreFeed("me", "for_you")]);
+    expect(mockFeed).toHaveBeenCalledTimes(1);
+    expect(first).toBe(second);
+    expect(first?.map((p) => p.id)).toEqual(["n"]);
+    expect(ids()).toEqual(["a", "b", "n"]);
+    await expect(loadMoreFeed("me", "for_you")).resolves.toEqual([]);
+    expect(mockFeed).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts over from the top when the server refuses the cursor", async () => {
+    mockFeed.mockImplementation((args: { p_cursor?: unknown }) =>
+      args.p_cursor
+        ? Promise.resolve({ data: null, error: { message: "bad", hint: "invalid_cursor" } })
+        : page({ posts: [A, B, N] }),
+    );
+    await loadMoreFeed("me", "for_you");
+    expect(ids()).toEqual(["a", "b", "n"]);
+    expect(getFeedState("me", "for_you").loadMoreFailed).toBe(false);
+  });
+
+  it("is dropped when the list was replaced while it loaded", async () => {
+    let answer: (v: unknown) => void = () => {};
+    mockFeed.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    const more = loadMoreFeed("me", "for_you");
+    mockFeed.mockImplementation(() => page({ posts: [A] }));
+    await refreshFeed("me", "for_you", { force: true });
+    answer({ data: rawPage({ posts: [N] }), error: null });
+    await expect(more).resolves.toBeNull();
+    expect(ids()).toEqual(["a"]);
+  });
+
+  it("says when it failed", async () => {
+    mockFeed.mockImplementation(() => Promise.resolve({ data: null, error: { message: "boom" } }));
+    await expect(loadMoreFeed("me", "for_you")).resolves.toBeNull();
+    expect(getFeedState("me", "for_you")).toMatchObject({ loadMoreFailed: true, loadingMore: false });
+  });
+});
