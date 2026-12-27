@@ -107,6 +107,8 @@ export function FeedAutoplayStressScreen() {
         onScrollBeginDrag={feed.onScrollBeginDrag}
         onScrollEndDrag={feed.onScrollEndDrag}
         onMomentumScrollEnd={feed.onMomentumScrollEnd}
+        onLayout={feed.remeasure}
+        onContentSizeChange={feed.remeasure}
         windowSize={5}
         renderItem={({ item, index }) => (
           <View style={{ height: cardHeight }}>

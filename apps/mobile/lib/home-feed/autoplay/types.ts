@@ -11,7 +11,8 @@ export type FeedScrollEvent = NativeSyntheticEvent<NativeScrollEvent>;
 
 /**
  * What the Home feed wires up: plain RN scroll handlers (set
- * `scrollEventThrottle={16}` on the list) and one ref per post media box.
+ * `scrollEventThrottle={16}` on the list), one ref per post media box, and
+ * `remeasure` on the list's `onLayout` and `onContentSizeChange`.
  * The media View needs `collapsable={false}` so Android can measure it.
  */
 export interface FeedAutoplay {
@@ -21,4 +22,6 @@ export interface FeedAutoplay {
   onMomentumScrollEnd: (event: FeedScrollEvent) => void;
   /** A stable callback ref per post id. */
   registerMedia: (postId: string) => (node: View | null) => void;
+  /** Stable. Look again after a layout change that no scroll reports. */
+  remeasure: () => void;
 }

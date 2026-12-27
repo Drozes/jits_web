@@ -14,6 +14,13 @@ import type { AutoplayPost, FeedAutoplay, FeedScrollEvent } from "./types";
 export const LEAVE_CHECK_MS = 100;
 /** Looks repeated when nothing has a size yet (first layout). */
 const MAX_UNSIZED_LOOKS = 3;
+/** A measure that has not answered by now is left out of the choice. */
+export const MEASURE_WAIT_MS = 100;
+/** While a post is wanted, how often it is checked without a scroll. */
+export const TARGET_CHECK_MS = 1000;
+
+/** Feeds allowed to play right now; more than one means two players. */
+const playingFeeds = new Set<FeedAutoplayEngine>();
 
 export interface EngineConfig {
   /** Flag on, Home focused, app in the foreground, motion not reduced. */
@@ -43,6 +50,8 @@ export class FeedAutoplayEngine implements FeedAutoplay {
   private readonly refs = new Map<string, (node: View | null) => void>();
   private readonly settle = new ScrollSettle(guardReels("feed.settle", () => this.evaluate()));
   private measureRun = 0;
+  private measureTimer: ReturnType<typeof setTimeout> | null = null;
+  private targetCheck: ReturnType<typeof setInterval> | null = null;
   private unsizedLooks = 0;
   private lastLeaveCheck = 0;
   private prefetched: string | null = null;
@@ -61,6 +70,9 @@ export class FeedAutoplayEngine implements FeedAutoplay {
     this.signedOutPosts = null;
     if (!this.running) {
       this.running = true;
+      playingFeeds.add(this);
+      if (__DEV__ && playingFeeds.size > 1) console.warn("[feed-autoplay] a second feed is active: only one should be");
+      this.controller.forgive();
       this.settle.poke();
       return;
     }
@@ -100,6 +112,11 @@ export class FeedAutoplayEngine implements FeedAutoplay {
     return ref;
   };
 
+  /** The list's layout or content changed with no scroll: look again. */
+  remeasure = (): void => {
+    if (this.running) this.settle.poke();
+  };
+
   onScroll = (event: FeedScrollEvent): void => {
     const { contentOffset, layoutMeasurement } = event.nativeEvent;
     if (layoutMeasurement?.height > 0) this.layoutHeight = layoutMeasurement.height;
@@ -123,9 +140,34 @@ export class FeedAutoplayEngine implements FeedAutoplay {
   private halt(): void {
     if (!this.running) return;
     this.running = false;
+    playingFeeds.delete(this);
     this.settle.cancel();
     this.measureRun += 1;
+    this.clearMeasureTimer();
+    this.stopTargetCheck();
     this.controller.stop();
+  }
+
+  private clearMeasureTimer(): void {
+    if (this.measureTimer) clearTimeout(this.measureTimer);
+    this.measureTimer = null;
+  }
+
+  private stopTargetCheck(): void {
+    if (this.targetCheck) clearInterval(this.targetCheck);
+    this.targetCheck = null;
+  }
+
+  /** While a post is wanted: it may leave the screen, or lose the middle, unannounced. */
+  private checkTargetRegularly(): void {
+    if (this.targetCheck) return;
+    this.targetCheck = setInterval(
+      guardReels("feed.targetCheck", () => {
+        if (!this.running || !this.controller.targetId) this.stopTargetCheck();
+        else this.settle.poke(); // a no-op while a scroll is settling
+      }),
+      TARGET_CHECK_MS,
+    );
   }
 
   private viewport(): Viewport {
@@ -137,6 +179,7 @@ export class FeedAutoplayEngine implements FeedAutoplay {
   private evaluate(): void {
     if (!this.running) return;
     const run = ++this.measureRun;
+    this.clearMeasureTimer();
     const mounted = this.config.posts.flatMap((post, index) => {
       const node = this.nodes.get(post.id);
       return node ? [{ id: post.id, index, node }] : [];
@@ -146,11 +189,25 @@ export class FeedAutoplayEngine implements FeedAutoplay {
       return;
     }
     const rects: MediaRect[] = [];
+    let waited = false;
+    const finish = () => {
+      if (run !== this.measureRun || rects.length === 0) return;
+      this.clearMeasureTimer();
+      this.choose(rects);
+    };
+    // One card that never answers must not stop the others from playing.
+    this.measureTimer = setTimeout(
+      guardReels("feed.measureWait", () => {
+        waited = true;
+        finish();
+      }),
+      MEASURE_WAIT_MS,
+    );
     for (const { id, index, node } of mounted) {
       measure(node, (top, height) => {
-        if (run !== this.measureRun) return;
         rects.push({ id, index, top, height });
-        if (rects.length === mounted.length) this.choose(rects);
+        // After the wait, every late answer adds to the choice.
+        if (waited || rects.length === mounted.length) finish();
       });
     }
   }
@@ -165,7 +222,9 @@ export class FeedAutoplayEngine implements FeedAutoplay {
     const id = pickPost({ rects, viewport: this.viewport(), currentId: this.controller.targetId });
     const index = this.config.posts.findIndex((post) => post.id === id);
     this.controller.setTarget(index >= 0 ? this.config.posts[index] : null);
-    if (index >= 0) this.prefetch(this.config.posts[index + 1]);
+    if (index < 0) return;
+    this.checkTargetRegularly();
+    this.prefetch(this.config.posts[index + 1]);
   }
 
   /** The next candidate's signed URL only, never its video. */

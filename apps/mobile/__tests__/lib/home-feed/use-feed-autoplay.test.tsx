@@ -2,6 +2,7 @@
  * The hook's wiring (specs/home-feed 5.4): when the feed's one video plays,
  * pauses and stops, driven through the scroll handlers and fake media boxes.
  */
+import { useLayoutEffect } from "react";
 import { AppState, Dimensions } from "react-native";
 import { act, renderHook } from "@testing-library/react-native";
 import { getFeedPlayback } from "@/lib/home-feed/autoplay/playback-store";
@@ -264,4 +265,106 @@ it("measures that never answer or throw leave the posters", async () => {
   });
   await advance(2000);
   expect(mockHarness.players).toHaveLength(0);
+});
+
+it("a layout change with no scroll stops a post that left, and remeasure() picks the next", async () => {
+  const view = await mount();
+  expect(playingUrls()).toEqual([urlFor("a")]);
+  offsetY = 500; // something above the list's posts grew or shrank
+  act(() => view.result.current.remeasure());
+  await advance(1000);
+  expect(playingUrls()).toEqual([urlFor("b")]);
+  expect(mockHarness.players).toHaveLength(1);
+});
+
+it("looks again every second, so a missed layout change cannot leave a post playing off screen", async () => {
+  await mount();
+  offsetY = 10_000; // nothing is on screen, and no scroll or remeasure says so
+  await advance(1100);
+  expect(playingUrls()).toEqual([]);
+  offsetY = 500;
+  await advance(2000);
+  expect(mockHarness.players[0].play).toHaveBeenCalledTimes(1); // nothing is looked for without a target
+});
+
+it("the look every second also moves on to the post now in the middle", async () => {
+  await mount();
+  offsetY = 500;
+  await advance(2000);
+  expect(playingUrls()).toEqual([urlFor("b")]);
+});
+
+it("keeps remeasure stable across renders", async () => {
+  const view = await mount();
+  const { remeasure } = view.result.current;
+  view.rerender({ ...view.props, active: false, posts: [...POSTS] });
+  expect(view.result.current.remeasure).toBe(remeasure);
+  act(() => remeasure()); // inactive: nothing to look for
+  await advance(1000);
+  expect(playingUrls()).toEqual([]);
+});
+
+it("does not wait for a card that never answers its measure", async () => {
+  offsetY = 500; // b is at the top of the list
+  let late: (() => void) | null = null;
+  const view = renderHook(() => useFeedAutoplay({ enabled: true, active: true, posts: POSTS }));
+  act(() => {
+    view.result.current.registerMedia("a")({
+      measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => {
+        late ??= () => cb(0, LIST_TOP + 100, 320, MEDIA); // the first look's answer
+      },
+    } as any);
+    view.result.current.registerMedia("b")(box(1));
+  });
+  await advance(2000);
+  expect(playingUrls()).toEqual([urlFor("b")]);
+  act(() => late!()); // long after that look was decided, and another made since
+  await advance(100);
+  expect(playingUrls()).toEqual([urlFor("b")]);
+});
+
+it("coming back to the feed gives a failed post its tries again", async () => {
+  let offline = true;
+  const sign = mockHarness.sign.getMockImplementation()!;
+  mockHarness.sign.mockImplementation((reel, options) => (offline ? Promise.resolve(null) : sign(reel, options)));
+  const view = await mount();
+  await advance(3000);
+  expect(playingUrls()).toEqual([]);
+  offline = false;
+  act(() => view.rerender({ ...view.props, active: false }));
+  act(() => view.rerender(view.props));
+  await advance(1000);
+  expect(playingUrls()).toEqual([urlFor("a")]);
+});
+
+it("pauses in the commit that blurs Home, ahead of anything that commit starts", async () => {
+  const seen: number[] = [];
+  const view = renderHook(
+    (p: Props) => {
+      const feed = useFeedAutoplay(p);
+      // What a screen mounting in that commit would find (a camera setting up its audio).
+      useLayoutEffect(() => void seen.push(playingUrls().length));
+      return feed;
+    },
+    { initialProps: { enabled: true, active: true, posts: POSTS } as Props },
+  );
+  act(() => view.result.current.registerMedia("a")(box(0)));
+  await advance(1000);
+  expect(playingUrls()).toHaveLength(1);
+  seen.length = 0;
+  view.rerender({ enabled: true, active: false, posts: POSTS });
+  expect(seen).toEqual([0]);
+});
+
+it("warns when a second feed becomes active", async () => {
+  const warn = console.warn as jest.Mock;
+  const first = await mount();
+  expect(warn.mock.calls.filter(([text]) => String(text).includes("second"))).toHaveLength(0);
+  const second = await mount();
+  expect(warn.mock.calls.filter(([text]) => String(text).includes("second"))).toHaveLength(1);
+  second.unmount();
+  first.unmount();
+  warn.mockClear();
+  (await mount()).unmount();
+  expect(warn.mock.calls.filter(([text]) => String(text).includes("second"))).toHaveLength(0);
 });

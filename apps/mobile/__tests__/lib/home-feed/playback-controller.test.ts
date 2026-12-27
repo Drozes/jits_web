@@ -27,7 +27,7 @@ beforeEach(() => {
   jest.spyOn(console, "warn").mockImplementation(() => undefined);
   resetFakeVideo();
   h = createHarness();
-  controller = new FeedPlaybackController({ createPlayer: h.createPlayer, sign: h.sign, publish: h.publish });
+  controller = new FeedPlaybackController({ createPlayer: h.createPlayer, sign: h.sign, publish: h.publish, current: h.entry });
 });
 
 afterEach(() => {
@@ -131,12 +131,14 @@ describe("playing a post", () => {
     expect(h.players[0].replaceAsync).toHaveBeenCalledTimes(2);
   });
 
-  it("a recycled card waits for its new view's frame", async () => {
+  it("a recycled card goes back to its poster and reloads for its new view", async () => {
     const unmount = await play(A);
     unmount();
     expect(h.entry()).toMatchObject({ postId: "a", visible: false });
+    await advance(FADE_MS);
     mountView();
     expect(h.entry()!.visible).toBe(true);
+    expect(h.players[0].replaceAsync).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -265,7 +267,7 @@ describe("stopping", () => {
 });
 
 describe("failures", () => {
-  it("retries a player error once, on a fresh player with a new signature, then gives up", async () => {
+  it("retries a player error once, on a fresh player with a new signature, then cools down", async () => {
     const unmount = await play(A);
     h.players[0].emit("statusChange", { status: "error", error: { message: "403" } });
     expect(h.entry()).toBeNull();
@@ -277,6 +279,7 @@ describe("failures", () => {
     expect(h.players[0].replaceAsync).toHaveBeenCalledTimes(1);
 
     h.players[1].emit("statusChange", { status: "error", error: { message: "403" } });
+    expect(h.entry()).toBeNull();
     await advance(RETRY_DELAY_MS * 5);
     controller.setTarget(null);
     controller.setTarget(A);
@@ -306,7 +309,7 @@ describe("failures", () => {
     expect(h.entry()).toMatchObject({ postId: "b", visible: true });
   });
 
-  it("a failed signature is tried once more and makes no player", async () => {
+  it("a failed signature is tried once more straight away and makes no player", async () => {
     h.sign.mockResolvedValue(null);
     controller.setTarget(A);
     await advance(RETRY_DELAY_MS * 10);
@@ -385,7 +388,18 @@ describe("a long random run", () => {
     };
   }
 
+  /** Set false after each run: a run that timed out must not drive the next one's timers. */
+  let alive = { current: true };
+  afterEach(() => {
+    alive.current = false;
+  });
+
   it.each([1, 7, 1337, 20261219])("holds the invariants over 3000 events (seed %i)", async (seed) => {
+    const run = (alive = { current: true });
+    // Its own harness and controller, never the shared ones the next test replaces.
+    const h = createHarness();
+    const controller = new FeedPlaybackController({ createPlayer: h.createPlayer, sign: h.sign, publish: h.publish, current: h.entry });
+    const playing = () => h.players.filter((p) => p.playing && !p.released);
     const random = mulberry32(seed);
     const posts = ["a", "b", "c", "d", "e"].map((id) => feedPost(id));
     const int = (n: number) => Math.floor(random() * n);
@@ -441,7 +455,7 @@ describe("a long random run", () => {
       expect({ step, releasedWhileHeld: h.releasedWhileHeld }).toEqual({ step, releasedWhileHeld: 0 });
     };
 
-    for (let i = 0; i < 3000; i++) {
+    for (let i = 0; i < 3000 && run.current; i++) {
       const roll = int(100);
       let step = `${i}`;
       if (roll < 22) {
@@ -542,5 +556,5 @@ describe("a long random run", () => {
     // Every player made was released, and none was released under a view.
     expect(h.players.filter((p) => !p.released)).toHaveLength(0);
     expect(h.releasedWhileHeld).toBe(0);
-  });
+  }, 30_000);
 });

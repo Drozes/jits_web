@@ -1,7 +1,18 @@
 /**
  * Fakes for the feed autoplay suites: the shared fake expo-video player with a
- * scripted `replaceAsync` (each load waits until the test settles it) and a
- * signer whose answers the test can hold back or fail.
+ * scripted `replaceAsync` (each load waits until the test settles it), a
+ * clock that moves `currentTime` while it plays, and a signer whose answers
+ * the test can hold back or fail.
+ *
+ * Native behaviour the controller has to survive, all opt-in:
+ * - `attachLater`: `replaceAsync` settles before the item is on the player
+ *   (iOS applies it on the main queue later, Android resolves right after
+ *   `prepare()`); the item arrives on `attach()`, or never (a stalled network).
+ * - `neverPlays`: the load settles and nothing ever plays; the player that
+ *   took such an item stays wedged, as a stuck AVPlayer does.
+ * - `oneFramePerItem`: Android sends one first-frame event per media item,
+ *   whichever view is attached (`renderFrame`).
+ * - `stopByItself()`: the player pauses without being asked.
  */
 import type { FeedPlaybackEntry } from "@/lib/home-feed/autoplay/playback-store";
 import type { SignedSource } from "@/lib/home-feed/autoplay/sign-feed-reel";
@@ -50,16 +61,66 @@ export interface Harness {
   sign: jest.Mock<Promise<SignedSource | null>, [AutoplayPost["reel"], { force: boolean }]>;
   /** When true, loads settle only when the test says. */
   holdLoads: boolean;
+  attachLater: boolean;
+  /** The items of settled `attachLater` loads arrive on their players. */
+  attach: () => void;
+  neverPlays: boolean;
+  oneFramePerItem: boolean;
+  /** What a mounted view reports: a frame of the entry's item (see `oneFramePerItem`). */
+  renderFrame: (entry: FeedPlaybackEntry) => void;
+  stopByItself: (player: FakePlayer, status?: "readyToPlay" | "loading") => void;
+}
+
+/** `currentTime` moves with the (fake) clock while the player plays. */
+function withClock(player: FakePlayer): void {
+  let time = 0;
+  let readAt = Date.now();
+  Object.defineProperty(player, "currentTime", {
+    configurable: true,
+    get: () => {
+      const now = Date.now();
+      if (player.playing) time += (now - readAt) / 1000;
+      readAt = now;
+      return time;
+    },
+    set: (value: number) => {
+      time = value;
+      readAt = Date.now();
+      player.seeks.push(value);
+    },
+  });
 }
 
 export function createHarness(): Harness {
   let current: FeedPlaybackEntry | null = null;
+  const unattached: (() => void)[] = [];
+  /** Loaded items per player, and the last one a frame was reported for. */
+  const loaded = new Map<FakePlayer, number>();
+  const framed = new Map<FakePlayer, number>();
+  const wedged = new Set<FakePlayer>();
   const harness: Harness = {
     players: [],
     loads: [],
     held: new Map(),
     releasedWhileHeld: 0,
     holdLoads: false,
+    attachLater: false,
+    neverPlays: false,
+    oneFramePerItem: false,
+    attach: () => unattached.splice(0).forEach((arrive) => arrive()),
+    renderFrame: (entry) => {
+      const player = entry.player as unknown as FakePlayer;
+      const item = loaded.get(player) ?? 0;
+      if (harness.oneFramePerItem && framed.get(player) === item) return;
+      framed.set(player, item);
+      entry.controls.firstFrame(entry.epoch);
+    },
+    stopByItself: (player, status = "readyToPlay") => {
+      player.status = status;
+      player.playing = false;
+      player.wantsPlay = false;
+      player.emit("playingChange", { isPlaying: false });
+    },
     entry: () => current,
     publish: (entry) => {
       current = entry;
@@ -77,14 +138,35 @@ export function createHarness(): Harness {
         if (inFlight > 0) throw new Error("two loads in flight on one player");
         inFlight += 1;
         return new Promise<void>((resolve, reject) => {
-          const ok = () => {
-            inFlight -= 1;
+          const later = harness.attachLater && source !== null;
+          const arrive = () => {
+            if (player.released) return;
             player.source = source;
-            if (source) player.emit("sourceLoad", { videoSource: source });
-            else {
+            if (source) {
+              loaded.set(player, (loaded.get(player) ?? 0) + 1);
+              player.currentTime = 0;
+              if (harness.neverPlays) wedged.add(player);
+              player.status = "readyToPlay";
+              if (wedged.has(player)) player.buffering = true;
+              else if (later) player.buffering = false;
+              player.emit("sourceLoad", { videoSource: source });
+              // play() was called before the item arrived: it starts now.
+              if (later && player.wantsPlay && !player.buffering) {
+                player.playing = true;
+                player.emit("playingChange", { isPlaying: true });
+              }
+            } else {
               player.releases += 1;
               player.playing = false;
             }
+          };
+          const ok = () => {
+            inFlight -= 1;
+            if (later) {
+              player.status = "loading";
+              player.buffering = true;
+              unattached.push(arrive);
+            } else arrive();
             resolve();
           };
           const fail = (message = "load failed") => {
@@ -95,9 +177,12 @@ export function createHarness(): Harness {
           else void Promise.resolve().then(ok);
         });
       });
+      withClock(player);
+      (player as FakePlayer & { bufferedPosition: number }).bufferedPosition = 0;
       const play = player.play;
       player.play = jest.fn(() => {
         if (player.released) throw new Error("play on a released player");
+        void player.currentTime; // nothing played while it was paused
         play();
       });
       const release = player.release;
