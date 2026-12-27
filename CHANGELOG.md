@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Mobile: silent in-feed playback for the Home feed (specs/home-feed 5.4)
+
+**Added**
+- `apps/mobile/lib/home-feed/autoplay/`: `useFeedAutoplay({ enabled, active, posts })` (`use-feed-autoplay.ts`) with plain scroll handlers and a ref per media box. One muted, looping player for the whole feed, moved between posts with `replaceAsync`: the post nearest the middle with 60% of its media showing plays once scrolling slows (`pick-post.ts`, `scroll-settle.ts`, `autoplay-engine.ts`, `playback-controller.ts`). It mixes with other apps' audio, does not keep the screen awake, stops on `active` false, background, Reduce Motion, flag off and sign-out, signs through the reel caches (others' reels for 900 s, one retry), and never marks a reel seen.
+- `apps/mobile/components/home/feed/feed-silent-video.tsx`: `<FeedSilentVideo postId />`, drawn over the poster; only the card gaining or losing playback re-renders.
+- Dev only: `elorated://settings/feed-autoplay-stress` (`apps/mobile/dev-stress/`, inert in release bundles) and the runner `tools/qa/feed-autoplay-stress/`.
+- DESIGN.md and `design/system/project/Motion.md`: the "Feed silent video" motion registry row (owner decision 2026-12-23).
+
 ### Mobile: staff-only background upload lab (epic jits-oibe, bead jits-oibe.4)
 
 **Added**
