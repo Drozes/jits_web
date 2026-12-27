@@ -14,7 +14,6 @@
 **Changed**
 - `apps/mobile/app/(app)/(tabs)/(home)/index.tsx` is now a switch: with the flag off it draws today's Home, moved unchanged to `components/home/classic-home.tsx` (its card hooks are in `lib/dashboard/use-home-cards.ts`, its card blocks in `components/dashboard/home-cards.tsx`).
 - Small reads other code now needs: `signPublicPosters` is exported, the block store has `getBlockedIds()`, the arena store has `useHasIncomingPrompt()`, the header's numbers sheet publishes its open state (`lib/layout/header-sheet-open.ts`), and an own reel marked seen is broadcast (`lib/highlight/own-seen.ts`).
-- `design/native-screens/board-map.json` regenerated from the new imports.
 
 ### Mobile: staff-only background upload lab (epic jits-oibe, bead jits-oibe.4)
 
