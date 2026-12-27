@@ -2,6 +2,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   ASK_DISMISSAL_MS,
+  __resetAskDismissalForTests,
   askDismissalKey,
   isAskDismissed,
   rememberAskDismissed,
@@ -10,6 +11,7 @@ import {
 const NOW = 1_800_000_000_000;
 
 beforeEach(async () => {
+  __resetAskDismissalForTests();
   await AsyncStorage.clear();
   jest.restoreAllMocks();
 });
@@ -32,4 +34,11 @@ it("counts an unreadable store as dismissed, and never throws on write", async (
   expect(await isAskDismissed("me", NOW)).toBe(true);
   jest.spyOn(AsyncStorage, "setItem").mockRejectedValueOnce(new Error("disk"));
   await expect(rememberAskDismissed("me", NOW)).resolves.toBeUndefined();
+});
+
+it("stays dismissed in this session when the write fails", async () => {
+  jest.spyOn(AsyncStorage, "setItem").mockRejectedValueOnce(new Error("disk"));
+  await rememberAskDismissed("me", NOW);
+  expect(await isAskDismissed("me", NOW + 1)).toBe(true);
+  expect(await isAskDismissed("me", NOW + ASK_DISMISSAL_MS)).toBe(false);
 });

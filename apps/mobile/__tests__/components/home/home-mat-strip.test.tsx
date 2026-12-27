@@ -9,6 +9,11 @@ import { act, fireEvent, render } from "@testing-library/react-native";
 import type { HomeMatPerson } from "@jits/shared/api/home-mat";
 import type { HomeMatView } from "@/lib/home-mat/model";
 
+let mockFontScale = 1;
+jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
+  __esModule: true,
+  default: () => ({ width: 390, height: 844, scale: 3, fontScale: mockFontScale }),
+}));
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock("react-native-safe-area-context", () => ({
@@ -39,7 +44,7 @@ jest.mock("@/lib/home-mat/use-home-mat", () => ({
 }));
 
 import { HomeMatStrip } from "@/components/home/mat-strip/home-mat-strip";
-import { STRIP_MIN_HEIGHT } from "@/components/home/mat-strip/strip-states";
+import { STRIP_MAX_FONT_SCALE, stripHeight } from "@/lib/home-mat/layout";
 
 const person = (id: string, first: string, over: Partial<HomeMatPerson> = {}): HomeMatPerson => ({
   athlete_id: id,
@@ -66,7 +71,10 @@ function strip(view: HomeMatView, props: { focused?: boolean; nearbyAsk?: boolea
   return { ...utils, update: (p: { focused?: boolean; nearbyAsk?: boolean }) => utils.rerender(el(p)) };
 }
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockFontScale = 1;
+});
 
 const HEADER = "On the mat now. Open the Arena";
 const VIEWS: [string, HomeMatView][] = [
@@ -82,9 +90,29 @@ it("hands the athlete, focus and flag to the hook", () => {
   expect(mockUseHomeMat).toHaveBeenCalledWith("me", false, false);
 });
 
-it.each(VIEWS)("%s keeps the strip's minimum height", (_name, view) => {
-  const { getByTestId } = strip(view);
-  expect(StyleSheet.flatten(getByTestId("home-mat-strip").props.style).minHeight).toBe(STRIP_MIN_HEIGHT);
+describe.each([1, 1.4, 2, 3.1])("at text size %s", (fontScale) => {
+  it.each([true, false])("every state has one fixed height (nearbyAsk %s)", (nearbyAsk) => {
+    mockFontScale = fontScale;
+    const heights = VIEWS.filter(([name]) => nearbyAsk || name !== "ask").map(([, view]) => {
+      const { getByTestId, unmount } = strip(view, { nearbyAsk });
+      const height = StyleSheet.flatten(getByTestId("home-mat-strip").props.style).height;
+      unmount();
+      return height;
+    });
+    expect(new Set(heights)).toEqual(new Set([stripHeight(fontScale, nearbyAsk)]));
+  });
+
+  it("caps the scaling of every line in the strip", () => {
+    mockFontScale = fontScale;
+    for (const [, view] of VIEWS) {
+      const { UNSAFE_root, unmount } = strip(view);
+      const texts = UNSAFE_root.findAll((n: { type: unknown }) => n.type === "Text");
+      for (const t of texts) {
+        expect(t.props.maxFontSizeMultiplier).toBeLessThanOrEqual(STRIP_MAX_FONT_SCALE);
+      }
+      unmount();
+    }
+  });
 });
 
 it("loading draws the header and a skeleton", () => {

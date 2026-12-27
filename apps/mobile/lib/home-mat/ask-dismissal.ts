@@ -1,7 +1,8 @@
 /**
  * "Not now" on the nearby ask, remembered per athlete on this device for
  * 14 days. A read that fails counts as dismissed: better no ask than one the
- * athlete already turned down.
+ * athlete already turned down. It is also held in memory, so a failed write
+ * cannot bring the ask back while the app is running.
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
@@ -11,7 +12,16 @@ export function askDismissalKey(athleteId: string): string {
   return `home-mat:ask-dismissed:v1:${athleteId}`;
 }
 
+const inMemory = new Map<string, number>();
+
+/** Tests only. */
+export function __resetAskDismissalForTests(): void {
+  inMemory.clear();
+}
+
 export async function isAskDismissed(athleteId: string, now: number = Date.now()): Promise<boolean> {
+  const held = inMemory.get(athleteId);
+  if (held !== undefined && now - held < ASK_DISMISSAL_MS) return true;
   try {
     const raw = await AsyncStorage.getItem(askDismissalKey(athleteId));
     if (raw === null) return false;
@@ -23,9 +33,10 @@ export async function isAskDismissed(athleteId: string, now: number = Date.now()
 }
 
 export async function rememberAskDismissed(athleteId: string, now: number = Date.now()): Promise<void> {
+  inMemory.set(athleteId, now);
   try {
     await AsyncStorage.setItem(askDismissalKey(athleteId), String(now));
   } catch {
-    // The ask stays hidden for this session either way.
+    // Held in memory above, so the ask stays hidden while the app runs.
   }
 }

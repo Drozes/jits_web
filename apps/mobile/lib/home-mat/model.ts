@@ -26,13 +26,20 @@ export type HomeMatView =
   | { kind: "ask"; ask: AskKind }
   | { kind: "nobody"; reason: NobodyReason };
 
-/** The people the server listed who are in the lobby right now, in server order. */
+/** The most faces the row shows; the server may list more than this. */
+export const HOME_MAT_MAX_SHOWN = 24;
+
+/**
+ * The people the server listed who are in the lobby right now, in server
+ * order, capped AFTER the presence filter so a stale live flag cannot crowd
+ * out someone who is there.
+ */
 export function peopleOnMat(
   people: readonly HomeMatPerson[],
   presentIds: ReadonlySet<string>,
   selfId: string,
 ): HomeMatPerson[] {
-  return people.filter((p) => isOnTheMat(p.athlete_id, presentIds, selfId));
+  return people.filter((p) => isOnTheMat(p.athlete_id, presentIds, selfId)).slice(0, HOME_MAT_MAX_SHOWN);
 }
 
 export function askKind(input: {
@@ -61,6 +68,8 @@ export interface HomeMatViewInput {
   nearbyAsk: boolean;
   permission: NearbyPermission;
   dismissed: boolean;
+  /** A location reading may still add people: an empty list is not final yet. */
+  holding?: boolean;
 }
 
 export function buildHomeMatView(input: HomeMatViewInput): HomeMatView {
@@ -73,6 +82,7 @@ export function buildHomeMatView(input: HomeMatViewInput): HomeMatView {
   const people = presentIds ? peopleOnMat(data.people, presentIds, selfId) : [];
   const ask = askKind({ nearbyAsk, location: data.location, permission, dismissed });
   if (people.length === 0) {
+    if (input.holding) return { kind: "loading" };
     if (ask) return { kind: "ask", ask };
     return { kind: "nobody", reason: data.location === "nearby" ? "near" : "known" };
   }

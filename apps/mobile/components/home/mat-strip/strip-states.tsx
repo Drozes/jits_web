@@ -1,9 +1,10 @@
 /**
- * The drawn states of the Home "On the mat now" strip. All share one minimum
- * height, so the feed under the strip does not move when the state changes.
+ * The drawn states of the Home "On the mat now" strip. All sit in one fixed
+ * height (`lib/home-mat/layout.ts`), so the feed under the strip does not move
+ * when the state changes.
  */
 import * as React from "react";
-import { ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { ChevronRight, MapPin, Users } from "lucide-react-native";
 import type { HomeMatPerson } from "@jits/shared/api/home-mat";
 import { Avatar } from "@/components/ui/avatar";
@@ -20,13 +21,19 @@ import {
   type AskKind,
   type NobodyReason,
 } from "@/lib/home-mat/model";
+import {
+  COLUMN_WIDTH,
+  FACE_SIZE,
+  STRIP_MAX_FONT_SCALE as MAX_FONT_SCALE,
+  stripLines,
+  stripTextScale,
+} from "@/lib/home-mat/layout";
 
-/** Header (44) + face column (about 90) + padding. */
-export const STRIP_MIN_HEIGHT = 146;
-const FACE_SIZE = 48;
-const COLUMN_WIDTH = 64;
-/** Text in the strip stops growing here, so a face column stays one column. */
-const MAX_FONT_SCALE = 1.4;
+/** A face column widens with the text in it. */
+function useColumnWidth(): number {
+  const { fontScale } = useWindowDimensions();
+  return Math.round(COLUMN_WIDTH * Math.max(1, stripTextScale(fontScale)));
+}
 
 export function StripHeader({ onPress }: { onPress: () => void }) {
   const tokens = useThemedTokens();
@@ -55,12 +62,13 @@ const SKELETON_COLUMNS = [0, 1, 2, 3];
 
 /** Face columns at the size the real ones have. */
 export function FacesSkeleton() {
+  const width = useColumnWidth();
   return (
     <View testID="home-mat-skeleton" className="pt-[6px]">
       <SkeletonProvider>
         <View className="flex-row gap-[8px] px-[16px]">
           {SKELETON_COLUMNS.map((i) => (
-            <View key={i} style={{ width: COLUMN_WIDTH }} className="gap-[6px]">
+            <View key={i} style={{ width }} className="gap-[6px]">
               <SkeletonBlock width={FACE_SIZE} height={FACE_SIZE} radius="xs" />
               <SkeletonBlock width={44} height={11} radius="xs" />
               <SkeletonBlock width={52} height={9} radius="xs" />
@@ -95,6 +103,7 @@ function ColumnText({ top, bottom }: { top: string; bottom: string }) {
 
 function AskSquare({ ask, onPress }: { ask: AskKind; onPress: (ask: AskKind) => void }) {
   const tokens = useThemedTokens();
+  const width = useColumnWidth();
   const copy = HOME_MAT_COPY.square[ask];
   return (
     <PressableScale
@@ -102,7 +111,7 @@ function AskSquare({ ask, onPress }: { ask: AskKind; onPress: (ask: AskKind) => 
       accessibilityRole="button"
       accessibilityLabel={copy.spoken}
       onPress={() => onPress(ask)}
-      style={{ width: COLUMN_WIDTH }}
+      style={{ width }}
       className="gap-[6px]"
     >
       <View
@@ -124,6 +133,7 @@ export interface FacesRowProps {
 }
 
 export function FacesRow({ people, ask, onFace, onAsk }: FacesRowProps) {
+  const width = useColumnWidth();
   return (
     <ScrollView
       testID="home-mat-faces"
@@ -139,7 +149,7 @@ export function FacesRow({ people, ask, onFace, onAsk }: FacesRowProps) {
           accessibilityRole="button"
           accessibilityLabel={faceSpokenLabel(person)}
           onPress={() => onFace(person)}
-          style={{ width: COLUMN_WIDTH }}
+          style={{ width }}
           className="gap-[6px]"
         >
           <Avatar
@@ -167,6 +177,7 @@ export function OnePersonRow({
   onPress: (person: HomeMatPerson) => void;
 }) {
   const tokens = useThemedTokens();
+  const { fontScale } = useWindowDimensions();
   return (
     <PressableScale
       testID={`home-mat-one-${person.athlete_id}`}
@@ -185,8 +196,20 @@ export function OnePersonRow({
         decorative
       />
       <View className="flex-1">
-        <Text className="font-heading text-subhead text-ink">{HOME_MAT_COPY.onePerson(firstNameOf(person))}</Text>
-        <Text className="font-body text-small text-ink-2">{relationLabel(person.relation)}</Text>
+        <Text
+          numberOfLines={stripLines(fontScale)}
+          maxFontSizeMultiplier={MAX_FONT_SCALE}
+          className="font-heading text-subhead text-ink"
+        >
+          {HOME_MAT_COPY.onePerson(firstNameOf(person))}
+        </Text>
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={MAX_FONT_SCALE}
+          className="font-body text-small text-ink-2"
+        >
+          {relationLabel(person.relation)}
+        </Text>
       </View>
       <ChevronRight size={18} color={tokens.textSecondary} />
     </PressableScale>
@@ -210,7 +233,13 @@ export function NobodyRow({ reason, onPress }: { reason: NobodyReason; onPress: 
       >
         <Users size={18} color={tokens.textTertiary} />
       </View>
-      <Text className="flex-1 font-body text-callout text-ink-2">{line}</Text>
+      <Text
+        numberOfLines={2}
+        maxFontSizeMultiplier={MAX_FONT_SCALE}
+        className="flex-1 font-body text-callout text-ink-2"
+      >
+        {line}
+      </Text>
       <ChevronRight size={18} color={tokens.textTertiary} />
     </PressableScale>
   );
@@ -227,6 +256,8 @@ export function AskBlock({
   onNotNow: () => void;
 }) {
   const tokens = useThemedTokens();
+  const { fontScale } = useWindowDimensions();
+  const lines = stripLines(fontScale);
   return (
     <View testID="home-mat-ask" className="gap-[10px] px-[16px] py-[12px]">
       <View className="flex-row items-center gap-[12px]">
@@ -237,10 +268,22 @@ export function AskBlock({
           <MapPin size={18} color={tokens.textSecondary} />
         </View>
         <View className="flex-1">
-          <Text accessibilityRole="header" className="font-heading text-subhead text-ink">
+          <Text
+            accessibilityRole="header"
+            // Two lines even at the default size: narrow phones wrap the title.
+            numberOfLines={2}
+            maxFontSizeMultiplier={MAX_FONT_SCALE}
+            className="font-heading text-subhead text-ink"
+          >
             {HOME_MAT_COPY.askTitle}
           </Text>
-          <Text className="font-body text-small text-ink-2">{HOME_MAT_COPY.askBody}</Text>
+          <Text
+            numberOfLines={lines}
+            maxFontSizeMultiplier={MAX_FONT_SCALE}
+            className="font-body text-small text-ink-2"
+          >
+            {HOME_MAT_COPY.askBody}
+          </Text>
         </View>
       </View>
       <View className="flex-row items-center gap-[8px]">
@@ -249,6 +292,7 @@ export function AskBlock({
           className="flex-1"
           variant="secondary"
           height={44}
+          maxFontSizeMultiplier={MAX_FONT_SCALE}
           label={ask === "turn_on" ? HOME_MAT_COPY.turnOn : HOME_MAT_COPY.openSettingsAsk}
           onPress={() => onAsk(ask)}
         />
@@ -256,6 +300,7 @@ export function AskBlock({
           testID="home-mat-ask-not-now"
           variant="ghost"
           height={44}
+          maxFontSizeMultiplier={MAX_FONT_SCALE}
           label={HOME_MAT_COPY.notNow}
           onPress={onNotNow}
         />

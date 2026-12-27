@@ -47,6 +47,14 @@ describe("peopleOnMat", () => {
     expect(peopleOnMat(PEOPLE, new Set(["sofia", "ana"]), "me").map((p) => p.athlete_id)).toEqual(["ana", "sofia"]);
   });
 
+  it("shows at most 24, counted after the presence filter", () => {
+    const many = Array.from({ length: 60 }, (_, i) => person(`p${i}`));
+    const present = new Set(many.slice(30).map((p) => p.athlete_id));
+    const shown = peopleOnMat(many, present, "me");
+    expect(shown).toHaveLength(24);
+    expect(shown[0].athlete_id).toBe("p30");
+  });
+
   it("never lists the viewer", () => {
     expect(peopleOnMat([person("me")], new Set(["me"]), "me")).toEqual([]);
   });
@@ -110,6 +118,11 @@ describe("buildHomeMatView", () => {
       kind: "people",
       ask: "settings",
     });
+  });
+
+  it("stays a skeleton while an empty list is being held", () => {
+    expect(view({ presentIds: new Set(), holding: true })).toEqual({ kind: "loading" });
+    expect(view({ holding: true })).toMatchObject({ kind: "people" });
   });
 
   it("drops the ask after Not now", () => {

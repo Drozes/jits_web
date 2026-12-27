@@ -6,11 +6,12 @@
  * `focused` is whether Home is the focused screen: nothing is read otherwise.
  */
 import * as React from "react";
-import { View } from "react-native";
+import { View, useWindowDimensions } from "react-native";
 import { useRouter, type Href } from "expo-router";
 import type { AthleteGuardRow } from "@jits/shared/api/queries";
 import type { HomeMatPerson } from "@jits/shared/api/home-mat";
 import { ARENA_HREF } from "@/lib/arena/constants";
+import { stripHeight } from "@/lib/home-mat/layout";
 import type { AskKind } from "@/lib/home-mat/model";
 import { useHomeMat } from "@/lib/home-mat/use-home-mat";
 import { AskSheet } from "./ask-sheet";
@@ -21,7 +22,6 @@ import {
   FacesSkeleton,
   NobodyRow,
   OnePersonRow,
-  STRIP_MIN_HEIGHT,
   StripHeader,
 } from "./strip-states";
 
@@ -38,6 +38,7 @@ export const HomeMatStrip = React.memo(function HomeMatStrip({
   nearbyAsk,
 }: HomeMatStripProps) {
   const router = useRouter();
+  const { fontScale } = useWindowDimensions();
   const { view, requestNearby, dismissAsk } = useHomeMat(athlete.id, focused, nearbyAsk);
 
   // The person and the note stay set while their sheet animates out.
@@ -75,7 +76,8 @@ export const HomeMatStrip = React.memo(function HomeMatStrip({
     <View
       testID="home-mat-strip"
       className="border-b border-hairline"
-      style={{ minHeight: STRIP_MIN_HEIGHT }}
+      // Fixed, not a minimum: the tallest state that can appear sets it.
+      style={{ height: stripHeight(fontScale, nearbyAsk) }}
     >
       {view.kind === "ask" ? (
         <View className="grow justify-center">
