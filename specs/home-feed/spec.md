@@ -45,7 +45,7 @@ Resolved once when a match moves to in_progress, and again on completion only if
 1. `match`: `matches.gym_id`, else the challenge's `proposed_gym_id`.
 2. `location` (only with its flag on): the gym nearest to the two competitors, using only readings already stored for the match flow, unexpired and within the accuracy ceiling, for BOTH competitors, both within 300 m of the same active gym that has coordinates. No coordinate and no distance is stored or logged.
 3. `home_gym`: both competitors have the same non-null home gym.
-Otherwise no row. Always pass gyms through `resolve_gym_id`. The gym of a merged gym is resolved again on read. The trigger catches every error, raises a WARNING at most, and never changes the match.
+Otherwise no row. Always pass gyms through `resolve_gym_id`. The gym of a merged gym is resolved again on read. The trigger catches every error, raises a WARNING at most, and never changes the match. It waits at most 200 ms for a lock. A match inserted already in_progress or completed records nothing until a later status change (no shipped path inserts one).
 
 The migration backfills completed ranked matches with rules 1 and 3 only.
 
@@ -87,13 +87,17 @@ HomeReel = the existing PublicHighlightItem keys (incl. unseen, subject, opponen
 ```
 
 Rules:
+- Every reel sent has `live_ready_at`, as `get_public_highlights` requires.
+- A block either way: another athlete's post with a blocked competitor is not in the feed. An own post stays, and names that opponent by `display_name` only: `first_name`, `last_name` and `profile_photo_url` are null in `athletes`, and `profile_photo_url` is null in `reel.opponent`.
+- `session.gym` is null when the gyms read policy would hide that gym from the viewer (retired or unlisted with nobody visible on it). The session still groups and takes its distance handicap from the gym, and orders as one without a gym name.
 - One post per match. Reel choice: the viewer's own reel if they competed; else the winner's reel; for a draw the timekeeper timed, the newest. With the multi-angle gate on, prefer the match-scope reel, as `get_public_highlights` does. The timekeeper's second reel goes to `alternates`.
 - `gym_mate`: the winner or loser has the viewer's home gym and no closer relation applies. Precedence own, timed_by_you, friend, gym_mate, other. A friend relation counts for the reel's athlete as today; do not add new rules.
 - A session is a day and a gym. Circle of a session: 0 if the gym is the viewer's or any post in it is own, timed or friend; else by distance between that gym and the viewer's gym: within 50 km 2; same region and country 4; else 7. No coordinates on either gym: same city and region counts as 2. No gym on the session: gym_mate post 0, else 7. A viewer with no gym: everything not in their circle gets 0 (pure recency).
 - Session sort key: day minus handicap, descending; then smaller handicap; then day descending; then gym name and key. For you holds the latest session of the viewer's own gym first while its day is within 7 days of today in p_tz. Inside a session: completed_at descending, then match id. A re-cut reel never moves a post.
 - `my_gym`: posts whose session gym is the viewer's, plus posts with relation own, timed_by_you, friend or gym_mate. Session order is day descending.
-- Paging is stable. The cursor carries an as-of time; posts whose reel first went live after it do not appear in later pages, and a page never repeats or skips a post when new ones arrive. Bad cursors raise 22023 HINT invalid_cursor; bad scope invalid_scope; unknown p_tz falls back to the default.
-- p_limit clamped to 1..30. Consider at most the newest 500 visible matches. Target under 150 ms on a local database with 2,000 live reels; measure and report it.
+- Paging is stable. The cursor carries an as-of time; posts whose reel first went live after it do not appear in later pages, and a page never repeats or skips a post when new ones arrive. The cursor also carries the viewer's home gym, which the whole order hangs on: after it changes the cursor raises invalid_cursor and the client reloads page 1. Bad cursors (including an as-of later than now) raise 22023 HINT invalid_cursor; bad scope invalid_scope; unknown p_tz falls back to the default.
+- Friendships, blocks and everyone else's data are read live on every page. A block removes posts from later pages. After a new or removed friendship, or a gym-mate who changed gyms, a session can move, so a later page may repeat or skip a post until the next reload.
+- p_limit clamped to 1..30. Consider at most the newest 500 visible matches (by completed time, then match id). Target under 150 ms on a local database with 2,000 live reels; measure and report it.
 
 ### 4.4 get_home_mat() returns jsonb
 
@@ -104,7 +108,7 @@ Rules:
   "people": [{"athlete_id","display_name","first_name","last_name","profile_photo_url","current_elo","gym_name","relation":"friend"|"gym_mate"|"nearby"}]
 }
 ```
-Active athletes flagged live who are the viewer's friend, share the viewer's home gym, or are in `get_arena_nearby()` (on_the_mat or close). Precedence friend, gym_mate, nearby. Same exclusions as `get_arena_nearby` (self, blocks both ways, bots unless the viewer is one, inactive). Never returns a distance, a band or a coordinate. At most 60 people: friends, then gym-mates, then nearby, by name (the client then keeps only those in live presence, so the cap is generous). Not behind `home_feed_enabled`.
+Active athletes flagged live who are the viewer's friend, share the viewer's home gym, or are in `get_arena_nearby()` (on_the_mat or close). Precedence friend, gym_mate, nearby. Same exclusions as `get_arena_nearby` (self, blocks both ways, bots unless the viewer is one, inactive). Never returns a distance, a band or a coordinate. At most 60 people: friends, then gym-mates, then nearby, by name (the client then keeps only those in live presence, so the cap is generous). If the nearby read fails, friends and gym-mates still come back and `location` is "none". Not behind `home_feed_enabled`.
 
 ## 5. Mobile behaviour
 
@@ -119,6 +123,7 @@ The strip is directly under the header when no banner or card shows.
 ### 5.2 On the mat now
 
 - People = `get_home_mat()` people who are also in the lobby presence set (the same rule as the Arena rows, `isOnTheMat`), so nobody is shown who the Arena would not show.
+- A lost presence channel does not empty the row at once. While the viewer's own lobby channel is lost or released, the last set it reported is held for 10 seconds (`HOME_MAT_PRESENCE_WAIT_MS`), so the faces stay as they were; after that presence counts as unknown and a list with people in it becomes the quiet row until the channel syncs again. Before the first sync there is no set to hold: the strip keeps its skeleton for the same 10 seconds, then shows the quiet row. While the channel is synced, a person who leaves the lobby drops out at once.
 - Read on focus, every 60 seconds while focused and in the foreground, on return to the foreground, and debounced when the lobby set changes. The first read never waits for location. No read and no location reading happens while Home is not focused or the app is not in the foreground.
 - Location. The strip takes a `browse` reading only when location permission is already granted (it never asks by itself), `match_location_required` is on and the viewer is not live. It takes one beside the read on focus, on each return to the foreground and right after the viewer grants location from the ask, and then one every 100 seconds while Home stays focused. If a focus or foreground reading gets no fix, or is not sent, it is tried once more with the next 60-second read; a reading the server refused is not retried. Every reading goes through the limiter the Arena uses, at most one every 30 seconds per athlete. An accepted reading triggers one more read.
 - States: loading (skeleton of the same height), people (faces, first name, Friend / Gym-mate / Nearby), one person ("Alfred is on the mat"), nobody ("Nobody you know or near you is on the mat", quiet, opens the Arena), ask (only with `nearby_ask`), failed read (the last good list for up to 2 minutes, then the quiet row; never an error).

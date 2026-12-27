@@ -80,6 +80,15 @@ describe("toHomePost", () => {
     expect(post?.session.gym).toBeNull();
   });
 
+  // jr_be spec 028 4.3: a block either way leaves an own post with a display name only.
+  it("keeps an own post whose opponent is blocked, sent by display name only", () => {
+    const blocked = { ...POST.athletes[1], first_name: null, last_name: null, profile_photo_url: null };
+    const reel = { ...REEL, relation: "own", opponent: { ...REEL.opponent, profile_photo_url: null } };
+    const post = toHomePost({ ...POST, relation: "own", athletes: [POST.athletes[0], blocked], reel });
+    expect(post?.athletes[1]).toMatchObject({ displayName: "Ali Aboutalebi", firstName: null, lastName: null, profilePhotoUrl: null });
+    expect(post?.reel).toMatchObject({ isOwn: true, opponent: { displayName: "Ali Aboutalebi", profilePhotoUrl: null } });
+  });
+
   it.each([
     ["an unknown kind", { ...POST, kind: "first_win" }],
     ["no reel", { ...POST, reel: null }],
