@@ -3,6 +3,8 @@
  * gym-mates and people nearby is live right now.
  *
  * Draws its own side padding and bottom hairline, so render it edge to edge.
+ * Its height is one for the whole mount, in every state: it follows the text
+ * size only, never a flag answer that lands after the first draw.
  * `focused` is whether Home is the focused screen: nothing is read otherwise.
  */
 import * as React from "react";
@@ -14,6 +16,7 @@ import { ARENA_HREF } from "@/lib/arena/constants";
 import { stripHeight } from "@/lib/home-mat/layout";
 import type { AskKind } from "@/lib/home-mat/model";
 import { useHomeMat } from "@/lib/home-mat/use-home-mat";
+import { useRegisterScreenCover } from "@/lib/layout/screen-cover";
 import { AskSheet } from "./ask-sheet";
 import { FaceSheet } from "./face-sheet";
 import {
@@ -39,7 +42,10 @@ export const HomeMatStrip = React.memo(function HomeMatStrip({
 }: HomeMatStripProps) {
   const router = useRouter();
   const { fontScale } = useWindowDimensions();
-  const { view, requestNearby, dismissAsk } = useHomeMat(athlete.id, focused, nearbyAsk);
+  // The first draw's flag sets the height for the mount. A later "off" still
+  // stops the ask; a later "on" waits for the next mount, which has room for it.
+  const [roomForAsk] = React.useState(nearbyAsk);
+  const { view, requestNearby, dismissAsk } = useHomeMat(athlete.id, focused, roomForAsk && nearbyAsk);
 
   // The person and the note stay set while their sheet animates out.
   const [face, setFace] = React.useState<{ person: HomeMatPerson | null; open: boolean }>({
@@ -52,6 +58,7 @@ export const HomeMatStrip = React.memo(function HomeMatStrip({
   const closeFace = React.useCallback(() => setFace((f) => (f.open ? { ...f, open: false } : f)), []);
   const openNote = React.useCallback((ask: AskKind) => setNote({ ask, open: true }), []);
   const closeNote = React.useCallback(() => setNote((n) => (n.open ? { ...n, open: false } : n)), []);
+  useRegisterScreenCover(face.open || note.open);
 
   React.useEffect(() => {
     if (focused) return;
@@ -77,7 +84,7 @@ export const HomeMatStrip = React.memo(function HomeMatStrip({
       testID="home-mat-strip"
       className="border-b border-hairline"
       // Fixed, not a minimum: the tallest state that can appear sets it.
-      style={{ height: stripHeight(fontScale, nearbyAsk) }}
+      style={{ height: stripHeight(fontScale, roomForAsk) }}
     >
       {view.kind === "ask" ? (
         <View className="grow justify-center">

@@ -1,27 +1,28 @@
-# To do when the slices are joined
+# Left to do on the joined Home
 
-Strip (review of 7ba4b272: GO, low findings), apps/mobile/lib/home-mat/use-home-mat.ts:
-1. :175 A stale read can undo "Not now" for up to 60 s. Use a functional setGate that keeps dismissed true for the same owner.
-2. :295 After a no_fix or skipped focus reading, set locateDue again so the next 60 s poll tries.
-3. :364 After location is granted from the ask, hold the skeleton so the strip does not flash "nobody" first.
-4. Key inflight by owner, so a hung read cannot delay the next athlete.
-5. Strip height depends on nearbyAsk above 1.0x text: draw the strip only once the flags (or the remembered answer) are known.
+The strip, feed and playback slices are joined and wired. The strip follow-ups, the playback follow-ups, the offline retry, the one-height rule and the playback wiring are done in code and covered by Jest (`apps/mobile/__tests__/screens/home-joined.test.tsx` renders the three together, with only the network and `expo-video` faked). Nothing below has been checked on a simulator or a phone.
 
-Playback: active is false for the viewer and every sheet, all four scroll handlers with scrollEventThrottle 16, registerMedia ref with collapsable={false}, memoized posts, call remeasure() from onContentSizeChange and onLayout, poster crop equals video crop.
+## Before release
 
-Copy: GO_LIVE_LOCATION_EXPLAIN_COPY ("We only check it when you go live.") is not true. Needs the owner's wording.
+- Owner copy: `GO_LIVE_LOCATION_EXPLAIN_COPY` ("We only check it when you go live.") is not true now that Home can read the location too. It needs the owner's wording.
+- Merge the reading-position change still in progress on `feat/home-reel-feed` (it removes `maintainVisibleContentPosition` from the feed list), then run `POSITION-CHECK.md`.
 
-Playback stress: run tools/qa/feed-autoplay-stress on the simulator (10 minutes, memory, one player), then a manual fling pass. Phone only: other app music, recording sound right after leaving Home, calls, Android recycled card.
+## Simulator
 
-Phone check (Android): expo-video 3.0.16 reports bufferedPosition 0 while buffering, so a slow start or rebuffer falls back to the poster after about 6 s instead of 20. The existing reel pool reads the same value.
+- `POSITION-CHECK.md`, every case. Include case 5 (status bar tap) on the joined Home: the faces row now opts out with `scrollsToTop={false}`.
+- The strip at normal and large text (1.4x and above), in each state: its height stays the same and nothing is cut off, including the "Turn on in Settings" ask.
+- Silent video stops under the strip's face and ask sheets, the bell, the numbers sheet, the live menu, an incoming challenge, the Arena's location, drift and start-blocked modals, the update modals and the viewer, and starts again afterwards.
+- Run `tools/qa/feed-autoplay-stress` for 10 minutes (memory stays flat, one player), then a manual fling pass.
 
-Playback, from the review of 01aaac73 (GO), do while joining:
-- Remove a load from `unsettled` after about 60 s and call pump(); keep it in pendingLoads. Otherwise two hung loads keep posters until Home is left.
-- Cap total errors per post until the feed comes back, so a file damaged after 5 s does not retry without limit.
-- Comment at PLAY_START_MAX_WAIT_MS: the longer wait does not apply on Android.
+## Phone only
 
-Status after e8844c4d: the five strip items and the three playback items above are DONE (not yet reviewed; the joined review covers them). Still open:
-- Offline: a post can use up its 6 errors while offline and keep its poster until Home is left. Reset the count when a load succeeds elsewhere or the network returns, if a signal already exists.
-- No limit on unreleased hung players across posts in a long session. Judge in the joined review.
-- Strip height can change once above 1.0x text if the remembered nearbyAsk differs from the server's. Hold the flag for the mount in the Home screen.
-- Wiring paragraph for playback, after the feed fixes are merged.
+- Another app's music keeps playing; recording sound right after leaving Home is normal; calls; a recycled card on Android.
+- Android: `expo-video` 3.0.16 reports `bufferedPosition` 0 while buffering, so a slow start or rebuffer falls back to the poster after about 6 s instead of 20. The existing reel pool reads the same value.
+
+## Known gaps, not blocking
+
+- Nothing limits the number of unreleased hung players across posts in a long session.
+- Low Power Mode and Data Saver are not detected.
+- A challenge set aside with "Later" still counts as an incoming prompt, so silent video stays stopped until it is gone.
+- The strip takes `nearby_ask` on its first draw. A later "off" stops the ask at once; a later "on" waits for the next time Home mounts.
+- With the flag off, today's Home has a horizontal reel carousel (`components/reels/reel-carousel.tsx`) without `scrollsToTop={false}`, so the status bar tap probably does not work there today. It was left alone because the flag-off Home must not change.

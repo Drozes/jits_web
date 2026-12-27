@@ -18,6 +18,7 @@ import { useSheetBackHandler } from "@/components/ui/use-sheet-back-handler";
 import { useGoLiveLocationSheet } from "@/lib/arena/go-live-location";
 import { useLiveMenuOpen } from "@/lib/arena/arena-store";
 import { answerDriftPrompt, useDriftPrompt } from "@/lib/arena/use-live-drift-check";
+import { useRegisterScreenCover } from "@/lib/layout/screen-cover";
 
 export const DRIFT_SHEET_TEST_ID = "drift-prompt-sheet";
 
@@ -41,6 +42,7 @@ function DriftPromptModal({ blocked, onClosed }: { blocked: boolean; onClosed: (
   const locationSheet = useGoLiveLocationSheet();
   const menuOpen = useLiveMenuOpen();
   const show = !!prompt && !blocked && !locationSheet && !menuOpen && AppState.currentState === "active";
+  useRegisterScreenCover(show);
   const busy = prompt?.busy ?? false;
   const ref = React.useRef<BottomSheetModal | null>(null);
   const presentedRef = React.useRef(false);

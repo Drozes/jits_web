@@ -4,10 +4,12 @@
  */
 import { useLayoutEffect } from "react";
 import { AppState, Dimensions } from "react-native";
+import NetInfo from "@react-native-community/netinfo";
 import { act, renderHook } from "@testing-library/react-native";
 import { getFeedPlayback } from "@/lib/home-feed/autoplay/playback-store";
 import { useFeedAutoplay } from "@/lib/home-feed/autoplay/use-feed-autoplay";
 import type { AutoplayPost, FeedAutoplay } from "@/lib/home-feed/autoplay/types";
+import { MAX_POST_ERRORS } from "@/lib/home-feed/autoplay/playback-controller";
 import { runHighlightStoreResets } from "@/lib/highlight/reset-registry";
 import { __resetAppActiveForTests, __setReduceMotionForTests } from "@/lib/motion";
 import { resetFakeVideo } from "../../support/fake-expo-video";
@@ -33,6 +35,10 @@ const POSTS = ["a", "b", "c", "d"].map((id) => feedPost(id));
 
 let offsetY = 0;
 let appListener: (state: string) => void;
+const netListeners = new Set<(state: unknown) => void>();
+/** What NetInfo reports when the link drops or comes back. */
+const network = (isConnected: boolean) =>
+  act(() => netListeners.forEach((l) => l({ type: "wifi", isConnected, isInternetReachable: isConnected, details: null })));
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -42,6 +48,11 @@ beforeEach(() => {
     return { remove: jest.fn() } as any;
   });
   resetFakeVideo();
+  netListeners.clear();
+  (NetInfo.addEventListener as jest.Mock).mockImplementation((listener: (state: unknown) => void) => {
+    netListeners.add(listener);
+    return () => netListeners.delete(listener);
+  });
   __resetAppActiveForTests();
   (AppState as { currentState: string }).currentState = "active";
   // A phone whose list is 600 pt tall (793 - 103 - 56 - 34) before any scroll.
@@ -376,6 +387,23 @@ it("coming back to the feed gives a failed post its tries again", async () => {
   act(() => view.rerender(view.props));
   await advance(1000);
   expect(playingUrls()).toEqual([urlFor("a")]);
+});
+
+it("a post that used up its errors offline plays again when the network returns", async () => {
+  const view = await mount();
+  network(false);
+  for (let i = 0; i < MAX_POST_ERRORS; i++) {
+    act(() => mockHarness.players[mockHarness.players.length - 1].emit("statusChange", { status: "error", error: { message: "offline" } }));
+    await advance(31_000); // past the cooldown, so the next try is made
+  }
+  expect(mockHarness.players).toHaveLength(MAX_POST_ERRORS);
+  await advance(120_000);
+  expect(playingUrls()).toEqual([]);
+  expect(mockHarness.players).toHaveLength(MAX_POST_ERRORS);
+  network(true);
+  await advance(1000);
+  expect(playingUrls()).toEqual([urlFor("a")]);
+  view.unmount();
 });
 
 it("pauses in the commit that blurs Home, ahead of anything that commit starts", async () => {

@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Mobile: the joined Home's last wiring (spec `specs/home-feed/spec.md`, sections 5 and 6)
+
+**Added**
+- `apps/mobile/lib/layout/screen-cover.ts`: a sheet or modal over Home registers itself, so silent video stops beneath the strip's two sheets, the Arena's location, drift and start-blocked modals and the update modals.
+- `apps/mobile/__tests__/screens/home-joined.test.tsx`: the strip, the feed and playback rendered together, with only the network and `expo-video` faked.
+
+**Fixed** (all behind `get_home_flags().feed`, before release)
+- Playback looks again when the feed list is laid out or its content grows, so a post moved under the middle of the screen with no scroll is picked up.
+- A post that used up its player errors while offline plays again when the network returns.
+- The strip keeps one height for as long as it is mounted, even when the `nearby_ask` flag's answer changes after the first draw.
+- The strip's faces row no longer competes for the iOS status bar tap (`scrollsToTop={false}`).
+
 ### Mobile: the new Home's highlight feed, behind `get_home_flags().feed` (spec `specs/home-feed/spec.md`, sections 5, 5.1, 5.3)
 
 **Added**

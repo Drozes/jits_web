@@ -5,7 +5,7 @@
  */
 import * as React from "react";
 import { Linking, StyleSheet } from "react-native";
-import { act, fireEvent, render } from "@testing-library/react-native";
+import { act, fireEvent, render, renderHook } from "@testing-library/react-native";
 import type { HomeMatPerson } from "@jits/shared/api/home-mat";
 import type { HomeMatView } from "@/lib/home-mat/model";
 
@@ -44,6 +44,7 @@ jest.mock("@/lib/home-mat/use-home-mat", () => ({
 }));
 
 import { HomeMatStrip } from "@/components/home/mat-strip/home-mat-strip";
+import { useScreenCovered } from "@/lib/layout/screen-cover";
 import { STRIP_MAX_FONT_SCALE, stripHeight } from "@/lib/home-mat/layout";
 
 const person = (id: string, first: string, over: Partial<HomeMatPerson> = {}): HomeMatPerson => ({
@@ -264,4 +265,92 @@ it("never writes a distance", () => {
     expect(JSON.stringify(toJSON())).not.toMatch(/\bkm\b|metres|meters|under_\d/i);
     unmount();
   }
+});
+
+it("the faces row leaves the status bar tap to the list it sits in", () => {
+  const { getByTestId } = strip({ kind: "people", people: [ALFRED, PRIYA], ask: null });
+  expect(getByTestId("home-mat-faces").props.scrollsToTop).toBe(false);
+});
+
+it("says it covers the screen while the face sheet or the ask sheet is up", () => {
+  const covered = renderHook(() => useScreenCovered());
+  const { getByLabelText, getByTestId, queryByTestId } = strip({ kind: "people", people: [ALFRED], ask: "turn_on" });
+  expect(covered.result.current).toBe(false);
+  fireEvent.press(getByLabelText("Alfred Lee, your friend, on the mat. Open"));
+  expect(covered.result.current).toBe(true);
+  fireEvent.press(getByTestId("home-mat-face-arena"));
+  expect(queryByTestId("home-mat-face-sheet")).toBeNull();
+  expect(covered.result.current).toBe(false);
+  fireEvent.press(getByTestId("home-mat-ask-square"));
+  expect(covered.result.current).toBe(true);
+  fireEvent.press(getByLabelText("Close"));
+  expect(covered.result.current).toBe(false);
+});
+
+describe("one height per mount", () => {
+  // Every state the strip can be in: "denied" is the Settings ask, "failed" the
+  // quiet row that claims nothing.
+  const STATES: HomeMatView[] = [
+    { kind: "loading" },
+    { kind: "people", people: [ALFRED, PRIYA], ask: null },
+    { kind: "people", people: [ALFRED], ask: "turn_on" },
+    { kind: "people", people: [ALFRED], ask: "settings" },
+    { kind: "one", person: ALFRED },
+    { kind: "nobody", reason: "near" },
+    { kind: "nobody", reason: "known" },
+    { kind: "nobody", reason: "unknown" },
+    { kind: "ask", ask: "turn_on" },
+    { kind: "ask", ask: "settings" },
+  ];
+
+  /** One strip kept mounted; a new athlete object redraws it past its memo. */
+  function mounted(nearbyAsk: boolean) {
+    const el = (ask: boolean) => <HomeMatStrip athlete={{ id: "me" } as never} focused nearbyAsk={ask} />;
+    mockView = { kind: "loading" };
+    const utils = render(el(nearbyAsk));
+    const height = () => StyleSheet.flatten(utils.getByTestId("home-mat-strip").props.style).height;
+    const show = (view: HomeMatView, ask: boolean) => {
+      mockView = view;
+      utils.rerender(el(ask));
+    };
+    return { ...utils, height, show };
+  }
+
+  it.each([1, 1.4, 2, 3.1])("keeps it through every state and Not now at text size %s", (fontScale) => {
+    mockFontScale = fontScale;
+    const s = mounted(true);
+    const first = s.height();
+    expect(first).toBe(stripHeight(fontScale, true));
+    for (const view of STATES) {
+      s.show(view, true);
+      expect(s.height()).toBe(first);
+    }
+    fireEvent.press(s.getByTestId("home-mat-ask-not-now"));
+    expect(mockDismissAsk).toHaveBeenCalledTimes(1);
+    s.show({ kind: "nobody", reason: "known" }, true); // what the hook draws after it
+    expect(s.height()).toBe(first);
+  });
+
+  it.each([1.4, 3.1])("keeps it when the flag's answer changes after the first draw, at text size %s", (fontScale) => {
+    mockFontScale = fontScale;
+    expect(stripHeight(fontScale, true)).toBeGreaterThan(stripHeight(fontScale, false));
+    for (const first of [true, false]) {
+      const s = mounted(first);
+      for (const view of STATES) {
+        s.show(view, !first);
+        expect(s.height()).toBe(stripHeight(fontScale, first));
+      }
+      s.unmount();
+    }
+  });
+
+  it("stops asking when the flag goes off, and never starts where there is no room", () => {
+    const on = mounted(true);
+    on.show({ kind: "loading" }, false);
+    expect(mockUseHomeMat).toHaveBeenLastCalledWith("me", true, false);
+    on.unmount();
+    const off = mounted(false);
+    off.show({ kind: "loading" }, true);
+    expect(mockUseHomeMat).toHaveBeenLastCalledWith("me", true, false);
+  });
 });

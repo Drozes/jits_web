@@ -8,11 +8,12 @@
  * Known gap: Low Power Mode and Data Saver are not detected (neither has a
  * JS signal without a new native module), so the video still plays in them.
  */
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { onHighlightStoreReset } from "@/lib/highlight/reset-registry";
 import { useAppActive, useReduceMotion } from "@/lib/motion";
+import { useNetworkStatus } from "@/lib/network/use-network-status";
 import { FeedAutoplayEngine } from "./autoplay-engine";
 import { createFeedPlayer } from "./create-feed-player";
 import { getFeedPlayback, publishFeedPlayback } from "./playback-store";
@@ -38,6 +39,8 @@ export function useFeedAutoplay({
   const reduceMotion = useReduceMotion();
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
+  const network = useNetworkStatus();
+  const online = network.isConnected && network.isInternetReachable !== false;
   const [engine] = useState(
     () =>
       new FeedAutoplayEngine({
@@ -57,6 +60,12 @@ export function useFeedAutoplay({
   useLayoutEffect(() => {
     engine.update({ allowed, posts, viewportTop, viewportHeight });
   }, [engine, allowed, posts, viewportTop, viewportHeight]);
+
+  const wasOnline = useRef(online);
+  useEffect(() => {
+    if (online && !wasOnline.current) engine.reconnected();
+    wasOnline.current = online;
+  }, [engine, online]);
 
   useEffect(() => {
     const unregister = onHighlightStoreReset(() => engine.signOut());

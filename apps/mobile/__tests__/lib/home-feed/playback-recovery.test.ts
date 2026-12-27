@@ -316,6 +316,37 @@ describe("a file that breaks after it has played on", () => {
     expect(playingUrls()).toEqual([urlFor("a")]);
   });
 
+  it("is tried at once when the network comes back", async () => {
+    await breakAfterPlaying(MAX_ERRORS);
+    controller.reconnected();
+    await advance(FADE_MS);
+    mountView();
+    expect(playingUrls()).toEqual([urlFor("a")]);
+    expect(h.sign).toHaveBeenLastCalledWith(A.reel, { force: true });
+  });
+
+  it("does not wait out a cooldown once the network is back", async () => {
+    h.sign.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    controller.setTarget(A);
+    await advance(RETRY_MS);
+    controller.reconnected();
+    await advance(FADE_MS);
+    expect(playingUrls()).toEqual([urlFor("a")]);
+    await advance(COOLDOWN_MS * 2);
+    expect(h.sign).toHaveBeenCalledTimes(3); // the old retry timer is gone
+  });
+
+  it("leaves a playing post alone when the network comes back", async () => {
+    await play(A);
+    const signed = h.sign.mock.calls.length;
+    const pauses = h.players[0].pause.mock.calls.length;
+    controller.reconnected();
+    await advance(FADE_MS);
+    expect(h.sign).toHaveBeenCalledTimes(signed);
+    expect(h.players[0].pause).toHaveBeenCalledTimes(pauses);
+    expect(h.entry()).toMatchObject({ visible: true });
+  });
+
   it("does not count failed signatures, which cost no player", async () => {
     h.sign.mockResolvedValue(null); // offline
     controller.setTarget(A);

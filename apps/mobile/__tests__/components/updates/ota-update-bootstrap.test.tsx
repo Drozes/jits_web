@@ -1,4 +1,4 @@
-import { act, fireEvent, render } from "@testing-library/react-native";
+import { act, fireEvent, render, renderHook } from "@testing-library/react-native";
 import {
   IDLE_ARENA_STATE,
   __resetArenaStoreForTests,
@@ -6,6 +6,7 @@ import {
   useArenaMatchScreen,
 } from "@/lib/arena/arena-store";
 import { OtaUpdateBootstrap } from "@/components/updates/ota-update-bootstrap";
+import { useScreenCovered } from "@/lib/layout/screen-cover";
 import type { OtaUpdateState } from "@/lib/updates/use-ota-update";
 import type { StoreVersionGateState } from "@/lib/updates/use-store-version-gate";
 import type { StoreGate } from "@/lib/updates/store-version-policy";
@@ -77,6 +78,22 @@ it("renders nothing for none", () => {
   mockState = state("none");
   const { toJSON } = render(<OtaUpdateBootstrap suppressed={false} />);
   expect(toJSON()).toBeNull();
+});
+
+it.each([
+  ["the critical modal", "modal", "none", true],
+  ["store required", "none", "required", true],
+  ["store recommended", "none", "recommended", true],
+  ["the banner", "banner", "none", false],
+  ["nothing", "none", "none", false],
+] as const)("says whether %s covers the screen below", (_name, prompt, gate, covers) => {
+  mockState = state(prompt);
+  mockStore = store(gate);
+  const covered = renderHook(() => useScreenCovered());
+  const { unmount } = render(<OtaUpdateBootstrap suppressed={false} />);
+  expect(covered.result.current).toBe(covers);
+  unmount();
+  expect(covered.result.current).toBe(false);
 });
 
 describe("App Store gate", () => {

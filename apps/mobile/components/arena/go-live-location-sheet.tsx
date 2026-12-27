@@ -26,6 +26,7 @@ import {
   useGoLiveLocationSheet,
   type GoLiveLocationPhase,
 } from "@/lib/arena/go-live-location";
+import { useRegisterScreenCover } from "@/lib/layout/screen-cover";
 import { useModalAnimation } from "@/lib/motion";
 
 /** Android names the switch differently and keeps it under Apps > Permissions (jits-mafl.2 M4). */
@@ -63,6 +64,7 @@ export function GoLiveLocationSheet() {
   const state = useGoLiveLocationSheet();
   const cancel = () => answerGoLiveLocation("cancel");
   const animationType = useModalAnimation("fade");
+  useRegisterScreenCover(state !== null);
   return (
     <Modal visible={state !== null} transparent animationType={animationType} onRequestClose={cancel}>
       <View className="flex-1 items-center justify-center bg-on-media-scrim px-6">

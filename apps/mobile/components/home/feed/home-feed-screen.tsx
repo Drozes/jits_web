@@ -144,6 +144,9 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={tokens.textTertiary} />
         }
         maintainVisibleContentPosition={KEEP_POSITION}
+        // Posts can move under the middle of the screen with no scroll.
+        onLayout={autoplay.remeasure}
+        onContentSizeChange={autoplay.remeasure}
         onScroll={(e) => {
           scroll.onScroll(e);
           autoplay.onScroll(e);

@@ -84,6 +84,7 @@ import {
   useLiveDriftCheck,
 } from "@/lib/arena/use-live-drift-check";
 import { DriftPromptSheet } from "@/components/arena/drift-prompt-sheet";
+import { useScreenCovered } from "@/lib/layout/screen-cover";
 import { __resetArenaStoreForTests, useArenaMatchScreen } from "@/lib/arena/arena-store";
 import {
   __resetDeviceLocationStoreForTests,
@@ -345,6 +346,22 @@ describe("the sheet", () => {
     expect(r.getByTestId("drift-prompt-update")).toBeTruthy();
     // Never the Arena toggle's exact "Go offline" label (harness contract).
     expect(r.getByLabelText("Drift prompt: Go offline")).toBeTruthy();
+  });
+
+  it("says it covers the screen only while it is up", async () => {
+    seedTag();
+    const covered = renderHook(() => useScreenCovered());
+    const r = render(<DriftPromptSheet blocked />);
+    await act(async () => {
+      await runDriftCheck(ME);
+    });
+    await flush();
+    expect(covered.result.current).toBe(false); // waiting, nothing drawn
+    r.rerender(<DriftPromptSheet blocked={false} />);
+    await flush();
+    expect(covered.result.current).toBe(true);
+    r.unmount();
+    expect(covered.result.current).toBe(false);
   });
 
   it("waits while something else is up (a match, the challenge prompt, a location sheet), never over it", async () => {

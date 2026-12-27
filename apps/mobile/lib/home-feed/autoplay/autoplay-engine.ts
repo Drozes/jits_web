@@ -95,6 +95,13 @@ export class FeedAutoplayEngine implements FeedAutoplay {
     this.controller.dispose();
   }
 
+  /** The network came back. A feed that is not running forgives when it starts again. */
+  reconnected(): void {
+    if (!this.running) return;
+    this.controller.reconnected();
+    this.settle.poke();
+  }
+
   registerMedia = (postId: string): ((node: View | null) => void) => {
     let ref = this.refs.get(postId);
     if (!ref) {

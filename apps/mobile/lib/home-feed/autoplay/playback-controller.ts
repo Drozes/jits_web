@@ -22,8 +22,8 @@
  * - A post gets one retry (re-signed), then cools down and is tried again,
  *   one try per cooldown. A post that played on (5 s, or a whole loop) and a
  *   feed that comes back start over; merely showing is not enough. In all, a
- *   post gets six player errors until the feed comes back, so a file that
- *   breaks after it has played on does not retry for ever.
+ *   post gets six player errors until the feed or the network comes back, so
+ *   a file that breaks after it has played on does not retry for ever.
  */
 import type { VideoPlayer, VideoSource } from "expo-video";
 import { guardReels } from "@/lib/highlight/reel-guard";
@@ -199,6 +199,19 @@ export class FeedPlaybackController implements FeedPlaybackControls {
     this.failures.clear();
     this.errors.clear();
     this.unsettled.clear();
+  }
+
+  /** The network is back: errors made offline no longer count, and a post waiting on them is tried now. */
+  reconnected(): void {
+    const want = this.want;
+    const waiting = want !== null && (this.retryTimer !== null || this.gaveUp(want.key));
+    this.forgive();
+    if (!want || !waiting) {
+      this.pump(); // a load may have been held back by hung ones
+      return;
+    }
+    this.clearTimer("retryTimer");
+    this.sign(want.key, want.post, true);
   }
 
   /** Stops at once and drops the item (inactive, background, viewer, Reduce Motion, flag off). */

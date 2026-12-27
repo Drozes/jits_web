@@ -139,6 +139,8 @@ export function FacesRow({ people, ask, onFace, onAsk }: FacesRowProps) {
       testID="home-mat-faces"
       horizontal
       showsHorizontalScrollIndicator={false}
+      // Left on, iOS sees two scroll views and the status bar tap does nothing.
+      scrollsToTop={false}
       // The top padding keeps the live dot inside the scroll view's bounds.
       contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 6, gap: 8 }}
     >

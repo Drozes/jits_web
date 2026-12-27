@@ -74,6 +74,7 @@ jest.mock("@/components/home/mat-strip/home-mat-strip", () => ({
 }));
 const mockAutoplay = jest.fn();
 const mockRegisterMedia = jest.fn(() => () => {});
+const mockRemeasure = jest.fn();
 jest.mock("@/lib/home-feed/autoplay/use-feed-autoplay", () => {
   const value = {
     onScroll: jest.fn(),
@@ -81,6 +82,7 @@ jest.mock("@/lib/home-feed/autoplay/use-feed-autoplay", () => {
     onScrollEndDrag: jest.fn(),
     onMomentumScrollEnd: jest.fn(),
     registerMedia: () => mockRegisterMedia(),
+    remeasure: () => mockRemeasure(),
   };
   return {
     useFeedAutoplay: (opts: unknown) => {
@@ -440,6 +442,15 @@ describe("the new Home", () => {
     act(() => closeBell());
     expect(mockAutoplay).toHaveBeenLastCalledWith(expect.objectContaining({ active: true }));
     act(() => unregister());
+  });
+
+  it("has playback look again when the list is laid out or its content grows, with no scroll", async () => {
+    const s = await renderHome();
+    mockRemeasure.mockClear();
+    fireEvent(list(s), "layout", { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 700 } } });
+    expect(mockRemeasure).toHaveBeenCalledTimes(1);
+    fireEvent(list(s), "contentSizeChange", 390, 3200);
+    expect(mockRemeasure).toHaveBeenCalledTimes(2);
   });
 });
 
