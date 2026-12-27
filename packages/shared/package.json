@@ -27,6 +27,7 @@
     "./api/friend-requests": "./src/api/friend-requests.ts",
     "./api/moderation": "./src/api/moderation.ts",
     "./api/location": "./src/api/location.ts",
+    "./api/home-mat": "./src/api/home-mat.ts",
     "./api/invite-rpc": "./src/api/invite-rpc.ts",
     "./api/playback-settings": "./src/api/playback-settings.ts",
     "./api/upload-settings": "./src/api/upload-settings.ts",
