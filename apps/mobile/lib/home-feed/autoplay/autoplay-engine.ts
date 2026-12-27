@@ -192,6 +192,9 @@ export class FeedAutoplayEngine implements FeedAutoplay {
     let waited = false;
     const finish = () => {
       if (run !== this.measureRun || rects.length === 0) return;
+      // Nothing is decided against the playing post before its own card answers.
+      const target = this.controller.targetId;
+      if (target && mounted.some((m) => m.id === target) && !rects.some((r) => r.id === target)) return;
       this.clearMeasureTimer();
       this.choose(rects);
     };
@@ -199,7 +202,9 @@ export class FeedAutoplayEngine implements FeedAutoplay {
     this.measureTimer = setTimeout(
       guardReels("feed.measureWait", () => {
         waited = true;
-        finish();
+        // No answer at all: the playing post cannot be confirmed on screen.
+        if (rects.length === 0) this.controller.setTarget(null);
+        else finish();
       }),
       MEASURE_WAIT_MS,
     );

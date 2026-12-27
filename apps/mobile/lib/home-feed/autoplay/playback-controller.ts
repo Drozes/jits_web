@@ -12,12 +12,15 @@
  *   the player is playing.
  * - A load that settled is not a start: both platforms resolve before the
  *   item can play, so a player told to play whose clock never moves is
- *   retired (the reel pool's start watchdog). A signature can hang too.
+ *   retired (the reel pool's start watchdog), and so is one that stops to
+ *   buffer and does not come back. A signature can hang too.
+ * - A load that never settles keeps its player unreleased; after two of
+ *   those no new player is made until one settles or the feed comes back.
  * - Android sends one first frame per media item, so an item whose view
  *   unmounted is spent: its next view gets a reload.
  * - A post gets one retry (re-signed), then cools down and is tried again,
- *   one try per cooldown. A post that played, and a feed that comes back,
- *   start over.
+ *   one try per cooldown. A post that played on (5 s, or a whole loop) and a
+ *   feed that comes back start over; merely showing is not enough.
  */
 import type { VideoPlayer, VideoSource } from "expo-video";
 import { guardReels } from "@/lib/highlight/reel-guard";
@@ -40,6 +43,10 @@ export const RELEASE_DELAY_MS = 500;
 export const MAX_ATTEMPTS = 2;
 /** After those, how long before the post is tried again. */
 export const COOLDOWN_MS = 30_000;
+/** A post that failed is forgiven once it has played this long, or looped. */
+export const PROVEN_MS = 5_000;
+/** Loads that may stay unsettled before no new player is made. */
+export const MAX_UNSETTLED_LOADS = 2;
 
 export interface ControllerDeps {
   createPlayer: () => VideoPlayer;
@@ -118,6 +125,7 @@ export class FeedPlaybackController implements FeedPlaybackControls {
   private loadTimer: ReturnType<typeof setTimeout> | null = null;
   private signTimer: ReturnType<typeof setTimeout> | null = null;
   private startTimer: ReturnType<typeof setTimeout> | null = null;
+  private proofTimer: ReturnType<typeof setTimeout> | null = null;
   /** For the loaded item: it was already started again, or stopped to buffer. */
   private restarted = false;
   private stalled = false;
@@ -126,6 +134,8 @@ export class FeedPlaybackController implements FeedPlaybackControls {
   private readonly views = new Map<VideoPlayer, number>();
   private readonly retired = new Set<VideoPlayer>();
   private readonly pendingLoads = new Set<VideoPlayer>();
+  /** The pending loads that count against the cap (not those from before the feed came back). */
+  private readonly unsettled = new Set<VideoPlayer>();
   private entry: FeedPlaybackEntry | null = null;
 
   constructor(private readonly deps: ControllerDeps) {}
@@ -174,6 +184,7 @@ export class FeedPlaybackController implements FeedPlaybackControls {
   /** Every post gets its tries again (the feed came back, maybe with a network). */
   forgive(): void {
     this.failures.clear();
+    this.unsettled.clear();
   }
 
   /** Stops at once and drops the item (inactive, background, viewer, Reduce Motion, flag off). */
@@ -244,10 +255,11 @@ export class FeedPlaybackController implements FeedPlaybackControls {
     this.signRun += 1;
     this.clearTimer("signTimer");
     this.clearTimer("startTimer");
+    this.clearTimer("proofTimer");
     this.clearTimer("retryTimer");
   }
 
-  private clearTimer(name: "holdTimer" | "retryTimer" | "loadTimer" | "signTimer" | "startTimer"): void {
+  private clearTimer(name: "holdTimer" | "retryTimer" | "loadTimer" | "signTimer" | "startTimer" | "proofTimer"): void {
     const timer = this[name];
     if (timer) clearTimeout(timer);
     this[name] = null;
@@ -293,8 +305,9 @@ export class FeedPlaybackController implements FeedPlaybackControls {
   }
 
   /**
-   * The player was told to play `key`: unless it shows (`reveal`) or its clock
-   * moves, it is retired. A growing buffer earns more time, up to a limit.
+   * The player should be playing `key`: unless it shows (`reveal`), or its
+   * clock moves and it is still playing, it is retired. A growing buffer earns
+   * more time, up to a limit.
    */
   private watchStart(player: VideoPlayer, key: string): void {
     this.clearTimer("startTimer");
@@ -306,9 +319,12 @@ export class FeedPlaybackController implements FeedPlaybackControls {
       this.startTimer = null;
       if (player !== this.player || this.want?.key !== key) return;
       const time = reading(player, "currentTime");
-      if (time > from) return; // it plays
-      from = time; // the new item replaced the old one's clock
       const now = Date.now();
+      if (time > from) {
+        if (player.playing) return; // it plays
+        grewAt = now; // it got this far before stopping
+      }
+      from = time; // the new item replaced the old one's clock
       const filled = reading(player, "bufferedPosition");
       if (filled > buffered) grewAt = now;
       buffered = filled;
@@ -328,8 +344,29 @@ export class FeedPlaybackController implements FeedPlaybackControls {
     if (!this.item || this.want?.key !== this.item.key || entry.postId !== this.item.postId) return;
     if (!this.player?.playing) return;
     this.publish({ ...entry, visible: true });
-    this.failures.delete(this.item.key);
     this.clearTimer("startTimer");
+    this.watchProof(this.player, this.item.key);
+  }
+
+  /** A post that failed before has to play on, not just show, to be forgiven. */
+  private watchProof(player: VideoPlayer, key: string): void {
+    this.clearTimer("proofTimer");
+    if (!this.failures.has(key)) return;
+    let last = reading(player, "currentTime");
+    let playedMs = 0;
+    const check = guardReels("feed.proof", () => {
+      this.proofTimer = null;
+      if (player !== this.player || this.want?.key !== key) return;
+      const time = reading(player, "currentTime");
+      playedMs += Math.max(0, time - last) * 1000;
+      if (time < last || playedMs >= PROVEN_MS) {
+        this.failures.delete(key); // it looped, or played long enough
+        return;
+      }
+      last = time;
+      this.proofTimer = setTimeout(check, START_CHECK_MS);
+    });
+    this.proofTimer = setTimeout(check, START_CHECK_MS);
   }
 
   /** The player holds the wanted item but stopped without being asked. */
@@ -386,6 +423,8 @@ export class FeedPlaybackController implements FeedPlaybackControls {
   }
 
   private load(next: Item | null): void {
+    // The request stays: a load that settles, or the feed coming back, takes it.
+    if (next && !this.player && this.unsettled.size >= MAX_UNSETTLED_LOADS) return;
     let player: VideoPlayer;
     try {
       player = this.player ?? this.create();
@@ -402,12 +441,16 @@ export class FeedPlaybackController implements FeedPlaybackControls {
     this.restarted = false;
     this.stalled = false;
     this.clearTimer("startTimer");
+    this.clearTimer("proofTimer");
     this.epoch += 1;
     this.pendingLoads.add(player);
+    this.unsettled.add(player);
     const done = guardReels("feed.loaded", (ok: boolean, error?: unknown) => {
       this.pendingLoads.delete(player);
+      this.unsettled.delete(player);
       if (player !== this.player) {
         this.releaseSoon(player);
+        this.pump(); // a request may have been waiting on the cap
         return;
       }
       this.clearTimer("loadTimer");
@@ -527,8 +570,13 @@ export class FeedPlaybackController implements FeedPlaybackControls {
           }
           // Our own pauses clear or change the wish first; a late event finds it playing.
           if (!wanted || player.playing) return;
-          if (player.status === "loading") this.stalled = true;
-          else this.resume(player, wanted);
+          if (player.status !== "loading") {
+            this.resume(player, wanted);
+            return;
+          }
+          // Stopped to buffer: it comes back by itself, or the watch gives it up.
+          this.stalled = true;
+          if (!this.startTimer) this.watchStart(player, wanted);
         }),
       ),
     ];
@@ -539,6 +587,7 @@ export class FeedPlaybackController implements FeedPlaybackControls {
     const player = this.player;
     this.clearTimer("loadTimer");
     this.clearTimer("startTimer");
+    this.clearTimer("proofTimer");
     this.busy = false;
     this.item = null;
     this.loading = null;

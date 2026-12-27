@@ -16,6 +16,12 @@
 - Android sends one first frame per media item, so a recycled or remounted card now reloads the item instead of playing behind its poster.
 - A post that leaves the screen without a scroll is stopped (`remeasure`, plus a check every second while a post is wanted), one card that never answers its measure no longer stops the rest, an idle instance no longer clears another's entry, and a blur pauses in its own commit (layout effect).
 
+**Fixed (review round 2)**
+- A video that stops to buffer after showing and does not come back falls back to its poster and is retried, instead of staying on a frozen frame.
+- A post that shows and then errors every time now reaches the cooldown: its failures clear only after 5 s of playback or a full loop.
+- At most two loads may stay unsettled before the feed stops making new players, until one settles or the feed comes back.
+- A look never moves off the playing post before that post's own card has answered its measure; if no card answers, the video stops.
+
 **Known gap**
 - Low Power Mode and Data Saver are not detected (neither has a JavaScript signal without a new native module), so the silent video still plays in them.
 

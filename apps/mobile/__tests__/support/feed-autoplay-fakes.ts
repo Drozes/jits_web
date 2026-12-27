@@ -116,6 +116,7 @@ export function createHarness(): Harness {
       entry.controls.firstFrame(entry.epoch);
     },
     stopByItself: (player, status = "readyToPlay") => {
+      void player.currentTime; // what played up to now counts
       player.status = status;
       player.playing = false;
       player.wantsPlay = false;

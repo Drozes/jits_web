@@ -323,6 +323,47 @@ it("does not wait for a card that never answers its measure", async () => {
   expect(playingUrls()).toEqual([urlFor("b")]);
 });
 
+/** A media box whose measure is answered only when the test says (the latest look's). */
+function heldBox() {
+  let answer: ((top: number) => void) | null = null;
+  const node = {
+    measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => {
+      answer = (top) => cb(0, top, 320, MEDIA);
+    },
+  } as any;
+  return { node, answer: (top: number) => act(() => answer!(top)) };
+}
+
+/** A media box in the middle of the list. */
+const middleBox = {
+  measureInWindow: (cb: (x: number, y: number, w: number, h: number) => void) => cb(0, LIST_TOP + 100, 320, MEDIA),
+} as any;
+
+it("decides nothing against the playing post before its own card has answered", async () => {
+  const view = await mount();
+  expect(playingUrls()).toEqual([urlFor("a")]);
+  const a = heldBox();
+  act(() => {
+    view.result.current.registerMedia("a")(a.node);
+    view.result.current.registerMedia("b")(middleBox);
+  });
+  await advance(1500);
+  expect(playingUrls()).toEqual([urlFor("a")]);
+  a.answer(-1000); // it had left the screen
+  await advance(1000);
+  expect(playingUrls()).toEqual([urlFor("b")]);
+});
+
+it("stops the playing post when no card answers at all, until one does", async () => {
+  const view = await mount();
+  act(() => POSTS.forEach((post) => view.result.current.registerMedia(post.id)(heldBox().node)));
+  await advance(1500);
+  expect(playingUrls()).toEqual([]);
+  act(() => view.result.current.registerMedia("a")(box(0)));
+  await advance(1000);
+  expect(playingUrls()).toEqual([urlFor("a")]);
+});
+
 it("coming back to the feed gives a failed post its tries again", async () => {
   let offline = true;
   const sign = mockHarness.sign.getMockImplementation()!;
