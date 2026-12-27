@@ -64,8 +64,12 @@ jest.mock("@gorhom/bottom-sheet", () => {
   };
 });
 jest.mock("expo-location", () => ({
+  Accuracy: { Balanced: 3, High: 4 },
   getForegroundPermissionsAsync: jest.fn(async () => ({ granted: false, canAskAgain: true })),
   requestForegroundPermissionsAsync: jest.fn(async () => ({ granted: false, canAskAgain: true })),
+  getCurrentPositionAsync: jest.fn(),
+  getLastKnownPositionAsync: jest.fn(),
+  watchPositionAsync: jest.fn(),
 }));
 
 // ---- network ----
@@ -163,7 +167,9 @@ jest.mock("@/lib/auth/auth-context", () => {
 });
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as Location from "expo-location";
 import DashboardScreen from "@/app/(app)/(tabs)/(home)/index";
+import { __resetArenaStoreForTests, IDLE_ARENA_STATE, publishArenaState } from "@/lib/arena/arena-store";
 import { runHighlightStoreResets } from "@/lib/highlight/reset-registry";
 import { __resetBlocksForTests } from "@/lib/moderation/block-store";
 import { captureAppState } from "../support/app-state";
@@ -197,6 +203,15 @@ const mockMat = () => ({ ok: true, location: "none", people: mockPeople });
  */
 const mediaTops: Record<string, number> = { a: 100, b: 520 };
 const native = require("react-native/jest/MockNativeMethods").default;
+
+/** Every expo-location call that asks for, or reads, anything. */
+const locationCalls = () => [
+  Location.getForegroundPermissionsAsync,
+  Location.requestForegroundPermissionsAsync,
+  Location.getCurrentPositionAsync,
+  Location.getLastKnownPositionAsync,
+  Location.watchPositionAsync,
+] as unknown as jest.Mock[];
 
 /** Home's place in the navigator: a route pushed over it (the viewer) blurs it. */
 const navListeners = { focus: new Set<() => void>(), blur: new Set<() => void>() };
@@ -240,6 +255,7 @@ beforeEach(async () => {
   resetFakeVideo();
   mockRpc.mockClear();
   mockPush.mockClear();
+  locationCalls().forEach((call) => call.mockClear());
   mockFocusEffects.clear();
   homeFocused = true;
   mockFlags = { feed: true, autoplay: true, nearby_ask: true };
@@ -257,6 +273,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   (native.measureInWindow as jest.Mock).mockReset();
+  act(() => __resetArenaStoreForTests());
   jest.useRealTimers();
 });
 
@@ -276,7 +293,7 @@ const REEL_B = "https://signed/b/sam/h-b.mp4";
 const rpcNames = () => mockRpc.mock.calls.map(([name]) => name as string);
 const stripHeightNow = (screen: Screen) => StyleSheet.flatten(screen.getByTestId("home-mat-strip").props.style).height;
 
-it("flag off draws today's Home and reads neither the strip nor the feed", async () => {
+it("flag off draws today's Home and reads neither the strip, the feed nor location", async () => {
   mockFlags = { feed: false, autoplay: true, nearby_ask: true };
   const screen = await renderHome();
   await advance(70_000); // past the strip's poll
@@ -286,6 +303,7 @@ it("flag off draws today's Home and reads neither the strip nor the feed", async
   expect(rpcNames()).toContain("get_home_flags");
   expect(rpcNames()).not.toContain("get_home_feed");
   expect(rpcNames()).not.toContain("get_home_mat");
+  for (const call of locationCalls()) expect(call).not.toHaveBeenCalled();
   expect(fakePlayers).toHaveLength(0);
 });
 
@@ -298,6 +316,8 @@ it("flag on draws the header, today's cards, the strip, the switch and then the 
     .map((n: { props: { testID?: string } }) => n.props.testID);
   expect(drawn).toEqual(wanted);
   expect(within(screen.getByTestId("home-mat-strip")).getByText("Alfred")).toBeTruthy();
+  // The same mock the flag-off case watches: the new Home does read the permission.
+  expect(Location.getForegroundPermissionsAsync).toHaveBeenCalled();
 });
 
 it("plays the settled post, muted, over its own poster", async () => {
@@ -337,6 +357,25 @@ it("stops under each of the strip's sheets, and plays again once it is closed", 
   fireEvent.press(screen.getByLabelText("Close"));
   await advance(1000);
   expect(playing()).toEqual([REEL_B]);
+});
+
+it("stops under an incoming challenge, and plays while it is set aside with Later", async () => {
+  const screen = await renderHome();
+  expect(playing()).toEqual([REEL_B]);
+  const incoming = { challengeId: "c1", challengerId: "a1", challengerName: "Alfred Lee", createdAt: new Date().toISOString() };
+  const prompt = async (incomingTucked: boolean) => {
+    act(() =>
+      publishArenaState({ ...IDLE_ARENA_STATE, incoming: incoming as never, incomingCount: 1, incomingTucked }),
+    );
+    await advance(1000);
+  };
+  await prompt(false); // up
+  expect(playing()).toEqual([]);
+  await prompt(true); // "Later"
+  expect(playing()).toEqual([REEL_B]);
+  await prompt(false); // reopened from the chip
+  expect(playing()).toEqual([]);
+  expect(screen.getByTestId("home-feed")).toBeTruthy();
 });
 
 it("stops when the viewer takes over from Home, and plays again on return", async () => {

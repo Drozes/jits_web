@@ -13,6 +13,8 @@
 - A post that used up its player errors while offline plays again when the network returns.
 - The strip keeps one height for as long as it is mounted, even when the `nearby_ask` flag's answer changes after the first draw.
 - The strip's faces row no longer competes for the iOS status bar tap (`scrollsToTop={false}`).
+- A challenge set aside with "Later" no longer keeps silent video stopped (`useHasIncomingPrompt()` in `apps/mobile/lib/arena/arena-store.ts`).
+- Silent video never has more than four native players waiting on hung loads, however often the feed or the network comes back.
 
 ### Mobile: the new Home's highlight feed, behind `get_home_flags().feed` (spec `specs/home-feed/spec.md`, sections 5, 5.1, 5.3)
 

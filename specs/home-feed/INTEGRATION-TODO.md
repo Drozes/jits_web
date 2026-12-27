@@ -23,6 +23,5 @@ The strip, feed and playback slices are joined and wired. The strip follow-ups, 
 
 - Nothing limits the number of unreleased hung players across posts in a long session.
 - Low Power Mode and Data Saver are not detected.
-- A challenge set aside with "Later" still counts as an incoming prompt, so silent video stays stopped until it is gone.
 - The strip takes `nearby_ask` on its first draw. A later "off" stops the ask at once; a later "on" waits for the next time Home mounts.
 - With the flag off, today's Home has a horizontal reel carousel (`components/reels/reel-carousel.tsx`) without `scrollsToTop={false}`, so the status bar tap probably does not work there today. It was left alone because the flag-off Home must not change.

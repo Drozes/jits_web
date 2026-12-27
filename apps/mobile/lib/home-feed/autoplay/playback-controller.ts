@@ -16,7 +16,8 @@
  *   buffer and does not come back. A signature can hang too.
  * - A load that never settles keeps its player unreleased; after two of
  *   those no new player is made until one settles, one has been out for
- *   60 s, or the feed comes back.
+ *   60 s, or the feed comes back. With four still out, none is made whatever
+ *   has expired or come back: each one is an unreleased native player.
  * - Android sends one first frame per media item, so an item whose view
  *   unmounted is spent: its next view gets a reload.
  * - A post gets one retry (re-signed), then cools down and is tried again,
@@ -50,6 +51,8 @@ export const COOLDOWN_MS = 30_000;
 export const PROVEN_MS = 5_000;
 /** Loads that may stay unsettled before no new player is made. */
 export const MAX_UNSETTLED_LOADS = 2;
+/** Loads still pending, however old, before no new player is made. Nothing resets this. */
+export const MAX_PENDING_PLAYERS = 4;
 /** After this long a hung load stops counting against that; its player stays unreleased. */
 export const UNSETTLED_EXPIRY_MS = 60_000;
 /** Player errors a post gets until the feed comes back, however well it played in between. */
@@ -451,7 +454,8 @@ export class FeedPlaybackController implements FeedPlaybackControls {
 
   private load(next: Item | null): void {
     // The request stays: a load that settles, or the feed coming back, takes it.
-    if (next && !this.player && this.unsettled.size >= MAX_UNSETTLED_LOADS) return;
+    const full = this.unsettled.size >= MAX_UNSETTLED_LOADS || this.pendingLoads.size >= MAX_PENDING_PLAYERS;
+    if (next && !this.player && full) return;
     let player: VideoPlayer;
     try {
       player = this.player ?? this.create();

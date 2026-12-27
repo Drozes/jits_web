@@ -457,6 +457,25 @@ describe("loads that never settle", () => {
     for (const player of h.players) expect(player.release).not.toHaveBeenCalled();
   });
 
+  it("never have more than four players out, however often the feed comes back", async () => {
+    h.holdLoads = true;
+    for (let i = 0; i < 10; i++) {
+      controller.forgive();
+      controller.setTarget(i % 2 ? B : A);
+      await advance(LOAD_MS + RETRY_MS);
+    }
+    await advance(EXPIRY_MS * 2);
+    expect(h.players).toHaveLength(4);
+    for (const player of h.players) expect(player.release).not.toHaveBeenCalled();
+    // One settling makes room, and the post that was waiting gets it.
+    h.loads[0].ok();
+    await advance(1_000);
+    expect(h.players).toHaveLength(5);
+    h.loads[4].ok();
+    await advance(FADE_MS);
+    expect(playing()).toHaveLength(1);
+  });
+
   it("do not stop a feed that was turned off and on again", async () => {
     await twoHungLoads();
     controller.setTarget(B);
