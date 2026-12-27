@@ -1,6 +1,6 @@
 /** The list's programmatic scrolls: posts not yet measured, and the way to the top. */
 import { act, renderHook } from "@testing-library/react-native";
-import { KEEP_POSITION, TOP_LATCH_MS, useFeedScroll } from "@/lib/home-feed/use-feed-scroll";
+import { TOP_LATCH_MS, useFeedScroll } from "@/lib/home-feed/use-feed-scroll";
 import { groupSessions } from "@/lib/home-feed/feed-model";
 import type { HomeFeed } from "@/lib/home-feed/use-home-feed";
 import { homePost } from "../../support/home-feed";
@@ -32,10 +32,6 @@ const run = async (promise: Promise<boolean>) => {
   return promise;
 };
 
-it("keeps the position all the time, at the threshold the reader counts as at the top", () => {
-  expect(KEEP_POSITION).toEqual({ minIndexForVisible: 1, autoscrollToTopThreshold: 8 });
-});
-
 it("puts a post under its heading, which the list already leaves room for", async () => {
   const { hook, scrollToLocation } = setup();
   await expect(hook.result.current.scrollToPost("c")).resolves.toBe(true);
@@ -61,11 +57,63 @@ it("says so when the post cannot be reached", async () => {
   await expect(hook.result.current.scrollToPost("nope")).resolves.toBe(false);
 });
 
-it("gives up its hold on the top when the scroll never gets there", () => {
-  const { hook, feed } = setup();
-  act(() => hook.result.current.showNewest());
-  act(() => hook.result.current.onScroll(at(500)));
-  expect(feed.setAtTop).not.toHaveBeenCalledWith(false);
-  act(() => void jest.advanceTimersByTime(TOP_LATCH_MS));
-  expect(feed.setAtTop).toHaveBeenLastCalledWith(false);
+describe("the way to the newest", () => {
+  const away = () => {
+    const ctx = setup();
+    act(() => ctx.hook.result.current.onScroll(at(500)));
+    ctx.feed.setAtTop.mockClear();
+    return ctx;
+  };
+
+  it("adds what was held only once the top is reached", () => {
+    const { hook, feed, scrollTo } = away();
+    act(() => hook.result.current.showNewest());
+    expect(scrollTo).toHaveBeenLastCalledWith({ x: 0, y: 0, animated: true });
+    act(() => hook.result.current.onScroll(at(200)));
+    expect(feed.showNew).not.toHaveBeenCalled();
+    expect(feed.setAtTop).not.toHaveBeenCalledWith(true);
+    act(() => hook.result.current.onScroll(at(0)));
+    expect(feed.showNew).toHaveBeenCalledTimes(1);
+    expect(feed.setAtTop).toHaveBeenLastCalledWith(true);
+    // Done: nothing more when the time runs out.
+    act(() => void jest.advanceTimersByTime(TOP_LATCH_MS));
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  it("finishes without animation when the scroll never arrives", () => {
+    const { hook, feed, scrollTo } = away();
+    act(() => hook.result.current.showNewest());
+    act(() => void jest.advanceTimersByTime(TOP_LATCH_MS));
+    expect(scrollTo).toHaveBeenLastCalledWith({ x: 0, y: 0, animated: false });
+    expect(feed.showNew).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a finger that took over where it is", () => {
+    const { hook, feed, scrollTo } = away();
+    act(() => hook.result.current.showNewest());
+    act(() => hook.result.current.onDragStart());
+    act(() => void jest.advanceTimersByTime(TOP_LATCH_MS));
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(feed.showNew).not.toHaveBeenCalled();
+  });
+
+  it("applies at once for a reader already at the top", () => {
+    const { hook, feed, scrollTo } = setup();
+    act(() => hook.result.current.showNewest());
+    expect(feed.showNew).toHaveBeenCalledTimes(1);
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+});
+
+it("counts the reader as past the cards until they are back at the top", () => {
+  const { hook } = setup();
+  act(() => hook.result.current.onCardsHeight(120));
+  act(() => hook.result.current.onScroll(at(60)));
+  expect(hook.result.current.pastCards).toBe(false);
+  act(() => hook.result.current.onScroll(at(130)));
+  expect(hook.result.current.pastCards).toBe(true);
+  act(() => hook.result.current.onScroll(at(60)));
+  expect(hook.result.current.pastCards).toBe(true);
+  act(() => hook.result.current.onScroll(at(0)));
+  expect(hook.result.current.pastCards).toBe(false);
 });

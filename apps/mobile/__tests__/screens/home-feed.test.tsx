@@ -4,7 +4,7 @@
  * both scopes, sign-out and the two seams (strip, silent playback).
  */
 import * as React from "react";
-import { AppState, StyleSheet, View } from "react-native";
+import { AppState, StyleSheet, Text, View } from "react-native";
 import { act, fireEvent, render, within } from "@testing-library/react-native";
 
 const mockPush = jest.fn();
@@ -251,8 +251,8 @@ async function renderHome() {
 
 type Screen = Awaited<ReturnType<typeof renderHome>>;
 
-// The list adds one for its header: the first post or later holds still.
-const HOLD = { minIndexForVisible: 2, autoscrollToTopThreshold: 8 };
+/** Text the cover's label already says is hidden from VoiceOver, so also from queries. */
+const HIDDEN = { includeHiddenElements: true };
 
 const list = (s: Screen) => s.getByTestId("home-feed");
 const postIds = (s: Screen) =>
@@ -347,16 +347,16 @@ describe("the new Home", () => {
   it("shows each post's title, method, tag, NEW and the viewer's own rating change", async () => {
     const s = await renderHome();
     const own = within(s.getByTestId("home-post-b"));
-    expect(own.getByText("You")).toBeTruthy();
-    expect(own.getByText("beat")).toBeTruthy();
+    expect(own.getByText("You", HIDDEN)).toBeTruthy();
+    expect(own.getByText("beat", HIDDEN)).toBeTruthy();
     expect(own.getByRole("link", { name: "Sam Rhee, athlete profile" })).toBeTruthy();
-    expect(own.getByText("Rear naked choke at 3:51")).toBeTruthy();
-    expect(own.getByLabelText("Your rating went up 14")).toBeTruthy();
+    expect(own.getByText("Rear naked choke at 3:51", HIDDEN)).toBeTruthy();
+    expect(within(own.getByTestId("home-post-delta-b", HIDDEN)).getByText(/14/, HIDDEN)).toBeTruthy();
     expect(own.getByText("24s")).toBeTruthy();
     expect(own.getByTestId("home-post-new-b")).toBeTruthy();
     const friend = within(s.getByTestId("home-post-a"));
     expect(friend.getByText("FRIEND")).toBeTruthy();
-    expect(friend.queryByTestId("home-post-delta-a")).toBeNull();
+    expect(friend.queryByTestId("home-post-delta-a", HIDDEN)).toBeNull();
     expect(s.queryByTestId("home-post-new-c")).toBeNull();
     expect(
       s.getByLabelText(
@@ -365,6 +365,34 @@ describe("the new Home", () => {
     ).toBeTruthy();
     expect(s.getByTestId("silent-video-a")).toBeTruthy();
     expect(s.getByTestId("home-post-poster-a")).toBeTruthy();
+  });
+
+  it("gives VoiceOver the cover's label and the names, and no repeat of either", async () => {
+    const s = await renderHome();
+    const own = within(s.getByTestId("home-post-b"));
+    expect(own.getByRole("button", { name: /^Watch your reel: .*Rear naked choke.*up 14/ })).toBeTruthy();
+    expect(own.getByRole("link", { name: "Sam Rhee, athlete profile" })).toBeTruthy();
+    expect(own.queryByText("beat")).toBeNull();
+    expect(own.queryByText("Rear naked choke at 3:51")).toBeNull();
+    expect(own.queryByTestId("home-post-delta-b")).toBeNull();
+  });
+
+  it("keeps the day on one line, so a new date cannot push the reader", async () => {
+    const s = await renderHome();
+    const heading = s.getByLabelText("Saturday, December 19. 10th Planet Etobicoke, 3 highlights");
+    const lines = within(heading).UNSAFE_getAllByType(Text).map((t) => t.props.numberOfLines);
+    expect(lines).toEqual([1, 1]);
+  });
+
+  it("holds the cards' slot at its height while the reader is past it", async () => {
+    const s = await renderHome();
+    const cards = () => s.getByTestId("home-cards");
+    fireEvent(cards(), "layout", { nativeEvent: { layout: { height: 120, width: 390, x: 0, y: 0 } } });
+    expect(cards().props.style).toBeUndefined();
+    scrollTo(s, 600);
+    expect(cards().props.style).toEqual({ height: 120, overflow: "hidden" });
+    scrollTo(s, 0);
+    expect(cards().props.style).toBeUndefined();
   });
 
   it("opens an athlete's profile from their name", async () => {
@@ -451,21 +479,21 @@ describe("new posts while reading", () => {
     await refocus();
     expect(postIds(s)).toEqual(["n", "a", "c"]);
     expect(s.queryByTestId("home-new-highlights")).toBeNull();
-    expect(list(s).props.maintainVisibleContentPosition).toEqual(HOLD);
   });
 
-  it("are held back further down, until the button is pressed", async () => {
+  it("are held back further down, and go in once the button has brought the reader up", async () => {
     const s = await renderHome();
-    // Set before and after scrolling: turning it on later would jump (iOS).
-    expect(list(s).props.maintainVisibleContentPosition).toEqual(HOLD);
+    // The native anchor is gone for good: it moved the list on its own.
+    expect(list(s).props.maintainVisibleContentPosition).toBeUndefined();
     scrollTo(s, 600);
-    expect(list(s).props.maintainVisibleContentPosition).toEqual(HOLD);
     mockFeed.mockImplementation(() => page({ posts: [N, A, C] }));
     await refocus();
     expect(postIds(s)).toEqual(["a", "c"]);
     expect(s.getByLabelText("1 new highlight")).toBeTruthy();
     await act(async () => void fireEvent.press(s.getByTestId("home-new-highlights")));
     await act(async () => void (await new Promise((r) => setTimeout(r, 30))));
+    expect(postIds(s)).toEqual(["a", "c"]);
+    scrollTo(s, 0);
     expect(postIds(s)).toEqual(["n", "a", "c"]);
     expect(s.queryByTestId("home-new-highlights")).toBeNull();
   });
@@ -482,13 +510,24 @@ describe("new posts while reading", () => {
     expect(postIds(s)).toEqual(["n", "a", "c"]);
   });
 
-  it("are applied by pull to refresh wherever the reader is", async () => {
+  it("are shown by a pull to refresh at the top", async () => {
     const s = await renderHome();
-    scrollTo(s, 600);
     mockFeed.mockImplementation(() => page({ posts: [N, C] }));
     await act(async () => void list(s).props.refreshControl.props.onRefresh());
     await settle();
     expect(postIds(s)).toEqual(["n", "c"]);
+  });
+
+  it("are held when the reader has moved on before the pull is answered", async () => {
+    const s = await renderHome();
+    let answer: (v: unknown) => void = () => {};
+    mockFeed.mockImplementation(() => new Promise((r) => (answer = r)));
+    await act(async () => void list(s).props.refreshControl.props.onRefresh());
+    scrollTo(s, 600);
+    await act(async () => answer({ data: rawPage({ posts: [N, A, C] }), error: null }));
+    await settle();
+    expect(postIds(s)).toEqual(["a", "c"]);
+    expect(s.getByLabelText("1 new highlight")).toBeTruthy();
   });
 });
 
@@ -545,6 +584,27 @@ describe("the viewer paging the feed", () => {
     await act(async () => void (next = await loadMore()));
     expect(next).toEqual([]);
     expect(postIds(s)).toEqual(["a", "c"]);
+  });
+
+  it("reads past pages it already has when the list came back shorter", async () => {
+    const pages: Record<string, () => ReturnType<typeof page>> = {
+      x: () => page({ posts: [C], cursor: { at: "x2", id: "c" } }),
+      y: () => page({ posts: [C], cursor: { at: "y2", id: "c" } }),
+      y2: () => page({ posts: [{ id: "older" }] }),
+    };
+    let head: RawPageSpec = { posts: [A], cursor };
+    mockFeed.mockImplementation((args: { p_cursor?: { at: string } }) =>
+      args.p_cursor ? pages[args.p_cursor.at]() : page(head),
+    );
+    const s = await renderHome();
+    const loadMore = await openViewer(s);
+    await act(async () => void (await loadMore()));
+    head = { posts: [N, A], cursor: { at: "y", id: "a" } };
+    await act(async () => void list(s).props.refreshControl.props.onRefresh());
+    await settle();
+    let next: { highlightId: string }[] = [];
+    await act(async () => void (next = await loadMore()));
+    expect(next.map((i) => i.highlightId)).toEqual(["h-older"]);
   });
 
   it("rejects when the page fails, so the viewer can try again", async () => {
@@ -610,7 +670,7 @@ describe("empty and failed states", () => {
   it("says the read failed and recovers on Try again, keeping the strip", async () => {
     mockFeed.mockImplementation(() => Promise.resolve({ data: null, error: { message: "boom" } }));
     const s = await renderHome();
-    expect(s.getByText("Couldn't load highlights.")).toBeTruthy();
+    expect(s.getByText("Could not load highlights.")).toBeTruthy();
     expect(s.getByTestId("home-mat-strip")).toBeTruthy();
     mockFeed.mockImplementation(() => page({ posts: [A] }));
     await act(async () => void fireEvent.press(s.getByTestId("home-feed-error-action")));
@@ -665,7 +725,7 @@ describe("a poll with no news", () => {
     expect(mockInfoRender).not.toHaveBeenCalled();
     mockFeed.mockImplementation(() => page({ posts: [B, { ...A, method: "Armbar" }, C] }));
     await refocus();
-    expect(s.getByText("Armbar at 3:51")).toBeTruthy();
+    expect(s.getByText("Armbar at 3:51", HIDDEN)).toBeTruthy();
     expect([...new Set(mockInfoRender.mock.calls.map((c) => c[0]))]).toEqual(["a"]);
   });
 });
@@ -736,10 +796,10 @@ describe("another account on the mounted screen", () => {
   });
 });
 
-describe("holding the position while our own scroll runs", () => {
+describe("the reader's way back to the top", () => {
   const N2: RawPostSpec = { id: "n2", athletes: ["sam", "pablo"], day: "2026-12-21" };
 
-  async function toNewest() {
+  it("adds nothing until the list is there, then everything newest", async () => {
     mockFeed.mockImplementation(() => page({ posts: [A, C] }));
     const s = await renderHome();
     scrollTo(s, 600);
@@ -747,24 +807,12 @@ describe("holding the position while our own scroll runs", () => {
     await refocus();
     await pressNew(s);
     mockFeed.mockImplementation(() => page({ posts: [N2, N, A, C] }));
-    return s;
-  }
-
-  it("counts the reader as at the top for the whole way up", async () => {
-    const s = await toNewest();
     scrollTo(s, 400);
     await refocus();
+    expect(postIds(s)).toEqual(["a", "c"]);
+    expect(s.getByLabelText("2 new highlights")).toBeTruthy();
+    scrollTo(s, 0);
     expect(postIds(s)).toEqual(["n2", "n", "a", "c"]);
-    expect(s.queryByTestId("home-new-highlights")).toBeNull();
-  });
-
-  it("lets go when a finger takes the list", async () => {
-    const s = await toNewest();
-    fireEvent(list(s), "scrollBeginDrag", { nativeEvent: { contentOffset: { x: 0, y: 400 } } });
-    scrollTo(s, 400);
-    await refocus();
-    expect(postIds(s)).toEqual(["n", "a", "c"]);
-    expect(s.getByLabelText("1 new highlight")).toBeTruthy();
   });
 
   it("shows what was held after a status bar tap", async () => {
@@ -808,7 +856,8 @@ describe("a post that goes while the reader is further down", () => {
     await act(async () => void (await new Promise((r) => setTimeout(r, 120))));
     const items = mockOpenReel.mock.calls[0][1].items as { highlightId: string }[];
     expect(items.map((i) => i.highlightId)).toEqual(["h-b", "h-c"]);
-    // The list is replaced by a pull: the place goes.
+    // The list is replaced by a pull from the top: the place goes.
+    scrollTo(s, 0);
     await act(async () => void list(s).props.refreshControl.props.onRefresh());
     await settle();
     expect(s.queryByTestId("home-post-gone-a")).toBeNull();
@@ -918,17 +967,29 @@ describe("large text, touch targets and covers", () => {
     mockFeed.mockImplementation(() => page({ posts: [A] }));
   });
 
-  it("gives each name a 44 pt target", async () => {
+  const slopOf = (s: Screen, name: string) =>
+    s.getByRole("link", { name: `${name}, athlete profile` }).props.hitSlop as { top: number; bottom: number };
+
+  it("gives each name a 44 pt target that stays off the other's line", async () => {
     const s = await renderHome();
-    for (const name of ["Pablo Hurtado", "Ali Aboutalebi"]) {
-      const slop = s.getByRole("link", { name: `${name}, athlete profile` }).props.hitSlop;
-      expect(slop.top + slop.bottom + 21).toBeGreaterThanOrEqual(44);
-    }
+    const first = slopOf(s, "Pablo Hurtado");
+    const second = slopOf(s, "Ali Aboutalebi");
+    for (const slop of [first, second]) expect(slop.top + slop.bottom + 21).toBeGreaterThanOrEqual(44);
+    // When the title wraps, the second name sits under the first.
+    expect(first.bottom).toBe(0);
+    expect(second.top).toBe(0);
     // The room for that slop is inside the row, so a parent does not clip it.
     expect(StyleSheet.flatten(s.getByTestId("home-post-title-a").props.style)).toMatchObject({
-      paddingVertical: 12,
-      marginVertical: -12,
+      paddingVertical: 23,
+      marginVertical: -23,
     });
+  });
+
+  it("gives a lone name its target on both sides", async () => {
+    mockFeed.mockImplementation(() => page({ posts: [B] }));
+    const s = await renderHome();
+    // "You beat Sam Rhee": "You" is not a link.
+    expect(slopOf(s, "Sam Rhee")).toMatchObject({ top: 12, bottom: 12 });
   });
 
   it("lets a media chip grow with the text", async () => {

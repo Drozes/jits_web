@@ -51,7 +51,7 @@ export function FeedEmpty({ failed, scope, hasGym, onRetry, onShowForYou }: Feed
     return (
       <FeedMessage
         testID="home-feed-error"
-        title="Couldn't load highlights."
+        title="Could not load highlights."
         body="Check your connection."
         action={{ label: "Try again", onPress: onRetry }}
       />
@@ -110,7 +110,7 @@ export function FeedFooter({ hasPosts, hasMore, loadingMore, failed, onRetry }: 
     return (
       <FeedMessage
         testID="home-feed-more-failed"
-        title={hasPosts ? "Couldn't load more." : "Couldn't load highlights."}
+        title={hasPosts ? "Could not load more." : "Could not load highlights."}
         action={{ label: "Try again", onPress: onRetry }}
       />
     );

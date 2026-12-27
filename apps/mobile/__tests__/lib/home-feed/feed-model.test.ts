@@ -5,6 +5,7 @@ import {
   groupSessions,
   removedByServer,
   replaceKeepingBlocked,
+  tailBeyond,
   toReelItem,
   updateInPlace,
   visiblePosts,
@@ -56,11 +57,35 @@ describe("home feed model", () => {
   });
 
   it("updates shown posts in place: no add, no remove, no move between sessions", () => {
-    const moved = homePost({ id: "a", method: "Armbar", day: "2026-12-20", highlights: 9 });
+    const moved = homePost({ id: "a", day: "2026-12-20", highlights: 9, version: 2 });
     const out = updateInPlace([a, b], [homePost({ id: "new" }), moved]);
     expect(ids(out)).toEqual(["a", "b"]);
-    expect(out[0].method).toBe("Armbar");
+    expect(out[0].reel.version).toBe(2);
     expect(out[0].session).toBe(a.session);
+  });
+
+  it("leaves in place whatever could change a card's height", () => {
+    const newer = homePost({ id: "a", method: "Inside heel hook from the saddle", delta: 14, outcome: "draw", version: 2 });
+    const [out] = updateInPlace([a], [newer]);
+    expect(out).toMatchObject({ method: a.method, ownEloDelta: a.ownEloDelta, outcome: a.outcome, athletes: a.athletes });
+    // Text alone is no reason to redraw.
+    const list = [a];
+    expect(updateInPlace(list, [homePost({ id: "a", method: "Armbar" })])).toBe(list);
+  });
+
+  it("does not count an older post that fills the page as new", () => {
+    const older = homePost({ id: "older", day: "2026-12-01" });
+    expect(countNewPosts([a, b, c], [a, c, older], none)).toBe(0);
+    expect(countNewPosts([a, b], [homePost({ id: "n" }), a, older], none)).toBe(1);
+    // Nothing of theirs left in the page: all of it is news.
+    expect(countNewPosts([a], [homePost({ id: "n" }), older], none)).toBe(2);
+  });
+
+  it("keeps the loaded posts past a page that is exactly the head of the list", () => {
+    const gone = (p: { id: string }) => p.id === "b";
+    expect(ids(tailBeyond([a, b, c], [a], gone))).toEqual(["c"]);
+    expect(tailBeyond([a, c], [c], () => false)).toEqual([]);
+    expect(tailBeyond([a], [a, c], () => false)).toEqual([]);
   });
 
   it("counts only new posts the viewer may see", () => {
@@ -116,8 +141,16 @@ describe("what a fresh first page proves is gone", () => {
     expect(gone([pinned, b, c])).toEqual(["a"]);
   });
 
-  it("is not judged across sessions once the order has changed", () => {
-    expect(gone([c, b])).toEqual(["a"]);
+  it("is not a post a friend's new reels pushed past the limit", () => {
+    const h = [p("h1", "2026-12-20"), p("h2", "2026-12-20")];
+    const mid = [p("b1"), p("b2")];
+    const old = ["c1", "c2", "c3", "c4", "c5", "c6"].map((id) => p(id, "2026-12-18"));
+    const lifted = [p("n1", "2026-12-18"), p("n2", "2026-12-18")];
+    expect(removedByServer([...h, ...mid, ...old], [...h, ...lifted, ...old], false, none)).toEqual([]);
+  });
+
+  it("is not judged once the order has changed", () => {
+    expect(gone([c, b])).toEqual([]);
     expect(removedByServer([a, c, p("d", "2026-12-17")], [p("d", "2026-12-17"), c], false, none)).toEqual([]);
   });
 

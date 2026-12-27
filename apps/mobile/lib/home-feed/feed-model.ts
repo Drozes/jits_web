@@ -30,6 +30,37 @@ export function appendPage(shown: readonly HomePost[], page: readonly HomePost[]
   return out;
 }
 
+/** Where the last post already shown stands in `fresh`; -1 when none does. */
+function lastShownAt(shown: readonly HomePost[], fresh: readonly HomePost[]): number {
+  const have = new Set(shown.map((p) => p.id));
+  for (let i = fresh.length - 1; i >= 0; i--) if (have.has(fresh[i].id)) return i;
+  return -1;
+}
+
+/**
+ * The fresh page's posts behind everything shown. They push nothing down, so
+ * they are not news: a later page, or a re-read paging on, adds them below.
+ */
+export function olderPosts(shown: readonly HomePost[], fresh: readonly HomePost[]): HomePost[] {
+  const last = lastShownAt(shown, fresh);
+  return last < 0 ? [] : fresh.slice(last + 1);
+}
+
+/**
+ * The loaded posts past a fresh page that holds no news: a re-read stops at
+ * the server's page ceiling, and the list must not shrink to it. Empty unless
+ * the page is exactly the head of what is shown (`gone` posts aside).
+ */
+export function tailBeyond(
+  shown: readonly HomePost[],
+  fresh: readonly HomePost[],
+  gone: (post: HomePost) => boolean,
+): HomePost[] {
+  const base = shown.filter((p) => !gone(p));
+  const isHead = base.length > fresh.length && fresh.every((p, i) => p.id === base[i].id);
+  return isHead ? base.slice(fresh.length) : [];
+}
+
 /**
  * The fresh list, keeping the posts a block currently hides in their places
  * (the server no longer sends them), so an unblock brings them back at once.
@@ -77,10 +108,12 @@ export function reuseEqual(shown: readonly HomePost[], fresh: readonly HomePost[
 }
 
 /**
- * Newer data for the posts already shown, in the SAME order: nothing is
- * added, removed or moved between sessions, so no height above the reader
- * changes. A session's counts refresh by its key. Unchanged posts keep their
- * object, and a list with no news is returned as it was.
+ * Newer data for the posts already shown, in the SAME order, for a reader who
+ * is further down: nothing is added, removed, moved between sessions or made
+ * another height. So only what is drawn over the cover (and the reel behind
+ * it) is taken; names, method and rating wait for the next replace. A
+ * session's counts refresh by its key. Unchanged posts keep their object, and
+ * a list with no news is returned as it was.
  */
 export function updateInPlace(shown: readonly HomePost[], fresh: readonly HomePost[]): HomePost[] {
   const next = new Map(fresh.map((p) => [p.id, p]));
@@ -89,7 +122,8 @@ export function updateInPlace(shown: readonly HomePost[], fresh: readonly HomePo
   const out = shown.map((post) => {
     const counts = sessions.get(post.session.key);
     const session = counts && !isSameData(counts, post.session) ? counts : post.session;
-    const candidate = { ...(next.get(post.id) ?? post), session };
+    const newer = next.get(post.id) ?? post;
+    const candidate = { ...post, relation: newer.relation, reel: newer.reel, alternates: newer.alternates, session };
     if (isSameData(post, candidate)) return post;
     changed = true;
     return candidate;
@@ -99,11 +133,11 @@ export function updateInPlace(shown: readonly HomePost[], fresh: readonly HomePo
 
 /**
  * The shown posts a fresh first page proves the server no longer returns
- * (specs/home-feed 5.3): the page reaches past their place and they are not
- * in it. Proof, in order: the page is the whole feed; it holds a later post of
- * the same session (the order inside a session never changes); or it holds any
- * later post, the shown order still stands and no new session has pushed this
- * one down. A post a block hides is not "gone": the block filter owns it.
+ * (specs/home-feed 5.3). Proof is the page being the whole feed; or the post's
+ * own session being in the page, a later shown post standing there too, and no
+ * known session having gained posts or changed place (a friend's new reel
+ * lifts a whole session, and what only moved down is not gone). A post a
+ * block hides is not "gone": the block filter owns it.
  */
 export function removedByServer(
   shown: readonly HomePost[],
@@ -112,39 +146,40 @@ export function removedByServer(
   blocked: ReadonlySet<string>,
 ): string[] {
   const at = new Map(fresh.map((p, i) => [p.id, i]));
+  const missing = (p: HomePost) => !at.has(p.id) && !isPostBlocked(p, blocked);
+  if (complete) return shown.filter(missing).map((p) => p.id);
+  const known = new Set(shown.map((p) => p.session.key));
+  if (newPosts(shown, fresh, blocked).some((p) => known.has(p.session.key))) return [];
   let last = -1;
-  let ordered = true;
   for (const post of shown) {
     const i = at.get(post.id);
     if (i === undefined) continue;
-    if (i < last) ordered = false;
+    if (i < last) return [];
     last = i;
   }
-  const known = new Set(shown.map((p) => p.session.key));
-  // A session nobody has seen, at the head: the server pinned a new one and
-  // the old head may simply have moved further down.
-  const head = fresh[0]?.session.key;
-  const newHead = head !== undefined && !known.has(head);
-  const gone: string[] = [];
-  shown.forEach((post, i) => {
-    if (at.has(post.id) || isPostBlocked(post, blocked)) return;
-    const later = shown.slice(i + 1).filter((p) => at.has(p.id));
-    const movedDown = newHead && post.session.key === shown[0].session.key;
-    const covered =
-      complete || later.some((p) => p.session.key === post.session.key) || (ordered && !movedDown && later.length > 0);
-    if (covered) gone.push(post.id);
-  });
-  return gone;
+  const inPage = new Set(fresh.map((p) => p.session.key));
+  return shown
+    .filter((p, i) => missing(p) && inPage.has(p.session.key) && shown.slice(i + 1).some((q) => at.has(q.id)))
+    .map((p) => p.id);
 }
 
-/** Posts in `fresh` that the person has not been given yet. */
+/**
+ * Posts in `fresh` the person has not been given yet that stand before the
+ * last one they have. An older post filling the page after a removal is not
+ * news. A page with none of theirs in it is news from end to end.
+ */
+function newPosts(shown: readonly HomePost[], fresh: readonly HomePost[], blocked: ReadonlySet<string>): HomePost[] {
+  const have = new Set(shown.map((p) => p.id));
+  const last = lastShownAt(shown, fresh);
+  return visiblePosts(last < 0 ? fresh : fresh.slice(0, last), blocked).filter((p) => !have.has(p.id));
+}
+
 export function countNewPosts(
   shown: readonly HomePost[],
   fresh: readonly HomePost[],
   blocked: ReadonlySet<string>,
 ): number {
-  const have = new Set(shown.map((p) => p.id));
-  return visiblePosts(fresh, blocked).filter((p) => !have.has(p.id)).length;
+  return newPosts(shown, fresh, blocked).length;
 }
 
 export interface SessionSection {

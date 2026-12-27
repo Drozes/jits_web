@@ -106,16 +106,17 @@ export function useOpenFeedReel(athleteId: string, scope: HomeScope, scrollToPos
       };
       const loadMore = async (): Promise<ReelItem[]> => {
         let next = continuation();
-        if (next.length === 0) {
-          let added = await loadMoreFeed(id, s);
+        let overtaken = false;
+        // A list re-read shorter than the viewer's pages back through reels it
+        // already has: keep going while there is nothing new and more to read.
+        while (next.length === 0 && getFeedState(id, s).cursor) {
+          const added = await loadMoreFeed(id, s);
           next = continuation();
+          if (next.length > 0 || added !== null) continue;
           // Null without a failure means the list was replaced under the read:
           // ask once more, of the new list, before bothering the viewer.
-          if (next.length === 0 && added === null && !getFeedState(id, s).loadMoreFailed) {
-            added = await loadMoreFeed(id, s);
-            next = continuation();
-          }
-          if (next.length === 0 && added === null) throw new Error("home feed page failed");
+          if (overtaken || getFeedState(id, s).loadMoreFailed) throw new Error("home feed page failed");
+          overtaken = true;
         }
         for (const i of next) known.add(i.highlightId);
         return next;
