@@ -65,11 +65,15 @@ async function loadThenAttach(): Promise<FakePlayer> {
   return p;
 }
 
+/** A stop is left this long before the one restart. */
+const SETTLE_MS = 500;
+
 /** How many of three stops in a row were restarted: the deselect's one, then the one restart. */
-function restartsOfThreeStops(p: FakePlayer): number {
+async function restartsOfThreeStops(p: FakePlayer): Promise<number> {
   let restarted = 0;
   for (let i = 0; i < 3; i++) {
     h.stopByItself(p);
+    await advance(SETTLE_MS);
     if (!p.playing) break;
     restarted += 1;
   }
@@ -217,7 +221,7 @@ describe("play() waits for the loaded item", () => {
     expect(p.play).not.toHaveBeenCalled();
     h.attach();
     showFrame();
-    expect(restartsOfThreeStops(p)).toBe(2);
+    expect(await restartsOfThreeStops(p)).toBe(2);
   });
 
   it("nor does a retry, on its fresh player", async () => {
@@ -326,8 +330,10 @@ describe.each(["loading", "readyToPlay", "paused"] as const)("the stop a deselec
     expect(h.sign).toHaveBeenCalledTimes(1);
 
     h.stopByItself(p);
+    await advance(SETTLE_MS);
     expect(p.playing).toBe(true);
     h.stopByItself(p);
+    await advance(SETTLE_MS);
     expect(p.playing).toBe(false);
   });
 
@@ -336,8 +342,10 @@ describe.each(["loading", "readyToPlay", "paused"] as const)("the stop a deselec
     showFrame();
     await advance(WINDOW_MS);
     h.stopByItself(p);
+    await advance(SETTLE_MS);
     expect(p.playing).toBe(true);
     h.stopByItself(p);
+    await advance(SETTLE_MS);
     expect(p.playing).toBe(false);
     await advance(START_MS + 1_000);
     // Retired, and the post tried again on a fresh player.
@@ -349,7 +357,7 @@ describe("the window after a deselect", () => {
   it("forgives one stop, not every stop in it", async () => {
     const p = await loadThenAttach();
     showFrame();
-    expect(restartsOfThreeStops(p)).toBe(2);
+    expect(await restartsOfThreeStops(p)).toBe(2);
   });
 
   it("ends with its load: the next item's stops are counted as usual", async () => {
@@ -359,8 +367,10 @@ describe("the window after a deselect", () => {
     await advance(FADE_MS);
     showFrame();
     h.stopByItself(player());
+    await advance(SETTLE_MS);
     expect(player().playing).toBe(true);
     h.stopByItself(player());
+    await advance(SETTLE_MS);
     expect(player().playing).toBe(false);
   });
 
@@ -369,8 +379,10 @@ describe("the window after a deselect", () => {
     await advance(FADE_MS);
     showFrame();
     h.stopByItself(player());
+    await advance(SETTLE_MS);
     expect(player().playing).toBe(true);
     h.stopByItself(player());
+    await advance(SETTLE_MS);
     expect(player().playing).toBe(false);
   });
 });

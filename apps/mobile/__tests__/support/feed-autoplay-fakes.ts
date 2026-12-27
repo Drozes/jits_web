@@ -31,6 +31,9 @@
  * - `oneFramePerItem`: Android sends one first-frame event per media item,
  *   whichever view is attached (`renderFrame`).
  * - `stopByItself()`: the player pauses without being asked.
+ * - `loopOnce()`: the end of a loop as iOS plays it: a stop is reported while
+ *   the player is paused at the end, then it seeks to 0 and plays again by
+ *   itself `resumeMs` later (no play() call reaches the mock).
  */
 import type { FeedPlaybackEntry } from "@/lib/home-feed/autoplay/playback-store";
 import type { SignedSource } from "@/lib/home-feed/autoplay/sign-feed-reel";
@@ -99,6 +102,7 @@ export interface Harness {
   /** What a mounted view reports: a frame of the entry's item (see `oneFramePerItem`). */
   renderFrame: (entry: FeedPlaybackEntry) => void;
   stopByItself: (player: FakePlayer, status?: "readyToPlay" | "loading") => void;
+  loopOnce: (player: FakePlayer, resumeMs?: number) => void;
 }
 
 /** `currentTime` moves with the (fake) clock while the player plays. */
@@ -164,6 +168,20 @@ export function createHarness(): Harness {
       player.playing = false;
       player.wantsPlay = false;
       player.emit("playingChange", { isPlaying: false });
+    },
+    loopOnce: (player, resumeMs = 20) => {
+      void player.currentTime;
+      player.playing = false;
+      player.emit("playingChange", { isPlaying: false });
+      const pauses = player.pause.mock.calls.length;
+      setTimeout(() => {
+        if (player.released || player.pause.mock.calls.length !== pauses) return;
+        void player.currentTime;
+        player.currentTime = 0;
+        player.playing = true;
+        player.emit("playingChange", { isPlaying: true });
+        player.emit("playToEnd");
+      }, resumeMs);
     },
     entry: () => current,
     publish: (entry) => {

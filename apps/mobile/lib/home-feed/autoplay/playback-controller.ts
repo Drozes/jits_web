@@ -31,6 +31,10 @@
  *   has expired or come back: each one is an unreleased native player.
  * - Android sends one first frame per media item, so an item whose view
  *   unmounted is spent: its next view gets a reload.
+ * - A player that stops unasked is started again once per loaded item, and
+ *   only if it is still stopped a moment later: iOS stops at the end of every
+ *   loop (AVPlayer pauses there, then expo-video seeks to 0 and plays), so a
+ *   loop costs nothing. Android loops without reporting a stop.
  * - A post gets one retry (re-signed), then cools down and is tried again,
  *   one try per cooldown. A post that played on (5 s, or a whole loop) and a
  *   feed that comes back start over; merely showing is not enough. In all, a
@@ -56,6 +60,8 @@ export const START_CHECK_MS = 1000;
 export const SHOW_TIMEOUT_MS = 4_000;
 /** One stop this soon after dropping the wanted item's audio is taken as caused by it. */
 export const DESELECT_STOP_MS = 2_000;
+/** A player that stopped unasked is left this long to carry on by itself. */
+export const STOP_SETTLE_MS = 500;
 /** A native view can still be unmounting after React's cleanup ran. */
 export const RELEASE_DELAY_MS = 500;
 /** Attempts per post: the first and one retry. */
@@ -154,6 +160,7 @@ export class FeedPlaybackController implements FeedPlaybackControls {
   private signTimer: ReturnType<typeof setTimeout> | null = null;
   private startTimer: ReturnType<typeof setTimeout> | null = null;
   private proofTimer: ReturnType<typeof setTimeout> | null = null;
+  private stopTimer: ReturnType<typeof setTimeout> | null = null;
   /** For the loaded item: it was already started again, or stopped to buffer. */
   private restarted = false;
   private stalled = false;
@@ -311,10 +318,13 @@ export class FeedPlaybackController implements FeedPlaybackControls {
     this.clearTimer("signTimer");
     this.clearTimer("startTimer");
     this.clearTimer("proofTimer");
+    this.clearTimer("stopTimer");
     this.clearTimer("retryTimer");
   }
 
-  private clearTimer(name: "holdTimer" | "retryTimer" | "loadTimer" | "signTimer" | "startTimer" | "proofTimer"): void {
+  private clearTimer(
+    name: "holdTimer" | "retryTimer" | "loadTimer" | "signTimer" | "startTimer" | "proofTimer" | "stopTimer",
+  ): void {
     const timer = this[name];
     if (timer) clearTimeout(timer);
     this[name] = null;
@@ -446,12 +456,31 @@ export class FeedPlaybackController implements FeedPlaybackControls {
     if (!this.sourceSeen) return;
     // One stop we caused does not spend the one restart.
     const ours = Date.now() < this.ownStopUntil;
-    if (ours) this.ownStopUntil = 0;
-    const first = !this.restarted && !ours;
-    if (first) this.restarted = true;
-    if (first || ours) safely(() => player.play());
+    if (ours) {
+      this.ownStopUntil = 0;
+      safely(() => player.play());
+    }
     // A stop after the video showed is timed from the stop.
-    if (!this.startTimer || (first && this.entry?.visible)) this.watchStart(player, key);
+    if (!this.startTimer || (!ours && !this.restarted && this.entry?.visible)) this.watchStart(player, key);
+    if (ours || this.restarted || this.stopTimer) return;
+    this.stopTimer = setTimeout(
+      guardReels("feed.stopped", () => {
+        this.stopTimer = null;
+        this.restartIfStillStopped(player, key);
+      }),
+      STOP_SETTLE_MS,
+    );
+  }
+
+  /** The one restart of a loaded item: not spent on a loop, or on a player that carried on. */
+  private restartIfStillStopped(player: VideoPlayer, key: string): void {
+    if (player !== this.player || this.want?.key !== key || !this.sourceSeen || player.playing) return;
+    if (player.status === "loading") {
+      this.stalled = true; // it buffers now: `readyToPlay` asks again
+      return;
+    }
+    this.restarted = true;
+    safely(() => player.play());
   }
 
   /** Deselects the attached item's audio track, so it is never played. */
@@ -533,6 +562,7 @@ export class FeedPlaybackController implements FeedPlaybackControls {
     this.ownStopUntil = 0;
     this.clearTimer("startTimer");
     this.clearTimer("proofTimer");
+    this.clearTimer("stopTimer");
     this.epoch += 1;
     this.pendingLoads.add(player);
     this.unsettled.add(player);
@@ -674,6 +704,7 @@ export class FeedPlaybackController implements FeedPlaybackControls {
           const wanted = this.want && this.want.key === this.item?.key ? this.want.key : null;
           if (isPlaying) {
             this.stalled = false;
+            this.clearTimer("stopTimer"); // it carried on: a later stop is timed anew
             if (!wanted) this.pause();
             else this.reveal();
             return;
@@ -698,6 +729,7 @@ export class FeedPlaybackController implements FeedPlaybackControls {
     this.clearTimer("loadTimer");
     this.clearTimer("startTimer");
     this.clearTimer("proofTimer");
+    this.clearTimer("stopTimer");
     this.busy = false;
     this.item = null;
     this.loading = null;

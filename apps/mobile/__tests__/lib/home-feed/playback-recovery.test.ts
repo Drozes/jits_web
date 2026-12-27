@@ -26,6 +26,8 @@ const RETRY_MS = 1_000;
 const COOLDOWN_MS = 30_000;
 /** A hung load stops counting against the cap on new players. */
 const EXPIRY_MS = 60_000;
+/** A stop is left this long before the one restart. */
+const SETTLE_MS = 500;
 /** Player errors a post gets until the feed comes back. */
 const MAX_ERRORS = 6;
 
@@ -703,9 +705,11 @@ describe("one first frame per item (Android)", () => {
 });
 
 describe("a player that stops by itself", () => {
-  it("is started again once", async () => {
+  it("is started again once, after a moment", async () => {
     await play(A);
     h.stopByItself(h.players[0]);
+    expect(h.players[0].play).toHaveBeenCalledTimes(1);
+    await advance(SETTLE_MS);
     expect(playingUrls()).toEqual([urlFor("a")]);
     expect(h.players[0].play).toHaveBeenCalledTimes(2);
     await advance(START_MAX_MS);
@@ -715,7 +719,9 @@ describe("a player that stops by itself", () => {
   it("is retired when it will not stay started", async () => {
     const unmount = await play(A);
     h.stopByItself(h.players[0]);
+    await advance(SETTLE_MS);
     h.stopByItself(h.players[0]);
+    await advance(SETTLE_MS);
     expect(h.players[0].play).toHaveBeenCalledTimes(2);
     await advance(START_MS);
     unmount();
@@ -725,6 +731,79 @@ describe("a player that stops by itself", () => {
     expect(playingUrls()).toEqual([urlFor("a")]);
   });
 
+  it("loops for as long as it likes with no play() call, and keeps its restart", async () => {
+    await play(A);
+    const player = h.players[0];
+    for (let i = 0; i < 20; i++) {
+      await advance(8_000);
+      h.loopOnce(player);
+    }
+    await advance(START_MS);
+    expect(player.play).toHaveBeenCalledTimes(1);
+    expect(h.players).toHaveLength(1);
+    expect(h.entry()).toMatchObject({ postId: "a", visible: true });
+    // A real stall after the loops is still started again.
+    h.stopByItself(player);
+    await advance(SETTLE_MS);
+    expect(player.play).toHaveBeenCalledTimes(2);
+    expect(playing()).toHaveLength(1);
+    // And only once.
+    await advance(1_500);
+    h.stopByItself(player);
+    await advance(SETTLE_MS);
+    expect(player.play).toHaveBeenCalledTimes(2);
+  });
+
+  it("is retired after its one restart even while loops are reported in between", async () => {
+    const unmount = await play(A);
+    const player = h.players[0];
+    h.stopByItself(player);
+    await advance(SETTLE_MS);
+    await advance(8_000);
+    h.loopOnce(player);
+    await advance(2_000);
+    h.stopByItself(player);
+    await advance(START_MS);
+    expect(player.play).toHaveBeenCalledTimes(2);
+    unmount();
+    await advance(RETRY_MS);
+    expect(h.players).toHaveLength(2);
+  });
+
+  it("times each stop anew when it carries on by itself", async () => {
+    await play(A);
+    const player = h.players[0];
+    h.loopOnce(player, 100);
+    await advance(SETTLE_MS - 100);
+    // Stopped again as the first wait would end: that one gets its own wait.
+    h.loopOnce(player, 200);
+    await advance(SETTLE_MS);
+    expect(player.play).toHaveBeenCalledTimes(1);
+  });
+
+  it("forgets a pending restart when the post is left", async () => {
+    await play(A);
+    const player = h.players[0];
+    h.stopByItself(player);
+    controller.setTarget(null);
+    await advance(SETTLE_MS * 2);
+    expect(player.play).toHaveBeenCalledTimes(1);
+    expect(playing()).toHaveLength(0);
+  });
+
+  it("waits out a buffer that begins while the stop is being watched", async () => {
+    await play(A);
+    const player = h.players[0];
+    h.stopByItself(player);
+    player.status = "loading";
+    await advance(SETTLE_MS);
+    expect(player.play).toHaveBeenCalledTimes(1);
+    player.status = "readyToPlay";
+    player.emit("statusChange", { status: "readyToPlay" });
+    await advance(SETTLE_MS);
+    expect(player.play).toHaveBeenCalledTimes(2);
+  });
+
   it("is left alone while buffering, and started if it comes back paused", async () => {
     await play(A);
     const player = h.players[0];
@@ -732,6 +811,7 @@ describe("a player that stops by itself", () => {
     expect(player.play).toHaveBeenCalledTimes(1);
     player.status = "readyToPlay";
     player.emit("statusChange", { status: "readyToPlay" });
+    await advance(SETTLE_MS);
     expect(player.play).toHaveBeenCalledTimes(2);
     expect(playingUrls()).toEqual([urlFor("a")]);
   });

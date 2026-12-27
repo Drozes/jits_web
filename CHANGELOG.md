@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Mobile: a looping feed video keeps its one restart (spec `specs/home-feed/spec.md` 5.4)
+
+**Fixed** (behind `get_home_flags().feed`, before release)
+- On iOS every loop reports the player as stopped, and the first one spent the post's one restart, so a later real stall got none. A stopped clip is now started again only if it is still stopped 0.5 s later, so a loop costs nothing.
+
 ### Mobile: silent video of the new Home never plays an audio track (spec `specs/home-feed/spec.md` 5.4)
 
 **Fixed** (all behind `get_home_flags().feed`, before release)
