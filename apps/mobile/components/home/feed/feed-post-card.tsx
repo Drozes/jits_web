@@ -21,6 +21,7 @@ export interface FeedPostCardProps {
   /** The card's height, for the place it keeps if it goes away. */
   onHeight: (postId: string, height: number) => void;
   onPosterError: (path: string) => void;
+  onPosterLoad: (path: string) => void;
 }
 
 const CARD = "overflow-hidden rounded-md border border-hairline bg-surface-2";
@@ -72,6 +73,7 @@ export const FeedPostCard = React.memo(function FeedPostCard(props: FeedPostCard
         onPress={() => onOpen(post)}
         mediaRef={mediaRef}
         onPosterError={props.onPosterError}
+        onPosterLoad={props.onPosterLoad}
       />
       <PostInfo post={post} onOpenAthlete={props.onOpenAthlete} onOpen={() => onOpen(post)} />
     </View>

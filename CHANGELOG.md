@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Mobile: the new Home holds on to fewer decoded covers (spec `specs/home-feed/spec.md`)
+
+- **Fixed:** scrolling the feed no longer keeps every cover decoded in memory. The image memory cache is dropped after every 10 new covers and when the app goes to the background; covers on screen are untouched and come back from disk. Flag off is unchanged. New: `apps/mobile/lib/home-feed/use-image-memory-bound.ts`.
+
 ### Mobile: polish on the new Home (spec `specs/home-feed/spec.md` 5.1, 5.3)
 
 - A cut gym name in a day heading no longer leaves a comma floating after a gap: a middle dot parts the name and the count. VoiceOver reads the same sentence as before.

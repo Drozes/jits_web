@@ -19,6 +19,7 @@ import { requestBellRefresh } from "@/lib/highlight/highlight-store";
 import { useFeedAutoplay } from "@/lib/home-feed/autoplay/use-feed-autoplay";
 import { toReelItem, type SessionSection } from "@/lib/home-feed/feed-model";
 import { useFeedScroll } from "@/lib/home-feed/use-feed-scroll";
+import { useImageMemoryBound } from "@/lib/home-feed/use-image-memory-bound";
 import { useHomeFeed } from "@/lib/home-feed/use-home-feed";
 import { useOpenFeedReel } from "@/lib/home-feed/use-open-feed-reel";
 import { useOverlayOpen } from "@/lib/home-feed/use-overlay-open";
@@ -41,6 +42,7 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
   const feed = useHomeFeed(athlete.id);
   const scroll = useFeedScroll(feed);
   const viewer = useOpenFeedReel(athlete.id, feed.scope, scroll.scrollToPost);
+  const onPosterLoad = useImageMemoryBound();
   const { width } = useWindowDimensions();
   const heights = React.useRef(new Map<string, number>());
   const onHeight = React.useCallback((id: string, height: number) => {
@@ -93,6 +95,7 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
         registerMedia={registerMedia}
         onHeight={onHeight}
         onPosterError={feed.resignPoster}
+        onPosterLoad={onPosterLoad}
       />
     );
 

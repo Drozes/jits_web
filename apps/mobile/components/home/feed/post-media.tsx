@@ -23,6 +23,7 @@ export interface PostMediaProps {
   onPress: () => void;
   mediaRef: (node: View | null) => void;
   onPosterError: (path: string) => void;
+  onPosterLoad: (path: string) => void;
 }
 
 /** A light chip ("New") or a dark one (length, tag): both hold their ink over any frame. */
@@ -74,6 +75,7 @@ export function PostMedia(props: PostMediaProps) {
             contentFit="cover"
             recyclingKey={props.posterPath}
             onError={() => props.onPosterError(props.posterPath as string)}
+            onLoad={() => props.onPosterLoad(props.posterPath as string)}
             testID={`home-post-poster-${props.postId}`}
           />
         ) : null}

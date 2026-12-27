@@ -40,10 +40,13 @@ jest.mock("@/components/dashboard/recent-activity-section", () => ({
     return R.createElement(RN.Text, null, "RecentActivitySection");
   },
 }));
+const mockClearImageMemory = jest.fn(() => Promise.resolve(true));
 jest.mock("expo-image", () => {
   const R = require("react");
   const RN = require("react-native");
-  return { Image: (props: Record<string, unknown>) => R.createElement(RN.View, props) };
+  const Image = (props: Record<string, unknown>) => R.createElement(RN.View, props);
+  Image.clearMemoryCache = () => mockClearImageMemory();
+  return { Image };
 });
 
 // Counts how often each card draws its text block.
@@ -235,6 +238,7 @@ beforeEach(async () => {
   mockSignedIn = mockAthlete;
   mockInfoRender.mockClear();
   mockSign.mockClear();
+  mockClearImageMemory.mockClear();
   mockFlags = flagsAnswer(true);
 });
 
@@ -766,6 +770,42 @@ const layout = (s: Screen, id: string, height: number) =>
   fireEvent(s.getByTestId(`home-post-${id}`), "layout", { nativeEvent: { layout: { height, width: 358, x: 0, y: 0 } } });
 const autoplayIds = () =>
   (mockAutoplay.mock.calls[mockAutoplay.mock.calls.length - 1][0].posts as { id: string }[]).map((p) => p.id);
+
+describe("decoded cover memory", () => {
+  // Each post id gets its own poster path.
+  const many = Array.from({ length: 12 }, (_, i) => ({ ...A, id: `m${i}` }));
+  const load = (s: Screen, i: number) => fireEvent(s.getByTestId(`home-post-poster-m${i}`, HIDDEN), "load");
+
+  it("is dropped on every tenth new cover, never for a repeat, a render or a poll", async () => {
+    mockFeed.mockImplementation(() => page({ posts: many }));
+    const s = await renderHome();
+    for (let i = 0; i < 9; i += 1) load(s, i);
+    load(s, 0);
+    await refocus();
+    scrollTo(s, 400);
+    expect(mockClearImageMemory).not.toHaveBeenCalled();
+    load(s, 9);
+    expect(mockClearImageMemory).toHaveBeenCalledTimes(1);
+    load(s, 10);
+    load(s, 11);
+    expect(mockClearImageMemory).toHaveBeenCalledTimes(1);
+  });
+
+  it("is dropped when the app goes to the background", async () => {
+    mockFeed.mockImplementation(() => page({ posts: many }));
+    await renderHome();
+    expect(mockClearImageMemory).not.toHaveBeenCalled();
+    await act(async () => app.returnToApp());
+    expect(mockClearImageMemory).toHaveBeenCalledTimes(1);
+  });
+
+  it("is left alone with the feed flag off", async () => {
+    mockFlags = flagsAnswer(false);
+    await renderHome();
+    await act(async () => app.returnToApp());
+    expect(mockClearImageMemory).not.toHaveBeenCalled();
+  });
+});
 
 describe("a poll with no news", () => {
   it("redraws no card, and a change redraws only its own", async () => {

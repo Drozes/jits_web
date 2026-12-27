@@ -21,6 +21,7 @@ function setup() {
       registerMedia={() => () => {}}
       onHeight={() => {}}
       onPosterError={() => {}}
+      onPosterLoad={() => undefined}
     />,
   );
   return { s, onOpen, onOpenAthlete };

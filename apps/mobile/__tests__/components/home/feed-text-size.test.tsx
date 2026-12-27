@@ -62,6 +62,7 @@ it.each([
       registerMedia={() => noop}
       onHeight={noop}
       onPosterError={noop}
+      onPosterLoad={() => undefined}
     />,
   ],
   ["removed post", <FeedPostGone key="g" postId="a" height={300} />],
@@ -185,6 +186,7 @@ it("sets the two faces side by side with a gap, neither over the other", () => {
       registerMedia={() => noop}
       onHeight={noop}
       onPosterError={noop}
+      onPosterLoad={() => undefined}
     />,
   );
   const faces = s.getByTestId("home-post-faces", hidden);
