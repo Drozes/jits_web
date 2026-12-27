@@ -199,6 +199,7 @@ import { HOME_FLAGS_WAIT_MS, homeFlagsStorageKey } from "@/lib/home-feed/use-hom
 import { FEED_EMPTY_PAGES, getFeedState } from "@/lib/home-feed/feed-store";
 import { TOP_LATCH_MS } from "@/lib/home-feed/use-feed-scroll";
 import { FEED_POLL_MS } from "@/lib/home-feed/use-home-feed";
+import { OPEN_GUARD_MS } from "@/components/reels/use-reel-row";
 import { useArenaMatchScreen } from "@/lib/arena/arena-store";
 import { notifyHighlightsChanged } from "@/lib/highlight/highlight-store";
 import { closeBell, openBell, registerBellHost } from "@/lib/notifications/bell-store";
@@ -430,6 +431,55 @@ describe("the new Home", () => {
     expect(opts.items[1]).toMatchObject({ isOwn: false });
     // Another athlete's reel is never logged to the own-only funnel.
     expect(mockLogEvent).not.toHaveBeenCalled();
+  });
+
+  const openTarget = { cover: "home-post-media-a", text: "home-post-info-a" } as const;
+  const passTime = (ms: number) => act(async () => void (await new Promise((r) => setTimeout(r, ms))));
+
+  it.each([
+    ["text", "text"],
+    ["cover", "cover"],
+    ["cover", "text"],
+  ] as const)("opens one viewer from a double tap, %s then %s", async (first, second) => {
+    const s = await renderHome();
+    // Neither press is awaited: the second lands while the first still measures.
+    await act(async () => {
+      void fireEvent.press(s.getByTestId(openTarget[first]));
+      void fireEvent.press(s.getByTestId(openTarget[second]));
+    });
+    await passTime(120);
+    expect(mockOpenReel).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds the guard for OPEN_GUARD_MS after an open, then opens again", async () => {
+    const s = await renderHome();
+    const tap = () => act(async () => void fireEvent.press(s.getByTestId(openTarget.cover)));
+    await tap();
+    await passTime(120);
+    await tap();
+    await passTime(120);
+    expect(mockOpenReel).toHaveBeenCalledTimes(1);
+    await passTime(OPEN_GUARD_MS);
+    await tap();
+    await passTime(120);
+    expect(mockOpenReel).toHaveBeenCalledTimes(2);
+  });
+
+  it("lets the next tap through after an open that failed", async () => {
+    const s = await renderHome();
+    mockOpenReel.mockImplementationOnce(() => {
+      throw new Error("no viewer");
+    });
+    await act(async () => {
+      // The row's press returns the open's promise, so its failure is caught here.
+      await expect(fireEvent.press(s.getByTestId(openTarget.text)) as unknown as Promise<void>).rejects.toThrow(
+        "no viewer",
+      );
+    });
+    await passTime(OPEN_GUARD_MS + 20);
+    await act(async () => void fireEvent.press(s.getByTestId(openTarget.cover)));
+    await passTime(120);
+    expect(mockOpenReel).toHaveBeenCalledTimes(2);
   });
 
   it("logs a tap on the viewer's own reel", async () => {

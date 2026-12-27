@@ -49,3 +49,12 @@ it("is no VoiceOver stop of its own: the cover already says and does this", () =
   const { s } = setup();
   expect(s.getByTestId("home-post-info-a").props.accessible).toBe(false);
 });
+
+it("takes no Android or keyboard focus, and leaves the names reachable", () => {
+  const { s } = setup();
+  const row = s.getByTestId("home-post-info-a");
+  expect(row.props.focusable).toBe(false);
+  // "no" hides the row alone; "no-hide-descendants" would take the links too.
+  expect(row.props.importantForAccessibility).toBe("no");
+  expect(s.getByRole("link", { name: "Pablo Hurtado, athlete profile" })).toBeTruthy();
+});

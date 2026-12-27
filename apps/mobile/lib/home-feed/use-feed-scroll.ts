@@ -9,7 +9,8 @@
  * the cards on top keep their slot while the reader is past them.
  *
  * The "new highlights" button waits for a stuck day heading: the reader is at
- * or past the end of the list header (cards, strip, switch).
+ * or past the end of the list header (cards, strip, switch). Once showing, it
+ * takes a few points back above that edge to go, so it cannot flicker there.
  *
  * The cards' hold starts once the reader is fully past the block. Scrolling
  * back over its edge does not end it (a held change would make the list
@@ -35,6 +36,8 @@ export const TOP_LATCH_MS = 1500;
  * animated scroll outruns the rows being drawn and shows a blank list.
  */
 const FAR_SCREENS = 2;
+/** A stuck day heading stays stuck until this far back above the header's end. */
+export const HEADING_SLACK = 4;
 /** Unmeasured posts are approached by estimate, this many tries at most. */
 const SCROLL_TRIES = 8;
 
@@ -80,7 +83,11 @@ export function useFeedScroll(feed: HomeFeed) {
    */
   const cardsEdge = React.useCallback(() => cardsHeight.current || stripHeight.current, []);
 
-  const judgeHeading = React.useCallback(() => setHeadingStuck(lastY.current >= headerHeight.current), []);
+  const judgeHeading = React.useCallback(() => {
+    const y = lastY.current;
+    const edge = headerHeight.current;
+    setHeadingStuck((stuck) => y >= (stuck ? edge - HEADING_SLACK : edge));
+  }, []);
   const onHeaderHeight = React.useCallback(
     (height: number) => {
       headerHeight.current = height;
@@ -165,9 +172,18 @@ export function useFeedScroll(feed: HomeFeed) {
   );
 
   // The held posts go in once the top is reached, never above a moving reader.
+  // An unanimated jump is there at once and is not waited for: Android emits no
+  // momentum end after one, so a finger landing before its scroll event would
+  // leave the posts held at the top. Arriving again later changes nothing (the
+  // latch is gone and nothing is left held).
   const showNewest = React.useCallback(() => {
     release();
     if (lastY.current <= AT_TOP_OFFSET) {
+      arrive();
+      return;
+    }
+    if (reduceMotion || lastY.current > screenHeight * FAR_SCREENS) {
+      scrollToTop(false);
       arrive();
       return;
     }
@@ -175,8 +191,8 @@ export function useFeedScroll(feed: HomeFeed) {
       if (lastY.current > AT_TOP_OFFSET) scrollToTop(false);
       arrive();
     }, TOP_LATCH_MS);
-    scrollToTop(lastY.current <= screenHeight * FAR_SCREENS);
-  }, [release, arrive, scrollToTop, screenHeight]);
+    scrollToTop(true);
+  }, [release, arrive, scrollToTop, screenHeight, reduceMotion]);
 
   const onScrollToIndexFailed = React.useCallback((info: FailedScroll) => {
     failed.current = info;

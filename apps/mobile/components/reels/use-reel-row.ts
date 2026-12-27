@@ -11,6 +11,8 @@ export const ROW_GUTTER = 16 - RING_WIDTH - RING_GAP;
 
 /** A tap waits at most this long for the tapped tile's measure before it opens without a rect (a fade). */
 export const OPEN_MEASURE_TIMEOUT_MS = 80;
+/** The least time a tap on a reel blocks the next one (N4: a double tap never opens two viewers). */
+export const OPEN_GUARD_MS = 500;
 
 /** The ready tile's reel id, or null for every other tile kind. */
 function readyId(tile: ReelTileModel): string | null {

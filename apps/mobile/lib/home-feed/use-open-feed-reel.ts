@@ -9,7 +9,7 @@ import { useWindowDimensions, type View } from "react-native";
 import { useRouter } from "expo-router";
 import type { HomePost, HomeScope } from "@jits/shared/api/home-feed";
 import { openReelFromLane } from "@/components/reels/open-reel";
-import { measureInWindowRect, OPEN_MEASURE_TIMEOUT_MS } from "@/components/reels/use-reel-row";
+import { measureInWindowRect, OPEN_GUARD_MS, OPEN_MEASURE_TIMEOUT_MS } from "@/components/reels/use-reel-row";
 import { logHighlightEvent } from "@/lib/highlight/highlight-event";
 import { reelHiddenByBlock } from "@/lib/highlight/reel-lane";
 import { registerReelRow } from "@/lib/highlight/reel-row-registry";
@@ -72,7 +72,7 @@ export function useOpenFeedReel(athleteId: string, scope: HomeScope, scrollToPos
     [postIdOf],
   );
 
-  const open = React.useCallback(
+  const openPost = React.useCallback(
     async (post: HomePost) => {
       const { athleteId: id, scope: s } = latest.current;
       const originRect = await measureInWindowRect(nodes.current.get(post.id), OPEN_MEASURE_TIMEOUT_MS);
@@ -124,6 +124,32 @@ export function useOpenFeedReel(athleteId: string, scope: HomeScope, scrollToPos
       openReelFromLane(router, { items, startIndex, lane: "home", loadMore, originRect });
     },
     [current, router],
+  );
+
+  // One open at a time: a second tap on a cover or a post's text, during the
+  // measure or just after, must not stack a second viewer.
+  const opening = React.useRef(false);
+  const guardTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  React.useEffect(
+    () => () => {
+      if (guardTimer.current) clearTimeout(guardTimer.current);
+    },
+    [],
+  );
+  const open = React.useCallback(
+    async (post: HomePost) => {
+      if (opening.current) return;
+      opening.current = true;
+      try {
+        await openPost(post);
+      } finally {
+        // Also after a failure, so the next tap works.
+        guardTimer.current = setTimeout(() => {
+          opening.current = false;
+        }, OPEN_GUARD_MS);
+      }
+    },
+    [openPost],
   );
 
   return { open, registerNode, hiddenPostId };

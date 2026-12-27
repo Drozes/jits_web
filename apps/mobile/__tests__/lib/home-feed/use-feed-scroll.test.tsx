@@ -1,12 +1,13 @@
 /** The list's programmatic scrolls: posts not yet measured, and the way to the top. */
 import { Dimensions } from "react-native";
 import { act, renderHook } from "@testing-library/react-native";
-import { TOP_LATCH_MS, useFeedScroll } from "@/lib/home-feed/use-feed-scroll";
+import { HEADING_SLACK, TOP_LATCH_MS, useFeedScroll } from "@/lib/home-feed/use-feed-scroll";
 import { groupSessions } from "@/lib/home-feed/feed-model";
 import type { HomeFeed } from "@/lib/home-feed/use-home-feed";
 import { homePost } from "../../support/home-feed";
 
-jest.mock("@/lib/motion", () => ({ useReduceMotion: () => false }));
+let mockReduceMotion = false;
+jest.mock("@/lib/motion", () => ({ useReduceMotion: () => mockReduceMotion }));
 jest.mock("@/lib/home-feed/use-home-feed", () => ({ AT_TOP_OFFSET: 8 }));
 
 const posts = [homePost({ id: "a" }), homePost({ id: "b" }), homePost({ id: "c", day: "2026-12-18" })];
@@ -25,7 +26,10 @@ function setup() {
 
 const at = (y: number) => ({ nativeEvent: { contentOffset: { x: 0, y } } }) as never;
 
-beforeEach(() => jest.useFakeTimers());
+beforeEach(() => {
+  mockReduceMotion = false;
+  jest.useFakeTimers();
+});
 afterEach(() => jest.useRealTimers());
 
 const run = async (promise: Promise<boolean>) => {
@@ -98,15 +102,27 @@ describe("the way to the newest", () => {
     expect(feed.showNew).not.toHaveBeenCalled();
   });
 
-  it("jumps, with nothing animated, from more than two screens down", () => {
+  // Android emits no momentum end after an unanimated jump, so the arrival
+  // must not wait for the list to report anything.
+  it.each([
+    ["from more than two screens down", false, Dimensions.get("window").height * 2 + 1],
+    ["with Reduce Motion", true, 500],
+  ])("jumps, with nothing animated, %s, and has arrived at once", (_name, reduce, y) => {
+    mockReduceMotion = reduce;
     const { hook, scrollTo, feed } = setup();
-    act(() => hook.result.current.onScroll(at(Dimensions.get("window").height * 2 + 1)));
+    act(() => hook.result.current.onHeaderHeight(300));
+    act(() => hook.result.current.onScroll(at(y)));
     act(() => hook.result.current.showNewest());
     expect(scrollTo).toHaveBeenLastCalledWith({ x: 0, y: 0, animated: false });
-    // Still nothing is added until the list says it is there.
-    expect(feed.showNew).not.toHaveBeenCalled();
-    act(() => hook.result.current.onScroll(at(0)));
     expect(feed.showNew).toHaveBeenCalledTimes(1);
+    expect(feed.setAtTop).toHaveBeenLastCalledWith(true);
+    expect(hook.result.current.headingStuck).toBe(false);
+    // A finger, the jump's own scroll event and the old latch time: nothing again.
+    act(() => hook.result.current.onDragStart());
+    act(() => hook.result.current.onScroll(at(0)));
+    act(() => void jest.advanceTimersByTime(TOP_LATCH_MS));
+    expect(feed.showNew).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenCalledTimes(1);
   });
 
   it("animates from two screens down or less", () => {
@@ -134,6 +150,35 @@ describe("the stuck day heading", () => {
     act(() => hook.result.current.onScroll(at(300)));
     expect(hook.result.current.headingStuck).toBe(true);
     act(() => hook.result.current.onScroll(at(0)));
+    expect(hook.result.current.headingStuck).toBe(false);
+  });
+
+  it("does not flicker at the edge: it takes a few points back to unstick", () => {
+    const { hook } = setup();
+    const stuckAt = (y: number) => {
+      act(() => hook.result.current.onScroll(at(y)));
+      return hook.result.current.headingStuck;
+    };
+    act(() => hook.result.current.onHeaderHeight(300));
+    expect(stuckAt(300)).toBe(true);
+    expect(stuckAt(299)).toBe(true);
+    expect(stuckAt(300 - HEADING_SLACK)).toBe(true);
+    expect(stuckAt(299 - HEADING_SLACK)).toBe(false);
+    // Going down again it still sticks only at the header's end.
+    expect(stuckAt(299)).toBe(false);
+    expect(stuckAt(300)).toBe(true);
+  });
+
+  // These reach the top without a scroll event at 0: arriving must judge it.
+  it.each([
+    ["a status bar tap", (h: ReturnType<typeof useFeedScroll>) => h.onStatusBarTop()],
+    ["a momentum end at the top", (h: ReturnType<typeof useFeedScroll>) => h.onSettle(at(0))],
+  ])("is unstuck by %s", (_name, arrive) => {
+    const { hook } = setup();
+    act(() => hook.result.current.onHeaderHeight(300));
+    act(() => hook.result.current.onScroll(at(500)));
+    expect(hook.result.current.headingStuck).toBe(true);
+    act(() => arrive(hook.result.current));
     expect(hook.result.current.headingStuck).toBe(false);
   });
 

@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Mobile: review fixes on the new Home (spec `specs/home-feed/spec.md` 5.3)
+
+**Fixed** (all behind `get_home_flags().feed`, before release)
+- A double tap on a post's cover or text opens one viewer, not two.
+- A jump to the newest without animation (far down, or Reduce Motion) adds the held posts at once, so a finger landing just after it no longer leaves them held at the top (suspected on Android).
+- A post's text row is no longer a focus stop (suspected on Android); the names stay links.
+- The "new highlights" button no longer flickers when the list rests where the day heading sticks.
+
+Not fixed: the viewer opening paused once was not reproduced in about 25 tries.
+
 ### Mobile: the new Home holds on to fewer decoded covers (spec `specs/home-feed/spec.md`)
 
 - **Fixed:** scrolling the feed no longer keeps every cover decoded in memory. The image memory cache is dropped after every 10 new covers and when the app goes to the background; covers on screen are untouched and come back from disk. Flag off is unchanged. New: `apps/mobile/lib/home-feed/use-image-memory-bound.ts`.

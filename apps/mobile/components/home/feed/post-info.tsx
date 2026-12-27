@@ -117,7 +117,8 @@ function TitleLine({ post, onOpenAthlete }: Pick<PostInfoProps, "post" | "onOpen
 /**
  * Title, method and time, and the viewer's own rating change on their own post.
  * A tap anywhere but a name opens the reel; VoiceOver already has the cover for
- * that, so the row is no stop of its own.
+ * that, so the row is no stop of its own (for TalkBack and a keyboard too; the
+ * names inside stay reachable).
  */
 export function PostInfo({ post, onOpenAthlete, onOpen }: PostInfoProps) {
   const p = usePalette();
@@ -128,6 +129,8 @@ export function PostInfo({ post, onOpenAthlete, onOpen }: PostInfoProps) {
     <StatePressable
       dim
       accessible={false}
+      focusable={false}
+      importantForAccessibility="no"
       onPress={onOpen}
       style={{ flexDirection: "row", gap: 10, padding: 12 }}
       testID={`home-post-info-${post.id}`}
