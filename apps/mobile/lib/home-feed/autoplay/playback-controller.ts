@@ -397,9 +397,7 @@ export class FeedPlaybackController implements FeedPlaybackControls {
       const now = Date.now();
       const shown = this.entry?.player === player && this.entry.visible;
       if (!player.playing) showBy = null; // stalled: counted again when the clock next moves
-      // A short loop can be read earlier every time: back and past zero has moved, back at zero has not.
-      const looped = player.playing && time > 0 && time < from;
-      if (time > from || looped) {
+      if (time > from) {
         if (player.playing) {
           // It plays, and it shows (or there is no view to show it on).
           if (shown || !this.views.has(player)) return;

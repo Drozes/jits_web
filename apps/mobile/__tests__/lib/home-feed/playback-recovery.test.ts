@@ -861,7 +861,7 @@ describe("a player that stops by itself", () => {
   });
 });
 
-describe("a clip about as long as the start check", () => {
+describe("a clip frozen just above zero", () => {
   /** iOS loops `ms` long, `times` over: each reports a stop and plays again by itself. */
   async function loop(player: FakePlayer, ms: number, times: number): Promise<void> {
     for (let i = 0; i < times; i++) {
@@ -871,53 +871,19 @@ describe("a clip about as long as the start check", () => {
     }
   }
 
-  async function spendRestart(): Promise<FakePlayer> {
-    await play(A);
-    h.stopByItself(h.players[0]);
-    await advance(SETTLE_MS);
-    expect(h.players[0].play).toHaveBeenCalledTimes(2);
-    return h.players[0];
+  function freezeAt(player: FakePlayer, seconds: number): void {
+    player.currentTime = seconds;
+    (player as FakePlayer & { frozen?: boolean }).frozen = true;
   }
 
-  function expectStillPlaying(player: FakePlayer, plays: number): void {
-    expect(h.players).toHaveLength(1);
-    expect(player.release).not.toHaveBeenCalled();
-    expect(player.play).toHaveBeenCalledTimes(plays);
-    expect(h.entry()).toMatchObject({ postId: "a", visible: true });
-    expect(playingUrls()).toEqual([urlFor("a")]);
-  }
-
-  it.each([1000, 1100])("of %i ms loops on with its restart unspent", async (ms) => {
-    await play(A);
-    const player = h.players[0];
-    await loop(player, ms, 30);
-    expectStillPlaying(player, 1);
-  });
-
-  it.each([1000, 1100])("of %i ms loops on after its restart is spent", async (ms) => {
-    const player = await spendRestart();
-    await loop(player, ms, 30);
-    expectStillPlaying(player, 2);
-  });
-
-  it("is still retired when its clock sticks at zero after a loop", async () => {
-    const player = (await spendRestart()) as FakePlayer & { frozen?: boolean };
-    await loop(player, 1000, 3);
-    await advance(1000);
-    h.loopOnce(player);
-    player.frozen = true; // it seeks to zero, says it plays, and stays there
-    await advance(START_MS);
-    expect(h.entry()).toBeNull();
-  });
-
-  it("stuck at zero is retired although the clip before it was further on", async () => {
+  it("is retired although the post before it had played much further", async () => {
     const unmountA = await play(A);
     await advance(5_000);
     h.attachLater = true; // the watch first reads the old item's clock
-    h.frozenClock = true;
     controller.setTarget(B);
     await advance(FADE_MS);
     h.attach();
+    freezeAt(h.players[0], 0.02);
     unmountA();
     mountView();
     expect(h.entry()).toMatchObject({ postId: "b", visible: true });
@@ -925,14 +891,29 @@ describe("a clip about as long as the start check", () => {
     expect(h.entry()).toBeNull();
   });
 
-  it("gets no more time from a clock that goes back while it is stopped", async () => {
-    const player = await spendRestart();
-    await advance(2_000);
+  it("is retired when it sticks there after a loop, its restart spent", async () => {
+    await play(A);
+    const player = h.players[0];
     h.stopByItself(player);
-    await advance(START_MS - 2_000);
-    player.currentTime = 0.5;
-    await advance(2_000);
+    await advance(SETTLE_MS);
+    expect(player.play).toHaveBeenCalledTimes(2);
+    await loop(player, 8_000, 3); // a reel of the usual length loops on
+    expect(h.entry()).toMatchObject({ postId: "a", visible: true });
+    await loop(player, 8_000, 1);
+    freezeAt(player, 0.02);
+    await advance(START_MS);
     expect(h.entry()).toBeNull();
+    expect(player.play).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([1000, 1100])("is not what a %i ms loop is taken for while its restart is unspent", async (ms) => {
+    await play(A);
+    const player = h.players[0];
+    await loop(player, ms, 30);
+    expect(h.players).toHaveLength(1);
+    expect(player.play).toHaveBeenCalledTimes(1);
+    expect(h.entry()).toMatchObject({ postId: "a", visible: true });
+    expect(playingUrls()).toEqual([urlFor("a")]);
   });
 });
 

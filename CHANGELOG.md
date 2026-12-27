@@ -6,7 +6,7 @@
 
 **Fixed** (behind `get_home_flags().feed`, before release)
 - On iOS every loop reports the player as stopped, and the first one spent the post's one restart, so a later real stall got none. A stopped clip is now started again only if it is still stopped 0.5 s later, so a loop costs nothing.
-- A healthy clip of about 1.0 to 1.1 s is no longer retired as never started once its restart is spent: a playing clock that moved back and past zero now counts as progress (`apps/mobile/lib/home-feed/autoplay/playback-controller.ts`).
+- Known and accepted: a clip about 1 s long may fall back to its poster by design, because its clock can read earlier at every check; real reels run about 8 s.
 
 ### Mobile: silent video of the new Home never plays an audio track (spec `specs/home-feed/spec.md` 5.4)
 
