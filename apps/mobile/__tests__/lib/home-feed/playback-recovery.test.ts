@@ -22,6 +22,10 @@ const SIGN_MS = 10_000;
 const LOAD_MS = 15_000;
 const RETRY_MS = 1_000;
 const COOLDOWN_MS = 30_000;
+/** A hung load stops counting against the cap on new players. */
+const EXPIRY_MS = 60_000;
+/** Player errors a post gets until the feed comes back. */
+const MAX_ERRORS = 6;
 
 let h: Harness;
 let controller: FeedPlaybackController;
@@ -270,6 +274,59 @@ describe("a post that shows and then errors", () => {
   });
 });
 
+describe("a file that breaks after it has played on", () => {
+  /** Plays past the proof, then errors, `times` times over. */
+  async function breakAfterPlaying(times: number): Promise<void> {
+    let unmount = await play(A);
+    for (let i = 0; i < times; i++) {
+      await advance(6_000);
+      breakPlayer();
+      unmount();
+      await advance(RETRY_MS);
+      if (h.entry()) unmount = mountView();
+    }
+  }
+
+  it("is given up on after six errors, and keeps the poster", async () => {
+    await breakAfterPlaying(MAX_ERRORS);
+    expect(h.players).toHaveLength(MAX_ERRORS);
+    await advance(COOLDOWN_MS * 4);
+    expect(h.players).toHaveLength(MAX_ERRORS);
+    expect(h.entry()).toBeNull();
+    for (const player of h.players) expect(player.release).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays given up across leaving and returning, and does not take the next post with it", async () => {
+    await breakAfterPlaying(MAX_ERRORS);
+    await play(B);
+    expect(playingUrls()).toEqual([urlFor("b")]);
+    const signed = h.sign.mock.calls.length;
+    controller.setTarget(A);
+    await advance(COOLDOWN_MS * 2);
+    expect(h.sign).toHaveBeenCalledTimes(signed);
+    expect(playing()).toHaveLength(0);
+    expect(h.entry()?.visible).not.toBe(true);
+  });
+
+  it("is tried again when the feed comes back", async () => {
+    await breakAfterPlaying(MAX_ERRORS);
+    controller.stop();
+    controller.forgive();
+    await play(A);
+    expect(playingUrls()).toEqual([urlFor("a")]);
+  });
+
+  it("does not count failed signatures, which cost no player", async () => {
+    h.sign.mockResolvedValue(null); // offline
+    controller.setTarget(A);
+    await advance(RETRY_MS + COOLDOWN_MS * MAX_ERRORS);
+    const signed = h.sign.mock.calls.length;
+    expect(signed).toBeGreaterThan(MAX_ERRORS);
+    await advance(COOLDOWN_MS);
+    expect(h.sign).toHaveBeenCalledTimes(signed + 1);
+  });
+});
+
 describe("a stall", () => {
   it("that does not end after the video showed falls back to the poster and retries", async () => {
     await play(A);
@@ -320,7 +377,7 @@ describe("loads that never settle", () => {
 
   it("stop new players at two, until one settles", async () => {
     await twoHungLoads();
-    await advance(COOLDOWN_MS + 1_000);
+    await advance(20_000); // still short of the 60 s after which the first stops counting
     expect(h.players).toHaveLength(2);
     controller.setTarget(B);
     await advance(1_000);
@@ -334,6 +391,39 @@ describe("loads that never settle", () => {
     h.loads[2].ok();
     await advance(FADE_MS);
     expect(playingUrls()).toEqual([urlFor("b")]);
+  });
+
+  it("stop counting after 60 s, and are still not released", async () => {
+    await twoHungLoads();
+    controller.setTarget(B); // signed, and waiting on the cap
+    // The first load began at 0 and the second timed out just now.
+    const now = LOAD_MS + RETRY_MS + LOAD_MS;
+    await advance(EXPIRY_MS - now - 1);
+    expect(h.players).toHaveLength(2);
+    await advance(1);
+    expect(h.players).toHaveLength(3);
+    for (const player of h.players) expect(player.release).not.toHaveBeenCalled();
+    h.loads[2].ok();
+    await advance(FADE_MS);
+    expect(playingUrls()).toEqual([urlFor("b")]);
+    // The expired load settles at last: only now is its player released.
+    h.loads[0].ok();
+    await advance(1_000);
+    expect(h.players[0].release).toHaveBeenCalledTimes(1);
+    expect(h.players[1].release).not.toHaveBeenCalled();
+    expect(playing()).toHaveLength(1);
+    expect(h.releasedWhileHeld).toBe(0);
+  });
+
+  it("an expiry does nothing for a feed that has stopped", async () => {
+    await twoHungLoads();
+    controller.setTarget(B);
+    await advance(1_000);
+    controller.stop();
+    await advance(EXPIRY_MS * 2);
+    expect(h.players).toHaveLength(2);
+    expect(playing()).toHaveLength(0);
+    for (const player of h.players) expect(player.release).not.toHaveBeenCalled();
   });
 
   it("do not stop a feed that was turned off and on again", async () => {

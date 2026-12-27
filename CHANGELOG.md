@@ -38,6 +38,10 @@
 **Known gap**
 - Low Power Mode and Data Saver are not detected (neither has a JavaScript signal without a new native module), so the silent video still plays in them.
 
+**Fixed (found while joining the slices)**
+- Home "On the mat now" strip (`lib/home-mat/use-home-mat.ts`): "Not now" is no longer undone by a read that was already out; a focus reading that got no fix or was not sent is tried once more with the next 60 s read; granting location from the ask keeps the skeleton until the reading is in (at most 12 s) instead of showing "nobody" first; a hung read no longer delays the next athlete's.
+- Feed playback (`lib/home-feed/autoplay/playback-controller.ts`): a load that hangs stops counting against the two-load cap after 60 s (its player is still never released while pending), and a post gets six player errors until the feed comes back, so a file that breaks after playing on does not retry for ever.
+
 ### Mobile: staff-only background upload lab (epic jits-oibe, bead jits-oibe.4)
 
 **Added**

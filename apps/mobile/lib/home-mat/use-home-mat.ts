@@ -10,6 +10,9 @@
  * permission by itself, and nothing is read or located unless Home is focused
  * and the app is active.
  *
+ * A focus or foreground reading that came to nothing (no fix, or not sent)
+ * is tried once more with the next 60 s read.
+ *
  * A failed read keeps the last good list for 2 minutes. An answer older than
  * that counts as not read at all. State is tagged with the athlete it was
  * read for, so a sign-out or account switch shows nothing of the previous
@@ -40,6 +43,11 @@ export const HOME_MAT_PRESENCE_WAIT_MS = 10_000;
 export const HOME_MAT_SERVER_CACHE_MS = 5_000;
 /** How long an empty first list stays a skeleton while a reading is out. */
 export const HOME_MAT_EMPTY_HOLD_MS = 1_500;
+/**
+ * The same just after location was granted from the ask. Longer: the first fix
+ * may take its whole 10 s, and the reading or its read normally ends it first.
+ */
+export const HOME_MAT_GRANT_HOLD_MS = 12_000;
 
 export async function readNearbyPermission(): Promise<NearbyPermission> {
   try {
@@ -119,11 +127,17 @@ export function useHomeMat(athleteId: string, focused: boolean, nearbyAsk: boole
   const inputRef = React.useRef({ athleteId, focused, isLive, nearbyAsk });
   inputRef.current = { athleteId, focused, isLive, nearbyAsk };
   const mounted = React.useRef(true);
-  const inflight = React.useRef(false);
+  /** The read out now. Per athlete, so a hung one never holds up the next one's. */
+  const inflight = React.useRef<{ owner: string } | null>(null);
   const again = React.useRef(false);
   const snapshotRef = React.useRef<Snapshot | null>(null);
-  /** The next read sends a browse reading beside it (focus, foreground). */
-  const locateDue = React.useRef(false);
+  const gateRef = React.useRef<Gate | null>(null);
+  /** The next read sends a browse reading beside it (focus, foreground, or one retry). */
+  const locateDue = React.useRef<"focus" | "retry" | null>(null);
+  /** The focus reading got nothing: the next 60 s read tries once more. */
+  const retryDue = React.useRef(false);
+  /** The read an accepted reading asked for is out. */
+  const followUpReading = React.useRef(false);
   const locating = React.useRef(0);
   const followUp = React.useRef<FollowUp | null>(null);
   const followUpTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -141,6 +155,34 @@ export function useHomeMat(athleteId: string, focused: boolean, nearbyAsk: boole
     holdTimer.current = null;
     setHolding(null);
   }, []);
+
+  const startHold = React.useCallback(
+    (owner: string, ms: number) => {
+      if (holdTimer.current) clearTimeout(holdTimer.current);
+      holdTimer.current = setTimeout(releaseHold, ms);
+      setHolding(owner);
+    },
+    [releaseHold],
+  );
+
+  /** Every write of the gate goes through here. */
+  const commitGate = React.useCallback(
+    (owner: string, permission: NearbyPermission, dismissed: boolean) => {
+      const prev = gateRef.current?.owner === owner ? gateRef.current : null;
+      // "Not now" is never undone by a read that started before the tap.
+      const next: Gate = { owner, permission, dismissed: dismissed || (prev?.dismissed ?? false) };
+      gateRef.current = next;
+      setGate(next);
+      const asked = !next.dismissed && (prev?.permission === "askable" || prev?.permission === "blocked");
+      // The ask was just answered with a grant: "nobody" is not known until the
+      // reading is in, so hold the skeleton and take that reading.
+      if (asked && permission === "granted" && inputRef.current.nearbyAsk && inputRef.current.focused) {
+        locateDue.current = "focus";
+        startHold(owner, HOME_MAT_GRANT_HOLD_MS);
+      }
+    },
+    [startHold],
+  );
 
   const clearFollowUp = React.useCallback(() => {
     if (followUpTimer.current) clearTimeout(followUpTimer.current);
@@ -163,16 +205,19 @@ export function useHomeMat(athleteId: string, focused: boolean, nearbyAsk: boole
   const read = React.useCallback(async () => {
     const owner = inputRef.current.athleteId;
     if (!canRead(owner)) return;
-    if (inflight.current) {
+    if (inflight.current?.owner === owner) {
       again.current = true;
       return;
     }
-    inflight.current = true;
-    const stale = () => !mounted.current || inputRef.current.athleteId !== owner;
+    const run = { owner };
+    inflight.current = run;
+    again.current = false;
+    // A read that another athlete's read replaced says nothing any more.
+    const stale = () => !mounted.current || inputRef.current.athleteId !== owner || inflight.current !== run;
     try {
       const [permission, dismissed] = await Promise.all([readNearbyPermission(), isAskDismissed(owner)]);
       if (stale()) return;
-      setGate({ owner, permission, dismissed });
+      commitGate(owner, permission, dismissed);
       if (!canRead(owner)) return;
       // A read sent from here on sees the accepted reading: it is the follow-up.
       let second = false;
@@ -182,14 +227,16 @@ export function useHomeMat(athleteId: string, focused: boolean, nearbyAsk: boole
         if (Date.now() >= due.notBefore) {
           clearFollowUp();
           second = true;
+          followUpReading.current = true;
         }
       }
       const sent = getHomeMat(supabase);
       // Beside the read, never before it. A live viewer already has a fresh
       // go_live reading.
-      if (locateDue.current) {
-        locateDue.current = false;
-        if (permission === "granted") void locate(owner);
+      const why = locateDue.current;
+      if (why) {
+        locateDue.current = null;
+        if (permission === "granted") void locate(owner, why === "focus");
       }
       const res = await sent;
       if (stale()) return;
@@ -199,10 +246,9 @@ export function useHomeMat(athleteId: string, focused: boolean, nearbyAsk: boole
       if (res.ok) {
         nearbyAnswerAt.current = res.data.location === "nearby" ? now : null;
         // The first list: if it is empty, give the reading a moment.
-        if (!usable && permission === "granted" && (locating.current > 0 || followUp.current)) {
-          if (holdTimer.current) clearTimeout(holdTimer.current);
-          holdTimer.current = setTimeout(releaseHold, HOME_MAT_EMPTY_HOLD_MS);
-          setHolding(owner);
+        // A hold already running (the grant's, which is longer) is left alone.
+        if (!usable && permission === "granted" && !holdTimer.current && (locating.current > 0 || followUp.current)) {
+          startHold(owner, HOME_MAT_EMPTY_HOLD_MS);
         }
         commit({ owner, data: res.data, at: now, readAt: now, failed: false });
       } else {
@@ -211,12 +257,15 @@ export function useHomeMat(athleteId: string, focused: boolean, nearbyAsk: boole
       }
       if (second) releaseHold();
     } finally {
-      inflight.current = false;
-      if (again.current && mounted.current) {
-        again.current = false;
-        void read();
-      } else {
-        pumpFollowUp();
+      if (inflight.current === run) {
+        inflight.current = null;
+        followUpReading.current = false;
+        if (again.current && mounted.current) {
+          again.current = false;
+          void read();
+        } else {
+          pumpFollowUp();
+        }
       }
     }
   }, []);
@@ -224,7 +273,7 @@ export function useHomeMat(athleteId: string, focused: boolean, nearbyAsk: boole
   /** Sends the follow-up read now, or once the server's cache has run out. */
   const pumpFollowUp = React.useCallback(() => {
     const due = followUp.current;
-    if (!due || inflight.current || !mounted.current) return;
+    if (!due || inflight.current?.owner === inputRef.current.athleteId || !mounted.current) return;
     due.notBefore ??= nearbyAnswerAt.current === null ? 0 : nearbyAnswerAt.current + HOME_MAT_SERVER_CACHE_MS;
     if (followUpTimer.current) clearTimeout(followUpTimer.current);
     followUpTimer.current = null;
@@ -240,9 +289,9 @@ export function useHomeMat(athleteId: string, focused: boolean, nearbyAsk: boole
     }, wait);
   }, [read]);
 
-  /** One browse reading; never holds up a read. */
+  /** One browse reading; never holds up a read. `fromFocus`: one retry if it gets nothing. */
   const locate = React.useCallback(
-    async (owner: string) => {
+    async (owner: string, fromFocus = false) => {
       const wanted = () => canRead(owner) && !inputRef.current.isLive;
       let outcome: BrowseOutcome = "skipped";
       locating.current += 1;
@@ -256,10 +305,13 @@ export function useHomeMat(athleteId: string, focused: boolean, nearbyAsk: boole
         locating.current -= 1;
         if (mounted.current && inputRef.current.athleteId === owner) {
           if (outcome === "accepted" && inputRef.current.focused) {
+            retryDue.current = false;
             followUp.current ??= { notBefore: null };
             pumpFollowUp();
           } else {
-            releaseHold();
+            if (fromFocus && (outcome === "no_fix" || outcome === "skipped")) retryDue.current = true;
+            // Another reading, or an accepted one's read, may still add people.
+            if (locating.current === 0 && !followUp.current && !followUpReading.current) releaseHold();
           }
         }
       }
@@ -291,14 +343,21 @@ export function useHomeMat(athleteId: string, focused: boolean, nearbyAsk: boole
     };
     const start = () => {
       stop();
-      poll = setInterval(() => void read(), HOME_MAT_REFRESH_MS);
+      poll = setInterval(() => {
+        if (retryDue.current) {
+          retryDue.current = false;
+          locateDue.current ??= "retry";
+        }
+        void read();
+      }, HOME_MAT_REFRESH_MS);
       locatePoll = setInterval(() => void locate(athleteId), HOME_MAT_LOCATE_MS);
     };
     const resume = () => {
       // An answer from before a long absence is not shown while the new one loads.
       const held = snapshotRef.current;
       if (held && isExpired(held, Date.now())) commit(null);
-      locateDue.current = true;
+      retryDue.current = false;
+      locateDue.current = "focus";
       void read();
     };
     resume();
@@ -316,7 +375,9 @@ export function useHomeMat(athleteId: string, focused: boolean, nearbyAsk: boole
       sub.remove();
       if (debounce.current) clearTimeout(debounce.current);
       debounce.current = null;
-      locateDue.current = false;
+      locateDue.current = null;
+      retryDue.current = false;
+      followUpReading.current = false;
       nearbyAnswerAt.current = null;
       clearFollowUp();
       releaseHold();
@@ -361,22 +422,18 @@ export function useHomeMat(athleteId: string, focused: boolean, nearbyAsk: boole
     }
     const permission = await readNearbyPermission();
     if (!mounted.current || inputRef.current.athleteId !== owner) return;
-    setGate((prev) => ({ owner, permission, dismissed: prev?.owner === owner ? prev.dismissed : false }));
+    commitGate(owner, permission, false);
     if (permission === "granted") {
-      locateDue.current = true;
+      locateDue.current = "focus";
       await read();
     }
-  }, [read]);
+  }, [read, commitGate]);
 
   const dismissAsk = React.useCallback(() => {
     const owner = inputRef.current.athleteId;
-    setGate((prev) => ({
-      owner,
-      permission: prev?.owner === owner ? prev.permission : "unknown",
-      dismissed: true,
-    }));
+    commitGate(owner, gateRef.current?.owner === owner ? gateRef.current.permission : "unknown", true);
     void rememberAskDismissed(owner);
-  }, []);
+  }, [commitGate]);
 
   const mine = snapshot?.owner === athleteId && !isExpired(snapshot, Date.now()) ? snapshot : null;
   const myGate = gate?.owner === athleteId ? gate : null;

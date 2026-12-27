@@ -155,7 +155,12 @@ export const SWAP_STALL_SKIP_MS = 8_000;
 
 /** The visible reel, settled and meant to play, has this long to show a playing frame before it is treated as stuck (jits-19w7.5). */
 export const PLAY_START_TIMEOUT_MS = 6_000;
-/** A visible reel whose buffer is still growing may wait this long in all before it is treated as stuck. */
+/**
+ * A visible reel whose buffer is still growing may wait this long in all before it is treated as stuck.
+ * The longer wait does not apply on Android: expo-video 3.0.16 reports
+ * `bufferedPosition` 0 while buffering there, so a buffer never looks like it
+ * grows and PLAY_START_TIMEOUT_MS decides (here and in the Home feed player).
+ */
 export const PLAY_START_MAX_WAIT_MS = 20_000;
 /** With `visibleFirst`, neighbours load this long after a landing even if the visible reel has not started. */
 export const NEIGHBOUR_LOAD_DELAY_MS = 3_000;

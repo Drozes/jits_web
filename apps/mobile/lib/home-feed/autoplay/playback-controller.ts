@@ -15,12 +15,15 @@
  *   retired (the reel pool's start watchdog), and so is one that stops to
  *   buffer and does not come back. A signature can hang too.
  * - A load that never settles keeps its player unreleased; after two of
- *   those no new player is made until one settles or the feed comes back.
+ *   those no new player is made until one settles, one has been out for
+ *   60 s, or the feed comes back.
  * - Android sends one first frame per media item, so an item whose view
  *   unmounted is spent: its next view gets a reload.
  * - A post gets one retry (re-signed), then cools down and is tried again,
  *   one try per cooldown. A post that played on (5 s, or a whole loop) and a
- *   feed that comes back start over; merely showing is not enough.
+ *   feed that comes back start over; merely showing is not enough. In all, a
+ *   post gets six player errors until the feed comes back, so a file that
+ *   breaks after it has played on does not retry for ever.
  */
 import type { VideoPlayer, VideoSource } from "expo-video";
 import { guardReels } from "@/lib/highlight/reel-guard";
@@ -47,6 +50,10 @@ export const COOLDOWN_MS = 30_000;
 export const PROVEN_MS = 5_000;
 /** Loads that may stay unsettled before no new player is made. */
 export const MAX_UNSETTLED_LOADS = 2;
+/** After this long a hung load stops counting against that; its player stays unreleased. */
+export const UNSETTLED_EXPIRY_MS = 60_000;
+/** Player errors a post gets until the feed comes back, however well it played in between. */
+export const MAX_POST_ERRORS = 6;
 
 export interface ControllerDeps {
   createPlayer: () => VideoPlayer;
@@ -131,10 +138,12 @@ export class FeedPlaybackController implements FeedPlaybackControls {
   private stalled = false;
 
   private readonly failures = new Map<string, { count: number; at: number }>();
+  /** Player errors per post since the feed came back: playing on does not clear these. */
+  private readonly errors = new Map<string, number>();
   private readonly views = new Map<VideoPlayer, number>();
   private readonly retired = new Set<VideoPlayer>();
   private readonly pendingLoads = new Set<VideoPlayer>();
-  /** The pending loads that count against the cap (not those from before the feed came back). */
+  /** The pending loads that count against the cap (not old ones, nor those from before the feed came back). */
   private readonly unsettled = new Set<VideoPlayer>();
   private entry: FeedPlaybackEntry | null = null;
 
@@ -165,6 +174,10 @@ export class FeedPlaybackController implements FeedPlaybackControls {
     this.clearWish();
     this.pause();
     this.want = { key, post };
+    if (this.gaveUp(key)) {
+      this.hide();
+      return;
+    }
     const failures = this.failureCount(key);
     if (failures >= MAX_ATTEMPTS) {
       this.hide();
@@ -184,6 +197,7 @@ export class FeedPlaybackController implements FeedPlaybackControls {
   /** Every post gets its tries again (the feed came back, maybe with a network). */
   forgive(): void {
     this.failures.clear();
+    this.errors.clear();
     this.unsettled.clear();
   }
 
@@ -445,7 +459,15 @@ export class FeedPlaybackController implements FeedPlaybackControls {
     this.epoch += 1;
     this.pendingLoads.add(player);
     this.unsettled.add(player);
+    // Still pending, so still never released: it only stops blocking new players.
+    const expiry = setTimeout(
+      guardReels("feed.loadExpiry", () => {
+        if (this.unsettled.delete(player)) this.pump();
+      }),
+      UNSETTLED_EXPIRY_MS,
+    );
     const done = guardReels("feed.loaded", (ok: boolean, error?: unknown) => {
+      clearTimeout(expiry);
       this.pendingLoads.delete(player);
       this.unsettled.delete(player);
       if (player !== this.player) {
@@ -500,6 +522,11 @@ export class FeedPlaybackController implements FeedPlaybackControls {
     return cooled ? MAX_ATTEMPTS - 1 : failed.count;
   }
 
+  /** This post has used up its errors: the poster stays until the feed comes back. */
+  private gaveUp(key: string): boolean {
+    return (this.errors.get(key) ?? 0) >= MAX_POST_ERRORS;
+  }
+
   /** Signs `key` again later, if it is still the wanted post then. */
   private retryAfter(key: string, post: AutoplayPost, ms: number): void {
     this.clearTimer("retryTimer");
@@ -517,6 +544,8 @@ export class FeedPlaybackController implements FeedPlaybackControls {
     warn("failed", message);
     const count = this.failureCount(key) + 1;
     this.failures.set(key, { count, at: Date.now() });
+    // A signature that failed costs no player, so it does not count here.
+    if (broken) this.errors.set(key, (this.errors.get(key) ?? 0) + 1);
     this.clearTimer("startTimer");
     this.publish(null);
     this.holdUntil = 0;
@@ -524,6 +553,7 @@ export class FeedPlaybackController implements FeedPlaybackControls {
     const want = this.want;
     if (!want || want.key !== key) return;
     this.request = null;
+    if (this.gaveUp(key)) return;
     this.retryAfter(key, want.post, count >= MAX_ATTEMPTS ? COOLDOWN_MS : RETRY_DELAY_MS);
   }
 

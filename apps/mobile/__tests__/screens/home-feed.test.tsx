@@ -276,6 +276,8 @@ describe("Home while the flags are unknown", () => {
     const s = await renderHome();
     expect(s.getByTestId("home-feed")).toBeTruthy();
     expect(s.getByTestId("home-post-a")).toBeTruthy();
+    // The strip's height depends on this flag: its first draw has the answer.
+    expect(mockStripProps.mock.calls[0][0]).toEqual(expect.objectContaining({ nearbyAsk: false }));
   });
 
   it("shows the header and a skeleton, then today's Home, with nothing remembered", async () => {
@@ -286,6 +288,7 @@ describe("Home while the flags are unknown", () => {
       expect(s.getByTestId("header-elo-value")).toBeTruthy();
       expect(s.getByTestId("home-feed-skeleton")).toBeTruthy();
       expect(s.getByLabelText("Loading")).toBeTruthy();
+      expect(mockStripProps).not.toHaveBeenCalled();
       await act(async () => void jest.advanceTimersByTime(HOME_FLAGS_WAIT_MS));
       expect(s.queryByTestId("home-feed-skeleton")).toBeNull();
       expect(s.queryByTestId("home-feed")).toBeNull();

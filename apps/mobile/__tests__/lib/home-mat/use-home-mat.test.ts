@@ -48,6 +48,7 @@ import { __resetArenaNearbyForTests, useArenaNearby } from "@/lib/arena/use-aren
 import {
   HOME_MAT_DEBOUNCE_MS,
   HOME_MAT_EMPTY_HOLD_MS,
+  HOME_MAT_GRANT_HOLD_MS,
   HOME_MAT_KEEP_MS,
   HOME_MAT_LOCATE_MS,
   HOME_MAT_PRESENCE_WAIT_MS,
@@ -369,7 +370,10 @@ describe("one browse limiter with the Arena", () => {
     expect(mockBrowse).toHaveBeenCalledTimes(1);
     // Skipped by the limit: nothing new to re-read for.
     expect(mockHomeMat).toHaveBeenCalledTimes(1);
-    await advance(HOME_MAT_LOCATE_MS);
+    // The next 60 s read tries again, past the limit by then.
+    await advance(HOME_MAT_REFRESH_MS - 1);
+    expect(mockBrowse).toHaveBeenCalledTimes(1);
+    await advance(1);
     expect(mockBrowse).toHaveBeenCalledTimes(2);
   });
 });
@@ -458,6 +462,181 @@ describe("the location ask", () => {
     rerender({ ...BASE });
     await flush();
     expect(result.current.view).toEqual({ kind: "nobody", reason: "known" });
+  });
+});
+
+describe("a focus reading that got nothing", () => {
+  it("is tried again with the next 60 s read after no fix, once", async () => {
+    mockReading.mockResolvedValue(NO_FIX);
+    mount();
+    await flush();
+    await advance(HOME_MAT_REFRESH_MS - 1);
+    expect(mockReading).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(mockReading).toHaveBeenCalledTimes(2);
+    // The retry got nothing too: no third try before the 100 s reading.
+    await advance(HOME_MAT_LOCATE_MS - HOME_MAT_REFRESH_MS - 1);
+    expect(mockReading).toHaveBeenCalledTimes(2);
+  });
+
+  it("is tried again after it was not sent", async () => {
+    mockLive = true;
+    const { rerender } = mount();
+    await flush();
+    expect(mockReading).not.toHaveBeenCalled();
+    mockLive = false;
+    rerender({ ...BASE });
+    await advance(HOME_MAT_REFRESH_MS);
+    expect(mockReading).toHaveBeenCalledTimes(1);
+    expect(mockBrowse).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not tried again after the server refused it", async () => {
+    mockBrowse.mockResolvedValue({ ok: true, data: { ok: false, code: "accuracy_too_low" } });
+    mount();
+    await flush();
+    await advance(HOME_MAT_REFRESH_MS);
+    expect(mockReading).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a gate read that was out when the athlete acted", () => {
+  it("does not undo Not now", async () => {
+    mockPermission.mockResolvedValue({ granted: false, canAskAgain: true });
+    mockHomeMat.mockResolvedValue(answer([], "none"));
+    const { result } = mount();
+    await flush();
+    const permission = deferred();
+    mockPermission.mockReturnValueOnce(permission.promise);
+    // The poll's read starts: it has already asked the dismissal and got "no".
+    await advance(HOME_MAT_REFRESH_MS);
+    await act(async () => result.current.dismissAsk());
+    await settle(permission, { granted: false, canAskAgain: true });
+    expect(result.current.view).toEqual({ kind: "nobody", reason: "known" });
+  });
+});
+
+describe("location granted from the ask", () => {
+  const GRANTED = { granted: true, canAskAgain: true };
+  beforeEach(() => {
+    mockPermission.mockResolvedValue({ granted: false, canAskAgain: true });
+    mockHomeMat.mockResolvedValue(answer([], "none"));
+    mockRequest.mockImplementation(async () => {
+      mockPermission.mockResolvedValue(GRANTED);
+      return GRANTED;
+    });
+  });
+
+  async function mountAsking() {
+    const kinds: string[] = [];
+    const hook = renderHook(() => {
+      const value = useHomeMat("me", true, true);
+      kinds.push(value.view.kind);
+      return value;
+    });
+    await flush();
+    expect(hook.result.current.view).toEqual({ kind: "ask", ask: "turn_on" });
+    kinds.length = 0;
+    return { ...hook, kinds };
+  }
+  async function grant(result: { current: ReturnType<typeof useHomeMat> }) {
+    await act(async () => {
+      await result.current.requestNearby();
+    });
+    await flush();
+  }
+
+  it("goes from the ask to a skeleton to the faces, never through nobody", async () => {
+    const fix = deferred();
+    mockReading.mockReturnValue(fix.promise);
+    const { result, kinds } = await mountAsking();
+    await grant(result);
+    await advance(HOME_MAT_EMPTY_HOLD_MS * 2);
+    expect(result.current.view).toEqual({ kind: "loading" });
+    mockHomeMat.mockResolvedValue(answer(["ana"]));
+    await settle(fix, OK_FIX);
+    expect(ids(result.current.view)).toEqual(["ana"]);
+    expect(kinds).not.toContain("nobody");
+  });
+
+  it("holds through the foreground read the closing prompt causes", async () => {
+    mockReading.mockReturnValue(deferred().promise);
+    mockRequest.mockImplementation(async () => {
+      mockPermission.mockResolvedValue(GRANTED);
+      // The system prompt: inactive while it is up, active before the answer lands.
+      await emitAppState("inactive");
+      await emitAppState("active");
+      return GRANTED;
+    });
+    const { result, kinds } = await mountAsking();
+    await grant(result);
+    await advance(HOME_MAT_EMPTY_HOLD_MS * 2);
+    expect(result.current.view).toEqual({ kind: "loading" });
+    expect(kinds).not.toContain("nobody");
+  });
+
+  it("holds for a grant made in Settings", async () => {
+    mockPermission.mockResolvedValue({ granted: false, canAskAgain: false });
+    mockReading.mockReturnValue(deferred().promise);
+    const { result } = mount();
+    await flush();
+    expect(result.current.view).toEqual({ kind: "ask", ask: "settings" });
+    mockPermission.mockResolvedValue(GRANTED);
+    await emitAppState("background");
+    await emitAppState("active");
+    expect(result.current.view).toEqual({ kind: "loading" });
+  });
+
+  it("says nobody as soon as the reading comes to nothing", async () => {
+    const fix = deferred();
+    mockReading.mockReturnValue(fix.promise);
+    const { result } = await mountAsking();
+    await grant(result);
+    await settle(fix, NO_FIX);
+    expect(result.current.view).toEqual({ kind: "nobody", reason: "known" });
+  });
+
+  it("gives up after the longest a fix takes", async () => {
+    mockReading.mockReturnValue(deferred().promise);
+    const { result } = await mountAsking();
+    await grant(result);
+    await advance(HOME_MAT_GRANT_HOLD_MS - 1);
+    expect(result.current.view).toEqual({ kind: "loading" });
+    await advance(1);
+    expect(result.current.view).toEqual({ kind: "nobody", reason: "known" });
+  });
+});
+
+describe("a read that hangs", () => {
+  it("does not delay the next athlete, and is dropped when it lands", async () => {
+    mockLive = true;
+    const hung = deferred();
+    mockHomeMat.mockReturnValueOnce(hung.promise);
+    const { result, rerender } = mount();
+    await flush();
+    mockHomeMat.mockResolvedValue(answer(["ben"]));
+    rerender({ ...BASE, athleteId: "other" });
+    await flush();
+    expect(ids(result.current.view)).toEqual(["ben"]);
+    await settle(hung, answer(["ana"]));
+    expect(ids(result.current.view)).toEqual(["ben"]);
+    await advance(HOME_MAT_REFRESH_MS);
+    expect(ids(result.current.view)).toEqual(["ben"]);
+  });
+
+  it("cannot overwrite a newer read of the same athlete after switching back", async () => {
+    mockLive = true;
+    const hung = deferred();
+    mockHomeMat.mockReturnValueOnce(hung.promise);
+    const { result, rerender } = mount();
+    await flush();
+    rerender({ ...BASE, athleteId: "other" });
+    await flush();
+    mockHomeMat.mockResolvedValue(answer(["ben"]));
+    rerender({ ...BASE });
+    await flush();
+    await settle(hung, answer(["ana"]));
+    expect(ids(result.current.view)).toEqual(["ben"]);
   });
 });
 
