@@ -32,13 +32,16 @@ Run every case on iOS and on Android unless it says otherwise.
 2. Make one new highlight visible and trigger a re-read.
 3. Expected: the content does not move at all (B3: the stuck heading must not pull the list). "1 new highlight" appears.
 
-### 4. The button from far down (B1)
+### 4. The button (B1)
 
-1. From case 3, scroll at least five screens further, then press "1 new highlight".
-2. Expected: one smooth scroll up. The held post appears only as the list arrives at the top, the list ends at offset 0 with it first, and the button goes. No stop part way and no jump back down.
-3. Make another highlight visible while the scroll is still running (start the trigger just before pressing). Expected: it is there too once the list arrives.
-4. Repeat, and put a finger on the list while it is scrolling up. Expected: the scroll stops under the finger and stays there, nothing is added, and the button still shows.
-5. Repeat from very far down (twenty or more posts). If the animated scroll takes longer than 1.5 seconds the list finishes with an unanimated jump to the top; note whether that is ever visible.
+The button shows only once a day heading is stuck.
+
+1. Two screens down or less: press "1 new highlight". Expected: one smooth scroll up. The held post appears only as the list arrives at the top, the list ends at offset 0 with it first, and the button goes. No stop part way and no jump back down.
+2. Same distance, with another highlight becoming visible while the scroll is still running (start the trigger just before pressing). Expected: it is there too once the list arrives.
+3. Same distance, and put a finger on the list while it is scrolling up. Expected: the scroll stops under the finger and stays there, nothing is added, and the button still shows.
+4. Further down (five screens, then twenty or more posts): press the button. Expected: a jump straight to the top with the held post already first. No blank frame, no old rows flashing past. Look closely on Android.
+5. Scroll down only a little, so no day heading is stuck, and make a new highlight visible. Expected: no button. The post appears when the list is back at the top.
+6. Double tap a post's cover, then a post's text. Expected: one viewer opens, and closing it shows Home.
 
 ### 5. Status bar tap (iOS only)
 
@@ -58,7 +61,7 @@ Run every case on iOS and on Android unless it says otherwise.
 2. Expected: nothing moves. Scrolling up shows an empty block of the same height reading "Highlight removed", with no names or cover.
 3. Scroll so the removed post is on screen instead. Expected: it turns into that block in place, and nothing below it moves.
 4. Return to the top by hand. Expected: the block is gone on arrival, with no re-read and no "new highlight" button.
-5. Block an athlete while at the top (their posts go), scroll down, then unblock from a second surface. Expected: nothing moves; their posts wait behind the button.
+5. Block an athlete while at the top (their posts go), scroll down until a day heading is stuck, then unblock from a second surface. Expected: nothing moves; their posts wait behind the button.
 6. With a block on screen, switch to My gym and back to For you. Expected: no empty block remains.
 7. Open the viewer on a neighbouring post. Expected: the removed reel is not in the viewer, and nothing plays in the empty block.
 
@@ -78,11 +81,11 @@ Run every case on iOS and on Android unless it says otherwise.
 
 1. Scrolled below a "Today" heading, let the date pass midnight (or change the device clock) and trigger a re-read. Expected: the headings rename and nothing moves, also at the largest text size.
 2. Scrolled mid list, change the system text size, then come back to the app. Known and accepted: the list reflows and the position may shift once. It must not keep drifting while you then scroll up.
-3. Switch For you, My gym and For you while partly scrolled, then press "1 new highlight" and scroll up fast. Note any jump.
+3. Switch For you, My gym and For you while scrolled with a day heading stuck, then press "1 new highlight" and scroll up fast. Note any jump.
 
 ### 10. Reduce Motion
 
-1. Turn on Reduce Motion, then repeat case 4.
+1. Turn on Reduce Motion, then repeat case 4, except its finger step.
 2. Expected: the button moves the list to the top without an animated scroll, and the held post is there on arrival.
 
 ### 11. The viewer closing on a far post (M4)
