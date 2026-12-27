@@ -10,7 +10,8 @@
  * permission ALREADY granted reports a `browse` reading (never asks: if
  * permission is not granted the server answers `no_location` and the Arena
  * shows today's list). The server refuses browse readings more often than
- * once per 30 s, so one is sent at most every 30 s.
+ * once per 30 s, so one is sent at most every 30 s (`browse-reading.ts`, the
+ * one limiter the Home strip uses too).
  *
  * The result is either `nearby` (two id lists) or `fallback`: flag off, no
  * usable location, a refused browse reading, or any RPC failure all mean
@@ -20,23 +21,18 @@
 import * as React from "react";
 import { useSyncExternalStore } from "react";
 import { AppState } from "react-native";
-import * as Location from "expo-location";
-import {
-  getArenaNearby,
-  reportBrowsePresence,
-} from "@jits/shared/api/location";
+import { getArenaNearby } from "@jits/shared/api/location";
 import { publishLatestNearby, resetLatestNearby, type ArenaNearbyView } from "./nearby-snapshot";
 import { supabase } from "@/lib/supabase/client";
-import { readLocationOnce } from "@/lib/invites/location";
-import { getDeviceLocationOwner, recordAcceptedReading } from "@/lib/location/device-location-store";
+import { __resetBrowseReadingForTests, reportBrowseReading } from "./browse-reading";
 import { markMatchLocationRequired } from "./match-location-flag";
 
 /** How often the nearby lists are re-read while the Arena is focused. */
 export const ARENA_NEARBY_REFRESH_MS = 60_000;
 /** A lobby / live change waits this long, so a burst is one read. */
 export const ARENA_NEARBY_DEBOUNCE_MS = 1_500;
-/** The server's browse rate limit (one per 30 s per athlete). */
-export const BROWSE_MIN_INTERVAL_MS = 30_000;
+/** The server's browse rate limit; the limiter is shared with the Home strip. */
+export { BROWSE_MIN_INTERVAL_MS } from "./browse-reading";
 
 export type { ArenaNearbyView } from "./nearby-snapshot";
 export {
@@ -50,40 +46,12 @@ export {
 
 export const NEARBY_FALLBACK: ArenaNearbyView = { mode: "fallback" };
 
-// Module scope, so a remount (tab switch) does not trip the server's limit.
-let lastBrowseAt = 0;
-
 /** Tests only. */
 export function __resetArenaNearbyForTests(): void {
-  lastBrowseAt = 0;
+  __resetBrowseReadingForTests();
   resetLatestNearby();
   closeExpanded = false;
   for (const l of expandListeners) l();
-}
-
-async function permissionGranted(): Promise<boolean> {
-  try {
-    return Boolean((await Location.getForegroundPermissionsAsync()).granted);
-  } catch {
-    return false;
-  }
-}
-
-/** One browse reading, only with permission already granted. Never asks. */
-async function reportBrowseReading(): Promise<void> {
-  if (Date.now() - lastBrowseAt < BROWSE_MIN_INTERVAL_MS) return;
-  if (!(await permissionGranted())) return;
-  lastBrowseAt = Date.now();
-  // Stored only for the athlete the request was made for (N2).
-  const athleteId = getDeviceLocationOwner();
-  const loc = await readLocationOnce({ ask: false });
-  if (loc.status !== "ok") return;
-  const res = await reportBrowsePresence(supabase, loc.reading);
-  // A refusal (accuracy, rate limit, implausible jump) leaves no fresh
-  // reading: the nearby read then says `no_location`, which is today's list.
-  if (!res.ok) console.warn("[location] browse reading failed:", res.error.hint, res.error.message);
-  // Accepted: the athlete's last location on the device (instant go-live 4.1).
-  else recordAcceptedReading("browse", loc.reading, loc.capturedAt ?? Date.now(), res.data, athleteId);
 }
 
 export interface UseArenaNearbyInput {

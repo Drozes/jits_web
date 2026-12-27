@@ -104,7 +104,7 @@ Rules:
   "people": [{"athlete_id","display_name","first_name","last_name","profile_photo_url","current_elo","gym_name","relation":"friend"|"gym_mate"|"nearby"}]
 }
 ```
-Active athletes flagged live who are the viewer's friend, share the viewer's home gym, or are in `get_arena_nearby()` (on_the_mat or close). Precedence friend, gym_mate, nearby. Same exclusions as `get_arena_nearby` (self, blocks both ways, bots unless the viewer is one, inactive). Never returns a distance, a band or a coordinate. At most 60 people: friends, then gym-mates, then nearby, by name. The client applies presence, then shows at most 24. Not behind `home_feed_enabled`.
+Active athletes flagged live who are the viewer's friend, share the viewer's home gym, or are in `get_arena_nearby()` (on_the_mat or close). Precedence friend, gym_mate, nearby. Same exclusions as `get_arena_nearby` (self, blocks both ways, bots unless the viewer is one, inactive). Never returns a distance, a band or a coordinate. At most 60 people: friends, then gym-mates, then nearby, by name (the client then keeps only those in live presence, so the cap is generous). Not behind `home_feed_enabled`.
 
 ## 5. Mobile behaviour
 

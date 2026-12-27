@@ -15,4 +15,5 @@ export * from "./athlete-weight";
 export * from "./match-weights";
 export * from "./match-weight-checks";
 export * from "./friend-requests";
+export * from "./home-mat";
 export * from "./rankings-settings";
