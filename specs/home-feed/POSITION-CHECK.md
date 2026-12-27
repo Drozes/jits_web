@@ -81,6 +81,8 @@ The button shows only once a day heading is stuck.
 
 1. Scrolled below a "Today" heading, let the date pass midnight (or change the device clock) and trigger a re-read. Expected: the headings rename and nothing moves, also at the largest text size.
 2. Scrolled mid list, change the system text size, then come back to the app. Known and accepted: the list reflows and the position may shift once. It must not keep drifting while you then scroll up.
+   Known and accepted (cosmetic, sim run 3, 2026-12): with a day heading stuck, the heading keeps its old offset until the next scroll (59 pt below the header after a larger size, with a post showing above it; 59 pt too high, behind the header, after going back). The first 20 pt of scroll puts it right, and the posts themselves do not move.
+   Cause, from reading React Native 0.81.5 and not proven on a device: `Libraries/Components/ScrollView/ScrollViewStickyHeader.js` on the new architecture writes its last `translateY` back as an explicit style, and refreshes it only when the scroll value changes. A reflow moves the heading's layout position with no scroll event, so the old offset stays on top of the new position. Not fixed here: the app has no safe hook for it (the list is `SectionList`; the ways left are patching React Native, deep-importing its private header, re-keying the sections, which remounts posts, or nudging the reader's scroll position).
 3. Switch For you, My gym and For you while scrolled with a day heading stuck, then press "1 new highlight" and scroll up fast. Note any jump.
 
 ### 10. Reduce Motion
