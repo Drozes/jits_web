@@ -115,8 +115,7 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
             nearbyAsk={flags.nearbyAsk}
             scope={feed.scope}
             onScope={feed.setScope}
-            cardsHeld={scroll.pastCards}
-            onCardsHeight={scroll.onCardsHeight}
+            cardsHold={scroll.cardsHold}
           />
         }
         ListEmptyComponent={

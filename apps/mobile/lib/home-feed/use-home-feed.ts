@@ -17,7 +17,6 @@ import { useBlockState } from "@/lib/moderation/block-store";
 import { countNewPosts, groupSessions, isPostBlocked, visiblePosts } from "./feed-model";
 import {
   applyHeld,
-  dropPlaceholders,
   getRememberedScope,
   loadMoreFeed,
   refreshFeed,
@@ -104,7 +103,6 @@ export function useHomeFeed(athleteId: string) {
       rememberScope(next);
       // A switch is the reader's own act: that list shows its newest.
       applyHeld(athleteId, next);
-      dropPlaceholders(athleteId, next);
       setFeedAtTop(athleteId, next, atTopRef.current);
       setScopeState(next);
     },

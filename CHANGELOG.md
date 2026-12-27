@@ -15,6 +15,8 @@
 - The strip's faces row no longer competes for the iOS status bar tap (`scrollsToTop={false}`).
 - A challenge set aside with "Later" no longer keeps silent video stopped (`useHasIncomingPrompt()` in `apps/mobile/lib/arena/arena-store.ts`).
 - Silent video never has more than four native players waiting on hung loads, however often the feed or the network comes back.
+- The cards above the strip no longer look stuck after scrolling back up: "Not now" and dismiss work, and a card that comes or goes shows while any part of the block is on screen (or, with no card, while the strip is). Crossing back over the block's edge alone still moves nothing.
+- A day heading keeps its count while that session's new highlights are still held, and "Highlight removed" places clear on arriving at the top even with nothing new.
 
 ### Mobile: the new Home's highlight feed, behind `get_home_flags().feed` (spec `specs/home-feed/spec.md`, sections 5, 5.1, 5.3)
 

@@ -7,6 +7,11 @@
  * header under a finger. Instead nothing above a scrolled reader changes
  * height: the feed store holds new posts and keeps gone posts' places, and
  * the cards on top keep their slot while the reader is past them.
+ *
+ * The cards' hold starts once the reader is fully past the block. Scrolling
+ * back over its edge does not end it (a held change would make the list
+ * jump). It ends at the top, on a touch inside the block, or when a card
+ * changes while part of the block is on screen.
  */
 import * as React from "react";
 import { type NativeScrollEvent, type NativeSyntheticEvent, type SectionList } from "react-native";
@@ -21,6 +26,18 @@ export const TOP_LATCH_MS = 1500;
 const SCROLL_TRIES = 8;
 
 type ScrollEvent = NativeSyntheticEvent<NativeScrollEvent>;
+
+/** The hold on the cards above the strip (components/home/feed/home-cards-slot). */
+export interface CardsHold {
+  held: boolean;
+  /** The block's height on screen (0 with no card). Not reported while held. */
+  onHeight: (height: number) => void;
+  onStripHeight: (height: number) => void;
+  /** A finger went down inside the block. */
+  onTouch: () => void;
+  /** A card came, went or changed. */
+  onChange: () => void;
+}
 
 interface FailedScroll {
   index: number;
@@ -38,21 +55,37 @@ export function useFeedScroll(feed: HomeFeed) {
   const latch = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastY = React.useRef(0);
   const failed = React.useRef<FailedScroll | null>(null);
-  /** The reader has passed the cards and not been back to the top since. */
-  const [pastCards, setPastCards] = React.useState(false);
+  const [held, setHeld] = React.useState(false);
   const cardsHeight = React.useRef(0);
+  const stripHeight = React.useRef(0);
+  /**
+   * Scrolled less than this, the block is on screen. With no card the strip
+   * stands for it, so a card arriving near the top is not held back.
+   */
+  const cardsEdge = React.useCallback(() => cardsHeight.current || stripHeight.current, []);
 
   const judgeCards = React.useCallback(() => {
-    if (lastY.current <= AT_TOP_OFFSET) setPastCards(false);
-    else if (lastY.current >= cardsHeight.current) setPastCards(true);
-  }, []);
+    if (lastY.current <= AT_TOP_OFFSET) setHeld(false);
+    else if (lastY.current >= cardsEdge()) setHeld(true);
+  }, [cardsEdge]);
 
-  const onCardsHeight = React.useCallback(
+  const onHeight = React.useCallback(
     (height: number) => {
       cardsHeight.current = height;
       judgeCards();
     },
     [judgeCards],
+  );
+  const onStripHeight = React.useCallback((height: number) => {
+    stripHeight.current = height;
+  }, []);
+  const onTouch = React.useCallback(() => setHeld(false), []);
+  const onChange = React.useCallback(() => {
+    if (lastY.current < cardsEdge()) setHeld(false);
+  }, [cardsEdge]);
+  const cardsHold = React.useMemo<CardsHold>(
+    () => ({ held, onHeight, onStripHeight, onTouch, onChange }),
+    [held, onHeight, onStripHeight, onTouch, onChange],
   );
 
   const release = React.useCallback(() => {
@@ -161,7 +194,6 @@ export function useFeedScroll(feed: HomeFeed) {
     scrollToTop,
     showNewest,
     scrollToPost,
-    pastCards,
-    onCardsHeight,
+    cardsHold,
   };
 }

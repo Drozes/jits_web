@@ -261,6 +261,8 @@ const postIds = (s: Screen) =>
   s.queryAllByTestId(/^home-post-media-/).filter((n) => typeof n.type === "string")
     .map((n) => String(n.props.testID).replace("home-post-media-", ""));
 
+const atOffset = (y: number) => ({ nativeEvent: { contentOffset: { x: 0, y } } });
+
 function scrollTo(s: Screen, y: number) {
   fireEvent.scroll(list(s), {
     nativeEvent: {
@@ -392,7 +394,8 @@ describe("the new Home", () => {
   it("holds the cards' slot at its height while the reader is past it", async () => {
     const s = await renderHome();
     const cards = () => s.getByTestId("home-cards");
-    fireEvent(cards(), "layout", { nativeEvent: { layout: { height: 120, width: 390, x: 0, y: 0 } } });
+    const block = { nativeEvent: { layout: { height: 104, width: 390, x: 0, y: 0 } } };
+    fireEvent(s.getByTestId("home-cards-block"), "layout", block);
     expect(cards().props.style).toBeUndefined();
     scrollTo(s, 600);
     expect(cards().props.style).toEqual({ height: 120, overflow: "hidden" });
@@ -829,6 +832,20 @@ describe("the reader's way back to the top", () => {
     expect(postIds(s)).toEqual(["n2", "n", "a", "c"]);
   });
 
+  it("keeps a session's old count while its new posts are held", async () => {
+    const later: RawPostSpec = { id: "n3", athletes: ["derek", "ali"], highlights: 4 };
+    mockFeed.mockImplementation(() => page({ posts: [A, C] }));
+    const s = await renderHome();
+    scrollTo(s, 600);
+    mockFeed.mockImplementation(() => page({ posts: [later, { ...A, highlights: 4 }, C] }));
+    await refocus();
+    expect(s.getByLabelText("1 new highlight")).toBeTruthy();
+    expect(s.getByLabelText("Saturday, December 19. 10th Planet Etobicoke, 3 highlights")).toBeTruthy();
+    scrollTo(s, 0);
+    await act(async () => void fireEvent(list(s), "momentumScrollEnd", atOffset(0)));
+    expect(s.getByLabelText("Saturday, December 19. 10th Planet Etobicoke, 4 highlights")).toBeTruthy();
+  });
+
   it("shows what was held after a status bar tap", async () => {
     mockFeed.mockImplementation(() => page({ posts: [A, C] }));
     const s = await renderHome();
@@ -888,6 +905,17 @@ describe("a post that goes while the reader is further down", () => {
     mockFeed.mockImplementation(() => new Promise(() => {}));
     await act(async () => __resetBlocksForTests({ athleteId: "me" }));
     expect(postIds(s)).toEqual(["b", "a", "c"]);
+  });
+
+  it("loses its kept place on arriving at the top, with nothing held", async () => {
+    const s = await reading();
+    mockFeed.mockImplementation(() => page({ posts: [B, C] }));
+    await refocus();
+    expectGone(s);
+    scrollTo(s, 0);
+    await act(async () => void fireEvent(list(s), "momentumScrollEnd", atOffset(0)));
+    expect(s.queryByTestId("home-post-gone-a")).toBeNull();
+    expect(postIds(s)).toEqual(["b", "c"]);
   });
 
   it("just leaves when the reader is at the top", async () => {

@@ -112,15 +112,20 @@ export function reuseEqual(shown: readonly HomePost[], fresh: readonly HomePost[
  * is further down: nothing is added, removed, moved between sessions or made
  * another height. So only what is drawn over the cover (and the reel behind
  * it) is taken; names, method and rating wait for the next replace. A
- * session's counts refresh by its key. Unchanged posts keep their object, and
- * a list with no news is returned as it was.
+ * session's counts refresh by its key, except in `heldSessions`: there they
+ * count posts not yet shown. Unchanged posts keep their object, and a list
+ * with no news is returned as it was.
  */
-export function updateInPlace(shown: readonly HomePost[], fresh: readonly HomePost[]): HomePost[] {
+export function updateInPlace(
+  shown: readonly HomePost[],
+  fresh: readonly HomePost[],
+  heldSessions: ReadonlySet<string> = new Set(),
+): HomePost[] {
   const next = new Map(fresh.map((p) => [p.id, p]));
   const sessions = new Map(fresh.map((p) => [p.session.key, p.session]));
   let changed = false;
   const out = shown.map((post) => {
-    const counts = sessions.get(post.session.key);
+    const counts = heldSessions.has(post.session.key) ? undefined : sessions.get(post.session.key);
     const session = counts && !isSameData(counts, post.session) ? counts : post.session;
     const newer = next.get(post.id) ?? post;
     const candidate = { ...post, relation: newer.relation, reel: newer.reel, alternates: newer.alternates, session };
@@ -180,6 +185,15 @@ export function countNewPosts(
   blocked: ReadonlySet<string>,
 ): number {
   return newPosts(shown, fresh, blocked).length;
+}
+
+/** The sessions with posts in `fresh` still to be shown. */
+export function newPostSessions(
+  shown: readonly HomePost[],
+  fresh: readonly HomePost[],
+  blocked: ReadonlySet<string>,
+): Set<string> {
+  return new Set(newPosts(shown, fresh, blocked).map((p) => p.session.key));
 }
 
 export interface SessionSection {

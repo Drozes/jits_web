@@ -2,7 +2,7 @@
 
 Jest covers the logic of the feed. It cannot run the native list, so the cases below have to be checked by eye on iOS and Android. They come from `REVIEW-feed-1.md` (B1, B3, M4 and the "Check" list) and `REVIEW-feed-2.md`.
 
-The list sets no `maintainVisibleContentPosition`. The reading position holds because nothing above a scrolled reader changes height: new posts are held, a gone post keeps its place, the cards keep their slot while the reader is past them, the strip has one height per mount and the day headings are one line each. Nothing corrects a height change that slips through, so any jump in these cases is a failure.
+The list sets no `maintainVisibleContentPosition`. The reading position holds because nothing above a scrolled reader changes height: new posts are held, a gone post keeps its place, the cards keep their slot while the reader is fully past them (see case 8 for how the hold ends), the strip has one height per mount and the day headings are one line each. Nothing corrects a height change that slips through, so any jump in these cases is a failure.
 
 ## Setup
 
@@ -57,7 +57,7 @@ Run every case on iOS and on Android unless it says otherwise.
 1. Scroll so that the post to be removed is above the screen, with a day heading stuck. Take the post away and trigger a re-read (for a block, block the athlete).
 2. Expected: nothing moves. Scrolling up shows an empty block of the same height reading "Highlight removed", with no names or cover.
 3. Scroll so the removed post is on screen instead. Expected: it turns into that block in place, and nothing below it moves.
-4. Return to the top by hand, then trigger a re-read. Expected: the block is gone.
+4. Return to the top by hand. Expected: the block is gone on arrival, with no re-read and no "new highlight" button.
 5. Block an athlete while at the top (their posts go), scroll down, then unblock from a second surface. Expected: nothing moves; their posts wait behind the button.
 6. With a block on screen, switch to My gym and back to For you. Expected: no empty block remains.
 7. Open the viewer on a neighbouring post. Expected: the removed reel is not in the viewer, and nothing plays in the empty block.
@@ -66,10 +66,13 @@ Run every case on iOS and on Android unless it says otherwise.
 
 1. Mid list, with the cards and the strip fully off screen, cause a card above to appear or go (resume match card, photo nudge, invite card, timekeeper banner).
 2. Expected: the posts on screen do not move.
-3. Scroll up slowly. Expected: the card block keeps its old height until the list reaches the top, then shows the change. A card that loads its own data (timekeeper banner, invite card) may show a gap or be clipped until then; note how it looks.
-4. Repeat with part of the card block still on screen. Expected: the change shows at once, as on today's Home.
-5. Repeat at the very top. Expected: the change shows, the list stays at offset 0.
-6. After the real strip is joined: fill and empty the strip while mid list. Expected: the posts do not move, because the strip keeps one height per mount.
+3. Scroll up slowly until part of the card block is on screen again, without touching a card. Expected: crossing the block's edge moves nothing. The block still has its old height and content (a card that loads its own data, such as the timekeeper banner or the invite card, may show a gap or be clipped; note how it looks).
+4. Now put a finger inside the block. Expected: the change shows. Note whether applying it under the finger feels wrong, and whether a tap on "Not now" or X works the first time.
+5. Repeat step 1, scroll back so part of the block is on screen and, without touching it, cause a further card change (end or start a timekeeping request). Expected: the block takes up both changes at once.
+6. With part of the block on screen and no earlier scroll past it, cause a change. Expected: it shows at once, as on today's Home.
+7. With no card at all, scroll a little so the strip is still on screen, then start a match on a second device so a Resume card arrives. Expected: the card shows. Repeat after scrolling several screens down and back up to the strip.
+8. Repeat at the very top. Expected: the change shows, the list stays at offset 0.
+9. After the real strip is joined: fill and empty the strip while mid list. Expected: the posts do not move, because the strip keeps one height per mount.
 
 ### 9. A day changing name, and a height nobody holds
 

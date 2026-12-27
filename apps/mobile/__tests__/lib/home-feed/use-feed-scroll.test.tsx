@@ -105,15 +105,15 @@ describe("the way to the newest", () => {
   });
 });
 
-it("counts the reader as past the cards until they are back at the top", () => {
+it("holds the cards from when the reader passes them until the top", () => {
   const { hook } = setup();
-  act(() => hook.result.current.onCardsHeight(120));
+  act(() => hook.result.current.cardsHold.onHeight(120));
   act(() => hook.result.current.onScroll(at(60)));
-  expect(hook.result.current.pastCards).toBe(false);
+  expect(hook.result.current.cardsHold.held).toBe(false);
   act(() => hook.result.current.onScroll(at(130)));
-  expect(hook.result.current.pastCards).toBe(true);
+  expect(hook.result.current.cardsHold.held).toBe(true);
   act(() => hook.result.current.onScroll(at(60)));
-  expect(hook.result.current.pastCards).toBe(true);
+  expect(hook.result.current.cardsHold.held).toBe(true);
   act(() => hook.result.current.onScroll(at(0)));
-  expect(hook.result.current.pastCards).toBe(false);
+  expect(hook.result.current.cardsHold.held).toBe(false);
 });

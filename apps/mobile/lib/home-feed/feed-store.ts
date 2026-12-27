@@ -23,6 +23,7 @@ import {
   isPostBlocked,
   isSameData,
   countNewPosts,
+  newPostSessions,
   olderPosts,
   postReels,
   removedByServer,
@@ -231,7 +232,7 @@ async function readFirstPage(athleteId: string, scope: HomeScope, feed: Feed): P
   const held = news ? { posts: reuseEqual(shown, items), cursor } : null;
   patch(feed, {
     status: "ready",
-    posts: updateInPlace(shown, items),
+    posts: updateInPlace(shown, items, newPostSessions(shown, items, getBlockedIds())),
     removed: sameItems([...removed], [...feed.state.removed]) ? feed.state.removed : removed,
     held: keep(feed.state.held, held),
     hasGym,
@@ -273,11 +274,17 @@ export function refreshFeed(athleteId: string, scope: HomeScope, options: Refres
   return run;
 }
 
-/** Shows the held page (the "new highlights" button, a scope switch). */
+/**
+ * The reader is at the top or asked (the "new highlights" button, a scope
+ * switch): shows the held page. With none, the places kept for gone posts go.
+ */
 export function applyHeld(athleteId: string, scope: HomeScope): void {
   const feed = feedFor(athleteId, scope);
   const held = feed.state.held;
-  if (!held) return;
+  if (!held) {
+    dropPlaceholders(athleteId, scope);
+    return;
+  }
   feed.epoch += 1;
   feed.more = null;
   const shown = feed.state.posts;
@@ -292,8 +299,8 @@ export function applyHeld(athleteId: string, scope: HomeScope): void {
   });
 }
 
-/** A scope switch draws the list anew, so the places kept for gone posts go. */
-export function dropPlaceholders(athleteId: string, scope: HomeScope): void {
+/** The list is drawn anew (at the top, a scope switch): kept places go. */
+function dropPlaceholders(athleteId: string, scope: HomeScope): void {
   const feed = feedFor(athleteId, scope);
   const { posts, removed, kept } = feed.state;
   if (removed.size === 0 && kept.size === 0) return;
