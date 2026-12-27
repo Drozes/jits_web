@@ -91,11 +91,24 @@ export function durationSpoken(seconds: number): string | null {
  * New".
  */
 export function watchLabel(post: FeedPost, reel: { durationS: number; unseen: boolean }): string {
-  const [first] = post.athletes;
-  let title = titleText(post);
-  if (first.isViewer) title = `y${title.slice(1)}`;
+  const [first, second] = post.athletes;
+  let title: string;
+  let method: string | null = null;
+  if (post.outcome === "draw") {
+    // "Watch X drew with Y" is not English: name both, then say it was a draw.
+    const names = first.isViewer
+      ? `you and ${second.displayName}`
+      : second.isViewer
+        ? `you and ${first.displayName}`
+        : `${first.displayName} and ${second.displayName}`;
+    const time = clockText(post.elapsedS);
+    title = `${names}, a draw${time ? ` at ${time}` : ""}`;
+  } else {
+    title = titleText(post);
+    if (first.isViewer) title = `y${title.slice(1)}`;
+    method = methodText(post);
+  }
   const head = [post.relation === "own" ? `Watch your reel: ${title}` : `Watch ${title}`];
-  const method = methodText(post);
   if (method) head.push(method);
   const duration = durationSpoken(reel.durationS);
   if (duration) head.push(duration);

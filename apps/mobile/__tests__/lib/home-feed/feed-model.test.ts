@@ -3,6 +3,7 @@ import {
   countNewPosts,
   feedReels,
   groupSessions,
+  removedByServer,
   replaceKeepingBlocked,
   toReelItem,
   updateInPlace,
@@ -84,5 +85,43 @@ describe("home feed model", () => {
     const other = toReelItem(a, a.reel, null);
     expect(other).toMatchObject({ isOwn: false });
     expect(other.playback?.storagePath).toBe(a.reel.storagePath);
+  });
+});
+
+describe("what a fresh first page proves is gone", () => {
+  const none = new Set<string>();
+  const p = (id: string, day = "2026-12-19") => homePost({ id, day });
+  const [a, b, c] = [p("a"), p("b"), p("c", "2026-12-18")];
+  const shown = [a, b, c];
+  const gone = (fresh: ReturnType<typeof p>[], complete = false) => removedByServer(shown, fresh, complete, none);
+
+  it("is everything missing when the page is the whole feed", () => {
+    expect(gone([a], true)).toEqual(["b", "c"]);
+  });
+
+  it("is a post whose place the page reached past", () => {
+    expect(gone([a, c])).toEqual(["b"]);
+    expect(gone([b, c])).toEqual(["a"]);
+  });
+
+  it("is not a post beyond the page", () => {
+    expect(gone([a])).toEqual([]);
+    expect(gone([])).toEqual([]);
+  });
+
+  it("is not a post a newly pinned session pushed down", () => {
+    const pinned = p("pin", "2026-12-17");
+    expect(gone([pinned, c])).toEqual([]);
+    // Unless a later post of its own session proves it.
+    expect(gone([pinned, b, c])).toEqual(["a"]);
+  });
+
+  it("is not judged across sessions once the order has changed", () => {
+    expect(gone([c, b])).toEqual(["a"]);
+    expect(removedByServer([a, c, p("d", "2026-12-17")], [p("d", "2026-12-17"), c], false, none)).toEqual([]);
+  });
+
+  it("is never a post a block hides", () => {
+    expect(removedByServer(shown, [c], true, new Set(["pablo"]))).toEqual([]);
   });
 });

@@ -18,8 +18,8 @@ import { getBlockedIds, isBlocked } from "@/lib/moderation/block-store";
 import { feedReels, postReels, visiblePosts } from "./feed-model";
 import { getFeedState, loadMoreFeed } from "./feed-store";
 
-/** The post's place in the grouped list, or null. */
-export type ScrollToPost = (postId: string) => boolean;
+/** Brings the post into view; resolves false when it is not in the list. */
+export type ScrollToPost = (postId: string) => Promise<boolean>;
 
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
@@ -42,7 +42,8 @@ export function useOpenFeedReel(athleteId: string, scope: HomeScope, scrollToPos
     const { athleteId: id, scope: s } = latest.current;
     const state = getFeedState(id, s);
     const posterUrl = (path: string | null) => (path ? (getFeedState(id, s).posters.get(path) ?? null) : null);
-    return { posts: visiblePosts(state.posts, getBlockedIds()), posterUrl };
+    const posts = visiblePosts(state.posts, getBlockedIds()).filter((p) => !state.removed.has(p.id));
+    return { posts, posterUrl };
   }, []);
 
   const postIdOf = React.useCallback(
@@ -63,7 +64,7 @@ export function useOpenFeedReel(athleteId: string, scope: HomeScope, scrollToPos
           const rect = await measure();
           // Already in view: the reading position stays exactly where it was.
           if (rect && rect.y + rect.height > 0 && rect.y < latest.current.windowHeight) return rect;
-          if (!latest.current.scrollToPost(postId)) return null;
+          if (!(await latest.current.scrollToPost(postId))) return null;
           await nextFrame();
           return measure();
         },
@@ -106,8 +107,14 @@ export function useOpenFeedReel(athleteId: string, scope: HomeScope, scrollToPos
       const loadMore = async (): Promise<ReelItem[]> => {
         let next = continuation();
         if (next.length === 0) {
-          const added = await loadMoreFeed(id, s);
+          let added = await loadMoreFeed(id, s);
           next = continuation();
+          // Null without a failure means the list was replaced under the read:
+          // ask once more, of the new list, before bothering the viewer.
+          if (next.length === 0 && added === null && !getFeedState(id, s).loadMoreFailed) {
+            added = await loadMoreFeed(id, s);
+            next = continuation();
+          }
           if (next.length === 0 && added === null) throw new Error("home feed page failed");
         }
         for (const i of next) known.add(i.highlightId);

@@ -19,3 +19,9 @@ Playback, from the review of 01aaac73 (GO), do while joining:
 - Remove a load from `unsettled` after about 60 s and call pump(); keep it in pendingLoads. Otherwise two hung loads keep posters until Home is left.
 - Cap total errors per post until the feed comes back, so a file damaged after 5 s does not retry without limit.
 - Comment at PLAY_START_MAX_WAIT_MS: the longer wait does not apply on Android.
+
+Status after e8844c4d: the five strip items and the three playback items above are DONE (not yet reviewed; the joined review covers them). Still open:
+- Offline: a post can use up its 6 errors while offline and keep its poster until Home is left. Reset the count when a load succeeds elsewhere or the network returns, if a signal already exists.
+- No limit on unreleased hung players across posts in a long session. Judge in the joined review.
+- Strip height can change once above 1.0x text if the remembered nearbyAsk differs from the server's. Hold the flag for the mount in the Home screen.
+- Wiring paragraph for playback, after the feed fixes are merged.

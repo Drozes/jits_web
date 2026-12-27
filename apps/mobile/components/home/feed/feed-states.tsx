@@ -104,12 +104,13 @@ export interface FeedFooterProps {
 /** Paging in flight, paging failed, or the end of the feed. */
 export function FeedFooter({ hasPosts, hasMore, loadingMore, failed, onRetry }: FeedFooterProps) {
   const tokens = useThemedTokens();
-  if (!hasPosts) return null;
+  // With no posts, only a feed that still has pages has something to say here.
+  if (!hasPosts && !hasMore) return null;
   if (failed) {
     return (
       <FeedMessage
         testID="home-feed-more-failed"
-        title="Couldn't load more."
+        title={hasPosts ? "Couldn't load more." : "Couldn't load highlights."}
         action={{ label: "Try again", onPress: onRetry }}
       />
     );

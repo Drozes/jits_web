@@ -4,13 +4,15 @@
  * both scopes, sign-out and the two seams (strip, silent playback).
  */
 import * as React from "react";
-import { AppState } from "react-native";
+import { AppState, StyleSheet, View } from "react-native";
 import { act, fireEvent, render, within } from "@testing-library/react-native";
 
 const mockPush = jest.fn();
 const mockFocusCallbacks: (() => undefined | (() => void))[] = [];
+// One object, as the real router is: rows must not redraw because of it.
+const mockRouter = { push: mockPush, replace: jest.fn(), navigate: jest.fn() };
 jest.mock("expo-router", () => ({
-  useRouter: () => ({ push: mockPush, replace: jest.fn(), navigate: jest.fn() }),
+  useRouter: () => mockRouter,
   router: { push: (...a: unknown[]) => mockPush(...a) },
   useFocusEffect: (cb: () => undefined | (() => void)) => {
     const R = require("react");
@@ -42,6 +44,19 @@ jest.mock("expo-image", () => {
   const R = require("react");
   const RN = require("react-native");
   return { Image: (props: Record<string, unknown>) => R.createElement(RN.View, props) };
+});
+
+// Counts how often each card draws its text block.
+const mockInfoRender = jest.fn();
+jest.mock("@/components/home/feed/post-info", () => {
+  const actual = jest.requireActual("@/components/home/feed/post-info");
+  return {
+    PostInfo: (props: { post: { id: string } }) => {
+      const R = require("react");
+      mockInfoRender(props.post.id);
+      return R.createElement(actual.PostInfo, props);
+    },
+  };
 });
 
 // Mount every row: the list's window would otherwise leave the last ones out.
@@ -99,8 +114,9 @@ jest.mock("@/lib/supabase/client", () => ({
     },
   },
 }));
+const mockSign = jest.fn(async (keys: string[]) => keys.map((k) => `https://signed/${k}`));
 jest.mock("@jits/shared/api/poster-signing", () => ({
-  signPosterKeys: async (_c: unknown, keys: string[]) => keys.map((k) => `https://signed/${k}`),
+  signPosterKeys: (_c: unknown, keys: string[]) => mockSign(keys),
 }));
 const mockMarkOwn = jest.fn(async (..._a: unknown[]) => ({ ok: true, data: null }));
 const mockMarkPublic = jest.fn(async (..._a: unknown[]) => ({ ok: true, data: null }));
@@ -160,8 +176,9 @@ const mockAthlete = {
   practice_match_offered_at: null,
   practice_match_completed_at: null,
 };
+let mockSignedIn = mockAthlete;
 jest.mock("@/lib/auth/hooks", () => ({
-  useRequireAthlete: () => ({ user: { id: "u1" }, athlete: mockAthlete, isLoading: false }),
+  useRequireAthlete: () => ({ user: { id: "u1" }, athlete: mockSignedIn, isLoading: false }),
   useAuth: () => ({ refreshAthleteSoft: jest.fn(), athlete: mockAthlete }),
 }));
 jest.mock("@/lib/auth/auth-context", () => {
@@ -174,7 +191,10 @@ import DashboardScreen from "@/app/(app)/(tabs)/(home)/index";
 import { markReelWatched } from "@/lib/highlight/reel-seen";
 import { runHighlightStoreResets } from "@/lib/highlight/reset-registry";
 import { HOME_FLAGS_WAIT_MS, homeFlagsStorageKey } from "@/lib/home-feed/use-home-flags";
-import { getFeedState } from "@/lib/home-feed/feed-store";
+import { FEED_EMPTY_PAGES, getFeedState } from "@/lib/home-feed/feed-store";
+import { FEED_POLL_MS } from "@/lib/home-feed/use-home-feed";
+import { useArenaMatchScreen } from "@/lib/arena/arena-store";
+import { notifyHighlightsChanged } from "@/lib/highlight/highlight-store";
 import { closeBell, openBell, registerBellHost } from "@/lib/notifications/bell-store";
 import { __resetBlocksForTests } from "@/lib/moderation/block-store";
 import { captureAppState } from "../support/app-state";
@@ -209,6 +229,9 @@ beforeEach(async () => {
   mockMarkPublic.mockClear();
   mockLogEvent.mockClear();
   mockFocusCallbacks.length = 0;
+  mockSignedIn = mockAthlete;
+  mockInfoRender.mockClear();
+  mockSign.mockClear();
   mockFlags = flagsAnswer(true);
 });
 
@@ -227,6 +250,9 @@ async function renderHome() {
 }
 
 type Screen = Awaited<ReturnType<typeof renderHome>>;
+
+// The list adds one for its header: the first post or later holds still.
+const HOLD = { minIndexForVisible: 2, autoscrollToTopThreshold: 8 };
 
 const list = (s: Screen) => s.getByTestId("home-feed");
 const postIds = (s: Screen) =>
@@ -324,7 +350,9 @@ describe("the new Home", () => {
   it("shows each post's title, method, tag, NEW and the viewer's own rating change", async () => {
     const s = await renderHome();
     const own = within(s.getByTestId("home-post-b"));
-    expect(own.getByLabelText("You beat Sam Rhee")).toBeTruthy();
+    expect(own.getByText("You")).toBeTruthy();
+    expect(own.getByText("beat")).toBeTruthy();
+    expect(own.getByRole("link", { name: "Sam Rhee, athlete profile" })).toBeTruthy();
     expect(own.getByText("Rear naked choke at 3:51")).toBeTruthy();
     expect(own.getByLabelText("Your rating went up 14")).toBeTruthy();
     expect(own.getByText("24s")).toBeTruthy();
@@ -426,16 +454,15 @@ describe("new posts while reading", () => {
     await refocus();
     expect(postIds(s)).toEqual(["n", "a", "c"]);
     expect(s.queryByTestId("home-new-highlights")).toBeNull();
-    expect(list(s).props.maintainVisibleContentPosition).toBeUndefined();
+    expect(list(s).props.maintainVisibleContentPosition).toEqual(HOLD);
   });
 
   it("are held back further down, until the button is pressed", async () => {
     const s = await renderHome();
+    // Set before and after scrolling: turning it on later would jump (iOS).
+    expect(list(s).props.maintainVisibleContentPosition).toEqual(HOLD);
     scrollTo(s, 600);
-    expect(list(s).props.maintainVisibleContentPosition).toEqual({
-      // The list adds one for its header: the first post or later holds still.
-      minIndexForVisible: 2,
-    });
+    expect(list(s).props.maintainVisibleContentPosition).toEqual(HOLD);
     mockFeed.mockImplementation(() => page({ posts: [N, A, C] }));
     await refocus();
     expect(postIds(s)).toEqual(["a", "c"]);
@@ -618,5 +645,315 @@ describe("empty and failed states", () => {
     await act(async () => answer({ data: rawPage({ posts: [A] }), error: null }));
     await settle();
     expect(getFeedState("me", "for_you").posts).toEqual([]);
+  });
+});
+
+const frame = () => act(async () => void (await new Promise((r) => setTimeout(r, 30))));
+const pressNew = async (s: Screen) => {
+  await act(async () => void fireEvent.press(s.getByTestId("home-new-highlights")));
+  await frame();
+};
+const layout = (s: Screen, id: string, height: number) =>
+  fireEvent(s.getByTestId(`home-post-${id}`), "layout", { nativeEvent: { layout: { height, width: 358, x: 0, y: 0 } } });
+const autoplayIds = () =>
+  (mockAutoplay.mock.calls[mockAutoplay.mock.calls.length - 1][0].posts as { id: string }[]).map((p) => p.id);
+
+describe("a poll with no news", () => {
+  it("redraws no card, and a change redraws only its own", async () => {
+    mockFeed.mockImplementation(() => page({ posts: [B, A, C] }));
+    const s = await renderHome();
+    mockInfoRender.mockClear();
+    await refocus();
+    expect(mockFeed).toHaveBeenCalledTimes(2);
+    expect(mockInfoRender).not.toHaveBeenCalled();
+    mockFeed.mockImplementation(() => page({ posts: [B, { ...A, method: "Armbar" }, C] }));
+    await refocus();
+    expect(s.getByText("Armbar at 3:51")).toBeTruthy();
+    expect([...new Set(mockInfoRender.mock.calls.map((c) => c[0]))]).toEqual(["a"]);
+  });
+});
+
+describe("what triggers a re-read on the screen", () => {
+  beforeEach(() => {
+    mockFeed.mockImplementation(() => page({ posts: [A] }));
+  });
+
+  it("the 60 s timer while Home is focused", async () => {
+    jest.useFakeTimers({ doNotFake: ["Date", "setImmediate"] });
+    try {
+      const s = await renderHome();
+      const before = mockFeed.mock.calls.length;
+      mockNow += FEED_POLL_MS;
+      await act(async () => void jest.advanceTimersByTime(FEED_POLL_MS));
+      await settle();
+      expect(mockFeed).toHaveBeenCalledTimes(before + 1);
+      s.unmount();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("a return to the foreground", async () => {
+    await renderHome();
+    const before = mockFeed.mock.calls.length;
+    await act(async () => app.returnToApp());
+    await settle();
+    expect(mockFeed).toHaveBeenCalledTimes(before + 1);
+  });
+
+  it("leaving a match", async () => {
+    await renderHome();
+    const before = mockFeed.mock.calls.length;
+    function MatchScreen() {
+      useArenaMatchScreen();
+      return null;
+    }
+    const match = render(<MatchScreen />);
+    await act(async () => match.unmount());
+    await settle();
+    expect(mockFeed).toHaveBeenCalledTimes(before + 1);
+  });
+
+  it("a highlight becoming ready", async () => {
+    await renderHome();
+    const before = mockFeed.mock.calls.length;
+    await act(async () => notifyHighlightsChanged());
+    await settle();
+    expect(mockFeed).toHaveBeenCalledTimes(before + 1);
+  });
+});
+
+describe("another account on the mounted screen", () => {
+  it("drops the first athlete's posts and reads the new one's", async () => {
+    mockFeed.mockImplementation(() => page({ posts: [A] }));
+    const s = await renderHome();
+    expect(postIds(s)).toEqual(["a"]);
+    mockFeed.mockImplementation(() => page({ posts: [C] }));
+    mockSignedIn = { ...mockAthlete, id: "other" };
+    act(() => runHighlightStoreResets());
+    s.rerender(<DashboardScreen />);
+    await settle();
+    await settle();
+    expect(postIds(s)).toEqual(["c"]);
+    expect(getFeedState("me", "for_you").posts).toEqual([]);
+  });
+});
+
+describe("holding the position while our own scroll runs", () => {
+  const N2: RawPostSpec = { id: "n2", athletes: ["sam", "pablo"], day: "2026-12-21" };
+
+  async function toNewest() {
+    mockFeed.mockImplementation(() => page({ posts: [A, C] }));
+    const s = await renderHome();
+    scrollTo(s, 600);
+    mockFeed.mockImplementation(() => page({ posts: [N, A, C] }));
+    await refocus();
+    await pressNew(s);
+    mockFeed.mockImplementation(() => page({ posts: [N2, N, A, C] }));
+    return s;
+  }
+
+  it("counts the reader as at the top for the whole way up", async () => {
+    const s = await toNewest();
+    scrollTo(s, 400);
+    await refocus();
+    expect(postIds(s)).toEqual(["n2", "n", "a", "c"]);
+    expect(s.queryByTestId("home-new-highlights")).toBeNull();
+  });
+
+  it("lets go when a finger takes the list", async () => {
+    const s = await toNewest();
+    fireEvent(list(s), "scrollBeginDrag", { nativeEvent: { contentOffset: { x: 0, y: 400 } } });
+    scrollTo(s, 400);
+    await refocus();
+    expect(postIds(s)).toEqual(["n", "a", "c"]);
+    expect(s.getByLabelText("1 new highlight")).toBeTruthy();
+  });
+
+  it("shows what was held after a status bar tap", async () => {
+    mockFeed.mockImplementation(() => page({ posts: [A, C] }));
+    const s = await renderHome();
+    scrollTo(s, 600);
+    mockFeed.mockImplementation(() => page({ posts: [N, A, C] }));
+    await refocus();
+    await act(async () => void fireEvent(list(s), "scrollToTop"));
+    expect(postIds(s)).toEqual(["n", "a", "c"]);
+  });
+});
+
+describe("a post that goes while the reader is further down", () => {
+  const D: RawPostSpec = { id: "d", athletes: ["derek", "sam"], day: "2026-12-18" };
+
+  async function reading() {
+    mockFeed.mockImplementation(() => page({ posts: [B, A, C] }));
+    const s = await renderHome();
+    layout(s, "a", 517);
+    scrollTo(s, 900);
+    return s;
+  }
+
+  const expectGone = (s: Screen) => {
+    const gone = s.getByTestId("home-post-gone-a");
+    expect(StyleSheet.flatten(gone.props.style)).toMatchObject({ height: 517 });
+    expect(within(gone).getByText("Highlight removed")).toBeTruthy();
+    expect(within(gone).queryByText(/Pablo|Aboutalebi/)).toBeNull();
+    expect(s.queryByTestId("home-post-a")).toBeNull();
+    expect(s.queryByTestId("home-post-media-a")).toBeNull();
+    expect(autoplayIds()).not.toContain("a");
+  };
+
+  it("keeps its place, at its height, when the server drops it", async () => {
+    const s = await reading();
+    mockFeed.mockImplementation(() => page({ posts: [B, C] }));
+    await refocus();
+    expectGone(s);
+    await act(async () => void fireEvent.press(s.getByTestId("home-post-media-b")));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 120))));
+    const items = mockOpenReel.mock.calls[0][1].items as { highlightId: string }[];
+    expect(items.map((i) => i.highlightId)).toEqual(["h-b", "h-c"]);
+    // The list is replaced by a pull: the place goes.
+    await act(async () => void list(s).props.refreshControl.props.onRefresh());
+    await settle();
+    expect(s.queryByTestId("home-post-gone-a")).toBeNull();
+    expect(postIds(s)).toEqual(["b", "c"]);
+  });
+
+  it("keeps its place when its athlete is blocked, and returns on unblock", async () => {
+    const s = await reading();
+    mockFeed.mockImplementation(() => page({ posts: [B, C] }));
+    await act(async () => __resetBlocksForTests({ athleteId: "me", ids: new Set(["pablo"]) }));
+    await settle();
+    expectGone(s);
+    // Unblock shows at once, before any read answers.
+    mockFeed.mockImplementation(() => new Promise(() => {}));
+    await act(async () => __resetBlocksForTests({ athleteId: "me" }));
+    expect(postIds(s)).toEqual(["b", "a", "c"]);
+  });
+
+  it("just leaves when the reader is at the top", async () => {
+    mockFeed.mockImplementation(() => page({ posts: [B, A, C] }));
+    const s = await renderHome();
+    mockFeed.mockImplementation(() => page({ posts: [B, C] }));
+    await refocus();
+    expect(postIds(s)).toEqual(["b", "c"]);
+    expect(s.queryByTestId("home-post-gone-a")).toBeNull();
+  });
+
+  it("drops the kept places on a scope switch", async () => {
+    const s = await reading();
+    mockFeed.mockImplementation((args: { p_scope: string }) =>
+      args.p_scope === "my_gym" ? page({ posts: [D], scope: "my_gym" }) : page({ posts: [B, C] }),
+    );
+    await refocus();
+    expectGone(s);
+    await act(async () => void fireEvent.press(s.getByRole("radio", { name: "My gym" })));
+    await settle();
+    mockFeed.mockImplementation(() => new Promise(() => {}));
+    await act(async () => void fireEvent.press(s.getByRole("radio", { name: "For you" })));
+    expect(s.queryByTestId("home-post-gone-a")).toBeNull();
+    expect(postIds(s)).toEqual(["b", "c"]);
+  });
+
+  it("refreshes the session's count where it stands", async () => {
+    const s = await reading();
+    mockFeed.mockImplementation(() => page({ posts: [{ ...B, highlights: 2 }, C] }));
+    await refocus();
+    expect(s.getByLabelText("Saturday, December 19. 10th Planet Etobicoke, 2 highlights")).toBeTruthy();
+  });
+});
+
+describe("pages with nothing this build can draw", () => {
+  const cursor = { at: "x", id: "z" };
+  const unknown = (next: unknown) =>
+    Promise.resolve({
+      data: { ...rawPage({ cursor: next as Record<string, unknown> }), items: [{ kind: "gym_news", id: "g" }] },
+      error: null,
+    });
+
+  it("reads on to the posts behind them", async () => {
+    mockFeed.mockImplementation((args: { p_cursor?: unknown }) => (args.p_cursor ? page({ posts: [A] }) : unknown(cursor)));
+    const s = await renderHome();
+    expect(postIds(s)).toEqual(["a"]);
+  });
+
+  it("gives up after a few pages with a retry, not an empty feed", async () => {
+    mockFeed.mockImplementation(() => unknown(cursor));
+    const s = await renderHome();
+    expect(mockFeed).toHaveBeenCalledTimes(FEED_EMPTY_PAGES);
+    expect(s.queryByText("No highlights yet.")).toBeNull();
+    expect(s.getByTestId("home-feed-more-failed")).toBeTruthy();
+    mockFeed.mockImplementation(() => page({ posts: [A] }));
+    await act(async () => void fireEvent.press(s.getByTestId("home-feed-more-failed-action")));
+    await settle();
+    expect(postIds(s)).toEqual(["a"]);
+  });
+});
+
+describe("the viewer when the list is replaced under its page", () => {
+  it("asks again of the new list instead of failing", async () => {
+    const cursor = { at: "x", id: "a" };
+    let answer: (v: unknown) => void = () => {};
+    mockFeed.mockImplementation((args: { p_cursor?: unknown }) =>
+      args.p_cursor ? new Promise((r) => (answer = r)) : page({ posts: [A], cursor }),
+    );
+    const s = await renderHome();
+    await act(async () => void fireEvent.press(s.getByTestId("home-post-media-a")));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 120))));
+    const loadMore = mockOpenReel.mock.calls[0][1].loadMore as () => Promise<{ highlightId: string }[]>;
+    let pending!: Promise<{ highlightId: string }[]>;
+    await act(async () => void (pending = loadMore()));
+    mockFeed.mockImplementation((args: { p_cursor?: unknown }) =>
+      args.p_cursor ? page({ posts: [C] }) : page({ posts: [B, A], cursor }),
+    );
+    await act(async () => void list(s).props.refreshControl.props.onRefresh());
+    await settle();
+    let next: { highlightId: string }[] = [];
+    await act(async () => {
+      answer({ data: rawPage({ posts: [N] }), error: null });
+      next = await pending;
+    });
+    expect(next.map((i) => i.highlightId)).toEqual(["h-c"]);
+  });
+});
+
+describe("large text, touch targets and covers", () => {
+  beforeEach(() => {
+    mockFeed.mockImplementation(() => page({ posts: [A] }));
+  });
+
+  it("gives each name a 44 pt target", async () => {
+    const s = await renderHome();
+    for (const name of ["Pablo Hurtado", "Ali Aboutalebi"]) {
+      const slop = s.getByRole("link", { name: `${name}, athlete profile` }).props.hitSlop;
+      expect(slop.top + slop.bottom + 21).toBeGreaterThanOrEqual(44);
+    }
+    // The room for that slop is inside the row, so a parent does not clip it.
+    expect(StyleSheet.flatten(s.getByTestId("home-post-title-a").props.style)).toMatchObject({
+      paddingVertical: 12,
+      marginVertical: -12,
+    });
+  });
+
+  it("lets a media chip grow with the text", async () => {
+    const s = await renderHome();
+    const chip = within(s.getByTestId("home-post-new-a"))
+      .UNSAFE_getAllByType(View)
+      .map((v) => StyleSheet.flatten(v.props.style))
+      .find((style) => style?.minHeight === 20);
+    expect(chip).toBeTruthy();
+    expect(chip).not.toHaveProperty("height");
+  });
+
+  it("signs a cover that failed to load once more", async () => {
+    const s = await renderHome();
+    mockSign.mockClear();
+    mockSign.mockImplementation(async (keys) => keys.map((k) => `https://again/${k}`));
+    await act(async () => void fireEvent(s.getByTestId("home-post-poster-a"), "error", { error: "403" }));
+    await settle();
+    expect(s.getByTestId("home-post-poster-a").props.source.uri).toContain("https://again/");
+    await act(async () => void fireEvent(s.getByTestId("home-post-poster-a"), "error", { error: "403" }));
+    await settle();
+    expect(mockSign).toHaveBeenCalledTimes(1);
+    mockSign.mockImplementation(async (keys) => keys.map((k) => `https://signed/${k}`));
   });
 });
