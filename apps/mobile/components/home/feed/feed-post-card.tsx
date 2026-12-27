@@ -4,6 +4,7 @@ import type { HomePost } from "@jits/shared/api/home-feed";
 import { PostInfo } from "@/components/home/feed/post-info";
 import { PostMedia } from "@/components/home/feed/post-media";
 import { relationTag, watchLabel } from "@/lib/home-feed/copy";
+import { FEED_MAX_FONT_SCALE } from "@/lib/home-feed/layout";
 import { typeStep } from "@/lib/typography";
 
 export interface FeedPostCardProps {
@@ -32,7 +33,7 @@ const MARGIN = { marginHorizontal: 16, marginBottom: 16 };
 export function FeedPostGone({ postId, height }: { postId: string; height: number }) {
   return (
     <View className={`${CARD} items-center justify-center`} style={[MARGIN, { height }]} testID={`home-post-gone-${postId}`}>
-      <Text className="font-body text-ink-3" style={typeStep("small")}>
+      <Text className="font-body text-ink-3" style={typeStep("small")} maxFontSizeMultiplier={FEED_MAX_FONT_SCALE}>
         Highlight removed
       </Text>
     </View>

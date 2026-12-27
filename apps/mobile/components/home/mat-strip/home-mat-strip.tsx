@@ -17,6 +17,7 @@ import { stripHeight } from "@/lib/home-mat/layout";
 import type { AskKind } from "@/lib/home-mat/model";
 import { useHomeMat } from "@/lib/home-mat/use-home-mat";
 import { useRegisterScreenCover } from "@/lib/layout/screen-cover";
+import { usePalette } from "@/lib/theme/palette";
 import { AskSheet } from "./ask-sheet";
 import { FaceSheet } from "./face-sheet";
 import {
@@ -41,6 +42,7 @@ export const HomeMatStrip = React.memo(function HomeMatStrip({
   nearbyAsk,
 }: HomeMatStripProps) {
   const router = useRouter();
+  const p = usePalette();
   const { fontScale } = useWindowDimensions();
   // The first draw's flag sets the height for the mount. A later "off" still
   // stops the ask; a later "on" waits for the next mount, which has room for it.
@@ -82,9 +84,9 @@ export const HomeMatStrip = React.memo(function HomeMatStrip({
   return (
     <View
       testID="home-mat-strip"
-      className="border-b border-hairline"
-      // Fixed, not a minimum: the tallest state that can appear sets it.
-      style={{ height: stripHeight(fontScale, roomForAsk) }}
+      // Fixed, not a minimum: the tallest state that can appear sets it. The
+      // rule is styled, not classed: `border-hairline` would draw all sides.
+      style={{ height: stripHeight(fontScale, roomForAsk), borderBottomWidth: 1, borderBottomColor: p.hairline }}
     >
       {view.kind === "ask" ? (
         <View className="grow justify-center">

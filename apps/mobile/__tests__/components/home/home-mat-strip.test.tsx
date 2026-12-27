@@ -202,6 +202,27 @@ it.each([
   expect(mockPush).toHaveBeenCalledWith("/arena");
 });
 
+it.each([
+  ["near", "Nobody you know or near you is on the mat"],
+  ["known", "Nobody you know is on the mat"],
+] as const)('a wrapped "nobody" line (%s) cannot leave "mat" on its own', (reason, line) => {
+  const { getByText } = strip({ kind: "nobody", reason });
+  const drawn = getByText(line).props.children as string;
+  expect(drawn.endsWith("on\u00a0the\u00a0mat")).toBe(true);
+  expect(drawn.replace(/\u00a0/g, " ")).toBe(line);
+});
+
+it("draws a rule under the strip and no other edge", () => {
+  const { getByTestId } = strip({ kind: "loading" });
+  const node = getByTestId("home-mat-strip");
+  const drawn = StyleSheet.flatten(node.props.style) as Record<string, unknown>;
+  expect(drawn.borderBottomWidth).toBe(1);
+  for (const edge of ["borderWidth", "borderTopWidth", "borderLeftWidth", "borderRightWidth"]) {
+    expect(drawn[edge]).toBeUndefined();
+  }
+  expect(node.props.className).toBeUndefined();
+});
+
 it("the full-width ask explains before the system prompt", () => {
   const { getByText, getByTestId, queryByTestId, queryByLabelText } = strip({ kind: "ask", ask: "turn_on" });
   getByText("See who is on the mat near you");

@@ -126,8 +126,8 @@ function utcDay(y: number, m: number, d: number): number {
   return Date.UTC(y, m - 1, d);
 }
 
-/** "Saturday, December 19"; "Today" and "Yesterday" for those days. */
-export function dayHeading(day: string, now: Date = new Date()): string {
+/** "Saturday, December 19" ("short": "Sat, Dec 19"); "Today" and "Yesterday" for those days. */
+export function dayHeading(day: string, now: Date = new Date(), form: "long" | "short" = "long"): string {
   const [y, m, d] = day.split("-").map(Number);
   if (!y || !m || !d) return day;
   const then = utcDay(y, m, d);
@@ -135,7 +135,7 @@ export function dayHeading(day: string, now: Date = new Date()): string {
   const ago = Math.round((today - then) / DAY_MS);
   if (ago === 0) return "Today";
   if (ago === 1) return "Yesterday";
-  const options: Intl.DateTimeFormatOptions = { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" };
+  const options: Intl.DateTimeFormatOptions = { weekday: form, month: form, day: "numeric", timeZone: "UTC" };
   // A year is only worth saying when it is not this one.
   if (y !== now.getFullYear()) options.year = "numeric";
   return new Intl.DateTimeFormat("en-US", options).format(new Date(then));
@@ -145,10 +145,15 @@ export function highlightCount(n: number): string {
   return n === 1 ? "1 highlight" : `${n} highlights`;
 }
 
+/** The session line in its two parts: the gym name may be cut short, the count may not. */
+export function sessionLineParts(session: Pick<HomeSession, "gym" | "highlights">) {
+  return { gym: session.gym?.name ?? null, count: highlightCount(Math.max(1, session.highlights)) };
+}
+
 /** "10th Planet Etobicoke, 3 highlights"; the count alone with no gym. */
 export function sessionLine(session: Pick<HomeSession, "gym" | "highlights">): string {
-  const count = highlightCount(Math.max(1, session.highlights));
-  return session.gym ? `${session.gym.name}, ${count}` : count;
+  const { gym, count } = sessionLineParts(session);
+  return gym ? `${gym}, ${count}` : count;
 }
 
 export function newHighlightsLabel(n: number): string {

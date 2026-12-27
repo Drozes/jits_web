@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/elo-system/button";
 import { ARENA_HREF } from "@/lib/arena/constants";
 import { logEmptyCta } from "@/lib/matches/telemetry";
 import { PROFILE_SETUP_HREF } from "@/lib/onboarding/routes";
+import { FEED_MAX_FONT_SCALE } from "@/lib/home-feed/layout";
 import { useThemedTokens } from "@/lib/theme/use-theme";
 import { typeStep } from "@/lib/typography";
 
@@ -19,17 +20,28 @@ interface StateProps {
 function FeedMessage({ testID, title, body, action }: StateProps) {
   return (
     <View testID={testID} style={{ paddingHorizontal: 16, paddingTop: 32, paddingBottom: 16, gap: 8 }}>
-      <Text className="font-heading text-ink" style={typeStep("title")} accessibilityRole="header">
+      <Text
+        className="font-heading text-ink"
+        style={typeStep("title")}
+        accessibilityRole="header"
+        maxFontSizeMultiplier={FEED_MAX_FONT_SCALE}
+      >
         {title}
       </Text>
       {body ? (
-        <Text className="font-body text-ink-2" style={typeStep("body")}>
+        <Text className="font-body text-ink-2" style={typeStep("body")} maxFontSizeMultiplier={FEED_MAX_FONT_SCALE}>
           {body}
         </Text>
       ) : null}
       {action ? (
         <View style={{ marginTop: 8 }}>
-          <Button label={action.label} onPress={action.onPress} variant="secondary" testID={`${testID}-action`} />
+          <Button
+            label={action.label}
+            onPress={action.onPress}
+            variant="secondary"
+            testID={`${testID}-action`}
+            maxFontSizeMultiplier={FEED_MAX_FONT_SCALE}
+          />
         </View>
       ) : null}
     </View>
@@ -125,7 +137,7 @@ export function FeedFooter({ hasPosts, hasMore, loadingMore, failed, onRetry }: 
   if (hasMore) return null;
   return (
     <View testID="home-feed-end" style={{ paddingHorizontal: 16, paddingVertical: 16, alignItems: "center" }}>
-      <Text className="font-body text-ink-3" style={typeStep("small")}>
+      <Text className="font-body text-ink-3" style={typeStep("small")} maxFontSizeMultiplier={FEED_MAX_FONT_SCALE}>
         That is every highlight for now.
       </Text>
     </View>

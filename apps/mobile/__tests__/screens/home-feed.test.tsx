@@ -388,7 +388,8 @@ describe("the new Home", () => {
     const s = await renderHome();
     const heading = s.getByLabelText("Saturday, December 19. 10th Planet Etobicoke, 3 highlights");
     const lines = within(heading).UNSAFE_getAllByType(Text).map((t) => t.props.numberOfLines);
-    expect(lines).toEqual([1, 1]);
+    // The date, its unseen measured copy, the gym name and the count.
+    expect(lines).toEqual([1, 1, 1, 1]);
   });
 
   it("holds the cards' slot at its height while the reader is past it", async () => {

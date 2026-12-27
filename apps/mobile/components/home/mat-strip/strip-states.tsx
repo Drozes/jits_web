@@ -218,6 +218,9 @@ export function OnePersonRow({
   );
 }
 
+/** Keeps "on the mat" together, so a wrapped line never leaves "mat" on its own. */
+const keepEnding = (line: string) => line.replace(/on the mat$/, "on\u00a0the\u00a0mat");
+
 export function NobodyRow({ reason, onPress }: { reason: NobodyReason; onPress: () => void }) {
   const tokens = useThemedTokens();
   const line = NOBODY_COPY[reason];
@@ -240,7 +243,7 @@ export function NobodyRow({ reason, onPress }: { reason: NobodyReason; onPress: 
         maxFontSizeMultiplier={MAX_FONT_SCALE}
         className="flex-1 font-body text-callout text-ink-2"
       >
-        {line}
+        {keepEnding(line)}
       </Text>
       <ChevronRight size={18} color={tokens.textTertiary} />
     </PressableScale>

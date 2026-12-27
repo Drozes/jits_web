@@ -1,32 +1,113 @@
+import * as React from "react";
 import { Text, View } from "react-native";
 import type { HomeSession } from "@jits/shared/api/home-feed";
+import { usePalette } from "@/lib/theme/palette";
 import { typeStep } from "@/lib/typography";
-import { dayHeading, sessionLine } from "@/lib/home-feed/copy";
+import { dayHeading, sessionLine, sessionLineParts } from "@/lib/home-feed/copy";
+import { DAY_HEADING, FEED_MAX_FONT_SCALE } from "@/lib/home-feed/layout";
 import { useLocalDay } from "@/lib/home-feed/use-local-day";
+
+/** Wider than any date, so the measured copy takes its natural width. */
+const MEASURE_ROOM = 1000;
+
+/**
+ * The long date where it fits on one line, else the short one. The long form is
+ * laid out unseen to learn its width; both are one line, so the swap moves
+ * nothing.
+ */
+function DateLine({ long, short }: { long: string; short: string }) {
+  const [room, setRoom] = React.useState(0);
+  const [natural, setNatural] = React.useState({ text: "", width: 0 });
+  const tooLong = room > 0 && natural.text === long && natural.width > room;
+  const style = typeStep("title-l");
+  return (
+    <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)} testID="home-session-date">
+      <Text
+        className="font-heading text-ink"
+        style={style}
+        numberOfLines={1}
+        maxFontSizeMultiplier={FEED_MAX_FONT_SCALE}
+      >
+        {tooLong ? short : long}
+      </Text>
+      {long === short ? null : (
+        <View
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={{ position: "absolute", left: 0, top: 0, width: MEASURE_ROOM, flexDirection: "row", opacity: 0 }}
+        >
+          <Text
+            key={long}
+            testID="home-session-date-measure"
+            className="font-heading"
+            style={style}
+            numberOfLines={1}
+            maxFontSizeMultiplier={FEED_MAX_FONT_SCALE}
+            onLayout={(e) => setNatural({ text: long, width: e.nativeEvent.layout.width })}
+          >
+            {long}
+          </Text>
+        </View>
+      )}
+    </View>
+  );
+}
 
 /** Sticks while its session is on screen, so it carries the page ground. */
 export function DayHeading({ session }: { session: HomeSession }) {
+  const p = usePalette();
   // "Today" turns into "Yesterday" at midnight, with or without news.
-  const day = dayHeading(session.day, new Date(useLocalDay()));
-  const line = sessionLine(session);
+  const now = new Date(useLocalDay());
+  const day = dayHeading(session.day, now);
+  const { gym, count } = sessionLineParts(session);
+  const lineStyle = typeStep("body");
   return (
     <View
       accessible
       accessibilityRole="header"
-      accessibilityLabel={`${day}. ${line}`}
+      accessibilityLabel={`${day}. ${sessionLine(session)}`}
       className="bg-surface"
-      style={{ paddingHorizontal: 16, paddingTop: 12 }}
+      style={{ paddingHorizontal: 16, paddingTop: DAY_HEADING.paddingTop }}
       testID={`home-session-${session.key}`}
     >
-      <View className="border-b border-hairline" style={{ paddingBottom: 8, marginBottom: 12, gap: 2 }}>
+      {/* Styled, not classed: `border-hairline` would draw all four sides. */}
+      <View
+        testID="home-session-rule"
+        style={{
+          borderBottomWidth: DAY_HEADING.rule,
+          borderBottomColor: p.hairline,
+          paddingBottom: DAY_HEADING.paddingBottom,
+          marginBottom: DAY_HEADING.spaceBelow,
+          gap: DAY_HEADING.gap,
+        }}
+      >
         {/* One line each: the heading may sit above the reader, so "Today"
             becoming a date must not change its height. */}
-        <Text className="font-heading text-ink" style={typeStep("title-l")} numberOfLines={1}>
-          {day}
-        </Text>
-        <Text className="font-body text-ink-2" style={typeStep("body")} numberOfLines={1}>
-          {line}
-        </Text>
+        <DateLine long={day} short={dayHeading(session.day, now, "short")} />
+        {/* The gym name gives way; the count is never the part that is cut. */}
+        <View style={{ flexDirection: "row" }}>
+          {gym ? (
+            <Text
+              testID="home-session-gym"
+              className="font-body text-ink-2"
+              style={[lineStyle, { flexShrink: 1 }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={FEED_MAX_FONT_SCALE}
+            >
+              {gym}
+            </Text>
+          ) : null}
+          <Text
+            testID="home-session-count"
+            className="font-body text-ink-2"
+            style={[lineStyle, { flexShrink: 0 }]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={FEED_MAX_FONT_SCALE}
+          >
+            {gym ? `, ${count}` : count}
+          </Text>
+        </View>
       </View>
     </View>
   );

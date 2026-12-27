@@ -8,6 +8,7 @@ import { highlightPosterCacheKey } from "@/lib/highlight/poster-cache-key";
 import { ON_MEDIA, usePalette } from "@/lib/theme/palette";
 import { TABULAR, TRACKING, typeStep } from "@/lib/typography";
 import { durationText, type FeedTag } from "@/lib/home-feed/copy";
+import { FEED_MAX_FONT_SCALE } from "@/lib/home-feed/layout";
 
 export interface PostMediaProps {
   postId: string;
@@ -80,7 +81,11 @@ export function PostMedia(props: PostMediaProps) {
         {props.unseen ? (
           <View style={{ position: "absolute", top: 8, right: 8 }} testID={`home-post-new-${props.postId}`}>
             <MediaChip light>
-              <Text className="font-heading" style={[chipText(ON_MEDIA.ink), { letterSpacing: TRACKING.caps }]}>
+              <Text
+                className="font-heading"
+                style={[chipText(ON_MEDIA.ink), { letterSpacing: TRACKING.caps }]}
+                maxFontSizeMultiplier={FEED_MAX_FONT_SCALE}
+              >
                 NEW
               </Text>
             </MediaChip>
@@ -90,7 +95,11 @@ export function PostMedia(props: PostMediaProps) {
           <MediaChip>
             <Play size={10} color={ON_MEDIA.text} fill={ON_MEDIA.text} />
             {length ? (
-              <Text className="font-mono-bold" style={[chipText(ON_MEDIA.text), TABULAR]}>
+              <Text
+                className="font-mono-bold"
+                style={[chipText(ON_MEDIA.text), TABULAR]}
+                maxFontSizeMultiplier={FEED_MAX_FONT_SCALE}
+              >
                 {length}
               </Text>
             ) : null}
@@ -99,7 +108,11 @@ export function PostMedia(props: PostMediaProps) {
         {props.tag ? (
           <View style={{ position: "absolute", right: 8, bottom: 8 }} testID={`home-post-tag-${props.postId}`}>
             <MediaChip>
-              <Text className="font-heading" style={[chipText(ON_MEDIA.text), { letterSpacing: TRACKING.caps }]}>
+              <Text
+                className="font-heading"
+                style={[chipText(ON_MEDIA.text), { letterSpacing: TRACKING.caps }]}
+                maxFontSizeMultiplier={FEED_MAX_FONT_SCALE}
+              >
                 {props.tag.toUpperCase()}
               </Text>
             </MediaChip>

@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Mobile: five visual faults on the new Home (spec `specs/home-feed/spec.md` 5.1, 5.2)
+
+**Fixed** (all behind `get_home_flags().feed`, before release)
+- Large text: the feed's text stops growing at 1.4x, like the strip's (`apps/mobile/lib/home-feed/layout.ts`). Post titles no longer break inside a name or fill the screen.
+- Day heading: a date too long for the line takes the short form ("Wed, Sep 30"), and the gym name is cut short, never the highlight count.
+- Day heading and mat strip draw only their bottom rule. `border-hairline` also sets a width on all four sides.
+- The two faces on a post sit side by side, so neither initials are covered.
+- The "new highlight" button sits just below the stuck day heading, over the post.
+- The "Nobody you know or near you is on the mat" row no longer wraps with "mat" alone.
+
 ### Mobile: the joined Home's last wiring (spec `specs/home-feed/spec.md`, sections 5 and 6)
 
 **Added**

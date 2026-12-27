@@ -3,9 +3,9 @@ import type { HomeAthlete, HomePost } from "@jits/shared/api/home-feed";
 import { Avatar } from "@/components/ui/avatar";
 import { DeltaChip } from "@/components/ui/elo-system/delta-chip";
 import { usePalette } from "@/lib/theme/palette";
-import { useThemedTokens } from "@/lib/theme/use-theme";
 import { typeStep } from "@/lib/typography";
 import { methodText, titleParts } from "@/lib/home-feed/copy";
+import { FEED_MAX_FONT_SCALE } from "@/lib/home-feed/layout";
 
 const AVATAR = 28;
 /**
@@ -26,26 +26,20 @@ const UNSPOKEN = {
   importantForAccessibility: "no-hide-descendants",
 } as const;
 
-/** Both athletes, winner in front. The names beside them are the links. */
+/** Both athletes, winner first, side by side. The names beside them are the links. */
 function Faces({ athletes }: { athletes: [HomeAthlete, HomeAthlete] }) {
-  // The card's own ground, so the two faces stay apart where they overlap.
-  const tokens = useThemedTokens();
   return (
-    <View style={{ flexDirection: "row" }}>
-      {athletes.map((a, i) => (
-        <View
+    <View testID="home-post-faces" style={{ flexDirection: "row", gap: 4 }}>
+      {athletes.map((a) => (
+        <Avatar
           key={a.athleteId}
-          style={{ marginLeft: i === 0 ? 0 : -8, zIndex: 2 - i, borderWidth: 2, borderColor: tokens.bgSecondary, borderRadius: 4 }}
-        >
-          <Avatar
-            size={AVATAR}
-            name={a.displayName}
-            firstName={a.firstName}
-            lastName={a.lastName}
-            photoUrl={a.profilePhotoUrl}
-            decorative
-          />
-        </View>
+          size={AVATAR}
+          name={a.displayName}
+          firstName={a.firstName}
+          lastName={a.lastName}
+          photoUrl={a.profilePhotoUrl}
+          decorative
+        />
       ))}
     </View>
   );
@@ -92,13 +86,23 @@ function TitleLine({ post, onOpenAthlete }: PostInfoProps) {
             onPress={() => onOpenAthlete(part.athleteId as string)}
           >
             {({ pressed }) => (
-              <Text className={`font-heading ${pressed ? "text-ink-2" : "text-ink"}`} style={style}>
+              <Text
+                className={`font-heading ${pressed ? "text-ink-2" : "text-ink"}`}
+                style={style}
+                maxFontSizeMultiplier={FEED_MAX_FONT_SCALE}
+              >
                 {part.text}
               </Text>
             )}
           </Pressable>
         ) : (
-          <Text key={i} {...UNSPOKEN} className="font-heading text-ink" style={style}>
+          <Text
+            key={i}
+            {...UNSPOKEN}
+            className="font-heading text-ink"
+            style={style}
+            maxFontSizeMultiplier={FEED_MAX_FONT_SCALE}
+          >
             {part.text.trim()}
           </Text>
         ),
@@ -120,13 +124,24 @@ export function PostInfo({ post, onOpenAthlete }: PostInfoProps) {
         <TitleLine post={post} onOpenAthlete={onOpenAthlete} />
         <View {...UNSPOKEN} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 10 }}>
           {method ? (
-            <Text className="font-body text-ink-2" style={typeStep("body")}>
+            <Text
+              className="font-body text-ink-2"
+              style={typeStep("body")}
+              maxFontSizeMultiplier={FEED_MAX_FONT_SCALE}
+            >
               {method}
             </Text>
           ) : null}
           {delta != null ? (
             <View testID={`home-post-delta-${post.id}`}>
-              <DeltaChip delta={delta} color={deltaColor} shown animate={false} style={typeStep("body")} />
+              <DeltaChip
+                delta={delta}
+                color={deltaColor}
+                shown
+                animate={false}
+                style={typeStep("body")}
+                maxFontSizeMultiplier={FEED_MAX_FONT_SCALE}
+              />
             </View>
           ) : null}
         </View>
