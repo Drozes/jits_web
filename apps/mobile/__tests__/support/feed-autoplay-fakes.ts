@@ -10,6 +10,9 @@
  *   `prepare()`); the item arrives on `attach()`, or never (a stalled network).
  * - `neverPlays`: the load settles and nothing ever plays; the player that
  *   took such an item stays wedged, as a stuck AVPlayer does.
+ * - `frozenClock`: the item loads, its view renders a frame and the player
+ *   reports playing, but `currentTime` stays at 0 (seen with AVPlayer on an
+ *   item with an audio track); the player that took it stays frozen.
  * - `oneFramePerItem`: Android sends one first-frame event per media item,
  *   whichever view is attached (`renderFrame`).
  * - `stopByItself()`: the player pauses without being asked.
@@ -65,6 +68,7 @@ export interface Harness {
   /** The items of settled `attachLater` loads arrive on their players. */
   attach: () => void;
   neverPlays: boolean;
+  frozenClock: boolean;
   oneFramePerItem: boolean;
   /** What a mounted view reports: a frame of the entry's item (see `oneFramePerItem`). */
   renderFrame: (entry: FeedPlaybackEntry) => void;
@@ -79,7 +83,7 @@ function withClock(player: FakePlayer): void {
     configurable: true,
     get: () => {
       const now = Date.now();
-      if (player.playing) time += (now - readAt) / 1000;
+      if (player.playing && !(player as FakePlayer & { frozen?: boolean }).frozen) time += (now - readAt) / 1000;
       readAt = now;
       return time;
     },
@@ -106,6 +110,7 @@ export function createHarness(): Harness {
     holdLoads: false,
     attachLater: false,
     neverPlays: false,
+    frozenClock: false,
     oneFramePerItem: false,
     attach: () => unattached.splice(0).forEach((arrive) => arrive()),
     renderFrame: (entry) => {
@@ -147,6 +152,7 @@ export function createHarness(): Harness {
               loaded.set(player, (loaded.get(player) ?? 0) + 1);
               player.currentTime = 0;
               if (harness.neverPlays) wedged.add(player);
+              if (harness.frozenClock) (player as FakePlayer & { frozen?: boolean }).frozen = true;
               player.status = "readyToPlay";
               if (wedged.has(player)) player.buffering = true;
               else if (later) player.buffering = false;

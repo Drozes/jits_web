@@ -14,6 +14,11 @@
  *   item can play, so a player told to play whose clock never moves is
  *   retired (the reel pool's start watchdog), and so is one that stops to
  *   buffer and does not come back. A signature can hang too.
+ * - A revealed video is not a start either: a player can render its first
+ *   frame and report playing while its clock stays at zero. And a clock can
+ *   move behind a poster, when an event the reveal waits for never comes
+ *   (Android can hold its first frame back for good). The start watch ends
+ *   only once the clock moves and the video shows.
  * - A load that never settles keeps its player unreleased; after two of
  *   those no new player is made until one settles, one has been out for
  *   60 s, or the feed comes back. With four still out, none is made whatever
@@ -41,6 +46,8 @@ export const LOAD_TIMEOUT_MS = 15_000;
 export const SIGN_TIMEOUT_MS = 10_000;
 /** How often a player told to play is checked for a moving clock. */
 export const START_CHECK_MS = 1000;
+/** A clock that moves this long while its view still shows nothing has failed. */
+export const SHOW_TIMEOUT_MS = 4_000;
 /** A native view can still be unmounting after React's cleanup ran. */
 export const RELEASE_DELAY_MS = 500;
 /** Attempts per post: the first and one retry. */
@@ -244,6 +251,11 @@ export class FeedPlaybackController implements FeedPlaybackControls {
   bindView = (player: VideoPlayer): (() => void) => {
     this.views.set(player, (this.views.get(player) ?? 0) + 1);
     const drawn = this.entry?.player === player ? this.entry.epoch : null;
+    // A view that came after the start watch ended still has to show a frame.
+    const late = drawn !== null && player === this.player && !this.entry?.visible && !this.startTimer;
+    if (late && player.playing && this.want && this.want.key === this.item?.key) {
+      this.watchStart(player, this.want.key);
+    }
     return () => {
       const left = (this.views.get(player) ?? 1) - 1;
       if (left > 0) {
@@ -335,9 +347,9 @@ export class FeedPlaybackController implements FeedPlaybackControls {
   }
 
   /**
-   * The player should be playing `key`: unless it shows (`reveal`), or its
-   * clock moves and it is still playing, it is retired. A growing buffer earns
-   * more time, up to a limit.
+   * The player should be playing `key`: unless its clock moves and, where a
+   * view renders it, the video shows soon after, it is retired. A growing
+   * buffer earns more time, up to a limit.
    */
   private watchStart(player: VideoPlayer, key: string): void {
     this.clearTimer("startTimer");
@@ -345,21 +357,28 @@ export class FeedPlaybackController implements FeedPlaybackControls {
     let from = reading(player, "currentTime");
     let buffered = reading(player, "bufferedPosition");
     let grewAt = began;
+    let showBy: number | null = null;
     const check = guardReels("feed.start", () => {
       this.startTimer = null;
       if (player !== this.player || this.want?.key !== key) return;
       const time = reading(player, "currentTime");
       const now = Date.now();
+      const shown = this.entry?.player === player && this.entry.visible;
       if (time > from) {
-        if (player.playing) return; // it plays
-        grewAt = now; // it got this far before stopping
+        if (player.playing) {
+          // It plays, and it shows (or there is no view to show it on).
+          if (shown || !this.views.has(player)) return;
+          showBy ??= now + SHOW_TIMEOUT_MS;
+        }
+        grewAt = now; // it got this far
       }
       from = time; // the new item replaced the old one's clock
       const filled = reading(player, "bufferedPosition");
       if (filled > buffered) grewAt = now;
       buffered = filled;
-      if (now - grewAt >= PLAY_START_TIMEOUT_MS || now - began >= PLAY_START_MAX_WAIT_MS) {
-        this.fail(key, "never started");
+      const unseen = showBy !== null && now >= showBy && !shown;
+      if (unseen || now - grewAt >= PLAY_START_TIMEOUT_MS || now - began >= PLAY_START_MAX_WAIT_MS) {
+        this.fail(key, unseen ? "never shown" : "never started");
         this.pump();
         return;
       }
@@ -374,7 +393,6 @@ export class FeedPlaybackController implements FeedPlaybackControls {
     if (!this.item || this.want?.key !== this.item.key || entry.postId !== this.item.postId) return;
     if (!this.player?.playing) return;
     this.publish({ ...entry, visible: true });
-    this.clearTimer("startTimer");
     this.watchProof(this.player, this.item.key);
   }
 
@@ -401,11 +419,13 @@ export class FeedPlaybackController implements FeedPlaybackControls {
 
   /** The player holds the wanted item but stopped without being asked. */
   private resume(player: VideoPlayer, key: string): void {
-    if (!this.restarted) {
+    const first = !this.restarted;
+    if (first) {
       this.restarted = true;
       safely(() => player.play());
     }
-    if (!this.startTimer) this.watchStart(player, key);
+    // A stop after the video showed is timed from the stop.
+    if (!this.startTimer || (first && this.entry?.visible)) this.watchStart(player, key);
   }
 
   private sign(key: string, post: AutoplayPost, force: boolean): void {

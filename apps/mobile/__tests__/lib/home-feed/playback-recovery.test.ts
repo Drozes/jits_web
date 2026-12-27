@@ -17,6 +17,8 @@ const FADE_MS = 240;
 const START_MS = 6_000;
 /** The longest a start may take while its buffer grows. */
 const START_MAX_MS = 20_000;
+/** A moving clock behind a view that shows nothing is given this long. */
+const SHOW_MS = 4_000;
 const SIGN_MS = 10_000;
 /** A load that has not settled by now is a failed one. */
 const LOAD_MS = 15_000;
@@ -163,6 +165,83 @@ describe("a start that never happens", () => {
     late!();
     await advance(FADE_MS);
     expect(h.players[0].replaceAsync).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a start that only looks like one", () => {
+  /** A card whose view is mounted but has reported no frame. */
+  function mountBlankView(): () => void {
+    const entry = h.entry()!;
+    const player = entry.player as unknown as FakePlayer;
+    h.held.set(player, (h.held.get(player) ?? 0) + 1);
+    const unbind = entry.controls.bindView(entry.player);
+    return () => {
+      h.held.set(player, (h.held.get(player) ?? 1) - 1);
+      unbind();
+    };
+  }
+
+  it("a video revealed on a clock that never moves is retired and tried again", async () => {
+    h.frozenClock = true;
+    const unmount = await play(A);
+    // The first frame and `playing` were enough to show it.
+    expect(h.entry()).toMatchObject({ postId: "a", visible: true });
+    h.frozenClock = false;
+    await advance(START_MS);
+    expect(h.entry()).toBeNull(); // back to the poster
+    unmount();
+    await advance(RETRY_MS);
+    expect(h.players).toHaveLength(2);
+    expect(h.players[0].release).toHaveBeenCalledTimes(1);
+    expect(h.releasedWhileHeld).toBe(0);
+    expect(h.sign).toHaveBeenLastCalledWith(A.reel, { force: true });
+    mountView();
+    await advance(START_MS);
+    expect(h.entry()).toMatchObject({ postId: "a", visible: true });
+    expect(h.players).toHaveLength(2);
+    expect(playingUrls()).toEqual([urlFor("a")]);
+  });
+
+  it("a clock that moves while the view never reports a frame is retired, and never shows", async () => {
+    controller.setTarget(A);
+    await advance(FADE_MS);
+    const unmount = mountBlankView();
+    await advance(SHOW_MS);
+    expect(h.players).toHaveLength(1);
+    expect(h.entry()).toMatchObject({ visible: false });
+    await advance(1_000); // the clock was first seen moving at the first check
+    expect(h.entry()).toBeNull();
+    unmount();
+    await advance(RETRY_MS);
+    expect(h.players).toHaveLength(2);
+    expect(h.players[0].release).toHaveBeenCalledTimes(1);
+    expect(h.releasedWhileHeld).toBe(0);
+    mountView();
+    expect(h.entry()).toMatchObject({ postId: "a", visible: true });
+  });
+
+  it("a view that comes after the clock moved, and reports no frame, is retired too", async () => {
+    controller.setTarget(A);
+    await advance(START_MS); // playing, with no view: nothing to show it on
+    expect(h.players).toHaveLength(1);
+    const unmount = mountBlankView();
+    await advance(SHOW_MS + 1_000);
+    expect(h.entry()).toBeNull();
+    unmount();
+    await advance(RETRY_MS);
+    expect(h.players).toHaveLength(2);
+    expect(h.releasedWhileHeld).toBe(0);
+  });
+
+  it("a frame that is only late costs nothing", async () => {
+    controller.setTarget(A);
+    await advance(FADE_MS);
+    mountBlankView();
+    await advance(SHOW_MS - 1_000);
+    h.renderFrame(h.entry()!);
+    await advance(START_MS * 2);
+    expect(h.players).toHaveLength(1);
+    expect(h.entry()).toMatchObject({ postId: "a", visible: true });
   });
 });
 
