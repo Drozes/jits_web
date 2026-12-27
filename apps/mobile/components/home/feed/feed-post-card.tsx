@@ -41,7 +41,7 @@ export function FeedPostGone({ postId, height }: { postId: string; height: numbe
 }
 
 /**
- * One highlight post: the poster opens the reel, the names open profiles.
+ * One highlight post: the poster and the text open the reel, the names open profiles.
  * Memoised: the list must not redraw while a video plays or the strip moves.
  */
 export const FeedPostCard = React.memo(function FeedPostCard(props: FeedPostCardProps) {
@@ -73,7 +73,7 @@ export const FeedPostCard = React.memo(function FeedPostCard(props: FeedPostCard
         mediaRef={mediaRef}
         onPosterError={props.onPosterError}
       />
-      <PostInfo post={post} onOpenAthlete={props.onOpenAthlete} />
+      <PostInfo post={post} onOpenAthlete={props.onOpenAthlete} onOpen={() => onOpen(post)} />
     </View>
   );
 });

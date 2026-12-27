@@ -116,6 +116,7 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
             scope={feed.scope}
             onScope={feed.setScope}
             cardsHold={scroll.cardsHold}
+            onHeight={scroll.onHeaderHeight}
           />
         }
         ListEmptyComponent={
@@ -152,6 +153,8 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
           autoplay.onScroll(e);
         }}
         scrollEventThrottle={16}
+        // A resting finger stops the scroll to the top too: never jump under it.
+        onTouchStart={scroll.onDragStart}
         onScrollBeginDrag={(e) => {
           scroll.onDragStart();
           autoplay.onScrollBeginDrag(e);
@@ -172,7 +175,7 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
         onScrollToIndexFailed={scroll.onScrollToIndexFailed}
         {...FEED_LIST_TUNING}
       />
-      <NewHighlightsButton count={feed.newCount} onPress={scroll.showNewest} />
+      <NewHighlightsButton count={scroll.headingStuck ? feed.newCount : 0} onPress={scroll.showNewest} />
     </View>
   );
 }

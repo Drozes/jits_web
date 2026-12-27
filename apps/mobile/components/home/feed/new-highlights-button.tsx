@@ -4,11 +4,14 @@ import { PressableScale } from "@/components/ui/pressable-scale";
 import { usePalette } from "@/lib/theme/palette";
 import { typeStep } from "@/lib/typography";
 import { newHighlightsLabel } from "@/lib/home-feed/copy";
-import { FEED_MAX_FONT_SCALE, newHighlightsTop } from "@/lib/home-feed/layout";
+import { NEW_HIGHLIGHTS_MAX_FONT_SCALE, newHighlightsTop } from "@/lib/home-feed/layout";
 
 /**
  * Floats over the post, just under the stuck day heading, while new posts are
- * held back (ink, never red). Centred, so it stays clear of the NEW mark.
+ * held back (ink, never red). Shown only once that heading is stuck, so it
+ * never covers the strip or the switch. Centred, with its text capped below
+ * the feed's own cap: a two-digit count then stays clear of the post's NEW
+ * mark on a 360 pt screen.
  */
 export function NewHighlightsButton({ count, onPress }: { count: number; onPress: () => void }) {
   const p = usePalette();
@@ -44,7 +47,7 @@ export function NewHighlightsButton({ count, onPress }: { count: number; onPress
             className="font-heading text-surface"
             style={typeStep("body")}
             accessibilityLiveRegion="polite"
-            maxFontSizeMultiplier={FEED_MAX_FONT_SCALE}
+            maxFontSizeMultiplier={NEW_HIGHLIGHTS_MAX_FONT_SCALE}
           >
             {label}
           </Text>

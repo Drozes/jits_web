@@ -28,11 +28,14 @@ export interface HomeTopProps {
   scope: HomeScope;
   onScope: (scope: HomeScope) => void;
   cardsHold: CardsHold;
+  /** The whole block's height: past it, the first day heading is stuck. */
+  onHeight: (height: number) => void;
 }
 
-export function HomeTop({ athlete, cards, focused, nearbyAsk, scope, onScope, cardsHold }: HomeTopProps) {
+export function HomeTop(props: HomeTopProps) {
+  const { athlete, cards, focused, nearbyAsk, scope, onScope, cardsHold, onHeight } = props;
   return (
-    <View>
+    <View testID="home-top" onLayout={(e) => onHeight(e.nativeEvent.layout.height)}>
       <HomeCardsSlot cards={cards} hold={cardsHold} />
       <View testID="home-strip-slot" onLayout={(e) => cardsHold.onStripHeight(e.nativeEvent.layout.height)}>
         <HomeMatStrip athlete={athlete} focused={focused} nearbyAsk={nearbyAsk} />

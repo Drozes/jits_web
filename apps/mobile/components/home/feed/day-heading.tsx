@@ -5,6 +5,7 @@ import { usePalette } from "@/lib/theme/palette";
 import { typeStep } from "@/lib/typography";
 import { dayHeading, sessionLine, sessionLineParts } from "@/lib/home-feed/copy";
 import { DAY_HEADING, FEED_MAX_FONT_SCALE } from "@/lib/home-feed/layout";
+import { measureWidth } from "@/lib/home-feed/measure-width";
 import { useLocalDay } from "@/lib/home-feed/use-local-day";
 
 /** Wider than any date, so the measured copy takes its natural width. */
@@ -13,15 +14,23 @@ const MEASURE_ROOM = 1000;
 /**
  * The long date where it fits on one line, else the short one. The long form is
  * laid out unseen to learn its width; both are one line, so the swap moves
- * nothing.
+ * nothing. Both widths are read before the first paint, so a heading never
+ * shows a long date it is about to shorten.
  */
 function DateLine({ long, short }: { long: string; short: string }) {
   const [room, setRoom] = React.useState(0);
   const [natural, setNatural] = React.useState({ text: "", width: 0 });
   const tooLong = room > 0 && natural.text === long && natural.width > room;
   const style = typeStep("title-l");
+  const roomRef = React.useRef<View>(null);
+  const measureRef = React.useRef<Text>(null);
+  // Later changes (rotation, text size) arrive through onLayout.
+  React.useLayoutEffect(() => {
+    measureWidth(roomRef.current, setRoom);
+    measureWidth(measureRef.current, (width) => setNatural({ text: long, width }));
+  }, [long]);
   return (
-    <View onLayout={(e) => setRoom(e.nativeEvent.layout.width)} testID="home-session-date">
+    <View ref={roomRef} onLayout={(e) => setRoom(e.nativeEvent.layout.width)} testID="home-session-date">
       <Text
         className="font-heading text-ink"
         style={style}
@@ -39,6 +48,7 @@ function DateLine({ long, short }: { long: string; short: string }) {
         >
           <Text
             key={long}
+            ref={measureRef}
             testID="home-session-date-measure"
             className="font-heading"
             style={style}
@@ -85,8 +95,10 @@ export function DayHeading({ session }: { session: HomeSession }) {
         {/* One line each: the heading may sit above the reader, so "Today"
             becoming a date must not change its height. */}
         <DateLine long={day} short={dayHeading(session.day, now, "short")} />
-        {/* The gym name gives way; the count is never the part that is cut. */}
-        <View style={{ flexDirection: "row" }}>
+        {/* The gym name gives way; the count is never the part that is cut.
+            A dot of its own, with the same gap on both sides: a cut name ends
+            short of its box, and a comma would float after it. */}
+        <View style={{ flexDirection: "row", columnGap: 6 }}>
           {gym ? (
             <Text
               testID="home-session-gym"
@@ -98,6 +110,17 @@ export function DayHeading({ session }: { session: HomeSession }) {
               {gym}
             </Text>
           ) : null}
+          {gym ? (
+            <Text
+              testID="home-session-dot"
+              className="font-body text-ink-2"
+              style={[lineStyle, { flexShrink: 0 }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={FEED_MAX_FONT_SCALE}
+            >
+              ·
+            </Text>
+          ) : null}
           <Text
             testID="home-session-count"
             className="font-body text-ink-2"
@@ -105,7 +128,7 @@ export function DayHeading({ session }: { session: HomeSession }) {
             numberOfLines={1}
             maxFontSizeMultiplier={FEED_MAX_FONT_SCALE}
           >
-            {gym ? `, ${count}` : count}
+            {count}
           </Text>
         </View>
       </View>

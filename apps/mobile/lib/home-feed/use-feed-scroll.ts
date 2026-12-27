@@ -8,13 +8,21 @@
  * height: the feed store holds new posts and keeps gone posts' places, and
  * the cards on top keep their slot while the reader is past them.
  *
+ * The "new highlights" button waits for a stuck day heading: the reader is at
+ * or past the end of the list header (cards, strip, switch).
+ *
  * The cards' hold starts once the reader is fully past the block. Scrolling
  * back over its edge does not end it (a held change would make the list
  * jump). It ends at the top, on a touch inside the block, or when a card
  * changes while part of the block is on screen.
  */
 import * as React from "react";
-import { type NativeScrollEvent, type NativeSyntheticEvent, type SectionList } from "react-native";
+import {
+  useWindowDimensions,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type SectionList,
+} from "react-native";
 import type { HomePost } from "@jits/shared/api/home-feed";
 import { useReduceMotion } from "@/lib/motion";
 import type { SessionSection } from "./feed-model";
@@ -22,6 +30,11 @@ import { AT_TOP_OFFSET, type HomeFeed } from "./use-home-feed";
 
 /** Our animated scroll to the top that never reports arriving is finished after this. */
 export const TOP_LATCH_MS = 1500;
+/**
+ * From further than this many screens, the way to the top is a jump: an
+ * animated scroll outruns the rows being drawn and shows a blank list.
+ */
+const FAR_SCREENS = 2;
 /** Unmeasured posts are approached by estimate, this many tries at most. */
 const SCROLL_TRIES = 8;
 
@@ -49,6 +62,7 @@ const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() 
 export function useFeedScroll(feed: HomeFeed) {
   const listRef = React.useRef<SectionList<HomePost, SessionSection>>(null);
   const reduceMotion = useReduceMotion();
+  const { height: screenHeight } = useWindowDimensions();
   const latest = React.useRef(feed);
   latest.current = feed;
   /** Set while our own scroll to the top runs. */
@@ -56,6 +70,8 @@ export function useFeedScroll(feed: HomeFeed) {
   const lastY = React.useRef(0);
   const failed = React.useRef<FailedScroll | null>(null);
   const [held, setHeld] = React.useState(false);
+  const [headingStuck, setHeadingStuck] = React.useState(false);
+  const headerHeight = React.useRef(0);
   const cardsHeight = React.useRef(0);
   const stripHeight = React.useRef(0);
   /**
@@ -63,6 +79,15 @@ export function useFeedScroll(feed: HomeFeed) {
    * stands for it, so a card arriving near the top is not held back.
    */
   const cardsEdge = React.useCallback(() => cardsHeight.current || stripHeight.current, []);
+
+  const judgeHeading = React.useCallback(() => setHeadingStuck(lastY.current >= headerHeight.current), []);
+  const onHeaderHeight = React.useCallback(
+    (height: number) => {
+      headerHeight.current = height;
+      judgeHeading();
+    },
+    [judgeHeading],
+  );
 
   const judgeCards = React.useCallback(() => {
     if (lastY.current <= AT_TOP_OFFSET) setHeld(false);
@@ -98,10 +123,11 @@ export function useFeedScroll(feed: HomeFeed) {
   const arrive = React.useCallback(() => {
     release();
     lastY.current = 0;
+    judgeHeading();
     judgeCards();
     latest.current.setAtTop(true);
     latest.current.showNew();
-  }, [release, judgeCards]);
+  }, [release, judgeHeading, judgeCards]);
 
   const onScroll = React.useCallback(
     (e: ScrollEvent) => {
@@ -111,10 +137,11 @@ export function useFeedScroll(feed: HomeFeed) {
         arrive();
         return;
       }
+      judgeHeading();
       judgeCards();
       latest.current.setAtTop(atTop);
     },
-    [arrive, judgeCards],
+    [arrive, judgeHeading, judgeCards],
   );
 
   // Scrolled back to the top by hand.
@@ -148,8 +175,8 @@ export function useFeedScroll(feed: HomeFeed) {
       if (lastY.current > AT_TOP_OFFSET) scrollToTop(false);
       arrive();
     }, TOP_LATCH_MS);
-    scrollToTop(true);
-  }, [release, arrive, scrollToTop]);
+    scrollToTop(lastY.current <= screenHeight * FAR_SCREENS);
+  }, [release, arrive, scrollToTop, screenHeight]);
 
   const onScrollToIndexFailed = React.useCallback((info: FailedScroll) => {
     failed.current = info;
@@ -186,7 +213,9 @@ export function useFeedScroll(feed: HomeFeed) {
     listRef,
     onScroll,
     onSettle,
-    /** A finger on the list ends our own scroll. */
+    onHeaderHeight,
+    headingStuck,
+    /** A finger on the list, dragging or resting, ends our own scroll. */
     onDragStart: release,
     /** The iOS status bar tap has scrolled to the top. */
     onStatusBarTop: arrive,

@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Mobile: polish on the new Home (spec `specs/home-feed/spec.md` 5.1, 5.3)
+
+- A cut gym name in a day heading no longer leaves a comma floating after a gap: a middle dot parts the name and the count. VoiceOver reads the same sentence as before.
+- The "new highlights" button shows only once a day heading is stuck, so it never covers the On the mat strip or the For you / My gym switch, and its text stops growing at 1.3, clear of the NEW mark.
+- Pressing it from more than two screens down jumps to the top instead of scrolling there, which showed a blank list for a moment. A finger resting on the list now also stops the scroll, so the list never jumps under it.
+- A day heading whose long date does not fit shows the short one from its first paint.
+- Tapping a post's text opens the reel, as the cover does. Names still open profiles.
+
 ### Mobile: five visual faults on the new Home (spec `specs/home-feed/spec.md` 5.1, 5.2)
 
 **Fixed** (all behind `get_home_flags().feed`, before release)

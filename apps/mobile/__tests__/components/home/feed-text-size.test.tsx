@@ -20,7 +20,12 @@ import { FeedPostCard, FeedPostGone } from "@/components/home/feed/feed-post-car
 import { FeedEmpty, FeedFooter } from "@/components/home/feed/feed-states";
 import { NewHighlightsButton } from "@/components/home/feed/new-highlights-button";
 import { dayHeading } from "@/lib/home-feed/copy";
-import { dayHeadingHeight, FEED_MAX_FONT_SCALE, newHighlightsTop } from "@/lib/home-feed/layout";
+import {
+  dayHeadingHeight,
+  FEED_MAX_FONT_SCALE,
+  NEW_HIGHLIGHTS_MAX_FONT_SCALE,
+  newHighlightsTop,
+} from "@/lib/home-feed/layout";
 import { STRIP_MAX_FONT_SCALE } from "@/lib/home-mat/layout";
 import { TEXT_STEPS } from "@/lib/typography";
 import { homePost } from "../../support/home-feed";
@@ -117,14 +122,25 @@ describe("the session line", () => {
     expect(gym.props.children).toBe("A Very Long Gym Name");
     expect(style(gym).flexShrink).toBe(1);
     expect(gym.props.numberOfLines).toBe(1);
-    expect(count.props.children).toBe(", 13 highlights");
+    expect(count.props.children).toBe("13 highlights");
     expect(style(count).flexShrink).toBe(0);
     expect(count.props.numberOfLines).toBe(1);
+  });
+
+  it("parts the two with a dot and the same gap on both sides, not a comma a cut name would leave floating", () => {
+    const s = render(<DayHeading session={session({ id: "a", gym: "A Very Long Gym Name", highlights: 13 })} />);
+    const dot = s.getByTestId("home-session-dot", hidden);
+    expect(dot.props.children).toBe("\u00b7");
+    expect(style(dot).flexShrink).toBe(0);
+    expect(style(dot.parent!.parent!).columnGap).toBe(6);
+    // VoiceOver still hears one sentence with a comma.
+    expect(s.getByLabelText(/\. A Very Long Gym Name, 13 highlights$/)).toBeTruthy();
   });
 
   it("is the count alone with no gym", () => {
     const s = render(<DayHeading session={session({ id: "a", gym: null, highlights: 2 })} />);
     expect(s.queryByTestId("home-session-gym")).toBeNull();
+    expect(s.queryByTestId("home-session-dot", hidden)).toBeNull();
     expect(s.getByTestId("home-session-count").props.children).toBe("2 highlights");
   });
 });
@@ -178,6 +194,13 @@ it("sets the two faces side by side with a gap, neither over the other", () => {
     .findAll((n: Node) => (n.type as unknown) === "View")
     .flatMap((n: Node) => Object.entries(style(n)).filter(([key]) => /^margin/.test(key)));
   expect(margins.filter(([, value]) => (value as number) < 0)).toEqual([]);
+});
+
+it("stops the button's text before the feed's, so two digits stay clear of the NEW mark", () => {
+  mockFontScale = 3.1;
+  const s = render(<NewHighlightsButton count={88} onPress={noop} />);
+  expect(NEW_HIGHLIGHTS_MAX_FONT_SCALE).toBe(1.3);
+  expect(s.getByText("88 new highlights").props.maxFontSizeMultiplier).toBe(1.3);
 });
 
 describe.each([0.82, 1, 1.4, 3.1])("the new highlights button at text size %s", (fontScale) => {

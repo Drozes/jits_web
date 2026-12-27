@@ -8,6 +8,8 @@ import { TEXT_STEPS } from "@/lib/typography";
 
 /** Text in the feed stops growing here (Dynamic Type). */
 export const FEED_MAX_FONT_SCALE = STRIP_MAX_FONT_SCALE;
+/** The floating "new highlights" button stops sooner, clear of the NEW mark. */
+export const NEW_HIGHLIGHTS_MAX_FONT_SCALE = 1.3;
 
 export const DAY_HEADING = {
   paddingTop: 12,

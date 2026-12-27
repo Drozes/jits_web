@@ -1025,6 +1025,7 @@ Rule (the on-media contrast rule, WP7): on-media text sits only on `on-media-bad
 
 - 10px is the floor (`palette.ts:28`: `text3` is for "labels only, mono 10px and up"). WP5 lifted the thirteen 8 and 9px sites the October audit found (R3 A1-3): only the CountPill digit (9px) and the pinned launch-splash sizes fall outside the scale.
 - Fixed-height chrome caps Dynamic Type: `maxFontSizeMultiplier={1.3}` on CountPill, OutlineAction (`MAX_SCALE`), the header status chip and the header rating (`HEADER_ELO_MAX_FONT_SCALE`); the BrandHeader wordmark is capped at 1. Everything else scales.
+- The new Home's feed and On the mat strip cap their text at 1.4 (`FEED_MAX_FONT_SCALE`, the strip's `STRIP_MAX_FONT_SCALE`). Past that, post titles broke inside names and one post filled the screen; the capped strip keeps a fixed height, and a day heading's height follows from the text size alone, so the "new highlights" button can be placed under it. That button's own text stops at 1.3 (`NEW_HIGHLIGHTS_MAX_FONT_SCALE`), so a two-digit count stays clear of the post's NEW mark on a 360 pt screen.
 - The smallest tappable text is "Not now" (10px `ink-3` underlined mono, `practice-offer-card.tsx:50-57`); check it at large Dynamic Type sizes (R3 A1-5).
 
 ### Touch targets

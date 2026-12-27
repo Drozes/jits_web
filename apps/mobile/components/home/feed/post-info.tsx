@@ -2,6 +2,7 @@ import { Pressable, Text, View } from "react-native";
 import type { HomeAthlete, HomePost } from "@jits/shared/api/home-feed";
 import { Avatar } from "@/components/ui/avatar";
 import { DeltaChip } from "@/components/ui/elo-system/delta-chip";
+import { StatePressable } from "@/components/ui/state-pressable";
 import { usePalette } from "@/lib/theme/palette";
 import { typeStep } from "@/lib/typography";
 import { methodText, titleParts } from "@/lib/home-feed/copy";
@@ -48,6 +49,8 @@ function Faces({ athletes }: { athletes: [HomeAthlete, HomeAthlete] }) {
 export interface PostInfoProps {
   post: HomePost;
   onOpenAthlete: (athleteId: string) => void;
+  /** Opens the reel, as the cover does. */
+  onOpen: () => void;
 }
 
 /**
@@ -56,7 +59,7 @@ export interface PostInfoProps {
  * ignores its label inside a labelled paragraph. The row's padding (cancelled
  * by its margin, so nothing moves) keeps the slop inside a parent's bounds.
  */
-function TitleLine({ post, onOpenAthlete }: PostInfoProps) {
+function TitleLine({ post, onOpenAthlete }: Pick<PostInfoProps, "post" | "onOpenAthlete">) {
   const style = typeStep("subhead");
   const parts = titleParts(post);
   const names = parts.filter((part) => part.athleteId);
@@ -111,14 +114,24 @@ function TitleLine({ post, onOpenAthlete }: PostInfoProps) {
   );
 }
 
-/** Title, method and time, and the viewer's own rating change on their own post. */
-export function PostInfo({ post, onOpenAthlete }: PostInfoProps) {
+/**
+ * Title, method and time, and the viewer's own rating change on their own post.
+ * A tap anywhere but a name opens the reel; VoiceOver already has the cover for
+ * that, so the row is no stop of its own.
+ */
+export function PostInfo({ post, onOpenAthlete, onOpen }: PostInfoProps) {
   const p = usePalette();
   const method = methodText(post);
   const delta = post.ownEloDelta;
   const deltaColor = delta == null ? p.text3 : delta > 0 ? p.win : delta === 0 ? p.text3 : post.outcome === "draw" ? p.amber : p.loss;
   return (
-    <View style={{ flexDirection: "row", gap: 10, padding: 12 }}>
+    <StatePressable
+      dim
+      accessible={false}
+      onPress={onOpen}
+      style={{ flexDirection: "row", gap: 10, padding: 12 }}
+      testID={`home-post-info-${post.id}`}
+    >
       <Faces athletes={post.athletes} />
       <View style={{ flex: 1, gap: 4 }}>
         <TitleLine post={post} onOpenAthlete={onOpenAthlete} />
@@ -146,6 +159,6 @@ export function PostInfo({ post, onOpenAthlete }: PostInfoProps) {
           ) : null}
         </View>
       </View>
-    </View>
+    </StatePressable>
   );
 }

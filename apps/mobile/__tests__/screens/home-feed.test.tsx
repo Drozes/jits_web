@@ -194,6 +194,7 @@ import { markReelWatched } from "@/lib/highlight/reel-seen";
 import { runHighlightStoreResets } from "@/lib/highlight/reset-registry";
 import { HOME_FLAGS_WAIT_MS, homeFlagsStorageKey } from "@/lib/home-feed/use-home-flags";
 import { FEED_EMPTY_PAGES, getFeedState } from "@/lib/home-feed/feed-store";
+import { TOP_LATCH_MS } from "@/lib/home-feed/use-feed-scroll";
 import { FEED_POLL_MS } from "@/lib/home-feed/use-home-feed";
 import { useArenaMatchScreen } from "@/lib/arena/arena-store";
 import { notifyHighlightsChanged } from "@/lib/highlight/highlight-store";
@@ -388,8 +389,8 @@ describe("the new Home", () => {
     const s = await renderHome();
     const heading = s.getByLabelText("Saturday, December 19. 10th Planet Etobicoke, 3 highlights");
     const lines = within(heading).UNSAFE_getAllByType(Text).map((t) => t.props.numberOfLines);
-    // The date, its unseen measured copy, the gym name and the count.
-    expect(lines).toEqual([1, 1, 1, 1]);
+    // The date, its unseen measured copy, the gym name, the dot and the count.
+    expect(lines).toEqual([1, 1, 1, 1, 1]);
   });
 
   it("holds the cards' slot at its height while the reader is past it", async () => {
@@ -514,6 +515,39 @@ describe("new posts while reading", () => {
     scrollTo(s, 0);
     expect(postIds(s)).toEqual(["n", "a", "c"]);
     expect(s.queryByTestId("home-new-highlights")).toBeNull();
+  });
+
+  it("offer no button until the day heading is stuck, so it never covers the strip or the switch", async () => {
+    const s = await renderHome();
+    fireEvent(s.getByTestId("home-top"), "layout", { nativeEvent: { layout: { height: 300, width: 390, x: 0, y: 0 } } });
+    scrollTo(s, 200);
+    mockFeed.mockImplementation(() => page({ posts: [N, A, C] }));
+    await refocus();
+    // Held all the same: only the button waits.
+    expect(postIds(s)).toEqual(["a", "c"]);
+    expect(s.queryByTestId("home-new-highlights")).toBeNull();
+    scrollTo(s, 300);
+    expect(s.getByLabelText("1 new highlight")).toBeTruthy();
+    scrollTo(s, 100);
+    expect(s.queryByTestId("home-new-highlights")).toBeNull();
+  });
+
+  it("are not jumped to under a finger that rests on the list during the scroll up", async () => {
+    const s = await renderHome();
+    scrollTo(s, 600);
+    mockFeed.mockImplementation(() => page({ posts: [N, A, C] }));
+    await refocus();
+    jest.useFakeTimers({ doNotFake: ["Date", "setImmediate"] });
+    try {
+      await act(async () => void fireEvent.press(s.getByTestId("home-new-highlights")));
+      // A touch with no drag: it stops the native scroll and must end ours.
+      fireEvent(list(s), "touchStart");
+      await act(async () => void jest.advanceTimersByTime(TOP_LATCH_MS + 100));
+      expect(postIds(s)).toEqual(["a", "c"]);
+      expect(s.getByLabelText("1 new highlight")).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("appear when the reader scrolls back to the top themselves", async () => {

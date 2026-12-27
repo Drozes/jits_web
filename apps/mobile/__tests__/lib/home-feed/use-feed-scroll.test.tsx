@@ -1,4 +1,5 @@
 /** The list's programmatic scrolls: posts not yet measured, and the way to the top. */
+import { Dimensions } from "react-native";
 import { act, renderHook } from "@testing-library/react-native";
 import { TOP_LATCH_MS, useFeedScroll } from "@/lib/home-feed/use-feed-scroll";
 import { groupSessions } from "@/lib/home-feed/feed-model";
@@ -97,11 +98,52 @@ describe("the way to the newest", () => {
     expect(feed.showNew).not.toHaveBeenCalled();
   });
 
+  it("jumps, with nothing animated, from more than two screens down", () => {
+    const { hook, scrollTo, feed } = setup();
+    act(() => hook.result.current.onScroll(at(Dimensions.get("window").height * 2 + 1)));
+    act(() => hook.result.current.showNewest());
+    expect(scrollTo).toHaveBeenLastCalledWith({ x: 0, y: 0, animated: false });
+    // Still nothing is added until the list says it is there.
+    expect(feed.showNew).not.toHaveBeenCalled();
+    act(() => hook.result.current.onScroll(at(0)));
+    expect(feed.showNew).toHaveBeenCalledTimes(1);
+  });
+
+  it("animates from two screens down or less", () => {
+    const { hook, scrollTo } = setup();
+    act(() => hook.result.current.onScroll(at(Dimensions.get("window").height * 2)));
+    act(() => hook.result.current.showNewest());
+    expect(scrollTo).toHaveBeenLastCalledWith({ x: 0, y: 0, animated: true });
+  });
+
   it("applies at once for a reader already at the top", () => {
     const { hook, feed, scrollTo } = setup();
     act(() => hook.result.current.showNewest());
     expect(feed.showNew).toHaveBeenCalledTimes(1);
     expect(scrollTo).not.toHaveBeenCalled();
+  });
+});
+
+describe("the stuck day heading", () => {
+  it("is not stuck until the reader is at or past the end of the list header", () => {
+    const { hook } = setup();
+    act(() => hook.result.current.onHeaderHeight(300));
+    expect(hook.result.current.headingStuck).toBe(false);
+    act(() => hook.result.current.onScroll(at(299)));
+    expect(hook.result.current.headingStuck).toBe(false);
+    act(() => hook.result.current.onScroll(at(300)));
+    expect(hook.result.current.headingStuck).toBe(true);
+    act(() => hook.result.current.onScroll(at(0)));
+    expect(hook.result.current.headingStuck).toBe(false);
+  });
+
+  it("is judged again when the header's height changes", () => {
+    const { hook } = setup();
+    act(() => hook.result.current.onHeaderHeight(200));
+    act(() => hook.result.current.onScroll(at(300)));
+    expect(hook.result.current.headingStuck).toBe(true);
+    act(() => hook.result.current.onHeaderHeight(400));
+    expect(hook.result.current.headingStuck).toBe(false);
   });
 });
 
