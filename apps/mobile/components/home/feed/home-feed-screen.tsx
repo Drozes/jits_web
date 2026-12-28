@@ -66,7 +66,7 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
   });
 
   const [refreshing, setRefreshing] = React.useState(false);
-  const { refresh, loadMore } = feed;
+  const { refresh, pull, loadMore } = feed;
   const { refresh: refreshSummary, refreshActiveMatch } = cards;
   const onRefresh = React.useCallback(() => {
     setRefreshing(true);
@@ -74,8 +74,8 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
     refreshActiveMatch();
     // The bell sits in this screen's header: a pull refreshes it too.
     requestBellRefresh();
-    void refresh({ signal: true }).finally(() => setRefreshing(false));
-  }, [refresh, refreshSummary, refreshActiveMatch]);
+    void pull().finally(() => setRefreshing(false));
+  }, [pull, refreshSummary, refreshActiveMatch]);
 
   const onOpenAthlete = React.useCallback((id: string) => router.push(`/athlete/${id}`), [router]);
   const { open, registerNode, hiddenPostId } = viewer;

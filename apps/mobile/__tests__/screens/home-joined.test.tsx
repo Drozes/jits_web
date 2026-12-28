@@ -73,6 +73,9 @@ jest.mock("expo-location", () => ({
 }));
 
 // ---- network ----
+let mockFeedDown = false;
+let mockMatDown = false;
+const REFUSED = { data: null, error: { message: "boom" } };
 let mockFlags = { feed: true, autoplay: true, nearby_ask: true };
 const mockRpc = jest.fn();
 jest.mock("@/lib/supabase/client", () => ({
@@ -80,8 +83,8 @@ jest.mock("@/lib/supabase/client", () => ({
     rpc: (name: string, args?: Record<string, unknown>) => {
       mockRpc(name, args);
       if (name === "get_home_flags") return Promise.resolve({ data: mockFlags, error: null });
-      if (name === "get_home_feed") return Promise.resolve({ data: mockPage(), error: null });
-      if (name === "get_home_mat") return Promise.resolve({ data: mockMat(), error: null });
+      if (name === "get_home_feed") return Promise.resolve(mockFeedDown ? REFUSED : { data: mockPage(), error: null });
+      if (name === "get_home_mat") return Promise.resolve(mockMatDown ? REFUSED : { data: mockMat(), error: null });
       return Promise.resolve({ data: null, error: { code: "PGRST202", message: "missing" } });
     },
     storage: {
@@ -175,6 +178,7 @@ import { __resetBlocksForTests } from "@/lib/moderation/block-store";
 import { captureAppState } from "../support/app-state";
 import { fakePlayers, fakeVideoOptions, resetFakeVideo } from "../support/fake-expo-video";
 import { rawPage } from "../support/home-feed";
+import RNToast from "react-native-toast-message";
 
 const mockPage = () =>
   rawPage({
@@ -262,6 +266,8 @@ beforeEach(async () => {
   homeFocused = true;
   mockFlags = { feed: true, autoplay: true, nearby_ask: true };
   mockPeople = [ALFRED];
+  mockFeedDown = false;
+  mockMatDown = false;
   (native.measureInWindow as jest.Mock).mockImplementation(function (
     this: { props: { children?: React.ReactNode } },
     done: (x: number, y: number, width: number, height: number) => void,
@@ -408,4 +414,25 @@ it("the strip keeps one height from loading through the ask and Not now", async 
   await advance(200);
   expect(screen.getByTestId("home-mat-nobody")).toBeTruthy();
   expect(stripHeightNow(screen)).toBe(first);
+});
+
+it("says a failed pull once, and nothing when only the strip's own read fails", async () => {
+  jest.spyOn(console, "error").mockImplementation(() => {});
+  const show = jest.spyOn(RNToast, "show").mockImplementation(() => {});
+  const screen = await renderHome();
+  const pull = async () => {
+    await act(async () => void screen.getByTestId("home-feed").props.refreshControl.props.onRefresh());
+    await advance(200);
+  };
+  mockMatDown = true;
+  await advance(70_000); // the strip's poll fails
+  await pull();
+  expect(rpcNames().filter((n) => n === "get_home_mat").length).toBeGreaterThan(1);
+  expect(show).not.toHaveBeenCalled();
+  mockFeedDown = true;
+  await advance(70_000); // both polls fail, quietly
+  expect(show).not.toHaveBeenCalled();
+  await pull();
+  expect(show.mock.calls.map(([p]) => p.text1)).toEqual(["Could not refresh"]);
+  show.mockRestore();
 });

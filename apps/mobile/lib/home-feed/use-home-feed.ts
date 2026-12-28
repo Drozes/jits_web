@@ -15,8 +15,10 @@ import { isPublicSeenLocally, subscribePublicSeen } from "@/lib/highlight/use-pu
 import { isOwnSeen, subscribeOwnSeen } from "@/lib/highlight/own-seen";
 import { useBlockState } from "@/lib/moderation/block-store";
 import { countNewPosts, groupSessions, isPostBlocked, visiblePosts } from "./feed-model";
+import { hideRefreshFailed, showRefreshFailed } from "./refresh-notice";
 import {
   applyHeld,
+  getFeedState,
   getRememberedScope,
   loadMoreFeed,
   refreshFeed,
@@ -65,12 +67,22 @@ export function useHomeFeed(athleteId: string) {
   );
 
   const refresh = React.useCallback(
-    (options?: { signal?: boolean }) => {
+    async (options?: { signal?: boolean }) => {
       setFeedAtTop(athleteId, scopeRef.current, atTopRef.current);
-      return refreshFeed(athleteId, scopeRef.current, options);
+      const outcome = await refreshFeed(athleteId, scopeRef.current, options);
+      if (outcome === "read") hideRefreshFailed();
+      return outcome;
     },
     [athleteId],
   );
+
+  // A pull the reader asked for. Every other read fails quietly, and with no
+  // posts the list's own error panel says it.
+  const pull = React.useCallback(async () => {
+    const pulled = scopeRef.current;
+    if ((await refresh({ signal: true })) !== "failed") return;
+    if (getFeedState(athleteId, pulled).posts.length > 0) showRefreshFailed();
+  }, [athleteId, refresh]);
 
   // First read, and each scope's own.
   React.useEffect(() => {
@@ -154,6 +166,7 @@ export function useHomeFeed(athleteId: string) {
     setAtTop,
     isUnseen,
     refresh,
+    pull,
     loadMore: React.useCallback(() => loadMoreFeed(athleteId, scopeRef.current), [athleteId]),
     showNew: React.useCallback(() => applyHeld(athleteId, scopeRef.current), [athleteId]),
     resignPoster: React.useCallback(

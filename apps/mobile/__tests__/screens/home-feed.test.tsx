@@ -4,7 +4,8 @@
  * both scopes, sign-out and the two seams (strip, silent playback).
  */
 import * as React from "react";
-import { AppState, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, AppState, StyleSheet, Text, View } from "react-native";
+import RNToast from "react-native-toast-message";
 import { act, fireEvent, render, within } from "@testing-library/react-native";
 
 const mockPush = jest.fn();
@@ -205,6 +206,7 @@ import { notifyHighlightsChanged } from "@/lib/highlight/highlight-store";
 import { closeBell, openBell, registerBellHost } from "@/lib/notifications/bell-store";
 import { __resetBlocksForTests } from "@/lib/moderation/block-store";
 import { captureAppState } from "../support/app-state";
+import { __resetToastTrackingForTests, toast, Toaster } from "@/components/ui/toast";
 import { rawPage, type RawPageSpec, type RawPostSpec } from "../support/home-feed";
 
 const page = (spec: RawPageSpec) => Promise.resolve({ data: rawPage(spec), error: null });
@@ -1180,5 +1182,174 @@ describe("large text, touch targets and covers", () => {
     await settle();
     expect(mockSign).toHaveBeenCalledTimes(1);
     mockSign.mockImplementation(async (keys) => keys.map((k) => `https://signed/${k}`));
+  });
+});
+
+describe("a failed pull to refresh", () => {
+  const SAID = "Could not refresh. Check your connection and try again.";
+  const refused = () => Promise.resolve({ data: null, error: { message: "boom" } });
+  const offline = () => Promise.reject(new TypeError("Network request failed"));
+  const summary = () => jest.requireMock("@jits/shared/api/queries").getDashboardSummary as jest.Mock;
+  let show: jest.SpyInstance;
+  let hide: jest.SpyInstance;
+  let said: jest.SpyInstance;
+
+  beforeEach(() => {
+    __resetToastTrackingForTests();
+    show = jest.spyOn(RNToast, "show").mockImplementation(() => {});
+    hide = jest.spyOn(RNToast, "hide").mockImplementation(() => {});
+    said = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => {});
+    // Already a mock in React Native's setup: its calls outlive a restore.
+    said.mockClear();
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    mockFeed.mockImplementation(() => page({ posts: [B, A, C] }));
+  });
+
+  const shown = () => show.mock.calls.map(([params]) => params.text1 as string);
+  async function pull(s: Screen) {
+    await act(async () => void list(s).props.refreshControl.props.onRefresh());
+    await settle();
+  }
+
+  it.each([
+    ["the server refuses", refused],
+    ["there is no network", offline],
+  ])("is said once, seen and heard, when %s; the posts stay as they were", async (_name, answer) => {
+    const s = await renderHome();
+    // Every drawn node's place in the tree, its style and its words.
+    type Node = string | { type: string; props: { style?: unknown }; children: Node[] | null };
+    const drawn = (n: Node): unknown => (typeof n === "string" ? n : [n.type, n.props.style, n.children?.map(drawn)]);
+    const before = drawn(s.toJSON() as unknown as Node);
+    mockFeed.mockImplementation(answer);
+    await pull(s);
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(show).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "error", text1: "Could not refresh", text2: "Check your connection and try again." }),
+    );
+    expect(said.mock.calls).toEqual([[SAID]]);
+    expect(postIds(s)).toEqual(["b", "a", "c"]);
+    // Nothing in the list changed, so nothing above the reader changed height.
+    expect(drawn(s.toJSON() as unknown as Node)).toEqual(before);
+    expect(list(s).props.refreshControl.props.refreshing).toBe(false);
+  });
+
+  it("is said when the pull joins a background read already on its way", async () => {
+    const s = await renderHome();
+    let answer: (v: unknown) => void = () => {};
+    mockFeed.mockImplementation(() => new Promise((r) => (answer = r)));
+    await act(async () => app.returnToApp());
+    await act(async () => void list(s).props.refreshControl.props.onRefresh());
+    await act(async () => answer({ data: null, error: { message: "boom" } }));
+    // The read the pull asked for, after the one it joined.
+    await act(async () => answer({ data: null, error: { message: "boom" } }));
+    await settle();
+    expect(shown()).toEqual(["Could not refresh"]);
+  });
+
+  it("says nothing when a background read fails: focus, the timer, the foreground", async () => {
+    jest.useFakeTimers({ doNotFake: ["Date", "setImmediate"] });
+    try {
+      const s = await renderHome();
+      mockFeed.mockImplementation(refused);
+      const before = mockFeed.mock.calls.length;
+      await refocus();
+      mockNow += FEED_POLL_MS;
+      await act(async () => void jest.advanceTimersByTime(FEED_POLL_MS));
+      await settle();
+      await act(async () => app.returnToApp());
+      await act(async () => notifyHighlightsChanged());
+      await settle();
+      expect(mockFeed.mock.calls.length).toBeGreaterThanOrEqual(before + 4);
+      expect(show).not.toHaveBeenCalled();
+      s.unmount();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("says nothing when the pull works", async () => {
+    const s = await renderHome();
+    await pull(s);
+    expect(show).not.toHaveBeenCalled();
+  });
+
+  it("leaves it to the error panel when there are no posts", async () => {
+    mockFeed.mockImplementation(refused);
+    const s = await renderHome();
+    await pull(s);
+    expect(s.getByText("Could not load highlights.")).toBeTruthy();
+    expect(show).not.toHaveBeenCalled();
+  });
+
+  it("goes away on the next read that works", async () => {
+    const s = await renderHome();
+    mockFeed.mockImplementation(refused);
+    await pull(s);
+    // Another failure leaves it up.
+    await act(async () => app.returnToApp());
+    await settle();
+    expect(hide).not.toHaveBeenCalled();
+    mockFeed.mockImplementation(() => page({ posts: [B, A, C] }));
+    await act(async () => app.returnToApp());
+    await settle();
+    expect(hide).toHaveBeenCalledTimes(1);
+  });
+
+  it("never takes another toast with it, and a skipped read is not a success", async () => {
+    const s = await renderHome();
+    mockFeed.mockImplementation(refused);
+    await pull(s);
+    // Inside the throttle: nothing is read.
+    await act(async () => void mockFocusCallbacks[mockFocusCallbacks.length - 1]()?.());
+    await settle();
+    expect(hide).not.toHaveBeenCalled();
+    act(() => toast.info("Something else"));
+    mockFeed.mockImplementation(() => page({ posts: [B, A, C] }));
+    await act(async () => app.returnToApp());
+    await settle();
+    expect(hide).not.toHaveBeenCalled();
+  });
+
+  it("does not stack over repeated pulls", async () => {
+    show.mockRestore();
+    const s = await renderHome();
+    const host = render(<Toaster />);
+    mockFeed.mockImplementation(refused);
+    await pull(s);
+    await pull(s);
+    await pull(s);
+    expect(host.getAllByTestId("toast-error").filter((n) => typeof n.type === "string")).toHaveLength(1);
+    host.unmount();
+  });
+
+  // The pull re-reads the cards' summary too, which has a message of its own.
+  it("is the one message when the summary fails on the same pull, after the feed", async () => {
+    const s = await renderHome();
+    let fail: (e: Error) => void = () => {};
+    summary().mockImplementationOnce(() => new Promise((_r, reject) => (fail = reject)));
+    mockFeed.mockImplementation(refused);
+    await pull(s);
+    await act(async () => fail(new Error("Failed to load dashboard")));
+    await settle();
+    expect(shown()).toEqual(["Could not refresh"]);
+  });
+
+  it("takes the summary's place when the summary failed first", async () => {
+    const s = await renderHome();
+    let answer: (v: unknown) => void = () => {};
+    summary().mockImplementationOnce(() => Promise.reject(new Error("Failed to load dashboard")));
+    mockFeed.mockImplementation(() => new Promise((r) => (answer = r)));
+    await act(async () => void list(s).props.refreshControl.props.onRefresh());
+    await settle();
+    await act(async () => answer({ data: null, error: { message: "boom" } }));
+    await settle();
+    expect(shown()).toEqual(["Could not load dashboard", "Could not refresh"]);
+  });
+
+  it("leaves the summary's message alone when the feed read works", async () => {
+    const s = await renderHome();
+    summary().mockImplementationOnce(() => Promise.reject(new Error("Failed to load dashboard")));
+    await pull(s);
+    expect(shown()).toEqual(["Could not load dashboard"]);
   });
 });

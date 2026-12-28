@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Mobile: a failed pull to refresh says so (spec `specs/home-feed/spec.md` 5.3)
+
+**Fixed** (all behind `get_home_flags().feed`, before release)
+- A pull to refresh that fails with posts on Home now shows one short, announced "Could not refresh" toast that goes away by itself or on the next successful read, while background reads stay quiet (`apps/mobile/lib/home-feed/refresh-notice.ts`).
+
 ### Mobile: a looping feed video keeps its one restart (spec `specs/home-feed/spec.md` 5.4)
 
 **Fixed** (behind `get_home_flags().feed`, before release)

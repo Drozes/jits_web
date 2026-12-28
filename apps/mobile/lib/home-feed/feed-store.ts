@@ -80,13 +80,16 @@ const EMPTY: FeedState = {
   kept: NONE,
 };
 
+/** How a re-read ended. "none": nothing was asked, or the answer no longer counts. */
+export type ReadOutcome = "read" | "failed" | "none";
+
 interface Feed {
   state: FeedState;
   atTop: boolean;
   /** Bumped whenever the list is replaced: an older page read is dropped. */
   epoch: number;
   lastReadAt: number;
-  inflight: Promise<void> | null;
+  inflight: Promise<ReadOutcome> | null;
   more: Promise<HomePost[] | null> | null;
   /** A signal or a pull landed during the read in flight: read once more. */
   again: boolean;
@@ -173,26 +176,26 @@ async function fetchFirstPage(scope: HomeScope, limit: number) {
 
 const keep = <T>(before: T, after: T): T => (isSameData(before, after) ? before : after);
 
-async function readFirstPage(athleteId: string, scope: HomeScope, feed: Feed): Promise<void> {
+async function readFirstPage(athleteId: string, scope: HomeScope, feed: Feed): Promise<ReadOutcome> {
   const gen = generation;
   const limit = Math.min(FEED_MAX_PAGE, Math.max(FEED_PAGE_SIZE, feed.state.posts.length));
   const res = await fetchFirstPage(scope, limit);
-  if (gen !== generation) return;
+  if (gen !== generation) return "none";
   if (!res.ok || !res.data.enabled) {
     // The server says the feed is off: ask the flags again.
     if (res.ok) void refreshHomeFlags(athleteId);
     if (feed.state.posts.length === 0) patch(feed, { status: "error" });
-    return;
+    return res.ok ? "none" : "failed";
   }
   const { items, nextCursor, hasGym } = res.data;
   const posters = await signFor(feed, [...items, ...feed.state.posts]);
-  if (gen !== generation) return;
+  if (gen !== generation) return "none";
   // Gave up with nothing drawable and more to come: a retry footer, never a dead end.
   const capped = items.length === 0 && nextCursor !== null;
   const shown = feed.state.posts;
   if (capped && shown.length > 0) {
     patch(feed, { status: "ready", hasGym });
-    return;
+    return "read";
   }
   feed.fresh = { posts: items, cursor: nextCursor };
   // Decided now, after the awaits: the reader may have scrolled meanwhile, a
@@ -222,7 +225,7 @@ async function readFirstPage(athleteId: string, scope: HomeScope, feed: Feed): P
       loadMoreFailed: capped,
       posters,
     });
-    return;
+    return "read";
   }
   const cursor = keep(feed.state.cursor, nextCursor);
   const returned = new Set(items.map((p) => p.id));
@@ -238,6 +241,7 @@ async function readFirstPage(athleteId: string, scope: HomeScope, feed: Feed): P
     hasGym,
     posters,
   });
+  return "read";
 }
 
 export interface RefreshFeedOptions {
@@ -248,27 +252,34 @@ export interface RefreshFeedOptions {
 /**
  * Re-reads the first page. Calls while one is in flight share it; a signal
  * among them is remembered and read once more, because the read in flight may
- * predate its news.
+ * predate its news. Resolves with how the last of those reads ended.
  */
-export function refreshFeed(athleteId: string, scope: HomeScope, options: RefreshFeedOptions = {}): Promise<void> {
+export function refreshFeed(
+  athleteId: string,
+  scope: HomeScope,
+  options: RefreshFeedOptions = {},
+): Promise<ReadOutcome> {
   const feed = feedFor(athleteId, scope);
   if (feed.inflight) {
     if (options.signal) feed.again = true;
     return feed.inflight;
   }
-  if (!options.signal && Date.now() - feed.lastReadAt < FEED_READ_THROTTLE_MS) return Promise.resolve();
+  if (!options.signal && Date.now() - feed.lastReadAt < FEED_READ_THROTTLE_MS) return Promise.resolve("none");
   if (feed.state.status === "error" && feed.state.posts.length === 0) patch(feed, { status: "loading" });
   const gen = generation;
   const run = (async () => {
+    let outcome: ReadOutcome = "none";
     do {
       feed.again = false;
       feed.lastReadAt = Date.now();
-      await readFirstPage(athleteId, scope, feed).catch(() => {
+      outcome = await readFirstPage(athleteId, scope, feed).catch((): ReadOutcome => {
         if (feed.state.posts.length === 0) patch(feed, { status: "error" });
+        return gen === generation ? "failed" : "none";
       });
     } while (feed.again && gen === generation);
     // Cleared here, in the same turn as the last check, so no signal slips between.
     feed.inflight = null;
+    return outcome;
   })();
   feed.inflight = run;
   return run;
