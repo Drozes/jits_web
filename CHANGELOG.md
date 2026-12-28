@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Mobile: the new Home offers the invite in "On the mat now" (spec `specs/home-feed/spec.md` 5.2)
+
+**Changed** (behind `get_home_flags().feed`; today's Home is unchanged)
+- The "Got a training partner who isn't on ELO RATED yet? Invite them." card no longer shows at the top of the new Home.
+- When nobody is on the mat, the strip's quiet row has an "Invite" button in place of its arrow, opening the same invite screen (`/invite?from=home`); the rest of the row still opens the Arena. It follows the card's rules (invites on; no practice offer, resume or timekeeping card) and the strip's height does not change (`apps/mobile/components/home/mat-strip/strip-states.tsx`).
+
 ### Location explain sheet says when we really check (mobile and web)
 
 **Changed**

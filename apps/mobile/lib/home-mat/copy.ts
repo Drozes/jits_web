@@ -10,6 +10,8 @@ export const HOME_MAT_COPY = {
   arena: "Arena",
   headerSpoken: "On the mat now. Open the Arena",
   openArenaSuffix: "Open the Arena",
+  invite: "Invite",
+  inviteSpoken: "Invite a training partner",
   onePerson: (firstName: string) => `${firstName} is on the mat`,
   askTitle: "See who is on the mat near you",
   askBody: "Nobody you know is on right now.",

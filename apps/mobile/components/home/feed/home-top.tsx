@@ -12,6 +12,7 @@ import type { HomeScope } from "@jits/shared/api/home-feed";
 import { HomeCardsSlot } from "@/components/home/feed/home-cards-slot";
 import { HomeMatStrip } from "@/components/home/mat-strip/home-mat-strip";
 import { SegmentedControl } from "@/components/ui/elo-system/segmented-control";
+import { mayOfferInvite } from "@/lib/dashboard/invite-offer";
 import type { HomeCards } from "@/lib/dashboard/use-home-cards";
 import type { CardsHold } from "@/lib/home-feed/use-feed-scroll";
 
@@ -38,7 +39,12 @@ export function HomeTop(props: HomeTopProps) {
     <View testID="home-top" onLayout={(e) => onHeight(e.nativeEvent.layout.height)}>
       <HomeCardsSlot cards={cards} hold={cardsHold} />
       <View testID="home-strip-slot" onLayout={(e) => cardsHold.onStripHeight(e.nativeEvent.layout.height)}>
-        <HomeMatStrip athlete={athlete} focused={focused} nearbyAsk={nearbyAsk} />
+        <HomeMatStrip
+          athlete={athlete}
+          focused={focused}
+          nearbyAsk={nearbyAsk}
+          inviteAllowed={mayOfferInvite(cards)}
+        />
       </View>
       <View style={{ paddingHorizontal: 16, paddingTop: 16 }} testID="home-scope">
         <SegmentedControl options={SCOPES} value={scope} onChange={onScope} label="Show highlights from" />

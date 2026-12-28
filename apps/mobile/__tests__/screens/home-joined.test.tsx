@@ -98,6 +98,7 @@ jest.mock("@/lib/supabase/client", () => ({
     },
   },
 }));
+let mockInvitesOn = false;
 const mockLobby = new Set(["a1"]);
 jest.mock("@/lib/arena/use-lobby-presence", () => ({
   ...jest.requireActual("@/lib/arena/use-lobby-presence"),
@@ -137,7 +138,7 @@ jest.mock("@/lib/match-flow/use-timekeeper-enabled", () => ({
 jest.mock("@/lib/practice/use-has-ever-played", () => ({ useHasEverPlayed: () => true }));
 jest.mock("@/lib/invites/use-invites-enabled", () => ({
   ...jest.requireActual("@/lib/invites/use-invites-enabled"),
-  useInvitesEnabled: () => false,
+  useInvitesEnabled: () => mockInvitesOn,
 }));
 jest.mock("@/lib/notifications/handlers", () => ({ markNotificationRouterReady: jest.fn() }));
 jest.mock("@/lib/error-tracking/sentry", () => ({
@@ -268,6 +269,7 @@ beforeEach(async () => {
   mockPeople = [RUFUS];
   mockFeedDown = false;
   mockMatDown = false;
+  mockInvitesOn = false;
   (native.measureInWindow as jest.Mock).mockImplementation(function (
     this: { props: { children?: React.ReactNode } },
     done: (x: number, y: number, width: number, height: number) => void,
@@ -414,6 +416,32 @@ it("the strip keeps one height from loading through the ask and Not now", async 
   await advance(200);
   expect(screen.getByTestId("home-mat-nobody")).toBeTruthy();
   expect(stripHeightNow(screen)).toBe(first);
+});
+
+it("with nobody on the mat, the invite is the strip's button and never a card", async () => {
+  mockInvitesOn = true;
+  mockFlags = { feed: true, autoplay: true, nearby_ask: false };
+  mockPeople = [];
+  const screen = await renderHome();
+  expect(screen.queryByTestId("home-invite-card")).toBeNull();
+  expect(screen.queryByText(/Got a training partner/)).toBeNull();
+  const button = within(screen.getByTestId("home-mat-strip")).getByLabelText("Invite a training partner");
+  fireEvent.press(button);
+  expect(mockPush).toHaveBeenCalledWith("/invite?from=home");
+});
+
+it("with somebody on the mat there is no invite on the new Home at all", async () => {
+  mockInvitesOn = true;
+  const screen = await renderHome();
+  expect(screen.queryByTestId("home-invite-card")).toBeNull();
+  expect(screen.queryByLabelText("Invite a training partner")).toBeNull();
+});
+
+it("flag off keeps the invite card on today's Home", async () => {
+  mockInvitesOn = true;
+  mockFlags = { feed: false, autoplay: true, nearby_ask: true };
+  const screen = await renderHome();
+  expect(screen.getByTestId("home-invite-card")).toBeTruthy();
 });
 
 it("says a failed pull once, and nothing when only the strip's own read fails", async () => {
