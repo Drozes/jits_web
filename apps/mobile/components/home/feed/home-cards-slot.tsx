@@ -68,7 +68,7 @@ export function HomeCardsSlot({ cards: latest, hold }: { cards: HomeCards; hold:
       <View style={{ paddingHorizontal: 16, paddingTop: hasCards ? SPACE_ABOVE : 0 }}>
         <View testID="home-cards-block" style={{ gap: 20 }} onLayout={onBlockLayout}>
           <HomeAlerts cards={cards} />
-          <HomeOffers cards={cards} />
+          <HomeOffers cards={cards} inviteCard={false} />
         </View>
       </View>
     </View>

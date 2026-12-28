@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+### Mobile: the new Home's feed no longer blinks or jumps (spec `specs/home-feed/spec.md`)
+
+**Fixed** (behind `get_home_flags().feed`; today's Home is unchanged)
+- A few screens down the feed, a post on screen could blink out, or the whole list could jump between two places about ten times a second while the scroll stood still. React Native's sticky wrapper made the list file every day heading at the top of the feed, and it works out what to draw, and how tall its spacers are, from those places. The headings now report where they really are (`apps/mobile/components/home/feed/feed-sticky-header.tsx`). It also means a long feed draws only its window again, not every post. Test: `apps/mobile/__tests__/components/home/feed/home-feed-list-cells.test.tsx`.
+
+### Mobile: the new Home on Android (spec `specs/home-feed/spec.md` 5.4)
+
+**Fixed** (behind `get_home_flags().feed`)
+- The first posts arriving on Home could throw in view mounting and turn the whole Android app white. The Home list now keeps `removeClippedSubviews` off (jits-c336.1).
+
+**Changed**
+- Android shows posters (tap to play) in the Home feed whatever `home_feed_autoplay_enabled` says, until the black video box seen on an emulator is checked on a real phone (jits-c336.2). iOS is unchanged.
+
+### Mobile: the new Home offers the invite in "On the mat now" (spec `specs/home-feed/spec.md` 5.2)
+
+**Changed** (behind `get_home_flags().feed`; today's Home is unchanged)
+- The "Got a training partner who isn't on ELO RATED yet? Invite them." card no longer shows at the top of the new Home.
+- When nobody is on the mat, the strip's quiet row has an "Invite" button in place of its arrow, opening the same invite screen (`/invite?from=home`); the rest of the row still opens the Arena. It follows the card's rules (invites on; no practice offer, resume or timekeeping card) and the strip's height does not change (`apps/mobile/components/home/mat-strip/strip-states.tsx`).
+
 ### Location explain sheet says when we really check (mobile and web)
 
 **Changed**

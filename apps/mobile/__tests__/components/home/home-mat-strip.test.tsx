@@ -5,14 +5,15 @@
  */
 import * as React from "react";
 import { Linking, StyleSheet } from "react-native";
-import { act, fireEvent, render, renderHook } from "@testing-library/react-native";
+import { act, fireEvent, render, renderHook, within } from "@testing-library/react-native";
 import type { HomeMatPerson } from "@jits/shared/api/home-mat";
 import type { HomeMatView } from "@/lib/home-mat/model";
 
 let mockFontScale = 1;
+let mockWidth = 390;
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({
   __esModule: true,
-  default: () => ({ width: 390, height: 844, scale: 3, fontScale: mockFontScale }),
+  default: () => ({ width: mockWidth, height: 844, scale: 3, fontScale: mockFontScale }),
 }));
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
@@ -32,6 +33,9 @@ jest.mock("@gorhom/bottom-sheet", () => {
   return { BottomSheetModal, BottomSheetView: Pass, BottomSheetBackdrop: () => null };
 });
 
+let mockInvitesOn = false;
+jest.mock("@/lib/invites/use-invites-enabled", () => ({ useInvitesEnabled: () => mockInvitesOn }));
+
 const mockRequestNearby = jest.fn(() => Promise.resolve());
 const mockDismissAsk = jest.fn();
 const mockUseHomeMat = jest.fn();
@@ -45,7 +49,14 @@ jest.mock("@/lib/home-mat/use-home-mat", () => ({
 
 import { HomeMatStrip } from "@/components/home/mat-strip/home-mat-strip";
 import { useScreenCovered } from "@/lib/layout/screen-cover";
-import { STRIP_MAX_FONT_SCALE, stripHeight } from "@/lib/home-mat/layout";
+import {
+  FACE_SIZE,
+  HEADER_HEIGHT,
+  INVITE_GAP,
+  INVITE_HEIGHT,
+  STRIP_MAX_FONT_SCALE,
+  stripHeight,
+} from "@/lib/home-mat/layout";
 
 const person = (id: string, first: string, over: Partial<HomeMatPerson> = {}): HomeMatPerson => ({
   athlete_id: id,
@@ -63,18 +74,31 @@ const PRIYA = person("a2", "Priya", { relation: "gym_mate" });
 const SOFIA = person("a3", "Sofia", { relation: "nearby", gym_name: null, current_elo: null });
 
 const ATHLETE = { id: "me" } as never;
-function strip(view: HomeMatView, props: { focused?: boolean; nearbyAsk?: boolean } = {}) {
+interface StripProps {
+  focused?: boolean;
+  nearbyAsk?: boolean;
+  inviteAllowed?: boolean;
+}
+
+function strip(view: HomeMatView, props: StripProps = {}) {
   mockView = view;
-  const el = (p: { focused?: boolean; nearbyAsk?: boolean }) => (
-    <HomeMatStrip athlete={ATHLETE} focused={p.focused ?? true} nearbyAsk={p.nearbyAsk ?? true} />
+  const el = (p: StripProps) => (
+    <HomeMatStrip
+      athlete={ATHLETE}
+      focused={p.focused ?? true}
+      nearbyAsk={p.nearbyAsk ?? true}
+      inviteAllowed={p.inviteAllowed ?? true}
+    />
   );
   const utils = render(el(props));
-  return { ...utils, update: (p: { focused?: boolean; nearbyAsk?: boolean }) => utils.rerender(el(p)) };
+  return { ...utils, update: (p: StripProps) => utils.rerender(el(p)) };
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
   mockFontScale = 1;
+  mockWidth = 390;
+  mockInvitesOn = false;
 });
 
 const HEADER = "On the mat now. Open the Arena";
@@ -92,8 +116,17 @@ it("hands the athlete, focus and flag to the hook", () => {
 });
 
 describe.each([1, 1.4, 2, 3.1])("at text size %s", (fontScale) => {
-  it.each([true, false])("every state has one fixed height (nearbyAsk %s)", (nearbyAsk) => {
+  it.each([
+    [true, false, 390],
+    [false, false, 390],
+    [true, true, 390],
+    [false, true, 390],
+    [true, true, 320],
+    [false, true, 320],
+  ])("every state has one fixed height (nearbyAsk %s, invites %s, %s wide)", (nearbyAsk, invites, width) => {
     mockFontScale = fontScale;
+    mockInvitesOn = invites;
+    mockWidth = width;
     const heights = VIEWS.filter(([name]) => nearbyAsk || name !== "ask").map(([, view]) => {
       const { getByTestId, unmount } = strip(view, { nearbyAsk });
       const height = StyleSheet.flatten(getByTestId("home-mat-strip").props.style).height;
@@ -103,8 +136,9 @@ describe.each([1, 1.4, 2, 3.1])("at text size %s", (fontScale) => {
     expect(new Set(heights)).toEqual(new Set([stripHeight(fontScale, nearbyAsk)]));
   });
 
-  it("caps the scaling of every line in the strip", () => {
+  it.each([true, false])("caps the scaling of every line in the strip (invites %s)", (invites) => {
     mockFontScale = fontScale;
+    mockInvitesOn = invites;
     for (const [, view] of VIEWS) {
       const { UNSAFE_root, unmount } = strip(view);
       const texts = UNSAFE_root.findAll((n: { type: unknown }) => n.type === "Text");
@@ -210,6 +244,100 @@ it.each([
   const drawn = getByText(line).props.children as string;
   expect(drawn.endsWith("on\u00a0the\u00a0mat")).toBe(true);
   expect(drawn.replace(/\u00a0/g, " ")).toBe(line);
+});
+
+describe("the invite button on the quiet row", () => {
+  const NOBODY: HomeMatView = { kind: "nobody", reason: "near" };
+
+  it.each([
+    ["near", "Nobody you know or near you is on the mat"],
+    ["known", "Nobody you know is on the mat"],
+    ["unknown", "See who is on the mat"],
+  ] as const)("sits beside the %s sentence as its own target", (reason, line) => {
+    mockInvitesOn = true;
+    const { getByText, getByLabelText, getByTestId } = strip({ kind: "nobody", reason });
+    getByText(line);
+    getByText("Invite");
+    // Its own element, never inside the row: two targets and two spoken names.
+    const row = getByTestId("home-mat-nobody");
+    expect(within(row).queryByTestId("home-mat-invite")).toBeNull();
+
+    fireEvent.press(getByLabelText("Invite a training partner"));
+    expect(mockPush.mock.calls).toEqual([["/invite?from=home"]]);
+    mockPush.mockClear();
+    fireEvent.press(getByLabelText(`${line}. Open the Arena`));
+    expect(mockPush.mock.calls).toEqual([["/arena"]]);
+    mockPush.mockClear();
+    fireEvent.press(getByLabelText(HEADER));
+    expect(mockPush.mock.calls).toEqual([["/arena"]]);
+  });
+
+  it("is a secondary button of at least 44 pt, capped with the rest of the strip", () => {
+    mockInvitesOn = true;
+    const { getByTestId, getByText } = strip(NOBODY);
+    const button = getByTestId("home-mat-invite");
+    expect(button.props.className).toContain("bg-surface-3");
+    expect(button.props.className).not.toContain("bg-cta");
+    const style = StyleSheet.flatten(button.props.style);
+    expect(style.minHeight).toBeGreaterThanOrEqual(44);
+    expect(style.borderRadius).toBeLessThanOrEqual(3);
+    expect(getByText("Invite").props.maxFontSizeMultiplier).toBe(STRIP_MAX_FONT_SCALE);
+  });
+
+  it.each([
+    ["invites are off", false, true],
+    ["Home may not offer an invite", true, false],
+  ])("is not drawn when %s: the row is as before", (_name, invites, allowed) => {
+    mockInvitesOn = invites;
+    mockWidth = 320;
+    const { queryByTestId, queryByLabelText, getByTestId } = strip(NOBODY, { inviteAllowed: allowed });
+    expect(queryByTestId("home-mat-invite")).toBeNull();
+    expect(queryByLabelText("Invite a training partner")).toBeNull();
+    expect(queryByTestId("home-mat-nobody-stacked")).toBeNull();
+    expect(getByTestId("home-mat-nobody").props.className).toBe("flex-row items-center gap-[12px] px-[16px] py-[12px]");
+  });
+
+  it("is not drawn in any other state", () => {
+    mockInvitesOn = true;
+    for (const [name, view] of VIEWS.filter(([n]) => n !== "nobody")) {
+      const { queryByTestId, unmount } = strip(view);
+      expect([name, queryByTestId("home-mat-invite")]).toEqual([name, null]);
+      unmount();
+    }
+  });
+
+  it.each([
+    [390, 1, false],
+    [360, 1, false],
+    [320, 1, true],
+    [390, 1.12, true],
+    [320, 3.1, true],
+  ])("at %s wide and text size %s goes under the sentence: %s", (width, fontScale, under) => {
+    mockInvitesOn = true;
+    mockWidth = width;
+    mockFontScale = fontScale;
+    const { queryByTestId, getByTestId, getByText } = strip(NOBODY);
+    getByTestId("home-mat-invite");
+    expect(queryByTestId("home-mat-nobody-stacked") !== null).toBe(under);
+    expect(getByText("Nobody you know or near you is on the mat").props.numberOfLines).toBe(2);
+  });
+
+  // The heights the strip had before the button: it must not have grown.
+  it.each([
+    [1, false, 146],
+    [1.4, false, 159],
+    [3.1, false, 159],
+    [1, true, 146],
+    [1.4, true, 205],
+  ])("does not grow the strip (text size %s, nearbyAsk %s: %s)", (fontScale, nearbyAsk, height) => {
+    expect(stripHeight(fontScale, nearbyAsk)).toBe(height);
+  });
+
+  it.each([0.82, 1, 1.12, 1.235, 1.353, 1.4])("fits a two-line sentence and the button under it at %s", (s) => {
+    const row = 6 + Math.max(FACE_SIZE, 18 * 2 * s + INVITE_GAP + INVITE_HEIGHT) + 6;
+    // The header and the bottom hairline take the rest.
+    expect(row).toBeLessThanOrEqual(stripHeight(s, false) - HEADER_HEIGHT - 1);
+  });
 });
 
 it("draws a rule under the strip and no other edge", () => {

@@ -13,9 +13,11 @@ import { useRouter, type Href } from "expo-router";
 import type { AthleteGuardRow } from "@jits/shared/api/queries";
 import type { HomeMatPerson } from "@jits/shared/api/home-mat";
 import { ARENA_HREF } from "@/lib/arena/constants";
+import { HOME_INVITE_HREF } from "@/lib/dashboard/invite-offer";
 import { stripHeight } from "@/lib/home-mat/layout";
 import type { AskKind } from "@/lib/home-mat/model";
 import { useHomeMat } from "@/lib/home-mat/use-home-mat";
+import { useInvitesEnabled } from "@/lib/invites/use-invites-enabled";
 import { useRegisterScreenCover } from "@/lib/layout/screen-cover";
 import { usePalette } from "@/lib/theme/palette";
 import { AskSheet } from "./ask-sheet";
@@ -34,16 +36,20 @@ export interface HomeMatStripProps {
   focused: boolean;
   /** `get_home_flags().nearby_ask`: the strip may ask for location. */
   nearbyAsk: boolean;
+  /** `mayOfferInvite`: Home's rule for showing an invite, the flag aside. */
+  inviteAllowed?: boolean;
 }
 
 export const HomeMatStrip = React.memo(function HomeMatStrip({
   athlete,
   focused,
   nearbyAsk,
+  inviteAllowed = false,
 }: HomeMatStripProps) {
   const router = useRouter();
   const p = usePalette();
   const { fontScale } = useWindowDimensions();
+  const invitesOn = useInvitesEnabled();
   // The first draw's flag sets the height for the mount. A later "off" still
   // stops the ask; a later "on" waits for the next mount, which has room for it.
   const [roomForAsk] = React.useState(nearbyAsk);
@@ -69,6 +75,7 @@ export const HomeMatStrip = React.memo(function HomeMatStrip({
   }, [focused, closeFace, closeNote]);
 
   const openArena = React.useCallback(() => router.push(ARENA_HREF as Href), [router]);
+  const openInvite = React.useCallback(() => router.push(HOME_INVITE_HREF as Href), [router]);
   const sheetArena = React.useCallback(() => {
     closeFace();
     openArena();
@@ -104,7 +111,11 @@ export const HomeMatStrip = React.memo(function HomeMatStrip({
               {view.kind === "one" ? (
                 <OnePersonRow person={view.person} onPress={openFace} />
               ) : (
-                <NobodyRow reason={view.reason} onPress={openArena} />
+                <NobodyRow
+                  reason={view.reason}
+                  onPress={openArena}
+                  onInvite={inviteAllowed && invitesOn ? openInvite : undefined}
+                />
               )}
             </View>
           ) : null}

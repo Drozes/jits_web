@@ -119,7 +119,7 @@ Everything is behind `get_home_flags().feed`. The last known answer is remembere
 
 ### 5.1 Screen order
 
-Header (unchanged). Then, in one list: timekeeper banners, resume cards, photo nudge, practice offer and invite card with today's rules; the strip; the switch; the feed. Recent Activity and the carousel are not drawn. The first-highlight celebration stays on the Matches tab only. The own "being made" tiles also stay on the Matches tab.
+Header (unchanged). Then, in one list: timekeeper banners, resume cards, photo nudge and practice offer with today's rules; the strip; the switch; the feed. The new Home never draws the invite card (owner, December 28, 2026): the invite sits in the strip's quiet row (5.2). Today's Home, shown with the flag off, keeps the card. Recent Activity and the carousel are not drawn. The first-highlight celebration stays on the Matches tab only. The own "being made" tiles also stay on the Matches tab.
 
 The strip is directly under the header when no banner or card shows.
 
@@ -131,6 +131,8 @@ The strip is directly under the header when no banner or card shows.
 - Location. The strip takes a `browse` reading only when location permission is already granted (it never asks by itself), `match_location_required` is on and the viewer is not live. It takes one beside the read on focus, on each return to the foreground and right after the viewer grants location from the ask, and then one every 100 seconds while Home stays focused. If a focus or foreground reading gets no fix, or is not sent, it is tried once more with the next 60-second read; a reading the server refused is not retried. Every reading goes through the limiter the Arena uses, at most one every 30 seconds per athlete. An accepted reading triggers one more read.
 - States: loading (skeleton of the same height), people (faces, first name, Friend / Gym-mate / Nearby), one person ("Rufus is on the mat"), nobody ("Nobody you know or near you is on the mat", quiet, opens the Arena), ask (only with `nearby_ask`), failed read (the last good list for up to 2 minutes, then the quiet row; never an error).
 - A face opens a small sheet: photo, name, rating, gym, "Open profile", and "Open the Arena". The section header opens the Arena.
+- Invite in the quiet row (owner, December 28, 2026). The nobody row, and the row after a failed read, carries a secondary "Invite" button in place of its chevron, spoken "Invite a training partner", opening `/invite?from=home` (the card's analytics source). The rest of the row and the "Arena" header still open the Arena; the two are separate targets of at least 44 pt. It shows by the rule the card follows: `invites_enabled` is on, and there is no practice offer, resume prompt or timekeeping card. There is no friend count and no dismissal. No other state has it: not loading, one person, people or the location ask. Without it the row is unchanged.
+- The button sits beside the sentence. For text larger than normal, and on a screen narrower than 360 pt, it sits under the sentence. Either way the sentence has two lines and the strip keeps the height it already had.
 - The feed must not jump when the strip changes state after first paint.
 
 ### 5.3 The feed
@@ -147,6 +149,7 @@ The strip is directly under the header when no banner or card shows.
 
 ### 5.4 Silent playback
 
+- Android: off in code, whatever the flag says (posters, tap to play), until the black video box seen on an emulator is checked on a real phone (jits-c336.2). iOS follows the flag.
 - One shared expo-video player for the whole feed. When scrolling slows or stops, the post nearest the middle with at least 60 percent of its media visible plays muted and looped after a short settle delay; the poster stays until a frame is on screen. Never more than one video; nothing plays while Home is unfocused, the app is in the background, the viewer or a sheet is open, Reduce Motion is on, Low Power Mode or Data Saver is on when detectable without a new native module, or the flag is off.
 - It must never interrupt the person's music (audio session) and never keeps the screen awake.
 - The feed player also never plays a clip with its audio track selected (`audioTrack = null`, as well as muted), because an unwell system audio service can hold such a clip at 0. Android takes this once per player. iOS takes it per item, once the item is attached, so no clip is told to play until it has loaded (`sourceLoad`) and the track has been deselected. That holds for a first start, a return to the post, a retry, a reload (also of the same URL) and a restart after a stop. The start watch still runs from the moment the post is shown (6 s without progress, 20 s in all), so a clip that never reports its load keeps the poster, is retired and is retried; there is no fallback that plays it early. If a deselect still stops a playing clip, one such stop does not count against it. The full screen viewer and every other player keep their sound.
