@@ -197,7 +197,7 @@ No toast in this scenario: the sheet already said it (one signal per event).
 3. The silent refresh is skipped (no permission) and nothing is said. The athlete stays live. The drift check (when on) cannot run either (PM 4.4 requires permission already granted), which is acceptable.
 
 **Without a valid tag:**
-1. Tap. No local evidence and no permission. No 240 ms pending: the explain sheet appears right away (fade, `useModalAnimation`): title "Location to go live", body "ELO RATED uses your location to put you on the mat with athletes near you. We only check it when you go live." Buttons Continue, Not now.
+1. Tap. No local evidence and no permission. No 240 ms pending: the explain sheet appears right away (fade, `useModalAnimation`): title "Location to go live", body "ELO RATED uses your location to put you on the mat with athletes near you. We only check it while you have the app open." Buttons Continue, Not now.
 2. Continue: the sheet goes busy ("Finding your location...") and the iOS dialog appears (it follows a tap, so it is never a surprise). Chip `◌ FINDING YOU` underneath.
 3. "Allow Once" or "Allow While Using": fix, report, live. Sheet closes. Haptic, "You're live".
 4. "Don't Allow": the denied sheet, see (e).
@@ -331,7 +331,7 @@ All strings are short, second person, sentence case in source, no exclamation ma
 
 | Phase | Title | Body | Buttons | Status |
 |---|---|---|---|---|
-| explain | Location to go live | ELO RATED uses your location to put you on the mat with athletes near you. We only check it when you go live. | Continue, Not now | body changed (today's says "only used to start matches", which is no longer true with the match-start check off) |
+| explain | Location to go live | ELO RATED uses your location to put you on the mat with athletes near you. We only check it while you have the app open. | Continue, Not now | body changed (today's says "only used to start matches", which is no longer true with the match-start check off) |
 | denied | Location is off | Location is off for ELO RATED. Turn it on in Settings to go live. | Open Settings, Retry, Not now | body changed (drops the match-start claim) |
 | precise | Turn on Precise Location for ELO RATED | Settings > ELO RATED > Location > Precise Location. Already on? Move near a window or turn on Wi-Fi, then Retry. | Open Settings, Retry, Not now | body changed (drops "confirm you're on the same mat") |
 | accuracy | Location too rough | Can't pin your location. Try near a window. | Retry, Not now | unchanged |

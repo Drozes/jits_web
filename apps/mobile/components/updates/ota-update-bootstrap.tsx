@@ -1,4 +1,5 @@
 import { useArenaState, useIsInArenaMatch } from "@/lib/arena/arena-store";
+import { useRegisterScreenCover } from "@/lib/layout/screen-cover";
 import { useOtaUpdate } from "@/lib/updates/use-ota-update";
 import { useStoreVersionGate } from "@/lib/updates/use-store-version-gate";
 import { decideUpdateSurface } from "@/lib/updates/store-version-policy";
@@ -38,6 +39,8 @@ export function OtaUpdateBootstrap({ suppressed }: { suppressed: boolean }) {
     suppressed,
     challengePromptUp,
   });
+  // The banner covers nothing; the three modals cover the screen below.
+  useRegisterScreenCover(surface === "store-required" || surface === "ota-critical" || surface === "store-recommended");
 
   switch (surface) {
     case "store-required":

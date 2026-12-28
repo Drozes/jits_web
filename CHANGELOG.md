@@ -2,6 +2,124 @@
 
 ## [Unreleased]
 
+### Location explain sheet says when we really check (mobile and web)
+
+**Changed**
+- "We only check it when you go live." now reads "We only check it while you have the app open.": browsing the Arena and the new Home read location too, never in the background (`packages/shared/src/utils/invite-copy.ts`).
+
+### Mobile: a failed pull to refresh says so (spec `specs/home-feed/spec.md` 5.3)
+
+**Fixed** (all behind `get_home_flags().feed`, before release)
+- A pull to refresh that fails with posts on Home now shows one short, announced "Could not refresh" toast that goes away by itself or on the next successful read, while background reads stay quiet (`apps/mobile/lib/home-feed/refresh-notice.ts`).
+- A slow failed pull says nothing once you have switched For you / My gym or left Home, the pull spinner stops after 10 seconds, and on your own post an opponent whose profile cannot open is no longer a link (`apps/mobile/components/home/feed/post-info.tsx`).
+
+### Mobile: a looping feed video keeps its one restart (spec `specs/home-feed/spec.md` 5.4)
+
+**Fixed** (behind `get_home_flags().feed`, before release)
+- On iOS every loop reports the player as stopped, and the first one spent the post's one restart, so a later real stall got none. A stopped clip is now started again only if it is still stopped 0.5 s later, so a loop costs nothing.
+- Known and accepted: a clip about 1 s long may fall back to its poster by design, because its clock can read earlier at every check; real reels run about 8 s.
+
+### Mobile: silent video of the new Home never plays an audio track (spec `specs/home-feed/spec.md` 5.4)
+
+**Fixed** (all behind `get_home_flags().feed`, before release)
+- The feed player deselects each clip's audio track (and stays muted), and tells a clip to play only after it has loaded and lost that track, so an unwell system audio service is less likely to leave a clip stuck on its first frame. This also holds for returns, retries, reloads and restarts. A momentary stop that a deselect still causes is not counted as a failure, once.
+- A clip waiting on a stalled network is no longer thrown away about 4 s after it started moving while its download is still progressing.
+
+### Mobile: review fixes on the new Home (spec `specs/home-feed/spec.md` 5.3)
+
+**Fixed** (all behind `get_home_flags().feed`, before release)
+- A double tap on a post's cover or text opens one viewer, not two.
+- A jump to the newest without animation (far down, or Reduce Motion) adds the held posts at once, so a finger landing just after it no longer leaves them held at the top (suspected on Android).
+- A post's text row is no longer a focus stop (suspected on Android); the names stay links.
+- The "new highlights" button no longer flickers when the list rests where the day heading sticks.
+
+Not fixed: the viewer opening paused once was not reproduced in about 25 tries.
+
+### Mobile: the new Home holds on to fewer decoded covers (spec `specs/home-feed/spec.md`)
+
+- **Fixed:** scrolling the feed no longer keeps every cover decoded in memory. The image memory cache is dropped after every 10 new covers and when the app goes to the background; covers on screen are untouched and come back from disk. Flag off is unchanged. New: `apps/mobile/lib/home-feed/use-image-memory-bound.ts`.
+
+### Mobile: polish on the new Home (spec `specs/home-feed/spec.md` 5.1, 5.3)
+
+- A cut gym name in a day heading no longer leaves a comma floating after a gap: a middle dot parts the name and the count. VoiceOver reads the same sentence as before.
+- The "new highlights" button shows only once a day heading is stuck, so it never covers the On the mat strip or the For you / My gym switch, and its text stops growing at 1.3, clear of the NEW mark.
+- Pressing it from more than two screens down jumps to the top instead of scrolling there, which showed a blank list for a moment. A finger resting on the list now also stops the scroll, so the list never jumps under it.
+- A day heading whose long date does not fit shows the short one from its first paint.
+- Tapping a post's text opens the reel, as the cover does. Names still open profiles.
+
+### Mobile: five visual faults on the new Home (spec `specs/home-feed/spec.md` 5.1, 5.2)
+
+**Fixed** (all behind `get_home_flags().feed`, before release)
+- Large text: the feed's text stops growing at 1.4x, like the strip's (`apps/mobile/lib/home-feed/layout.ts`). Post titles no longer break inside a name or fill the screen.
+- Day heading: a date too long for the line takes the short form ("Wed, Sep 30"), and the gym name is cut short, never the highlight count.
+- Day heading and mat strip draw only their bottom rule. `border-hairline` also sets a width on all four sides.
+- The two faces on a post sit side by side, so neither initials are covered.
+- The "new highlight" button sits just below the stuck day heading, over the post.
+- The "Nobody you know or near you is on the mat" row no longer wraps with "mat" alone.
+
+### Mobile: the joined Home's last wiring (spec `specs/home-feed/spec.md`, sections 5 and 6)
+
+**Added**
+- `apps/mobile/lib/layout/screen-cover.ts`: a sheet or modal over Home registers itself, so silent video stops beneath the strip's two sheets, the Arena's location, drift and start-blocked modals and the update modals.
+- `apps/mobile/__tests__/screens/home-joined.test.tsx`: the strip, the feed and playback rendered together, with only the network and `expo-video` faked.
+
+**Fixed** (all behind `get_home_flags().feed`, before release)
+- Playback looks again when the feed list is laid out or its content grows, so a post moved under the middle of the screen with no scroll is picked up.
+- A post that used up its player errors while offline plays again when the network returns.
+- The strip keeps one height for as long as it is mounted, even when the `nearby_ask` flag's answer changes after the first draw.
+- The strip's faces row no longer competes for the iOS status bar tap (`scrollsToTop={false}`).
+- A challenge set aside with "Later" no longer keeps silent video stopped (`useHasIncomingPrompt()` in `apps/mobile/lib/arena/arena-store.ts`).
+- Silent video never has more than four native players waiting on hung loads, however often the feed or the network comes back.
+- The cards above the strip no longer look stuck after scrolling back up: "Not now" and dismiss work, and a card that comes or goes shows while any part of the block is on screen (or, with no card, while the strip is). Crossing back over the block's edge alone still moves nothing.
+- A day heading keeps its count while that session's new highlights are still held, and "Highlight removed" places clear on arriving at the top even with nothing new.
+
+### Mobile: the new Home's highlight feed, behind `get_home_flags().feed` (spec `specs/home-feed/spec.md`, sections 5, 5.1, 5.3)
+
+**Added**
+- `packages/shared/src/api/home-feed.ts` (export `@jits/shared/api/home-feed`): `getHomeFlags` and `getHomeFeed` for the frozen contract in spec section 4. A missing function reads as flags off; a refused cursor is `INVALID_ARGUMENTS`; neither throws. Tests in `home-feed.test.ts`.
+- With the flag on, Home is the header, the timekeeper, resume, photo and practice cards (same rules), the mat strip, a For you / My gym switch and one feed of highlights under sticky day and gym headings (`apps/mobile/components/home/feed/`): 4:5 covers, duration, NEW, Friend and You timed tags, title with tappable names, method and time, the viewer's own rating change, paging, pull to refresh, a skeleton, empty and failed states, and the stories viewer in feed order. No Recent Activity or highlights carousel on this Home.
+- `apps/mobile/lib/home-feed/`: the flag hook (last known answer remembered per athlete, 1.5 s wait on a first launch), the per-scope feed store (new posts are held behind a "1 new highlight" button while the reader is not at the top, so the reading position never moves), pure list and copy modules, scroll and viewer hooks.
+- Seams for the other two slices, as stubs: `components/home/mat-strip/home-mat-strip.tsx`, `lib/home-feed/autoplay/use-feed-autoplay.ts`, `components/home/feed/feed-silent-video.tsx`.
+- Tests: `apps/mobile/__tests__/screens/home-feed.test.tsx`, `apps/mobile/__tests__/lib/home-feed/`.
+
+**Fixed** (review of the feed slice, before release; checklist in `specs/home-feed/POSITION-CHECK.md`)
+- The reading position holds without `maintainVisibleContentPosition`, which is removed: nothing above a scrolled reader changes height. New posts are held until the list is at the top (the "1 new highlight" button and the status bar tap add them on arrival, and pull to refresh follows the same rule), a post removed or blocked further down leaves an empty "Highlight removed" place of the same height, a post's text is not rewritten in place, the card block keeps its slot and contents while the reader is past it, day headings are one line, and an unblock while scrolled is held like a new post (`lib/home-feed/use-feed-scroll.ts`, `feed-store.ts`, `components/home/feed/home-top.tsx`).
+- A post that only moved down is no longer marked removed, an older post filling the page is not counted as new, loaded posts past the 30 the server re-reads are kept when the head is unchanged, the viewer pages on when the list comes back shorter, and older posts stay reachable after a refused cursor.
+- A wrapped second name no longer takes taps meant for the first; VoiceOver reads each post once plus its name links; a cover is only counted as re-signed when the signing worked; error copy reads "Could not load highlights." and "Could not load more.".
+- A poll with no news changes nothing and redraws no card; a signal during a read causes one more read; a refused page cursor re-reads and carries on; pages with nothing drawable are read past, then offer a retry; a failed cover is signed once more; "Today" moves on at midnight (`lib/home-feed/use-local-day.ts`).
+- Draws are spoken as "X and Y, a draw"; names have 44 pt targets; media chips grow with large text; the viewer no longer reports an error when the list is replaced under it.
+
+**Changed**
+- `apps/mobile/app/(app)/(tabs)/(home)/index.tsx` is now a switch: with the flag off it draws today's Home, moved unchanged to `components/home/classic-home.tsx` (its card hooks are in `lib/dashboard/use-home-cards.ts`, its card blocks in `components/dashboard/home-cards.tsx`).
+- Small reads other code now needs: `signPublicPosters` is exported, the block store has `getBlockedIds()`, the arena store has `useHasIncomingPrompt()`, the header's numbers sheet publishes its open state (`lib/layout/header-sheet-open.ts`), and an own reel marked seen is broadcast (`lib/highlight/own-seen.ts`).
+
+### Mobile: silent in-feed playback for the Home feed (specs/home-feed 5.4)
+
+**Added**
+- `apps/mobile/lib/home-feed/autoplay/`: `useFeedAutoplay({ enabled, active, posts })` (`use-feed-autoplay.ts`) with plain scroll handlers and a ref per media box. One muted, looping player for the whole feed, moved between posts with `replaceAsync`: the post nearest the middle with 60% of its media showing plays once scrolling slows (`pick-post.ts`, `scroll-settle.ts`, `autoplay-engine.ts`, `playback-controller.ts`). It mixes with other apps' audio, does not keep the screen awake, stops on `active` false, background, Reduce Motion, flag off and sign-out, signs through the reel caches (others' reels for 900 s), and never marks a reel seen. The list calls the returned `remeasure` on its layout and content size changes.
+- `apps/mobile/components/home/feed/feed-silent-video.tsx`: `<FeedSilentVideo postId />`, drawn over the poster; only the card gaining or losing playback re-renders.
+- Dev only: `elorated://settings/feed-autoplay-stress` (`apps/mobile/dev-stress/`, inert in release bundles) and the runner `tools/qa/feed-autoplay-stress/`.
+- DESIGN.md and `design/system/project/Motion.md`: the "Feed silent video" motion registry row (owner decision 2026-12-23).
+
+**Fixed (review round 1)**
+- A start that hangs is recovered: a player told to play whose clock never moves is retired after 6 s (up to 20 s while its buffer grows) and the post retried on a fresh one; a signature gives up after 10 s. A player that pauses by itself is started again once.
+- A failed post is no longer locked until sign-out: after its retry it cools down for 30 s, and a post that played, or a feed that comes back, starts over.
+- Android sends one first frame per media item, so a recycled or remounted card now reloads the item instead of playing behind its poster.
+- A post that leaves the screen without a scroll is stopped (`remeasure`, plus a check every second while a post is wanted), one card that never answers its measure no longer stops the rest, an idle instance no longer clears another's entry, and a blur pauses in its own commit (layout effect).
+
+**Fixed (review round 2)**
+- A video that stops to buffer after showing and does not come back falls back to its poster and is retried, instead of staying on a frozen frame.
+- A post that shows and then errors every time now reaches the cooldown: its failures clear only after 5 s of playback or a full loop.
+- At most two loads may stay unsettled before the feed stops making new players, until one settles or the feed comes back.
+- A look never moves off the playing post before that post's own card has answered its measure; if no card answers, the video stops.
+
+**Known gap**
+- Low Power Mode and Data Saver are not detected (neither has a JavaScript signal without a new native module), so the silent video still plays in them.
+
+**Fixed (found while joining the slices)**
+- Home "On the mat now" strip (`lib/home-mat/use-home-mat.ts`): "Not now" is no longer undone by a read that was already out; a focus reading that got no fix or was not sent is tried once more with the next 60 s read; granting location from the ask keeps the skeleton until the reading is in (at most 12 s) instead of showing "nobody" first; a hung read no longer delays the next athlete's.
+- Feed playback (`lib/home-feed/autoplay/playback-controller.ts`): a load that hangs stops counting against the two-load cap after 60 s (its player is still never released while pending), and a post gets six player errors until the feed comes back, so a file that breaks after playing on does not retry for ever.
+
 ### Mobile: staff-only background upload lab (epic jits-oibe, bead jits-oibe.4)
 
 **Added**

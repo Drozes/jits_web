@@ -61,6 +61,9 @@ function subscribe(cb: () => void) {
   };
 }
 
+/** For stores outside React that must hear of a block before the next render. */
+export const subscribeBlocks = subscribe;
+
 const snapshot = () => state;
 
 /** Read both sets for `athleteId` (null clears them: sign-out). Never rejects. */
@@ -110,6 +113,11 @@ export function refreshBlocks(): Promise<boolean> {
 
 export function useBlockState(): BlockState {
   return useSyncExternalStore(subscribe, snapshot, snapshot);
+}
+
+/** Synchronous: everyone in a block with me (either direction). */
+export function getBlockedIds(): ReadonlySet<string> {
+  return state.ids;
 }
 
 /** Synchronous: is `athleteId` in a block with me (either direction)? */

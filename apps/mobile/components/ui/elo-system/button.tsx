@@ -87,6 +87,8 @@ export interface ButtonProps {
   /** Placement / size overrides, applied last. */
   style?: StyleProp<ViewStyle>;
   hitSlop?: number | Insets;
+  /** A tighter Dynamic Type cap than `BUTTON_MAX_FONT_SCALE`, for a fixed-height surface. */
+  maxFontSizeMultiplier?: number;
   /**
    * Commit-action haptic on press (Motion Rule). Omit it where the caller
    * already buzzes for the same event (one haptic per event).
@@ -168,6 +170,7 @@ export function Button({
   className,
   style,
   hitSlop,
+  maxFontSizeMultiplier = BUTTON_MAX_FONT_SCALE,
   haptic,
   sheen = false,
 }: ButtonProps) {
@@ -212,7 +215,7 @@ export function Button({
           icon(look.fg)
         ) : null}
         <Text
-          maxFontSizeMultiplier={BUTTON_MAX_FONT_SCALE}
+          maxFontSizeMultiplier={maxFontSizeMultiplier}
           className="font-heading uppercase tracking-caps"
           style={[
             typeStep(ghost ? "body" : "callout"),

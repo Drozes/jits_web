@@ -13,10 +13,9 @@ import { ReelTile } from "./reel-tile";
 import type { TileFace } from "./reel-tile-face";
 import { tileColumnWidth } from "./reel-tile-frame";
 import { useReelMoments } from "./use-reel-moments";
-import { ROW_GUTTER, useReelRow } from "./use-reel-row";
+import { OPEN_GUARD_MS, ROW_GUTTER, useReelRow } from "./use-reel-row";
 
-/** The least time a tile tap blocks the next one (N4: a double tap never opens two viewers). */
-export const OPEN_GUARD_MS = 500;
+export { OPEN_GUARD_MS };
 
 /** `originRect`: the tapped tile's poster rect in window coordinates (the zoom open), null when it could not be measured. */
 export type OpenReelHandler = (items: ReelItem[], startIndex: number, lane: ReelLaneKey, originRect: Rect | null) => void;

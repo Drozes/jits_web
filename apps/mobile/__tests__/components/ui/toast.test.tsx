@@ -125,3 +125,36 @@ describe("toast API (unchanged)", () => {
     expect(onHide).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("an error toast's handle", () => {
+  const hidden = () => jest.requireMock("react-native-toast-message").default.hide as jest.Mock;
+
+  beforeEach(() => hidden().mockClear());
+
+  it("hides its own toast", () => {
+    const mine = toast.error("Mine");
+    expect(mine.isUp()).toBe(true);
+    mine.hide();
+    expect(mine.isUp()).toBe(false);
+    expect(hidden()).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a toast shown since alone", () => {
+    const mine = toast.error("Mine");
+    toast.info("Theirs");
+    expect(mine.isUp()).toBe(false);
+    mine.hide();
+    expect(hidden()).not.toHaveBeenCalled();
+  });
+
+  it("is down once the toast has timed out or hidden itself", () => {
+    const now = jest.spyOn(Date, "now").mockReturnValue(1_000);
+    const mine = toast.error("Mine");
+    now.mockReturnValue(5_000);
+    expect(mine.isUp()).toBe(false);
+    now.mockRestore();
+    const swiped = toast.error("Swiped");
+    mockShow.mock.calls[mockShow.mock.calls.length - 1][0].onHide();
+    expect(swiped.isUp()).toBe(false);
+  });
+});

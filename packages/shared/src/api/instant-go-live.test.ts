@@ -209,7 +209,7 @@ describe("the drift rule (4.4): haversine minus LEAST(acc sum, 100) over 500 m",
 describe("copy (UX 019, section 4, C3, C6, C7)", () => {
   it("drops the match-start claims, and adds the new toasts and the drift prompt", () => {
     expect(GO_LIVE_LOCATION_EXPLAIN_COPY).toBe(
-      "ELO RATED uses your location to put you on the mat with athletes near you. We only check it when you go live.",
+      "ELO RATED uses your location to put you on the mat with athletes near you. We only check it while you have the app open.",
     );
     expect(GO_LIVE_LOCATION_DENIED_COPY).toBe("Location is off for ELO RATED. Turn it on in Settings to go live.");
     expect(PRECISE_LOCATION_COPY).toBe(
