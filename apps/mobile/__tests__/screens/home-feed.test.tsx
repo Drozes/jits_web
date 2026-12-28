@@ -1253,6 +1253,23 @@ describe("a slow pull to refresh", () => {
     expect(spinning(s)).toBe(false);
     s.unmount();
   });
+
+  it("is not cut short by the cap of an earlier pull that was answered", async () => {
+    const s = await renderHome();
+    const first = await slowPull(s);
+    await wait(1000);
+    await first([A, C]);
+    expect(spinning(s)).toBe(false);
+    await wait(4000);
+    const second = await slowPull(s);
+    // 10 s after the first pull began, 5 s after the second.
+    await wait(PULL_SPINNER_MAX_MS - 5000);
+    expect(spinning(s)).toBe(true);
+    await wait(5000);
+    expect(spinning(s)).toBe(false);
+    await second([A, C]);
+    s.unmount();
+  });
 });
 
 describe("a failed pull to refresh", () => {
@@ -1392,6 +1409,23 @@ describe("a failed pull to refresh", () => {
     host.unmount();
   });
 
+  it("is said once when a second pull joins a read hung past the spinner", async () => {
+    jest.useFakeTimers({ doNotFake: ["Date", "setImmediate"] });
+    try {
+      const s = await renderHome();
+      const fail = await slowPull(s);
+      mockFeed.mockImplementation(refused);
+      await act(async () => void jest.advanceTimersByTime(PULL_SPINNER_MAX_MS));
+      await pull(s);
+      await fail();
+      expect(shown()).toEqual(["Could not refresh"]);
+      expect(said.mock.calls).toEqual([[SAID]]);
+      s.unmount();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   // The pull re-reads the cards' summary too, which has a message of its own.
   it("is the one message when the summary fails on the same pull, after the feed", async () => {
     const s = await renderHome();
@@ -1482,6 +1516,15 @@ describe("a failed pull to refresh", () => {
     await fail();
     expect(show).not.toHaveBeenCalled();
     s.unmount();
+  });
+
+  it("is not said once Home has gone from the screen", async () => {
+    const s = await renderHome();
+    const fail = await slowPull(s);
+    s.unmount();
+    await fail();
+    expect(show).not.toHaveBeenCalled();
+    expect(said).not.toHaveBeenCalled();
   });
 
   it("is not said for a pull that was in flight across a sign-out, over the lists read since", async () => {

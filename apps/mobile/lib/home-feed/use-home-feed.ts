@@ -58,6 +58,14 @@ export function useHomeFeed(athleteId: string, focused: boolean) {
   scopeRef.current = scope;
   const focusedRef = React.useRef(focused);
   focusedRef.current = focused;
+  // An unmounted Home (the flag turned off) is not in front of anyone.
+  React.useEffect(
+    () => () => {
+      focusedRef.current = false;
+    },
+    [],
+  );
+  const latestPull = React.useRef(0);
 
   const setAtTop = React.useCallback(
     (next: boolean) => {
@@ -81,10 +89,12 @@ export function useHomeFeed(athleteId: string, focused: boolean) {
 
   // A pull the reader asked for. Every other read fails quietly, and with no
   // posts the list's own error panel says it. A slow failure is said only while
-  // the pulled list is still the one in front of the reader.
+  // the pulled list is still the one in front of the reader, and only by the
+  // newest pull: earlier ones may share its read.
   const pull = React.useCallback(async () => {
     const pulled = scopeRef.current;
-    if ((await refresh({ signal: true })) !== "failed") return;
+    const mine = ++latestPull.current;
+    if ((await refresh({ signal: true })) !== "failed" || mine !== latestPull.current) return;
     if (scopeRef.current !== pulled || !focusedRef.current) return;
     if (getFeedState(athleteId, pulled).posts.length > 0) showRefreshFailed();
   }, [athleteId, refresh]);
