@@ -16,16 +16,16 @@ import { homePost } from "../../support/home-feed";
 
 describe("home feed copy", () => {
   it("says who beat whom from the viewer's side", () => {
-    expect(titleText(homePost({ id: "1" }))).toBe("Pablo Hurtado beat Ali Aboutalebi");
-    expect(titleText(homePost({ id: "2", athletes: ["me", "sam"] }))).toBe("You beat Sam Rhee");
-    expect(titleText(homePost({ id: "3", athletes: ["derek", "me"] }))).toBe("Derek Conter beat you");
-    expect(titleText(homePost({ id: "4", outcome: "draw" }))).toBe("Pablo Hurtado drew with Ali Aboutalebi");
-    expect(titleText(homePost({ id: "5", outcome: "draw", athletes: ["sam", "me"] }))).toBe("You drew with Sam Rhee");
+    expect(titleText(homePost({ id: "1" }))).toBe("Nico Ferrowick beat Oz Quillfeather");
+    expect(titleText(homePost({ id: "2", athletes: ["me", "kit"] }))).toBe("You beat Kit Vale");
+    expect(titleText(homePost({ id: "3", athletes: ["bram", "me"] }))).toBe("Bram Tindall beat you");
+    expect(titleText(homePost({ id: "4", outcome: "draw" }))).toBe("Nico Ferrowick drew with Oz Quillfeather");
+    expect(titleText(homePost({ id: "5", outcome: "draw", athletes: ["kit", "me"] }))).toBe("You drew with Kit Vale");
   });
 
   it("links the other athletes' names, not the word you", () => {
-    expect(titleParts(homePost({ id: "1", athletes: ["me", "sam"] })).filter((p) => p.athleteId)).toEqual([
-      { text: "Sam Rhee", athleteId: "sam" },
+    expect(titleParts(homePost({ id: "1", athletes: ["me", "kit"] })).filter((p) => p.athleteId)).toEqual([
+      { text: "Kit Vale", athleteId: "kit" },
     ]);
   });
 
@@ -61,26 +61,26 @@ describe("home feed copy", () => {
 
   it("labels the media with what the card shows", () => {
     expect(watchLabel(homePost({ id: "1", relation: "friend" }), { durationS: 24, unseen: true })).toBe(
-      "Watch Pablo Hurtado beat Ali Aboutalebi, Rear naked choke at 3:51, 24 seconds. Friend. New",
+      "Watch Nico Ferrowick beat Oz Quillfeather, Rear naked choke at 3:51, 24 seconds. Friend. New",
     );
     expect(
-      watchLabel(homePost({ id: "2", athletes: ["me", "sam"], relation: "own", delta: 14 }), {
+      watchLabel(homePost({ id: "2", athletes: ["me", "kit"], relation: "own", delta: 14 }), {
         durationS: 24,
         unseen: false,
       }),
-    ).toBe("Watch your reel: you beat Sam Rhee, Rear naked choke at 3:51, 24 seconds. Your rating went up 14");
+    ).toBe("Watch your reel: you beat Kit Vale, Rear naked choke at 3:51, 24 seconds. Your rating went up 14");
   });
 
   it("labels a draw by naming both, never \"Watch X drew with Y\"", () => {
     const reel = { durationS: 24, unseen: false };
     expect(watchLabel(homePost({ id: "1", outcome: "draw", method: null, elapsed: null }), reel)).toBe(
-      "Watch Pablo Hurtado and Ali Aboutalebi, a draw, 24 seconds",
+      "Watch Nico Ferrowick and Oz Quillfeather, a draw, 24 seconds",
     );
-    expect(watchLabel(homePost({ id: "2", outcome: "draw", athletes: ["sam", "me"], elapsed: 600 }), reel)).toBe(
-      "Watch you and Sam Rhee, a draw at 10:00, 24 seconds",
+    expect(watchLabel(homePost({ id: "2", outcome: "draw", athletes: ["kit", "me"], elapsed: 600 }), reel)).toBe(
+      "Watch you and Kit Vale, a draw at 10:00, 24 seconds",
     );
-    expect(watchLabel(homePost({ id: "3", outcome: "draw", athletes: ["me", "sam"], relation: "own", elapsed: null }), reel)).toBe(
-      "Watch your reel: you and Sam Rhee, a draw, 24 seconds",
+    expect(watchLabel(homePost({ id: "3", outcome: "draw", athletes: ["me", "kit"], relation: "own", elapsed: null }), reel)).toBe(
+      "Watch your reel: you and Kit Vale, a draw, 24 seconds",
     );
   });
 
@@ -90,7 +90,7 @@ describe("home feed copy", () => {
     expect(dayHeading("2026-12-20", now)).toBe("Yesterday");
     expect(dayHeading("2026-12-19", now)).toBe("Saturday, December 19");
     expect(dayHeading("2025-12-19", now)).toBe("Friday, December 19, 2025");
-    expect(sessionLine(homePost({ id: "1", highlights: 3 }).session)).toBe("10th Planet Etobicoke, 3 highlights");
+    expect(sessionLine(homePost({ id: "1", highlights: 3 }).session)).toBe("10th Lantern Marrowby, 3 highlights");
     expect(sessionLine(homePost({ id: "2", gym: null }).session)).toBe("1 highlight");
     expect(newHighlightsLabel(1)).toBe("1 new highlight");
     expect(newHighlightsLabel(4)).toBe("4 new highlights");

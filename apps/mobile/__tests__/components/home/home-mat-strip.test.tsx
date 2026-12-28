@@ -58,7 +58,7 @@ const person = (id: string, first: string, over: Partial<HomeMatPerson> = {}): H
   relation: "friend",
   ...over,
 });
-const ALFRED = person("a1", "Alfred");
+const RUFUS = person("a1", "Rufus");
 const PRIYA = person("a2", "Priya", { relation: "gym_mate" });
 const SOFIA = person("a3", "Sofia", { relation: "nearby", gym_name: null, current_elo: null });
 
@@ -80,8 +80,8 @@ beforeEach(() => {
 const HEADER = "On the mat now. Open the Arena";
 const VIEWS: [string, HomeMatView][] = [
   ["loading", { kind: "loading" }],
-  ["people", { kind: "people", people: [ALFRED, PRIYA], ask: null }],
-  ["one", { kind: "one", person: ALFRED }],
+  ["people", { kind: "people", people: [RUFUS, PRIYA], ask: null }],
+  ["one", { kind: "one", person: RUFUS }],
   ["nobody", { kind: "nobody", reason: "near" }],
   ["ask", { kind: "ask", ask: "turn_on" }],
 ];
@@ -132,15 +132,15 @@ it("the header opens the Arena", () => {
 it("faces show first name and relation, initials without a photo, and are labelled", () => {
   const { getByText, getByLabelText, getAllByText, queryByTestId } = strip({
     kind: "people",
-    people: [ALFRED, PRIYA, SOFIA],
+    people: [RUFUS, PRIYA, SOFIA],
     ask: null,
   });
-  getByText("Alfred");
+  getByText("Rufus");
   getByText("Friend");
   getByText("Gym-mate");
   getByText("Nearby");
   expect(getAllByText(/·L$/, { includeHiddenElements: true })).toHaveLength(3);
-  getByLabelText("Alfred Lee, your friend, on the mat. Open");
+  getByLabelText("Rufus Lee, your friend, on the mat. Open");
   getByLabelText("Priya Lee, from your gym, on the mat. Open");
   getByLabelText("Sofia Lee, nearby, on the mat. Open");
   expect(queryByTestId("home-mat-ask-square")).toBeNull();
@@ -149,12 +149,12 @@ it("faces show first name and relation, initials without a photo, and are labell
 it("a face opens a sheet with name, rating, gym and both routes", () => {
   const { getByLabelText, getByText, queryByTestId, getByTestId } = strip({
     kind: "people",
-    people: [ALFRED, PRIYA],
+    people: [RUFUS, PRIYA],
     ask: null,
   });
   expect(queryByTestId("home-mat-face-sheet")).toBeNull();
-  fireEvent.press(getByLabelText("Alfred Lee, your friend, on the mat. Open"));
-  getByText("Alfred Lee");
+  fireEvent.press(getByLabelText("Rufus Lee, your friend, on the mat. Open"));
+  getByText("Rufus Lee");
   getByText("1618");
   getByText("Mat Club");
   getByLabelText("Rating 1618");
@@ -166,7 +166,7 @@ it("a face opens a sheet with name, rating, gym and both routes", () => {
 it("the face sheet opens the Arena, and leaves out what it does not know", () => {
   const { getByLabelText, getByTestId, queryByText, queryByTestId } = strip({
     kind: "people",
-    people: [SOFIA, ALFRED],
+    people: [SOFIA, RUFUS],
     ask: null,
   });
   fireEvent.press(getByLabelText("Sofia Lee, nearby, on the mat. Open"));
@@ -178,16 +178,16 @@ it("the face sheet opens the Arena, and leaves out what it does not know", () =>
 });
 
 it("closes the sheet when Home loses focus", () => {
-  const { getByLabelText, queryByTestId, update } = strip({ kind: "one", person: ALFRED });
-  fireEvent.press(getByLabelText("Alfred Lee, your friend, on the mat. Open"));
+  const { getByLabelText, queryByTestId, update } = strip({ kind: "one", person: RUFUS });
+  fireEvent.press(getByLabelText("Rufus Lee, your friend, on the mat. Open"));
   expect(queryByTestId("home-mat-face-sheet")).not.toBeNull();
   update({ focused: false });
   expect(queryByTestId("home-mat-face-sheet")).toBeNull();
 });
 
 it("one person reads as a sentence", () => {
-  const { getByText } = strip({ kind: "one", person: ALFRED });
-  getByText("Alfred is on the mat");
+  const { getByText } = strip({ kind: "one", person: RUFUS });
+  getByText("Rufus is on the mat");
   getByText("Friend");
 });
 
@@ -274,7 +274,7 @@ it.each([
   ["turn_on", "Turn on nearby. See athletes on the mat near you", "Turn on"],
   ["settings", "Location is off for ELO RATED. How to turn it on in Settings", "Settings"],
 ] as const)("the %s square sits after the faces", (ask, label, line) => {
-  const { getByLabelText, getByText, getByTestId } = strip({ kind: "people", people: [ALFRED], ask });
+  const { getByLabelText, getByText, getByTestId } = strip({ kind: "people", people: [RUFUS], ask });
   getByText(line);
   fireEvent.press(getByLabelText(label));
   getByTestId("home-mat-ask-sheet");
@@ -289,15 +289,15 @@ it("never writes a distance", () => {
 });
 
 it("the faces row leaves the status bar tap to the list it sits in", () => {
-  const { getByTestId } = strip({ kind: "people", people: [ALFRED, PRIYA], ask: null });
+  const { getByTestId } = strip({ kind: "people", people: [RUFUS, PRIYA], ask: null });
   expect(getByTestId("home-mat-faces").props.scrollsToTop).toBe(false);
 });
 
 it("says it covers the screen while the face sheet or the ask sheet is up", () => {
   const covered = renderHook(() => useScreenCovered());
-  const { getByLabelText, getByTestId, queryByTestId } = strip({ kind: "people", people: [ALFRED], ask: "turn_on" });
+  const { getByLabelText, getByTestId, queryByTestId } = strip({ kind: "people", people: [RUFUS], ask: "turn_on" });
   expect(covered.result.current).toBe(false);
-  fireEvent.press(getByLabelText("Alfred Lee, your friend, on the mat. Open"));
+  fireEvent.press(getByLabelText("Rufus Lee, your friend, on the mat. Open"));
   expect(covered.result.current).toBe(true);
   fireEvent.press(getByTestId("home-mat-face-arena"));
   expect(queryByTestId("home-mat-face-sheet")).toBeNull();
@@ -313,10 +313,10 @@ describe("one height per mount", () => {
   // quiet row that claims nothing.
   const STATES: HomeMatView[] = [
     { kind: "loading" },
-    { kind: "people", people: [ALFRED, PRIYA], ask: null },
-    { kind: "people", people: [ALFRED], ask: "turn_on" },
-    { kind: "people", people: [ALFRED], ask: "settings" },
-    { kind: "one", person: ALFRED },
+    { kind: "people", people: [RUFUS, PRIYA], ask: null },
+    { kind: "people", people: [RUFUS], ask: "turn_on" },
+    { kind: "people", people: [RUFUS], ask: "settings" },
+    { kind: "one", person: RUFUS },
     { kind: "nobody", reason: "near" },
     { kind: "nobody", reason: "known" },
     { kind: "nobody", reason: "unknown" },

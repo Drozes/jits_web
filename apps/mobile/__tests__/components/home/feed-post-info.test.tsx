@@ -7,7 +7,7 @@ import { homePost } from "../../support/home-feed";
 import type { HomePost } from "@jits/shared/api/home-feed";
 
 const hidden = { includeHiddenElements: true };
-const post = homePost({ id: "a", athletes: ["me", "pablo"], relation: "own", delta: 18, method: "Armbar" });
+const post = homePost({ id: "a", athletes: ["me", "nico"], relation: "own", delta: 18, method: "Armbar" });
 
 const blocks = (ids: string[] = [], loaded = true) =>
   __resetBlocksForTests({ athleteId: "me", loaded, settled: true, ids: new Set(ids) });
@@ -48,8 +48,8 @@ it.each([
 
 it("opens the profile, not the reel, from a name", () => {
   const { s, onOpen, onOpenAthlete } = setup();
-  fireEvent.press(s.getByRole("link", { name: "Pablo Hurtado, athlete profile" }));
-  expect(onOpenAthlete).toHaveBeenCalledWith("pablo");
+  fireEvent.press(s.getByRole("link", { name: "Nico Ferrowick, athlete profile" }));
+  expect(onOpenAthlete).toHaveBeenCalledWith("nico");
   expect(onOpen).not.toHaveBeenCalled();
 });
 
@@ -64,7 +64,7 @@ it("takes no Android or keyboard focus, and leaves the names reachable", () => {
   expect(row.props.focusable).toBe(false);
   // "no" hides the row alone; "no-hide-descendants" would take the links too.
   expect(row.props.importantForAccessibility).toBe("no");
-  expect(s.getByRole("link", { name: "Pablo Hurtado, athlete profile" })).toBeTruthy();
+  expect(s.getByRole("link", { name: "Nico Ferrowick, athlete profile" })).toBeTruthy();
 });
 
 /** The same post, the opponent sent with no legal names. */
@@ -72,8 +72,8 @@ const nameless = (of: HomePost): HomePost => ({
   ...of,
   athletes: of.athletes.map((a) => (a.isViewer ? a : { ...a, firstName: null, lastName: null })) as HomePost["athletes"],
 });
-const link = (s: ReturnType<typeof render>) => s.queryByRole("link", { name: "Pablo Hurtado, athlete profile" });
-const drawnStyle = (s: ReturnType<typeof render>) => StyleSheet.flatten(s.getByText("Pablo Hurtado", hidden).props.style);
+const link = (s: ReturnType<typeof render>) => s.queryByRole("link", { name: "Nico Ferrowick, athlete profile" });
+const drawnStyle = (s: ReturnType<typeof render>) => StyleSheet.flatten(s.getByText("Nico Ferrowick", hidden).props.style);
 
 describe("an own post's opponent with no profile to open", () => {
   it("is plain text, the same look, no link and no screen reader stop", () => {
@@ -83,7 +83,7 @@ describe("an own post's opponent with no profile to open", () => {
 
     const { s, onOpen, onOpenAthlete } = setup(nameless(post));
     expect(link(s)).toBeNull();
-    const name = s.getByText("Pablo Hurtado", hidden);
+    const name = s.getByText("Nico Ferrowick", hidden);
     expect(name.props.accessibilityElementsHidden).toBe(true);
     expect(name.props.importantForAccessibility).toBe("no-hide-descendants");
     expect(name.props.accessible).toBe(false);
@@ -96,7 +96,7 @@ describe("an own post's opponent with no profile to open", () => {
   });
 
   it("stays a link when blocked: the profile opens, and Unblock is there", () => {
-    blocks(["pablo"]);
+    blocks(["nico"]);
     expect(link(setup(nameless(post)).s)).toBeTruthy();
   });
 
@@ -109,8 +109,8 @@ describe("an own post's opponent with no profile to open", () => {
   });
 
   it.each([
-    ["first", { firstName: "Pablo" }],
-    ["last", { lastName: "Hurtado" }],
+    ["first", { firstName: "Nico" }],
+    ["last", { lastName: "Ferrowick" }],
   ])("stays a link with only the %s name sent", (_which, sent) => {
     const one = nameless(post);
     const athletes = one.athletes.map((a) => (a.isViewer ? a : { ...a, ...sent })) as HomePost["athletes"];
@@ -118,9 +118,9 @@ describe("an own post's opponent with no profile to open", () => {
   });
 
   it("is only judged on the viewer's own post", () => {
-    const other = homePost({ id: "a", athletes: ["sam", "pablo"] });
+    const other = homePost({ id: "a", athletes: ["kit", "nico"] });
     const { s } = setup(nameless(other));
-    expect(s.getByRole("link", { name: "Sam Rhee, athlete profile" })).toBeTruthy();
+    expect(s.getByRole("link", { name: "Kit Vale, athlete profile" })).toBeTruthy();
     expect(link(s)).toBeTruthy();
   });
 });

@@ -18,8 +18,8 @@ const REEL = {
   poster_path: "m1/a1/x.jpg",
   ready_at: "2026-12-19T20:00:00Z",
   played_at: "2026-12-19T19:00:00Z",
-  subject: { athlete_id: "a1", display_name: "Pablo Hurtado" },
-  opponent: { athlete_id: "a2", display_name: "Ali Aboutalebi" },
+  subject: { athlete_id: "a1", display_name: "Nico Ferrowick" },
+  opponent: { athlete_id: "a2", display_name: "Oz Quillfeather" },
   unseen: true,
   relation: "other",
 };
@@ -28,11 +28,11 @@ const POST = {
   kind: "highlight",
   id: "m1",
   relation: "gym_mate",
-  session: { key: "2026-12-19:g1", day: "2026-12-19", gym: { id: "g1", name: "10th Planet Etobicoke", is_mine: true }, highlights: 3 },
+  session: { key: "2026-12-19:g1", day: "2026-12-19", gym: { id: "g1", name: "10th Lantern Marrowby", is_mine: true }, highlights: 3 },
   outcome: "win",
   athletes: [
-    { athlete_id: "a1", display_name: "Pablo Hurtado", first_name: "Pablo", last_name: "Hurtado", profile_photo_url: null, is_viewer: false },
-    { athlete_id: "a2", display_name: "Ali Aboutalebi", first_name: "Ali", last_name: "Aboutalebi", profile_photo_url: "a2/p.jpg", is_viewer: false },
+    { athlete_id: "a1", display_name: "Nico Ferrowick", first_name: "Nico", last_name: "Ferrowick", profile_photo_url: null, is_viewer: false },
+    { athlete_id: "a2", display_name: "Oz Quillfeather", first_name: "Oz", last_name: "Quillfeather", profile_photo_url: "a2/p.jpg", is_viewer: false },
   ],
   method: "Rear naked choke",
   elapsed_s: 231,
@@ -48,7 +48,7 @@ describe("toHomePost", () => {
     expect(post).toMatchObject({
       id: "m1",
       relation: "gym_mate",
-      session: { key: "2026-12-19:g1", gym: { name: "10th Planet Etobicoke", isMine: true }, highlights: 3 },
+      session: { key: "2026-12-19:g1", gym: { name: "10th Lantern Marrowby", isMine: true }, highlights: 3 },
       outcome: "win",
       method: "Rear naked choke",
       elapsedS: 231,
@@ -85,8 +85,8 @@ describe("toHomePost", () => {
     const blocked = { ...POST.athletes[1], first_name: null, last_name: null, profile_photo_url: null };
     const reel = { ...REEL, relation: "own", opponent: { ...REEL.opponent, profile_photo_url: null } };
     const post = toHomePost({ ...POST, relation: "own", athletes: [POST.athletes[0], blocked], reel });
-    expect(post?.athletes[1]).toMatchObject({ displayName: "Ali Aboutalebi", firstName: null, lastName: null, profilePhotoUrl: null });
-    expect(post?.reel).toMatchObject({ isOwn: true, opponent: { displayName: "Ali Aboutalebi", profilePhotoUrl: null } });
+    expect(post?.athletes[1]).toMatchObject({ displayName: "Oz Quillfeather", firstName: null, lastName: null, profilePhotoUrl: null });
+    expect(post?.reel).toMatchObject({ isOwn: true, opponent: { displayName: "Oz Quillfeather", profilePhotoUrl: null } });
   });
 
   it.each([

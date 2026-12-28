@@ -15,7 +15,7 @@ export interface TitlePart {
 
 const namePart = (a: HomeAthlete): TitlePart => ({ text: a.displayName, athleteId: a.athleteId });
 
-/** "Pablo Hurtado beat Ali Aboutalebi", "You beat Sam Rhee", "Derek Conter beat you", "X drew with Y". */
+/** "Nico Ferrowick beat Oz Quillfeather", "You beat Kit Vale", "Bram Tindall beat you", "X drew with Y". */
 export function titleParts(post: Pick<HomePost, "outcome" | "athletes">): TitlePart[] {
   const [first, second] = post.athletes;
   const you: TitlePart = { text: "You" };
@@ -86,8 +86,8 @@ export function durationSpoken(seconds: number): string | null {
 }
 
 /**
- * The media's VoiceOver label, saying what the card shows: "Watch Pablo
- * Hurtado beat Ali Aboutalebi, Rear naked choke at 3:51, 24 seconds. Friend.
+ * The media's VoiceOver label, saying what the card shows: "Watch Nico
+ * Ferrowick beat Oz Quillfeather, Rear naked choke at 3:51, 24 seconds. Friend.
  * New".
  */
 export function watchLabel(post: FeedPost, reel: { durationS: number; unseen: boolean }): string {
@@ -150,7 +150,7 @@ export function sessionLineParts(session: Pick<HomeSession, "gym" | "highlights"
   return { gym: session.gym?.name ?? null, count: highlightCount(Math.max(1, session.highlights)) };
 }
 
-/** "10th Planet Etobicoke, 3 highlights"; the count alone with no gym. */
+/** "10th Lantern Marrowby, 3 highlights"; the count alone with no gym. */
 export function sessionLine(session: Pick<HomeSession, "gym" | "highlights">): string {
   const { gym, count } = sessionLineParts(session);
   return gym ? `${gym}, ${count}` : count;

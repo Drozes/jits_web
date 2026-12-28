@@ -30,8 +30,8 @@ jest.mock("@jits/shared/api/poster-signing", () => ({
 
 const page = (spec: RawPageSpec) => Promise.resolve({ data: rawPage(spec), error: null });
 const A: RawPostSpec = { id: "a" };
-const B: RawPostSpec = { id: "b", athletes: ["me", "sam"] };
-const N: RawPostSpec = { id: "n", athletes: ["derek", "ali"], day: "2026-12-20" };
+const B: RawPostSpec = { id: "b", athletes: ["me", "kit"] };
+const N: RawPostSpec = { id: "n", athletes: ["bram", "oz"], day: "2026-12-20" };
 const CURSOR = { at: "x", id: "b" };
 const ids = () => getFeedState("me", "for_you").posts.map((p) => p.id);
 
@@ -290,12 +290,12 @@ describe("a list longer than one re-read", () => {
 });
 
 describe("an unblock while the reader is further down", () => {
-  const S: RawPostSpec = { id: "s", athletes: ["derek", "sam"] };
+  const S: RawPostSpec = { id: "s", athletes: ["bram", "kit"] };
 
   it("holds a post that was hidden at the top like a new one", async () => {
     mockFeed.mockImplementation(() => page({ posts: [S, A] }));
     await refreshFeed("me", "for_you");
-    noteBlocked("derek", "Derek Conter");
+    noteBlocked("bram", "Bram Tindall");
     setFeedAtTop("me", "for_you", false);
     expect(ids()).toEqual(["a"]);
     __resetBlocksForTests({ athleteId: "me", loaded: true, settled: true });

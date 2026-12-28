@@ -20,10 +20,10 @@ export interface RawPostSpec {
 
 const NAMES: Record<string, [string, string]> = {
   me: ["Alex", "Mora"],
-  pablo: ["Pablo", "Hurtado"],
-  ali: ["Ali", "Aboutalebi"],
-  sam: ["Sam", "Rhee"],
-  derek: ["Derek", "Conter"],
+  nico: ["Nico", "Ferrowick"],
+  oz: ["Oz", "Quillfeather"],
+  kit: ["Kit", "Vale"],
+  bram: ["Bram", "Tindall"],
 };
 
 export const fullName = (id: string) => (NAMES[id] ?? [id, "Athlete"]).join(" ");
@@ -41,7 +41,7 @@ function rawAthlete(id: string) {
 }
 
 function rawReel(spec: RawPostSpec, highlightId: string) {
-  const [a, b] = spec.athletes ?? ["pablo", "ali"];
+  const [a, b] = spec.athletes ?? ["nico", "oz"];
   return {
     highlight_id: highlightId,
     match_id: spec.id,
@@ -60,9 +60,9 @@ function rawReel(spec: RawPostSpec, highlightId: string) {
 }
 
 export function rawPost(spec: RawPostSpec) {
-  const [a, b] = spec.athletes ?? ["pablo", "ali"];
+  const [a, b] = spec.athletes ?? ["nico", "oz"];
   const day = spec.day ?? "2026-12-19";
-  const gym = spec.gym === undefined ? "10th Planet Etobicoke" : spec.gym;
+  const gym = spec.gym === undefined ? "10th Lantern Marrowby" : spec.gym;
   return {
     kind: "highlight",
     id: spec.id,

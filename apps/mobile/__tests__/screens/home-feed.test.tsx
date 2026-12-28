@@ -216,9 +216,9 @@ const flagsAnswer = (feed: boolean, autoplay = false) =>
   Promise.resolve({ data: { feed, autoplay, nearby_ask: true }, error: null });
 
 const A: RawPostSpec = { id: "a", highlights: 3, relation: "friend" };
-const B: RawPostSpec = { id: "b", athletes: ["me", "sam"], relation: "own", delta: 14, highlights: 3 };
-const C: RawPostSpec = { id: "c", athletes: ["sam", "derek"], day: "2026-12-18", unseen: false };
-const N: RawPostSpec = { id: "n", athletes: ["derek", "ali"], day: "2026-12-20" };
+const B: RawPostSpec = { id: "b", athletes: ["me", "kit"], relation: "own", delta: 14, highlights: 3 };
+const C: RawPostSpec = { id: "c", athletes: ["kit", "bram"], day: "2026-12-18", unseen: false };
+const N: RawPostSpec = { id: "n", athletes: ["bram", "oz"], day: "2026-12-20" };
 
 let mockNow = new Date("2026-12-21T12:00:00-05:00").getTime();
 let app: ReturnType<typeof captureAppState>;
@@ -354,8 +354,8 @@ describe("the new Home", () => {
     expect(s.getByRole("radio", { name: "For you" })).toBeTruthy();
     expect(s.getByRole("radio", { name: "My gym" })).toBeTruthy();
     expect(postIds(s)).toEqual(["b", "a", "c"]);
-    expect(s.getByLabelText("Saturday, December 19. 10th Planet Etobicoke, 3 highlights")).toBeTruthy();
-    expect(s.getByLabelText("Friday, December 18. 10th Planet Etobicoke, 1 highlight")).toBeTruthy();
+    expect(s.getByLabelText("Saturday, December 19. 10th Lantern Marrowby, 3 highlights")).toBeTruthy();
+    expect(s.getByLabelText("Friday, December 18. 10th Lantern Marrowby, 1 highlight")).toBeTruthy();
     expect(s.queryByText("RecentActivitySection")).toBeNull();
     expect(s.queryByTestId("home-highlights")).toBeNull();
     expect(s.getByTestId("home-feed-end")).toBeTruthy();
@@ -366,7 +366,7 @@ describe("the new Home", () => {
     const own = within(s.getByTestId("home-post-b"));
     expect(own.getByText("You", HIDDEN)).toBeTruthy();
     expect(own.getByText("beat", HIDDEN)).toBeTruthy();
-    expect(own.getByRole("link", { name: "Sam Rhee, athlete profile" })).toBeTruthy();
+    expect(own.getByRole("link", { name: "Kit Vale, athlete profile" })).toBeTruthy();
     expect(own.getByText("Rear naked choke at 3:51", HIDDEN)).toBeTruthy();
     expect(within(own.getByTestId("home-post-delta-b", HIDDEN)).getByText(/14/, HIDDEN)).toBeTruthy();
     expect(own.getByText("24s")).toBeTruthy();
@@ -377,7 +377,7 @@ describe("the new Home", () => {
     expect(s.queryByTestId("home-post-new-c")).toBeNull();
     expect(
       s.getByLabelText(
-        "Watch Pablo Hurtado beat Ali Aboutalebi, Rear naked choke at 3:51, 24 seconds. Friend. New",
+        "Watch Nico Ferrowick beat Oz Quillfeather, Rear naked choke at 3:51, 24 seconds. Friend. New",
       ),
     ).toBeTruthy();
     expect(s.getByTestId("silent-video-a")).toBeTruthy();
@@ -388,7 +388,7 @@ describe("the new Home", () => {
     const s = await renderHome();
     const own = within(s.getByTestId("home-post-b"));
     expect(own.getByRole("button", { name: /^Watch your reel: .*Rear naked choke.*up 14/ })).toBeTruthy();
-    expect(own.getByRole("link", { name: "Sam Rhee, athlete profile" })).toBeTruthy();
+    expect(own.getByRole("link", { name: "Kit Vale, athlete profile" })).toBeTruthy();
     expect(own.queryByText("beat")).toBeNull();
     expect(own.queryByText("Rear naked choke at 3:51")).toBeNull();
     expect(own.queryByTestId("home-post-delta-b")).toBeNull();
@@ -396,7 +396,7 @@ describe("the new Home", () => {
 
   it("keeps the day on one line, so a new date cannot push the reader", async () => {
     const s = await renderHome();
-    const heading = s.getByLabelText("Saturday, December 19. 10th Planet Etobicoke, 3 highlights");
+    const heading = s.getByLabelText("Saturday, December 19. 10th Lantern Marrowby, 3 highlights");
     const lines = within(heading).UNSAFE_getAllByType(Text).map((t) => t.props.numberOfLines);
     // The date, its unseen measured copy, the gym name, the dot and the count.
     expect(lines).toEqual([1, 1, 1, 1, 1]);
@@ -416,8 +416,8 @@ describe("the new Home", () => {
 
   it("opens an athlete's profile from their name", async () => {
     const s = await renderHome();
-    fireEvent.press(s.getByLabelText("Ali Aboutalebi, athlete profile"));
-    expect(mockPush).toHaveBeenCalledWith("/athlete/ali");
+    fireEvent.press(s.getByLabelText("Oz Quillfeather, athlete profile"));
+    expect(mockPush).toHaveBeenCalledWith("/athlete/oz");
     expect(mockOpenReel).not.toHaveBeenCalled();
   });
 
@@ -511,7 +511,7 @@ describe("the new Home", () => {
   it("removes a blocked athlete's posts at once and brings them back on unblock", async () => {
     const s = await renderHome();
     mockFeed.mockImplementation(() => page({ posts: [B, C] }));
-    await act(async () => __resetBlocksForTests({ athleteId: "me", ids: new Set(["pablo"]) }));
+    await act(async () => __resetBlocksForTests({ athleteId: "me", ids: new Set(["nico"]) }));
     expect(postIds(s)).toEqual(["b", "c"]);
     await settle();
     // Unblock shows at once, before any read answers.
@@ -943,7 +943,7 @@ describe("another account on the mounted screen", () => {
 });
 
 describe("the reader's way back to the top", () => {
-  const N2: RawPostSpec = { id: "n2", athletes: ["sam", "pablo"], day: "2026-12-21" };
+  const N2: RawPostSpec = { id: "n2", athletes: ["kit", "nico"], day: "2026-12-21" };
 
   it("adds nothing until the list is there, then everything newest", async () => {
     mockFeed.mockImplementation(() => page({ posts: [A, C] }));
@@ -962,17 +962,17 @@ describe("the reader's way back to the top", () => {
   });
 
   it("keeps a session's old count while its new posts are held", async () => {
-    const later: RawPostSpec = { id: "n3", athletes: ["derek", "ali"], highlights: 4 };
+    const later: RawPostSpec = { id: "n3", athletes: ["bram", "oz"], highlights: 4 };
     mockFeed.mockImplementation(() => page({ posts: [A, C] }));
     const s = await renderHome();
     scrollTo(s, 600);
     mockFeed.mockImplementation(() => page({ posts: [later, { ...A, highlights: 4 }, C] }));
     await refocus();
     expect(s.getByLabelText("1 new highlight")).toBeTruthy();
-    expect(s.getByLabelText("Saturday, December 19. 10th Planet Etobicoke, 3 highlights")).toBeTruthy();
+    expect(s.getByLabelText("Saturday, December 19. 10th Lantern Marrowby, 3 highlights")).toBeTruthy();
     scrollTo(s, 0);
     await act(async () => void fireEvent(list(s), "momentumScrollEnd", atOffset(0)));
-    expect(s.getByLabelText("Saturday, December 19. 10th Planet Etobicoke, 4 highlights")).toBeTruthy();
+    expect(s.getByLabelText("Saturday, December 19. 10th Lantern Marrowby, 4 highlights")).toBeTruthy();
   });
 
   it("shows what was held after a status bar tap", async () => {
@@ -987,7 +987,7 @@ describe("the reader's way back to the top", () => {
 });
 
 describe("a post that goes while the reader is further down", () => {
-  const D: RawPostSpec = { id: "d", athletes: ["derek", "sam"], day: "2026-12-18" };
+  const D: RawPostSpec = { id: "d", athletes: ["bram", "kit"], day: "2026-12-18" };
 
   async function reading() {
     mockFeed.mockImplementation(() => page({ posts: [B, A, C] }));
@@ -1001,7 +1001,7 @@ describe("a post that goes while the reader is further down", () => {
     const gone = s.getByTestId("home-post-gone-a");
     expect(StyleSheet.flatten(gone.props.style)).toMatchObject({ height: 517 });
     expect(within(gone).getByText("Highlight removed")).toBeTruthy();
-    expect(within(gone).queryByText(/Pablo|Aboutalebi/)).toBeNull();
+    expect(within(gone).queryByText(/Nico|Quillfeather/)).toBeNull();
     expect(s.queryByTestId("home-post-a")).toBeNull();
     expect(s.queryByTestId("home-post-media-a")).toBeNull();
     expect(autoplayIds()).not.toContain("a");
@@ -1027,7 +1027,7 @@ describe("a post that goes while the reader is further down", () => {
   it("keeps its place when its athlete is blocked, and returns on unblock", async () => {
     const s = await reading();
     mockFeed.mockImplementation(() => page({ posts: [B, C] }));
-    await act(async () => __resetBlocksForTests({ athleteId: "me", ids: new Set(["pablo"]) }));
+    await act(async () => __resetBlocksForTests({ athleteId: "me", ids: new Set(["nico"]) }));
     await settle();
     expectGone(s);
     // Unblock shows at once, before any read answers.
@@ -1075,7 +1075,7 @@ describe("a post that goes while the reader is further down", () => {
     const s = await reading();
     mockFeed.mockImplementation(() => page({ posts: [{ ...B, highlights: 2 }, C] }));
     await refocus();
-    expect(s.getByLabelText("Saturday, December 19. 10th Planet Etobicoke, 2 highlights")).toBeTruthy();
+    expect(s.getByLabelText("Saturday, December 19. 10th Lantern Marrowby, 2 highlights")).toBeTruthy();
   });
 });
 
@@ -1143,8 +1143,8 @@ describe("large text, touch targets and covers", () => {
 
   it("gives each name a 44 pt target that stays off the other's line", async () => {
     const s = await renderHome();
-    const first = slopOf(s, "Pablo Hurtado");
-    const second = slopOf(s, "Ali Aboutalebi");
+    const first = slopOf(s, "Nico Ferrowick");
+    const second = slopOf(s, "Oz Quillfeather");
     for (const slop of [first, second]) expect(slop.top + slop.bottom + 21).toBeGreaterThanOrEqual(44);
     // When the title wraps, the second name sits under the first.
     expect(first.bottom).toBe(0);
@@ -1159,8 +1159,8 @@ describe("large text, touch targets and covers", () => {
   it("gives a lone name its target on both sides", async () => {
     mockFeed.mockImplementation(() => page({ posts: [B] }));
     const s = await renderHome();
-    // "You beat Sam Rhee": "You" is not a link.
-    expect(slopOf(s, "Sam Rhee")).toMatchObject({ top: 12, bottom: 12 });
+    // "You beat Kit Vale": "You" is not a link.
+    expect(slopOf(s, "Kit Vale")).toMatchObject({ top: 12, bottom: 12 });
   });
 
   it("lets a media chip grow with the text", async () => {

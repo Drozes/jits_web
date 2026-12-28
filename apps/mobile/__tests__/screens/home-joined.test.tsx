@@ -184,20 +184,20 @@ const mockPage = () =>
   rawPage({
     posts: [
       { id: "a", relation: "friend", highlights: 2 },
-      { id: "b", athletes: ["sam", "derek"], highlights: 2 },
+      { id: "b", athletes: ["kit", "bram"], highlights: 2 },
     ],
   });
-const ALFRED = {
+const RUFUS = {
   athlete_id: "a1",
-  display_name: "Alfred Lee",
-  first_name: "Alfred",
+  display_name: "Rufus Lee",
+  first_name: "Rufus",
   last_name: "Lee",
   profile_photo_url: null,
   current_elo: 1618,
   gym_name: "Mat Club",
   relation: "friend",
 };
-let mockPeople: (typeof ALFRED)[] = [ALFRED];
+let mockPeople: (typeof RUFUS)[] = [RUFUS];
 const mockMat = () => ({ ok: true, location: "none", people: mockPeople });
 
 /**
@@ -265,7 +265,7 @@ beforeEach(async () => {
   mockFocusEffects.clear();
   homeFocused = true;
   mockFlags = { feed: true, autoplay: true, nearby_ask: true };
-  mockPeople = [ALFRED];
+  mockPeople = [RUFUS];
   mockFeedDown = false;
   mockMatDown = false;
   (native.measureInWindow as jest.Mock).mockImplementation(function (
@@ -297,7 +297,7 @@ async function renderHome(): Promise<Screen> {
 }
 
 const playing = () => fakePlayers.filter((p) => p.playing).map((p) => p.source?.uri);
-const REEL_B = "https://signed/b/sam/h-b.mp4";
+const REEL_B = "https://signed/b/kit/h-b.mp4";
 const rpcNames = () => mockRpc.mock.calls.map(([name]) => name as string);
 const stripHeightNow = (screen: Screen) => StyleSheet.flatten(screen.getByTestId("home-mat-strip").props.style).height;
 
@@ -323,7 +323,7 @@ it("flag on draws the header, today's cards, the strip, the switch and then the 
     .findAll((n: { type: unknown; props: { testID?: string } }) => typeof n.type === "string" && wanted.includes(n.props.testID ?? ""))
     .map((n: { props: { testID?: string } }) => n.props.testID);
   expect(drawn).toEqual(wanted);
-  expect(within(screen.getByTestId("home-mat-strip")).getByText("Alfred")).toBeTruthy();
+  expect(within(screen.getByTestId("home-mat-strip")).getByText("Rufus")).toBeTruthy();
   // The same mock the flag-off case watches: the new Home does read the permission.
   expect(Location.getForegroundPermissionsAsync).toHaveBeenCalled();
 });
@@ -352,7 +352,7 @@ it("stops under each of the strip's sheets, and plays again once it is closed", 
   const screen = await renderHome();
   expect(playing()).toEqual([REEL_B]);
 
-  fireEvent.press(screen.getByLabelText("Alfred Lee, your friend, on the mat. Open"));
+  fireEvent.press(screen.getByLabelText("Rufus Lee, your friend, on the mat. Open"));
   expect(screen.getByTestId("home-mat-face-sheet")).toBeTruthy();
   expect(playing()).toEqual([]);
   fireEvent.press(screen.getByTestId("home-mat-face-arena"));
@@ -370,7 +370,7 @@ it("stops under each of the strip's sheets, and plays again once it is closed", 
 it("stops under an incoming challenge, and plays while it is set aside with Later", async () => {
   const screen = await renderHome();
   expect(playing()).toEqual([REEL_B]);
-  const incoming = { challengeId: "c1", challengerId: "a1", challengerName: "Alfred Lee", createdAt: new Date().toISOString() };
+  const incoming = { challengeId: "c1", challengerId: "a1", challengerName: "Rufus Lee", createdAt: new Date().toISOString() };
   const prompt = async (incomingTucked: boolean) => {
     act(() =>
       publishArenaState({ ...IDLE_ARENA_STATE, incoming: incoming as never, incomingCount: 1, incomingTucked }),

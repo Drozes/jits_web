@@ -17,7 +17,7 @@ const none = new Set<string>();
 
 describe("home feed model", () => {
   const a = homePost({ id: "a" });
-  const b = homePost({ id: "b", athletes: ["sam", "derek"] });
+  const b = homePost({ id: "b", athletes: ["kit", "bram"] });
   const c = homePost({ id: "c", day: "2026-12-18" });
 
   it("keeps the server's order and never shows a post twice", () => {
@@ -28,27 +28,27 @@ describe("home feed model", () => {
     const d = homePost({ id: "d", day: "2026-12-18" });
     const sections = groupSessions(appendPage([a, c], [d]));
     expect(sections.map((s) => [s.key, ids(s.data)])).toEqual([
-      ["2026-12-19:10th Planet Etobicoke", ["a"]],
-      ["2026-12-18:10th Planet Etobicoke", ["c", "d"]],
+      ["2026-12-19:10th Lantern Marrowby", ["a"]],
+      ["2026-12-18:10th Lantern Marrowby", ["c", "d"]],
     ]);
   });
 
   it("keeps section keys unique if a session ever repeats", () => {
     const later = homePost({ id: "z" });
     expect(groupSessions([a, c, later]).map((s) => s.key)).toEqual([
-      "2026-12-19:10th Planet Etobicoke",
-      "2026-12-18:10th Planet Etobicoke",
-      "2026-12-19:10th Planet Etobicoke#1",
+      "2026-12-19:10th Lantern Marrowby",
+      "2026-12-18:10th Lantern Marrowby",
+      "2026-12-19:10th Lantern Marrowby#1",
     ]);
   });
 
   it("hides a blocked athlete's posts but never the viewer's own", () => {
-    const own = homePost({ id: "own", athletes: ["me", "pablo"], relation: "own" });
-    expect(ids(visiblePosts([a, b, own], new Set(["pablo"])))).toEqual(["b", "own"]);
+    const own = homePost({ id: "own", athletes: ["me", "nico"], relation: "own" });
+    expect(ids(visiblePosts([a, b, own], new Set(["nico"])))).toEqual(["b", "own"]);
   });
 
   it("keeps a blocked post's place through a re-read the server leaves it out of", () => {
-    const blocked = new Set(["sam"]);
+    const blocked = new Set(["kit"]);
     expect(ids(replaceKeepingBlocked([a, b, c], [a, c], blocked))).toEqual(["a", "b", "c"]);
     const n = homePost({ id: "n" });
     expect(ids(replaceKeepingBlocked([b, a], [n, a], blocked))).toEqual(["b", "n", "a"]);
@@ -89,9 +89,9 @@ describe("home feed model", () => {
   });
 
   it("counts only new posts the viewer may see", () => {
-    const n = homePost({ id: "n", athletes: ["sam", "derek"] });
+    const n = homePost({ id: "n", athletes: ["kit", "bram"] });
     expect(countNewPosts([a], [n, a], none)).toBe(1);
-    expect(countNewPosts([a], [n, a], new Set(["sam"]))).toBe(0);
+    expect(countNewPosts([a], [n, a], new Set(["kit"]))).toBe(0);
   });
 
   it("orders the viewer's reels like the feed, with a post's alternates behind it", () => {
@@ -103,9 +103,9 @@ describe("home feed model", () => {
   });
 
   it("makes an own reel an own lane item (own playback, own mark-seen)", () => {
-    const own = homePost({ id: "own", athletes: ["sam", "me"], relation: "own" });
+    const own = homePost({ id: "own", athletes: ["kit", "me"], relation: "own" });
     const item = toReelItem(own, own.reel, null);
-    expect(item).toMatchObject({ isOwn: true, source: "own", opponentName: "Sam Rhee" });
+    expect(item).toMatchObject({ isOwn: true, source: "own", opponentName: "Kit Vale" });
     expect(item.playback).toBeUndefined();
     const other = toReelItem(a, a.reel, null);
     expect(other).toMatchObject({ isOwn: false });
@@ -155,6 +155,6 @@ describe("what a fresh first page proves is gone", () => {
   });
 
   it("is never a post a block hides", () => {
-    expect(removedByServer(shown, [c], true, new Set(["pablo"]))).toEqual([]);
+    expect(removedByServer(shown, [c], true, new Set(["nico"]))).toEqual([]);
   });
 });

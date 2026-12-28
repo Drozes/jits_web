@@ -69,7 +69,7 @@ function unopenableOpponent(post: HomePost, blocks: BlockState): string | null {
 }
 
 /**
- * "Pablo Hurtado beat Ali Aboutalebi", each name its own link. Separate
+ * "Nico Ferrowick beat Oz Quillfeather", each name its own link. Separate
  * views, not nested text: a nested span takes no touch slop, and VoiceOver
  * ignores its label inside a labelled paragraph. The row's padding (cancelled
  * by its margin, so nothing moves) keeps the slop inside a parent's bounds.

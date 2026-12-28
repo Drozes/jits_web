@@ -52,7 +52,7 @@ it.each([
     "post card",
     <FeedPostCard
       key="c"
-      post={homePost({ id: "a", athletes: ["me", "pablo"], relation: "friend", delta: 18 })}
+      post={homePost({ id: "a", athletes: ["me", "nico"], relation: "friend", delta: 18 })}
       posterUrl={null}
       unseen
       hidden={false}
