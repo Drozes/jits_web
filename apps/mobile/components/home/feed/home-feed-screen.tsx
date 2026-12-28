@@ -12,6 +12,7 @@ import { DayHeading } from "@/components/home/feed/day-heading";
 import { FeedPostCard, FeedPostGone } from "@/components/home/feed/feed-post-card";
 import { FeedSkeleton } from "@/components/home/feed/feed-skeleton";
 import { FeedEmpty, FeedFooter } from "@/components/home/feed/feed-states";
+import { FeedStickyHeader } from "@/components/home/feed/feed-sticky-header";
 import { HomeTop } from "@/components/home/feed/home-top";
 import { NewHighlightsButton } from "@/components/home/feed/new-highlights-button";
 import { useHomeCards } from "@/lib/dashboard/use-home-cards";
@@ -124,6 +125,8 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
         renderItem={renderItem}
         renderSectionHeader={({ section }) => <DayHeading session={section.session} />}
         stickySectionHeadersEnabled
+        // Without it the list files every heading at y = 0 and can drop posts.
+        StickyHeaderComponent={FeedStickyHeader}
         ListHeaderComponent={
           <HomeTop
             athlete={athlete}
