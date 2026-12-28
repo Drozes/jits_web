@@ -302,9 +302,11 @@ export function revokeInviteErrorMessage(hint: string): string {
  * Shown before the location permission prompt on Go Live (flag on). The
  * match-start location check is off (instant go-live, decision 3), so the
  * copy no longer claims location is only used to start matches (UX 019, C7).
+ * It promises foreground only, not "when you go live": browsing the Arena and
+ * Home read it too. Any background location read would make this false.
  */
 export const GO_LIVE_LOCATION_EXPLAIN_COPY =
-  "ELO RATED uses your location to put you on the mat with athletes near you. We only check it when you go live.";
+  "ELO RATED uses your location to put you on the mat with athletes near you. We only check it while you have the app open.";
 
 /** Go Live with a reading too coarse to use (flag on). */
 export const GO_LIVE_ACCURACY_COPY = "Can't pin your location. Try near a window.";

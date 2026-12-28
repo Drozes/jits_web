@@ -198,6 +198,19 @@ export function useArenaIncomingCount(): number {
   return useSyncExternalStore(subscribe, getIncomingCount, getIncomingCount);
 }
 
+function getHasIncomingPrompt(): boolean {
+  return state.incoming !== null && !state.incomingTucked;
+}
+
+/**
+ * Whether the incoming-challenge prompt is up (a screen beneath it holds still).
+ * Not while it is set aside with "Later": the chip carries it and nothing is
+ * over the screen.
+ */
+export function useHasIncomingPrompt(): boolean {
+  return useSyncExternalStore(subscribe, getHasIncomingPrompt, getHasIncomingPrompt);
+}
+
 // ---------------------------------------------------------------------------
 // Go-live display (UX 019, instant go-live)
 // ---------------------------------------------------------------------------

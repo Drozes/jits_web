@@ -98,7 +98,7 @@ export function readPublicHighlights(
 }
 
 /** Every poster not signed within the re-sign window, in ONE storage call (900 s TTL). Returns key -> URL. */
-async function signPublicPosters(keys: (string | null)[], now = Date.now()): Promise<Map<string, string | null>> {
+export async function signPublicPosters(keys: (string | null)[], now = Date.now()): Promise<Map<string, string | null>> {
   const unique = [...new Set(keys.filter((k): k is string => !!k))];
   const stale = unique.filter((k) => {
     const hit = posters.get(k);

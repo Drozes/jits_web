@@ -7,7 +7,7 @@
  */
 import * as React from "react";
 import { Platform } from "react-native";
-import { render, screen } from "@testing-library/react-native";
+import { render, renderHook, screen } from "@testing-library/react-native";
 import {
   PRECISE_LOCATION_COPY,
   PRECISE_LOCATION_COPY_ANDROID,
@@ -22,6 +22,8 @@ jest.mock("@/lib/arena/go-live-location", () => ({
 }));
 
 import { GoLiveLocationSheet } from "@/components/arena/go-live-location-sheet";
+import { StartBlockedSheet } from "@/components/arena/start-blocked-sheet";
+import { useScreenCovered } from "@/lib/layout/screen-cover";
 
 const ORIGINAL_OS = Platform.OS;
 function setOS(os: "ios" | "android") {
@@ -56,5 +58,32 @@ describe("precise sheet copy by platform", () => {
     mockState = { phase: "explain", busy: false, purpose: "arena" };
     render(<GoLiveLocationSheet />);
     expect(screen.getByText("Location to start")).toBeTruthy();
+  });
+});
+
+describe("the Arena's centred modals cover the screen below them", () => {
+  it("the location sheet, only while it has a state", () => {
+    const covered = renderHook(() => useScreenCovered());
+    const view = render(<GoLiveLocationSheet />);
+    expect(covered.result.current).toBe(false);
+    mockState = { phase: "explain", busy: false, purpose: "go_live" };
+    view.rerender(<GoLiveLocationSheet />);
+    expect(covered.result.current).toBe(true);
+    mockState = null;
+    view.rerender(<GoLiveLocationSheet />);
+    expect(covered.result.current).toBe(false);
+  });
+
+  it("the blocked start sheet, only while a start is blocked", () => {
+    const covered = renderHook(() => useScreenCovered());
+    const el = (blocked: { title: string; message: string } | null) => (
+      <StartBlockedSheet blocked={blocked as never} busy={false} onRetry={jest.fn()} onCancel={jest.fn()} />
+    );
+    const view = render(el(null));
+    expect(covered.result.current).toBe(false);
+    view.rerender(el({ title: "Location needed", message: "m" }));
+    expect(covered.result.current).toBe(true);
+    view.rerender(el(null));
+    expect(covered.result.current).toBe(false);
   });
 });

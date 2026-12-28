@@ -105,6 +105,29 @@ function showTracked(params: ToastShowParams) {
   };
   lastShown = entry;
   RNToast.show(entry.params);
+  return entry;
+}
+
+/** One toast, for a caller that has to know about or take back its own. */
+export interface ToastHandle {
+  /** Still on screen: not hidden, replaced or timed out. */
+  isUp(): boolean;
+  /** Hides it; a toast shown since is left alone. */
+  hide(): void;
+}
+
+function handleFor(entry: ShownToast): ToastHandle {
+  const isUp = () =>
+    lastShown === entry &&
+    !entry.hidden &&
+    (entry.params.autoHide === false ||
+      Date.now() - entry.at < (entry.params.visibilityTime ?? DEFAULT_VISIBILITY_MS));
+  return {
+    isUp,
+    hide: () => {
+      if (isUp()) toast.hide();
+    },
+  };
 }
 
 /** Test-only: forget the tracked toast between tests. */
@@ -119,20 +142,21 @@ export function __resetToastTrackingForTests() {
  */
 function showAndAnnounce(type: "success" | "error" | "info", input: ToastInput) {
   const params = normalize(input);
-  showTracked({ type, ...params });
+  const entry = showTracked({ type, ...params });
   if (params.text1) {
     AccessibilityInfo.announceForAccessibility(
       params.text1 + (params.text2 ? ". " + params.text2 : ""),
     );
   }
+  return handleFor(entry);
 }
 
 export const toast = {
   success(input: ToastInput) {
     showAndAnnounce("success", input);
   },
-  error(input: ToastInput) {
-    showAndAnnounce("error", input);
+  error(input: ToastInput): ToastHandle {
+    return showAndAnnounce("error", input);
   },
   info(input: ToastInput) {
     showAndAnnounce("info", input);

@@ -4,6 +4,7 @@ import { getDashboardSummary } from "@jits/shared/api/queries";
 import type { DashboardSummary } from "@jits/shared/types/composites";
 import { useCachedResource } from "@/lib/cache/use-cached-resource";
 import { toast } from "@/components/ui/toast";
+import { isRefreshFailedUp } from "@/lib/home-feed/refresh-notice";
 
 export interface DashboardData {
   summary: DashboardSummary;
@@ -46,7 +47,8 @@ export function useDashboardSummary(athleteId: string | undefined, options: UseD
   const signedIn = React.useRef(false);
   signedIn.current = athleteId !== undefined && athleteId !== "";
   React.useEffect(() => {
-    if (error && !quiet && signedIn.current) toast.error("Could not load dashboard");
+    // Not over the new Home's "Could not refresh", which answers the same pull.
+    if (error && !quiet && signedIn.current && !isRefreshFailedUp()) toast.error("Could not load dashboard");
   }, [error, quiet]);
 
   return { data, isLoading, isValidating, error, refresh };

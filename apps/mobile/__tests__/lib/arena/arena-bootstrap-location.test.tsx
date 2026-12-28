@@ -187,7 +187,7 @@ const RECORDED = {
   data: { ok: true, verdict: "recorded", started: false, match_id: null, captured_at: new Date().toISOString() },
 };
 const EXPLAIN =
-  "ELO RATED uses your location to put you on the mat with athletes near you. We only check it when you go live.";
+  "ELO RATED uses your location to put you on the mat with athletes near you. We only check it while you have the app open.";
 /** Rung 4 after rung 3 looked at the OS cache (permission already granted). */
 // The tapped Go Live may ask for the Android precise upgrade (jits-mafl.2 M4).
 const FRESH_AFTER_OS_CACHE = { ask: true, fast: true, skipLastKnown: true, upgrade: true };

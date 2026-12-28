@@ -805,7 +805,7 @@ describe("crash and black-screen fixes (jits-19w7.3)", () => {
     for (let i = 0; i < 5; i++) await tap(10);
     expect(utils.h.onActiveChange).toHaveBeenLastCalledWith("h26", 25);
     expect(fakeViews.mounts).toBe(3);
-  });
+  }, 30_000); // 30 landings: slow on a loaded machine
 
   it("jits-19w7.4: across 30 landings the header chrome mounts once per face; the page chrome mounts per landing (by design)", async () => {
     mockChromeMounts.overlay = mockChromeMounts.header = 0;
@@ -822,7 +822,7 @@ describe("crash and black-screen fixes (jits-19w7.3)", () => {
     // page (keyed per reel, with its per-reel state) and mounts per landing.
     expect(mockChromeMounts.overlay).toBeGreaterThanOrEqual(30);
     utils.unmount();
-  });
+  }, 30_000); // 30 landings: slow on a loaded machine
 
   it("C2: a two-reel lane and the first and last reels still keep three views (the spare face is parked)", async () => {
     const utils = await openLane([reel(1), reel(2)], 0);

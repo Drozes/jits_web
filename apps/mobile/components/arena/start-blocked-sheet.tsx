@@ -13,6 +13,7 @@
 import { Modal, Text, View } from "react-native";
 import { Button } from "@/components/ui/elo-system/button";
 import type { StartBlocked } from "@/lib/arena/use-arena-challenge";
+import { useRegisterScreenCover } from "@/lib/layout/screen-cover";
 import { useModalAnimation } from "@/lib/motion";
 
 export function StartBlockedSheet({
@@ -27,6 +28,7 @@ export function StartBlockedSheet({
   onCancel: () => void;
 }) {
   const animationType = useModalAnimation("fade");
+  useRegisterScreenCover(blocked !== null);
   return (
     <Modal visible={blocked !== null} transparent animationType={animationType} onRequestClose={() => undefined}>
       <View className="flex-1 items-center justify-center bg-on-media-scrim px-6">
