@@ -4,7 +4,7 @@ The strip, feed and playback slices are joined and wired. The strip follow-ups, 
 
 ## Before release
 
-- Owner copy: `GO_LIVE_LOCATION_EXPLAIN_COPY` ("We only check it when you go live.") is not true now that Home can read the location too. It needs the owner's wording.
+- Done: `GO_LIVE_LOCATION_EXPLAIN_COPY` now ends "We only check it while you have the app open." (Home and Arena browsing read the location too). Shared with web. The system permission prompt string (`locationWhenInUsePermission` in `apps/mobile/app.json`) still names only signup, go live and challenges; changing it needs a new native build.
 - Run `POSITION-CHECK.md` (the simpler reading position is merged).
 
 ## Simulator

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Location explain sheet says when we really check (mobile and web)
+
+**Changed**
+- "We only check it when you go live." now reads "We only check it while you have the app open.": browsing the Arena and the new Home read location too, never in the background (`packages/shared/src/utils/invite-copy.ts`).
+
 ### Mobile: a failed pull to refresh says so (spec `specs/home-feed/spec.md` 5.3)
 
 **Fixed** (all behind `get_home_flags().feed`, before release)
