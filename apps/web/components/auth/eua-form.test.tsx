@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 /**
  * The /eua agreement form (jits-rog5.8): the Terms' own key points inline
@@ -28,6 +28,10 @@ function renderForm(opts: { needsProfile?: boolean; profile?: Profile } = {}) {
     />,
   );
 }
+
+// CityAutocomplete lazy-loads the city list. Let that import finish before the
+// environment goes away, or vitest fails the run with EnvironmentTeardownError.
+afterAll(() => vi.dynamicImportSettled());
 
 describe("EuaForm", () => {
   it("shows the Terms' key points with the waiver bullet first, and not the rest of the Terms", () => {
