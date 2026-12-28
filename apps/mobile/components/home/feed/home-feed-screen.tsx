@@ -189,6 +189,10 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
         }}
         onScrollToIndexFailed={scroll.onScrollToIndexFailed}
         {...FEED_LIST_TUNING}
+        // Keep below the spread. With no posts there is no sticky heading, so
+        // Android would clip; the first posts switch clipping off and the next
+        // insert throws in view mounting: the whole app goes white (jits-c336.1).
+        removeClippedSubviews={false}
       />
       <NewHighlightsButton count={scroll.headingStuck ? feed.newCount : 0} onPress={scroll.showNewest} />
     </View>
