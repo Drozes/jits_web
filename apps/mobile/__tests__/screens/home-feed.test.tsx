@@ -4,7 +4,7 @@
  * both scopes, sign-out and the two seams (strip, silent playback).
  */
 import * as React from "react";
-import { AccessibilityInfo, AppState, SectionList, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, AppState, Platform, SectionList, StyleSheet, Text, View } from "react-native";
 import RNToast from "react-native-toast-message";
 import { NavigationContext } from "@react-navigation/native";
 import { act, fireEvent, render, within } from "@testing-library/react-native";
@@ -355,6 +355,22 @@ describe("Android subview clipping on the Home list", () => {
     await settle();
     expect(postIds(s)).toEqual(["a"]);
     expect(list(s).props.removeClippedSubviews).toBe(false);
+  });
+});
+
+describe("silent playback by platform, with the server's autoplay flag on", () => {
+  beforeEach(() => {
+    mockFlags = flagsAnswer(true, true);
+    mockFeed.mockImplementation(() => page({ posts: [A] }));
+  });
+
+  it.each([
+    ["ios", true],
+    ["android", false],
+  ] as const)("on %s is enabled: %s (jits-c336.2)", async (os, enabled) => {
+    jest.replaceProperty(Platform, "OS", os);
+    await renderHome();
+    expect(mockAutoplay).toHaveBeenLastCalledWith(expect.objectContaining({ enabled }));
   });
 });
 

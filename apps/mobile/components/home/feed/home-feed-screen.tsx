@@ -3,7 +3,7 @@
  * cards and the strip on top, then the highlight posts grouped by session.
  */
 import * as React from "react";
-import { RefreshControl, SectionList, useWindowDimensions, View } from "react-native";
+import { Platform, RefreshControl, SectionList, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import type { AthleteGuardRow } from "@jits/shared/api/queries";
@@ -61,7 +61,9 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
     [feed.posts, feed.goneIds, feed.posters],
   );
   const autoplay = useFeedAutoplay({
-    enabled: flags.autoplay,
+    // Android shows posters only until the black video box (jits-c336.2) has
+    // been checked on a real phone.
+    enabled: flags.autoplay && Platform.OS !== "android",
     active: focused && appActive && !overlayOpen,
     posts: autoplayPosts,
   });

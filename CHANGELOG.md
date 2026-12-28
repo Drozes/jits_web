@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Mobile: the new Home on Android (spec `specs/home-feed/spec.md` 5.4)
+
+**Fixed** (behind `get_home_flags().feed`)
+- The first posts arriving on Home could throw in view mounting and turn the whole Android app white. The Home list now keeps `removeClippedSubviews` off (jits-c336.1).
+
+**Changed**
+- Android shows posters (tap to play) in the Home feed whatever `home_feed_autoplay_enabled` says, until the black video box seen on an emulator is checked on a real phone (jits-c336.2). iOS is unchanged.
+
 ### Mobile: the new Home offers the invite in "On the mat now" (spec `specs/home-feed/spec.md` 5.2)
 
 **Changed** (behind `get_home_flags().feed`; today's Home is unchanged)
