@@ -68,7 +68,7 @@ HomePost = {
   "id": uuid,                       // the match id: one post per match
   "relation": "own" | "timed_by_you" | "friend" | "gym_mate" | "other",
   "session": {
-    "key": text,                    // stable: "<day>:<gym id or 'none'>"
+    "key": text,                    // opaque, stable per day and gym: "<day>:<hash>" or "<day>:none"; carries no gym id
     "day": "YYYY-MM-DD",            // the match's completion day in p_tz
     "gym": {"id": uuid, "name": text, "is_mine": bool} | null,
     "highlights": int               // posts in this session visible to the viewer in this scope
@@ -89,7 +89,8 @@ HomeReel = the existing PublicHighlightItem keys (incl. unseen, subject, opponen
 Rules:
 - Every reel sent has `live_ready_at`, as `get_public_highlights` requires.
 - A block either way: another athlete's post with a blocked competitor is not in the feed. An own post stays, and names that opponent by `display_name` only: `first_name`, `last_name` and `profile_photo_url` are null in `athletes`, and `profile_photo_url` is null in `reel.opponent`.
-- `session.gym` is null when the gyms read policy would hide that gym from the viewer (retired or unlisted with nobody visible on it). The session still groups and takes its distance handicap from the gym, and orders as one without a gym name.
+- An own post sends the opponent's `first_name` and `last_name` only while the opponent's status is active or inactive; for a suspended, banned or pending opponent both are null. `display_name` and the photo follow match history (`get_my_match_library`).
+- `session.gym` is null when the gyms read policy would hide that gym from the viewer (retired or unlisted with nobody visible on it). The session still groups and takes its distance handicap from the gym, and orders as one without a gym name. Neither `session.key` nor the cursor carries a gym id for any session (the cursor holds the viewer's own home gym).
 - One post per match. Reel choice: the viewer's own reel if they competed; else the winner's reel; for a draw the timekeeper timed, the newest. With the multi-angle gate on, prefer the match-scope reel, as `get_public_highlights` does. The timekeeper's second reel goes to `alternates`.
 - `gym_mate`: the winner or loser has the viewer's home gym and no closer relation applies. Precedence own, timed_by_you, friend, gym_mate, other. A friend relation counts for the reel's athlete as today; do not add new rules.
 - A session is a day and a gym. Circle of a session: 0 if the gym is the viewer's or any post in it is own, timed or friend; else by distance between that gym and the viewer's gym: within 50 km 2; same region and country 4; else 7. No coordinates on either gym: same city and region counts as 2. No gym on the session: gym_mate post 0, else 7. A viewer with no gym: everything not in their circle gets 0 (pure recency).
@@ -98,6 +99,7 @@ Rules:
 - Paging is stable. The cursor carries an as-of time; posts whose reel first went live after it do not appear in later pages, and a page never repeats or skips a post when new ones arrive. The cursor also carries the viewer's home gym, which the whole order hangs on: after it changes the cursor raises invalid_cursor and the client reloads page 1. Bad cursors (including an as-of later than now) raise 22023 HINT invalid_cursor; bad scope invalid_scope; unknown p_tz falls back to the default.
 - Friendships, blocks and everyone else's data are read live on every page. A block removes posts from later pages. After a new or removed friendship, or a gym-mate who changed gyms, a session can move, so a later page may repeat or skip a post until the next reload.
 - p_limit clamped to 1..30. Consider at most the newest 500 visible matches (by completed time, then match id). Target under 150 ms on a local database with 2,000 live reels; measure and report it.
+- Known limit, not fixed: a viewer who blocked nearly everyone makes the function walk far past 500 matches. At 10,000 live reels that cost about 440 ms in review and 0.73 to 1.1 s on the build Mac (at 2,000 reels about 150 ms). Add a block prefilter (drop matches with a blocked competitor before the walk; it can only narrow the result) before the app reaches 10,000 live reels.
 
 ### 4.4 get_home_mat() returns jsonb
 
