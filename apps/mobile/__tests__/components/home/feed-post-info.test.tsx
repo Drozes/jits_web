@@ -1,17 +1,25 @@
 /** The post's text opens the reel as the cover does; names still open profiles. */
-import { fireEvent, render } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
+import { act, fireEvent, render } from "@testing-library/react-native";
 import { FeedPostCard } from "@/components/home/feed/feed-post-card";
+import { __resetBlocksForTests } from "@/lib/moderation/block-store";
 import { homePost } from "../../support/home-feed";
+import type { HomePost } from "@jits/shared/api/home-feed";
 
 const hidden = { includeHiddenElements: true };
 const post = homePost({ id: "a", athletes: ["me", "pablo"], relation: "own", delta: 18, method: "Armbar" });
 
-function setup() {
+const blocks = (ids: string[] = [], loaded = true) =>
+  __resetBlocksForTests({ athleteId: "me", loaded, settled: true, ids: new Set(ids) });
+
+beforeEach(() => blocks());
+
+function setup(drawn: HomePost = post) {
   const onOpen = jest.fn();
   const onOpenAthlete = jest.fn();
   const s = render(
     <FeedPostCard
-      post={post}
+      post={drawn}
       posterUrl={null}
       unseen={false}
       hidden={false}
@@ -57,4 +65,62 @@ it("takes no Android or keyboard focus, and leaves the names reachable", () => {
   // "no" hides the row alone; "no-hide-descendants" would take the links too.
   expect(row.props.importantForAccessibility).toBe("no");
   expect(s.getByRole("link", { name: "Pablo Hurtado, athlete profile" })).toBeTruthy();
+});
+
+/** The same post, the opponent sent with no legal names. */
+const nameless = (of: HomePost): HomePost => ({
+  ...of,
+  athletes: of.athletes.map((a) => (a.isViewer ? a : { ...a, firstName: null, lastName: null })) as HomePost["athletes"],
+});
+const link = (s: ReturnType<typeof render>) => s.queryByRole("link", { name: "Pablo Hurtado, athlete profile" });
+const drawnStyle = (s: ReturnType<typeof render>) => StyleSheet.flatten(s.getByText("Pablo Hurtado", hidden).props.style);
+
+describe("an own post's opponent with no profile to open", () => {
+  it("is plain text, the same look, no link and no screen reader stop", () => {
+    const linked = setup().s;
+    const look = drawnStyle(linked);
+    linked.unmount();
+
+    const { s, onOpen, onOpenAthlete } = setup(nameless(post));
+    expect(link(s)).toBeNull();
+    const name = s.getByText("Pablo Hurtado", hidden);
+    expect(name.props.accessibilityElementsHidden).toBe(true);
+    expect(name.props.importantForAccessibility).toBe("no-hide-descendants");
+    expect(name.props.accessible).toBe(false);
+    expect(name.props.className).toBe("font-heading text-ink");
+    expect(drawnStyle(s)).toEqual({ ...look, flexShrink: 1 });
+    // A tap on it is a tap on the post's text.
+    fireEvent.press(name);
+    expect(onOpen).toHaveBeenCalled();
+    expect(onOpenAthlete).not.toHaveBeenCalled();
+  });
+
+  it("stays a link when blocked: the profile opens, and Unblock is there", () => {
+    blocks(["pablo"]);
+    expect(link(setup(nameless(post)).s)).toBeTruthy();
+  });
+
+  it("stays a link until the blocks have been read", () => {
+    blocks([], false);
+    const { s } = setup(nameless(post));
+    expect(link(s)).toBeTruthy();
+    act(() => blocks());
+    expect(link(s)).toBeNull();
+  });
+
+  it.each([
+    ["first", { firstName: "Pablo" }],
+    ["last", { lastName: "Hurtado" }],
+  ])("stays a link with only the %s name sent", (_which, sent) => {
+    const one = nameless(post);
+    const athletes = one.athletes.map((a) => (a.isViewer ? a : { ...a, ...sent })) as HomePost["athletes"];
+    expect(link(setup({ ...one, athletes }).s)).toBeTruthy();
+  });
+
+  it("is only judged on the viewer's own post", () => {
+    const other = homePost({ id: "a", athletes: ["sam", "pablo"] });
+    const { s } = setup(nameless(other));
+    expect(s.getByRole("link", { name: "Sam Rhee, athlete profile" })).toBeTruthy();
+    expect(link(s)).toBeTruthy();
+  });
 });

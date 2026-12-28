@@ -46,7 +46,8 @@ function useSeenTick(): number {
   return tick;
 }
 
-export function useHomeFeed(athleteId: string) {
+/** `focused`: Home is the screen in front. */
+export function useHomeFeed(athleteId: string, focused: boolean) {
   const [scope, setScopeState] = React.useState<HomeScope>(getRememberedScope);
   const state = useFeedState(athleteId, scope);
   const { ids: blocked } = useBlockState();
@@ -55,6 +56,8 @@ export function useHomeFeed(athleteId: string) {
   const atTopRef = React.useRef(true);
   const scopeRef = React.useRef(scope);
   scopeRef.current = scope;
+  const focusedRef = React.useRef(focused);
+  focusedRef.current = focused;
 
   const setAtTop = React.useCallback(
     (next: boolean) => {
@@ -77,10 +80,12 @@ export function useHomeFeed(athleteId: string) {
   );
 
   // A pull the reader asked for. Every other read fails quietly, and with no
-  // posts the list's own error panel says it.
+  // posts the list's own error panel says it. A slow failure is said only while
+  // the pulled list is still the one in front of the reader.
   const pull = React.useCallback(async () => {
     const pulled = scopeRef.current;
     if ((await refresh({ signal: true })) !== "failed") return;
+    if (scopeRef.current !== pulled || !focusedRef.current) return;
     if (getFeedState(athleteId, pulled).posts.length > 0) showRefreshFailed();
   }, [athleteId, refresh]);
 

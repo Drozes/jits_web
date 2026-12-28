@@ -11,6 +11,7 @@ import {
   FEED_READ_THROTTLE_MS,
 } from "@/lib/home-feed/feed-store";
 import { __resetBlocksForTests, noteBlocked } from "@/lib/moderation/block-store";
+import { runHighlightStoreResets } from "@/lib/highlight/reset-registry";
 import { rawPage, type RawPageSpec, type RawPostSpec } from "../../support/home-feed";
 
 const mockFeed = jest.fn();
@@ -318,5 +319,65 @@ describe("a cover that failed to load", () => {
     // The new URL failing too is a broken image, not an expired one.
     await resignPoster("me", "for_you", path());
     expect(mockSign).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("a read in flight across a sign-out", () => {
+  // Signed covers are cached across feed resets: each case signs its own.
+  beforeEach(() => runHighlightStoreResets());
+
+  /** A list on screen, then a re-read left waiting. */
+  async function reading() {
+    await refreshFeed("me", "for_you");
+    let answer: (v: unknown) => void = () => {};
+    mockFeed.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    const run = refreshFeed("me", "for_you", { signal: true });
+    return { run, answer };
+  }
+
+  it("counts for nothing when refused", async () => {
+    const { run, answer } = await reading();
+    resetHomeFeed();
+    answer({ data: null, error: { message: "boom" } });
+    await expect(run).resolves.toBe("none");
+  });
+
+  it("counts for nothing when the sign-out lands while covers are signed", async () => {
+    const { run, answer } = await reading();
+    mockSign.mockImplementationOnce(async (keys) => {
+      resetHomeFeed();
+      return keys.map((k) => `https://signed/${k}`);
+    });
+    answer({ data: rawPage({ posts: [N, A, B] }), error: null });
+    await expect(run).resolves.toBe("none");
+    expect(ids()).toEqual([]);
+  });
+
+  it("counts for nothing when it throws", async () => {
+    const { run, answer } = await reading();
+    mockSign.mockImplementationOnce(async () => {
+      resetHomeFeed();
+      throw new TypeError("Network request failed");
+    });
+    answer({ data: rawPage({ posts: [N, A, B] }), error: null });
+    await expect(run).resolves.toBe("none");
+  });
+});
+
+describe("how a re-read ends", () => {
+  beforeEach(() => runHighlightStoreResets());
+
+  it("is failed when it throws, with the list kept", async () => {
+    await refreshFeed("me", "for_you");
+    mockFeed.mockImplementation(() => page({ posts: [N, A, B] }));
+    mockSign.mockImplementationOnce(() => Promise.reject(new TypeError("Network request failed")));
+    await expect(refreshFeed("me", "for_you", { signal: true })).resolves.toBe("failed");
+    expect(ids()).toEqual(["a", "b"]);
+  });
+
+  it("is none when the server says the feed is off", async () => {
+    await refreshFeed("me", "for_you");
+    mockFeed.mockImplementation(() => page({ posts: [], enabled: false }));
+    await expect(refreshFeed("me", "for_you", { signal: true })).resolves.toBe("none");
   });
 });

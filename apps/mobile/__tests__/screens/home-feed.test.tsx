@@ -4,8 +4,9 @@
  * both scopes, sign-out and the two seams (strip, silent playback).
  */
 import * as React from "react";
-import { AccessibilityInfo, AppState, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, AppState, SectionList, StyleSheet, Text, View } from "react-native";
 import RNToast from "react-native-toast-message";
+import { NavigationContext } from "@react-navigation/native";
 import { act, fireEvent, render, within } from "@testing-library/react-native";
 
 const mockPush = jest.fn();
@@ -200,6 +201,7 @@ import { HOME_FLAGS_WAIT_MS, homeFlagsStorageKey } from "@/lib/home-feed/use-hom
 import { FEED_EMPTY_PAGES, getFeedState } from "@/lib/home-feed/feed-store";
 import { TOP_LATCH_MS } from "@/lib/home-feed/use-feed-scroll";
 import { FEED_POLL_MS } from "@/lib/home-feed/use-home-feed";
+import { PULL_SPINNER_MAX_MS } from "@/lib/cache/use-refocus-refetch";
 import { OPEN_GUARD_MS } from "@/components/reels/use-reel-row";
 import { useArenaMatchScreen } from "@/lib/arena/arena-store";
 import { notifyHighlightsChanged } from "@/lib/highlight/highlight-store";
@@ -1185,6 +1187,74 @@ describe("large text, touch targets and covers", () => {
   });
 });
 
+describe("a slow pull to refresh", () => {
+  const spinning = (s: Screen) => list(s).props.refreshControl.props.refreshing as boolean;
+  const wait = (ms: number) => act(async () => void jest.advanceTimersByTime(ms));
+
+  beforeEach(() => {
+    mockFeed.mockImplementation(() => page({ posts: [A, C] }));
+    jest.useFakeTimers({ doNotFake: ["Date", "setImmediate"] });
+  });
+  afterEach(() => jest.useRealTimers());
+
+  async function slowPull(s: Screen) {
+    let answer: (v: unknown) => void = () => {};
+    mockFeed.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    await act(async () => void list(s).props.refreshControl.props.onRefresh());
+    return async (posts: RawPostSpec[]) => {
+      await act(async () => answer({ data: rawPage({ posts }), error: null }));
+      await settle();
+    };
+  }
+
+  it("stops spinning after 10 s, and the late answer still shows at the top", async () => {
+    const s = await renderHome();
+    const answer = await slowPull(s);
+    await wait(PULL_SPINNER_MAX_MS - 1);
+    expect(spinning(s)).toBe(true);
+    await wait(1);
+    expect(spinning(s)).toBe(false);
+    await answer([N, A, C]);
+    expect(postIds(s)).toEqual(["n", "a", "c"]);
+    s.unmount();
+  });
+
+  it("leaves a reader further down where they are, and holds the late answer", async () => {
+    const s = await renderHome();
+    const answer = await slowPull(s);
+    scrollTo(s, 600);
+    // The test list has no scroll view behind it: stand one in to hear scrolls.
+    const moved = jest.fn();
+    jest.spyOn(SectionList.prototype, "getScrollResponder").mockReturnValue({ scrollTo: moved } as never);
+    const movedTo = jest.spyOn(SectionList.prototype, "scrollToLocation");
+    await wait(PULL_SPINNER_MAX_MS);
+    expect(spinning(s)).toBe(false);
+    await answer([N, A, C]);
+    expect(postIds(s)).toEqual(["a", "c"]);
+    expect(s.getByLabelText("1 new highlight")).toBeTruthy();
+    expect(moved).not.toHaveBeenCalled();
+    expect(movedTo).not.toHaveBeenCalled();
+    // The same spy does see the reader's own jump to the newest.
+    await act(async () => void fireEvent.press(s.getByTestId("home-new-highlights")));
+    expect(moved).toHaveBeenCalled();
+    s.unmount();
+  });
+
+  it("is not stopped by an earlier pull's late answer", async () => {
+    const s = await renderHome();
+    const first = await slowPull(s);
+    await wait(PULL_SPINNER_MAX_MS);
+    await act(async () => void fireEvent.press(s.getByRole("radio", { name: "My gym" })));
+    await settle();
+    const second = await slowPull(s);
+    await first([A, C]);
+    expect(spinning(s)).toBe(true);
+    await second([A, C]);
+    expect(spinning(s)).toBe(false);
+    s.unmount();
+  });
+});
+
 describe("a failed pull to refresh", () => {
   const SAID = "Could not refresh. Check your connection and try again.";
   const refused = () => Promise.resolve({ data: null, error: { message: "boom" } });
@@ -1351,5 +1421,95 @@ describe("a failed pull to refresh", () => {
     summary().mockImplementationOnce(() => Promise.reject(new Error("Failed to load dashboard")));
     await pull(s);
     expect(shown()).toEqual(["Could not load dashboard"]);
+  });
+
+  /** Pulls with the read left unanswered; the returned call fails it. */
+  async function slowPull(s: Screen) {
+    let answer: (v: unknown) => void = () => {};
+    mockFeed.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    await act(async () => void list(s).props.refreshControl.props.onRefresh());
+    return async () => {
+      await act(async () => answer({ data: null, error: { message: "boom" } }));
+      await settle();
+    };
+  }
+
+  const toScope = async (s: Screen, name: "For you" | "My gym") => {
+    await act(async () => void fireEvent.press(s.getByRole("radio", { name })));
+    await settle();
+  };
+
+  it("is not said over the other scope's list when the reader switched during the pull", async () => {
+    const s = await renderHome();
+    const fail = await slowPull(s);
+    await toScope(s, "My gym");
+    expect(postIds(s)).toEqual(["b", "a", "c"]);
+    await fail();
+    expect(show).not.toHaveBeenCalled();
+  });
+
+  it("is said when the reader is back on the pulled scope by the time it fails", async () => {
+    const s = await renderHome();
+    const fail = await slowPull(s);
+    await toScope(s, "My gym");
+    await toScope(s, "For you");
+    await fail();
+    expect(shown()).toEqual(["Could not refresh"]);
+  });
+
+  it("is not said once the reader has left Home", async () => {
+    const listeners: Record<string, (() => void)[]> = { focus: [], blur: [] };
+    let focused = true;
+    const navigation = {
+      isFocused: () => focused,
+      addListener: (name: string, cb: () => void) => {
+        (listeners[name] ??= []).push(cb);
+        return () => {};
+      },
+    };
+    const s = render(
+      <NavigationContext.Provider value={navigation as never}>
+        <DashboardScreen />
+      </NavigationContext.Provider>,
+    );
+    await settle();
+    await settle();
+    const fail = await slowPull(s);
+    act(() => {
+      focused = false;
+      listeners.blur.forEach((cb) => cb());
+    });
+    await fail();
+    expect(show).not.toHaveBeenCalled();
+    s.unmount();
+  });
+
+  it("is not said for a pull that was in flight across a sign-out, over the lists read since", async () => {
+    const first = await renderHome();
+    const fail = await slowPull(first);
+    act(() => runHighlightStoreResets());
+    first.unmount();
+    const again = await renderHome();
+    expect(postIds(again)).toEqual(["b", "a", "c"]);
+    await fail();
+    expect(show).not.toHaveBeenCalled();
+  });
+
+  it("is not said when the pull is answered with the feed turned off", async () => {
+    const s = await renderHome();
+    mockFeed.mockImplementation(() => page({ posts: [], enabled: false }));
+    await pull(s);
+    expect(show).not.toHaveBeenCalled();
+    expect(postIds(s)).toEqual(["b", "a", "c"]);
+  });
+
+  it("is said when the read throws", async () => {
+    const s = await renderHome();
+    // A new post has a cover to sign, and the signer throws.
+    mockFeed.mockImplementation(() => page({ posts: [N, B, A, C] }));
+    mockSign.mockImplementationOnce(() => Promise.reject(new TypeError("Network request failed")));
+    await pull(s);
+    expect(shown()).toEqual(["Could not refresh"]);
+    expect(postIds(s)).toEqual(["b", "a", "c"]);
   });
 });

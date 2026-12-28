@@ -3,6 +3,7 @@ import type { HomeAthlete, HomePost } from "@jits/shared/api/home-feed";
 import { Avatar } from "@/components/ui/avatar";
 import { DeltaChip } from "@/components/ui/elo-system/delta-chip";
 import { StatePressable } from "@/components/ui/state-pressable";
+import { useBlockState, type BlockState } from "@/lib/moderation/block-store";
 import { usePalette } from "@/lib/theme/palette";
 import { typeStep } from "@/lib/typography";
 import { methodText, titleParts } from "@/lib/home-feed/copy";
@@ -54,6 +55,20 @@ export interface PostInfoProps {
 }
 
 /**
+ * The opponent on an own post whose profile would not open, or null. The feed
+ * sends no legal names for an opponent who is blocked either way, or whose
+ * account others cannot read (suspended, banned, pending, deleted). A blocked
+ * profile still opens (Unblock is there), so only the rest count, and only once
+ * the blocks have been read.
+ */
+function unopenableOpponent(post: HomePost, blocks: BlockState): string | null {
+  if (post.relation !== "own" || !blocks.loaded) return null;
+  const other = post.athletes.find((a) => !a.isViewer);
+  if (!other || other.firstName !== null || other.lastName !== null) return null;
+  return blocks.ids.has(other.athleteId) ? null : other.athleteId;
+}
+
+/**
  * "Pablo Hurtado beat Ali Aboutalebi", each name its own link. Separate
  * views, not nested text: a nested span takes no touch slop, and VoiceOver
  * ignores its label inside a labelled paragraph. The row's padding (cancelled
@@ -62,7 +77,8 @@ export interface PostInfoProps {
 function TitleLine({ post, onOpenAthlete }: Pick<PostInfoProps, "post" | "onOpenAthlete">) {
   const style = typeStep("subhead");
   const parts = titleParts(post);
-  const names = parts.filter((part) => part.athleteId);
+  const closed = unopenableOpponent(post, useBlockState());
+  const names = parts.filter((part) => part.athleteId && part.athleteId !== closed);
   const slops = names.length > 1 ? TWO_NAMES : ONE_NAME;
   return (
     <View
@@ -79,7 +95,7 @@ function TitleLine({ post, onOpenAthlete }: Pick<PostInfoProps, "post" | "onOpen
       testID={`home-post-title-${post.id}`}
     >
       {parts.map((part, i) =>
-        part.athleteId ? (
+        part.athleteId && part.athleteId !== closed ? (
           <Pressable
             key={i}
             hitSlop={slops[names.indexOf(part)]}
@@ -103,7 +119,8 @@ function TitleLine({ post, onOpenAthlete }: Pick<PostInfoProps, "post" | "onOpen
             key={i}
             {...UNSPOKEN}
             className="font-heading text-ink"
-            style={style}
+            // A name with no profile to open shrinks and wraps as a link does.
+            style={part.athleteId ? [style, { flexShrink: 1 }] : style}
             maxFontSizeMultiplier={FEED_MAX_FONT_SCALE}
           >
             {part.text.trim()}

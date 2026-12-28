@@ -59,8 +59,8 @@ export function useRefetchOnRefocus(refetch: () => void, bypassKey?: number): vo
   }, [bypassKey, run]);
 }
 
-/** Upper bound on the pull spinner, in case a refetch never reports busy. */
-const PULL_SPINNER_MAX_MS = 10_000;
+/** Upper bound on a pull spinner, in case a refetch never reports back. */
+export const PULL_SPINNER_MAX_MS = 10_000;
 
 /**
  * Pull-to-refresh state that spins only for a refresh the user pulled for.

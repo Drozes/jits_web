@@ -15,6 +15,7 @@ import { FeedEmpty, FeedFooter } from "@/components/home/feed/feed-states";
 import { HomeTop } from "@/components/home/feed/home-top";
 import { NewHighlightsButton } from "@/components/home/feed/new-highlights-button";
 import { useHomeCards } from "@/lib/dashboard/use-home-cards";
+import { PULL_SPINNER_MAX_MS } from "@/lib/cache/use-refocus-refetch";
 import { requestBellRefresh } from "@/lib/highlight/highlight-store";
 import { useFeedAutoplay } from "@/lib/home-feed/autoplay/use-feed-autoplay";
 import { toReelItem, type SessionSection } from "@/lib/home-feed/feed-model";
@@ -39,7 +40,7 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
   const appActive = useAppActive();
   const overlayOpen = useOverlayOpen();
   const cards = useHomeCards(athlete);
-  const feed = useHomeFeed(athlete.id);
+  const feed = useHomeFeed(athlete.id, focused);
   const scroll = useFeedScroll(feed);
   const viewer = useOpenFeedReel(athlete.id, feed.scope, scroll.scrollToPost);
   const onPosterLoad = useImageMemoryBound();
@@ -66,6 +67,14 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
   });
 
   const [refreshing, setRefreshing] = React.useState(false);
+  /** Only the latest pull's answer ends the spinner. */
+  const latestPull = React.useRef(0);
+  // A slow read stops spinning; its answer still lands by the list's rules.
+  React.useEffect(() => {
+    if (!refreshing) return;
+    const timer = setTimeout(() => setRefreshing(false), PULL_SPINNER_MAX_MS);
+    return () => clearTimeout(timer);
+  }, [refreshing]);
   const { refresh, pull, loadMore } = feed;
   const { refresh: refreshSummary, refreshActiveMatch } = cards;
   const onRefresh = React.useCallback(() => {
@@ -74,7 +83,10 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
     refreshActiveMatch();
     // The bell sits in this screen's header: a pull refreshes it too.
     requestBellRefresh();
-    void pull().finally(() => setRefreshing(false));
+    const mine = ++latestPull.current;
+    void pull().finally(() => {
+      if (mine === latestPull.current) setRefreshing(false);
+    });
   }, [pull, refreshSummary, refreshActiveMatch]);
 
   const onOpenAthlete = React.useCallback((id: string) => router.push(`/athlete/${id}`), [router]);
