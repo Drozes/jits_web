@@ -23,7 +23,10 @@ jest.mock("@/components/dashboard/home-cards", () => {
         : null,
   };
 });
-jest.mock("@/components/home/mat-strip/home-mat-strip", () => ({ HomeMatStrip: () => null }));
+const mockStrip = jest.fn((_props: { inviteAllowed?: boolean }) => null);
+jest.mock("@/components/home/mat-strip/home-mat-strip", () => ({
+  HomeMatStrip: (props: { inviteAllowed?: boolean }) => mockStrip(props),
+}));
 
 interface Data {
   match?: boolean;
@@ -165,4 +168,14 @@ it("takes up a held change at the top, at its new height", () => {
   // The strip's edge now stands for the block that went.
   t.scrollTo(100);
   expect(t.style()).toEqual(heldAt(0));
+});
+
+// specs/home-feed 5.2: the strip offers an invite by the rule the card follows.
+it.each([
+  ["nothing needs the athlete", {}, true],
+  ["a match waits to be resumed", { match: true }, false],
+  ["the practice offer shows", { practice: true }, false],
+])("tells the strip whether it may offer an invite when %s", (_name, data: Data, allowed) => {
+  setup(data);
+  expect(mockStrip.mock.lastCall?.[0].inviteAllowed).toBe(allowed);
 });

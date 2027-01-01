@@ -7,6 +7,7 @@ import { PhotoNudgeCard } from "@/components/dashboard/photo-nudge-card";
 import { PracticeOfferCard } from "@/components/dashboard/practice-offer-card";
 import { TimekeeperBanners } from "@/components/dashboard/timekeeper-banners";
 import { InviteHomeCard } from "@/components/invite/invite-home-card";
+import { mayOfferInvite } from "@/lib/dashboard/invite-offer";
 import type { HomeCards } from "@/lib/dashboard/use-home-cards";
 
 /** What needs the athlete now: timekeeping, a match to resume, the photo nudge. */
@@ -30,15 +31,18 @@ export function HomeAlerts({ cards }: { cards: HomeCards }) {
   );
 }
 
-/** The one-time practice offer, else the invite card. */
-export function HomeOffers({ cards }: { cards: HomeCards }) {
+/**
+ * The one-time practice offer, else the invite card. The new Home passes
+ * `inviteCard={false}`: its invite sits in the "On the mat now" strip.
+ */
+export function HomeOffers({ cards, inviteCard = true }: { cards: HomeCards; inviteCard?: boolean }) {
   return (
     <>
       {/* One-time practice offer for a brand-new athlete. While it shows
           it holds Home's red CTA. */}
       {cards.offerPractice ? <PracticeOfferCard onDismiss={cards.dismissPractice} /> : null}
       {/* Invite fallback (jr_be spec 016): never beside a practice offer or a resume prompt. */}
-      {!cards.offerPractice && !cards.activeMatch && !cards.timekeepingMatch ? <InviteHomeCard /> : null}
+      {inviteCard && mayOfferInvite(cards) ? <InviteHomeCard /> : null}
     </>
   );
 }

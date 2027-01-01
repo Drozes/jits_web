@@ -3,7 +3,7 @@
  * cards and the strip on top, then the highlight posts grouped by session.
  */
 import * as React from "react";
-import { RefreshControl, SectionList, useWindowDimensions, View } from "react-native";
+import { Platform, RefreshControl, SectionList, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import type { AthleteGuardRow } from "@jits/shared/api/queries";
@@ -12,6 +12,7 @@ import { DayHeading } from "@/components/home/feed/day-heading";
 import { FeedPostCard, FeedPostGone } from "@/components/home/feed/feed-post-card";
 import { FeedSkeleton } from "@/components/home/feed/feed-skeleton";
 import { FeedEmpty, FeedFooter } from "@/components/home/feed/feed-states";
+import { FeedStickyHeader } from "@/components/home/feed/feed-sticky-header";
 import { HomeTop } from "@/components/home/feed/home-top";
 import { NewHighlightsButton } from "@/components/home/feed/new-highlights-button";
 import { useHomeCards } from "@/lib/dashboard/use-home-cards";
@@ -61,7 +62,9 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
     [feed.posts, feed.goneIds, feed.posters],
   );
   const autoplay = useFeedAutoplay({
-    enabled: flags.autoplay,
+    // Android shows posters only until the black video box (jits-c336.2) has
+    // been checked on a real phone.
+    enabled: flags.autoplay && Platform.OS !== "android",
     active: focused && appActive && !overlayOpen,
     posts: autoplayPosts,
   });
@@ -122,6 +125,8 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
         renderItem={renderItem}
         renderSectionHeader={({ section }) => <DayHeading session={section.session} />}
         stickySectionHeadersEnabled
+        // Without it the list files every heading at y = 0 and can drop posts.
+        StickyHeaderComponent={FeedStickyHeader}
         ListHeaderComponent={
           <HomeTop
             athlete={athlete}
@@ -189,6 +194,10 @@ export function HomeFeedScreen({ athlete, flags }: { athlete: AthleteGuardRow; f
         }}
         onScrollToIndexFailed={scroll.onScrollToIndexFailed}
         {...FEED_LIST_TUNING}
+        // Keep below the spread. With no posts there is no sticky heading, so
+        // Android would clip; the first posts switch clipping off and the next
+        // insert throws in view mounting: the whole app goes white (jits-c336.1).
+        removeClippedSubviews={false}
       />
       <NewHighlightsButton count={scroll.headingStuck ? feed.newCount : 0} onPress={scroll.showNewest} />
     </View>

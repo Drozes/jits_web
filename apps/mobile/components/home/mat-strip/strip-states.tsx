@@ -13,6 +13,7 @@ import { SkeletonBlock, SkeletonProvider } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/elo-system/button";
 import { Label } from "@/components/ui/elo-system/label";
 import { useThemedTokens } from "@/lib/theme/use-theme";
+import { cn } from "@/lib/cn";
 import { HOME_MAT_COPY, NOBODY_COPY } from "@/lib/home-mat/copy";
 import {
   faceSpokenLabel,
@@ -24,6 +25,9 @@ import {
 import {
   COLUMN_WIDTH,
   FACE_SIZE,
+  INVITE_GAP,
+  INVITE_HEIGHT,
+  inviteBelow,
   STRIP_MAX_FONT_SCALE as MAX_FONT_SCALE,
   stripLines,
   stripTextScale,
@@ -221,32 +225,101 @@ export function OnePersonRow({
 /** Keeps "on the mat" together, so a wrapped line never leaves "mat" on its own. */
 const keepEnding = (line: string) => line.replace(/on the mat$/, "on\u00a0the\u00a0mat");
 
-export function NobodyRow({ reason, onPress }: { reason: NobodyReason; onPress: () => void }) {
+/** Where the sentence starts: the row's side padding, the square and the gap. */
+const SENTENCE_LEFT = 16 + FACE_SIZE + 12;
+
+function NobodySquare() {
   const tokens = useThemedTokens();
-  const line = NOBODY_COPY[reason];
   return (
-    <PressableScale
-      testID="home-mat-nobody"
-      accessibilityRole="button"
-      accessibilityLabel={`${line}. ${HOME_MAT_COPY.openArenaSuffix}`}
-      onPress={onPress}
-      className="flex-row items-center gap-[12px] px-[16px] py-[12px]"
+    <View
+      style={{ width: FACE_SIZE, height: FACE_SIZE }}
+      className="items-center justify-center rounded-xs border border-dashed border-hairline-strong"
     >
-      <View
-        style={{ width: FACE_SIZE, height: FACE_SIZE }}
-        className="items-center justify-center rounded-xs border border-dashed border-hairline-strong"
-      >
-        <Users size={18} color={tokens.textTertiary} />
+      <Users size={18} color={tokens.textTertiary} />
+    </View>
+  );
+}
+
+function NobodyLine({ line, className }: { line: string; className?: string }) {
+  return (
+    <Text
+      numberOfLines={2}
+      maxFontSizeMultiplier={MAX_FONT_SCALE}
+      className={cn("font-body text-callout text-ink-2", className)}
+    >
+      {keepEnding(line)}
+    </Text>
+  );
+}
+
+/**
+ * The quiet row. With `onInvite`, a button takes the chevron's place: beside
+ * the sentence, or under it for larger text and on narrow phones. The button
+ * is a sibling of the row, never inside it, so each is its own target.
+ */
+export function NobodyRow({
+  reason,
+  onPress,
+  onInvite,
+}: {
+  reason: NobodyReason;
+  onPress: () => void;
+  onInvite?: () => void;
+}) {
+  const tokens = useThemedTokens();
+  const { width, fontScale } = useWindowDimensions();
+  const line = NOBODY_COPY[reason];
+  const below = !!onInvite && inviteBelow(width, fontScale);
+  const row = {
+    testID: "home-mat-nobody",
+    accessibilityRole: "button",
+    accessibilityLabel: `${line}. ${HOME_MAT_COPY.openArenaSuffix}`,
+    onPress,
+  } as const;
+  const invite = onInvite ? (
+    <Button
+      testID="home-mat-invite"
+      variant="secondary"
+      height={INVITE_HEIGHT}
+      maxFontSizeMultiplier={MAX_FONT_SCALE}
+      label={HOME_MAT_COPY.invite}
+      accessibilityLabel={HOME_MAT_COPY.inviteSpoken}
+      onPress={onInvite}
+    />
+  ) : null;
+
+  if (!invite) {
+    return (
+      <PressableScale {...row} className="flex-row items-center gap-[12px] px-[16px] py-[12px]">
+        <NobodySquare />
+        <NobodyLine line={line} className="flex-1" />
+        <ChevronRight size={18} color={tokens.textTertiary} />
+      </PressableScale>
+    );
+  }
+  if (below) {
+    return (
+      <View testID="home-mat-nobody-stacked">
+        <PressableScale {...row} className="flex-row items-start gap-[12px] px-[16px] py-[6px]">
+          <NobodySquare />
+          <View className="flex-1">
+            <NobodyLine line={line} />
+            {/* The room the button is laid over. */}
+            <View style={{ height: INVITE_GAP + INVITE_HEIGHT }} />
+          </View>
+        </PressableScale>
+        <View style={{ position: "absolute", left: SENTENCE_LEFT, bottom: 6 }}>{invite}</View>
       </View>
-      <Text
-        numberOfLines={2}
-        maxFontSizeMultiplier={MAX_FONT_SCALE}
-        className="flex-1 font-body text-callout text-ink-2"
-      >
-        {keepEnding(line)}
-      </Text>
-      <ChevronRight size={18} color={tokens.textTertiary} />
-    </PressableScale>
+    );
+  }
+  return (
+    <View className="flex-row items-center">
+      <PressableScale {...row} className="flex-1 flex-row items-center gap-[12px] py-[12px] pl-[16px] pr-[12px]">
+        <NobodySquare />
+        <NobodyLine line={line} className="flex-1" />
+      </PressableScale>
+      <View className="pr-[16px]">{invite}</View>
+    </View>
   );
 }
 

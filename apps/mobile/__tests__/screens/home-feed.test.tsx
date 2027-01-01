@@ -4,7 +4,7 @@
  * both scopes, sign-out and the two seams (strip, silent playback).
  */
 import * as React from "react";
-import { AccessibilityInfo, AppState, SectionList, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, AppState, Platform, SectionList, StyleSheet, Text, View } from "react-native";
 import RNToast from "react-native-toast-message";
 import { NavigationContext } from "@react-navigation/native";
 import { act, fireEvent, render, within } from "@testing-library/react-native";
@@ -65,7 +65,11 @@ jest.mock("@/components/home/feed/post-info", () => {
 });
 
 // Mount every row: the list's window would otherwise leave the last ones out.
-jest.mock("@/lib/matches/feed-list-tuning", () => ({ FEED_LIST_TUNING: { initialNumToRender: 50 } }));
+// removeClippedSubviews is the value the real tuning has on Android: the Home
+// list must override it (jits-c336.1).
+jest.mock("@/lib/matches/feed-list-tuning", () => ({
+  FEED_LIST_TUNING: { initialNumToRender: 50, removeClippedSubviews: true },
+}));
 
 // The two seams other slices fill.
 const mockStripProps = jest.fn();
@@ -336,6 +340,37 @@ describe("Home while the flags are unknown", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+describe("Android subview clipping on the Home list", () => {
+  it("is off while the list is empty and once posts arrive, whatever the shared tuning says", async () => {
+    let answer!: (value: unknown) => void;
+    mockFeed.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const s = await renderHome();
+    // Explicitly false, not unset: it has to reach the native view both times.
+    expect(postIds(s)).toEqual([]);
+    expect(list(s).props.removeClippedSubviews).toBe(false);
+    await act(async () => void answer({ data: rawPage({ posts: [A] }), error: null }));
+    await settle();
+    expect(postIds(s)).toEqual(["a"]);
+    expect(list(s).props.removeClippedSubviews).toBe(false);
+  });
+});
+
+describe("silent playback by platform, with the server's autoplay flag on", () => {
+  beforeEach(() => {
+    mockFlags = flagsAnswer(true, true);
+    mockFeed.mockImplementation(() => page({ posts: [A] }));
+  });
+
+  it.each([
+    ["ios", true],
+    ["android", false],
+  ] as const)("on %s is enabled: %s (jits-c336.2)", async (os, enabled) => {
+    jest.replaceProperty(Platform, "OS", os);
+    await renderHome();
+    expect(mockAutoplay).toHaveBeenLastCalledWith(expect.objectContaining({ enabled }));
   });
 });
 
